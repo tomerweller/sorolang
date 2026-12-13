@@ -19,7 +19,7 @@ impl Checker<'_> {
         if e.op == "neg:" {
             let at = e.at;
             let operand = self.expr(&mut e.args[0])?;
-            if !matches!(operand.as_str(), "i32" | "i128") {
+            if !matches!(operand.as_str(), "i32" | "i64" | "i128" | "i256") {
                 return Err((at, "negation requires a signed integer".into()));
             }
             e.op = "-".into();
@@ -130,8 +130,11 @@ impl Checker<'_> {
                 (builtin(), "Vec<Val>".into())
             }
             "@wide" if a.len() == 1 => {
-                if !matches!(self.expr(&mut a[0])?.as_str(), "u32" | "u64") {
-                    return Err((at, "wide expects u32 or u64".into()));
+                if !matches!(
+                    self.expr(&mut a[0])?.as_str(),
+                    "u32" | "u64" | "i32" | "i64"
+                ) {
+                    return Err((at, "wide expects a 32-bit or 64-bit integer".into()));
                 }
                 (builtin(), "i128".into())
             }
@@ -199,9 +202,11 @@ impl Checker<'_> {
                     },
                 )
             }
-            "@fold" | "@repeat" if a.len() == 3 => {
+            "@fold" | "@repeat" | "@repeat_while"
+                if a.len() == if op == "@repeat_while" { 4 } else { 3 } =>
+            {
                 let vec = self.expr(&mut a[0])?;
-                let elem = if op == "@repeat" {
+                let elem = if op != "@fold" {
                     expect(&vec, "u32", at)?;
                     None
                 } else if vec == "Bytes" {
@@ -210,28 +215,39 @@ impl Checker<'_> {
                     Some(vec.item().ok_or((at, "expected vector".into()))?.as_str())
                 };
                 let acc = self.expr(&mut a[1])?;
-                let step = self
-                    .c
-                    .functions
-                    .iter()
-                    .find(|f| {
-                        f.name == a[2].op && a[2].args.is_empty() && f.name != "__constructor"
-                    })
-                    .ok_or((at, "expected step function".into()))?;
-                if step
-                    .params
-                    .iter()
-                    .map(|p| p.1.as_str())
-                    .ne(std::iter::once(acc.as_str()).chain(elem).chain(["u32"]))
-                    || step.output != acc.as_str()
-                {
-                    return Err((
-                        at,
-                        "step must take (accumulator, [item,] index) and return accumulator".into(),
-                    ));
+                for (i, callback) in a.iter_mut().enumerate().skip(2) {
+                    let predicate = i == 2 && op == "@repeat_while";
+                    let expected = if predicate { "bool" } else { acc.as_str() };
+                    let step = self
+                        .c
+                        .functions
+                        .iter()
+                        .find(|f| {
+                            f.name == callback.op
+                                && callback.args.is_empty()
+                                && f.name != "__constructor"
+                        })
+                        .ok_or((at, "expected step function".into()))?;
+                    if step
+                        .params
+                        .iter()
+                        .map(|p| p.1.as_str())
+                        .ne(std::iter::once(acc.as_str()).chain(elem).chain(["u32"]))
+                        || step.output != expected
+                    {
+                        return Err((
+                            at,
+                            if predicate {
+                                "predicate must take (accumulator, index) and return bool"
+                            } else {
+                                "step must take (accumulator, [item,] index) and return accumulator"
+                            }
+                            .into(),
+                        ));
+                    }
+                    self.calls.insert(step.name.clone());
+                    mark(callback, LocalCall, expected);
                 }
-                self.calls.insert(step.name.clone());
-                mark(&mut a[2], LocalCall, &acc);
                 (builtin(), acc)
             }
             "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@host::deploy"
@@ -365,7 +381,7 @@ impl Checker<'_> {
                 if mode == "try" {
                     match f.output.as_str() {
                         "void" => (TryCall, "Outcome".into()),
-                        "u64" | "u32" | "i128" | "Address" | "bool" => {
+                        t if super::types::integer(t) || matches!(t, "Address" | "bool") => {
                             (TryCall, Type::from(f.output.as_str()).optional())
                         }
                         _ => return Err((at, "unsupported recoverable result type".into())),
@@ -373,6 +389,18 @@ impl Checker<'_> {
                 } else {
                     (Call, f.output.as_str().into())
                 }
+            }
+            _ if op.ends_with("u256") && op.as_bytes()[0].is_ascii_digit() => {
+                op[..op.len() - 4]
+                    .parse::<soroban_env_common::U256>()
+                    .map_err(|_| (at, "invalid u256 literal".into()))?;
+                (Value, "u256".into())
+            }
+            _ if op.ends_with("i256") && signed_literal(op) => {
+                op[..op.len() - 4]
+                    .parse::<soroban_env_common::I256>()
+                    .map_err(|_| (at, "invalid i256 literal".into()))?;
+                (Value, "i256".into())
             }
             _ if op.ends_with("u128") && op.as_bytes()[0].is_ascii_digit() => {
                 op[..op.len() - 4]
@@ -404,7 +432,7 @@ impl Checker<'_> {
             }
             "+" | "-" | "*" | "/" | "%" => {
                 let t = self.expr(&mut a[0])?;
-                if !matches!(t.as_str(), "i128" | "u128" | "u32" | "i32") {
+                if !super::types::integer(t.as_str()) {
                     return Err((at, "expected integer operands".into()));
                 }
                 self.typed(&mut a[1], &t)?;

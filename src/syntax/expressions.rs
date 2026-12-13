@@ -173,7 +173,9 @@ impl Parser<'_> {
         } else if self.eat("-") {
             let mut arg = self.expr(7)?;
             if arg.op.as_bytes()[0].is_ascii_digit()
-                && ["i32", "i64", "i128"].iter().any(|t| arg.op.ends_with(t))
+                && ["i32", "i64", "i128", "i256"]
+                    .iter()
+                    .any(|t| arg.op.ends_with(t))
             {
                 arg.op.insert(0, '-');
                 arg
@@ -319,11 +321,18 @@ pub(super) fn literal(token: &str, at: usize) -> Result<String> {
         return Ok(token.into());
     }
     let text = token.replace('_', "");
-    let suffix = ["u32", "i32", "u64", "i64", "i128", "u128"]
+    let suffix = ["u32", "i32", "u64", "i64", "i128", "u128", "u256", "i256"]
         .into_iter()
         .find(|t| text.ends_with(t))
         .unwrap_or("");
     let digits = &text[..text.len() - suffix.len()];
+    if matches!(suffix, "u256" | "i256") {
+        // Parse the unsigned magnitude first so -2^255 survives unary minus.
+        let (digits, radix) = digits.strip_prefix("0x").map_or((digits, 10), |s| (s, 16));
+        let n = soroban_env_common::U256::from_str_radix(digits, radix)
+            .map_err(|_| (at, "invalid 256-bit literal".into()))?;
+        return Ok(format!("{n}{suffix}"));
+    }
     let value = if let Some(hex) = digits.strip_prefix("0x") {
         u128::from_str_radix(hex, 16)
     } else {

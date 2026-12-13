@@ -161,11 +161,21 @@ impl Parser<'_> {
             if self.eat("const") {
                 let name = self.ident()?;
                 self.need("=")?;
+                let negative = self.eat("-");
                 let token = self.token();
                 if !token.starts_with(|c: char| c.is_ascii_digit()) {
                     return Err((at, "expected integer constant".into()));
                 }
-                let value = expressions::literal(token, at)?;
+                let mut value = expressions::literal(token, at)?;
+                if negative {
+                    if !["i32", "i64", "i128", "i256"]
+                        .iter()
+                        .any(|t| value.ends_with(t))
+                    {
+                        return Err((at, "negative constant requires a signed suffix".into()));
+                    }
+                    value.insert(0, '-');
+                }
                 self.pos += 1;
                 if c.constants.insert(name, value).is_some() {
                     return Err((at, "duplicate constant".into()));

@@ -58,7 +58,7 @@ Test helpers use the `env::` namespace. An unqualified call such as `len()` invo
 | --- | --- |
 | `helper:env::address` | Deterministic contract address from a `u32` or a 32-byte hex string |
 | `self`, `unit`, `true`, `false` | Current contract, void and Boolean values |
-| `5`, `0x5u32`, `5u64`, `-5i32`, `5i64`, `5i128`, `5u128` | Integer literals; use the exact argument type |
+| `5`, `0x5u32`, `5u64`, `-5i32`, `5i64`, `5i128`, `5u128`, `5u256`, `-5i256` | Integer literals; use the exact argument type |
 | `'topic'`, `"text"`, `helper:env::hex` | Symbol, string and raw bytes |
 | `helper:env::xdr`, `helper:env::to_xdr` | Decode a hex-encoded Soroban value or serialize a value to bytes |
 | `helper:env::vec`, `helper:env::tuple`, `helper:env::map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
@@ -66,7 +66,7 @@ Test helpers use the `env::` namespace. An unqualified call such as `len()` invo
 | `helper:env::fails`, `helper:env::error` | Require a failure and inspect the error, or construct an expected contract error |
 | `helper:env::try_call` | Return the host result or recoverable error for an already deployed target |
 
-Use `let` for a local binding and `assert` for a Boolean condition. Compare values with `==` or `!=`. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching `u32`, `i32`, `u128` and `i128` operands.
+Use `let` for a local binding and `assert` for a Boolean condition. Compare values with `==` or `!=`. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
 
 ## Repeated inputs
 

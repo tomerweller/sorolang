@@ -103,7 +103,7 @@ fn setup(admin: Address, privileged: Tuple<Address,Address,Address,Address,Vec<A
     store_reserves(fold(tokens,empty_vec::<u128>(),zeros))
     backfill_plane_data()
 }
-view fn ratio(x: u128, y: u128, z: u128) -> u128 { return as_u128(mul_div(as_i128(x),as_i128(y),as_i128(z))) }
+view fn ratio(x: u128, y: u128, z: u128) -> u128 { return narrow_u128(as_u256(x)*as_u256(y)/as_u256(z)) }
 view fn after_fee(amount: u128) -> u128 { return ratio(amount,10000u128-as_u128(wide(get_fee_fraction())),10000u128) }
 view fn gross(amount: u128) -> u128 {
     let net_rate = 10000u128-as_u128(wide(get_fee_fraction()))

@@ -26,7 +26,7 @@ Names are case-sensitive. Start with an ASCII letter or `_`, then use letters, d
 
 `let name = expression` evaluates once and infers a fixed type. A binding cannot shadow a parameter, constant, storage name, reserved value or previous binding. To transform a value, bind the result to a new name. `write entry = value` updates [storage](/language/storage/).
 
-Declare integer constants at contract scope, for example `const LIMIT = 1_000i128`. The literal determines the type. The reserved values include `true`, `false`, `unit` and the [host values](/library/builtins/#host-values).
+Declare integer constants at contract scope, for example `const LIMIT = 1_000i128` or `const OFFSET = -3i256`. The literal determines the type. Negative constants require a signed suffix. The reserved values include `true`, `false`, `unit` and the [host values](/library/builtins/#host-values).
 
 The compiler rejects the second `let` below with `duplicate binding`:
 

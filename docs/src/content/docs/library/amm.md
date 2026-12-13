@@ -46,8 +46,9 @@ The constant-product and stable pools share settlement and reward accounting.
 They store reward per share in pages of 100 blocks. Higher levels aggregate
 complete pages so a user can claim across many blocks without reading each one.
 Stable pools use Newton iterations to solve for the invariant and a missing
-reserve. The solver converts reserves to signed amounts and can trap on large
-intermediates that the SDK handles with 256-bit arithmetic.
+reserve. The solver uses checked `u256` products and estimates, stops at a
+difference of at most one unit and narrows the result to `u128`. The paired
+tests include a deposit and quotes with 10²⁴ units of each token.
 
 ```soro api=aquarius/pool
 ```

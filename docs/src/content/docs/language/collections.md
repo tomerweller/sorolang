@@ -49,6 +49,22 @@ When a declared return type or parameter fixes the type, `none()`, `empty_vec()`
 
 `fold(vector, initial, step)` calls `step(accumulator, item, index)` in order. `repeat(count, initial, step)` calls `step(accumulator, index)` with `u32` indices from zero up to but excluding `count`. Pass the function name without parentheses. The result type must match the accumulator. Zero iterations return the initial value.
 
+Use `repeat_while(limit, initial, keep, step)` to stop early. Before each step, `keep(accumulator, index)` returns a `bool`. The first `false` returns the current accumulator. At the limit neither callback runs, even when the limit is zero. Both callbacks contribute to the function's effects.
+
+```soro
+contract Search {
+    view fn keep(n: u32, i: u32) -> bool { return n < 10 }
+    view fn double(n: u32, i: u32) -> u32 { return n * 2 }
+    pub view fn first(limit: u32) -> u32 {
+        return repeat_while(limit, 1, keep, double)
+    }
+}
+test "stop at the bound or the first power at least ten" {
+    assert first(2) == 4
+    assert first(100) == 16
+}
+```
+
 ```soro
 contract Powers {
     view fn twice(acc: u32, i: u32) -> u32 { return acc * 2 }

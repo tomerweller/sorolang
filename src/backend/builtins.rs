@@ -102,9 +102,21 @@ impl Lower<'_> {
                 self.expr(&a[1])?;
                 self.push(if op == B::BitOr { I::I64Or } else { I::I64And });
             }
-            B::ShiftRight => {
+            B::BitXor => {
+                self.expr(&a[0])?;
+                self.expr(&a[1])?;
+                self.seq([I::I64Xor, I::I64Const(4), I::I64Or]);
+            }
+            B::BitNot => {
+                self.expr(&a[0])?;
+                self.seq([I::I64Const(-4294967296), I::I64Xor]);
+            }
+            B::ShiftRight | B::ShiftLeft => {
                 let count = self.slot();
                 self.expr(&a[0])?;
+                if op == B::ShiftLeft {
+                    self.seq([I::I64Const(-4294967296), I::I64And]);
+                }
                 self.expr(&a[1])?;
                 self.seq([
                     I::I64Const(32),
@@ -116,7 +128,11 @@ impl Lower<'_> {
                 self.trap_if();
                 self.seq([
                     I::LocalGet(count),
-                    I::I64ShrU,
+                    if op == B::ShiftLeft {
+                        I::I64Shl
+                    } else {
+                        I::I64ShrU
+                    },
                     I::I64Const(-4294967296),
                     I::I64And,
                     I::I64Const(4),
@@ -160,15 +176,21 @@ impl Lower<'_> {
             B::Wide => {
                 self.expr(&a[0])?;
                 let t = a[0].ty().as_str();
-                if t == "u32" {
+                if matches!(t, "u32" | "i32") {
                     self.seq([
                         I::I64Const(32),
-                        I::I64ShrU,
+                        if t == "i32" { I::I64ShrS } else { I::I64ShrU },
                         I::I64Const(8),
                         I::I64Shl,
                         I::I64Const(11),
                         I::I64Or,
                     ]);
+                } else if t == "i64" {
+                    let v = self.slot();
+                    self.push(I::LocalSet(v));
+                    self.unbox_word(v, true);
+                    self.seq([I::LocalTee(v), I::I64Const(63), I::I64ShrS, I::LocalGet(v)]);
+                    self.host("obj_from_i128_pieces");
                 } else {
                     let v = self.slot();
                     self.seq([
@@ -255,9 +277,66 @@ impl Lower<'_> {
                 self.host("obj_from_i128_pieces");
                 self.push(I::End);
             }
+            B::AsU256 | B::AsI256 | B::NarrowU128 | B::NarrowI128 => {
+                self.expr(&a[0])?;
+                self.ops.push(Op::Convert(match op {
+                    B::AsU256 => Conversion::WidenUnsigned,
+                    B::AsI256 => Conversion::Widen,
+                    B::NarrowU128 => Conversion::NarrowUnsigned,
+                    _ => Conversion::Narrow,
+                }));
+            }
             B::AsU128 => {
                 self.expr(&a[0])?;
                 self.ops.push(Op::Convert(Conversion::ToUnsigned));
+            }
+            B::AsI32 | B::AsI64 => {
+                let (v, hi) = (self.slot(), self.slot());
+                self.expr(&a[0])?;
+                self.seq([
+                    I::LocalTee(v),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(11),
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                    I::LocalGet(v),
+                    I::I64Const(8),
+                    I::I64ShrS,
+                    I::Else,
+                    I::LocalGet(v),
+                ]);
+                self.host("obj_to_i128_hi64");
+                self.seq([I::LocalSet(hi), I::LocalGet(v)]);
+                self.host("obj_to_i128_lo64");
+                self.seq([
+                    I::LocalTee(v),
+                    I::I64Const(63),
+                    I::I64ShrS,
+                    I::LocalGet(hi),
+                    I::I64Ne,
+                ]);
+                self.trap_if();
+                self.seq([I::LocalGet(v), I::End]);
+                if op == B::AsI64 {
+                    self.host("obj_from_i64");
+                } else {
+                    self.seq([
+                        I::LocalTee(v),
+                        I::I32WrapI64,
+                        I::I64ExtendI32S,
+                        I::LocalGet(v),
+                        I::I64Ne,
+                    ]);
+                    self.trap_if();
+                    self.seq([
+                        I::LocalGet(v),
+                        I::I64Const(32),
+                        I::I64Shl,
+                        I::I64Const(5),
+                        I::I64Or,
+                    ]);
+                }
             }
             B::AsU32 => {
                 // Limb conversions can produce an object even for small values.
@@ -504,7 +583,7 @@ impl Lower<'_> {
                 }
             }
             B::Sqrt => self.wide(e)?,
-            B::Fold | B::Repeat => {
+            B::Fold | B::Repeat | B::RepeatWhile => {
                 let (items, acc, index) = (self.slot(), self.slot(), self.slot());
                 self.expr(&a[0])?;
                 self.push(I::LocalSet(items));
@@ -529,7 +608,22 @@ impl Lower<'_> {
                     I::LocalGet(index),
                     I::LocalGet(limit),
                 ]);
-                self.seq([I::I64GeU, I::BrIf(1), I::LocalGet(acc)]);
+                self.seq([I::I64GeU, I::BrIf(1)]);
+                let callback = |name: &str| {
+                    self.contract
+                        .functions
+                        .iter()
+                        .position(|f| f.name == name)
+                        .unwrap() as u32
+                };
+                let idx = callback(&a.last().unwrap().op);
+                if op == B::RepeatWhile {
+                    let predicate = callback(&a[2].op);
+                    self.seq([I::LocalGet(acc), I::LocalGet(index)]);
+                    self.ops.push(Op::LocalCall(predicate));
+                    self.seq([I::I64Eqz, I::BrIf(1)]);
+                }
+                self.push(I::LocalGet(acc));
                 if bytes {
                     self.fold_byte(items, index, limit);
                 } else if op == B::Fold {
@@ -541,13 +635,7 @@ impl Lower<'_> {
                     self.push(I::LocalGet(item));
                 }
                 self.push(I::LocalGet(index));
-                let idx = self
-                    .contract
-                    .functions
-                    .iter()
-                    .position(|f| f.name == a[2].op)
-                    .unwrap();
-                self.ops.push(Op::LocalCall(idx as u32));
+                self.ops.push(Op::LocalCall(idx));
                 self.seq([
                     I::LocalSet(acc),
                     I::LocalGet(index),

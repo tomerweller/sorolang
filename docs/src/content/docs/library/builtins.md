@@ -30,7 +30,10 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 
 | Signature | Behavior |
 | --- | --- |
-| `wide(u32)`, `wide(u64) → i128` | Widen an unsigned integer |
+| `wide(u32)`, `wide(i32)`, `wide(u64)`, `wide(i64) → i128` | Widen a 32-bit or 64-bit integer |
+| `builtin:as_i32`, `builtin:as_i64` | Trap outside the destination's signed range |
+| `builtin:as_u256`, `builtin:as_i256` | Widen a 128-bit integer without changing signedness |
+| `builtin:narrow_u128`, `builtin:narrow_i128` | Narrow a 256-bit integer, trapping if it does not fit |
 | `builtin:as_u64` | Trap outside the unsigned 64-bit range |
 | `builtin:as_u32` | Convert an `i128` to a `u32`, trapping on negative values or values above 4,294,967,295 |
 | `builtin:as_u128` | Convert a nonnegative amount; negative values trap |
@@ -41,7 +44,9 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 | `builtin:sqrt` | Integer square root of a nonnegative value |
 | `builtin:wrapping_add` | Add modulo 2²⁵⁶ |
 | `builtin:leading_zeros` | Count zero bits before the highest set bit |
-| `builtin:bit_and`, `builtin:bit_or` | Bitwise AND or OR |
+| `builtin:bit_and`, `builtin:bit_or`, `builtin:bit_xor` | Bitwise AND, OR or exclusive OR |
+| `builtin:bit_not` | Invert all 32 bits |
+| `builtin:shift_left` | Logical left shift, discarding high bits; counts ≥ 32 trap |
 | `builtin:shift_right` | Logical right shift; counts ≥ 32 trap |
 | `builtin:shl256` | Logical left shift, discarding high bits; counts ≥ 256 trap |
 | `builtin:shr256` | Logical right shift; counts ≥ 256 trap |
