@@ -405,7 +405,10 @@ impl Checker<'_> {
         match s.op.as_str() {
             "let" => {
                 let t = self.expr(&mut a[0])?;
-                if self.locals.insert(n.clone(), t).is_some() || self.c.storage.contains_key(n) {
+                if reserved(n)
+                    || self.locals.insert(n.clone(), t).is_some()
+                    || self.c.storage.contains_key(n)
+                {
                     return Err((at, "duplicate binding".into()));
                 }
             }
@@ -471,6 +474,12 @@ impl Checker<'_> {
 pub fn element(t: &str) -> Option<&str> {
     t.strip_prefix("Vec<")?.strip_suffix('>')
 }
+fn reserved(n: &str) -> bool {
+    matches!(
+        n,
+        "true" | "false" | "self" | "unit" | "no_id" | "ledger_timestamp" | "ledger_sequence"
+    )
+}
 pub fn check(mut c: Contract) -> Result<Typed> {
     if c.enums.contains_key("Outcome") || c.records.contains_key("Outcome") {
         return Err((0, "reserved type Outcome".into()));
@@ -509,16 +518,53 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             || c.enums.contains_key(t)
     };
     let mut graph = Map::new();
+    for (n, st) in &c.storage {
+        let key = st.key.strip_prefix('#').unwrap_or(&st.key);
+        if reserved(n)
+            || !valid(&st.ty)
+            || st.indices.iter().any(|t| !valid(t))
+            || key.len() > 32
+            || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err((st.at, "invalid storage declaration".into()));
+        }
+    }
+    for fields in c.records.values() {
+        if fields.iter().any(|(_, t)| !valid(t)) {
+            return Err((0, "unknown record field type".into()));
+        }
+    }
     for f in c.interfaces.values() {
-        if f.params.iter().any(|(_, t)| !valid(t)) || f.output != "void" && !valid(&f.output) {
+        if f.params.len() > 32
+            || f.params.iter().any(|(_, t)| !valid(t))
+            || f.output != "void" && !valid(&f.output)
+        {
             return Err((f.at, "invalid interface signature".into()));
         }
     }
     let mut bodies = vec![];
     for f in &c.functions {
+        if f.params.len() > 32 || f.name == "memory" || c.records.contains_key(&f.name) {
+            return Err((
+                f.at,
+                "function conflicts with ABI or exceeds 32 arguments".into(),
+            ));
+        }
+        if f.name == "__check_auth"
+            && (!f.public
+                || f.params.len() != 3
+                || f.params[0].1 != "Bytes32"
+                || f.params[2].1 != "Vec<Val>"
+                || f.output != "void")
+        {
+            return Err((
+                f.at,
+                "invalid custom account authentication signature".into(),
+            ));
+        }
         if f.params
             .iter()
-            .any(|(n, t)| !valid(t) || c.storage.contains_key(n))
+            .any(|(n, t)| reserved(n) || !valid(t) || c.storage.contains_key(n))
             || f.output != "void" && !valid(&f.output)
         {
             return Err((f.at, "invalid signature or shadowed storage".into()));

@@ -15,10 +15,46 @@ contract Tallies {
 }
 ```
 
-This is proposed syntax. The goal is to remove environment plumbing while keeping authorization, ledger lifetime, writes and external calls visible.
+This compiles today. The **M8 prototype** targets protocol 30 and is experimental. It has not been audited for production use.
+
+## Try it
+
+Build the CLI with stable Rust. The resulting executable embeds the host for local tests; compiling contracts requires no separate WASM toolchain.
+
+```sh
+cargo build --release --locked
+export PATH="$PWD/target/release:$PATH"
+soro new demo
+soro test demo/main.soro
+soro build demo/main.soro
+soro analyze examples/harbor.soro
+```
+
+`soro build` writes a sibling `.wasm` file. `check`, `build`, `fmt`, `test`, `analyze` and `emit-lean` default to `main.soro`. `fmt` reindents source and checks bytecode equivalence before writing. `test` runs top-level blocks like the following on isolated, fresh hosts; calls inside one block share state.
+
+```soro
+test "increments persist" {
+    assert increment() == 1
+    assert increment() == 2
+}
+```
+
+The embedded runner currently handles zero-argument deployment and `u32`, `i128` and Boolean test literals. For accounts, constructors with arguments, events and multi-contract flows, see [the SDK integration tests](tests/conformance.rs).
+
+## Results
+
+All 16 paired scenarios ran on the official host against pinned Rust reference WASM. Soro produced smaller modules in **17 of 19** comparisons (median reduction **50.4%**). Across 19 metered operations median modeled CPU was **79.6%** of Rust. See [measurements](conformance/RESULTS.md) and [reproduction instructions](conformance/README.md) for scope and exceptions.
+
+The [counter](examples/counter.soro) compiled from source was [deployed to testnet](https://stellar.expert/explorer/testnet/tx/5b294069b3ee22682767acccbc056bcf8257819bce154369d7c66c3484f7fa4a). Two successive calls returned [1](https://stellar.expert/explorer/testnet/tx/d752424dfe08b572ac9f1b75299c83f8624564a9f491ba79dc5723c0a58fb025) and [2](https://stellar.expert/explorer/testnet/tx/13ea2fad60769e8c095f6b9597ec29817b80034c66f9bb244aaf332d1d7dd7f4).
+
+## Where to look
 
 - [Language proposal and source comparisons](reports/Designing%20Soro%20for%20Stellar.md)
 - [Compiler plan and acceptance criteria](PLAN.md)
+- [Implemented examples](examples): [per-user counter](examples/tallies.soro), [atomic swap](examples/swap.soro), [token](examples/token.soro), [pausable token](examples/harbor.soro), [liquidity pool](examples/liquidity_pool.soro)
+- [Lean 4 prototype and assumptions](spec/verification.md)
+
+The proposal includes future syntax. The examples are the executable reference. Current limits include fieldless enums, `try call` for void receipts, bundled modules (`Pause` and `Fungible`), `Ordered` specialization for `u32` and `i128`, and partial validation of nested data at the ABI boundary. Read-only analysis is conservative. The Lean emitter supports a subset and is not a proof of WASM correctness.
 
 ## Try the backend proof (M0)
 

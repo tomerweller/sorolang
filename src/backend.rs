@@ -490,9 +490,8 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     let mut imports = ImportSection::new();
     let mut ids = BTreeMap::new();
     for f in &c.functions {
-        let spec = spec(c, f)?;
         if f.public {
-            specs.extend(spec);
+            specs.extend(spec(c, f)?);
         }
         let (slots, ops) = Lower {
             contract: c,

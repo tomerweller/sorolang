@@ -8,5 +8,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo run --locked --example answer
+      - run: cargo run --locked -- new target/demo
+      - run: cargo run --locked -- test target/demo/main.soro
+      - run: cargo run --locked -- build target/demo/main.soro

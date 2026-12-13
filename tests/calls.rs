@@ -1,6 +1,26 @@
 use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val};
 
 #[test]
+fn square_root_covers_small_and_object_boundaries() {
+    use soroban_sdk::{Env as Sdk, IntoVal, Symbol as Sym};
+    let wasm = soro::compile("contract Roots { pub fn root(n: i128) -> i128 { return sqrt(n) } }")
+        .unwrap();
+    let e = Sdk::default();
+    let id = e.register(wasm.as_slice(), ());
+    let name = Sym::new(&e, "root");
+    for n in [0i128, 1, 2, 4, 123456789, (1 << 55) - 1, 1 << 55, i128::MAX] {
+        assert_eq!(
+            e.invoke_contract::<i128>(&id, &name, (n,).into_val(&e)),
+            n.isqrt()
+        );
+    }
+    assert!(
+        e.try_invoke_contract::<i128, soroban_sdk::Error>(&id, &name, (-1i128,).into_val(&e))
+            .is_err()
+    );
+}
+
+#[test]
 fn swap_settles_and_rolls_back_both_legs() {
     use soroban_sdk::{
         Address, Env as Sdk, IntoVal, Symbol as Sym, testutils::Address as _, token,

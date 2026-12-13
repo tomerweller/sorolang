@@ -36,6 +36,19 @@ Both WASM and future Lean 4 backends consume structured, typed contract IR **bef
 
 Push reviewed increments to `main`. Record test commands and evidence for each gate. A passing local host test is not evidence of testnet deployment.
 
+### Execution record
+
+The M0–M8 vertical prototypes have working demonstrations. Release gates below have broader criteria than the demonstrations.
+
+| Steps | Evidence |
+|---|---|
+| M0–M3 | [ABI tests](tests/contract.rs), [language tests](tests/language.rs), [source counter](examples/counter.soro). Protocol 30 testnet `CDKEZUFYWFHNPROBLRNBSWKE5HR3Q3AFBYOSDBXXHXVZ4WUSKIUU2FXN`, SHA-256 `2ff7e0510072ea48f8e839071bf38b9f1a5c0b2c718f4ee8106bb42d49b85360`; [deployment](https://stellar.expert/explorer/testnet/tx/5b294069b3ee22682767acccbc056bcf8257819bce154369d7c66c3484f7fa4a), [first call](https://stellar.expert/explorer/testnet/tx/d752424dfe08b572ac9f1b75299c83f8624564a9f491ba79dc5723c0a58fb025), [second call](https://stellar.expert/explorer/testnet/tx/13ea2fad60769e8c095f6b9597ec29817b80034c66f9bb244aaf332d1d7dd7f4). |
+| M4–M5 | [Records](examples/records.soro), [signed arithmetic, rollback and void receipts](tests/calls.rs), [IR](src/ir.rs). `soro analyze examples/records.soro` distinguishes reads, writes, deletes and TTL. |
+| M6–M7 | [SEP-41 client](tests/token.rs), [policies and negative compositions](tests/modules.rs), [Lean comparisons](tests/lean.rs). `approve` in Harbor writes grants only; the guard applies on local and exported mutation paths. |
+| M8 | [16 differential traces against 19 reference modules](conformance/README.md), [paired size, CPU, memory, footprint and source reports](conformance/RESULTS.md). Run `cargo test --locked` for local tests, `python conformance/build.py` then `python conformance/report.py` for paired runs. All three optional Lean traces passed under Lean 4.36.0. |
+
+Outstanding beyond these demonstrations: full nested ABI validation, recovery for non-void results, more general module and generic support, the wider OpenZeppelin suite, production tooling, assurance and developer studies. Live testnet evidence is for the M0 constant and source counter only. The measured scenarios are not a statement of equivalence for arbitrary inputs.
+
 ## Release gates
 
 ### 1. Technical proof
@@ -53,8 +66,8 @@ Stellar CLI 30.0.1, testnet protocol 30: [uploaded unchanged](https://stellar.ex
 - [ ] Public/private functions, constructors, static typing, local inference, checked arithmetic, structs, enums, pattern matching, optionals and contract errors.
 - [ ] Instance, persistent and temporary storage with explicit TTL operations. Distinguish missing, archived and incorrectly encoded values. Preserve key encodings across upgrades.
 - [ ] Full and scoped authorization, events, external calls and recoverable invocation errors. Distinguish a failed invocation from a successful call with an undecodable result.
-- [ ] Ship a standalone `soro` executable with `new`, `check`, `build`, `test` and `fmt`. No separate Rust, Cargo, LLVM, WASM, Node or Docker installation for users.
-- [ ] Compile and execute the MVP example suite, including SEP-41 and atomic swap. Achieve the source reduction targets below.
+- [ ] Ship a standalone `soro` executable with `new`, `check`, `build`, `test` and `fmt`. No separate Rust, Cargo, LLVM, WASM, Node or Docker installation for users. Local release build tested; binary distribution pending.
+- [x] Compile and execute the MVP example suite, including SEP-41 and atomic swap. Achieve the source reduction targets below on the measured corpus.
 
 ### 3. Production candidate
 

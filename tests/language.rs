@@ -22,6 +22,19 @@ impl Contract {
 }
 
 #[test]
+fn abi_conflicts_and_reserved_bindings_are_diagnostics() {
+    for src in [
+        "contract Bad { pub fn memory() -> String { return \"hi\" } }",
+        "contract Bad { pub fn __check_auth() {} }",
+        "contract Bad { pub fn lie(self: Address) { auth self } }",
+        "contract Bad { pub fn f() { let ledger_sequence = 0 } }",
+    ] {
+        assert!(soro::analyze(src).is_err());
+        assert!(soro::compile(src).is_err());
+    }
+}
+
+#[test]
 fn records_errors_and_ttl() {
     let src = include_str!("../examples/records.soro");
     let c = Contract::new(src);
