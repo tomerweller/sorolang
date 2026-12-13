@@ -1,3 +1,8 @@
+# Merging changes
+
+Agents may merge their completed changes automatically, including into `main`,
+without waiting for operator approval. Respect required checks and branch protections.
+
 # Writing for readers
 
 Write documentation, READMEs, release notes, and other written materials for
