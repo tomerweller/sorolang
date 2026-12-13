@@ -42,7 +42,10 @@ fn replay(inventory: &str) {
 
 #[test]
 fn stellar() {
-    replay(include_str!("../conformance/stellar-tests.txt"));
+    replay(concat!(
+        include_str!("../conformance/stellar-tests.txt"),
+        include_str!("../conformance/stellar-library-tests.txt")
+    ));
 }
 
 #[test]

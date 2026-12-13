@@ -289,6 +289,10 @@ impl Test<'_> {
                     .ok_or_else(|| format!("missing field {field}"))
             }
             ("@len", [Vec(Some(v))]) => Ok(U32(v.len() as u32)),
+            ("@get", [Vec(Some(v)), U32(i)]) => v
+                .get(*i as usize)
+                .cloned()
+                .ok_or_else(|| "index out of range".into()),
             ("@unordered", [Vec(Some(v))]) => {
                 let mut items = v.to_vec();
                 items.sort();
@@ -768,6 +772,9 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
         }
         base.storage.extend(fixture.storage);
         base.errors.extend(fixture.errors);
+        base.records.extend(fixture.records);
+        base.enums.extend(fixture.enums);
+        base.schemas.extend(fixture.schemas);
         let ir = crate::modules::expand(base)
             .and_then(crate::ir::check)
             .map_err(err)?;

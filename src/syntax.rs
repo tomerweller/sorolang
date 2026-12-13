@@ -227,7 +227,7 @@ impl<'a> Parser<'a> {
         }
         if n == "Vec" || n == "Option" {
             self.need("<")?;
-            let inner = if n == "Vec" && self.token() == "Vec" {
+            let inner = if self.token() == "Vec" {
                 self.need("Vec")?;
                 self.need("<")?;
                 let item = self.ident()?;
@@ -945,6 +945,8 @@ impl<'a> Parser<'a> {
                             self.ident()?
                         };
                         op = format!("empty_map$Map<{key},{value}>");
+                    } else if op == "none" && self.token() == "Vec" {
+                        op = format!("none${}", self.type_name()?);
                     } else {
                         op = format!("{}${}", op, self.ident()?);
                     }

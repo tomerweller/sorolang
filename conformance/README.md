@@ -50,7 +50,10 @@ the [delegation tests](../examples/modular_account.test.soro). Compare
   as the first step. See the [weighted policy](../examples/openzeppelin/weighted_threshold_policy.test.soro).
 
 `cargo test --locked --test upstream` compares the names that actually ran
-with the two inventories below. The initial ports use recorded calls, inputs,
+with the two SDK replay inventories below and the [Stellar library inventory](stellar-library-tests.txt).
+The library tests exercise the Privacy Pools Poseidon reduction, sibling paths,
+storage round trips, Groth16 proofs and packed encodings through test fixtures.
+They run separately from the upstream SDK contract replay. The initial contract ports use recorded calls, inputs,
 results and events from upstream SDK tests running the Soro WASMs, supplemented
 by explicit checks such as authorization trees and ledger restoration. Matching
 names does not establish assertion-by-assertion equivalence. Keep running the
