@@ -109,6 +109,9 @@ enum Op {
 enum Conversion {
     Widen,
     Narrow,
+    WidenUnsigned,
+    NarrowUnsigned,
+    ToUnsigned,
     Arithmetic(char),
 }
 
@@ -285,6 +288,21 @@ impl Lower<'_> {
                 return Ok(info.ty.clone());
             }
             Kind::Call | Kind::TryCall => return self.external(e),
+            Kind::Checked if info.ty == "u128" => {
+                for arg in &e.args {
+                    self.typed(arg, "u128")?;
+                    self.ops.push(Op::Convert(Conversion::WidenUnsigned));
+                }
+                self.host(match e.op.as_str() {
+                    "+" => "u256_add",
+                    "-" => "u256_sub",
+                    "*" => "u256_mul",
+                    "/" => "u256_div",
+                    _ => unreachable!(),
+                });
+                self.ops.push(Op::Convert(Conversion::NarrowUnsigned));
+                return Ok(info.ty.clone());
+            }
             Kind::Checked if info.ty == "i128" => {
                 self.wide(e)?;
                 return Ok(info.ty.clone());
@@ -322,19 +340,26 @@ impl Lower<'_> {
                 return Ok(info.ty.clone());
             }
             Kind::Value
-                if info.ty == "i128"
-                    && e.op.ends_with("i128")
+                if matches!(info.ty.as_str(), "i128" | "u128")
+                    && e.op.ends_with(&info.ty)
                     && e.op.as_bytes()[0].is_ascii_digit() =>
             {
                 let n = e.op[..e.op.len() - 4]
                     .replace('_', "")
-                    .parse::<i128>()
+                    .parse::<u128>()
                     .unwrap();
-                if n < (1 << 55) {
-                    self.push(I::I64Const(((n as i64) << 8) | 11))
+                let unsigned = info.ty == "u128";
+                if n < (1 << if unsigned { 56 } else { 55 }) {
+                    self.push(I::I64Const(
+                        ((n as i64) << 8) | if unsigned { 10 } else { 11 },
+                    ))
                 } else {
                     self.seq([I::I64Const((n >> 64) as i64), I::I64Const(n as i64)]);
-                    self.host("obj_from_i128_pieces")
+                    self.host(if unsigned {
+                        "obj_from_u128_pieces"
+                    } else {
+                        "obj_from_i128_pieces"
+                    })
                 }
                 return Ok(info.ty.clone());
             }

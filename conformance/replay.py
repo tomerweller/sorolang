@@ -66,6 +66,9 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/fungible-votes", "openzeppelin/fungible_votes", "ExampleContract"),
+        ("examples/fungible-governor/token", "openzeppelin/governance_token", "TokenContract"),
+        ("examples/fungible-governor-timelock/token", "openzeppelin/governance_token", "TokenContract"),
         ("examples/fungible-vault", "openzeppelin/fungible_vault", "ExampleContract"),
         ("examples/nft-consecutive", "openzeppelin/nft_consecutive", "ExampleContract"),
         ("examples/nft-enumerable", "openzeppelin/nft_enumerable", "ExampleContract"),
@@ -191,6 +194,33 @@ def policy_tests(tree, crate, binary, policy, client):
         lib.write("\n#[cfg(test)] mod test;\n")
 
 
+def votes_tests(tree, crate):
+    # Deploy the module directly to test the package's internal unit-moving
+    # API without exposing it in the production voting tokens.
+    module = ROOT / "stdlib/oz_votes.soro"
+    run(ROOT / "target/debug/soro", "build", module, "--protocol", "28")
+    shutil.copyfile(module.with_suffix(".wasm"), crate / "votes.wasm")
+    source = (tree / "packages/governance/src/votes/test.rs").read_text()
+    source = re.sub(r"use crate::votes::\{[^}]+\};",
+        'mod votes { soroban_sdk::contractimport!(file = "votes.wasm"); }', source)
+    source = source.replace("e.mock_all_auths();", "e.mock_all_auths_allowing_non_root_auth();")
+    source = source.replace("let (e, contract_address) = setup_env();", """
+    let (e, contract_address) = setup_env();
+    let votes = votes::Client::new(&e, &e.register(votes::WASM, ()));""")
+    source = source.replace("get_total_supply(&e)", "votes.get_total_supply()")
+    source = source.replace("get_checkpoint(&e, &CheckpointType::Account(alice.clone()), 0)",
+                            "votes.get_checkpoint(&Some(alice.clone()), &0)")
+    source = re.sub(r"\b(get_votes|get_delegate|get_voting_units|num_checkpoints|delegate)\(&e, ", r"votes.\1(", source)
+    source = re.sub(r"get_votes_at_checkpoint\(&e, (&\w+), (\d+)\)", r"votes.get_votes_at_checkpoint(\1, &\2)", source)
+    source = source.replace("get_total_supply_at_checkpoint(&e, ", "votes.get_total_supply_at_checkpoint(&")
+    source = re.sub(r"transfer_voting_units\(&e, ([^,]+), ([^,]+), ([^)]+)\)",
+        r"votes.transfer_voting_units(&\1.cloned(), &\2.cloned(), &\3)", source)
+    source = source.replace("&None.cloned()", "&None")
+    (crate / "src/package_votes.rs").write_text(source)
+    with (crate / "src/lib.rs").open("a") as lib:
+        lib.write("\n#[cfg(test)] mod package_votes;\n")
+
+
 def replay(tree, case, name, symbol):
     crate = tree / case
     manifest = crate / "Cargo.toml"
@@ -255,6 +285,8 @@ def replay(tree, case, name, symbol):
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
     test_args = ["--tests"]
+    if name == "openzeppelin/fungible_votes":
+        votes_tests(tree, crate)
     if name == "openzeppelin/ed25519_verifier":
         manifest, test_args = ed25519_tests(tree, binary)
     elif name == "openzeppelin/threshold_policy":

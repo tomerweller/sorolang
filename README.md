@@ -60,13 +60,15 @@ The [counter](examples/counter.soro) compiled from source was [deployed to testn
 
 The [Blend V2 examples](examples/blend) include a lending pool, factory and backstop with release-WASM differential tests. Soro supports `//` line comments and nested `/* block comments */`.
 
-The proposal includes future syntax. The examples are the executable reference. `match` supports fieldless enums and payload unions. An arm can bind all fields (`Custom(label, code) => code`) or ignore them by naming only the case. Bindings are local to the arm. See [the country policies](stdlib/oz_countries.soro) for nested matches. Tuple structs support construction and literal field indices (`get(entry, 0)`). Numeric enums are pass-through ABI types.
+The proposal includes future syntax. The examples are the executable reference. `match` supports fieldless enums and payload unions. An arm can bind all fields (`Custom(label, code) => code`) or ignore them by naming only the case. Bindings are local to the arm. See [the country policies](stdlib/oz_countries.soro) for nested matches. Tuple structs support construction and literal field indices (`get(entry, 0)`). Numeric enum variants use qualified names such as `RoyalCard.King`.
+
+[Voting checkpoints](stdlib/oz_votes.soro) use checked `u128` arithmetic. `as_u128(amount)` converts a nonnegative `i128` and traps on negative input. Transfers in one ledger replace the latest checkpoint; historical queries use a bounded binary search.
 
 `Map<K,V>` accepts named key and value types. See the [weighted multisig policy](examples/openzeppelin/weighted_threshold_policy.soro) for `keys`, `lookup`, and `put` with union keys. The [spending limit policy](examples/openzeppelin/spending_limit_policy.soro) uses `is_i128` to check a raw argument before decoding and `slice` to remove an expired vector prefix. Both import the schema-only `OzAccountTypes` module, which needs no initialization or operation policy.
 
 The [NFT module](stdlib/oz_nft.soro) shares transfers, approvals, and metadata across four collections. [Consecutive minting](examples/openzeppelin/nft_consecutive.soro) stores range endpoints in 3,200-token buckets. Its `u32` bitmap operations use `bit_and`, `bit_or`, `leading_zeros`, and `shift_right` (counts of 32 or more trap).
 
-Current limits include `try call` for void receipts and selected scalar results, bundled modules (`Pause`, `Fungible`, `OzFungible`, `OzAccess`, `OzCountries`, `OzOwnable`, `OzTokenBinder`, `OzAccountTypes`, `OzNft`), `Ordered` specialization for `u32` and `i128`, and partial validation of nested data at the ABI boundary. Read-only analysis is conservative. The Lean emitter supports a subset and is not a proof of WASM correctness.
+Current limits include `try call` for void receipts and selected scalar results, bundled modules (`Pause`, `Fungible`, `OzFungible`, `OzAccess`, `OzCountries`, `OzOwnable`, `OzTokenBinder`, `OzAccountTypes`, `OzNft`, `OzVotes`), `Ordered` specialization for `u32` and `i128`, and partial validation of nested data at the ABI boundary. Read-only analysis is conservative. The Lean emitter supports a subset and is not a proof of WASM correctness.
 
 Constructorless upgrades can reuse an initialized module with `module roles = OzAccess(existing)`. The compiler still requires an operation policy. The OpenZeppelin modules preserve SDK storage keys; see [the token migration](examples/openzeppelin/upgradeable_v2.soro) for moving legacy supply without overwriting intervening mints.
 

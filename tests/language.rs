@@ -43,6 +43,60 @@ fn map_lookups_validate_host_values_and_static_types() {
 }
 
 #[test]
+fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
+    let src = "contract Unsigned {
+        pub fn add(a:u128,b:u128)->u128 { return a+b }
+        pub fn sub(a:u128,b:u128)->u128 { return a-b }
+        pub fn mul(a:u128,b:u128)->u128 { return a*b }
+        pub fn div(a:u128,b:u128)->u128 { return a/b }
+        pub fn cast(a:i128)->u128 { return as_u128(a) }
+        pub fn max()->u128 { return 340282366920938463463374607431768211455u128 }
+    }";
+    let read = |c: &Contract, name, args: &[Val]| {
+        c.call(name, args)
+            .ok()
+            .map(|v| u128::try_from_val(&c.0, &v).unwrap())
+    };
+    let c = Contract::new(src);
+    assert_eq!(read(&c, "max", &[]), Some(u128::MAX));
+    let cases = [
+        0u128,
+        1,
+        2,
+        (1 << 56) - 1,
+        1 << 56,
+        (1 << 64) - 1,
+        1 << 64,
+        1 << 127,
+        u128::MAX,
+    ];
+    for a in cases {
+        // Keep each batch within an independent host budget.
+        let c = Contract::new(src);
+        for b in cases {
+            let args = [
+                Val::try_from_val(&c.0, &a).unwrap(),
+                Val::try_from_val(&c.0, &b).unwrap(),
+            ];
+            for (op, expected) in [
+                ("add", a.checked_add(b)),
+                ("sub", a.checked_sub(b)),
+                ("mul", a.checked_mul(b)),
+                ("div", a.checked_div(b)),
+            ] {
+                assert_eq!(read(&c, op, &args), expected, "{a} {op} {b}");
+            }
+        }
+    }
+    for n in [i128::MIN, -1, 0, 1, i128::MAX] {
+        assert_eq!(
+            read(&c, "cast", &[Val::try_from_val(&c.0, &n).unwrap()]),
+            u128::try_from(n).ok()
+        );
+    }
+}
+
+#[test]
 fn signed_operations_match_checked_rust() {
     let c = Contract::new(
         "contract Signed {

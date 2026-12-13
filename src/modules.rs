@@ -44,6 +44,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             "OzTokenBinder" => include_str!("../stdlib/oz_token_binder.soro"),
             "OzAccountTypes" => include_str!("../stdlib/oz_account_types.soro"),
             "OzNft" => include_str!("../stdlib/oz_nft.soro"),
+            "OzVotes" => include_str!("../stdlib/oz_votes.soro"),
             _ => return Err((at, format!("unknown module {lib}"))),
         };
         let m = parse(source).map_err(|(_, msg)| (at, msg))?;
@@ -106,7 +107,13 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             // Preserve its explicit keys and still reject collisions below.
             if !matches!(
                 lib.as_str(),
-                "OzFungible" | "OzAccess" | "OzCountries" | "OzOwnable" | "OzTokenBinder" | "OzNft"
+                "OzFungible"
+                    | "OzAccess"
+                    | "OzCountries"
+                    | "OzOwnable"
+                    | "OzTokenBinder"
+                    | "OzNft"
+                    | "OzVotes"
             ) {
                 st.key = format!("{alias}_{}", st.key);
             }

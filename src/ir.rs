@@ -166,6 +166,11 @@ impl Checker<'_> {
                 (Builtin, "void".into())
             }
             "@empty_bytes" if a.is_empty() => (Builtin, "Bytes".into()),
+            "@as_u128" if a.len() == 1 => {
+                self.typed(&mut a[0], "i128")?;
+                self.effects.insert("trap:arithmetic".into());
+                (Builtin, "u128".into())
+            }
             "@leading_zeros" if a.len() == 1 => {
                 self.typed(&mut a[0], "u32")?;
                 (Builtin, "u32".into())
@@ -516,6 +521,13 @@ impl Checker<'_> {
                     (Call, f.output.clone())
                 }
             }
+            _ if op.ends_with("u128") && op.as_bytes()[0].is_ascii_digit() => {
+                op[..op.len() - 4]
+                    .replace('_', "")
+                    .parse::<u128>()
+                    .map_err(|_| (at, "invalid u128 literal".into()))?;
+                (Value, "u128".into())
+            }
             _ if op.ends_with("i128") && op.as_bytes()[0].is_ascii_digit() => {
                 op[..op.len() - 4]
                     .replace('_', "")
@@ -539,7 +551,7 @@ impl Checker<'_> {
             }
             "+" | "-" | "*" | "/" => {
                 let t = self.expr(&mut a[0])?;
-                if !matches!(t.as_str(), "i128" | "u32" | "i32") {
+                if !matches!(t.as_str(), "i128" | "u128" | "u32" | "i32") {
                     return Err((at, "expected integer operands".into()));
                 }
                 self.typed(&mut a[1], &t)?;
@@ -548,6 +560,9 @@ impl Checker<'_> {
             }
             "==" | "!=" | "<" | "<=" | ">" | ">=" => {
                 let t = self.expr(&mut a[0])?;
+                if t.starts_with("Option<") && !matches!(op, "==" | "!=") {
+                    return Err((at, "options support only equality comparisons".into()));
+                }
                 self.typed(&mut a[1], &t)?;
                 (Compare, "bool".into())
             }
@@ -614,7 +629,14 @@ impl Checker<'_> {
             _ if op.starts_with('.') => {
                 let field = &op[1..];
                 let base = &mut a[0];
-                if let Some(v) = self.c.enums.get(&base.op) {
+                if let Some(Schema::Numeric(v)) = self.c.schemas.get(&base.op) {
+                    if !v.iter().any(|(n, _)| n == field) {
+                        return Err((at, "unknown numeric variant".into()));
+                    }
+                    let t = base.op.clone();
+                    mark(base, Value, &t);
+                    (Variant, t)
+                } else if let Some(v) = self.c.enums.get(&base.op) {
                     if !v.iter().any(|n| n == field) {
                         return Err((at, "unknown variant".into()));
                     }

@@ -29,7 +29,10 @@ the diff. The Ed25519 verifier and three multisig policies replay tests from
 mock frame and allow mocked authorization in the nested WASM call. Five
 weighted-policy tests use a test-only export of `calculate_weight`; the
 size comparison uses the production ABI. The spending-history entry size
-test writes directly to storage, as upstream does. Other package-level
+test writes directly to storage, as upstream does. The fungible votes row
+also includes the governance package's votes tests, run against a separate
+deployment of `OzVotes` so internal methods stay private on the tokens.
+Other package-level
 tests, standalone fuzz targets and doctests are outside these inventories.
 Passing the replay does not establish ABI or
 behavioral equivalence for untested inputs.

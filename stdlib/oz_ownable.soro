@@ -11,7 +11,7 @@ contract OzOwnable {
     error OwnerNotSet = 2100
     error TransferInProgress = 2101
     error NoPendingTransfer = 2200
-    error InvalidLiveUntilLedger = 2201
+    error InvalidOwnershipDeadline = 2201
     error InvalidPendingAccount = 2202
     error TransferExpired = 2203
 
@@ -33,7 +33,7 @@ contract OzOwnable {
         delete pending
     }
     fn nominate(new: Address, deadline: u32) {
-        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else InvalidLiveUntilLedger
+        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else InvalidOwnershipDeadline
         let ttl = deadline - ledger_sequence
         pending = PendingTransfer(new, deadline)
         extend pending(threshold: ttl, to: ttl)

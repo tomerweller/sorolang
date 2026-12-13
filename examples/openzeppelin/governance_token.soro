@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: MIT
+// Both v0.8.0 fungible-governor examples use the same token implementation.
+contract GovernanceToken {
+    module owner_role = OzOwnable()
+    policy owner_role { always: only_owner, transfer_ownership, accept_ownership, renounce_ownership }
+    export get_owner from owner_role
+    export transfer_ownership from owner_role
+    export accept_ownership from owner_role
+    export renounce_ownership from owner_role
+    module token = OzFungible()
+    policy token {
+        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer,
+            transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares
+    }
+    export balance from token
+    export allowance from token
+    export approve from token
+    export name from token
+    export symbol from token
+    export decimals from token
+    module votes = OzVotes()
+    policy votes {
+        always: get_delegate, get_voting_units, num_checkpoints, get_checkpoint, get_votes, get_total_supply,
+            get_votes_at_checkpoint, get_total_supply_at_checkpoint, delegate, transfer_voting_units
+    }
+    export get_delegate from votes
+    export get_votes from votes
+    export get_total_supply from votes
+    export get_votes_at_checkpoint from votes
+    export get_total_supply_at_checkpoint from votes
+    export delegate from votes
+    init(owner: Address) {
+        token.init()
+        votes.init()
+        token.set_metadata(7, "Governance Token", "GOV")
+        owner_role.init(owner)
+    }
+    pub fn mint(to: Address, amount: i128) {
+        owner_role.only_owner()
+        token.issue_untracked(to, amount)
+        votes.transfer_voting_units(none::<Address>(), some(to), as_u128(amount))
+    }
+    pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
+        token.transfer(from, to, amount)
+        votes.transfer_voting_units(some(from), some(address(to)), as_u128(amount))
+    }
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+        token.transfer_from(spender, from, to, amount)
+        votes.transfer_voting_units(some(from), some(to), as_u128(amount))
+    }
+}

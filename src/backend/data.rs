@@ -178,10 +178,11 @@ impl Lower<'_> {
             });
             return;
         }
-        let mixed = matches!(
-            t,
-            "Val" | "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256" | "OptionalId"
-        );
+        let mixed = t.starts_with("Option<")
+            || matches!(
+                t,
+                "Val" | "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256" | "OptionalId"
+            );
         if mixed {
             let (r, l) = (self.slot(), self.slot());
             self.seq([
@@ -482,6 +483,14 @@ impl Lower<'_> {
             _ if op.starts_with('.') => {
                 let field = &op[1..];
                 let base = &a[0];
+                if let Some(Schema::Numeric(variants)) = self.contract.schemas.get(&base.op) {
+                    let (_, value) = variants
+                        .iter()
+                        .find(|(n, _)| n == field)
+                        .ok_or((e.at, "unknown numeric variant".into()))?;
+                    self.push(I::I64Const((i64::from(*value) << 32) | 4));
+                    return Ok(Some(base.op.clone()));
+                }
                 if let Some(variants) = self.contract.enums.get(&base.op) {
                     if !variants.iter().any(|v| v == field) {
                         return Err((e.at, "unknown variant".into()));

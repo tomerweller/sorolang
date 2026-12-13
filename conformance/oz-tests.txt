@@ -52,9 +52,30 @@ examples/fungible-capped	openzeppelin/fungible_capped.soro	5
   test::mint_under_cap
   test::test_token_interface
 examples/fungible-governor/governor	PENDING
-examples/fungible-governor/token	PENDING
+examples/fungible-governor/token	openzeppelin/governance_token.soro	15
+  test::abstain_votes_count_toward_quorum
+  test::cancel_proposal
+  test::cannot_vote_after_voting_ends - should panic
+  test::cannot_vote_before_voting_starts - should panic
+  test::delegation_to_another_account
+  test::execute_fails_when_defeated - should panic
+  test::full_governance_lifecycle
+  test::initialization
+  test::multiple_proposals
+  test::proposal_defeated_when_against_votes_win
+  test::proposal_defeated_when_quorum_not_reached
+  test::propose_and_query_state
+  test::propose_fails_with_insufficient_voting_power - should panic
+  test::token_minting_and_delegation
+  test::voting_power_snapshot_at_proposal_creation
 examples/fungible-governor-timelock/governor	PENDING
-examples/fungible-governor-timelock/token	PENDING
+examples/fungible-governor-timelock/token	openzeppelin/governance_token.soro	6
+  test::cancel_queued_proposal
+  test::execute_fails_before_timelock_delay - should panic
+  test::execute_fails_when_caller_is_not_timelock - should panic
+  test::execute_fails_without_queue - should panic
+  test::full_governance_lifecycle_with_timelock
+  test::queue_fails_when_not_succeeded - should panic
 examples/fungible-merkle-airdrop	openzeppelin/fungible_merkle_airdrop.soro	4
   test::test_bad_claim
   test::test_claimed_not_reset
@@ -83,7 +104,50 @@ examples/fungible-vault	openzeppelin/fungible_vault.soro	12
   test::test_vault_redeem
   test::test_vault_withdraw
   test::test_withdraw_exceeds_max - should panic
-examples/fungible-votes	PENDING
+examples/fungible-votes	openzeppelin/fungible_votes.soro	43
+  package_votes::binary_search_with_many_checkpoints
+  package_votes::burn_all_voting_units
+  package_votes::burn_decreases_voting_units
+  package_votes::change_delegate
+  package_votes::checkpoints_created_on_delegation
+  package_votes::delegate_to_other
+  package_votes::delegate_to_same_delegate_errors - should panic
+  package_votes::delegate_to_self
+  package_votes::delegate_votes_overflow - should panic
+  package_votes::delegate_without_voting_units
+  package_votes::different_timestamps_create_new_checkpoints
+  package_votes::get_checkpoint_directly_panics_when_missing - should panic
+  package_votes::get_total_supply_at_checkpoint_at_current_timestamp - should panic
+  package_votes::get_total_supply_at_checkpoint_before_first_checkpoint
+  package_votes::get_total_supply_at_checkpoint_fails_for_future_ledger - should panic
+  package_votes::get_total_supply_at_checkpoint_future_timestamp - should panic
+  package_votes::get_total_supply_at_checkpoint_returns_historical_value
+  package_votes::get_votes_at_checkpoint_at_current_timestamp - should panic
+  package_votes::get_votes_at_checkpoint_before_first_checkpoint
+  package_votes::get_votes_at_checkpoint_fails_for_future_ledger - should panic
+  package_votes::get_votes_at_checkpoint_future_timestamp - should panic
+  package_votes::get_votes_at_checkpoint_returns_historical_value
+  package_votes::initial_state_has_zero_votes
+  package_votes::large_voting_power
+  package_votes::mint_does_not_create_votes_without_delegation
+  package_votes::mint_increases_voting_units
+  package_votes::mint_overflow_voting_units - should panic
+  package_votes::multiple_operations_same_timestamp_single_checkpoint
+  package_votes::receive_voting_units_after_delegation
+  package_votes::total_supply_checkpoint_updates_on_mint_burn
+  package_votes::transfer_moves_voting_units
+  package_votes::transfer_to_self_with_delegation
+  package_votes::transfer_updates_delegate_votes
+  package_votes::transfer_voting_units_insufficient_balance - should panic
+  package_votes::zero_transfer_is_noop
+  test::burn_all_tokens_zeroes_delegate_votes
+  test::burn_from_insufficient_allowance_panics - should panic
+  test::burn_from_updates_delegate_votes
+  test::burn_insufficient_balance_panics - should panic
+  test::burn_self_delegated_updates_votes
+  test::burn_updates_delegate_votes
+  test::mint_and_delegate_works
+  test::transfer_updates_delegate_votes
 examples/merkle-voting	openzeppelin/merkle_voting.soro	1
   test::test_merkle_voting
 examples/multisig-smart-account/account	PENDING
