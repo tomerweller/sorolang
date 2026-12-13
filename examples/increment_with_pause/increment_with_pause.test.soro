@@ -1,33 +1,33 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/increment_with_pause
 test "increment_with_pause::test_mock::test_notpaused" {
-    mock_auth()
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    assert init(address(1)) == unit
-    mock(address(1), 'paused', vec(), false)
+    env::mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert env::init(env::address(1)) == unit
+    env::mock(env::address(1), 'paused', env::vec(), false)
     assert increment() == 1
-    mock(address(1), 'paused', vec(), false)
+    env::mock(env::address(1), 'paused', env::vec(), false)
     assert increment() == 2
-    mock(address(1), 'paused', vec(), false)
+    env::mock(env::address(1), 'paused', env::vec(), false)
     assert increment() == 3
 }
 
 test "increment_with_pause::test_mock::test_paused" {
-    mock_auth()
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    assert init(address(1)) == unit
-    mock(address(1), 'paused', vec(), true)
-    assert fails(increment()) == error(1)
+    env::mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert env::init(env::address(1)) == unit
+    env::mock(env::address(1), 'paused', env::vec(), true)
+    assert env::fails(increment()) == env::error(1)
 }
 
 test "increment_with_pause::test_real::test" {
-    mock_auth()
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    assert deploy(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), "../pause/pause.soro") == unit
-    assert init(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c")) == unit
-    assert invoke_at(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 'set', false) == unit
+    env::mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert env::deploy(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), "../pause/pause.soro") == unit
+    assert env::init(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c")) == unit
+    assert env::invoke_at(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 'set', false) == unit
     assert increment() == 1
-    assert invoke_at(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 'set', true) == unit
-    assert fails(increment()) == error(1)
-    assert invoke_at(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 'set', false) == unit
+    assert env::invoke_at(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 'set', true) == unit
+    assert env::fails(increment()) == env::error(1)
+    assert env::invoke_at(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 'set', false) == unit
     assert increment() == 2
 }

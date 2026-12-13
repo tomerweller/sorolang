@@ -16,7 +16,7 @@ contract OzOwnable {
     error TransferExpired = 2203
 
     init(owner: Address) {
-        admin = owner
+        write admin = owner
     }
     pub view fn get_owner() -> Option<Address> { return optional(admin) }
     fn authorize() -> Address {
@@ -35,27 +35,27 @@ contract OzOwnable {
     fn nominate(new: Address, deadline: u32) {
         check deadline <= max_live_until_ledger && deadline >= ledger_sequence else InvalidOwnershipDeadline
         let ttl = deadline - ledger_sequence
-        pending = PendingTransfer(new, deadline)
+        write pending = PendingTransfer(address: new, live_until_ledger: deadline)
         extend pending(threshold: ttl, to: ttl)
     }
     pub fn transfer_ownership(new_owner: Address, live_until_ledger: u32) {
         let old = authorize()
-        let changed = if live_until_ledger == 0 { cancel(new_owner) } else { nominate(new_owner, live_until_ledger) }
-        emit(topics: ['ownership_transfer'], data: OwnershipTransfer(old, new_owner, live_until_ledger))
+        _ = if live_until_ledger == 0 { cancel(new_owner) } else { nominate(new_owner, live_until_ledger) }
+        emit(topics: ['ownership_transfer'], data: OwnershipTransfer(old_owner: old, new_owner: new_owner, live_until_ledger: live_until_ledger))
     }
     pub fn accept_ownership() {
         let p = require pending else NoPendingTransfer
         check ledger_sequence <= p.live_until_ledger else TransferExpired
         auth p.address
         delete pending
-        admin = p.address
-        emit(topics: ['ownership_transfer_completed'], data: OwnershipTransferCompleted(p.address))
+        write admin = p.address
+        emit(topics: ['ownership_transfer_completed'], data: OwnershipTransferCompleted(new_owner: p.address))
     }
     pub fn renounce_ownership() {
         let old = authorize()
         check !present(pending) || ledger_sequence > (require pending else trap).live_until_ledger else TransferInProgress
         delete pending
         delete admin
-        emit(topics: ['ownership_renounced'], data: OwnershipRenounced(old))
+        emit(topics: ['ownership_renounced'], data: OwnershipRenounced(old_owner: old))
     }
 }

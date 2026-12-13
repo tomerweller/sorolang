@@ -10,9 +10,9 @@
     persistent positions[u32]: u32 key 'OwnerTokensIndex'
     persistent tokens[u32]: u32 key 'GlobalTokens'
     persistent indices[u32]: u32 key 'GlobalTokensIndex'
-    pub view fn total_supply() -> u32 { return supply ?? 0 }
+    pub view fn total_supply() -> u32 { return read_or(supply, 0) }
     pub fn get_owner_token_id(owner: Address, index: u32) -> u32 {
-        let key = OwnerTokensKey(owner, index)
+        let key = OwnerTokensKey(owner: owner, index: index)
         let id = require owned[key] else TokenNotFoundInOwnerList
         extend owned[key](threshold: 501120, to: 518400)
         return id
@@ -23,8 +23,8 @@
         return id
     }
     fn link(owner: Address, pos: u32, id: u32) {
-        owned[OwnerTokensKey(owner, pos)] = id
-        positions[id] = pos
+        write owned[OwnerTokensKey(owner: owner, index: pos)] = id
+        write positions[id] = pos
     }
     fn append(owner: Address, id: u32) {
         let count = balance(owner)
@@ -38,7 +38,7 @@
         extend positions[id](threshold: 501120, to: 518400)
         let last = balance(owner)
         if pos != last { link(owner, pos, get_owner_token_id(owner, last)) }
-        delete owned[OwnerTokensKey(owner, last)]
+        delete owned[OwnerTokensKey(owner: owner, index: last)]
         delete positions[id]
     }
     fn move_index(from: Address, to: Address, id: u32) {
@@ -58,12 +58,12 @@
         let count = total_supply()
         check count > 0 else MathOverflow
         let last = count - 1
-        supply = last
+        write supply = last
         let pos = require indices[id] else TokenNotFoundInGlobalList
         extend indices[id](threshold: 501120, to: 518400)
         let moved = get_token_id(last)
-        tokens[pos] = moved
-        indices[moved] = pos
+        write tokens[pos] = moved
+        write indices[moved] = pos
         delete tokens[last]
         delete indices[id]
     }

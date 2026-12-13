@@ -1,96 +1,96 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/timelock
 test "timelock::test::test_deposit_after_claim_not_possible" {
-    mock_auth()
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
-    ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
-    assert invoke_at(token_1, 'set_admin', address(5)) == unit
-    assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
-    assert events() == vec(vec(token_1, vec('mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
-    assert init() == unit
-    assert deposit(address(1), token_1, 800i128, vec(address(2)), map('kind', vec('After'), 'timestamp', 12344u64)) == unit
-    assert claim(address(2)) == unit
-    assert invoke_at(token_1, 'balance', address(2)) == 800i128
-    assert fails(deposit(address(1), token_1, 200i128, vec(address(2)), map('kind', vec('After'), 'timestamp', 12344u64))) == xdr("000000020000000100000006")
+    env::mock_auth()
+    env::target(env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    env::ledger(0, 12345u64)
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
+    assert token_1 == env::address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    assert env::invoke_at(token_1, 'set_admin', env::address(5)) == unit
+    assert env::invoke_at(token_1, 'mint', env::address(1), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
+    assert env::init() == unit
+    assert deposit(env::address(1), token_1, 800i128, env::vec(env::address(2)), env::map('kind', env::vec('After'), 'timestamp', 12344u64)) == unit
+    assert claim(env::address(2)) == unit
+    assert env::invoke_at(token_1, 'balance', env::address(2)) == 800i128
+    assert env::fails(deposit(env::address(1), token_1, 200i128, env::vec(env::address(2)), env::map('kind', env::vec('After'), 'timestamp', 12344u64))) == env::xdr("000000020000000100000006")
 }
 
 test "timelock::test::test_deposit_and_claim" {
-    mock_auth()
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
-    ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
-    assert invoke_at(token_1, 'set_admin', address(5)) == unit
-    assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
-    assert events() == vec(vec(token_1, vec('mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
-    assert init() == unit
-    assert deposit(address(1), token_1, 800i128, vec(address(2), address(3)), map('kind', vec('Before'), 'timestamp', 12346u64)) == unit
-    assert auths() == vec(vec(address(1), vec(self, 'deposit', vec(address(1), token_1, 800i128, vec(address(2), address(3)), map('kind', vec('Before'), 'timestamp', 12346u64)), vec(vec(token_1, 'transfer', vec(address(1), self, 800i128), vec())))))
-    assert invoke_at(token_1, 'balance', address(1)) == 200i128
-    assert invoke_at(token_1, 'balance', self) == 800i128
-    assert invoke_at(token_1, 'balance', address(3)) == 0i128
-    assert claim(address(3)) == unit
-    assert auths() == vec(vec(address(3), vec(self, 'claim', vec(address(3)), vec())))
-    assert invoke_at(token_1, 'balance', address(1)) == 200i128
-    assert invoke_at(token_1, 'balance', self) == 0i128
-    assert invoke_at(token_1, 'balance', address(3)) == 800i128
+    env::mock_auth()
+    env::target(env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    env::ledger(0, 12345u64)
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
+    assert token_1 == env::address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    assert env::invoke_at(token_1, 'set_admin', env::address(5)) == unit
+    assert env::invoke_at(token_1, 'mint', env::address(1), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
+    assert env::init() == unit
+    assert deposit(env::address(1), token_1, 800i128, env::vec(env::address(2), env::address(3)), env::map('kind', env::vec('Before'), 'timestamp', 12346u64)) == unit
+    assert env::auths() == env::vec(env::vec(env::address(1), env::vec(self, 'deposit', env::vec(env::address(1), token_1, 800i128, env::vec(env::address(2), env::address(3)), env::map('kind', env::vec('Before'), 'timestamp', 12346u64)), env::vec(env::vec(token_1, 'transfer', env::vec(env::address(1), self, 800i128), env::vec())))))
+    assert env::invoke_at(token_1, 'balance', env::address(1)) == 200i128
+    assert env::invoke_at(token_1, 'balance', self) == 800i128
+    assert env::invoke_at(token_1, 'balance', env::address(3)) == 0i128
+    assert claim(env::address(3)) == unit
+    assert env::auths() == env::vec(env::vec(env::address(3), env::vec(self, 'claim', env::vec(env::address(3)), env::vec())))
+    assert env::invoke_at(token_1, 'balance', env::address(1)) == 200i128
+    assert env::invoke_at(token_1, 'balance', self) == 0i128
+    assert env::invoke_at(token_1, 'balance', env::address(3)) == 800i128
 }
 
 test "timelock::test::test_double_claim_not_possible" {
-    mock_auth()
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
-    ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
-    assert invoke_at(token_1, 'set_admin', address(5)) == unit
-    assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
-    assert events() == vec(vec(token_1, vec('mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
-    assert init() == unit
-    assert deposit(address(1), token_1, 800i128, vec(address(2)), map('kind', vec('Before'), 'timestamp', 12346u64)) == unit
-    assert claim(address(2)) == unit
-    assert invoke_at(token_1, 'balance', address(2)) == 800i128
-    assert fails(claim(address(2))) == xdr("000000020000000100000006")
+    env::mock_auth()
+    env::target(env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    env::ledger(0, 12345u64)
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
+    assert token_1 == env::address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    assert env::invoke_at(token_1, 'set_admin', env::address(5)) == unit
+    assert env::invoke_at(token_1, 'mint', env::address(1), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
+    assert env::init() == unit
+    assert deposit(env::address(1), token_1, 800i128, env::vec(env::address(2)), env::map('kind', env::vec('Before'), 'timestamp', 12346u64)) == unit
+    assert claim(env::address(2)) == unit
+    assert env::invoke_at(token_1, 'balance', env::address(2)) == 800i128
+    assert env::fails(claim(env::address(2))) == env::xdr("000000020000000100000006")
 }
 
 test "timelock::test::test_double_deposit_not_possible" {
-    mock_auth()
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
-    ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
-    assert invoke_at(token_1, 'set_admin', address(5)) == unit
-    assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
-    assert events() == vec(vec(token_1, vec('mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
-    assert init() == unit
-    assert deposit(address(1), token_1, 1i128, vec(address(2)), map('kind', vec('Before'), 'timestamp', 12346u64)) == unit
-    assert fails(deposit(address(1), token_1, 1i128, vec(address(2)), map('kind', vec('Before'), 'timestamp', 12346u64))) == xdr("000000020000000100000006")
+    env::mock_auth()
+    env::target(env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    env::ledger(0, 12345u64)
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
+    assert token_1 == env::address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    assert env::invoke_at(token_1, 'set_admin', env::address(5)) == unit
+    assert env::invoke_at(token_1, 'mint', env::address(1), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
+    assert env::init() == unit
+    assert deposit(env::address(1), token_1, 1i128, env::vec(env::address(2)), env::map('kind', env::vec('Before'), 'timestamp', 12346u64)) == unit
+    assert env::fails(deposit(env::address(1), token_1, 1i128, env::vec(env::address(2)), env::map('kind', env::vec('Before'), 'timestamp', 12346u64))) == env::xdr("000000020000000100000006")
 }
 
 test "timelock::test::test_out_of_time_bound_claim_not_possible" {
-    mock_auth()
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
-    ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
-    assert invoke_at(token_1, 'set_admin', address(5)) == unit
-    assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
-    assert events() == vec(vec(token_1, vec('mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
-    assert init() == unit
-    assert deposit(address(1), token_1, 800i128, vec(address(2)), map('kind', vec('After'), 'timestamp', 12346u64)) == unit
-    assert fails(claim(address(2))) == xdr("000000020000000100000006")
+    env::mock_auth()
+    env::target(env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    env::ledger(0, 12345u64)
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
+    assert token_1 == env::address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    assert env::invoke_at(token_1, 'set_admin', env::address(5)) == unit
+    assert env::invoke_at(token_1, 'mint', env::address(1), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
+    assert env::init() == unit
+    assert deposit(env::address(1), token_1, 800i128, env::vec(env::address(2)), env::map('kind', env::vec('After'), 'timestamp', 12346u64)) == unit
+    assert env::fails(claim(env::address(2))) == env::xdr("000000020000000100000006")
 }
 
 test "timelock::test::test_unauthorized_claim_not_possible" {
-    mock_auth()
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
-    ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
-    assert invoke_at(token_1, 'set_admin', address(5)) == unit
-    assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
-    assert events() == vec(vec(token_1, vec('mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
-    assert init() == unit
-    assert deposit(address(1), token_1, 800i128, vec(address(2), address(3)), map('kind', vec('Before'), 'timestamp', 12346u64)) == unit
-    assert fails(claim(address(4))) == xdr("000000020000000100000006")
+    env::mock_auth()
+    env::target(env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    env::ledger(0, 12345u64)
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
+    assert token_1 == env::address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    assert env::invoke_at(token_1, 'set_admin', env::address(5)) == unit
+    assert env::invoke_at(token_1, 'mint', env::address(1), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"), 1000i128))
+    assert env::init() == unit
+    assert deposit(env::address(1), token_1, 800i128, env::vec(env::address(2), env::address(3)), env::map('kind', env::vec('Before'), 'timestamp', 12346u64)) == unit
+    assert env::fails(claim(env::address(4))) == env::xdr("000000020000000100000006")
 }

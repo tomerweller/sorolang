@@ -1,7 +1,42 @@
 use super::*;
+fn signed_literal(op: &str) -> bool {
+    op.strip_prefix('-')
+        .unwrap_or(op)
+        .starts_with(|c: char| c.is_ascii_digit())
+}
 impl Checker<'_> {
     pub(super) fn expr(&mut self, e: &mut Expr) -> Result<Type> {
         use Kind::*;
+        if e.op.starts_with("..") || e.op.starts_with(':') {
+            return Err((
+                e.at,
+                "named fields and updates require a record constructor".into(),
+            ));
+        }
+        if let Some(value) = self.c.constants.get(&e.op) {
+            e.op = value.clone();
+        }
+        if e.op == "neg:" {
+            let at = e.at;
+            let operand = self.expr(&mut e.args[0])?;
+            if !matches!(operand.as_str(), "i32" | "i128") {
+                return Err((at, "negation requires a signed integer".into()));
+            }
+            e.op = "-".into();
+            e.args.insert(
+                0,
+                Expr {
+                    op: format!("0{}", operand.as_str()),
+                    args: vec![],
+                    at,
+                    info: None,
+                },
+            );
+            self.typed(&mut e.args[0], &operand)?;
+            self.effects.insert("trap:arithmetic".into());
+            mark(e, Checked, &operand);
+            return Ok(operand);
+        }
         let a = &mut e.args;
         let at = e.at;
         let op = e.op.as_str();
@@ -64,7 +99,7 @@ impl Checker<'_> {
             }
             _ if op.starts_with("@empty_map$") && a.is_empty() => {
                 let ty = generic.unwrap();
-                if !valid_type(self.c, ty) {
+                if map_types(ty).is_none() || !valid_type(self.c, ty) {
                     return Err((at, "invalid map entry type".into()));
                 }
                 (builtin(), ty.into())
@@ -87,8 +122,10 @@ impl Checker<'_> {
                 (builtin(), key.clone().vector())
             }
             "@values" => {
-                for arg in a {
-                    self.expr(arg)?;
+                for arg in a.iter_mut() {
+                    if self.expr(arg)? == "void" {
+                        return Err((arg.at, "void is not a value".into()));
+                    }
                 }
                 (builtin(), "Vec<Val>".into())
             }
@@ -197,9 +234,9 @@ impl Checker<'_> {
                 mark(&mut a[2], LocalCall, &acc);
                 (builtin(), acc)
             }
-            "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@deploy" | "@verify_ed25519"
-            | "@verify_secp256r1" | "@bytes" | "@slice" | "@g1_add" | "@g1_mul" | "@g1_neg"
-            | "@vec_set" | "@index_of" => {
+            "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@host::deploy"
+            | "@verify_ed25519" | "@verify_secp256r1" | "@bytes" | "@slice" | "@g1_add"
+            | "@g1_mul" | "@g1_neg" | "@vec_set" | "@index_of" => {
                 let types = a
                     .iter_mut()
                     .map(|arg| self.expr(arg))
@@ -207,7 +244,9 @@ impl Checker<'_> {
                 let names = types.iter().map(Type::as_str).collect::<Vec<_>>();
                 let mut kind = builtin();
                 let t: Type = match (op, names.as_slice()) {
-                    ("@vec", [first, ..]) if names.iter().all(|s| s == first) => {
+                    ("@vec", [first, ..])
+                        if *first != "void" && names.iter().all(|s| s == first) =>
+                    {
                         types[0].clone().vector()
                     }
                     ("@len", [_]) if types[0].item().is_some() => "u32".into(),
@@ -229,6 +268,10 @@ impl Checker<'_> {
                     ("@get", [_, "u32"]) if types[0].item().is_some() => {
                         types[0].item().unwrap().clone()
                     }
+                    ("@get", ["Bytes", "u32"]) => {
+                        kind = Builtin(Op::ByteAt);
+                        "u32".into()
+                    }
                     ("@get", [v, "u32"]) => {
                         let index = a[1].op.replace('_', "").parse::<usize>().map_err(|_| {
                             (at, "tuple field requires a literal index".to_string())
@@ -245,7 +288,7 @@ impl Checker<'_> {
                     }
                     ("@remove", [_, "u32"]) if types[0].item().is_some() => types[0].clone(),
                     ("@bytes", [t]) if *t == "String" || byte_length(t).is_some() => "Bytes".into(),
-                    ("@deploy", ["Bytes32", "Bytes32", args])
+                    ("@host::deploy", ["Bytes32", "Bytes32", args])
                         if *args == "Vec<Val>" || args.starts_with("Tuple<") =>
                     {
                         self.effects.insert("deploy".into());
@@ -260,8 +303,21 @@ impl Checker<'_> {
                 };
                 (kind, t)
             }
-            _ if op.ends_with("i32") && op.as_bytes()[0].is_ascii_digit() => {
+            _ if op.as_bytes()[0].is_ascii_digit() && op.ends_with("u64") => {
+                op[..op.len() - 3]
+                    .parse::<u64>()
+                    .map_err(|_| (at, "invalid u64 literal".into()))?;
+                (Value, "u64".into())
+            }
+            _ if signed_literal(op) && op.ends_with("i64") => {
+                op[..op.len() - 3]
+                    .parse::<i64>()
+                    .map_err(|_| (at, "invalid i64 literal".into()))?;
+                (Value, "i64".into())
+            }
+            _ if op.ends_with("i32") && signed_literal(op) => {
                 let value = op[..op.len() - 3]
+                    .replace('_', "")
                     .parse::<i32>()
                     .map_err(|_| (at, "invalid i32 literal".into()))?;
                 (Builtin(Op::I32(value)), "i32".into())
@@ -276,6 +332,9 @@ impl Checker<'_> {
                     .iter_mut()
                     .map(|arg| self.expr(arg))
                     .collect::<Result<Vec<_>>>()?;
+                if parts.iter().any(|p| p.as_str() == "void") {
+                    return Err((at, "void cannot be a tuple field".into()));
+                }
                 (Construct, Type::tuple(parts))
             }
             "@address" | "@muxed_id" => {
@@ -322,20 +381,20 @@ impl Checker<'_> {
                     .map_err(|_| (at, "invalid u128 literal".into()))?;
                 (Value, "u128".into())
             }
-            _ if op.ends_with("i128") && op.as_bytes()[0].is_ascii_digit() => {
+            _ if op.ends_with("i128") && signed_literal(op) => {
                 op[..op.len() - 4]
                     .replace('_', "")
                     .parse::<i128>()
                     .map_err(|_| (at, "invalid i128 literal".into()))?;
                 (Value, "i128".into())
             }
-            _ if op == "??" || op.starts_with("require:") => {
+            _ if (op == "@read_or" && a.len() == 2) || op.starts_with("require:") => {
                 let target = &mut a[0];
                 let name = target.op.trim_start_matches('#').to_string();
                 let t = self.key(&name, &mut target.args, at)?;
                 self.effects.insert(format!("read:{name}"));
                 mark(target, Read, &format!("Option<{t}>"));
-                if op == "??" {
+                if op == "@read_or" {
                     self.typed(&mut a[1], &t)?;
                     (Default, t.as_str().into())
                 } else {
@@ -343,7 +402,7 @@ impl Checker<'_> {
                     (Require, t.as_str().into())
                 }
             }
-            "+" | "-" | "*" | "/" => {
+            "+" | "-" | "*" | "/" | "%" => {
                 let t = self.expr(&mut a[0])?;
                 if !matches!(t.as_str(), "i128" | "u128" | "u32" | "i32") {
                     return Err((at, "expected integer operands".into()));
@@ -361,15 +420,20 @@ impl Checker<'_> {
                 (Compare, "bool".into())
             }
             "!" | "&&" | "||" => {
-                for arg in a {
+                for arg in a.iter_mut() {
                     self.typed(arg, "bool")?
                 }
                 (Logic, "bool".into())
             }
             "if:" => {
                 self.typed(&mut a[0], "bool")?;
-                let t = self.expr(&mut a[1])?;
-                self.typed(&mut a[2], &t)?;
+                let (first, other) = if a[1].op.starts_with("fail:") {
+                    (2, 1)
+                } else {
+                    (1, 2)
+                };
+                let t = self.expr(&mut a[first])?;
+                self.typed(&mut a[other], &t)?;
                 (Branch, t)
             }
             "match:" => {
@@ -377,7 +441,7 @@ impl Checker<'_> {
                 let mut variants = self
                     .c
                     .variants(&t)
-                    .ok_or((at, "match needs an enum or union".into()))?;
+                    .ok_or((at, "match needs an enum, union or option".into()))?;
                 let mut result: Option<Type> = None;
                 for arm in &mut a[1..] {
                     let i = variants
@@ -385,18 +449,34 @@ impl Checker<'_> {
                         .position(|n| n == &arm.op)
                         .ok_or((arm.at, "unknown or repeated variant".into()))?;
                     variants.remove(i);
+                    let fields = match self.c.schemas.get(t.as_str()) {
+                        Some(Schema::Union(cases)) => {
+                            cases.iter().find(|(n, _)| n == &arm.op).unwrap().1.clone()
+                        }
+                        _ if arm.op == "Some" => {
+                            option_inner(&t).map(String::from).into_iter().collect()
+                        }
+                        _ => vec![],
+                    };
+                    let discard = arm.args.get(1).is_some_and(|a| a.op == "..");
+                    if discard {
+                        if fields.is_empty() {
+                            return Err((arm.at, "case has no payload".into()));
+                        }
+                        arm.args.truncate(1);
+                    }
                     let (body, bindings) = arm.args.split_first_mut().unwrap();
-                    if !bindings.is_empty() {
-                        let Some(Schema::Union(cases)) = self.c.schemas.get(t.as_str()) else {
-                            return Err((arm.at, "only union cases have payloads".into()));
-                        };
-                        let (_, fields) = cases.iter().find(|(n, _)| n == &arm.op).unwrap();
+                    if !discard {
                         if fields.len() != bindings.len() {
-                            return Err((arm.at, "wrong number of payload bindings".into()));
+                            return Err((
+                                arm.at,
+                                "bind every payload field or explicitly discard with (..)".into(),
+                            ));
                         }
                         for (binding, field) in bindings.iter_mut().zip(fields) {
                             let n = &binding.op;
                             if reserved(n)
+                                || self.c.constants.contains_key(n)
                                 || self.c.storage.contains_key(n)
                                 || self
                                     .locals
@@ -405,8 +485,14 @@ impl Checker<'_> {
                             {
                                 return Err((binding.at, "duplicate binding".into()));
                             }
-                            mark(binding, Value, field);
+                            mark(binding, Value, &field);
                         }
+                    }
+                    if body.op.starts_with("fail:") {
+                        for binding in bindings {
+                            self.locals.remove(&binding.op);
+                        }
+                        continue;
                     }
                     let t = self.expr(body)?;
                     for binding in bindings {
@@ -421,7 +507,14 @@ impl Checker<'_> {
                 if !variants.is_empty() {
                     return Err((at, format!("missing variants: {}", variants.join(", "))));
                 }
-                (Match, result.unwrap())
+                let result = result.ok_or((at, "match needs a value arm".into()))?;
+                for arm in &mut a[1..] {
+                    if arm.args[0].op.starts_with("fail:") {
+                        self.typed(&mut arm.args[0], &result)?;
+                        mark(arm, Branch, &result);
+                    }
+                }
+                (Match, result)
             }
             _ if op.starts_with('.') => {
                 let field = &op[1..];
@@ -470,6 +563,54 @@ impl Checker<'_> {
             _ if op.starts_with('@') => {
                 let n = &op[1..];
                 if let Some(fields) = self.c.records.get(n) {
+                    {
+                        let mut values = std::mem::take(a);
+                        let base = values
+                            .last()
+                            .and_then(|v| v.op.strip_prefix(".."))
+                            .map(str::to_owned);
+                        if let Some(base) = &base {
+                            if self.locals.get(base).map(Type::as_str) != Some(n) {
+                                return Err((
+                                    at,
+                                    "record update requires a local of the same type".into(),
+                                ));
+                            }
+                            values.pop();
+                        }
+                        let mut values = values.into_iter().peekable();
+                        for (field, _) in fields {
+                            if values
+                                .peek()
+                                .is_some_and(|v| v.op.strip_prefix(':') == Some(field))
+                            {
+                                a.push(values.next().unwrap().args.remove(0));
+                            } else if let Some(base) = &base {
+                                a.push(Expr {
+                                    at,
+                                    op: format!(".{field}"),
+                                    args: vec![Expr {
+                                        at,
+                                        op: base.clone(),
+                                        args: vec![],
+                                        info: None,
+                                    }],
+                                    info: None,
+                                });
+                            } else {
+                                return Err((
+                                    at,
+                                    format!("expected field `{field}` in declaration order"),
+                                ));
+                            }
+                        }
+                        if values.next().is_some() {
+                            return Err((
+                                at,
+                                "unexpected, repeated or out-of-order record field".into(),
+                            ));
+                        }
+                    }
                     self.args(a, fields, at)?;
                     (Construct, n.into())
                 } else if let Some(Schema::Tuple(fields)) = self.c.schemas.get(n) {
@@ -509,6 +650,16 @@ impl Checker<'_> {
                     .clone(),
             ),
         };
+        if matches!(kind, Builtin(_) | Default | Construct | Field)
+            && op.starts_with('@')
+            && self
+                .c
+                .functions
+                .iter()
+                .any(|f| op[1..] == f.name && f.params.len() == a.len())
+        {
+            return Err((at, format!("ambiguous builtin call `{}`", &op[1..])));
+        }
         match kind {
             Builtin(_) if generic.is_some() => e.op.truncate(name.len()),
             Call | TryCall | Require => e.op = op.split_once(':').unwrap().1.into(),

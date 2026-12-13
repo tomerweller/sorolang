@@ -3,57 +3,57 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/confidential/allowlist-policy
 
 test "examples/confidential/allowlist-policy::test::allow_and_disallow_round_trip" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert allowed(address(4)) == false
-    assert allow(address(4), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_allowed', address(4)), map()))
-    assert allowed(address(4)) == true
-    assert disallow(address(4), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_disallowed', address(4)), map()))
-    assert allowed(address(4)) == false
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert allowed(env::address(4)) == false
+    assert allow(env::address(4), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(4)), env::map()))
+    assert allowed(env::address(4)) == true
+    assert disallow(env::address(4), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_disallowed', env::address(4)), env::map()))
+    assert allowed(env::address(4)) == false
 }
 
 test "examples/confidential/allowlist-policy::test::allow_by_non_manager_panics" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert fails(allow(address(4), address(1))) == error(2000)
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert env::fails(allow(env::address(4), env::address(1))) == env::error(2000)
 }
 
 test "examples/confidential/allowlist-policy::test::disallow_by_non_manager_panics" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert allow(address(4), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_allowed', address(4)), map()))
-    assert fails(disallow(address(4), address(5))) == error(2000)
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert allow(env::address(4), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(4)), env::map()))
+    assert env::fails(disallow(env::address(4), env::address(5))) == env::error(2000)
 }
 
 test "examples/confidential/allowlist-policy::test::is_authorized_follows_membership_for_every_token" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert is_authorized(address(4), address(6)) == false
-    assert allow(address(4), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_allowed', address(4)), map()))
-    assert is_authorized(address(4), address(6)) == true
-    assert is_authorized(address(4), address(7)) == true
-    assert is_authorized(address(5), address(6)) == false
-    assert disallow(address(4), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_disallowed', address(4)), map()))
-    assert is_authorized(address(4), address(6)) == false
-    assert is_authorized(address(4), address(7)) == false
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert is_authorized(env::address(4), env::address(6)) == false
+    assert allow(env::address(4), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(4)), env::map()))
+    assert is_authorized(env::address(4), env::address(6)) == true
+    assert is_authorized(env::address(4), env::address(7)) == true
+    assert is_authorized(env::address(5), env::address(6)) == false
+    assert disallow(env::address(4), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_disallowed', env::address(4)), env::map()))
+    assert is_authorized(env::address(4), env::address(6)) == false
+    assert is_authorized(env::address(4), env::address(7)) == false
 }
 
 test "examples/confidential/allowlist-policy::test::repeated_allow_and_disallow_are_no_ops" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert allow(address(4), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_allowed', address(4)), map()))
-    assert allow(address(4), address(2)) == unit
-    assert allowed(address(4)) == true
-    assert disallow(address(4), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_disallowed', address(4)), map()))
-    assert disallow(address(4), address(2)) == unit
-    assert allowed(address(4)) == false
-    assert disallow(address(5), address(2)) == unit
-    assert allowed(address(5)) == false
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert allow(env::address(4), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(4)), env::map()))
+    assert allow(env::address(4), env::address(2)) == unit
+    assert allowed(env::address(4)) == true
+    assert disallow(env::address(4), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_disallowed', env::address(4)), env::map()))
+    assert disallow(env::address(4), env::address(2)) == unit
+    assert allowed(env::address(4)) == false
+    assert disallow(env::address(5), env::address(2)) == unit
+    assert allowed(env::address(5)) == false
 }

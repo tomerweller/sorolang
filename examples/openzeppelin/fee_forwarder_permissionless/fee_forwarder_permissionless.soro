@@ -23,9 +23,9 @@ contract FeeForwarder {
         if relayer != self { pay(fee_token, relayer, fee_amount) }
         let remaining = max_fee_amount - fee_amount
         if remaining > 0i128 { pay(fee_token, user, remaining) }
-        emit(topics: ['fee_collected', user, relayer], data: FeeCollected(fee_token, fee_amount))
+        emit(topics: ['fee_collected', user, relayer], data: FeeCollected(token: fee_token, amount: fee_amount))
         let result = invoke(target_contract, target_fn, target_args)
-        emit(topics: ['forward_executed', user, target_contract], data: ForwardExecuted(target_fn, target_args))
+        emit(topics: ['forward_executed', user, target_contract], data: ForwardExecuted(target_fn: target_fn, target_args: target_args))
         return result
     }
 }

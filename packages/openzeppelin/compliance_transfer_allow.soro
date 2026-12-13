@@ -12,7 +12,7 @@
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
-        controllers[token] = compliance
+        write controllers[token] = compliance
     }
     pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
@@ -27,12 +27,12 @@
         return if present(allowed[token, user]) { renew(token, user) } else { false }
     }
     fn add(token: Address, user: Address) {
-        allowed[token, user] = unit
-        emit(topics: ['user_allowed', token], data: Membership(user))
+        write allowed[token, user] = unit
+        emit(topics: ['user_allowed', token], data: Membership(user: user))
     }
     fn delist(token: Address, user: Address) {
         delete allowed[token, user]
-        emit(topics: ['user_disallowed', token], data: Membership(user))
+        emit(topics: ['user_disallowed', token], data: Membership(user: user))
     }
     fn allow(token: Address, user: Address, i: u32) -> Address {
         if !(is_user_allowed(token, user)) { add(token, user) }
@@ -52,11 +52,11 @@
     }
     pub fn batch_allow_users(token: Address, users: Vec<Address>, operator: Address) {
         authorize(operator)
-        let result = fold(users, token, allow)
+        _ = fold(users, token, allow)
     }
     pub fn batch_disallow_users(token: Address, users: Vec<Address>, operator: Address) {
         authorize(operator)
-        let result = fold(users, token, disallow)
+        _ = fold(users, token, disallow)
     }
     fn permitted(token: Address, from: Address, to: Address) -> bool {
         // Both entries need TTL renewal even when the sender qualifies.
@@ -65,7 +65,7 @@
         return sender || recipient
     }
     pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, _amount: i128, kind: TransferKind, token: Address) {
-        let exempt = match kind { Standard => false, Delegated => false, Forced => true, Recovery => true }
+        let exempt = match kind { Standard => false, Delegated(..) => false, Forced => true, Recovery => true }
         check exempt || permitted(token, from.address, to.address) else UserNotAllowed
     }
     pub fn on_created(_to: AccountSnapshot, _amount: i128, _token: Address) {}

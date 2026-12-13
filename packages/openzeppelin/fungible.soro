@@ -5,6 +5,8 @@
    supplies the mint policy. The issue method is intentionally internal to
    the composed contracts; this module alone does not authorize issuance. */
 contract OzFungible {
+    const MAX_AMOUNT = 170141183460469231731687303715884105727i128
+    group SEP41 { allowance, approve, balance, transfer, transfer_from, burn, burn_from, decimals, name, symbol }
     error InsufficientBalance = 100
     error InsufficientAllowance = 101
     error InvalidLiveUntilLedger = 102
@@ -21,30 +23,30 @@ contract OzFungible {
     persistent balances[Address]: i128 key 'Balance'
     temporary grants[AllowanceKey]: AllowanceData key 'Allowance'
     init() {}
-    pub fn set_metadata(precision: u32, name: String, symbol: String) { metadata = Metadata(precision, name, symbol) }
+    pub fn set_metadata(precision: u32, name: String, symbol: String) { write metadata = Metadata(decimals: precision, name: name, symbol: symbol) }
     pub view fn decimals() -> u32 { return (require metadata else UnsetMetadata).decimals }
     pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
     pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
     pub fn total_supply() -> i128 {
         if present(supply) { extend supply(threshold: 501120, to: 518400) }
-        return supply ?? 0i128
+        return read_or(supply, 0i128)
     }
     pub fn balance(account: Address) -> i128 {
         if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
-        return balances[account] ?? 0i128
+        return read_or(balances[account], 0i128)
     }
     view fn add(before: i128, amount: i128) -> i128 {
         // Nonnegative balances and amounts below 2^54 fit even after addition.
         check (before < 18014398509481984i128 && amount < 18014398509481984i128) ||
-            amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
+            amount <= MAX_AMOUNT - before else MathOverflow
         return before + amount
     }
-    fn credit(to: Address, amount: i128) { balances[to] = add(balance(to), amount) }
+    fn credit(to: Address, amount: i128) { write balances[to] = add(balance(to), amount) }
     fn debit(from: Address, amount: i128) {
         check amount >= 0i128 else LessThanZero
         let funds = balance(from)
         check funds >= amount else InsufficientBalance
-        balances[from] = funds - amount
+        write balances[from] = funds - amount
     }
     pub fn issue(to: Address, amount: i128) {
         increase_supply(amount)
@@ -52,31 +54,31 @@ contract OzFungible {
     }
     pub fn increase_supply(amount: i128) {
         check amount >= 0i128 else LessThanZero
-        supply = add(total_supply(), amount)
+        write supply = add(total_supply(), amount)
     }
     pub fn issue_untracked(to: Address, amount: i128) {
         check amount >= 0i128 else LessThanZero
         credit(to, amount)
-        emit(topics: ['mint', to], data: Amount(amount))
+        emit(topics: ['mint', to], data: Amount(amount: amount))
     }
     view fn read(key: AllowanceKey) -> AllowanceData {
-        let grant = grants[key] ?? AllowanceData(0i128, 0)
-        return if grant.live_until_ledger < ledger_sequence { AllowanceData(0i128, 0) } else { grant }
+        let grant = read_or(grants[key], AllowanceData(amount: 0i128, live_until_ledger: 0))
+        return if grant.live_until_ledger < ledger_sequence { AllowanceData(amount: 0i128, live_until_ledger: 0) } else { grant }
     }
     pub view fn allowance(owner: Address, spender: Address) -> i128 {
-        return read(AllowanceKey(owner, spender)).amount
+        return read(AllowanceKey(owner: owner, spender: spender)).amount
     }
     fn renew(key: AllowanceKey, ttl: u32) { extend grants[key](threshold: ttl, to: ttl) }
     fn grant(key: AllowanceKey, amount: i128, expiry: u32) {
         check amount >= 0i128 else LessThanZero
         check expiry <= max_live_until_ledger && (amount == 0i128 || expiry >= ledger_sequence) else InvalidLiveUntilLedger
-        grants[key] = AllowanceData(amount, expiry)
+        write grants[key] = AllowanceData(amount: amount, live_until_ledger: expiry)
         if amount > 0i128 { renew(key, expiry - ledger_sequence) }
     }
     pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         auth owner
-        grant(AllowanceKey(owner, spender), amount, live_until_ledger)
-        emit(topics: ['approve', owner, spender], data: AllowanceData(amount, live_until_ledger))
+        grant(AllowanceKey(owner: owner, spender: spender), amount, live_until_ledger)
+        emit(topics: ['approve', owner, spender], data: AllowanceData(amount: amount, live_until_ledger: live_until_ledger))
     }
     fn spend(spender: Address, from: Address, amount: i128) {
         auth spender
@@ -84,7 +86,7 @@ contract OzFungible {
     }
     fn spend_authorized(spender: Address, from: Address, amount: i128) {
         check amount >= 0i128 else LessThanZero
-        let key = AllowanceKey(from, spender)
+        let key = AllowanceKey(owner: from, spender: spender)
         let g = read(key)
         check amount <= g.amount else InsufficientAllowance
         if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) }
@@ -97,20 +99,20 @@ contract OzFungible {
         credit(receiver, shares)
     }
     pub fn redeem_shares(owner: Address, operator: Address, shares: i128) {
-        let spent = if owner == operator { debit(owner, shares) } else { spend_authorized(operator, owner, shares) }
+        _ = if owner == operator { debit(owner, shares) } else { spend_authorized(operator, owner, shares) }
         decrease(shares)
     }
     // The composing contract authenticates first, then runs its compliance
     // hook between the ledger update and the transfer event.
     pub fn move_authorized(from: Address, to: Address, amount: i128, spender: Option<Address>) {
-        let spent = if is_some(spender) { spend_authorized(unwrap(spender), from, amount) } else { debit(from, amount) }
+        _ = if is_some(spender) { spend_authorized(unwrap(spender), from, amount) } else { debit(from, amount) }
         credit(to, amount)
     }
     fn plain(from: Address, to: Address, amount: i128) {
         emit(topics: ['transfer', from, to], data: amount)
     }
     fn muxed(from: Address, to: Address, amount: i128, id: Option<u64>) {
-        emit(topics: ['transfer', from, to], data: Payment(amount, id))
+        emit(topics: ['transfer', from, to], data: Payment(amount: amount, to_muxed_id: id))
     }
     pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
         auth from
@@ -130,7 +132,7 @@ contract OzFungible {
     fn decrease(amount: i128) {
         let before = total_supply()
         check amount <= before else MathOverflow
-        supply = before - amount
+        write supply = before - amount
     }
     pub fn burn(from: Address, amount: i128) {
         burn_untracked(from, amount)
@@ -143,10 +145,10 @@ contract OzFungible {
     pub fn burn_untracked(from: Address, amount: i128) {
         auth from
         debit(from, amount)
-        emit(topics: ['burn', from], data: Amount(amount))
+        emit(topics: ['burn', from], data: Amount(amount: amount))
     }
     pub fn burn_from_untracked(spender: Address, from: Address, amount: i128) {
         spend(spender, from, amount)
-        emit(topics: ['burn', from], data: Amount(amount))
+        emit(topics: ['burn', from], data: Amount(amount: amount))
     }
 }

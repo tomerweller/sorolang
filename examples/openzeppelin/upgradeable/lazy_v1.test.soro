@@ -3,17 +3,17 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/upgradeable/lazy-v1
 
 test "examples/upgradeable/lazy-v1::test::test_lazy_migration" {
-    mock_auth()
-    assert init(address(1)) == unit
-    assert set_score(address(3), 100) == unit
-    assert set_score(address(4), 200) == unit
-    assert get_score(address(3)) == 100
-    assert grant_role(address(2), 'manager', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'manager', address(2)), map('caller', address(1))))
-    assert upgrade(wasm_hash("lazy_v2.soro"), address(2)) == unit
-    assert get_score(address(3)) == map('level', 0, 'points', 100)
-    assert get_score(address(4)) == map('level', 0, 'points', 200)
-    assert set_score(address(6), 300, 5) == unit
-    assert get_score(address(6)) == map('level', 5, 'points', 300)
-    assert get_score(address(3)) == map('level', 0, 'points', 100)
+    env::mock_auth()
+    assert env::init(env::address(1)) == unit
+    assert set_score(env::address(3), 100) == unit
+    assert set_score(env::address(4), 200) == unit
+    assert get_score(env::address(3)) == 100
+    assert grant_role(env::address(2), 'manager', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'manager', env::address(2)), env::map('caller', env::address(1))))
+    assert upgrade(env::wasm_hash("lazy_v2.soro"), env::address(2)) == unit
+    assert get_score(env::address(3)) == env::map('level', 0, 'points', 100)
+    assert get_score(env::address(4)) == env::map('level', 0, 'points', 200)
+    assert set_score(env::address(6), 300, 5) == unit
+    assert get_score(env::address(6)) == env::map('level', 5, 'points', 300)
+    assert get_score(env::address(3)) == env::map('level', 0, 'points', 100)
 }

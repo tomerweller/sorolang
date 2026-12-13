@@ -4,10 +4,10 @@
     error UserBlocked = 114
     persistent listed[Address]: Unit key 'Blocked'
     fn add(user: Address) {
-        listed[user] = unit
+        write listed[user] = unit
         emit(topics: ['user_blocked', user])
     }
-    fn erase(user: Address) {
+    fn erase_listing(user: Address) {
         delete listed[user]
         emit(topics: ['user_unblocked', user])
     }
@@ -17,7 +17,7 @@
     }
     pub fn unblock_user(user: Address, operator: Address) {
         authorize(operator)
-        if present(listed[user]) { erase(user) }
+        if present(listed[user]) { erase_listing(user) }
     }
     fn renew(account: Address) -> bool {
         extend listed[account](threshold: 501120, to: 518400)

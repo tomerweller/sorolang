@@ -3,47 +3,47 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/upgradeable/v2
 
 test "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate" {
-    mock_auth()
-    assert deploy(self, "upgradeable_v1.soro", address(1), 1000i128) == unit
-    assert grant_role(address(2), 'minter', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(2)), map('caller', address(1))))
-    assert grant_role(address(3), 'manager', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'manager', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'migrator', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'migrator', address(4)), map('caller', address(1))))
-    assert upgrade(wasm_hash("upgradeable_v2.soro"), address(3)) == unit
-    assert mint(address(5), 300i128, address(2)) == unit
-    assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 300i128)))
+    env::mock_auth()
+    assert env::deploy(self, "upgradeable_v1.soro", env::address(1), 1000i128) == unit
+    assert grant_role(env::address(2), 'minter', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(2)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(3), 'manager', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'manager', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'migrator', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'migrator', env::address(4)), env::map('caller', env::address(1))))
+    assert upgrade(env::wasm_hash("upgradeable_v2.soro"), env::address(3)) == unit
+    assert mint(env::address(5), 300i128, env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(5)), env::map('amount', 300i128)))
     assert total_supply() == 300i128
-    assert migrate(address(4)) == unit
+    assert migrate(env::address(4)) == unit
     assert total_supply() == 1300i128
 }
 
 test "examples/upgradeable/v2::test::test_upgrade_and_migrate" {
-    mock_auth()
-    assert deploy(self, "upgradeable_v1.soro", address(1), 1000i128) == unit
-    assert grant_role(address(2), 'minter', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(2)), map('caller', address(1))))
-    assert grant_role(address(3), 'manager', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'manager', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'migrator', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'migrator', address(4)), map('caller', address(1))))
-    assert mint(address(5), 500i128, address(2)) == unit
-    assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 500i128)))
-    assert burn(address(5), 100i128) == unit
-    assert events() == vec(vec(self, vec('burn', address(5)), map('amount', 100i128)))
+    env::mock_auth()
+    assert env::deploy(self, "upgradeable_v1.soro", env::address(1), 1000i128) == unit
+    assert grant_role(env::address(2), 'minter', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(2)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(3), 'manager', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'manager', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'migrator', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'migrator', env::address(4)), env::map('caller', env::address(1))))
+    assert mint(env::address(5), 500i128, env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(5)), env::map('amount', 500i128)))
+    assert burn(env::address(5), 100i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(5)), env::map('amount', 100i128)))
     assert total_supply() == 1400i128
-    assert upgrade(wasm_hash("upgradeable_v2.soro"), address(3)) == unit
+    assert upgrade(env::wasm_hash("upgradeable_v2.soro"), env::address(3)) == unit
     assert total_supply() == 0i128
-    assert fails(burn(address(5), 1i128)) == error(104)
-    assert balance(address(1)) == 1000i128
-    assert balance(address(5)) == 400i128
-    assert migrate(address(4)) == unit
+    assert env::fails(burn(env::address(5), 1i128)) == env::error(104)
+    assert balance(env::address(1)) == 1000i128
+    assert balance(env::address(5)) == 400i128
+    assert migrate(env::address(4)) == unit
     assert total_supply() == 1400i128
-    assert mint(address(5), 200i128, address(2)) == unit
-    assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
-    assert burn(address(5), 50i128) == unit
-    assert events() == vec(vec(self, vec('burn', address(5)), map('amount', 50i128)))
+    assert mint(env::address(5), 200i128, env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(5)), env::map('amount', 200i128)))
+    assert burn(env::address(5), 50i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(5)), env::map('amount', 50i128)))
     assert total_supply() == 1550i128
-    assert fails(migrate(address(4))) == xdr("000000020000000100000006")
+    assert env::fails(migrate(env::address(4))) == env::xdr("000000020000000100000006")
 }

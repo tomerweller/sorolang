@@ -27,10 +27,9 @@ impl Parser<'_> {
                 }
                 prefix.push(symbol.to_owned());
                 self.pos += 1;
-                if self.eat(")") {
+                if self.list_end(")")? {
                     break;
                 }
-                self.need(",")?;
             }
         }
         let format = if self.eat("single") {
@@ -105,20 +104,28 @@ impl Parser<'_> {
         self.members(&mut c, imports, dir, None)?;
         self.need("}")?;
         while self.eat("test") {
-            let name = self.token();
-            if !name.starts_with('"') {
-                return Err((self.at(), "expected test title".into()));
-            }
-            self.pos += 1;
-            self.need("{")?;
-            let mut asserted = false;
-            let checks = self.test_steps(&mut asserted, 0)?;
-            if !asserted {
-                return Err((self.at(), "test needs an assertion".into()));
-            }
-            c.tests.push((name.to_string(), checks));
+            c.tests.push(self.test_case()?);
         }
         Ok(c)
+    }
+    pub(super) fn test_case(&mut self) -> Result<(String, Option<String>, Vec<Expr>)> {
+        let name = self.token();
+        if !name.starts_with('"') {
+            return Err((self.at(), "expected test title".into()));
+        }
+        self.pos += 1;
+        let fixture = if self.eat("with") {
+            Some(self.ident()?)
+        } else {
+            None
+        };
+        self.need("{")?;
+        let mut asserted = false;
+        let checks = self.test_steps(&mut asserted, 0)?;
+        if !asserted {
+            return Err((self.at(), "test needs an assertion".into()));
+        }
+        Ok((name.to_string(), fixture, checks))
     }
 
     pub(super) fn finish(&self) -> Result<()> {
@@ -151,6 +158,21 @@ impl Parser<'_> {
                 self.eat(";");
                 continue;
             }
+            if self.eat("const") {
+                let name = self.ident()?;
+                self.need("=")?;
+                let token = self.token();
+                if !token.starts_with(|c: char| c.is_ascii_digit()) {
+                    return Err((at, "expected integer constant".into()));
+                }
+                let value = expressions::literal(token, at)?;
+                self.pos += 1;
+                if c.constants.insert(name, value).is_some() {
+                    return Err((at, "duplicate constant".into()));
+                }
+                self.terminate()?;
+                continue;
+            }
             if self.eat("use") {
                 self.import(c, imports, dir, at, None)?;
                 continue;
@@ -169,7 +191,7 @@ impl Parser<'_> {
                 let name = self.ident()?;
                 self.need("{")?;
                 let mut methods = vec![self.ident()?];
-                while self.eat(",") {
+                while self.eat(",") && self.token() != "}" {
                     methods.push(self.ident()?);
                 }
                 self.need("}")?;
@@ -180,7 +202,7 @@ impl Parser<'_> {
             }
             if self.eat("export") {
                 let mut items = vec![self.ident()?];
-                while self.eat(",") {
+                while self.eat(",") && self.token() != "from" {
                     items.push(self.ident()?);
                 }
                 self.need("from")?;
@@ -202,7 +224,7 @@ impl Parser<'_> {
                         self.need("else")?;
                         Some(Stmt {
                             op: "check".into(),
-                            name: self.ident()?,
+                            name: self.failure_target()?,
                             args: vec![condition],
                             at,
                         })
@@ -213,7 +235,7 @@ impl Parser<'_> {
                         if rules.insert(method, guard.clone()).is_some() {
                             return Err((at, "overlapping policy".into()));
                         }
-                        if !self.eat(",") {
+                        if !self.eat(",") || matches!(self.token(), "}" | "when" | "always") {
                             break;
                         }
                     }
@@ -254,6 +276,9 @@ impl Parser<'_> {
             }
             if self.eat("error") {
                 let name = self.ident()?;
+                if name == "trap" {
+                    return Err((at, "reserved failure name".into()));
+                }
                 self.document(c, doc, format!("error {name}"))?;
                 self.need("=")?;
                 let code = self
@@ -322,10 +347,9 @@ impl Parser<'_> {
                             }
                             numbers.push((tag, value));
                         }
-                        if self.eat("}") {
+                        if self.list_end("}")? {
                             break;
                         }
-                        self.need(",")?;
                     }
                     c.schemas.insert(
                         n,
@@ -353,10 +377,9 @@ impl Parser<'_> {
                         String::new()
                     };
                     fields.push((field, t));
-                    if self.eat("}") {
+                    if self.list_end("}")? {
                         break;
                     }
-                    self.need(",")?;
                 }
                 if record {
                     c.records.insert(n, fields);
@@ -374,11 +397,10 @@ impl Parser<'_> {
                 let mut indices = vec![];
                 if self.eat("[") {
                     loop {
-                        indices.push(self.ident()?);
-                        if self.eat("]") {
+                        indices.push(self.type_name()?);
+                        if self.list_end("]")? {
                             break;
                         }
-                        self.need(",")?;
                     }
                 }
                 self.need(":")?;
@@ -439,18 +461,6 @@ impl Parser<'_> {
             {
                 return Err((at, "duplicate or reserved function name".into()));
             }
-            let generic = if self.eat("<") {
-                if public {
-                    return Err((at, "generic functions must be private".into()));
-                }
-                let t = self.ident()?;
-                self.need(":")?;
-                self.need("Ordered")?;
-                self.need(">")?;
-                Some(t)
-            } else {
-                None
-            };
             self.document(c, doc, format!("fn {name}"))?;
             let params = self.params(c, &name)?;
             let output = if self.eat("->") {
@@ -472,26 +482,7 @@ impl Parser<'_> {
                 body,
                 at,
             };
-            if let Some(param) = generic {
-                for t in ["u32", "i128"] {
-                    let mut specialized = f.clone();
-                    specialized.name = format!("{}${t}", f.name);
-                    for (_, ty) in &mut specialized.params {
-                        if *ty == param {
-                            *ty = t.into()
-                        }
-                    }
-                    if specialized.output == param {
-                        specialized.output = t.into()
-                    }
-                    if c.functions.iter().any(|old| old.name == specialized.name) {
-                        return Err((at, "duplicate specialization".into()));
-                    }
-                    c.functions.push(specialized);
-                }
-            } else {
-                c.functions.push(f)
-            }
+            c.functions.push(f);
         }
         Ok(())
     }

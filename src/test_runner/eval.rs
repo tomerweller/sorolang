@@ -1,8 +1,100 @@
 use super::*;
+fn number(x: &Int128Parts) -> i128 {
+    ((x.hi as i128) << 64) | x.lo as i128
+}
+fn unsigned(x: &UInt128Parts) -> u128 {
+    ((x.hi as u128) << 64) | x.lo as u128
+}
+fn signed(x: i128) -> Int128Parts {
+    Int128Parts {
+        hi: (x >> 64) as i64,
+        lo: x as u64,
+    }
+}
+macro_rules! calc {
+    ($op:expr,$x:expr,$y:expr) => {{
+        let (x, y) = ($x, $y);
+        match $op {
+            "+" => x.checked_add(y),
+            "-" => x.checked_sub(y),
+            "*" => x.checked_mul(y),
+            "%" if y != 0 => Some(x.wrapping_rem(y)),
+            "%" => None,
+            _ => x.checked_div(y),
+        }
+        .ok_or("overflow or division by zero")
+    }};
+}
 impl Test<'_> {
     pub(super) fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
         use ScVal::*;
         let op = e.op.as_str();
+        if op == helper::error
+            && let [name] = e.args.as_slice()
+            && name.args.is_empty()
+            && let Some(code) = self.schema.errors.get(&name.op)
+        {
+            return Ok(Error(ScError::Contract(*code)));
+        }
+        if let Some(name) = op.strip_prefix('@')
+            && let Some(fields) = self.schema.records.get(name)
+        {
+            if fields.len() != e.args.len() {
+                return Err(format!("wrong field count for {name}"));
+            }
+            let mut entries = std::vec::Vec::new();
+            for ((field, _), arg) in fields.iter().zip(&e.args) {
+                if arg.op.strip_prefix(':') != Some(field) {
+                    return Err(format!("expected field {field}"));
+                }
+                entries.push(ScMapEntry {
+                    key: symbol(field)?,
+                    val: self.eval(&arg.args[0], false)?,
+                });
+            }
+            entries.sort_by(|a, b| a.key.cmp(&b.key));
+            return Ok(Map(Some(entries.try_into().map_err(err)?)));
+        }
+        if let Some(case) = op.strip_prefix('.')
+            && let Some((base, payload)) = e.args.split_first()
+        {
+            let case = case.trim_end_matches("()");
+            let ty = &base.op;
+            if let Some(syntax::Schema::Numeric(variants)) = self.schema.schemas.get(ty)
+                && payload.is_empty()
+                && let Some((_, n)) = variants.iter().find(|(tag, _)| tag == case)
+            {
+                return Ok(U32(*n));
+            }
+            let arity = match self.schema.schemas.get(ty) {
+                Some(syntax::Schema::Union(cases)) => cases
+                    .iter()
+                    .find(|(tag, _)| tag == case)
+                    .map(|(_, ts)| ts.len()),
+                _ => self
+                    .schema
+                    .enums
+                    .get(ty)
+                    .filter(|tags| tags.iter().any(|tag| tag == case))
+                    .map(|_| 0),
+            };
+            if let Some(n) = arity {
+                if n != payload.len() {
+                    return Err(format!("wrong payload for {case}"));
+                }
+                let mut values = vec![symbol(case)?];
+                for value in payload {
+                    values.push(self.eval(value, false)?);
+                }
+                return vector(values);
+            }
+        }
+        if op == "if:" {
+            let Bool(cond) = self.eval(&e.args[0], false)? else {
+                return Err("expected bool".into());
+            };
+            return self.eval(&e.args[if cond { 1 } else { 2 }], false);
+        }
         if op == helper::fails {
             let [call] = &e.args[..] else {
                 return Err("fails expects one invocation".into());
@@ -38,11 +130,17 @@ impl Test<'_> {
             self.vars.remove(&index.op);
             return vector(items);
         }
-        if op == "||" && self.eval(&e.args[0], false)? == Bool(true) {
-            return Ok(Bool(true));
-        }
-        if op == "||" {
-            return self.eval(&e.args[1], false);
+        if matches!(op, "&&" | "||") {
+            let Bool(left) = self.eval(&e.args[0], false)? else {
+                return Err("expected bool".into());
+            };
+            if left == (op == "||") {
+                return Ok(Bool(left));
+            }
+            let Bool(right) = self.eval(&e.args[1], false)? else {
+                return Err("expected bool".into());
+            };
+            return Ok(Bool(right));
         }
         let args = e
             .args
@@ -61,7 +159,21 @@ impl Test<'_> {
                     _ => a <= b,
                 }))
             }
-            ("+", [U32(a), U32(b)]) => Ok(U32(a.checked_add(*b).ok_or("overflow")?)),
+            ("neg:", [I32(x)]) => Ok(I32(x.checked_neg().ok_or("overflow")?)),
+            ("neg:", [I128(x)]) => Ok(I128(signed(number(x).checked_neg().ok_or("overflow")?))),
+            ("+" | "-" | "*" | "/" | "%", [a, b]) => match (a, b) {
+                (U32(x), U32(y)) => Ok(U32(calc!(op, *x, *y)?)),
+                (I32(x), I32(y)) => Ok(I32(calc!(op, *x, *y)?)),
+                (I128(x), I128(y)) => Ok(I128(signed(calc!(op, number(x), number(y))?))),
+                (U128(x), U128(y)) => {
+                    let n = calc!(op, unsigned(x), unsigned(y))?;
+                    Ok(U128(UInt128Parts {
+                        hi: (n >> 64) as u64,
+                        lo: n as u64,
+                    }))
+                }
+                _ => Err("expected matching arithmetic types".into()),
+            },
             (field, [Map(Some(m))]) if field.starts_with('.') => {
                 let k = symbol(&field[1..])?;
                 m.iter()
@@ -409,6 +521,9 @@ impl Test<'_> {
                 self.deployed = !catch;
                 Ok(v)
             }
+            _ if op.starts_with("@env::") => {
+                Err(format!("unknown helper or invalid arguments for {op}"))
+            }
             _ if op.starts_with('@') => {
                 let id = self.current.clone();
                 if !self.deployed {
@@ -418,10 +533,12 @@ impl Test<'_> {
                 self.invoke(&id, &op[1..], &args, catch)
             }
             _ if op.starts_with('"') => Ok(String(ScString(
-                op.trim_matches('"').try_into().map_err(err)?,
+                op[1..op.len() - 1].try_into().map_err(err)?,
             ))),
             _ if op.starts_with('\'') => symbol(op.trim_matches('\'')),
-            _ if op.starts_with(|c: char| c.is_ascii_digit()) => {
+            _ if op.starts_with(|c: char| c.is_ascii_digit())
+                || op.starts_with('-') && args.is_empty() =>
+            {
                 let n = op.replace('_', "");
                 if let Some(n) = n.strip_suffix("i128") {
                     let n = n.parse::<i128>().map_err(err)?;
@@ -430,13 +547,27 @@ impl Test<'_> {
                         lo: n as u64,
                     }));
                 }
+                if let Some(n) = n.strip_suffix("u128") {
+                    let n = n.parse::<u128>().map_err(err)?;
+                    return Ok(U128(UInt128Parts {
+                        hi: (n >> 64) as u64,
+                        lo: n as u64,
+                    }));
+                }
+                if let Some(n) = n.strip_suffix("i64") {
+                    return Ok(I64(n.parse().map_err(err)?));
+                }
                 if let Some(n) = n.strip_suffix("u64") {
                     return Ok(U64(n.parse().map_err(err)?));
                 }
                 if let Some(n) = n.strip_suffix("i32") {
                     return Ok(I32(n.parse().map_err(err)?));
                 }
-                Ok(U32(n.trim_end_matches("u32").parse().map_err(err)?))
+                Ok(U32(n
+                    .strip_suffix("u32")
+                    .unwrap_or(&n)
+                    .parse()
+                    .map_err(err)?))
             }
             _ => self
                 .vars

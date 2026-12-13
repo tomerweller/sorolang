@@ -9,7 +9,7 @@ contract SpendingLimitPolicy {
         check len(authenticated_signers) > 0 else NotAllowed
         let data = get_spending_limit_data(context_rule.id, smart_account)
         let amount = match context {
-            Contract(ctx) => amount_of(ctx), CreateContractHostFn => reject(), CreateContractWithCtorHostFn => reject()
+            Contract(ctx) => amount_of(ctx), CreateContractHostFn(..) => reject(), CreateContractWithCtorHostFn(..) => reject()
         }
         check amount >= 0i128 else LessThanZero
         if amount != 0i128 { charge(smart_account, context_rule.id, context, data, amount) }
@@ -18,6 +18,6 @@ contract SpendingLimitPolicy {
         auth smart_account
         check present(limits[smart_account, context_rule.id]) else SmartAccountNotInstalled
         delete limits[smart_account, context_rule.id]
-        emit(topics: ['spending_limit_uninstalled', smart_account], data: Removal(context_rule.id))
+        emit(topics: ['spending_limit_uninstalled', smart_account], data: Removal(context_rule_id: context_rule.id))
     }
 }

@@ -15,11 +15,11 @@ contract ClaimableBalanceContract {
         check !present(initialized) else "contract has been already initialized"
         auth from
         call Token(token).transfer(from, self, amount)
-        escrow = ClaimableBalance(token, amount, claimants, time_bound)
-        initialized = unit
+        write escrow = ClaimableBalance(token: token, amount: amount, claimants: claimants, time_bound: time_bound)
+        write initialized = unit
     }
     fn save(entry: ClaimableBalance, remaining: i128) {
-        escrow = ClaimableBalance(entry.token, remaining, entry.claimants, entry.time_bound)
+        write escrow = ClaimableBalance(token: entry.token, amount: remaining, claimants: entry.claimants, time_bound: entry.time_bound)
     }
     fn clear() { delete escrow }
     pub fn claim(claimant: Address, amount: i128) {
@@ -34,6 +34,6 @@ contract ClaimableBalanceContract {
         check amount <= entry.amount else "claimed amount greater than balance"
         call Token(entry.token).transfer(self, claimant, amount)
         let remaining = entry.amount - amount
-        let done = if remaining > 0i128 { save(entry, remaining) } else { clear() }
+        _ = if remaining > 0i128 { save(entry, remaining) } else { clear() }
     }
 }

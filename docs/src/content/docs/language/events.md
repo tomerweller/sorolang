@@ -54,4 +54,4 @@ stellar contract info interface --wasm examples/events/events.wasm --output json
 | `check condition else trap` | Explicit trap without a contract error code |
 | `check condition else "invalid"` | Trap with a message rather than a named ABI error |
 
-`require` is an expression and takes an error name or `trap`. `check` is a statement. Use a named error for conditions a client should distinguish. Traps can also arise from arithmetic or bad decoding. See [recoverable calls](/language/calls/#recoverable-calls).
+`require` is an expression. `check` is a statement. Both take a declared error, `trap` or a diagnostic string after `else`. Parenthesize a required read before accessing a field: `(require config else Missing).limit`. Use a named error for conditions a client should distinguish. Traps can also arise from arithmetic or bad decoding. See [recoverable calls](/language/calls/#recoverable-calls).

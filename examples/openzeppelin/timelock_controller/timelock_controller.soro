@@ -28,9 +28,9 @@ contract TimelockController {
         set_delay(min_delay)
     }
     fn set_delay(delay: u32) {
-        let old = minimum ?? 0
-        minimum = delay
-        emit(topics: ['min_delay_changed'], data: DelayChange(old, delay))
+        let old = read_or(minimum, 0)
+        write minimum = delay
+        emit(topics: ['min_delay_changed'], data: DelayChange(old_delay: old, new_delay: delay))
     }
     pub view fn get_min_delay() -> u32 { return require minimum else MinDelayNotSet }
     pub fn update_delay(new_delay: u32, _operator: Address) {
@@ -45,7 +45,7 @@ contract TimelockController {
     }
     pub fn get_operation_ledger(operation_id: Bytes32) -> u32 {
         if present(ready[operation_id]) { extend ready[operation_id](threshold: 501120, to: 518400) }
-        return ready[operation_id] ?? 0
+        return read_or(ready[operation_id], 0)
     }
     pub fn get_operation_state(operation_id: Bytes32) -> OperationState {
         let when = get_operation_ledger(operation_id)
@@ -61,8 +61,8 @@ contract TimelockController {
         let id = hash_operation(target, function, args, predecessor, salt)
         check get_operation_state(id) == OperationState.Unset else OperationAlreadyScheduled
         check delay >= get_min_delay() else InsufficientDelay
-        ready[id] = if delay > 4294967295 - ledger_sequence { 4294967295 } else { ledger_sequence + delay }
-        emit(topics: ['operation_scheduled', id, target], data: Scheduled(function, args, predecessor, salt, delay))
+        write ready[id] = if delay > 4294967295 - ledger_sequence { 4294967295 } else { ledger_sequence + delay }
+        emit(topics: ['operation_scheduled', id, target], data: Scheduled(function: function, args: args, predecessor: predecessor, salt: salt, delay: delay))
         return id
     }
     pub fn cancel(operation_id: Bytes32, canceller: Address) {
@@ -78,8 +78,8 @@ contract TimelockController {
         check get_operation_state(id) == OperationState.Ready else InvalidOperationState
         let zero = hex("0000000000000000000000000000000000000000000000000000000000000000")
         check predecessor == zero || get_operation_state(predecessor) == OperationState.Done else UnexecutedPredecessor
-        ready[id] = 1
-        emit(topics: ['operation_executed', id, target], data: Executed(function, args, predecessor, salt))
+        write ready[id] = 1
+        emit(topics: ['operation_executed', id, target], data: Executed(function: function, args: args, predecessor: predecessor, salt: salt))
     }
     fn authorize(executor: Address) {
         check is_some(has_role(executor, 'executor')) else UnauthorizedRole
@@ -105,14 +105,14 @@ contract TimelockController {
     }
     fn reject() { check false else Unauthorized }
     fn verify(entries: Vec<OperationMeta>, context: Context, i: u32) -> Vec<OperationMeta> {
-        let checked = match context {
+        _ = match context {
             Contract(ctx) => self_call(ctx, get(entries, i)),
-            CreateContractHostFn => reject(), CreateContractWithCtorHostFn => reject()
+            CreateContractHostFn(..) => reject(), CreateContractWithCtorHostFn(..) => reject()
         }
         return entries
     }
     pub fn __check_auth(_signature_payload: Bytes32, context_meta: Vec<OperationMeta>, auth_contexts: Vec<Context>) {
         check len(auth_contexts) == len(context_meta) else Mismatch
-        let verified = fold(auth_contexts, context_meta, verify)
+        _ = fold(auth_contexts, context_meta, verify)
     }
 }

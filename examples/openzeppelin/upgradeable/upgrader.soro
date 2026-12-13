@@ -4,7 +4,7 @@ contract Upgrader {
     interface Target { fn upgrade(new_wasm_hash: Bytes32, operator: Address) }
     instance admin: Address key ['Owner']
     error OwnerNotSet = 2100
-    init(owner: Address) { admin = owner }
+    init(owner: Address) { write admin = owner }
     pub fn upgrade(contract_address: Address, operator: Address, wasm_hash: Bytes32) {
         auth require admin else OwnerNotSet
         call Target(contract_address).upgrade(wasm_hash, operator)

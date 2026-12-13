@@ -6,12 +6,12 @@ contract Groth16Verifier {
     struct Acc { points: Vec<Bytes96>, sum: Bytes96 }
     view fn term(acc: Acc, signal: u256, i: u32) -> Acc {
         let point = get(acc.points, i + 1)
-        return Acc(acc.points, g1_add(acc.sum, g1_mul(point, signal)))
+        return Acc(points: acc.points, sum: g1_add(acc.sum, g1_mul(point, signal)))
     }
     pub view fn verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: Vec<u256>) -> bool {
         let vk = verification_key
         check len(public_inputs) + 1 == len(vk.ic) else MalformedVerifyingKey
-        let x = fold(public_inputs, Acc(vk.ic, get(vk.ic, 0)), term)
+        let x = fold(public_inputs, Acc(points: vk.ic, sum: get(vk.ic, 0)), term)
         let lhs = vec(g1_neg(proof.a), vk.alpha, x.sum, proof.c)
         return bls_pairing(lhs, vec(proof.b, vk.beta, vk.gamma, vk.delta))
     }

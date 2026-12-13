@@ -7,10 +7,10 @@ macro_rules! helpers {
     ($($name:ident($($args:literal),+)),+ $(,)?) => {
         #[allow(non_upper_case_globals)]
         mod helper {
-            $(pub const $name: &str = concat!("@", stringify!($name));)+
+            $(pub const $name: &str = concat!("@env::", stringify!($name));)+
         }
         /// Call forms accepted by the local test runner, including overloads.
-        pub const TEST_HELPERS: &[&str] = &[$($(concat!(stringify!($name), "(", $args, ")"),)+)+];
+        pub const TEST_HELPERS: &[&str] = &[$($(concat!("env::",stringify!($name), "(", $args, ")"),)+)+];
     };
 }
 helpers! {
@@ -25,7 +25,7 @@ helpers! {
     ttl("", "kind, key"), resources("field"), unlimited(""), reset(""),
     mock("id, 'method', vec(args…), result"), init("args…"), init_at("id, args…"),
     target("id"), deploy("id, \"other.soro\", args…"), invoke_at("id, 'method', args…"),
-    wasm_hash("\"other.soro\""), asset("bytes", "bytes, flags"), profile("\"name\""),
+    wasm_hash("\"other.soro\""), asset("bytes", "bytes, flags"),
 }
 #[cfg(test)]
 mod meter;
@@ -150,6 +150,7 @@ struct Test<'a> {
     protocol: u32,
     root: &'a Path,
     wasm: &'a [u8],
+    schema: &'a syntax::Contract,
     vars: BTreeMap<String, ScVal>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
     current: ContractId,
@@ -353,9 +354,14 @@ fn suite_source(path: &Path) -> Result<(String, u32)> {
     let mut protocol = 30;
     if tests.try_exists().map_err(err)? {
         let sidecar = std::fs::read_to_string(tests).map_err(err)?;
-        let sidecar = if let Some(body) = sidecar.strip_prefix("protocol 28\n") {
-            protocol = 28;
-            body
+        let tokens = syntax::lex(&sidecar).map_err(err)?;
+        let sidecar = if tokens[0].0 == "protocol" {
+            protocol = match tokens[1].0 {
+                "28" => 28,
+                "30" => 30,
+                _ => return Err("expected protocol 28 or 30".into()),
+            };
+            &sidecar[tokens[2].1..]
         } else {
             &sidecar
         };
@@ -364,11 +370,17 @@ fn suite_source(path: &Path) -> Result<(String, u32)> {
     }
     Ok((src, protocol))
 }
-fn compile_contract(c: syntax::Contract, protocol: u32) -> Result<Vec<u8>> {
-    crate::modules::expand(c)
-        .and_then(crate::ir::check)
-        .and_then(|ir| crate::backend::emit(&ir, protocol))
-        .map_err(err)
+struct Program {
+    wasm: Vec<u8>,
+    schema: syntax::Contract,
+}
+fn compile_contract(c: syntax::Contract, protocol: u32) -> Result<Program> {
+    let expanded = crate::modules::expand(c).map_err(err)?;
+    let ir = crate::ir::check(expanded).map_err(err)?;
+    Ok(Program {
+        wasm: crate::backend::emit(&ir, protocol).map_err(err)?,
+        schema: ir.contract,
+    })
 }
 fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
     let (mut c, fixtures) = syntax::parse_suite(src, root).map_err(err)?;
@@ -384,18 +396,14 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
     }
     let mut errors = vec![];
     let mut names = vec![];
-    for (name, mut checks) in tests {
+    for (name, fixture, checks) in tests {
         names.push(name.trim_matches('"').to_owned());
-        let mut wasm = &wasm;
-        if checks[0].op == "do" && checks[0].args[0].op == helper::profile {
-            let profile = checks.remove(0);
-            let [key] = profile.args[0].args.as_slice() else {
-                return Err("expected fixture name".into());
-            };
-            wasm = profiles
-                .get(key.op.trim_matches('"'))
-                .ok_or_else(|| format!("unknown fixture {}", key.op))?;
-        }
+        let wasm = match fixture {
+            None => &wasm,
+            Some(key) => profiles
+                .get(&key)
+                .ok_or_else(|| format!("unknown fixture {key}"))?,
+        };
         let h = fresh()?;
         let mut t = Test {
             #[cfg(test)]
@@ -403,7 +411,8 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
             h,
             protocol,
             root,
-            wasm,
+            wasm: &wasm.wasm,
+            schema: &wasm.schema,
             current: contract([0xff; 32]),
             vars: BTreeMap::new(),
             mocks: BTreeMap::new(),

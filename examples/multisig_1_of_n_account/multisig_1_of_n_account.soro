@@ -4,10 +4,10 @@ contract OneOfN {
     error UnknownSigner = 1
     instance keys[Bytes32]: Unit key 'Signer'
     init(signers: Vec<Bytes32>) {
-        let registered = fold(signers, unit, register)
+        _ = fold(signers, unit, register)
     }
     fn register(acc: Unit, key: Bytes32, index: u32) -> Unit {
-        keys[key] = unit
+        write keys[key] = unit
         return unit
     }
     pub fn __check_auth(signature_payload: Bytes32, signature: Signature, _auth_context: Vec<Val>) {

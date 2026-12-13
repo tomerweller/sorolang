@@ -10,13 +10,13 @@ contract Pool {
 
     init(token_a: Address, token_b: Address) {
         check token_a < token_b else trap
-        x = token_a
-        y = token_b
-        total = 0i128
-        ra = 0i128
-        rb = 0i128
+        write x = token_a
+        write y = token_b
+        write total = 0i128
+        write ra = 0i128
+        write rb = 0i128
     }
-    pub view fn balance_shares(user: Address) -> i128 { return shares[user] ?? 0i128 }
+    pub view fn balance_shares(user: Address) -> i128 { return read_or(shares[user], 0i128) }
     pub view fn get_rsrvs() -> Tuple<i128,i128> { return tuple(require ra else trap, require rb else trap) }
     view fn min(a: i128, b: i128) -> i128 { return if a < b { a } else { b } }
 
@@ -38,10 +38,10 @@ contract Pool {
         let cb = call Token(right).balance(self)
         let old = require total else trap
         let next = if first { sqrt(ca * cb) } else { min(ca * old / a, cb * old / b) }
-        shares[to] = balance_shares(to) + (next - old)
-        total = next
-        ra = ca
-        rb = cb
+        write shares[to] = balance_shares(to) + (next - old)
+        write total = next
+        write ra = ca
+        write rb = cb
     }
 
     view fn factor(balance: i128, reserve: i128, out: i128) -> i128 {
@@ -69,8 +69,8 @@ contract Pool {
         let next_a = ca - oa
         let next_b = cb - ob
         check next_a > 0i128 && next_b > 0i128 else trap
-        ra = next_a
-        rb = next_b
+        write ra = next_a
+        write rb = next_b
     }
 
     pub fn withdraw(to: Address, share_amount: i128, min_a: i128, min_b: i128) -> Tuple<i128,i128> {
@@ -85,12 +85,12 @@ contract Pool {
         let oa = ca * share_amount / old
         let ob = cb * share_amount / old
         check oa >= min_a && ob >= min_b else trap
-        shares[to] = owned - share_amount
-        total = old - share_amount
+        write shares[to] = owned - share_amount
+        write total = old - share_amount
         call Token(left).transfer(self, to, oa)
         call Token(right).transfer(self, to, ob)
-        ra = ca - oa
-        rb = cb - ob
+        write ra = ca - oa
+        write rb = cb - ob
         return tuple(oa, ob)
     }
 }

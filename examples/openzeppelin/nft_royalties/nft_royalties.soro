@@ -23,9 +23,9 @@ contract NftRoyalties {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
-        let id = next ?? 0
+        let id = read_or(next, 0)
         check id < 4294967295 else TokenIDsAreDepleted
-        next = id + 1
+        write next = id + 1
         nft.mint_with_id(to, id)
         return id
     }

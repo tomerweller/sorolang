@@ -12,8 +12,8 @@ contract Timelock {
         check !present(initialized) else "contract has been already initialized"
         auth from
         call Token(token).transfer(from, self, amount)
-        escrow = ClaimableBalance(token, amount, claimants, time_bound)
-        initialized = unit
+        write escrow = ClaimableBalance(token: token, amount: amount, claimants: claimants, time_bound: time_bound)
+        write initialized = unit
     }
 
     pub fn claim(claimant: Address) {

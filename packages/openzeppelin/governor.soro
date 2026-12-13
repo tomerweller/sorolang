@@ -53,18 +53,18 @@ contract OzGovernor {
     persistent votes[Bytes32]: Counts key 'ProposalVote'
     persistent voted[Bytes32, Address]: bool key 'HasVoted'
     persistent operations[Bytes32]: Bytes32 key 'OperationID'
-    fn bind(address: Address) { lock = address }
+    fn bind(address: Address) { write lock = address }
     init(label: String, voting_token: Address, controller: Option<Address>, wait: u32, duration: u32, minimum: u128, participation: u128) {
-        title = label
-        release = "1.0.0"
-        token = voting_token
-        delay = wait
+        write title = label
+        write release = "1.0.0"
+        write token = voting_token
+        write delay = wait
         check duration > 0 else InvalidVotingPeriod
-        period = duration
-        threshold = minimum
-        required[0] = QuorumCheckpoint(ledger_sequence, participation)
-        checkpoints = 1
-        emit(topics: ['quorum_changed'], data: Changed(0u128, participation))
+        write period = duration
+        write threshold = minimum
+        write required[0] = QuorumCheckpoint(ledger: ledger_sequence, quorum: participation)
+        write checkpoints = 1
+        emit(topics: ['quorum_changed'], data: Changed(old_quorum: 0u128, new_quorum: participation))
         if is_some(controller) { bind(unwrap(controller)) }
     }
     pub view fn name() -> String { return require title else NameNotSet }
@@ -97,7 +97,7 @@ contract OzGovernor {
     }
     fn counts(id: Bytes32) -> Counts {
         if present(votes[id]) { extend votes[id](threshold: 501120, to: 518400) }
-        return votes[id] ?? Counts(0u128, 0u128, 0u128)
+        return read_or(votes[id], Counts(against_votes: 0u128, for_votes: 0u128, abstain_votes: 0u128))
     }
     view fn add(a: u128, b: u128) -> u128 {
         check a <= 340282366920938463463374607431768211455u128 - b else MathOverflow
@@ -138,8 +138,8 @@ contract OzGovernor {
         check !present(proposals[id]) else ProposalAlreadyExists
         let snapshot = advance(ledger_sequence, voting_delay())
         let end = advance(snapshot, voting_period())
-        proposals[id] = ProposalCore(proposer, snapshot, end, ProposalState.Pending)
-        emit(topics: ['proposal_created', id, proposer], data: Created(targets, functions, args, snapshot, end, description))
+        write proposals[id] = ProposalCore(proposer: proposer, vote_snapshot: snapshot, vote_end: end, state: ProposalState.Pending)
+        emit(topics: ['proposal_created', id, proposer], data: Created(targets: targets, functions: functions, args: args, vote_snapshot: snapshot, vote_end: end, description: description))
         return id
     }
     pub fn cast_vote(proposal_id: Bytes32, vote_type: u32, reason: String, voter: Address) -> u128 {
@@ -149,27 +149,27 @@ contract OzGovernor {
         check !present(voted[proposal_id, voter]) else AlreadyVoted
         let c = counts(proposal_id)
         check vote_type <= 2 else InvalidVoteType
-        votes[proposal_id] = Counts(if vote_type == 0 { add(c.against_votes, weight) } else { c.against_votes },
-            if vote_type == 1 { add(c.for_votes, weight) } else { c.for_votes },
-            if vote_type == 2 { add(c.abstain_votes, weight) } else { c.abstain_votes })
-        voted[proposal_id, voter] = true
-        emit(topics: ['vote_cast', voter, proposal_id], data: Ballot(vote_type, weight, reason))
+        write votes[proposal_id] = Counts(against_votes: if vote_type == 0 { add(c.against_votes, weight) } else { c.against_votes },
+            for_votes: if vote_type == 1 { add(c.for_votes, weight) } else { c.for_votes },
+            abstain_votes: if vote_type == 2 { add(c.abstain_votes, weight) } else { c.abstain_votes })
+        write voted[proposal_id, voter] = true
+        emit(topics: ['vote_cast', voter, proposal_id], data: Ballot(vote_type: vote_type, weight: weight, reason: reason))
         return weight
     }
     fn transition(id: Bytes32, state: ProposalState) {
         let p = core(id)
-        proposals[id] = ProposalCore(p.proposer, p.vote_snapshot, p.vote_end, state)
+        write proposals[id] = ProposalCore(proposer: p.proposer, vote_snapshot: p.vote_snapshot, vote_end: p.vote_end, state: state)
     }
     pub fn queue(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32, eta: u32, _operator: Address) -> Bytes32 {
         check proposals_need_queuing() else QueueNotEnabled
         let id = get_proposal_id(targets, functions, args, description_hash)
         check proposal_state(id) == ProposalState.Succeeded else ProposalNotSuccessful
         transition(id, ProposalState.Queued)
-        emit(topics: ['proposal_queued', id], data: Queued(eta))
+        emit(topics: ['proposal_queued', id], data: Queued(eta: eta))
         let wait = if eta > ledger_sequence { eta - ledger_sequence } else { 0 }
         let payload = values(targets, functions, args, description_hash, timelock())
         let zero = hex("0000000000000000000000000000000000000000000000000000000000000000")
-        operations[id] = call Lock(timelock()).schedule(self, 'execute', payload, zero, description_hash, wait, self)
+        write operations[id] = call Lock(timelock()).schedule(self, 'execute', payload, zero, description_hash, wait, self)
         return id
     }
     fn dispatch(batch: Calls, target: Address, i: u32) -> Calls {
@@ -185,7 +185,7 @@ contract OzGovernor {
         check state != ProposalState.Executed else ProposalAlreadyExecuted
         check !delayed || state == ProposalState.Queued else ProposalNotQueued
         check delayed || state == ProposalState.Succeeded else ProposalNotSuccessful
-        let done = fold(targets, Calls(functions, args), dispatch)
+        _ = fold(targets, Calls(functions: functions, args: args), dispatch)
         transition(id, ProposalState.Executed)
         emit(topics: ['proposal_executed', id])
         return id

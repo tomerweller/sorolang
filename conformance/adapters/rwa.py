@@ -13,12 +13,12 @@ def rwa_tests(tree, crate, src, run, root):
     }
     pub fn get_free_tokens(a: Address) -> i128 { return balance(a) - get_frozen_tokens(a) }
     pub fn set_onchain_id(a: Address) {
-        identity = a
+        write identity = a
         emit(topics: ['token_onchain_id_updated', a])
     }
     instance ceiling: i128 key ['Cap']
     error ExceededCap = 106
-    pub fn set_cap(limit: i128) { ceiling = limit }
+    pub fn set_cap(limit: i128) { write ceiling = limit }
     pub view fn cap() -> i128 { return require ceiling else trap }
     """, code, count=1, flags=re.S)
     code = code.replace("check muxed_id(to) == none::<u64>() else IdentityVerificationFailed", "")

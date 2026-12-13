@@ -7,15 +7,15 @@
     { "include": "#block" },
     { "name": "string.quoted.single.soro", "match": "'[^'\\n]*'" },
     { "name": "string.quoted.double.soro", "match": "\"[^\"\\n]*\"" },
-    { "name": "constant.numeric.soro", "match": "\\b[0-9][0-9_]*(i32|i128|u32|u64|u128)?\\b" },
-    { "name": "keyword.control.soro", "match": "\\b(fixture|expose|in|protocol|event|topic|single)\\b" },
+    { "name": "constant.numeric.soro", "match": "\\b(0x[0-9a-fA-F_]+|[0-9][0-9_]*)(i32|i64|i128|u32|u64|u128)?\\b" },
+    { "name": "keyword.control.soro", "match": "\\b(fixture|with|const|fail|env|host|write|read_or|expose|in|protocol|event|topic|single)\\b" },
     { "name": "constant.language.soro", "match": "\\b(true|false|unit|no_id|self|network_id|ledger_timestamp|ledger_sequence|max_live_until_ledger)\\b" },
     { "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z_0-9]*)", "captures": { "1": { "name": "keyword.control.soro" }, "2": { "name": "entity.name.function.soro" } } },
     { "name": "keyword.control.soro", "match": "\\b(contract|init|pub|view|fn|return|let|if|else|match|struct|enum|union|module|policy|when|always|export|existing|interface|try|call|error|check|require|trap|auth|for|emit|delete|extend|key|persistent|temporary|instance|test|assert)\\b" },
     { "name": "keyword.control.soro", "match": "\\b(topics|data|threshold|to)\\b(?=\\s*:(?!:))|\\bfrom\\b(?=\\s+\\w+)" },
     { "name": "storage.type.soro", "match": "\\b([ui](32|64|128|256)|bool|void|[A-Z][A-Za-z0-9_]*)\\b" },
     { "name": "entity.name.function.soro", "match": "\\b[a-z_][a-zA-Z_0-9]*(?=\\s*(?:\\(|::<))" },
-    { "name": "keyword.operator.soro", "match": "->|=>|\\?\\?|&&|\\|\\||[+*/=<>!-]" }
+    { "name": "keyword.operator.soro", "match": "->|=>|&&|\\|\\||[+*/%=<>!-]" }
   ],
   "repository": {
     "block": { "name": "comment.block.soro", "begin": "/\\*", "end": "\\*/", "patterns": [{ "include": "#block" }] }

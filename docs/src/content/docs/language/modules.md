@@ -45,4 +45,4 @@ Qualified and exported calls use the same guarded implementation and have the sa
 
 Group exports from one module with commas: `export balance, allowance from token`. To bring a set of contract members into the enclosing scope, see [OpenZeppelin extensions](/library/extensions/).
 
-`SEP41` is a standard export group. Modules can define their own groups, for example `group Admin { pause, unpause }`. Duplicate exports and clashes with parent functions are errors. Implicit storage keys are prefixed with the alias. An explicit `key` keeps its wire name for upgrades; key, schema and error collisions are rejected.
+Both fungible token packages declare `SEP41` as an ordinary export group. You can also classify a group of public non-view methods in one rule, for example `policy roles { always: RoleOperations }`. Overlapping rules and unclassified mutations are errors. Modules can define their own groups, for example `group Admin { pause, unpause }`. Duplicate exports and clashes with parent functions are errors. Implicit storage keys are prefixed with the alias. An explicit `key` keeps its wire name for upgrades; key, schema and error collisions are rejected.

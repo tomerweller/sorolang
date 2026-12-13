@@ -32,6 +32,7 @@ pub enum Kind {
     Read,
     Default,
     Require,
+    Fail,
     Checked,
     LocalCall,
     Construct,
@@ -127,6 +128,21 @@ impl Checker<'_> {
         Ok(st.ty.clone())
     }
     fn typed(&mut self, e: &mut Expr, want: &str) -> Result<()> {
+        if let Some(error) = e.op.strip_prefix("fail:") {
+            self.error(error, e.at)?;
+            mark(e, Kind::Fail, want);
+            return Ok(());
+        }
+        if e.args.is_empty() {
+            match e.op.as_str() {
+                "@none" if let Some(inner) = option_inner(want) => e.op = format!("@none${inner}"),
+                "@empty_vec" if let Some(inner) = element(want) => {
+                    e.op = format!("@empty_vec${inner}")
+                }
+                "@empty_map" if map_types(want).is_some() => e.op = format!("@empty_map${want}"),
+                _ => {}
+            }
+        }
         let t = self.expr(e)?;
         expect(&t, want, e.at)
     }
@@ -204,12 +220,19 @@ impl Checker<'_> {
         match s.op.as_str() {
             "let" => {
                 let t = self.expr(&mut a[0])?;
+                if t.as_str() == "void" {
+                    return Err((at, "cannot bind void; use a statement".into()));
+                }
                 if reserved(n)
                     || self.locals.insert(n.clone(), t).is_some()
+                    || self.c.constants.contains_key(n)
                     || self.c.storage.contains_key(n)
                 {
                     return Err((at, "duplicate binding".into()));
                 }
+            }
+            "discard" => {
+                self.expr(&mut a[0])?;
             }
             "do" => self.typed(&mut a[0], "void")?,
             "return" => self.typed(&mut a[0], &f.output)?,
@@ -278,6 +301,23 @@ impl Checker<'_> {
 }
 
 pub fn check(mut c: Contract) -> Result<Typed> {
+    for (name, value) in &c.constants {
+        if reserved(name) || c.storage.contains_key(name) {
+            return Err((0, "invalid constant name".into()));
+        }
+        let mut checker = Checker {
+            c: &c,
+            locals: Map::new(),
+            effects: Set::new(),
+            calls: Set::new(),
+        };
+        checker.expr(&mut Expr {
+            op: value.clone(),
+            args: vec![],
+            at: 0,
+            info: None,
+        })?;
+    }
     if c.enums.contains_key("Outcome")
         || c.records.contains_key("Outcome")
         || c.schemas.contains_key("Outcome")
@@ -363,10 +403,9 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 "invalid custom account authentication signature".into(),
             ));
         }
-        if f.params
-            .iter()
-            .any(|(n, t)| reserved(n) || !valid(t) || c.storage.contains_key(n))
-            || f.output != "void" && !valid(&f.output)
+        if f.params.iter().any(|(n, t)| {
+            reserved(n) || c.constants.contains_key(n) || !valid(t) || c.storage.contains_key(n)
+        }) || f.output != "void" && !valid(&f.output)
         {
             return Err((f.at, "invalid signature or shadowed storage".into()));
         }
@@ -384,16 +423,28 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         let mut scopes = Vec::new();
         let mut done = false;
         for s in &mut body {
-            if done {
+            if done && !matches!(s.op.as_str(), "$else" | "$end") {
                 return Err((s.at, "unreachable statement".into()));
             }
             match s.op.as_str() {
                 "$if" => {
                     checker.typed(&mut s.args[0], "bool")?;
-                    scopes.push(checker.locals.clone());
+                    scopes.push((checker.locals.clone(), false));
                 }
-                "$else" => checker.locals = scopes.last().unwrap().clone(),
-                "$end" => checker.locals = scopes.pop().unwrap(),
+                "$else" => {
+                    let (locals, yes) = scopes.last_mut().unwrap();
+                    *yes = done;
+                    checker.locals = locals.clone();
+                }
+                "$end" => {
+                    let (locals, yes) = scopes.pop().unwrap();
+                    checker.locals = locals;
+                    done &= yes;
+                    continue;
+                }
+                "return" if f.name == "__constructor" => {
+                    return Err((s.at, "constructors cannot return early".into()));
+                }
                 _ => checker.stmt(s, f)?,
             }
             done = s.op == "return";

@@ -3,137 +3,137 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-blocklist
 
 test "examples/fungible-blocklist::test::block_unblock_works" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert blocked(address(3)) == false
-    assert blocked(address(4)) == false
-    assert block_user(address(3), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_blocked', address(3)), map()))
-    assert blocked(address(3)) == true
-    assert unblock_user(address(3), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_unblocked', address(3)), map()))
-    assert blocked(address(3)) == false
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert balance(address(3)) == 1000i128
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert blocked(env::address(3)) == false
+    assert blocked(env::address(4)) == false
+    assert block_user(env::address(3), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_blocked', env::address(3)), env::map()))
+    assert blocked(env::address(3)) == true
+    assert unblock_user(env::address(3), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_unblocked', env::address(3)), env::map()))
+    assert blocked(env::address(3)) == false
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert balance(env::address(3)) == 1000i128
 }
 
 test "examples/fungible-blocklist::test::blocked_user_cannot_approve" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert balance(address(3)) == 1000i128
-    assert block_user(address(3), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_blocked', address(3)), map()))
-    assert blocked(address(3)) == true
-    assert fails(approve(address(3), address(4), 1000i128, 1000)) == error(114)
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert balance(env::address(3)) == 1000i128
+    assert block_user(env::address(3), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_blocked', env::address(3)), env::map()))
+    assert blocked(env::address(3)) == true
+    assert env::fails(approve(env::address(3), env::address(4), 1000i128, 1000)) == env::error(114)
 }
 
 test "examples/fungible-blocklist::test::blocked_user_cannot_burn" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert block_user(address(3), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_blocked', address(3)), map()))
-    assert blocked(address(3)) == true
-    assert fails(burn(address(3), 500i128)) == error(114)
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert block_user(env::address(3), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_blocked', env::address(3)), env::map()))
+    assert blocked(env::address(3)) == true
+    assert env::fails(burn(env::address(3), 500i128)) == env::error(114)
 }
 
 test "examples/fungible-blocklist::test::blocklist_approve_override_works" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert blocked(address(3)) == false
-    assert blocked(address(4)) == false
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert balance(address(3)) == 1000i128
-    assert approve(address(3), address(4), 1000i128, 1000) == unit
-    assert events() == vec(vec(self, vec('approve', address(3), address(4)), map('amount', 1000i128, 'live_until_ledger', 1000)))
-    assert allowance(address(3), address(4)) == 1000i128
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert blocked(env::address(3)) == false
+    assert blocked(env::address(4)) == false
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert balance(env::address(3)) == 1000i128
+    assert approve(env::address(3), env::address(4), 1000i128, 1000) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(3), env::address(4)), env::map('amount', 1000i128, 'live_until_ledger', 1000)))
+    assert allowance(env::address(3), env::address(4)) == 1000i128
 }
 
 test "examples/fungible-blocklist::test::blocklist_transfer_from_override_works" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert blocked(address(3)) == false
-    assert blocked(address(4)) == false
-    assert blocked(address(5)) == false
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert balance(address(3)) == 1000i128
-    assert approve(address(3), address(4), 1000i128, 1000) == unit
-    assert events() == vec(vec(self, vec('approve', address(3), address(4)), map('amount', 1000i128, 'live_until_ledger', 1000)))
-    assert allowance(address(3), address(4)) == 1000i128
-    assert transfer_from(address(4), address(3), address(5), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(3), address(5)), 1000i128))
-    assert balance(address(5)) == 1000i128
-    assert balance(address(3)) == 0i128
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert blocked(env::address(3)) == false
+    assert blocked(env::address(4)) == false
+    assert blocked(env::address(5)) == false
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert balance(env::address(3)) == 1000i128
+    assert approve(env::address(3), env::address(4), 1000i128, 1000) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(3), env::address(4)), env::map('amount', 1000i128, 'live_until_ledger', 1000)))
+    assert allowance(env::address(3), env::address(4)) == 1000i128
+    assert transfer_from(env::address(4), env::address(3), env::address(5), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(3), env::address(5)), 1000i128))
+    assert balance(env::address(5)) == 1000i128
+    assert balance(env::address(3)) == 0i128
 }
 
 test "examples/fungible-blocklist::test::burn_from_non_blocked_account_works" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert approve(address(3), address(4), 500i128, 1000) == unit
-    assert events() == vec(vec(self, vec('approve', address(3), address(4)), map('amount', 500i128, 'live_until_ledger', 1000)))
-    assert burn_from(address(4), address(3), 500i128) == unit
-    assert events() == vec(vec(self, vec('burn', address(3)), map('amount', 500i128)))
-    assert balance(address(3)) == 500i128
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert approve(env::address(3), env::address(4), 500i128, 1000) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(3), env::address(4)), env::map('amount', 500i128, 'live_until_ledger', 1000)))
+    assert burn_from(env::address(4), env::address(3), 500i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(3)), env::map('amount', 500i128)))
+    assert balance(env::address(3)) == 500i128
 }
 
 test "examples/fungible-blocklist::test::burn_non_blocked_account_works" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert balance(address(3)) == 1000i128
-    assert burn(address(3), 500i128) == unit
-    assert events() == vec(vec(self, vec('burn', address(3)), map('amount', 500i128)))
-    assert balance(address(3)) == 500i128
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert balance(env::address(3)) == 1000i128
+    assert burn(env::address(3), 500i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(3)), env::map('amount', 500i128)))
+    assert balance(env::address(3)) == 500i128
 }
 
 test "examples/fungible-blocklist::test::cannot_burn_from_blocked_account" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert approve(address(3), address(4), 500i128, 1000) == unit
-    assert events() == vec(vec(self, vec('approve', address(3), address(4)), map('amount', 500i128, 'live_until_ledger', 1000)))
-    assert block_user(address(3), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_blocked', address(3)), map()))
-    assert blocked(address(3)) == true
-    assert fails(burn_from(address(4), address(3), 500i128)) == error(114)
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert approve(env::address(3), env::address(4), 500i128, 1000) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(3), env::address(4)), env::map('amount', 500i128, 'live_until_ledger', 1000)))
+    assert block_user(env::address(3), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_blocked', env::address(3)), env::map()))
+    assert blocked(env::address(3)) == true
+    assert env::fails(burn_from(env::address(4), env::address(3), 500i128)) == env::error(114)
 }
 
 test "examples/fungible-blocklist::test::transfer_from_blocked_user" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert balance(address(3)) == 1000i128
-    assert approve(address(3), address(4), 1000i128, 1000) == unit
-    assert events() == vec(vec(self, vec('approve', address(3), address(4)), map('amount', 1000i128, 'live_until_ledger', 1000)))
-    assert allowance(address(3), address(4)) == 1000i128
-    assert block_user(address(3), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_blocked', address(3)), map()))
-    assert blocked(address(3)) == true
-    assert fails(transfer_from(address(4), address(3), address(5), 1000i128)) == error(114)
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert balance(env::address(3)) == 1000i128
+    assert approve(env::address(3), env::address(4), 1000i128, 1000) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(3), env::address(4)), env::map('amount', 1000i128, 'live_until_ledger', 1000)))
+    assert allowance(env::address(3), env::address(4)) == 1000i128
+    assert block_user(env::address(3), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_blocked', env::address(3)), env::map()))
+    assert blocked(env::address(3)) == true
+    assert env::fails(transfer_from(env::address(4), env::address(3), env::address(5), 1000i128)) == env::error(114)
 }
 
 test "examples/fungible-blocklist::test::transfer_from_to_blocked_user" {
-    mock_auth()
-    assert init("BlockList Token", "BLT", address(1), address(2), 1000000i128) == unit
-    assert transfer(address(1), address(3), 1000i128) == unit
-    assert events() == vec(vec(self, vec('transfer', address(1), address(3)), 1000i128))
-    assert balance(address(3)) == 1000i128
-    assert approve(address(3), address(4), 1000i128, 1000) == unit
-    assert events() == vec(vec(self, vec('approve', address(3), address(4)), map('amount', 1000i128, 'live_until_ledger', 1000)))
-    assert allowance(address(3), address(4)) == 1000i128
-    assert block_user(address(5), address(2)) == unit
-    assert events() == vec(vec(self, vec('user_blocked', address(5)), map()))
-    assert blocked(address(5)) == true
-    assert fails(transfer_from(address(4), address(3), address(5), 1000i128)) == error(114)
+    env::mock_auth()
+    assert env::init("BlockList Token", "BLT", env::address(1), env::address(2), 1000000i128) == unit
+    assert transfer(env::address(1), env::address(3), 1000i128) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
+    assert balance(env::address(3)) == 1000i128
+    assert approve(env::address(3), env::address(4), 1000i128, 1000) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(3), env::address(4)), env::map('amount', 1000i128, 'live_until_ledger', 1000)))
+    assert allowance(env::address(3), env::address(4)) == 1000i128
+    assert block_user(env::address(5), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('user_blocked', env::address(5)), env::map()))
+    assert blocked(env::address(5)) == true
+    assert env::fails(transfer_from(env::address(4), env::address(3), env::address(5), 1000i128)) == env::error(114)
 }

@@ -19,7 +19,7 @@
     pub view fn query_asset() -> Address { return require underlying else VaultAssetAddressNotSet }
     pub fn decimals() -> u32 {
         let base = call Token(query_asset()).decimals()
-        let extra = offset ?? 0
+        let extra = read_or(offset, 0)
         check base <= 4294967295 - extra else VaultOverflow
         return base + extra
     }
@@ -28,7 +28,7 @@
     // The constructor caps the offset at ten. These powers fit in the
     // immediate representation, including 10^10.
     view fn virtual_shares() -> i128 {
-        let n = offset ?? 0
+        let n = read_or(offset, 0)
         check n <= 10 else VaultMaxDecimalsOffsetExceeded
         let a = if n >= 8 { 100000000i128 } else { 1i128 }
         let b = if bit_and(n, 4) != 0 { a * 10000i128 } else { a }
@@ -107,13 +107,13 @@
     }
     fn receive(operator: Address, from: Address, receiver: Address, assets: i128, shares: i128) {
         check shares <= available() else VaultOverflow
-        let paid = if operator == from {
+        _ = if operator == from {
             call Token(query_asset()).transfer(from, self, assets)
         } else {
             call Token(query_asset()).transfer_from(operator, from, self, assets)
         }
         token.issue_shares(receiver, shares)
-        emit(topics: ['deposit', operator, from, receiver], data: Exchange(assets, shares))
+        emit(topics: ['deposit', operator, from, receiver], data: Exchange(assets: assets, shares: shares))
     }
     pub fn deposit(assets: i128, receiver: Address, from: Address, operator: Address) -> i128 {
         auth operator
@@ -135,7 +135,7 @@
     fn release(operator: Address, receiver: Address, owner: Address, assets: i128, shares: i128) {
         token.redeem_shares(owner, operator, shares)
         call Token(query_asset()).transfer(self, receiver, assets)
-        emit(topics: ['withdraw', operator, receiver, owner], data: Exchange(assets, shares))
+        emit(topics: ['withdraw', operator, receiver, owner], data: Exchange(assets: assets, shares: shares))
     }
     pub fn withdraw(assets: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
         auth operator

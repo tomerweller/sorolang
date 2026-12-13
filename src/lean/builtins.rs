@@ -21,7 +21,7 @@ impl Emitter<'_> {
             (
                 format!(
                     "host_{}_{}",
-                    op.trim_start_matches('@').replace('$', "_"),
+                    op.trim_start_matches('@').replace(['$', ':'], "_"),
                     suffix
                 ),
                 typ(e),

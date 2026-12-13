@@ -10,13 +10,13 @@ contract OzTokenBinder {
     init() {}
     pub fn linked_tokens() -> Vec<Address> {
         if present(bound) { extend bound(threshold: 501120, to: 518400) }
-        return bound ?? empty_vec::<Address>()
+        return read_or(bound, empty_vec::<Address>())
     }
     pub fn bind_token(token: Address) {
         let old = linked_tokens()
         check !contains(old, token) else TokenAlreadyBound
         check len(old) < 75 else MaxTokensReached
-        bound = push(old, token)
+        write bound = push(old, token)
         emit(topics: ['token_bound', token])
     }
     view fn unique(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
@@ -36,7 +36,7 @@ contract OzTokenBinder {
     pub fn bind_tokens(tokens: Vec<Address>) {
         let old = linked_tokens()
         check len(old) + len(tokens) <= 75 else MaxTokensReached
-        bound = if len(old) == 0 { fold(tokens, old, first_batch) }
+        write bound = if len(old) == 0 { fold(tokens, old, first_batch) }
             else { fold(fold(tokens, empty_vec::<Address>(), unique), old, bind) }
     }
     pub fn unbind_token(token: Address) {
@@ -45,7 +45,7 @@ contract OzTokenBinder {
         check is_some(index) else TokenNotFound
         let last = len(old) - 1
         let swapped = if unwrap(index) == last { old } else { vec_set(old, unwrap(index), get(old, last)) }
-        bound = remove(swapped, last)
+        write bound = remove(swapped, last)
         emit(topics: ['token_unbound', token])
     }
 }

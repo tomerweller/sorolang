@@ -52,22 +52,22 @@
     struct AddressAsFieldSet { address_as_field: Bytes32 }
     fn set_underlying_asset(underlying_asset: Address) {
         check !present(asset) else UnderlyingAssetAlreadySet
-        asset = underlying_asset
-        emit(topics: ['underlying_asset_set'], data: UnderlyingAssetSet(underlying_asset))
+        write asset = underlying_asset
+        emit(topics: ['underlying_asset_set'], data: UnderlyingAssetSet(underlying_asset: underlying_asset))
     }
     fn set_verifier(verifier: Address) {
-        backend = verifier
-        emit(topics: ['verifier_set'], data: VerifierSet(verifier))
+        write backend = verifier
+        emit(topics: ['verifier_set'], data: VerifierSet(verifier: verifier))
     }
     fn set_auditor(auditor: Address) {
-        audit = auditor
-        emit(topics: ['auditor_set'], data: AuditorSet(auditor))
+        write audit = auditor
+        emit(topics: ['auditor_set'], data: AuditorSet(auditor: auditor))
     }
     fn set_address_as_field_element() {
         check !present(domain) else AddressAsFieldAlreadySet
         let addr = address_field(self)
-        domain = addr
-        emit(topics: ['address_as_field_set'], data: AddressAsFieldSet(addr))
+        write domain = addr
+        emit(topics: ['address_as_field_set'], data: AddressAsFieldSet(address_as_field: addr))
     }
 
     // Hash two little-endian 28-byte StrKey limbs with the address separator
@@ -86,7 +86,7 @@
     view fn modulus() -> u256 { return from_be(bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"))) }
     struct Point { x: u256, y: u256 }
     view fn coordinates(p: Bytes64) -> Point {
-        return Point(from_be(slice(bytes(p), 0, 32)), from_be(slice(bytes(p), 32, 64)))
+        return Point(x: from_be(slice(bytes(p), 0, 32)), y: from_be(slice(bytes(p), 32, 64)))
     }
     view fn encode(x: u256, y: u256) -> Bytes64 { return fixed::<Bytes64>(concat(to_be(x), to_be(y))) }
     view fn valid(p: Bytes64) {
@@ -121,16 +121,16 @@
     view fn bit(s: Product, i: u32) -> Product {
         let half = s.scalar / 2i128
         let result = if s.scalar != half * 2i128 { combine(s.result, s.base) } else { s.result }
-        return Product(half, if half > 0i128 { combine(s.base, s.base) } else { s.base }, result)
+        return Product(scalar: half, base: if half > 0i128 { combine(s.base, s.base) } else { s.base }, result: result)
     }
     view fn advance(s: Product, i: u32) -> Product { return if s.scalar > 0i128 { bit(s, i) } else { s } }
     view fn commitment(amount: i128) -> Bytes64 {
         let g = hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")
-        return repeat(127, Product(amount, g, identity()), advance).result
+        return repeat(127, Product(scalar: amount, base: g, result: identity()), advance).result
     }
     event ComplianceConfigChanged('compliance_config_changed') { policy: Option<Address>, sac_passthrough: bool }
     fn configure(config: ComplianceConfig) {
-        settings = config
+        write settings = config
         emit ComplianceConfigChanged(config.policy, config.sac_passthrough)
     }
     pub view fn compliance_config() -> Option<ComplianceConfig> {
@@ -143,7 +143,7 @@
     pub fn freeze(account: Address, operator: Address) {
         authorize(operator, 'freezer')
         check present(settings) else NotConfigured
-        frozen[account] = true
+        write frozen[account] = true
         emit(topics: ['frozen', account])
     }
     pub fn unfreeze(account: Address, operator: Address) {
@@ -205,7 +205,7 @@
         return present(allowances[account, spender]) && ledger_sequence <= get_spender_delegation(account, spender).live_until_ledger
     }
     fn save(account: Address, a: ConfidentialAccount, spend: Bytes64, receive: Bytes64) {
-        accounts[account] = ConfidentialAccount(a.spending_public_key, a.viewing_public_key, spend, receive, a.auditor_id)
+        write accounts[account] = ConfidentialAccount(spending_public_key: a.spending_public_key, viewing_public_key: a.viewing_public_key, spendable_commitment: spend, receiving_commitment: receive, auditor_id: a.auditor_id)
     }
     fn receive(account: Address, incoming: Bytes64) {
         let a = confidential_balance(account)
@@ -243,8 +243,8 @@
         let auditor_key = key(auditor_id)
         verify(0, vec(bytes(d.payload.y), bytes(d.payload.pvk), separator(), bytes(address_field(account))), d.proof)
         check !present(accounts[account]) else AccountAlreadyRegistered
-        accounts[account] = ConfidentialAccount(d.payload.y, d.payload.pvk, identity(), identity(), auditor_id)
-        emit(topics: ['register', account], data: RegisterEvent(auditor_id))
+        write accounts[account] = ConfidentialAccount(spending_public_key: d.payload.y, viewing_public_key: d.payload.pvk, spendable_commitment: identity(), receiving_commitment: identity(), auditor_id: auditor_id)
+        emit(topics: ['register', account], data: RegisterEvent(auditor_id: auditor_id))
     }
     struct DepositEvent { amount: i128 }
     pub fn deposit(from: Address, to: Address, amount: i128) {
@@ -254,7 +254,7 @@
         let recipient = confidential_balance(to)
         call Token(require asset else UnderlyingAssetNotSet).transfer(from, self, amount)
         receive(to, commitment(amount))
-        emit(topics: ['deposit', from, to], data: DepositEvent(amount))
+        emit(topics: ['deposit', from, to], data: DepositEvent(amount: amount))
     }
     pub fn merge(account: Address) {
         auth account
@@ -288,7 +288,7 @@
             bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)), d.proof)
         save(from, a, p.c_spend_new, a.receiving_commitment)
         let paid = pay(to, amount)
-        emit(topics: ['withdraw', from, to], data: WithdrawEvent(amount, p.r_e_point, p.sigma, p.b_tilde, p.b_tilde_aud_s, p.r_tilde_aud_s))
+        emit(topics: ['withdraw', from, to], data: WithdrawEvent(amount: amount, r_e_point: p.r_e_point, sigma: p.sigma, b_tilde: p.b_tilde, b_tilde_aud_s: p.b_tilde_aud_s, r_tilde_aud_s: p.r_tilde_aud_s))
     }
     struct TransferPayload {
         c_spend_new: Bytes64, c_transfer: Bytes64, r_e_point: Bytes64, v_tilde: Bytes32, b_tilde: Bytes32,
@@ -314,8 +314,8 @@
         save(from, a, p.c_spend_new, a.receiving_commitment)
         let spend = if from == to { p.c_spend_new } else { b.spendable_commitment }
         save(to, b, spend, add(b.receiving_commitment, p.c_transfer))
-        emit(topics: ['transfer', from, to], data: TransferEvent(p.r_e_point, p.v_tilde, p.sigma, p.b_tilde,
-            p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.b_tilde_aud_s, p.r_tilde_aud_s))
+        emit(topics: ['transfer', from, to], data: TransferEvent(r_e_point: p.r_e_point, v_tilde: p.v_tilde, sigma: p.sigma, b_tilde: p.b_tilde,
+            v_tilde_aud_r: p.v_tilde_aud_r, r_tilde_aud_r: p.r_tilde_aud_r, v_tilde_aud_s: p.v_tilde_aud_s, b_tilde_aud_s: p.b_tilde_aud_s, r_tilde_aud_s: p.r_tilde_aud_s))
     }
     struct SetSpenderPayload {
         c_spend_new: Bytes64, c_a: Bytes64, escrowed_dvk: Bytes64, b_tilde: Bytes32, a_tilde: Bytes32,
@@ -342,9 +342,9 @@
             bytes(p.r_a_tilde_aud_s)), d.proof)
         save(account, a, p.c_spend_new, a.receiving_commitment)
         check !present(allowances[account, spender]) else DelegationAlreadyExists
-        allowances[account, spender] = SpenderDelegation(p.c_a, p.a_tilde, p.escrowed_dvk, p.sigma_a, live_until_ledger)
-        emit(topics: ['set_spender', account, spender], data: SetSpenderEvent(live_until_ledger, p.r_e_point,
-            p.sigma, p.b_tilde, p.v_tilde_aud_s, p.b_tilde_aud_s, p.r_tilde_aud_s, p.r_a_tilde_aud_s))
+        write allowances[account, spender] = SpenderDelegation(allowance_commitment: p.c_a, a_tilde: p.a_tilde, escrowed_dvk: p.escrowed_dvk, allowance_salt: p.sigma_a, live_until_ledger: live_until_ledger)
+        emit(topics: ['set_spender', account, spender], data: SetSpenderEvent(live_until_ledger: live_until_ledger, r_e_point: p.r_e_point,
+            sigma: p.sigma, b_tilde: p.b_tilde, v_tilde_aud_s: p.v_tilde_aud_s, b_tilde_aud_s: p.b_tilde_aud_s, r_tilde_aud_s: p.r_tilde_aud_s, r_a_tilde_aud_s: p.r_a_tilde_aud_s))
     }
     struct SpenderTransferPayload {
         c_a_new: Bytes64, c_transfer: Bytes64, r_e_point: Bytes64, v_tilde: Bytes32, a_tilde_new: Bytes32,
@@ -370,10 +370,10 @@
             bytes(b.viewing_public_key), key(b.auditor_id), key(a.auditor_id), bytes(p.c_a_new), bytes(p.c_transfer),
             bytes(p.r_e_point), bytes(p.v_tilde), bytes(p.a_tilde_new), bytes(p.sigma_a_new), bytes(p.v_tilde_aud_r),
             bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.a_tilde_aud_s), bytes(p.r_tilde_aud_s)), d.proof)
-        allowances[from, spender] = SpenderDelegation(p.c_a_new, p.a_tilde_new, old.escrowed_dvk, p.sigma_a_new, old.live_until_ledger)
+        write allowances[from, spender] = SpenderDelegation(allowance_commitment: p.c_a_new, a_tilde: p.a_tilde_new, escrowed_dvk: old.escrowed_dvk, allowance_salt: p.sigma_a_new, live_until_ledger: old.live_until_ledger)
         receive(to, p.c_transfer)
-        emit(topics: ['spender_transfer', spender, from, to], data: SpenderTransferEvent(p.r_e_point,
-            p.v_tilde, p.sigma_a_new, p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.a_tilde_aud_s, p.r_tilde_aud_s))
+        emit(topics: ['spender_transfer', spender, from, to], data: SpenderTransferEvent(r_e_point: p.r_e_point,
+            v_tilde: p.v_tilde, sigma_a_new: p.sigma_a_new, v_tilde_aud_r: p.v_tilde_aud_r, r_tilde_aud_r: p.r_tilde_aud_r, v_tilde_aud_s: p.v_tilde_aud_s, a_tilde_aud_s: p.a_tilde_aud_s, r_tilde_aud_s: p.r_tilde_aud_s))
     }
     struct RevokeEvent { a_tilde: Bytes32, allowance_salt: Bytes32 }
     fn revoke(account: Address, spender: Address) {
@@ -381,7 +381,7 @@
         let d = get_spender_delegation(account, spender)
         save(account, a, add(a.spendable_commitment, d.allowance_commitment), a.receiving_commitment)
         delete allowances[account, spender]
-        emit(topics: ['revoke_spender', account, spender], data: RevokeEvent(d.a_tilde, d.allowance_salt))
+        emit(topics: ['revoke_spender', account, spender], data: RevokeEvent(a_tilde: d.a_tilde, allowance_salt: d.allowance_salt))
     }
     pub fn revoke_spender(account: Address, spender: Address) {
         auth account
@@ -416,7 +416,7 @@
         let seized = coordinates(commitment(amount))
         let total = add(a.spendable_commitment, a.receiving_commitment)
         save(account, a, add(total, encode(seized.x, neg(seized.y))), identity())
-        nonces[account] = n + 1
+        write nonces[account] = n + 1
         let paid = is_some(destination) && pay(unwrap(destination), amount)
-        emit(topics: ['clawback', account], data: ClawbackEvent(amount, destination))
+        emit(topics: ['clawback', account], data: ClawbackEvent(amount: amount, destination: destination))
     }

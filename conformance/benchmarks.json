@@ -1,11 +1,11 @@
 {
   "modules": {
     "account": [
-      2608,
+      2607,
       6957
     ],
     "atomic_multiswap": [
-      1668,
+      1649,
       1801
     ],
     "atomic_swap": [
@@ -83,7 +83,7 @@
       167
     ],
     "atomic_multiswap": [
-      33,
+      32,
       53
     ],
     "atomic_swap": [
@@ -147,11 +147,11 @@
     "atomic_multiswap": {
       "swap": {
         "cpu": [
-          2326916,
+          2327049,
           2467535
         ],
         "memory": [
-          542729,
+          542615,
           2682328
         ],
         "reads": [

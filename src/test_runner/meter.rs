@@ -37,9 +37,11 @@ fn measure(
     root: &Path,
     protocol: u32,
     case: &str,
+    schema: &syntax::Contract,
     checks: &[Expr],
 ) -> Result<Vec<Call>> {
     let mut test = Test {
+        schema,
         calls: vec![],
         h: fresh()?,
         protocol,
@@ -63,7 +65,7 @@ fn measure(
             && check.args[0].op == "=="
             && matches!(
                 (case, check.args[0].args[0].op.as_str()),
-                ("logging", "@logs") | ("token", "@get_allowance")
+                ("logging", "@env::logs") | ("token", "@get_allowance")
             )
         {
             continue;
@@ -97,16 +99,24 @@ fn paired_invocations() {
             let soro = compile_contract(contract, protocol).unwrap();
             let rust = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
                 .unwrap_or_else(|e| panic!("{case}: run conformance/replay.py first: {e}"));
-            for (name, checks) in tests {
+            for (name, fixture, checks) in tests {
                 if !name.trim_matches('"').starts_with(&format!("{case}::")) {
                     continue;
                 }
-                if checks[0].op == "do" && checks[0].args[0].op == helper::profile {
+                if fixture.is_some() {
                     continue;
                 }
-                let run =
-                    |wasm: &[u8]| measure(wasm, path.parent().unwrap(), protocol, case, &checks);
-                let a = run(&soro).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
+                let run = |wasm: &[u8]| {
+                    measure(
+                        wasm,
+                        path.parent().unwrap(),
+                        protocol,
+                        case,
+                        &soro.schema,
+                        &checks,
+                    )
+                };
+                let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
                 let b = run(&rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
                 assert_eq!(a.len(), b.len());
                 for (i, (x, y)) in a.iter().zip(&b).enumerate() {

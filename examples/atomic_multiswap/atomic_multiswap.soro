@@ -9,10 +9,10 @@ contract Matcher {
 
     pub fn multi_swap(swap_contract: Address, token_a: Address, token_b: Address,
                       swaps_a: Vec<SwapSpec>, swaps_b: Vec<SwapSpec>) {
-        let remaining = fold(swaps_a, Book(swap_contract, token_a, token_b, swaps_b), settle)
+        _ = fold(swaps_a, Book(market: swap_contract, x: token_a, y: token_b, orders: swaps_b), settle)
     }
     fn settle(book: Book, ask: SwapSpec, index: u32) -> Book {
-        return fold(book.orders, Scan(book, ask, false), attempt).book
+        return fold(book.orders, Scan(book: book, ask: ask, filled: false), attempt).book
     }
     fn attempt(scan: Scan, bid: SwapSpec, index: u32) -> Scan {
         let ask = scan.ask
@@ -25,11 +25,10 @@ contract Matcher {
         let ask = scan.ask
         return match try call Market(book.market).swap(ask.address, bid.address, book.x, book.y,
             ask.amount, ask.min_recv, bid.amount, bid.min_recv) {
-            Ok => Scan(Book(book.market, book.x, book.y, remove(book.orders, index)), ask, true),
+            Ok => Scan(book: Book(market: book.market, x: book.x, y: book.y, orders: remove(book.orders, index)), ask: ask, filled: true),
             ContractError => scan,
             InvokeError => scan,
-            DecodeError => abort(scan)
+            DecodeError => fail trap
         }
     }
-    fn abort(scan: Scan) -> Scan { check false else trap return scan }
 }

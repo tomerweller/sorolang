@@ -57,11 +57,12 @@ pub struct Func {
 
 #[derive(Default, Clone)]
 pub struct Contract {
+    pub constants: BTreeMap<String, String>,
     pub name: String,
     pub docs: BTreeMap<String, Doc>,
     pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
-    pub tests: Vec<(String, Vec<Expr>)>,
+    pub tests: Vec<(String, Option<String>, Vec<Expr>)>,
     pub modules: BTreeMap<String, (Contract, usize, bool)>,
     pub groups: BTreeMap<String, Vec<String>>,
     imported: std::collections::BTreeSet<std::path::PathBuf>,
@@ -83,7 +84,11 @@ impl Contract {
     }
     // Matching inspects the leading symbol without binding the payload.
     pub fn variants(&self, name: &str) -> Option<Vec<String>> {
+        if crate::ir::option_inner(name).is_some() {
+            return Some(vec!["Some".into(), "None".into()]);
+        }
         match self.schemas.get(name) {
+            Some(Schema::Numeric(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
             Some(Schema::Union(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
             _ => self.enums.get(name).cloned(),
         }
@@ -121,6 +126,7 @@ pub struct Storage {
 }
 
 struct Parser<'a> {
+    src: &'a str,
     tokens: Vec<(&'a str, usize)>,
     docs: BTreeMap<usize, String>,
     pos: usize,
@@ -139,9 +145,14 @@ pub fn parse_suite(
     let mut parser = Parser::new(src, None)?;
     let mut imports = Imports::new(dir);
     let mut base = parser.contract_body(&mut imports, dir)?;
-    let tests = std::mem::take(&mut base.tests);
+    let mut tests = std::mem::take(&mut base.tests);
     let mut profiles = BTreeMap::new();
-    while parser.eat("fixture") {
+    while !parser.token().is_empty() {
+        if parser.eat("test") {
+            tests.push(parser.test_case()?);
+            continue;
+        }
+        parser.need("fixture")?;
         let at = parser.at();
         let name = parser.ident()?;
         parser.need("{")?;
@@ -153,6 +164,7 @@ pub fn parse_suite(
             profile.functions.retain(|old| old.name != f.name);
             profile.functions.push(f);
         }
+        profile.constants.extend(fixture.constants);
         profile.storage.extend(fixture.storage);
         profile.errors.extend(fixture.errors);
         profile.records.extend(fixture.records);
@@ -174,6 +186,7 @@ impl<'a> Parser<'a> {
         let mut docs = BTreeMap::new();
         let tokens = scan(src, &mut docs)?;
         Ok(Self {
+            src,
             tokens,
             docs,
             pos: 0,
@@ -210,6 +223,26 @@ impl<'a> Parser<'a> {
         }
         self.pos += 1;
         true
+    }
+    fn newline(&self) -> bool {
+        let (prev, pos) = self.tokens[self.pos - 1];
+        self.src[pos + prev.len()..self.offset()].contains('\n')
+    }
+    fn terminate(&mut self) -> Result<()> {
+        if !self.eat(";") && self.token() != "}" && !self.newline() {
+            return Err((
+                self.at(),
+                "expected newline or `;` between statements".into(),
+            ));
+        }
+        Ok(())
+    }
+    fn list_end(&mut self, close: &str) -> Result<bool> {
+        if self.eat(close) {
+            return Ok(true);
+        }
+        self.need(",")?;
+        Ok(self.eat(close))
     }
     fn need(&mut self, s: &str) -> Result<()> {
         if self.eat(s) {
@@ -251,7 +284,7 @@ impl<'a> Parser<'a> {
             self.map_type(depth + 1)?
         } else {
             let mut parts = vec![self.item_type(depth + 1)?];
-            while n == "Tuple" && self.eat(",") {
+            while n == "Tuple" && self.eat(",") && self.token() != ">" {
                 if parts.len() == 12 {
                     return Err((self.at(), "at most 12 tuple fields".into()));
                 }
@@ -273,7 +306,7 @@ impl<'a> Parser<'a> {
                 self.document(c, self.offset(), format!("type {name}.{}", types.len()))?;
             }
             types.push(self.type_name()?);
-            if !self.eat(",") {
+            if !self.eat(",") || self.token() == ")" {
                 break;
             }
         }
@@ -288,15 +321,17 @@ impl<'a> Parser<'a> {
                 let at = self.offset();
                 let name = self.ident()?;
                 self.document(c, at, format!("fn {owner}.{name}"))?;
+                if name.len() > 30 {
+                    return Err((at, "parameter name exceeds 30 characters".into()));
+                }
                 if items.iter().any(|(n, _)| *n == name) {
                     return Err((at, "duplicate parameter".into()));
                 }
                 self.need(":")?;
                 items.push((name, self.type_name()?));
-                if self.eat(")") {
+                if self.list_end(")")? {
                     break;
                 }
-                self.need(",")?;
             }
         }
         Ok(items)
@@ -340,7 +375,7 @@ impl<'a> Parser<'a> {
                 info: None,
             };
             checks.push(expr);
-            self.eat(";");
+            self.terminate()?;
         }
         Ok(checks)
     }
@@ -352,34 +387,48 @@ impl<'a> Parser<'a> {
         }
         self.need("{")?;
         while !self.eat("}") {
-            let at = self.at();
             if self.eat("if") {
-                let marker = |op: &str, args| Stmt {
-                    op: op.into(),
-                    args,
-                    at,
-                    name: String::new(),
-                };
-                body.push(marker("$if", vec![self.expr(0)?]));
-                self.block(body, depth + 1)?;
-                if self.eat("else") {
-                    body.push(marker("$else", vec![]));
-                    self.block(body, depth + 1)?;
-                }
-                body.push(marker("$end", vec![]));
+                self.conditional(body, depth)?;
             } else {
-                if depth > 0 && self.token() == "return" {
-                    return Err((at, "return must be the final function statement".into()));
-                }
                 body.push(self.statement()?);
             }
-            self.eat(";");
+            self.terminate()?;
         }
         Ok(())
     }
+    fn conditional(&mut self, body: &mut Vec<Stmt>, depth: usize) -> Result<()> {
+        let at = self.at();
+        let marker = |op: &str, args| Stmt {
+            op: op.into(),
+            args,
+            at,
+            name: String::new(),
+        };
+        body.push(marker("$if", vec![self.expr(0)?]));
+        self.block(body, depth + 1)?;
+        if self.eat("else") {
+            body.push(marker("$else", vec![]));
+            if self.eat("if") {
+                self.conditional(body, depth + 1)?;
+            } else {
+                self.block(body, depth + 1)?;
+            }
+        }
+        body.push(marker("$end", vec![]));
+        Ok(())
+    }
+    fn failure_target(&mut self) -> Result<String> {
+        if self.token().starts_with('"') {
+            let msg = expressions::literal(self.token(), self.at())?;
+            self.pos += 1;
+            Ok(msg)
+        } else {
+            self.ident()
+        }
+    }
     fn statement(&mut self) -> Result<Stmt> {
         let at = self.at();
-        if self.token() == "call" {
+        if matches!(self.token(), "call" | "host") {
             return Ok(Stmt {
                 op: "do".into(),
                 name: String::new(),
@@ -408,13 +457,7 @@ impl<'a> Parser<'a> {
             "check" => {
                 let args = vec![self.expr(0)?];
                 self.need("else")?;
-                let name = if self.token().starts_with('"') {
-                    let msg = self.token().to_string();
-                    self.pos += 1;
-                    msg
-                } else {
-                    self.ident()?
-                };
+                let name = self.failure_target()?;
                 return Ok(Stmt { op, name, args, at });
             }
             "emit" => {
@@ -427,10 +470,11 @@ impl<'a> Parser<'a> {
                 self.need("topics")?;
                 self.need(":")?;
                 let mut args = self.indices()?;
-                if self.eat(",") {
+                if self.eat(",") && self.token() != ")" {
                     self.need("data")?;
                     self.need(":")?;
                     args.push(self.expr(0)?);
+                    self.eat(",");
                 } else {
                     args.push(Expr {
                         op: "@empty_map$Map<Symbol,Val>".into(),
@@ -454,6 +498,7 @@ impl<'a> Parser<'a> {
                     self.need("to")?;
                     self.need(":")?;
                     args.push(self.expr(0)?);
+                    self.eat(",");
                     self.need(")")?;
                 }
                 return Ok(Stmt { op, name, args, at });
@@ -485,16 +530,32 @@ impl<'a> Parser<'a> {
                 self.need("=")?;
             }
             "return" => {}
-            _ => {
+            "_" => {
+                self.need("=")?;
+                return Ok(Stmt {
+                    op: "discard".into(),
+                    name,
+                    args: vec![self.expr(0)?],
+                    at,
+                });
+            }
+            "write" => {
+                let slot = self.ident()?;
                 let mut args = self.indices()?;
                 self.need("=")?;
                 args.push(self.expr(0)?);
                 return Ok(Stmt {
                     op: "write".into(),
-                    name: op,
+                    name: slot,
                     args,
                     at,
                 });
+            }
+            _ => {
+                return Err((
+                    at,
+                    "expected statement; use `write slot = value` for storage".into(),
+                ));
             }
         }
         Ok(Stmt {

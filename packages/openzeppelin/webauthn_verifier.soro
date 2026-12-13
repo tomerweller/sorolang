@@ -44,10 +44,10 @@
         return c == 34 || c == 92 || c == 47 || c == 98 || c == 102 || c == 110 || c == 114 || c == 116
     }
     view fn mode(s: Json, value: u32) -> Json {
-        return Json(s.data, s.stack, s.phase, s.field, s.start, value, s.kind, s.challenge)
+        return Json(data: s.data, stack: s.stack, phase: s.phase, field: s.field, start: s.start, mode: value, kind: s.kind, challenge: s.challenge)
     }
     view fn phase(s: Json, value: u32) -> Json {
-        return Json(s.data, s.stack, value, 0, 0, 0, s.kind, s.challenge)
+        return Json(data: s.data, stack: s.stack, phase: value, field: 0, start: 0, mode: 0, kind: s.kind, challenge: s.challenge)
     }
     view fn end_string(s: Json, i: u32) -> Json {
         let text = slice(s.data, s.start, i)
@@ -57,10 +57,10 @@
         check s.field != 1 || len(s.kind) == 0 else JsonParseError
         check s.field != 2 || len(s.challenge) == 0 else JsonParseError
         // Keep the closing quote as a presence marker for empty strings.
-        return if s.phase == 2 { Json(s.data, s.stack, 3, key, 0, 0, s.kind, s.challenge) } else {
-            Json(s.data, s.stack, 5, 0, 0, 0,
-                if s.field == 1 { slice(s.data, s.start, i + 1) } else { s.kind },
-                if s.field == 2 { slice(s.data, s.start, i + 1) } else { s.challenge })
+        return if s.phase == 2 { Json(data: s.data, stack: s.stack, phase: 3, field: key, start: 0, mode: 0, kind: s.kind, challenge: s.challenge) } else {
+            Json(data: s.data, stack: s.stack, phase: 5, field: 0, start: 0, mode: 0,
+                kind: if s.field == 1 { slice(s.data, s.start, i + 1) } else { s.kind },
+                challenge: if s.field == 2 { slice(s.data, s.start, i + 1) } else { s.challenge })
         }
     }
     view fn quoted(s: Json, c: u32, i: u32) -> Json {
@@ -78,13 +78,13 @@
     view fn open(s: Json, c: u32) -> Json {
         check (s.phase == 0 && c == 123) || s.phase == 4 || s.phase == 7 else JsonParseError
         check s.field == 0 else JsonParseError
-        return Json(s.data, push(s.stack, c + 2), if c == 123 { 1 } else { 7 }, 0, 0, 0, s.kind, s.challenge)
+        return Json(data: s.data, stack: push(s.stack, c + 2), phase: if c == 123 { 1 } else { 7 }, field: 0, start: 0, mode: 0, kind: s.kind, challenge: s.challenge)
     }
     view fn close(s: Json, c: u32) -> Json {
         check s.phase == 1 || s.phase == 5 || s.phase == 7 else JsonParseError
         let last = len(s.stack) - 1
         check get(s.stack, last) == c else JsonParseError
-        return Json(s.data, remove(s.stack, last), if last == 0 { 6 } else { 5 }, 0, 0, 0, s.kind, s.challenge)
+        return Json(data: s.data, stack: remove(s.stack, last), phase: if last == 0 { 6 } else { 5 }, field: 0, start: 0, mode: 0, kind: s.kind, challenge: s.challenge)
     }
     view fn comma(s: Json) -> Json {
         check s.phase == 5 else JsonParseError
@@ -92,14 +92,14 @@
     }
     view fn colon(s: Json) -> Json {
         check s.phase == 3 else JsonParseError
-        return Json(s.data, s.stack, 4, s.field, 0, 0, s.kind, s.challenge)
+        return Json(data: s.data, stack: s.stack, phase: 4, field: s.field, start: 0, mode: 0, kind: s.kind, challenge: s.challenge)
     }
     view fn begin(s: Json, c: u32, i: u32) -> Json {
         let key = s.phase == 1 || s.phase == 2
         check key || s.phase == 4 || s.phase == 7 else JsonParseError
         check c == 34 || (!key && s.field == 0) else JsonParseError
-        return Json(s.data, s.stack, if key { 2 } else { 4 }, s.field,
-            if c == 34 { i + 1 } else { i }, if c == 34 { 1 } else { 7 }, s.kind, s.challenge)
+        return Json(data: s.data, stack: s.stack, phase: if key { 2 } else { 4 }, field: s.field,
+            start: if c == 34 { i + 1 } else { i }, mode: if c == 34 { 1 } else { 7 }, kind: s.kind, challenge: s.challenge)
     }
     view fn punctuation(s: Json, c: u32, i: u32) -> Json {
         return if space(c) { s } else {
@@ -129,10 +129,10 @@
             }
         }
         check next != 9 else JsonParseError
-        return Number(n.data, next)
+        return Number(data: n.data, state: next)
     }
     view fn number(data: Bytes) -> bool {
-        let k = repeat(len(data), Number(data, 0), number_step).state
+        let k = repeat(len(data), Number(data: data, state: 0), number_step).state
         return k == 2 || k == 3 || k == 5 || k == 8
     }
     view fn end_atom(s: Json, c: u32, i: u32) -> Json {
@@ -153,7 +153,7 @@
     }
     view fn verify_client(data: Bytes, payload: Bytes) {
         check len(data) <= 1024 else ClientDataTooLong
-        let start = Json(data, empty_vec::<u32>(), 0, 0, 0, 0, empty_bytes(), empty_bytes())
+        let start = Json(data: data, stack: empty_vec::<u32>(), phase: 0, field: 0, start: 0, mode: 0, kind: empty_bytes(), challenge: empty_bytes())
         let json = fold(data, start, scan)
         check json.phase == 6 && len(json.kind) > 0 && len(json.challenge) > 0 else JsonParseError
         validate_expected_type(slice(json.kind, 0, len(json.kind) - 1))

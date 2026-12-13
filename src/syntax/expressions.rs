@@ -5,24 +5,49 @@ impl Parser<'_> {
         if self.eat("[") {
             loop {
                 args.push(self.expr(0)?);
-                if self.eat("]") {
+                if self.list_end("]")? {
                     break;
                 }
-                self.need(",")?;
             }
         }
         Ok(args)
     }
     pub(super) fn args(&mut self) -> Result<Vec<Expr>> {
+        if self.newline() {
+            return Err((self.at(), "keep `(` on the call line".into()));
+        }
         let mut items = vec![];
         self.need("(")?;
         if !self.eat(")") {
             loop {
-                items.push(self.expr(0)?);
-                if self.eat(")") {
+                if self.eat(".") {
+                    let at = self.at();
+                    self.need(".")?;
+                    let base = self.ident()?;
+                    items.push(Expr {
+                        op: format!("..{base}"),
+                        at,
+                        args: vec![],
+                        info: None,
+                    });
+                } else if self.tokens.get(self.pos + 1).is_some_and(|t| t.0 == ":")
+                    && self.tokens.get(self.pos + 2).is_some_and(|t| t.0 != ":")
+                {
+                    let at = self.at();
+                    let field = self.ident()?;
+                    self.need(":")?;
+                    items.push(Expr {
+                        op: format!(":{field}"),
+                        at,
+                        args: vec![self.expr(0)?],
+                        info: None,
+                    });
+                } else {
+                    items.push(self.expr(0)?);
+                }
+                if self.list_end(")")? {
                     break;
                 }
-                self.need(",")?;
             }
         }
         Ok(items)
@@ -49,11 +74,29 @@ impl Parser<'_> {
                 at,
                 info: None,
             }
+        } else if self.eat("fail") {
+            Expr {
+                op: format!("fail:{}", self.failure_target()?),
+                args: vec![],
+                at,
+                info: None,
+            }
+        } else if matches!(self.token(), "env" | "host") && self.tokens[self.pos + 1].0 == ":" {
+            let ns = self.ident()?;
+            self.need(":")?;
+            self.need(":")?;
+            let name = self.ident()?;
+            Expr {
+                op: format!("@{ns}::{name}"),
+                args: self.args()?,
+                at,
+                info: None,
+            }
         } else if self.eat("require") {
             let target = self.expr(7)?;
             self.need("else")?;
             Expr {
-                op: format!("require:{}", self.ident()?),
+                op: format!("require:{}", self.failure_target()?),
                 args: vec![target],
                 at,
                 info: None,
@@ -64,9 +107,14 @@ impl Parser<'_> {
             let yes = self.expr(0)?;
             self.need("}")?;
             self.need("else")?;
-            self.need("{")?;
-            let no = self.expr(0)?;
-            self.need("}")?;
+            let no = if self.token() == "if" {
+                self.expr(7)?
+            } else {
+                self.need("{")?;
+                let value = self.expr(0)?;
+                self.need("}")?;
+                value
+            };
             Expr {
                 op: "if:".into(),
                 args: vec![cond, yes, no],
@@ -81,17 +129,27 @@ impl Parser<'_> {
                 let op = self.ident()?;
                 let mut bindings = vec![];
                 if self.eat("(") {
-                    loop {
+                    if self.eat(".") {
+                        self.need(".")?;
+                        self.need(")")?;
                         bindings.push(Expr {
-                            at: self.at(),
-                            op: self.ident()?,
+                            op: "..".into(),
+                            at,
                             args: vec![],
                             info: None,
                         });
-                        if self.eat(")") {
-                            break;
+                    } else {
+                        loop {
+                            bindings.push(Expr {
+                                at: self.at(),
+                                op: self.ident()?,
+                                args: vec![],
+                                info: None,
+                            });
+                            if self.list_end(")")? {
+                                break;
+                            }
                         }
-                        self.need(",")?;
                     }
                 }
                 self.need("=>")?;
@@ -102,16 +160,30 @@ impl Parser<'_> {
                     at,
                     info: None,
                 });
-                if self.eat("}") {
+                if self.list_end("}")? {
                     break;
                 }
-                self.need(",")?;
             }
             Expr {
                 op: "match:".into(),
                 args,
                 at,
                 info: None,
+            }
+        } else if self.eat("-") {
+            let mut arg = self.expr(7)?;
+            if arg.op.as_bytes()[0].is_ascii_digit()
+                && ["i32", "i64", "i128"].iter().any(|t| arg.op.ends_with(t))
+            {
+                arg.op.insert(0, '-');
+                arg
+            } else {
+                Expr {
+                    op: "neg:".into(),
+                    at,
+                    args: vec![arg],
+                    info: None,
+                }
             }
         } else if self.eat("!") {
             Expr {
@@ -129,23 +201,26 @@ impl Parser<'_> {
             let mut args = vec![];
             let mut op;
             if token.starts_with(|c: char| c.is_ascii_digit() || c == '\'' || c == '"') {
-                op = token.into();
+                op = literal(token, at)?;
                 self.pos += 1;
             } else {
                 op = self.ident()?;
                 if self.eat(":") {
                     self.need(":")?;
                     self.need("<")?;
-                    if op == "empty_map" {
-                        op = format!("empty_map${}", self.map_type(1)?);
-                    } else if matches!(op.as_str(), "none" | "empty_vec" | "decode") {
-                        op = format!("{op}${}", self.item_type(0)?);
+                    let first = self.type_name()?;
+                    let ty = if op == "empty_map" {
+                        self.need(",")?;
+                        let second = self.type_name()?;
+                        format!("Map<{first},{second}>")
                     } else {
-                        op = format!("{}${}", op, self.ident()?);
-                    }
+                        first
+                    };
+                    self.eat(",");
+                    op = format!("{op}${ty}");
                     self.need(">")?;
                 }
-                if self.token() == "(" {
+                if self.token() == "(" && !self.newline() {
                     args = self.args()?;
                     op.insert(0, '@');
                 } else if self.token() == "[" {
@@ -163,6 +238,9 @@ impl Parser<'_> {
         let mut chain = 0;
         loop {
             if self.eat(".") {
+                if lhs.op.starts_with("require:") && self.tokens[self.pos - 2].0 != ")" {
+                    return Err((at, "parenthesize require before field access".into()));
+                }
                 if chain >= 64 {
                     return Err((at, "too many fields".into()));
                 }
@@ -171,7 +249,7 @@ impl Parser<'_> {
                 // Preserve parentheses until we can distinguish module calls
                 // from union constructors using the complete set of aliases.
                 let mut args = vec![lhs];
-                let call = self.token() == "(";
+                let call = self.token() == "(" && !self.newline();
                 if call {
                     args.extend(self.args()?);
                 }
@@ -192,9 +270,8 @@ impl Parser<'_> {
                 "||" => 1,
                 "&&" => 2,
                 "==" | "!=" | ">" | "<" | ">=" | "<=" => 3,
-                "??" => 4,
                 "+" | "-" => 5,
-                "*" | "/" => 6,
+                "*" | "/" | "%" => 6,
                 _ => break,
             };
             if prec < min {
@@ -216,4 +293,45 @@ impl Parser<'_> {
         self.depth -= 1;
         Ok(lhs)
     }
+}
+
+// Normalize once for the compiler and the host test evaluator.
+pub(super) fn literal(token: &str, at: usize) -> Result<String> {
+    if token.starts_with('"') {
+        let mut chars = token.chars();
+        let mut result = String::new();
+        while let Some(c) = chars.next() {
+            result.push(if c == '\\' {
+                match chars.next() {
+                    Some('n') => '\n',
+                    Some('r') => '\r',
+                    Some('t') => '\t',
+                    Some(c) => c,
+                    None => return Err((at, "invalid escape".into())),
+                }
+            } else {
+                c
+            });
+        }
+        return Ok(result);
+    }
+    if token.starts_with('\'') {
+        return Ok(token.into());
+    }
+    let text = token.replace('_', "");
+    let suffix = ["u32", "i32", "u64", "i64", "i128", "u128"]
+        .into_iter()
+        .find(|t| text.ends_with(t))
+        .unwrap_or("");
+    let digits = &text[..text.len() - suffix.len()];
+    let value = if let Some(hex) = digits.strip_prefix("0x") {
+        u128::from_str_radix(hex, 16)
+    } else {
+        digits.parse::<u128>()
+    }
+    .map_err(|_| (at, "invalid integer literal".into()))?;
+    Ok(format!(
+        "{value}{}",
+        if suffix == "u32" { "" } else { suffix }
+    ))
 }

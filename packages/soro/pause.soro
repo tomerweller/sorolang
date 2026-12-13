@@ -4,14 +4,14 @@ contract Pause {
     error MissingAdmin = 40
     error BadTransition = 41
 
-    init(owner: Address) { admin = owner }
-    pub view fn paused() -> bool { return stopped ?? false }
+    init(owner: Address) { write admin = owner }
+    pub view fn paused() -> bool { return read_or(stopped, false) }
 
     fn change(next: bool) {
         let owner = require admin else MissingAdmin
         auth owner
         check paused() != next else BadTransition
-        stopped = next
+        write stopped = next
     }
     pub fn pause() { change(true) }
     pub fn unpause() { change(false) }

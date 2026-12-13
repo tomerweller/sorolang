@@ -10,12 +10,12 @@ contract Ownable {
     instance count: i32 key ['Counter']
     init(owner: Address) {
         owner_role.init(owner)
-        count = 0i32
+        write count = 0i32
     }
     pub fn increment() -> i32 {
         owner_role.only_owner()
         let next = (require count else trap) + 1i32
-        count = next
+        write count = next
         return next
     }
 }

@@ -23,9 +23,9 @@ contract Inspect {
     use "stellar/auth"
     pub view fn is_call(ctx: Context) -> bool {
         return match ctx {
-            Contract => true,
-            CreateContractHostFn => false,
-            CreateContractWithCtorHostFn => false
+            Contract(..) => true,
+            CreateContractHostFn(..) => false,
+            CreateContractWithCtorHostFn(..) => false
         }
     }
 }
@@ -33,7 +33,7 @@ contract Inspect {
 
 ## OzSigners
 
-Use `"openzeppelin/signers"()` with `"openzeppelin/account_types"()` to check for duplicate signers. `validate_unique` compares delegated addresses directly. It groups external keys by verifier and compares the canonical keys returned by each verifier. See `examples/openzeppelin/multisig_smart_account/account_factory.soro`.
+Use `"openzeppelin/signers"()` to check for duplicate signers. It imports `"openzeppelin/account_types"()` itself. `validate_unique` compares delegated addresses directly. It groups external keys by verifier and compares the canonical keys returned by each verifier. See `examples/openzeppelin/multisig_smart_account/account_factory.soro`.
 
 A [proof about external keys](/verification/host/#external-contracts) must account for each verifier's behavior.
 

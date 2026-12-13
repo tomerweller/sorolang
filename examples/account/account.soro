@@ -12,20 +12,20 @@ contract Account {
     instance limits[Address]: i128 key 'SpendLimit'
 
     init(keys: Vec<Bytes32>) {
-        count = fold(keys, 0, register)
+        write count = fold(keys, 0, register)
     }
     fn register(n: u32, key: Bytes32, index: u32) -> u32 {
-        signers[key] = unit
+        write signers[key] = unit
         return n + 1
     }
     pub fn add_limit(token: Address, limit: i128) {
         auth self
-        limits[token] = limit
+        write limits[token] = limit
     }
     pub fn __check_auth(signature_payload: Bytes32, signatures: Vec<AccSignature>, auth_context: Vec<Val>) {
-        let verified = fold(signatures, Verification(signature_payload, signatures), verify)
+        let verified = fold(signatures, Verification(payload: signature_payload, signatures: signatures), verify)
         let all = len(verified.signatures) == (require count else trap)
-        let remaining = if all { empty_map::<Address,i128>() } else { fold(auth_context, empty_map::<Address,i128>(), authorize) }
+        _ = if all { empty_map::<Address,i128>() } else { fold(auth_context, empty_map::<Address,i128>(), authorize) }
     }
     fn verify(v: Verification, sig: AccSignature, i: u32) -> Verification {
         check i == 0 || get(v.signatures, i - 1).public_key < sig.public_key else BadSignatureOrder

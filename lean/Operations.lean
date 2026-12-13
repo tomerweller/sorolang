@@ -89,7 +89,7 @@ def dispatch (name : String) (args : List Val) (run : State → Reply α) :
     SoroM (Reply α) := do
   recordObs (.host name args)
   let r := run (← get)
-  if name.startsWith "call:" || name.startsWith "try:" || name == "@invoke" || name == "@deploy" then
+  if name.startsWith "call:" || name.startsWith "try:" || name == "@invoke" || name == "@host::deploy" then
     modify fun s => {s with pending := []}
   match r with
   | .unmodeled => throw (.unmodeled name)

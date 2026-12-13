@@ -10,9 +10,9 @@ contract Vault {
     export balance, allowance, transfer, transfer_from, approve, name, symbol, total_supply from token
     init(name: String, symbol: String, asset: Address, decimals_offset: u32) {
         token.init()
-        underlying = asset
+        write underlying = asset
         check decimals_offset <= 10 else VaultMaxDecimalsOffsetExceeded
-        offset = decimals_offset
+        write offset = decimals_offset
         token.set_metadata(decimals(), name, symbol)
     }
 }

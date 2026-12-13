@@ -5,9 +5,9 @@ contract Lifetimes {
     temporary transient: i32 key ['MyKey']
 
     pub fn setup() {
-        durable = 0i32
-        shared = 1i32
-        transient = 2i32
+        write durable = 0i32
+        write shared = 1i32
+        write transient = 2i32
     }
     pub fn extend_persistent() { extend durable(threshold: 1000, to: 5000) }
     pub fn extend_instance() { extend instance(threshold: 2000, to: 10000) }

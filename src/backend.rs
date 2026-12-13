@@ -190,6 +190,21 @@ impl Lower<'_> {
         use crate::ir::Kind;
         let info = e.info.as_ref().unwrap();
         match info.kind {
+            Kind::Value
+                if matches!(info.ty.as_str(), "u64" | "i64")
+                    && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
+            {
+                self.push(I::I64Const(
+                    e.op[..e.op.len() - 3].parse::<i128>().unwrap() as i64
+                ));
+                self.host(if info.ty == "u64" {
+                    "obj_from_u64"
+                } else {
+                    "obj_from_i64"
+                });
+                return Ok(());
+            }
+            Kind::Fail => return self.fail(&e.op[5..], e.at),
             Kind::Builtin(op) => {
                 self.builtin(op, e)?;
                 return Ok(());
@@ -205,6 +220,7 @@ impl Lower<'_> {
                     "-" => "u256_sub",
                     "*" => "u256_mul",
                     "/" => "u256_div",
+                    "%" => "u256_rem_euclid",
                     _ => unreachable!(),
                 });
                 self.ops.push(Op::Convert(Conversion::NarrowUnsigned));
@@ -228,6 +244,7 @@ impl Lower<'_> {
                         "-" => I::I64Sub,
                         "*" => I::I64Mul,
                         "/" => I::I64DivS,
+                        "%" => I::I64RemS,
                         _ => unreachable!(),
                     },
                     I::LocalTee(result),
@@ -249,12 +266,14 @@ impl Lower<'_> {
             Kind::Value
                 if matches!(info.ty.as_str(), "i128" | "u128")
                     && e.op.ends_with(info.ty.as_str())
-                    && e.op.as_bytes()[0].is_ascii_digit() =>
+                    && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
             {
-                let n = e.op[..e.op.len() - 4]
-                    .replace('_', "")
-                    .parse::<u128>()
-                    .unwrap();
+                let digits = &e.op[..e.op.len() - 4];
+                let n = if info.ty == "i128" {
+                    digits.parse::<i128>().unwrap() as u128
+                } else {
+                    digits.parse::<u128>().unwrap()
+                };
                 let unsigned = info.ty == "u128";
                 if n < (1 << if unsigned { 56 } else { 55 }) {
                     self.push(I::I64Const(
@@ -404,6 +423,7 @@ impl Lower<'_> {
             "-" => I::I64Sub,
             "*" => I::I64Mul,
             "/" => I::I64DivU,
+            "%" => I::I64RemU,
             _ => return Err((self.func.at, format!("unsupported operator `{op}`"))),
         });
         let tmp = self.slot();
@@ -445,7 +465,7 @@ impl Lower<'_> {
                     self.locals = scopes.pop().unwrap();
                     self.push(I::End);
                 }
-                "do" => self.expr(&s.args[0]).map(|_| self.push(I::Drop))?,
+                "do" | "discard" => self.expr(&s.args[0]).map(|_| self.push(I::Drop))?,
                 "check" | "extend" | "delete" | "emit" => self.data_stmt(s)?,
                 "auth" => {
                     self.expr(&s.args[0])?;
@@ -476,7 +496,12 @@ impl Lower<'_> {
                     self.locals.insert(s.name.clone(), i);
                     self.push(I::LocalSet(i));
                 }
-                "return" => self.expr(&s.args[0])?,
+                "return" => {
+                    self.expr(&s.args[0])?;
+                    if !scopes.is_empty() {
+                        self.push(I::Return);
+                    }
+                }
                 _ => unreachable!(),
             }
         }

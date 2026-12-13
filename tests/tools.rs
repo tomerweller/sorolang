@@ -2,7 +2,7 @@
 fn tests_execute_isolated_wasm_and_do_not_ship() {
     let src = include_str!("../examples/counter/counter.soro");
     let test = format!(
-        "{src}\ntest \"a\" {{ assert increment() == 1 assert increment() == 2 }}\ntest \"b\" {{ assert increment() == 1 }}"
+        "{src}\ntest \"a\" {{ assert increment() == 1; assert increment() == 2 }}\ntest \"b\" {{ assert increment() == 1 }}"
     );
     assert_eq!(soro::compile(src), soro::compile(&test));
     assert_eq!(soro::run_tests(&test).unwrap(), 2);
@@ -15,8 +15,8 @@ fn fixture_exports_are_scoped_and_tokenized() {
         fn hidden() -> u32 { return 7 }
         pub fn value() -> u32 { return hidden() }
     }
-    test "override" { profile("changed") assert value() == 9 }
-    test "expose" { profile("inspect") assert hidden() == 7 }
+    test "override" with changed { assert value() == 9 }
+    test "expose" with inspect { assert hidden() == 7 }
     test "base" { assert value() == 7 }
     fixture changed { fn hidden() -> u32 { return 9 } }
     fixture inspect { /* expose missing */ expose hidden; }
@@ -33,10 +33,10 @@ fn fixture_exports_are_scoped_and_tokenized() {
 fn failed_expectations_cannot_pass_as_contract_errors() {
     let src = include_str!("../examples/counter/counter.soro");
     for check in [
-        "assert fails(increment()) == error(1)",
-        "assert fails(error(1)) == error(1)",
-        "mock(address(1), 'foo', vec(), unit) assert increment() == 1",
-        "mock(address(1), 'foo', vec(2), unit) assert fails(invoke_at(address(1), 'foo', 3)) == error(1)",
+        "assert env::fails(increment()) == env::error(1)",
+        "assert env::fails(env::error(1)) == env::error(1)",
+        "env::mock(env::address(1), 'foo', env::vec(), unit); assert increment() == 1",
+        "env::mock(env::address(1), 'foo', env::vec(2), unit); assert env::fails(env::invoke_at(env::address(1), 'foo', 3)) == env::error(1)",
         "for i in 0 { assert false }",
     ] {
         let test = format!("{src}\ntest \"negative\" {{ {check} }}");

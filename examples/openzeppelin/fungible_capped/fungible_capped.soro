@@ -14,7 +14,7 @@ contract Capped {
     init(cap: i128) {
         token.init()
         check cap >= 0i128 else InvalidCap
-        ceiling = cap
+        write ceiling = cap
     }
     pub view fn cap() -> i128 { return require ceiling else CapNotSet }
     pub fn mint(to: Address, amount: i128) {

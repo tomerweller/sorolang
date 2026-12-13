@@ -1,22 +1,22 @@
 test "mint, transfer and burn keep delegated votes and supply in sync" {
-    let alice = address(1)
-    let bob = address(2)
-    let spender = address(3)
-    let hundred = xdr("0000000900000000000000000000000000000064")
-    let sixty = xdr("000000090000000000000000000000000000003c")
-    let twenty = xdr("0000000900000000000000000000000000000014")
-    let eighty = xdr("0000000900000000000000000000000000000050")
-    init(alice)
-    mock_auth()
-    ledger(10, 0u64)
+    let alice = env::address(1)
+    let bob = env::address(2)
+    let spender = env::address(3)
+    let hundred = env::xdr("0000000900000000000000000000000000000064")
+    let sixty = env::xdr("000000090000000000000000000000000000003c")
+    let twenty = env::xdr("0000000900000000000000000000000000000014")
+    let eighty = env::xdr("0000000900000000000000000000000000000050")
+    env::init(alice)
+    env::mock_auth()
+    env::ledger(10, 0u64)
     assert allow_user(bob, alice) == unit
     assert mint(alice, 100i128) == unit
-    assert auths() == vec(vec(alice, vec(self, 'mint', vec(alice, 100i128), vec())))
+    assert env::auths() == env::vec(env::vec(alice, env::vec(self, 'mint', env::vec(alice, 100i128), env::vec())))
     assert delegate(alice, alice) == unit
     assert delegate(bob, bob) == unit
     assert get_votes(alice) == hundred
     assert get_total_supply() == hundred
-    ledger(11, 0u64)
+    env::ledger(11, 0u64)
     assert transfer(alice, bob, 20i128) == unit
     assert get_votes(bob) == twenty
     assert approve(alice, spender, 30i128, 100) == unit
@@ -29,52 +29,52 @@ test "mint, transfer and burn keep delegated votes and supply in sync" {
     assert get_votes(alice) == sixty
     assert get_votes(bob) == twenty
     assert get_total_supply() == eighty
-    ledger(12, 0u64)
+    env::ledger(12, 0u64)
     assert get_votes_at_checkpoint(alice, 10) == hundred
     assert get_total_supply_at_checkpoint(10) == hundred
     assert get_total_supply_at_checkpoint(11) == eighty
 }
 
 test "pause blocks movements but permits approvals" {
-    let owner = address(1)
-    let spender = address(2)
-    init(owner)
-    mock_auth()
+    let owner = env::address(1)
+    let spender = env::address(2)
+    env::init(owner)
+    env::mock_auth()
     assert mint(owner, 10i128) == unit
     assert pause() == unit
     assert approve(owner, spender, 20i128, 100) == unit
-    assert fails(mint(owner, 1i128)) == error(1)
-    assert fails(transfer(owner, owner, 1i128)) == error(1)
-    assert fails(transfer_from(spender, owner, owner, 1i128)) == error(1)
-    assert fails(burn(owner, 1i128)) == error(1)
-    assert fails(burn_from(spender, owner, 1i128)) == error(1)
+    assert env::fails(mint(owner, 1i128)) == env::error(1)
+    assert env::fails(transfer(owner, owner, 1i128)) == env::error(1)
+    assert env::fails(transfer_from(spender, owner, owner, 1i128)) == env::error(1)
+    assert env::fails(burn(owner, 1i128)) == env::error(1)
+    assert env::fails(burn_from(spender, owner, 1i128)) == env::error(1)
     assert unpause() == unit
     // Spending reduces allowance before the debit fails. Both must roll back.
-    assert fails(burn_from(spender, owner, 11i128)) == error(100)
+    assert env::fails(burn_from(spender, owner, 11i128)) == env::error(100)
     assert allowance(owner, spender) == 20i128
     assert balance(owner) == 10i128
     assert burn(owner, 1i128) == unit
 }
 
 test "membership applies to endpoints, not spenders" {
-    let owner = address(1)
-    let other = address(2)
-    init(owner)
-    mock_auth()
-    assert fails(allow_user(other, other)) == error(2)
-    assert fails(mint(other, 1i128)) == error(113)
+    let owner = env::address(1)
+    let other = env::address(2)
+    env::init(owner)
+    env::mock_auth()
+    assert env::fails(allow_user(other, other)) == env::error(2)
+    assert env::fails(mint(other, 1i128)) == env::error(113)
     assert mint(owner, 5i128) == unit
     assert approve(owner, other, 3i128, 100) == unit
-    assert fails(transfer(owner, other, 1i128)) == error(113)
-    assert fails(transfer_from(other, owner, other, 1i128)) == error(113)
+    assert env::fails(transfer(owner, other, 1i128)) == env::error(113)
+    assert env::fails(transfer_from(other, owner, other, 1i128)) == env::error(113)
     assert allow_user(other, owner) == unit
-    assert auths() == vec(vec(owner, vec(self, 'allow_user', vec(other, owner), vec())))
+    assert env::auths() == env::vec(env::vec(owner, env::vec(self, 'allow_user', env::vec(other, owner), env::vec())))
     assert disallow_user(owner, owner) == unit
-    assert fails(transfer(owner, other, 1i128)) == error(113)
-    assert fails(transfer_from(other, owner, other, 1i128)) == error(113)
-    assert fails(approve(owner, other, 1i128, 100)) == error(113)
-    assert fails(burn(owner, 1i128)) == error(113)
-    assert fails(burn_from(other, owner, 1i128)) == error(113)
+    assert env::fails(transfer(owner, other, 1i128)) == env::error(113)
+    assert env::fails(transfer_from(other, owner, other, 1i128)) == env::error(113)
+    assert env::fails(approve(owner, other, 1i128, 100)) == env::error(113)
+    assert env::fails(burn(owner, 1i128)) == env::error(113)
+    assert env::fails(burn_from(other, owner, 1i128)) == env::error(113)
     assert allowance(owner, other) == 3i128
     assert balance(owner) == 5i128
 }

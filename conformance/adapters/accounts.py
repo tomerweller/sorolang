@@ -15,13 +15,13 @@ def account_storage_tests(package, helper, run, root):
         checks.validate_unique(signers)
     }
     pub fn get_validated_context_by_id(context: Context, signers: Vec<Signer>, id: u32) -> Tuple<ContextRule,Context,Vec<Signer>> {
-        let start = Plan(vec(id), signers, empty_vec::<Signer>(), empty_vec::<Validated>())
+        let start = Plan(ids: vec(id), supplied: signers, allowed: empty_vec::<Signer>(), contexts: empty_vec::<Validated>())
         let v = get(resolve(start, context, 0).contexts, 0)
         return tuple(v.rule, v.context, v.matched)
     }
     pub fn authenticate(preimage: AuthDigestPreimage, signer: Signer, sig: Bytes) {
         let signatures = put(empty_map::<Signer,Bytes>(), signer, sig)
-        let a = Authentication(preimage, signatures, vec(signer), empty_vec::<Context>())
+        let a = Authentication(preimage: preimage, signatures: signatures, allowed: vec(signer), contexts: empty_vec::<Context>())
         let checked = check_signature(a, signer, 0)
     }
 }

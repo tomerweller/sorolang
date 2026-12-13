@@ -3,14 +3,14 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/merkle-voting
 
 test "examples/merkle-voting::test::test_merkle_voting" {
-    mock_auth()
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    assert init(hex("452f2f8b2eb60fcf7ecb25e4436f639bf0b248e72a4fbfcb15674d231b109a1a")) == unit
-    assert vote(map('account', address(1), 'index', 0, 'voting_power', 100i128), vec(hex("57bc2d8f7c9cbe571fd1bea93a3d113adeb5c3723835c5976595ae3cfca944fa")), true) == unit
-    assert events() == vec(vec(self, vec('set_claimed'), map('index', 0)))
-    assert vote(map('account', address(2), 'index', 1, 'voting_power', 50i128), vec(hex("aff9aaba028aad0391f5cc38d63c6ef55c3d1213d062c754688ad8530bd163d9")), false) == unit
-    assert events() == vec(vec(self, vec('set_claimed'), map('index', 1)))
+    env::mock_auth()
+    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert env::init(env::hex("452f2f8b2eb60fcf7ecb25e4436f639bf0b248e72a4fbfcb15674d231b109a1a")) == unit
+    assert vote(env::map('account', env::address(1), 'index', 0, 'voting_power', 100i128), env::vec(env::hex("57bc2d8f7c9cbe571fd1bea93a3d113adeb5c3723835c5976595ae3cfca944fa")), true) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('set_claimed'), env::map('index', 0)))
+    assert vote(env::map('account', env::address(2), 'index', 1, 'voting_power', 50i128), env::vec(env::hex("aff9aaba028aad0391f5cc38d63c6ef55c3d1213d062c754688ad8530bd163d9")), false) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('set_claimed'), env::map('index', 1)))
     assert has_voted(0) == true
     assert has_voted(1) == true
-    assert get_vote_results() == vec(100i128, 50i128)
+    assert get_vote_results() == env::vec(100i128, 50i128)
 }

@@ -116,9 +116,9 @@ fn recursive_schemas_and_dynamic_values() {
         union Node { Leaf(i128), Branch(Forest) }
         pub fn inspect(n: i128) -> i128 {
             let node = Node.Leaf(n)
-            let forest = Forest(vec(node))
+            let forest = Forest(trees: vec(node))
             let item = get(forest.trees, 0)
-            let value = match item { Leaf(x) => x, Branch => 0i128 }
+            let value = match item { Leaf(x) => x, Branch(..) => 0i128 }
             let raw = get(values(values(value)), 0)
             let signed = get(decode::<Vec<Val>>(raw), 0)
             check is_i128(signed) && node == item else trap
@@ -146,7 +146,7 @@ fn decoding_nested_records() {
             return match payment.kind { Direct => 0i128, Delegated(who, n) => n }
         }
         pub fn roundtrip(n: i128) -> i128 {
-            let raw = get(values(Payment(self, Kind.Delegated(self, n), some("memo"))), 0)
+            let raw = get(values(Payment(token: self, kind: Kind.Delegated(self, n), memo: some("memo"))), 0)
             check is_map(raw) else trap
             return read_amount(raw)
         }
@@ -211,7 +211,7 @@ fn child_outcomes_and_rollback() {
         instance count: u32 key 'Count'
         error Bad = 12
         pub fn settle(peer: Address, strict: bool) -> u32 {
-            count = 1
+            write count = 1
             let code = match try call Peer(peer).pay() {
                 Ok => 0, ContractError => 1, InvokeError => 2, DecodeError => 3
             }
@@ -260,11 +260,11 @@ fn storage_lifetime_scope_and_laziness() {
         temporary slots[u32]: u32 key 'Slot'
         pub fn save(user: Address, id: u32) -> u32 {
             auth user for (id)
-            slots[id] = 7
+            write slots[id] = 7
             extend slots[id](threshold: 2, to: 10)
-            return slots[id] ?? (1 / 0)
+            return read_or(slots[id], (1 / 0))
         }
-        pub fn load(id: u32) -> u32 { return slots[id] ?? 42 }
+        pub fn load(id: u32) -> u32 { return read_or(slots[id], 42) }
         pub fn clear(id: u32) { delete slots[id] }
     }"#;
     soro::compile(src).unwrap();
@@ -406,5 +406,34 @@ def trace : SoroM (List Int) := do
             tok.balance(&b),
             tok.allowance(&a, &b),
         ],
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn conditional_returns_and_signed_remainder() {
+    let src = r#"contract Fees {
+        error Missing = 7
+        pub fn charge(n: Option<i128>) -> i128 {
+            let value = match n { Some(x) => x, None => fail Missing }
+            if value == 0i128 { return 5i128 } else if value == 1i128 { return 6i128 }
+            return value % 3i128
+        }
+    }
+    test "values" {
+        assert charge(0i128) == 5i128
+        assert charge(1i128) == 6i128
+        assert charge(-7i128) == -1i128
+        assert env::fails(charge(unit)) == env::error(Missing)
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+    run_lean(
+        src,
+        r#"
+#guard (step (entry_charge (some 0)) {}).1 == .ok 5
+#guard (step (entry_charge (some 1)) {}).1 == .ok 6
+#guard (step (entry_charge (some (-7))) {}).1 == .ok (-1)
+#guard (step (entry_charge none) {}).1 == .error (.contract .err_Missing)
+"#,
     );
 }

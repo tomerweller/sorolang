@@ -11,7 +11,7 @@ Soro is a small, statically typed language for writing smart contracts on Stella
 <!-- benchmarks -->
 | Smaller WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: |
-| **58.3%** | **11.9%** | **62.5%** |
+| **58.4%** | **11.9%** | **62.5%** |
 
 Median reductions against Soroban Rust across 99 matched contracts and 3548 metered calls.
 [Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
@@ -43,8 +43,8 @@ contract Counter {
     instance count: u32 key 'COUNTER'
 
     pub fn increment() -> u32 {
-        let next = (count ?? 0) + 1
-        count = next
+        let next = (read_or(count, 0)) + 1
+        write count = next
         extend instance(threshold: 50, to: 100)
         return next
     }
@@ -56,7 +56,7 @@ test "increments persist" {
 }
 ```
 
-`count ?? 0` reads the stored count or starts at zero if the entry is absent. Each call saves the new count and asks the host to extend the contract’s lifetime. Calls in one test share state; each test starts with a fresh host.
+`read_or(count, 0)` reads the stored count or starts at zero if the entry is absent. Each call saves the new count and asks the host to extend the contract’s lifetime. Calls in one test share state; each test starts with a fresh host.
 
 Try the [per-user counter](examples/tallies/tallies.soro), which requires each user to authorize changes to their own total, or follow the [testnet deployment guide](https://tomerweller.com/sorolang/start/).
 

@@ -3,465 +3,465 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-access-control
 
 test "examples/nft-access-control::test::admin_can_call_admin_restricted_function" {
-    mock_auth()
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
-    deploy(address(1), "../../../tests/fixtures/approving_account.soro")
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000001961646d696e5f726573747269637465645f66756e6374696f6e0000000000000000000000"))
-    assert admin_restricted_function() == vec("seems sus")
+    env::mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
+    env::deploy(env::address(1), "../../../tests/fixtures/approving_account.soro")
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000001961646d696e5f726573747269637465645f66756e6374696f6e0000000000000000000000"))
+    assert admin_restricted_function() == env::vec("seems sus")
 }
 
 test "examples/nft-access-control::test::admin_transfer_works" {
-    mock_auth()
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
-    deploy(address(1), "../../../tests/fixtures/approving_account.soro")
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000137472616e736665725f61646d696e5f726f6c6500000000020000001200000001000000000000000000000000000000000000000000000000000000000000000300000003000003e800000000"))
-    assert transfer_admin_role(address(3), 1000) == unit
-    deploy(address(3), "../../../tests/fixtures/approving_account.soro")
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000300000000000000020060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000156163636570745f61646d696e5f7472616e736665720000000000000000000000"))
+    env::mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
+    env::deploy(env::address(1), "../../../tests/fixtures/approving_account.soro")
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000137472616e736665725f61646d696e5f726f6c6500000000020000001200000001000000000000000000000000000000000000000000000000000000000000000300000003000003e800000000"))
+    assert transfer_admin_role(env::address(3), 1000) == unit
+    env::deploy(env::address(3), "../../../tests/fixtures/approving_account.soro")
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000300000000000000020060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000156163636570745f61646d696e5f7472616e736665720000000000000000000000"))
     assert accept_admin_transfer() == unit
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000300000000000000030060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000a6772616e745f726f6c65000000000003000000120000000100000000000000000000000000000000000000000000000000000000000000040000000f000000066d696e74657200000000001200000001000000000000000000000000000000000000000000000000000000000000000300000000"))
-    assert grant_role(address(4), 'minter', address(3)) == unit
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000300000000000000030060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000a6772616e745f726f6c65000000000003000000120000000100000000000000000000000000000000000000000000000000000000000000040000000f000000066d696e74657200000000001200000001000000000000000000000000000000000000000000000000000000000000000300000000"))
+    assert grant_role(env::address(4), 'minter', env::address(3)) == unit
 }
 
 test "examples/nft-access-control::test::burner_admin_can_revoke_role" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert revoke_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_revoked', 'burner', address(7)), map('caller', address(4))))
-    assert fails(burn(address(7), 10)) == error(2000)
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert revoke_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_revoked', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert env::fails(burn(env::address(7), 10)) == env::error(2000)
 }
 
 test "examples/nft-access-control::test::burners_can_burn" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert mint(address(7), 10, address(5)) == unit
-    assert events() == vec(vec(self, vec('mint', address(7)), map('token_id', 10)))
-    assert burn(address(7), 10) == unit
-    assert events() == vec(vec(self, vec('burn', address(7)), map('token_id', 10)))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert mint(env::address(7), 10, env::address(5)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(7)), env::map('token_id', 10)))
+    assert burn(env::address(7), 10) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(7)), env::map('token_id', 10)))
 }
 
 test "examples/nft-access-control::test::burners_can_burn_from" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert mint(address(9), 20, address(5)) == unit
-    assert events() == vec(vec(self, vec('mint', address(9)), map('token_id', 20)))
-    assert approve(address(9), address(8), 20, 1000) == unit
-    assert events() == vec(vec(self, vec('approve', address(9), 20), map('approved', address(8), 'live_until_ledger', 1000)))
-    assert burn_from(address(8), address(9), 20) == unit
-    assert events() == vec(vec(self, vec('burn', address(9)), map('token_id', 20)))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert mint(env::address(9), 20, env::address(5)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(9)), env::map('token_id', 20)))
+    assert approve(env::address(9), env::address(8), 20, 1000) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(9), 20), env::map('approved', env::address(8), 'live_until_ledger', 1000)))
+    assert burn_from(env::address(8), env::address(9), 20) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(9)), env::map('token_id', 20)))
 }
 
 test "examples/nft-access-control::test::burners_can_call_multi_role_action" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert multi_role_action(address(7)) == "multi_role_action_success"
-    assert multi_role_action(address(8)) == "multi_role_action_success"
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert multi_role_action(env::address(7)) == "multi_role_action_success"
+    assert multi_role_action(env::address(8)) == "multi_role_action_success"
 }
 
 test "examples/nft-access-control::test::burners_can_call_multi_role_auth_action" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert multi_role_auth_action(address(7)) == "multi_role_auth_action_success"
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert multi_role_auth_action(env::address(7)) == "multi_role_auth_action_success"
 }
 
 test "examples/nft-access-control::test::cannot_accept_after_admin_transfer_cancelled" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
-    assert transfer_admin_role(address(3), 1000) == unit
-    assert events() == vec(vec(self, vec('admin_transfer_initiated', address(1)), map('live_until_ledger', 1000, 'new_admin', address(3))))
-    assert transfer_admin_role(address(3), 0) == unit
-    assert events() == vec(vec(self, vec('admin_transfer_initiated', address(1)), map('live_until_ledger', 0, 'new_admin', address(3))))
-    assert fails(accept_admin_transfer()) == error(2200)
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
+    assert transfer_admin_role(env::address(3), 1000) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('admin_transfer_initiated', env::address(1)), env::map('live_until_ledger', 1000, 'new_admin', env::address(3))))
+    assert transfer_admin_role(env::address(3), 0) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('admin_transfer_initiated', env::address(1)), env::map('live_until_ledger', 0, 'new_admin', env::address(3))))
+    assert env::fails(accept_admin_transfer()) == env::error(2200)
 }
 
 test "examples/nft-access-control::test::expired_admin_transfer_panics" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
-    assert transfer_admin_role(address(3), 2000) == unit
-    assert events() == vec(vec(self, vec('admin_transfer_initiated', address(1)), map('live_until_ledger', 2000, 'new_admin', address(3))))
-    ledger(3000, 0u64)
-    assert fails(accept_admin_transfer()) == error(2200)
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
+    assert transfer_admin_role(env::address(3), 2000) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('admin_transfer_initiated', env::address(1)), env::map('live_until_ledger', 2000, 'new_admin', env::address(3))))
+    env::ledger(3000, 0u64)
+    assert env::fails(accept_admin_transfer()) == env::error(2200)
 }
 
 test "examples/nft-access-control::test::minter_admin_can_grant_role" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert grant_role(address(10), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(10)), map('caller', address(3))))
-    assert mint(address(10), 100, address(10)) == unit
-    assert events() == vec(vec(self, vec('mint', address(10)), map('token_id', 100)))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(10), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(10)), env::map('caller', env::address(3))))
+    assert mint(env::address(10), 100, env::address(10)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(10)), env::map('token_id', 100)))
 }
 
 test "examples/nft-access-control::test::minters_can_call_multi_role_action" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert multi_role_action(address(5)) == "multi_role_action_success"
-    assert multi_role_action(address(6)) == "multi_role_action_success"
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert multi_role_action(env::address(5)) == "multi_role_action_success"
+    assert multi_role_action(env::address(6)) == "multi_role_action_success"
 }
 
 test "examples/nft-access-control::test::minters_can_call_multi_role_auth_action" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert multi_role_auth_action(address(5)) == "multi_role_auth_action_success"
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert multi_role_auth_action(env::address(5)) == "multi_role_auth_action_success"
 }
 
 test "examples/nft-access-control::test::minters_can_mint" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert mint(address(5), 1, address(5)) == unit
-    assert events() == vec(vec(self, vec('mint', address(5)), map('token_id', 1)))
-    assert mint(address(6), 2, address(6)) == unit
-    assert events() == vec(vec(self, vec('mint', address(6)), map('token_id', 2)))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert mint(env::address(5), 1, env::address(5)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(5)), env::map('token_id', 1)))
+    assert mint(env::address(6), 2, env::address(6)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(6)), env::map('token_id', 2)))
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_call_admin_restricted_function" {
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
-    deploy(address(2), "../../../tests/fixtures/approving_account.soro")
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000200000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000001961646d696e5f726573747269637465645f66756e6374696f6e0000000000000000000000"))
-    assert fails(admin_restricted_function()) == xdr("000000020000000900000006")
-    mock_auth()
+    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
+    env::deploy(env::address(2), "../../../tests/fixtures/approving_account.soro")
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000200000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000001961646d696e5f726573747269637465645f66756e6374696f6e0000000000000000000000"))
+    assert env::fails(admin_restricted_function()) == env::xdr("000000020000000900000006")
+    env::mock_auth()
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_cancel_transfer_admin_role" {
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
-    deploy(address(1), "../../../tests/fixtures/approving_account.soro")
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000137472616e736665725f61646d696e5f726f6c650000000002000000120000000100000000000000000000000000000000000000000000000000000000000000030000000a000000000000000000000000000003e800000000"))
-    assert fails(transfer_admin_role(address(3), 1000)) == xdr("000000020000000900000006")
-    mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
+    env::deploy(env::address(1), "../../../tests/fixtures/approving_account.soro")
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000137472616e736665725f61646d696e5f726f6c650000000002000000120000000100000000000000000000000000000000000000000000000000000000000000030000000a000000000000000000000000000003e800000000"))
+    assert env::fails(transfer_admin_role(env::address(3), 1000)) == env::xdr("000000020000000900000006")
+    env::mock_auth()
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_grant_role" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert fails(grant_role(address(10), 'minter', address(9))) == error(2000)
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert env::fails(grant_role(env::address(10), 'minter', env::address(9))) == env::error(2000)
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_initiate_transfer" {
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
-    deploy(address(1), "../../../tests/fixtures/approving_account.soro")
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000137472616e736665725f61646d696e5f726f6c650000000002000000120000000100000000000000000000000000000000000000000000000000000000000000030000000a000000000000000000000000000003e800000000"))
-    assert fails(transfer_admin_role(address(3), 1000)) == xdr("000000020000000900000006")
-    mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
+    env::deploy(env::address(1), "../../../tests/fixtures/approving_account.soro")
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000137472616e736665725f61646d696e5f726f6c650000000002000000120000000100000000000000000000000000000000000000000000000000000000000000030000000a000000000000000000000000000003e800000000"))
+    assert env::fails(transfer_admin_role(env::address(3), 1000)) == env::xdr("000000020000000900000006")
+    env::mock_auth()
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_revoke_role" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert fails(revoke_role(address(7), 'burner', address(9))) == error(2000)
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert env::fails(revoke_role(env::address(7), 'burner', env::address(9))) == env::error(2000)
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_set_role_admin" {
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
-    deploy(address(3), "../../../tests/fixtures/approving_account.soro")
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000300000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000e7365745f726f6c655f61646d696e0000000000020000000f000000066d696e74657200000000000f0000000c6d696e7465725f61646d696e00000000"))
-    assert fails(set_role_admin('minter', 'minter_admin')) == xdr("000000020000000900000006")
-    mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
+    env::deploy(env::address(3), "../../../tests/fixtures/approving_account.soro")
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000300000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000e7365745f726f6c655f61646d696e0000000000020000000f000000066d696e74657200000000000f0000000c6d696e7465725f61646d696e00000000"))
+    assert env::fails(set_role_admin('minter', 'minter_admin')) == env::xdr("000000020000000900000006")
+    env::mock_auth()
 }
 
 test "examples/nft-access-control::test::non_burners_cannot_burn" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert fails(mint(address(5), 11, address(9))) == error(2000)
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert env::fails(mint(env::address(5), 11, env::address(9))) == env::error(2000)
 }
 
 test "examples/nft-access-control::test::non_burners_cannot_burn_from" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert fails(mint(address(5), 21, address(7))) == error(2000)
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert env::fails(mint(env::address(5), 21, env::address(7))) == env::error(2000)
 }
 
 test "examples/nft-access-control::test::non_minters_cannot_mint" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert fails(mint(address(9), 3, address(9))) == error(2000)
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert env::fails(mint(env::address(9), 3, env::address(9))) == env::error(2000)
 }
 
 test "examples/nft-access-control::test::non_recipient_cannot_accept_transfer" {
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
-    deploy(address(1), "../../../tests/fixtures/approving_account.soro")
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000137472616e736665725f61646d696e5f726f6c650000000002000000120000000100000000000000000000000000000000000000000000000000000000000000030000000a000000000000000000000000000003e800000000"))
-    deploy(address(4), "../../../tests/fixtures/approving_account.soro")
-    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000400000000000000020060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000156163636570745f61646d696e5f7472616e73666572000000000000010000001200000001000000000000000000000000000000000000000000000000000000000000000400000000"))
-    assert fails(transfer_admin_role(address(3), 1000)) == xdr("000000020000000900000006")
-    mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
+    env::deploy(env::address(1), "../../../tests/fixtures/approving_account.soro")
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000137472616e736665725f61646d696e5f726f6c650000000002000000120000000100000000000000000000000000000000000000000000000000000000000000030000000a000000000000000000000000000003e800000000"))
+    env::deploy(env::address(4), "../../../tests/fixtures/approving_account.soro")
+    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000400000000000000020060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000156163636570745f61646d696e5f7472616e73666572000000000000010000001200000001000000000000000000000000000000000000000000000000000000000000000400000000"))
+    assert env::fails(transfer_admin_role(env::address(3), 1000)) == env::xdr("000000020000000900000006")
+    env::mock_auth()
 }
 
 test "examples/nft-access-control::test::outsiders_cannot_call_multi_role_action" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert fails(multi_role_action(address(9))) == error(2000)
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert env::fails(multi_role_action(env::address(9))) == env::error(2000)
 }
 
 test "examples/nft-access-control::test::outsiders_cannot_call_multi_role_auth_action" {
-    mock_auth()
-    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    env::mock_auth()
+    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
     assert set_role_admin('minter', 'minter_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'minter'), map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'minter'), env::map('new_admin_role', 'minter_admin', 'previous_admin_role', '')))
     assert set_role_admin('burner', 'burner_admin') == unit
-    assert events() == vec(vec(self, vec('role_admin_changed', 'burner'), map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
-    assert grant_role(address(3), 'minter_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter_admin', address(3)), map('caller', address(1))))
-    assert grant_role(address(4), 'burner_admin', address(1)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner_admin', address(4)), map('caller', address(1))))
-    assert grant_role(address(5), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(5)), map('caller', address(3))))
-    assert grant_role(address(6), 'minter', address(3)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'minter', address(6)), map('caller', address(3))))
-    assert grant_role(address(7), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(7)), map('caller', address(4))))
-    assert grant_role(address(8), 'burner', address(4)) == unit
-    assert events() == vec(vec(self, vec('role_granted', 'burner', address(8)), map('caller', address(4))))
-    assert fails(multi_role_auth_action(address(9))) == error(2000)
+    assert env::events() == env::vec(env::vec(self, env::vec('role_admin_changed', 'burner'), env::map('new_admin_role', 'burner_admin', 'previous_admin_role', '')))
+    assert grant_role(env::address(3), 'minter_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter_admin', env::address(3)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(4), 'burner_admin', env::address(1)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner_admin', env::address(4)), env::map('caller', env::address(1))))
+    assert grant_role(env::address(5), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(5)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(6), 'minter', env::address(3)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'minter', env::address(6)), env::map('caller', env::address(3))))
+    assert grant_role(env::address(7), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(7)), env::map('caller', env::address(4))))
+    assert grant_role(env::address(8), 'burner', env::address(4)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('role_granted', 'burner', env::address(8)), env::map('caller', env::address(4))))
+    assert env::fails(multi_role_auth_action(env::address(9))) == env::error(2000)
 }

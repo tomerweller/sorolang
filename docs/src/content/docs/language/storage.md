@@ -24,10 +24,10 @@ contract Grants {
     persistent limits[Address, Address]: i128 key 'Grant'
     pub fn set(owner: Address, spender: Address, amount: i128) {
         auth owner
-        limits[owner, spender] = amount
+        write limits[owner, spender] = amount
     }
     pub view fn limit(owner: Address, spender: Address) -> i128 {
-        return limits[owner, spender] ?? 0i128
+        return read_or(limits[owner, spender], 0i128)
     }
 }
 ```
@@ -40,11 +40,11 @@ For a location `entry` holding `T`:
 
 | Form | Behavior |
 | --- | --- |
-| `entry ?? fallback` | Return `T`, evaluating the fallback only on absence |
+| `read_or(entry, fallback)` | Return `T`, evaluating the fallback only on absence |
 | `require entry else Missing` | Return `T` or fail with the declared error |
 | `present(entry)` | Test existence without a fallback |
 | `optional(entry)` | Read as `Option<T>` |
-| `entry = value` | Create or replace the stored value |
+| `write entry = value` | Create or replace the stored value |
 | `delete entry` | Remove the entry |
 
 Substitute `limits[owner, spender]` for `entry` to address an indexed value. A bare storage name is not an ordinary local value.

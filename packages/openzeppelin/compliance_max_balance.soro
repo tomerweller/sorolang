@@ -27,7 +27,7 @@
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
-        controllers[token] = compliance
+        write controllers[token] = compliance
     }
     pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
@@ -36,7 +36,7 @@
     }
     pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
         authorize(operator)
-        registries[token] = irs
+        write registries[token] = irs
     }
     fn registry(token: Address, amount: i128) -> Address {
         auth get_compliance_address(token)
@@ -47,11 +47,11 @@
     }
     pub fn get_max_balance(token: Address) -> i128 {
         if present(limits[token]) { extend limits[token](threshold: 501120, to: 518400) }
-        return limits[token] ?? 0i128
+        return read_or(limits[token], 0i128)
     }
     pub fn get_id_balance(token: Address, identity: Address) -> i128 {
         if present(holdings[token, identity]) { extend holdings[token, identity](threshold: 501120, to: 518400) }
-        return holdings[token, identity] ?? 0i128
+        return read_or(holdings[token, identity], 0i128)
     }
     pub fn is_preset_completed(token: Address) -> bool {
         let done = present(finalized[token])
@@ -61,14 +61,14 @@
     pub fn set_max_balance(token: Address, max: i128, operator: Address) {
         authorize(operator)
         check max >= 0i128 else InvalidAmount
-        limits[token] = max
-        emit(topics: ['max_balance_set', token], data: MaxBalanceSet(max))
+        write limits[token] = max
+        emit(topics: ['max_balance_set', token], data: MaxBalanceSet(max: max))
     }
     fn preset(token: Address, identity: Address, balance: i128) {
         check balance >= 0i128 else InvalidAmount
         check !is_preset_completed(token) else PresetAlreadyCompleted
-        holdings[token, identity] = balance
-        emit(topics: ['id_balance_preset', token, identity], data: IdBalancePreset(balance))
+        write holdings[token, identity] = balance
+        emit(topics: ['id_balance_preset', token, identity], data: IdBalancePreset(balance: balance))
     }
     pub fn preset_id_balance(token: Address, identity: Address, balance: i128, operator: Address) {
         authorize(operator)
@@ -81,11 +81,11 @@
     pub fn batch_preset_id_balances(token: Address, identities: Vec<Address>, balances: Vec<i128>, operator: Address) {
         authorize(operator)
         check len(identities) == len(balances) else BatchSizeMismatch
-        let applied = fold(identities, Batch(token, balances), apply_one)
+        _ = fold(identities, Batch(token: token, balances: balances), apply_one)
     }
     pub fn mark_preset_completed(token: Address, operator: Address) {
         authorize(operator)
-        finalized[token] = unit
+        write finalized[token] = unit
         emit(topics: ['preset_completed', token])
     }
     fn credit(token: Address, id: Address, amount: i128, exempt: bool) {
@@ -93,16 +93,16 @@
         check amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
         let next = before + amount
         check exempt || next <= get_max_balance(token) else MaxBalanceExceeded
-        holdings[token, id] = next
+        write holdings[token, id] = next
     }
     fn debit(token: Address, id: Address, amount: i128) {
         let before = get_id_balance(token, id)
         check amount <= before else MathUnderflow
-        holdings[token, id] = before - amount
+        write holdings[token, id] = before - amount
     }
     fn move_balance(token: Address, source: Address, dest: Address, amount: i128, kind: TransferKind) {
         debit(token, source, amount)
-        let exempt = match kind { Standard => false, Delegated => false, Forced => true, Recovery => true }
+        let exempt = match kind { Standard => false, Delegated(..) => false, Forced => true, Recovery => true }
         credit(token, dest, amount, exempt)
     }
     fn recovered(irs: Address, account: Address) -> Address {
