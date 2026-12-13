@@ -343,12 +343,15 @@ impl Test<'_> {
             ("unit", []) => Ok(Void),
             ("self", []) => Ok(address(&self.current)),
             ("@vec" | "@tuple", _) => vector(args),
-            ("@map", _) if args.len().is_multiple_of(2) => {
-                let mut entries = args
-                    .chunks_exact(2)
-                    .map(|p| ScMapEntry {
-                        key: p[0].clone(),
-                        val: p[1].clone(),
+            ("@map", _) => {
+                let (pairs, []) = args.as_chunks::<2>() else {
+                    return Err("map expects alternating keys and values".into());
+                };
+                let mut entries = pairs
+                    .iter()
+                    .map(|[key, val]| ScMapEntry {
+                        key: key.clone(),
+                        val: val.clone(),
                     })
                     .collect::<std::vec::Vec<_>>();
                 entries.sort_by(|a, b| a.key.cmp(&b.key));
