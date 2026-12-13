@@ -108,13 +108,19 @@ impl Checker<'_> {
         let at = e.at;
         let op = e.op.as_str();
         let (kind, t) = match op {
-            "@bn_fr_mul" | "@bn_fr_sub" if a.len() == 2 => {
+            "@bn_fr_inv" if a.len() == 1 => {
+                self.typed(&mut a[0], "u256")?;
+                (Builtin, "u256".into())
+            }
+            "@bn_fr_mul" | "@bn_fr_sub" | "@bn_fr_add" if a.len() == 2 => {
                 self.typed(&mut a[0], "u256")?;
                 self.typed(&mut a[1], "u256")?;
                 (Builtin, "u256".into())
             }
-            "@bls_mds3" | "@bls_rounds3" if a.is_empty() => (Builtin, "Vec<Val>".into()),
-            "@poseidon" if a.len() == 8 => {
+            "@bls_mds3" | "@bls_rounds3" | "@bn_diag4" | "@bn_rounds4" if a.is_empty() => {
+                (Builtin, "Vec<Val>".into())
+            }
+            "@poseidon" | "@poseidon2" if a.len() == 8 => {
                 for (arg, t) in a.iter_mut().zip([
                     "Vec<u256>",
                     "Symbol",
@@ -193,14 +199,17 @@ impl Checker<'_> {
                 if !matches!(
                     t.as_str(),
                     "Address" | "u32" | "i128" | "Symbol" | "String" | "bool"
-                ) {
+                ) && !self.c.records.contains_key(&t)
+                {
                     return Err((at, "unsupported option element".into()));
                 }
                 (Builtin, format!("Option<{t}>"))
             }
             _ if op.starts_with("@none$") && a.is_empty() => {
                 let t = &op[6..];
-                if !matches!(t, "Address" | "u32" | "i128" | "Symbol" | "String" | "bool") {
+                if !matches!(t, "Address" | "u32" | "i128" | "Symbol" | "String" | "bool")
+                    && !self.c.records.contains_key(t)
+                {
                     return Err((at, "unsupported option element".into()));
                 }
                 (Builtin, format!("Option<{t}>"))
@@ -307,7 +316,7 @@ impl Checker<'_> {
                     "Address" | "u32" | "i128" | "Val" | "String" | "Symbol" | "u256" | "Bytes"
                 ) && byte_length(t).is_none()
                     && !self.c.records.contains_key(t)
-                    && !matches!(self.c.schemas.get(t), Some(Schema::Tuple(_)))
+                    && !self.c.schemas.contains_key(t)
                 {
                     return Err((at, "unsupported vector element".into()));
                 }

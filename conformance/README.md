@@ -34,9 +34,14 @@ also includes the governance package's votes tests, run against a separate
 deployment of `OzVotes` so internal methods stay private on the tokens.
 The two governor suites live in their token crates. They register Soro
 WASMs for both governors and tokens, plus the controller for delayed execution.
-The multisig and confidential factory suites use the pinned upstream account
-and compliant-token deployment fixtures. The confidential factory deploys the
-Soro allowlist alongside that token.
+The multisig factory deploys the Soro account. Signed-entry tests seed its
+storage with the SDK, while the two private storage suites use a test build
+without the trait's self-authorization wrapper. The confidential factory
+deploys both the Soro allowlist and the Soro compliant token. Its token row
+combines 22 example tests with 91 package tests. The package hosts start
+without compliance configuration and expose internal setters and hooks.
+They retain the upstream mock proof verifiers; these cases test token logic,
+including address hashing, commitment arithmetic and replay protection.
 The RWA token example has no test module. Its row runs all 84 tests from
 `packages/tokens/src/rwa/test.rs`. The issuer test uses the production WASM.
 The package tests use a separate build without constructor events, with the

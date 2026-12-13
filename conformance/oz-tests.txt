@@ -15,7 +15,120 @@ examples/confidential/auditor	openzeppelin/auditor.soro	10
   test::register_off_curve_panics - should panic
   test::rotate_key_works
   test::rotate_unknown_id_panics - should panic
-examples/confidential/compliant-token	PENDING
+examples/confidential/compliant-token	openzeppelin/compliant_token.soro	113
+  package::compliance::test::all_three_gates_pass_together
+  package::compliance::test::clawback_advances_the_nonce
+  package::compliance::test::clawback_freeze_check_precedes_registration_check - should panic
+  package::compliance::test::clawback_negative_amount_panics - should panic
+  package::compliance::test::clawback_none_folds_commitments_and_moves_no_underlying
+  package::compliance::test::clawback_replay_after_restoring_commitments_panics - should panic
+  package::compliance::test::clawback_some_transfers_exactly_the_seized_amount
+  package::compliance::test::clawback_to_self_panics - should panic
+  package::compliance::test::clawback_unfrozen_panics - should panic
+  package::compliance::test::clawback_unregistered_auditor_panics - should panic
+  package::compliance::test::clawback_zero_amount_panics - should panic
+  package::compliance::test::compliance_hooks_allows_deposit_without_config
+  package::compliance::test::compliance_hooks_blocks_deposit_to_frozen_recipient - should panic
+  package::compliance::test::compliance_hooks_blocks_register_via_policy - should panic
+  package::compliance::test::force_revoke_spender_folds_allowance_and_deletes_delegation
+  package::compliance::test::force_revoke_spender_unfrozen_panics - should panic
+  package::compliance::test::force_revoke_unknown_delegation_panics - should panic
+  package::compliance::test::freeze_then_unfreeze_round_trip
+  package::compliance::test::freeze_without_config_panics_not_configured - should panic
+  package::compliance::test::hooks_short_circuit_without_config
+  package::compliance::test::is_frozen_ignores_stale_flag_when_config_removed
+  package::compliance::test::on_deposit_rejects_policy_denied_from - should panic
+  package::compliance::test::on_deposit_rejects_policy_denied_to - should panic
+  package::compliance::test::on_merge_panics_when_frozen - should panic
+  package::compliance::test::on_register_skips_freeze_check
+  package::compliance::test::on_revoke_spender_allows_policy_denied_spender
+  package::compliance::test::on_revoke_spender_panics_when_account_frozen - should panic
+  package::compliance::test::on_revoke_spender_when_spender_frozen
+  package::compliance::test::on_set_spender_panics_when_account_frozen - should panic
+  package::compliance::test::on_set_spender_rejects_policy_denied_spender - should panic
+  package::compliance::test::on_set_spender_when_spender_frozen
+  package::compliance::test::on_spender_transfer_rejects_policy_denied_spender - should panic
+  package::compliance::test::on_spender_transfer_when_spender_frozen
+  package::compliance::test::on_spender_transfer_when_spender_sac_unauthorized
+  package::compliance::test::on_transfer_panics_when_recipient_frozen - should panic
+  package::compliance::test::on_transfer_panics_when_sender_frozen - should panic
+  package::compliance::test::on_withdraw_panics_when_recipient_frozen - should panic
+  package::compliance::test::on_withdraw_panics_when_sender_frozen - should panic
+  package::compliance::test::panics_when_policy_denies - should panic
+  package::compliance::test::panics_when_sac_unauthorized - should panic
+  package::compliance::test::passes_when_sac_authorized
+  package::compliance::test::passes_with_allowing_policy
+  package::compliance::test::rotating_policy_to_none_skips_policy_gate
+  package::compliance::test::sac_passthrough_disabled_skips_sac_call
+  package::compliance::test::set_compliance_config_overwrites_atomically
+  package::compliance::test::storage_keys_isolated_from_token_keys
+  package::compliance::test::trait_freeze_then_unfreeze_via_client
+  package::compliance::test::trait_freeze_without_config_reverts - should panic
+  package::compliance::test::trait_is_frozen_returns_false_without_config
+  package::compliance::test::trait_set_compliance_config_writes_and_reads_back
+  package::compliance::test::unfreeze_without_config_panics_not_configured - should panic
+  package::test::address_to_field_matches_testdata_vectors
+  package::test::auditor_key_rotation_rescopes_the_escrowed_allowance_opening
+  package::test::confidential_balance_unknown_panics - should panic
+  package::test::confidential_transfer_from_emits_new_salt_as_channel_nonce
+  package::test::confidential_transfer_from_expired_panics - should panic
+  package::test::confidential_transfer_from_no_delegation_panics - should panic
+  package::test::confidential_transfer_from_updates_delegation_and_recipient
+  package::test::confidential_transfer_updates_both_sides
+  package::test::delegation_type_export_compiles
+  package::test::deposit_credits_receiving_balance
+  package::test::deposit_negative_amount_panics - should panic
+  package::test::deposit_to_unregistered_recipient_panics - should panic
+  package::test::deposit_zero_amount_is_ok
+  package::test::get_spender_delegation_unknown_panics - should panic
+  package::test::is_spender_returns_false_for_missing_and_expired
+  package::test::merge_folds_receiving_into_spendable
+  package::test::merge_unknown_account_panics - should panic
+  package::test::register_invalid_proof_panics - should panic
+  package::test::register_non_canonical_point_coord_panics - should panic
+  package::test::register_replayed_proof_bound_to_other_account_is_rejected - should panic
+  package::test::register_stores_account_with_identity_balances
+  package::test::register_twice_panics - should panic
+  package::test::register_unknown_auditor_panics - should panic
+  package::test::register_wrong_type_payload_panics - should panic
+  package::test::revoke_spender_after_expiry_folds_allowance
+  package::test::revoke_spender_deletes_delegation
+  package::test::revoke_spender_folds_allowance_into_spendable
+  package::test::revoke_unknown_spender_panics - should panic
+  package::test::set_address_as_field_element_emits_event
+  package::test::set_address_as_field_element_twice_panics - should panic
+  package::test::set_auditor_emits_event
+  package::test::set_spender_stores_delegation
+  package::test::set_spender_twice_panics - should panic
+  package::test::set_underlying_asset_emits_event
+  package::test::set_underlying_asset_twice_panics - should panic
+  package::test::set_verifier_emits_event
+  package::test::withdraw_from_unknown_account_panics - should panic
+  package::test::withdraw_negative_amount_panics - should panic
+  package::test::withdraw_non_canonical_scalar_panics - should panic
+  package::test::withdraw_transfers_tokens_and_updates_spendable
+  test::caller_without_a_role_is_rejected
+  test::clawback_holder_cannot_freeze - should panic
+  test::clawback_nonce_advances_per_seizure
+  test::clawback_on_unfrozen_account_fails - should panic
+  test::clawback_to_the_token_address_fails - should panic
+  test::disallowed_account_cannot_receive - should panic
+  test::disallowed_account_cannot_send - should panic
+  test::force_revoke_spender_folds_the_allowance_into_spendable
+  test::freezer_cannot_clawback - should panic
+  test::freezer_cannot_set_compliance_config - should panic
+  test::frozen_account_cannot_deposit - should panic
+  test::frozen_account_cannot_transfer - should panic
+  test::frozen_account_cannot_withdraw - should panic
+  test::listed_account_registers
+  test::one_allowlist_gates_two_tokens
+  test::policy_none_disables_the_policy_gate
+  test::revoke_spender_succeeds_after_spender_is_denied
+  test::sac_deauthorized_account_is_blocked - should panic
+  test::set_compliance_config_replaces_the_policy
+  test::set_spender_to_denied_spender_fails - should panic
+  test::unfreeze_restores_a_frozen_account
+  test::unlisted_account_cannot_register - should panic
 examples/confidential/factory	openzeppelin/confidential_factory.soro	7
   test::a_different_salt_yields_a_new_address
   test::deploy_allowlist_and_token_returns_the_predicted_addresses
@@ -157,7 +270,98 @@ examples/fungible-votes	openzeppelin/fungible_votes.soro	43
   test::transfer_updates_delegate_votes
 examples/merkle-voting	openzeppelin/merkle_voting.soro	1
   test::test_merkle_voting
-examples/multisig-smart-account/account	PENDING
+examples/multisig-smart-account/account	openzeppelin/multisig_account.soro	91
+  auth_entries::auth_digest_matches_off_chain_encoding
+  auth_entries::delegated_signer_authorizes_with_nested_auth_entry
+  auth_entries::delegated_signer_invoking_account_fails - should panic
+  auth_entries::delegated_signer_nested_entry_with_digest_argument_fails
+  auth_entries::delegated_signer_without_nested_auth_entry_fails
+  auth_entries::external_signer_authorizes_by_signing_auth_digest
+  auth_entries::external_signer_signing_signature_payload_fails
+  auth_entries::mutually_delegated_account_authorizes_with_partner_key
+  auth_entries::mutually_delegated_signers_without_keys_fail - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_different_context_types
+  auth_entries::smart_account::test::context_rules::add_context_rule_duplicate_signer_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_max_size_external_key_succeeds
+  auth_entries::smart_account::test::context_rules::add_context_rule_multiple_rules
+  auth_entries::smart_account::test::context_rules::add_context_rule_name_too_long_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_next_id_overflow_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_next_policy_id_overflow_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_next_signer_id_overflow_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_oversized_external_key_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_past_valid_until_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_self_delegated_fails - should panic
+  auth_entries::smart_account::test::context_rules::authenticate_delegated_signer_authorizes_preimage
+  auth_entries::smart_account::test::context_rules::authenticate_external_signer_verification_fails - should panic
+  auth_entries::smart_account::test::context_rules::authenticate_mixed_signers_success
+  auth_entries::smart_account::test::context_rules::do_check_auth_authentication_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_context_rule_ids_length_mismatch_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_context_validation_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_digest_bound_to_other_account_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_multiple_contexts_success
+  auth_entries::smart_account::test::context_rules::do_check_auth_rule_selection_downgrade_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_rule_selection_matching_succeeds
+  auth_entries::smart_account::test::context_rules::do_check_auth_single_context_with_policies_success
+  auth_entries::smart_account::test::context_rules::do_check_auth_unauthorized_external_signer_rejected - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_external_ref_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_external_ref_with_ctor_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_host_fn_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_with_ctor_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_default_rule_matches_any_context
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_default_rule_matches_external_ref
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_direct_match_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_expired_rule_fails - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_external_ref_rule_rejects_other_tag - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_insufficient_signers_fails - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_not_yet_expired_succeeds
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_wasm_rule_rejects_external_ref - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_with_policies_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_wrong_context_type_fails - should panic
+  auth_entries::smart_account::test::context_rules::remove_context_rule_nonexistent_fails - should panic
+  auth_entries::smart_account::test::context_rules::remove_context_rule_success
+  auth_entries::smart_account::test::context_rules::update_context_rule_name_too_long_fails - should panic
+  auth_entries::smart_account::test::context_rules::update_context_rule_nonexistent_fails - should panic
+  auth_entries::smart_account::test::context_rules::update_context_rule_past_valid_until_fails - should panic
+  auth_entries::smart_account::test::context_rules::update_context_rule_success
+  auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_delegated_duplicates - should panic
+  auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_different_verifiers_same_key
+  auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_no_duplicates
+  auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_same_canonical_keys - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_policy_duplicate_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_policy_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_policy_success
+  auth_entries::smart_account::test::signers_and_policies::add_signer_duplicate_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_signer_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_signer_oversized_external_key_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_signer_self_delegated_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_signer_success
+  auth_entries::smart_account::test::signers_and_policies::batch_add_signer_duplicate_signer_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::batch_add_signer_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::batch_add_signer_self_delegated_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::batch_add_signer_success
+  auth_entries::smart_account::test::signers_and_policies::get_policy_id_not_found - should panic
+  auth_entries::smart_account::test::signers_and_policies::get_policy_id_success
+  auth_entries::smart_account::test::signers_and_policies::get_signer_id_not_found - should panic
+  auth_entries::smart_account::test::signers_and_policies::get_signer_id_success
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_last_one_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_not_found_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_shared_across_rules_decrements_count
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_success
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_with_signers_present_success
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_last_one_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_not_found_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_shared_across_rules_decrements_count
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_success
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_with_policy_present_success
+  auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_no_signers_and_policies_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_success
+  auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_too_many_policies_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_too_many_signers_fails - should panic
+  test::batch_add_signer_adds_all_signers
+  test::create_account
 examples/multisig-smart-account/ed25519-verifier	openzeppelin/ed25519_verifier.soro	5
   ed25519_batch_canonicalize_key_preserves_order
   ed25519_canonicalize_key

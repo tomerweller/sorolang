@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/confidential/compliant-token.
+contract CompliantToken {
+    module roles = OzAccess()
+    policy roles {
+        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
+            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
+    }
+    export AccessControl from roles
+    interface Asset {
+        fn authorized(account: Address) -> bool
+        fn transfer(from: Address, to: Address, amount: i128)
+    }
+    interface Policy { fn is_authorized(account: Address, token: Address) -> bool }
+    interface Auditor { fn get_key(auditor_id: u32) -> Bytes64 }
+    interface Verifier { fn verify_proof(circuit_type: u32, public_inputs: Bytes, proof: Bytes) -> bool }
+    error InvalidPoint = 1403
+    error AccountAlreadyRegistered = 3500
+    error AccountNotRegistered = 3501
+    error NegativeAmount = 3502
+    error DelegationAlreadyExists = 3503
+    error DelegationNotFound = 3504
+    error DelegationExpired = 3505
+    error InvalidProof = 3506
+    error InvalidData = 3507
+    error UnderlyingAssetNotSet = 3508
+    error VerifierNotSet = 3509
+    error AuditorNotSet = 3510
+    error AddressAsFieldNotSet = 3511
+    error AddressAsFieldAlreadySet = 3512
+    error UnderlyingAssetAlreadySet = 3513
+    error NonCanonicalEncoding = 3514
+    error NotConfigured = 3600
+    error AccountFrozen = 3601
+    error NotAuthorizedByPolicy = 3602
+    error NotAuthorizedBySac = 3603
+    error AccountNotFrozen = 3604
+    error InvalidClawbackAmount = 3605
+    error InvalidClawbackDestination = 3606
+    struct ComplianceConfig { policy: Option<Address>, sac_passthrough: bool }
+    struct ConfidentialAccount {
+        spending_public_key: Bytes64, viewing_public_key: Bytes64,
+        spendable_commitment: Bytes64, receiving_commitment: Bytes64, auditor_id: u32
+    }
+    struct SpenderDelegation {
+        allowance_commitment: Bytes64, a_tilde: Bytes32, escrowed_dvk: Bytes64,
+        allowance_salt: Bytes32, live_until_ledger: u32
+    }
+    instance asset: Address key ['UnderlyingAsset']
+    instance backend: Address key ['Verifier']
+    instance audit: Address key ['Auditor']
+    instance domain: Bytes32 key ['AddressAsField']
+    instance settings: ComplianceConfig key ['Config']
+    persistent frozen[Address]: bool key 'Frozen'
+    persistent nonces[Address]: u32 key 'ClawbackNonce'
+    persistent accounts[Address]: ConfidentialAccount key 'Account'
+    persistent allowances[Address, Address]: SpenderDelegation key 'Delegation'
+    struct UnderlyingAssetSet { underlying_asset: Address }
+    struct VerifierSet { verifier: Address }
+    struct AuditorSet { auditor: Address }
+    struct AddressAsFieldSet { address_as_field: Bytes32 }
+    init(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig) {
+        set_underlying_asset(underlying_asset)
+        set_verifier(verifier)
+        set_auditor(auditor)
+        set_address_as_field_element()
+        roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
+        configure(compliance)
+    }
+    fn set_underlying_asset(underlying_asset: Address) {
+        check !present(asset) else UnderlyingAssetAlreadySet
+        asset = underlying_asset
+        emit(topics: ['underlying_asset_set'], data: UnderlyingAssetSet(underlying_asset))
+    }
+    fn set_verifier(verifier: Address) {
+        backend = verifier
+        emit(topics: ['verifier_set'], data: VerifierSet(verifier))
+    }
+    fn set_auditor(auditor: Address) {
+        audit = auditor
+        emit(topics: ['auditor_set'], data: AuditorSet(auditor))
+    }
+    fn set_address_as_field_element() {
+        check !present(domain) else AddressAsFieldAlreadySet
+        let addr = address_field(self)
+        domain = addr
+        emit(topics: ['address_as_field_set'], data: AddressAsFieldSet(addr))
+    }
+
+    // Hash two little-endian 28-byte StrKey limbs with the address separator
+    // and the length IV in the capacity lane of the width-four sponge.
+    view fn limb(part: Bytes) -> u256 { return from_be(concat(bytes(hex("00000000")), reverse(part))) }
+    view fn address_field(account: Address) -> Bytes32 {
+        let s = bytes(strkey(account))
+        let one = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000001")))
+        let iv = from_be(bytes(hex("0000000000000000000000000000000000000000000000030000000000000000")))
+        let state = vec(one, limb(slice(s, 0, 28)), limb(slice(s, 28, 56)), iv)
+        let output = poseidon2(state, 'BN254', 4, 5, 8, 56, bn_diag4(), bn_rounds4())
+        return fixed::<Bytes32>(to_be(get(output, 0)))
+    }
+    view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
+    view fn identity() -> Bytes64 { return fixed::<Bytes64>(concat(bytes(zero()), bytes(zero()))) }
+    view fn modulus() -> u256 { return from_be(bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"))) }
+    struct Point { x: u256, y: u256 }
+    view fn coordinates(p: Bytes64) -> Point {
+        return Point(from_be(slice(bytes(p), 0, 32)), from_be(slice(bytes(p), 32, 64)))
+    }
+    view fn encode(x: u256, y: u256) -> Bytes64 { return fixed::<Bytes64>(concat(to_be(x), to_be(y))) }
+    view fn valid(p: Bytes64) {
+        let a = coordinates(p)
+        let b = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000011")))
+        check a.x < modulus() && a.y < modulus() else InvalidPoint
+        check p == identity() || bn_fr_mul(a.y, a.y) == bn_fr_sub(bn_fr_mul(bn_fr_mul(a.x, a.x), a.x), b) else InvalidPoint
+    }
+    view fn neg(y: u256) -> u256 { return bn_fr_sub(from_be(bytes(zero())), y) }
+    view fn tangent(p: Point) -> u256 {
+        let xx = bn_fr_mul(p.x, p.x)
+        return bn_fr_mul(bn_fr_add(xx, bn_fr_add(xx, xx)), bn_fr_inv(bn_fr_add(p.y, p.y)))
+    }
+    view fn affine(p: Point, q: Point) -> Bytes64 {
+        let slope = if p.x == q.x { tangent(p) } else { bn_fr_mul(bn_fr_sub(q.y, p.y), bn_fr_inv(bn_fr_sub(q.x, p.x))) }
+        let x = bn_fr_sub(bn_fr_sub(bn_fr_mul(slope, slope), p.x), q.x)
+        return encode(x, bn_fr_sub(bn_fr_mul(slope, bn_fr_sub(p.x, x)), p.y))
+    }
+    view fn combine(a: Bytes64, b: Bytes64) -> Bytes64 {
+        let p = coordinates(a)
+        let q = coordinates(b)
+        return if a == identity() { b } else { if b == identity() { a } else {
+            if p.x == q.x && p.y == neg(q.y) { identity() } else { affine(p, q) }
+        } }
+    }
+    view fn add(a: Bytes64, b: Bytes64) -> Bytes64 {
+        valid(a)
+        valid(b)
+        return combine(a, b)
+    }
+    struct Product { scalar: i128, base: Bytes64, result: Bytes64 }
+    view fn bit(s: Product, i: u32) -> Product {
+        let half = s.scalar / 2i128
+        let result = if s.scalar != half * 2i128 { combine(s.result, s.base) } else { s.result }
+        return Product(half, if half > 0i128 { combine(s.base, s.base) } else { s.base }, result)
+    }
+    view fn advance(s: Product, i: u32) -> Product { return if s.scalar > 0i128 { bit(s, i) } else { s } }
+    view fn commitment(amount: i128) -> Bytes64 {
+        let g = hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")
+        return repeat(127, Product(amount, g, identity()), advance).result
+    }
+    fn configure(config: ComplianceConfig) {
+        settings = config
+        emit(topics: ['compliance_config_changed'], data: config)
+    }
+    pub view fn compliance_config() -> Option<ComplianceConfig> {
+        return if present(settings) { some(require settings else NotConfigured) } else { none::<ComplianceConfig>() }
+    }
+    fn authorize(operator: Address, role: Symbol) {
+        check is_some(has_role(operator, role)) else UnauthorizedRole
+        auth operator
+    }
+    pub fn set_compliance_config(config: ComplianceConfig, operator: Address) {
+        authorize(operator, 'config_manager')
+        configure(config)
+    }
+    pub fn freeze(account: Address, operator: Address) {
+        authorize(operator, 'freezer')
+        check present(settings) else NotConfigured
+        frozen[account] = true
+        emit(topics: ['frozen', account], data: empty_map())
+    }
+    pub fn unfreeze(account: Address, operator: Address) {
+        authorize(operator, 'freezer')
+        check present(settings) else NotConfigured
+        delete frozen[account]
+        emit(topics: ['unfrozen', account], data: empty_map())
+    }
+    fn touch(account: Address) -> bool {
+        extend frozen[account](threshold: 501120, to: 518400)
+        return true
+    }
+    pub fn is_frozen(account: Address) -> bool { return present(settings) && present(frozen[account]) && touch(account) }
+    fn policy_check(account: Address, c: ComplianceConfig) {
+        check !is_some(c.policy) || call Policy(unwrap(c.policy)).is_authorized(account, self) else NotAuthorizedByPolicy
+    }
+    fn eligibility(account: Address, c: ComplianceConfig) {
+        policy_check(account, c)
+        check !c.sac_passthrough || call Asset(require asset else UnderlyingAssetNotSet).authorized(account) else NotAuthorizedBySac
+    }
+    fn gate(account: Address, c: ComplianceConfig) {
+        check !is_frozen(account) else AccountFrozen
+        eligibility(account, c)
+    }
+    // Registration skips the freeze check. Delegates need policy approval
+    // only; revoking an allowance must remain possible after a policy change.
+    fn noop() {}
+    fn on_register(account: Address) {
+        let ok = if present(settings) { eligibility(account, require settings else NotConfigured) } else { noop() }
+    }
+    fn on_owner(account: Address) {
+        let ok = if present(settings) { gate(account, require settings else NotConfigured) } else { noop() }
+    }
+    fn on_move(from: Address, to: Address) {
+        on_owner(from)
+        on_owner(to)
+    }
+    fn on_delegate(spender: Address) {
+        let ok = if present(settings) { policy_check(spender, require settings else NotConfigured) } else { noop() }
+    }
+    fn on_set_spender(account: Address, spender: Address) {
+        on_owner(account)
+        on_delegate(spender)
+    }
+    fn on_spender_transfer(spender: Address, from: Address, to: Address) {
+        on_move(from, to)
+        on_delegate(spender)
+    }
+    pub fn confidential_balance(account: Address) -> ConfidentialAccount {
+        let a = require accounts[account] else AccountNotRegistered
+        extend accounts[account](threshold: 501120, to: 518400)
+        return a
+    }
+    pub fn get_spender_delegation(account: Address, spender: Address) -> SpenderDelegation {
+        let d = require allowances[account, spender] else DelegationNotFound
+        extend allowances[account, spender](threshold: 501120, to: 518400)
+        return d
+    }
+    pub fn is_spender(account: Address, spender: Address) -> bool {
+        return present(allowances[account, spender]) && ledger_sequence <= get_spender_delegation(account, spender).live_until_ledger
+    }
+    fn save(account: Address, a: ConfidentialAccount, spend: Bytes64, receive: Bytes64) {
+        accounts[account] = ConfidentialAccount(a.spending_public_key, a.viewing_public_key, spend, receive, a.auditor_id)
+    }
+    fn receive(account: Address, incoming: Bytes64) {
+        let a = confidential_balance(account)
+        save(account, a, a.spendable_commitment, add(a.receiving_commitment, incoming))
+    }
+    // Circuit inputs are big-endian field elements; reject noncanonical
+    // coordinates before the proof backend can reduce them modulo r.
+    view fn append(out: Bytes, block: Bytes, i: u32) -> Bytes {
+        check from_be(slice(block, 0, 32)) < modulus() else NonCanonicalEncoding
+        check len(block) == 32 || from_be(slice(block, 32, 64)) < modulus() else NonCanonicalEncoding
+        return concat(out, block)
+    }
+    fn verify(kind: u32, inputs: Vec<Bytes>, proof: Bytes) {
+        let pi = fold(inputs, empty_bytes(), append)
+        check call Verifier(require backend else VerifierNotSet).verify_proof(kind, pi, proof) else InvalidProof
+    }
+    fn key(id: u32) -> Bytes { return bytes(call Auditor(require audit else AuditorNotSet).get_key(id)) }
+    view fn separator() -> Bytes { return bytes(require domain else AddressAsFieldNotSet) }
+    view fn word(amount: i128) -> Bytes { return concat(slice(bytes(zero()), 0, 16), slice(to_xdr(amount), 4, 20)) }
+    struct RegisterPayload { y: Bytes64, pvk: Bytes64 }
+    struct RegisterData { payload: RegisterPayload, proof: Bytes }
+    struct RegisterEvent { auditor_id: u32 }
+    view fn envelope(data: Bytes) -> Val {
+        let raw = from_xdr(data)
+        check is_map(raw) else InvalidData
+        return raw
+    }
+    pub fn register(account: Address, auditor_id: u32, data: Bytes) {
+        auth account
+        let d = decode::<RegisterData>(envelope(data))
+        on_register(account)
+        let auditor_key = key(auditor_id)
+        verify(0, vec(bytes(d.payload.y), bytes(d.payload.pvk), separator(), bytes(address_field(account))), d.proof)
+        check !present(accounts[account]) else AccountAlreadyRegistered
+        accounts[account] = ConfidentialAccount(d.payload.y, d.payload.pvk, identity(), identity(), auditor_id)
+        emit(topics: ['register', account], data: RegisterEvent(auditor_id))
+    }
+    struct DepositEvent { amount: i128 }
+    pub fn deposit(from: Address, to: Address, amount: i128) {
+        auth from
+        on_move(from, to)
+        check amount >= 0i128 else NegativeAmount
+        let recipient = confidential_balance(to)
+        call Asset(require asset else UnderlyingAssetNotSet).transfer(from, self, amount)
+        receive(to, commitment(amount))
+        emit(topics: ['deposit', from, to], data: DepositEvent(amount))
+    }
+    pub fn merge(account: Address) {
+        auth account
+        on_owner(account)
+        let a = confidential_balance(account)
+        save(account, a, add(a.spendable_commitment, a.receiving_commitment), identity())
+        emit(topics: ['merge', account], data: empty_map())
+    }
+    struct WithdrawPayload {
+        c_spend_new: Bytes64, b_tilde: Bytes32, r_e_point: Bytes64, sigma: Bytes32,
+        b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
+    }
+    struct WithdrawData { payload: WithdrawPayload, proof: Bytes }
+    struct WithdrawEvent {
+        amount: i128, r_e_point: Bytes64, sigma: Bytes32, b_tilde: Bytes32,
+        b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
+    }
+    fn pay(to: Address, amount: i128) -> bool {
+        call Asset(require asset else UnderlyingAssetNotSet).transfer(self, to, amount)
+        return true
+    }
+    pub fn withdraw(from: Address, to: Address, amount: i128, data: Bytes) {
+        auth from
+        let d = decode::<WithdrawData>(envelope(data))
+        let p = d.payload
+        on_move(from, to)
+        check amount >= 0i128 else NegativeAmount
+        let a = confidential_balance(from)
+        verify(1, vec(bytes(a.spendable_commitment), bytes(a.spending_public_key), separator(), key(a.auditor_id),
+            word(amount), bytes(p.c_spend_new), bytes(p.sigma), bytes(p.b_tilde), bytes(p.r_e_point),
+            bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)), d.proof)
+        save(from, a, p.c_spend_new, a.receiving_commitment)
+        let paid = pay(to, amount)
+        emit(topics: ['withdraw', from, to], data: WithdrawEvent(amount, p.r_e_point, p.sigma, p.b_tilde, p.b_tilde_aud_s, p.r_tilde_aud_s))
+    }
+    struct TransferPayload {
+        c_spend_new: Bytes64, c_transfer: Bytes64, r_e_point: Bytes64, v_tilde: Bytes32, b_tilde: Bytes32,
+        sigma: Bytes32, v_tilde_aud_r: Bytes32, r_tilde_aud_r: Bytes32, v_tilde_aud_s: Bytes32,
+        b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
+    }
+    struct TransferData { payload: TransferPayload, proof: Bytes }
+    struct TransferEvent {
+        r_e_point: Bytes64, v_tilde: Bytes32, sigma: Bytes32, b_tilde: Bytes32, v_tilde_aud_r: Bytes32,
+        r_tilde_aud_r: Bytes32, v_tilde_aud_s: Bytes32, b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
+    }
+    pub fn confidential_transfer(from: Address, to: Address, data: Bytes) {
+        auth from
+        let d = decode::<TransferData>(envelope(data))
+        let p = d.payload
+        on_move(from, to)
+        let a = confidential_balance(from)
+        let b = confidential_balance(to)
+        verify(2, vec(bytes(a.spendable_commitment), bytes(a.spending_public_key), bytes(b.viewing_public_key),
+            separator(), key(b.auditor_id), key(a.auditor_id), bytes(p.c_spend_new), bytes(p.c_transfer),
+            bytes(p.r_e_point), bytes(p.v_tilde), bytes(p.b_tilde), bytes(p.sigma), bytes(p.v_tilde_aud_r),
+            bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)), d.proof)
+        save(from, a, p.c_spend_new, a.receiving_commitment)
+        receive(to, p.c_transfer)
+        emit(topics: ['transfer', from, to], data: TransferEvent(p.r_e_point, p.v_tilde, p.sigma, p.b_tilde,
+            p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.b_tilde_aud_s, p.r_tilde_aud_s))
+    }
+    struct SetSpenderPayload {
+        c_spend_new: Bytes64, c_a: Bytes64, escrowed_dvk: Bytes64, b_tilde: Bytes32, a_tilde: Bytes32,
+        r_e_point: Bytes64, sigma: Bytes32, sigma_a: Bytes32, v_tilde_aud_s: Bytes32,
+        b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32, r_a_tilde_aud_s: Bytes32
+    }
+    struct SetSpenderData { payload: SetSpenderPayload, proof: Bytes }
+    struct SetSpenderEvent {
+        live_until_ledger: u32, r_e_point: Bytes64, sigma: Bytes32, b_tilde: Bytes32,
+        v_tilde_aud_s: Bytes32, b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32, r_a_tilde_aud_s: Bytes32
+    }
+    pub fn set_spender(account: Address, spender: Address, live_until_ledger: u32, data: Bytes) {
+        auth account
+        let d = decode::<SetSpenderData>(envelope(data))
+        let p = d.payload
+        on_set_spender(account, spender)
+        let a = confidential_balance(account)
+        let s = confidential_balance(spender)
+        let auditor_key = key(a.auditor_id)
+        verify(4, vec(bytes(a.spendable_commitment), bytes(a.spending_public_key), bytes(s.spending_public_key),
+            bytes(address_field(spender)), separator(), auditor_key, bytes(p.c_spend_new), bytes(p.c_a),
+            bytes(p.escrowed_dvk), bytes(p.b_tilde), bytes(p.a_tilde), bytes(p.sigma), bytes(p.sigma_a),
+            bytes(p.r_e_point), bytes(p.v_tilde_aud_s), bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s),
+            bytes(p.r_a_tilde_aud_s)), d.proof)
+        save(account, a, p.c_spend_new, a.receiving_commitment)
+        check !present(allowances[account, spender]) else DelegationAlreadyExists
+        allowances[account, spender] = SpenderDelegation(p.c_a, p.a_tilde, p.escrowed_dvk, p.sigma_a, live_until_ledger)
+        emit(topics: ['set_spender', account, spender], data: SetSpenderEvent(live_until_ledger, p.r_e_point,
+            p.sigma, p.b_tilde, p.v_tilde_aud_s, p.b_tilde_aud_s, p.r_tilde_aud_s, p.r_a_tilde_aud_s))
+    }
+    struct SpenderTransferPayload {
+        c_a_new: Bytes64, c_transfer: Bytes64, r_e_point: Bytes64, v_tilde: Bytes32, a_tilde_new: Bytes32,
+        sigma_a_new: Bytes32, v_tilde_aud_r: Bytes32, r_tilde_aud_r: Bytes32, v_tilde_aud_s: Bytes32,
+        a_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
+    }
+    struct SpenderTransferData { payload: SpenderTransferPayload, proof: Bytes }
+    struct SpenderTransferEvent {
+        r_e_point: Bytes64, v_tilde: Bytes32, sigma_a_new: Bytes32, v_tilde_aud_r: Bytes32,
+        r_tilde_aud_r: Bytes32, v_tilde_aud_s: Bytes32, a_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
+    }
+    pub fn confidential_transfer_from(spender: Address, from: Address, to: Address, data: Bytes) {
+        auth spender
+        let d = decode::<SpenderTransferData>(envelope(data))
+        let p = d.payload
+        on_spender_transfer(spender, from, to)
+        let old = get_spender_delegation(from, spender)
+        check ledger_sequence <= old.live_until_ledger else DelegationExpired
+        let a = confidential_balance(from)
+        let s = confidential_balance(spender)
+        let b = confidential_balance(to)
+        verify(3, vec(bytes(old.allowance_commitment), bytes(old.allowance_salt), bytes(s.spending_public_key),
+            bytes(b.viewing_public_key), key(b.auditor_id), key(a.auditor_id), bytes(p.c_a_new), bytes(p.c_transfer),
+            bytes(p.r_e_point), bytes(p.v_tilde), bytes(p.a_tilde_new), bytes(p.sigma_a_new), bytes(p.v_tilde_aud_r),
+            bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.a_tilde_aud_s), bytes(p.r_tilde_aud_s)), d.proof)
+        allowances[from, spender] = SpenderDelegation(p.c_a_new, p.a_tilde_new, old.escrowed_dvk, p.sigma_a_new, old.live_until_ledger)
+        receive(to, p.c_transfer)
+        emit(topics: ['spender_transfer', spender, from, to], data: SpenderTransferEvent(p.r_e_point,
+            p.v_tilde, p.sigma_a_new, p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.a_tilde_aud_s, p.r_tilde_aud_s))
+    }
+    struct RevokeEvent { a_tilde: Bytes32, allowance_salt: Bytes32 }
+    fn revoke(account: Address, spender: Address) {
+        let a = confidential_balance(account)
+        let d = get_spender_delegation(account, spender)
+        save(account, a, add(a.spendable_commitment, d.allowance_commitment), a.receiving_commitment)
+        delete allowances[account, spender]
+        emit(topics: ['revoke_spender', account, spender], data: RevokeEvent(d.a_tilde, d.allowance_salt))
+    }
+    pub fn revoke_spender(account: Address, spender: Address) {
+        auth account
+        on_owner(account)
+        revoke(account, spender)
+    }
+    pub fn force_revoke_spender(account: Address, spender: Address, operator: Address) {
+        authorize(operator, 'clawback')
+        check is_frozen(account) else AccountNotFrozen
+        revoke(account, spender)
+    }
+    fn nonce(account: Address) -> u32 {
+        extend nonces[account](threshold: 501120, to: 518400)
+        return require nonces[account] else trap
+    }
+    pub fn clawback_nonce(account: Address) -> u32 { return if present(nonces[account]) { nonce(account) } else { 0 } }
+    struct ClawbackData { proof: Bytes }
+    struct ClawbackEvent { amount: i128, destination: Option<Address> }
+    pub fn clawback(account: Address, amount: i128, destination: Option<Address>, data: Bytes, operator: Address) {
+        authorize(operator, 'clawback')
+        let d = decode::<ClawbackData>(envelope(data))
+        check is_frozen(account) else AccountNotFrozen
+        check amount > 0i128 else InvalidClawbackAmount
+        check destination != some(self) else InvalidClawbackDestination
+        let a = confidential_balance(account)
+        let auditor_key = key(a.auditor_id)
+        let dest = if is_some(destination) { address_field(unwrap(destination)) } else { zero() }
+        let n = clawback_nonce(account)
+        let counter = concat(slice(bytes(zero()), 0, 28), slice(to_xdr(n), 4, 8))
+        verify(100, vec(bytes(a.spendable_commitment), bytes(a.receiving_commitment), auditor_key,
+            word(amount), separator(), bytes(address_field(account)), bytes(dest), counter), d.proof)
+        let seized = coordinates(commitment(amount))
+        let total = add(a.spendable_commitment, a.receiving_commitment)
+        save(account, a, add(total, encode(seized.x, neg(seized.y))), identity())
+        nonces[account] = n + 1
+        let paid = is_some(destination) && pay(unwrap(destination), amount)
+        emit(topics: ['clawback', account], data: ClawbackEvent(amount, destination))
+    }
+}

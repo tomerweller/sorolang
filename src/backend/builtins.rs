@@ -4,12 +4,13 @@ impl Lower<'_> {
     pub(super) fn builtin(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
         match e.op.as_str() {
-            "@bls_mds3" | "@bls_rounds3" => {
+            "@bls_mds3" | "@bls_rounds3" | "@bn_diag4" | "@bn_rounds4" => {
                 // Only include the matrices in contracts using this preset.
-                let data: &[u8] = if e.op == "@bls_mds3" {
-                    include_bytes!("../../stdlib/poseidon-mds.xdr")
-                } else {
-                    include_bytes!("../../stdlib/poseidon-rc.xdr")
+                let data: &[u8] = match e.op.as_str() {
+                    "@bls_mds3" => include_bytes!("../../stdlib/poseidon-mds.xdr"),
+                    "@bls_rounds3" => include_bytes!("../../stdlib/poseidon-rc.xdr"),
+                    "@bn_diag4" => include_bytes!("../../stdlib/poseidon2-mat_diag.xdr"),
+                    _ => include_bytes!("../../stdlib/poseidon2-rc.xdr"),
                 };
                 let offset = self.literals.len();
                 self.literals.extend_from_slice(data);
@@ -473,6 +474,9 @@ impl Lower<'_> {
                 self.host(match op {
                     "@get" => "vec_get",
                     "@poseidon" => "poseidon_permutation",
+                    "@poseidon2" => "poseidon2_permutation",
+                    "@bn_fr_add" => "bn254_fr_add",
+                    "@bn_fr_inv" => "bn254_fr_inv",
                     "@slice" if a[0].info.as_ref().unwrap().ty == "Bytes" => "bytes_slice",
                     "@slice" => "vec_slice",
                     "@byte_at" => "bytes_get",

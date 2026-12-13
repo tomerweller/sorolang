@@ -12,7 +12,7 @@ Use native WASM locals internally when appropriate. Validate and encode Soroban 
 
 ### Verification-ready architecture ([#1](https://github.com/tomerweller/sorolang/issues/1))
 
-Both WASM and future Lean 4 backends consume structured, typed contract IR **before** stack lowering or optimization. No Lean dependency for ordinary builds. The initial M1–M3 emitter fused checking with code generation; separate those phases before advancing M4. See [semantic rules and proof boundaries](spec/verification.md).
+Both WASM and Lean 4 backends consume structured, typed contract IR **before** stack lowering or optimization. No Lean dependency for ordinary builds. Developers write specifications in companion Lean modules. See [semantic rules and proof boundaries](spec/verification.md).
 
 | When | Required evidence |
 |---|---|
@@ -20,7 +20,7 @@ Both WASM and future Lean 4 backends consume structured, typed contract IR **bef
 | M4–M5 | Keep checked operators, conditional branches, ledger reads/writes/deletes, TTL, both authorization forms, checks, events and both call forms distinct. Test first failure, rollback and successful calls with bad receipts. |
 | M6–M7 | Report token write sets. Reject private state access from parents/siblings, indirect policy bypasses and storage-key collisions. Test negative compositions. |
 | After M6, alongside M7–M8 | Prototype `soro emit-lean` for Tallies, Swap and Harbor with an executable `SoroHost` model. Compare shared vectors against the official host. Report unsupported nodes and assumptions; never silently approximate a proof. Track independently of WASM conformance. |
-| After M8 | Type-check and erase specs, add interface models, constrained types and `soro verify`. Verify identical executable bytes with/without erased annotations. Explore translation validation later. |
+| After M8 | Regenerate all example models, elaborate them with pinned Lean and check versioned companion proofs. Extend parity cases and typed host interpretations alongside new IR features. Validate lowering independently. |
 
 ## Vertical milestones
 

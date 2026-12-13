@@ -29,6 +29,7 @@ pub struct Func {
 
 #[derive(Default)]
 pub struct Contract {
+    pub name: String,
     pub has_auth_context: bool,
     pub tests: Vec<(String, Vec<Expr>)>,
     pub modules: std::collections::BTreeMap<String, (String, usize, bool)>,
@@ -207,9 +208,16 @@ impl<'a> Parser<'a> {
         }
         if n == "Tuple" {
             self.need("<")?;
-            let mut parts = vec![self.ident()?];
-            while self.eat(",") {
-                parts.push(self.ident()?);
+            let mut parts = Vec::new();
+            loop {
+                parts.push(if self.token() == "Vec" {
+                    self.type_name()?
+                } else {
+                    self.ident()?
+                });
+                if !self.eat(",") {
+                    break;
+                }
             }
             self.need(">")?;
             if parts.len() > 12 {
@@ -265,7 +273,7 @@ impl<'a> Parser<'a> {
     fn contract(mut self) -> Result<Contract> {
         let mut c = Contract::default();
         self.need("contract")?;
-        self.ident()?;
+        c.name = self.ident()?;
         self.need("{")?;
         while !self.eat("}") {
             let at = self.at();

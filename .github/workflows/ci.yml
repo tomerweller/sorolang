@@ -12,6 +12,11 @@ jobs:
           echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum -c
           tar --zstd -xf lean.tar.zst
           lean-4.36.0-linux/bin/lean -DwarningAsError=true correctness/Primitives.lean
+      - name: Elaborate all Soro models and check handwritten specs and traces
+        run: |
+          export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
+          python3 lean/check.py
+          cargo test --locked --test lean -- --ignored
   differential:
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -14,6 +14,8 @@ import tomllib
 
 from timelock import timelock_tests
 from rwa import rwa_tests
+from accounts import account_storage_tests
+from confidential import confidential_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "target/reference"
@@ -69,6 +71,8 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/confidential/compliant-token", "openzeppelin/compliant_token", "CompliantTokenContract"),
+        ("examples/multisig-smart-account/account", "openzeppelin/multisig_account", "MultisigContract"),
         ("examples/multisig-smart-account/webauthn-verifier", "openzeppelin/webauthn_verifier", "WebauthnVerifierContract"),
         ("examples/rwa/token", "openzeppelin/rwa_token", "RWATokenContract"),
         ("examples/multisig-smart-account/factory", "openzeppelin/account_factory", "AccountFactoryContract"),
@@ -126,7 +130,12 @@ CASES = {
 
 
 def run(*cmd, **kw):
-    return subprocess.run(cmd, check=True, text=True, **kw)
+    try:
+        return subprocess.run(cmd, check=True, text=True, **kw)
+    except subprocess.CalledProcessError as error:
+        if error.stdout:
+            print(error.stdout)
+        raise
 
 
 def checkout(key, source, tree):
@@ -202,6 +211,26 @@ def policy_tests(tree, crate, binary, policy, client):
     (crate / "src/test.rs").write_text(source)
     with (crate / "src/lib.rs").open("a") as lib:
         lib.write("\n#[cfg(test)] mod test;\n")
+
+
+def account_auth_tests(tree, src):
+    # The auth-entry tests seed rules directly via the native package in an
+    # empty account's storage. Keep that independent SDK storage writer.
+    package = tree / "packages/accounts"
+    tests = package / "tests"
+    tests.mkdir(exist_ok=True)
+    helper = tests / "account.soro"
+    helper.write_text(re.sub(r"    init\(signers:.*?\n    }", "    init() { checks.init() }",
+                             src.read_text(), count=1, flags=re.S))
+    run(ROOT / "target/debug/soro", "build", helper, "--protocol", "28")
+    source = (package / "src/smart_account/test/auth_entries.rs").read_text()
+    source = source.replace("use crate::{", "use stellar_accounts::{")
+    source = source.replace("e.register(SmartAccountContract, ())",
+                            'e.register(include_bytes!("account.wasm").as_slice(), ())')
+    (tests / "soro_auth_entries.rs").write_text(source)
+    signed = run("cargo", "test", "--locked", "--manifest-path", package / "Cargo.toml",
+               "--test", "soro_auth_entries", "--", "--include-ignored", stdout=subprocess.PIPE).stdout
+    return signed + account_storage_tests(package, helper, run, ROOT)
 
 
 def webauthn_tests(tree, crate, src):
@@ -312,14 +341,11 @@ def replay(tree, case, name, symbol):
             dependency = ((path.parent if prefix.startswith("include") else crate) / relative).resolve()
             if not dependency.is_relative_to(tree):
                 raise SystemExit(f"unexpected external WASM path: {relative}")
-            if (case, dependency.name) in {
-                ("examples/multisig-smart-account/factory", "multisig_account_example.wasm"),
-                ("examples/confidential/factory", "confidential_compliant_token_example.wasm"),
-            }:
-                # Pinned upstream deployment fixtures until these children are ported.
-                continue
-            if case == "examples/confidential/factory":
-                source = {"confidential_allowlist_policy_example": "openzeppelin/allowlist_policy"}[dependency.stem]
+            if case == "examples/multisig-smart-account/factory":
+                source = {"multisig_account_example": "openzeppelin/multisig_account"}[dependency.stem]
+            elif case == "examples/confidential/factory":
+                source = {"confidential_allowlist_policy_example": "openzeppelin/allowlist_policy",
+                          "confidential_compliant_token_example": "openzeppelin/compliant_token"}[dependency.stem]
             elif case.startswith("examples/upgradeable/"):
                 source = "openzeppelin/" + {
                     "upgradeable_lazy_v2_example": "lazy_v2",
@@ -398,6 +424,18 @@ def replay(tree, case, name, symbol):
     tests = re.findall(r"^test (.+?) \.\.\. ok$", result.stdout, re.M)
     if not tests:
         raise SystemExit(f"{case}: no tests ran")
+    if name == "openzeppelin/compliant_token":
+        output = confidential_tests(tree, src, ROOT, run)
+        package_tests = re.findall(r"^test (.+?) \.\.\. ok$", output, re.M)
+        if not package_tests:
+            raise SystemExit("no confidential package tests ran")
+        tests.extend("package::" + test for test in package_tests)
+    if name == "openzeppelin/multisig_account":
+        auth = account_auth_tests(tree, src)
+        entries = re.findall(r"^test (.+?) \.\.\. ok$", auth, re.M)
+        if not entries:
+            raise SystemExit("no signed account tests ran")
+        tests.extend("auth_entries::" + test for test in entries)
     print(f"PASS {case} {len(tests)}: {', '.join(tests)}", flush=True)
     return sorted(tests)
 

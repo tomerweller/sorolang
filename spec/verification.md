@@ -1,13 +1,29 @@
 # Semantics for verification
 
-These rules constrain the compiler from M1 onward. The Lean prototype checks selected executable traces, not proofs. The specification language is planned work.
+Write specifications directly in Lean 4. Keep the generated model disposable and
+version the companion proof. No annotations or proof runtime are added to Soro.
+From the repository root, with Lean 4.36.0 on `PATH`:
+
+```sh
+cargo run --locked -- lean-host > SoroHost.lean
+lean -DwarningAsError=true -o SoroHost.olean SoroHost.lean
+cargo run --locked -- emit-lean examples/tallies.soro --shared > Tallies.lean
+LEAN_PATH=. lean -DwarningAsError=true -o Tallies.olean Tallies.lean
+LEAN_PATH=. lean -DwarningAsError=true lean/TalliesSpec.lean
+```
+
+[TalliesSpec.lean](../lean/TalliesSpec.lean) imports `Tallies` and opens
+`Soro_Tallies`. It proves denial for every in-range increment by a user
+outside the allow-list under that policy, and rollback for every failed
+increment. Regenerate the model and `.olean` whenever the source changes.
+`lean Model.lean` alone checks definitions, not properties of your contract.
 
 ## Execution
 
 1. Validate public arguments in declaration order. Evaluate statements in source order, operands and arguments strictly left to right, exactly once. For writes evaluate the key before the value. For scoped authorization evaluate the principal before the listed arguments. Execute the operation only after its inputs succeed.
 2. Evaluate only the selected `if`/`match` branch, the needed right operand of `&&`/`||`, or the fallback of `??` on absence. Malformed data and archival are not absence. A failed `check` raises its numbered error only after its condition evaluates successfully to false.
 3. Stop at the first failure. Checked arithmetic never wraps. Preserve the distinction between a trap, a contract rejection, authorization failure and host failure. Roll back the failed invocation's changes. A caught child failure rolls back that child; a successful child with an unreadable return has **not** rolled back. Keep `Ok`, `ContractError`, `InvokeError` and `DecodeError` distinct. Unrecoverable failures escape.
-4. Reject direct and mutual recursion after specialization. Only structured, finitely bounded iteration is admissible. Reserve `decreases` for future termination measures and `invariant` for loops; no unrestricted `while`. External invocations use host semantics, not local recursion.
+4. Reject direct and mutual function recursion after specialization. Only structured, finitely bounded iteration is admissible. External invocations use host semantics, not local recursion.
 5. The pure total subset consists of validated inputs, literals, pure bindings, total comparisons, Boolean operations and exhaustive conditionals over pure total terms. No reads, host interactions, unchecked projections, partial operators, authorization or possible arithmetic traps. A `view` is weaker: it can read and fail. Do not infer purity from `view`.
 
 ## IR and effects
@@ -16,18 +32,122 @@ Keep typed expression trees and ordered statements with source sites. Preserve b
 
 Storage is private to its declaring module. Resolve module identities before inlining. Parent and sibling modules must not reference private state, alias its physical keys, export private primitives, or reach mutation implementations except through guarded operations. Apply guards on internal and forwarded paths. Reject missing/overlapping classifications. For example `approve` may update allowances but must not modify balances or owner. Reuse a module invariant only if all construction and mutation paths satisfy its assumptions.
 
-## Lean prototype (after M6)
+## Reading the model
 
-`soro emit-lean examples/tallies.soro > Tallies.lean` emits a standalone file. `lean Tallies.lean` checks it; `cargo test --locked --test lean -- --ignored` runs all three executable comparisons with Lean 4.36 on PATH. The emitter walks the typed IR before WASM lowering. It models indexed storage as optional functions and writes as functional updates. It assumes decoded, in-range inputs, an explicit allow-list for authorization, and trusted transfers for the `Token.transfer` interface. It does not model the host budget, TTL, signature verification, XDR or malicious callees. Unsupported operations such as `try call` fail generation.
+Each standalone file imports `Std` and defines `Soro_<contract>`. Use different
+contract names when importing multiple models. `entry_<name>` establishes
+invocation identity and argument scope; `f_<name>` denotes an internal call.
+The constructor, when present, is `entry___constructor`. State fields have
+prefix `s_`, records `R_`, fields `f_`, variants `c_`; `ₘ` separates expanded
+module names. `errorCode` recovers numeric contract errors.
 
-The [parity tests](../tests/lean.rs) compare Tallies results, authorization counts and overflow; Swap balances, authorization-root and transfer counts; and Harbor's pause rejection, balances and remaining allowance. Logs in the model are abstract, not byte-for-byte event or authorization trees. These checks do not establish equivalence on other traces.
+For an action `a := entry_increment user amount` and a state `s`:
 
-Emit `State` with optional values and indexed functions such as `Address → Option UInt32`, an inductive `ContractError`, and shallow `SoroM State α` functions with ledger environment and ordered authorization/event logs. Model success with value, new state and effects; model failure with its category and rollback boundary. Separate functional state from TTL. Use explicit checked operators, not wrapping `UInt32` arithmetic. Run Tallies, Swap and Harbor with shared initial states and vectors on Lean and Soroban. Compare results, failures, state and logs; report assumptions and mismatches. Executable agreement is not a proof of compiler correctness.
+- `a.run s` returns `.ok (value, post)` or `.error reason`.
+- `step a s` returns `(outcome, committedState)`, restoring `s` on failure.
+  Chain steps to study transaction sequences, or reuse `s` for two alternatives.
+- `a.attempted s` returns just this invocation's ordered observations, including
+  those before failure. Compare with `post.trace` for committed observations.
+  An authorization observation records a **successful check**, its principal,
+  contract, entry point, full/scoped flag and ordered arguments.
+- Derive invariants from construction and preservation separately. Prove or
+  exhibit a success case as well as implications about successful calls.
+  Inspect `#print axioms` for each theorem.
 
-## Specification language (after M8)
+## Interpreting Soroban
 
-Optional `invariant`, `requires`, `ensures`, `old`, `authorized` and `ghost` terms are type-checked then erased before WASM lowering. Require constructor establishment and public-transition preservation of invariants, including failure outcomes. Ghost maps and mathematical `Int` express `total_supply == ghost_sum(balances)` without enumerating ledger entries. Ghost values cannot affect executable control flow, data, costs or ABI.
+Run `soro lean-assumptions examples/swap.soro` for a static inventory, also
+included in the emitted source. This lists dependencies across all branches;
+it does not certify which assumptions a particular proof uses. Record your
+bindings and economic hypotheses in Lean and inspect the theorem statement
+as well as `#print axioms`.
 
-Default to adversarial external contracts. Only an explicit assumption may select a trusted interface with ghost state and pre/postconditions. Surface assumptions in proof reports. An interface name at a runtime address is not evidence. Distinguish erased specifications from executable constraints such as `type Amount = i128 where self >= 0`: enforce the latter at construction, public decoding and mutations and translate them as Lean predicates.
+`--shared` imports the same `SoroHost` module for each contract. Without it,
+the emitter inlines the runtime for single-file use. See
+[NetworkSpec.lean](../lean/NetworkSpec.lean) for a three-contract invocation,
+scoped descendant authorization, persisted writes and nonce replay.
 
-`soro verify` should discharge simple obligations with Lean tactics and link user proof files for the rest. Missing or admitted obligations are not successes. Later validate lowering of checked arithmetic, XDR boundaries and storage independently; proofs about IR alone do not certify emitted WASM.
+Choose the environment **per address**:
+
+- Register a generated `contractModel` with `Network.register`. Use
+  `net.invoke frame target method args` and carry the returned `World` into
+  the next frame on success. Linked storage uses `cells` keyed by address and
+  location, not the standalone `s_` fields. `history` includes committed child
+  observations. Recursive calls to an active contract are rejected. Exhausting
+  the model's call depth (default 32) reports `.unmodeled`.
+- Set `assets := fun t => if t == "x" then some {sac := true} else none`
+  and seed `funds` to assume the standard token model. This takes precedence
+  over registered code. SEP-41 operations include transfer, allowance, approval,
+  burn and metadata. SAC adds configurable administration, mint, freeze and
+  clawback. These are balance abstractions with model-specific errors; they
+  omit classic trustlines, reserves, issuer rules and token event details.
+- Quantify over a typed `Hooks` field or a `Contract` for adversarial behavior.
+  Constrain its effects explicitly: a replacement hook can return any `World`.
+  A missing destination is `.unmodeled`, never an assumed successful transfer.
+
+`Network.upload` associates a code hash with a model; supply `uploaded` in
+the frame as the eligible hashes. Deployment derives the address from the
+network ID, canonical deployer and salt, and runs the constructor. Model
+existing deployments in `installed`; upgrades assume compatible storage.
+
+Common record decoders are generated structurally;
+recursive or unsupported field layouts, or inline decoders exceeding 32 levels
+or 32 KiB, require an explicit decoder hook. Supply functions in `s.hooks`
+or quantify over them. A missing interpretation is `.unmodeled`, **not a possible
+Soroban rejection**. Exclude this outcome explicitly in claims about real
+executions. A hook receives `HostState` followed by its evaluated arguments;
+the first argument of an interface call is the callee address. `World`
+represents external effects. For pure operations return the original
+`s.toWorld`. See [the executable comparisons](../tests/lean.rs).
+
+| Hook reply | Ordinary call | Void `try call` | Scalar `try call` |
+|---|---|---|---|
+| `.ok x world` | return `x` | `Ok` | `some x` |
+| `.rejection code` | fail | `ContractError` | `none` |
+| `.invocation` | fail | `InvokeError` | `none` |
+| `.unreadable world` | fail | `DecodeError`, retain world | fail decoding |
+| `.abort` | fail | fail | fail |
+
+Only `.ok` and `.unreadable` install a child world. Enclosing failure still
+rolls it back. `permit` interprets authorization by contract, entry, principal,
+scope mode and arguments. Otherwise `allowed` grants blanket access, the
+immediate caller can authorize itself, and `credentials` are preauthenticated
+roots with nonce, expiration and exact descendant paths. Use `Network.invoke`
+for fresh transaction boundaries. This path model does not implement the full
+host authorization tracker or authenticate account signatures. `signers`
+assumes validated delegation. Budgets are outside the model.
+
+SHA-256, Keccak-256, BN254 scalar arithmetic and Poseidon presets execute in
+Lean. Signature checks, pairings and group operations require `facts` matching
+operation and exact arguments or a hook. For signatures use `.boolean true`
+or `.boolean false`; absence is unknown. Validity is separate from any
+unforgeability assumption.
+
+Use well-formed decoded inputs, states and hook results. Integers are `Int`
+with checked operators and public scalar range checks; fixed byte parameters
+have length checks. Nested values must already satisfy their bounds. `Bytes`
+and Soroban strings are lists of bytes. Use canonical G/C/M StrKeys at wire
+boundaries; abstract names have a fallback lexical order. Maps are unique,
+ordered association lists. `Wire` implements logical SCVal ordering and
+canonical XDR for supported numeric, Boolean, void, bytes, string, symbol,
+address, vector and map values. Restrict wire claims to these types and
+depth at most 100; host-only tags and opaque `composite` values are outside
+the domain and cannot be round-tripped.
+
+Indexed storage is a function into `Option`. Set `sequence`, `timestamp`,
+`maxLive`, `minPersistent`, `minTemporary`, `access` and `liveUntil` consistently
+with the initial ledger. Class 0 is temporary, 1 persistent, 2 instance.
+Instance and code lifetime locations use keys `"instance"` and `"code"`.
+Expired temporary entries read absent; archived or malformed reads fail.
+Storage metadata is distinct from raw `s_` values. Use reads to reason about
+visibility after advancing time. Ledger progression, restoration, deployment
+eligibility and one-time initialization are environment responsibilities.
+
+## Reproduction and scope
+
+`python3 lean/check.py` regenerates and elaborates every example independently,
+then checks the companion theorems against the fresh model. Run
+`cargo test --locked --test lean -- --ignored` for executable comparisons
+against Soroban and targeted model tests. See the [manifest](lean-manifest.md).
+These tests cover particular traces. Proofs quantify over the generated IR
+model, not the Rust frontend, lowering to WASM, or the actual Soroban host.

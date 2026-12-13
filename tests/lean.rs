@@ -9,11 +9,12 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn compare(src: &str, vector: &str, observed: &[i128]) {
+fn run_lean(src: &str, vector: &str) -> String {
     let mut model = soro::emit_lean(src).unwrap();
     model += "\n";
     model += vector;
     let mut lean = Command::new("lean")
+        .arg("-DwarningAsError=true")
         .arg("--stdin")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -27,7 +28,260 @@ fn compare(src: &str, vector: &str, observed: &[i128]) {
     let out = lean.wait_with_output().unwrap();
     let actual = String::from_utf8(out.stdout).unwrap();
     assert!(out.status.success(), "{actual}");
-    assert_eq!(actual.trim(), format!("{observed:?}"));
+    actual
+}
+
+fn compare(src: &str, vector: &str, observed: &[i128]) {
+    assert_eq!(run_lean(src, vector).trim(), format!("{observed:?}"));
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn signature_assumptions_are_exact() {
+    let src = r#"contract Signed {
+        pub fn verify(key: Bytes32, message: Bytes, sig: Bytes64) {
+            verify_ed25519(key, message, sig)
+        }
+    }"#;
+    assert!(
+        soro::lean_assumptions(src)
+            .unwrap()
+            .contains("crypto: verify_ed25519")
+    );
+    run_lean(
+        src,
+        r#"
+def key : Bytes := List.replicate 32 1
+def sig : Bytes := List.replicate 64 2
+def assumed (valid : Bool) : State :=
+  { facts := [⟨"verify_ed25519",[.bytes "Bytes" key,.bytes "Bytes" [3],.bytes "Bytes" sig],
+      .boolean valid⟩] }
+#guard (step (entry_verify key [3] sig) (assumed true)).1 == .ok ()
+#guard (step (entry_verify key [3] sig) (assumed false)).1 == .error .host
+#guard (step (entry_verify key [4] sig) (assumed true)).1 == .error (.unmodeled "@verify_ed25519")
+"#,
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn wire_and_crypto_against_host() {
+    let src = r#"contract WireTest {
+        pub fn digest(a: Address, n: i128) -> Bytes {
+            let raw = to_xdr(values(a, n, 'test', true))
+            return concat(bytes(sha256(raw)), bytes(keccak256(to_xdr(from_xdr(raw)))))
+        }
+        pub fn fields(x: Bytes32) -> Bytes {
+            let n = from_be(bytes(x))
+            let a = poseidon(vec(n,n,n), 'BLS12_381', 3, 5, 8, 56, bls_mds3(), bls_rounds3())
+            let b = poseidon2(vec(n,n,n,n), 'BN254', 4, 5, 8, 56, bn_diag4(), bn_rounds4())
+            return concat(to_be(get(a, 0)), to_be(bn_fr_inv(get(b, 1))))
+        }
+    }"#;
+    let e = Env::default();
+    e.cost_estimate().budget().reset_unlimited();
+    let id = e.register(soro::compile(src).unwrap().as_slice(), ());
+    let digest = e.invoke_contract::<soroban_sdk::Bytes>(
+        &id,
+        &Symbol::new(&e, "digest"),
+        (id.clone(), i128::MIN).into_val(&e),
+    );
+    let input = soroban_sdk::BytesN::from_array(&e, &[1; 32]);
+    let fields = e.invoke_contract::<soroban_sdk::Bytes>(
+        &id,
+        &Symbol::new(&e, "fields"),
+        (input,).into_val(&e),
+    );
+    run_lean(
+        src,
+        &format!(
+            r#"
+#guard (step (entry_digest "{}" (-(2^127))) {{}}).1 == .ok {:?}
+#guard (step (entry_fields (List.replicate 32 1)) {{}}).1 == .ok {:?}
+#guard Wire.decode [0,0,0,0,0,0,0,2] == none
+#guard Wire.decode [0,0,0,1,0] == none
+"#,
+            id.to_string(),
+            digest.iter().collect::<Vec<_>>(),
+            fields.iter().collect::<Vec<_>>()
+        ),
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn recursive_schemas_and_dynamic_values() {
+    let src = r#"contract Shapes {
+        struct Forest { trees: Vec<Node> }
+        union Node { Leaf(i128), Branch(Forest) }
+        pub fn inspect(n: i128) -> i128 {
+            let node = Node.Leaf(n)
+            let forest = Forest(vec(node))
+            let item = get(forest.trees, 0)
+            let value = match item { Leaf(x) => x, Branch => 0i128 }
+            let raw = get(values(values(value)), 0)
+            let signed = get(decode::<Values>(raw), 0)
+            check is_i128(signed) && node == item else trap
+            return decode::<i128>(signed)
+        }
+    }"#;
+    soro::compile(src).unwrap();
+    run_lean(
+        src,
+        r#"
+#guard (step (entry_inspect (-17)) {}).1 == .ok (-17)
+#guard (step (entry_inspect (2^127)) {}).1 == .error .decode
+"#,
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn decoding_nested_records() {
+    let src = r#"contract Decoding {
+        struct Payment { token: Address, kind: Kind, memo: Option<String> }
+        union Kind { Direct, Delegated(Address, i128) }
+        pub fn read_amount(raw: Val) -> i128 {
+            let payment = decode::<Payment>(raw)
+            return match payment.kind { Direct => 0i128, Delegated(who, n) => n }
+        }
+        pub fn roundtrip(n: i128) -> i128 {
+            let raw = get(values(Payment(self, Kind.Delegated(self, n), some("memo"))), 0)
+            check is_map(raw) else trap
+            return read_amount(raw)
+        }
+    }"#;
+    soro::compile(src).unwrap();
+    run_lean(
+        src,
+        r#"
+#guard (step (entry_roundtrip 1024) {}).1 == .ok 1024
+#guard (step (entry_read_amount (Val.dict [])) {}).1 == .error .decode
+"#,
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn arithmetic_and_iteration() {
+    let src = r#"contract Calculation {
+        pub fn divide(a: i128, b: i128) -> i128 { return a / b }
+        pub fn remainder(a: i128, b: i128) -> i128 { return mul_rem(a, 2i128, b) }
+        fn add(acc: u32, item: u32, i: u32) -> u32 { return acc + item * i }
+        fn double(acc: u32, i: u32) -> u32 { return acc * 2 }
+        pub fn weighted() -> u32 {
+            return repeat(2, fold(vec(10, 20, 30), 1, add), double)
+        }
+    }"#;
+    let env = Env::default();
+    let id = env.register(soro::compile(src).unwrap().as_slice(), ());
+    let calc = |name| {
+        env.invoke_contract::<i128>(
+            &id,
+            &Symbol::new(&env, name),
+            (-7i128, 3i128).into_val(&env),
+        )
+    };
+    let weighted =
+        env.invoke_contract::<u32>(&id, &Symbol::new(&env, "weighted"), ().into_val(&env));
+    compare(
+        src,
+        r#"
+#guard match (entry_divide (-(2^127)) (-1)).run {} with
+  | .error .arithmetic => true
+  | _ => false
+#guard match (entry_divide 1 0).run {} with
+  | .error .arithmetic => true
+  | _ => false
+def calculate : SoroM (List Int) := do
+  return [← entry_divide (-7) 3, ← entry_remainder (-7) 3, ← entry_weighted]
+#eval match calculate.run {} with
+  | .ok (xs,_) => xs
+  | _ => []
+"#,
+        &[calc("divide"), calc("remainder"), weighted.into()],
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn child_outcomes_and_rollback() {
+    let src = r#"contract Child {
+        interface Peer { fn pay() fn balance() -> i128 }
+        instance count: u32 key 'Count'
+        error Bad = 12
+        pub fn settle(peer: Address, strict: bool) -> u32 {
+            count = 1
+            let code = match try call Peer(peer).pay() {
+                Ok => 0, ContractError => 1, InvokeError => 2, DecodeError => 3
+            }
+            check !strict || code == 0 else Bad
+            return code
+        }
+        pub fn query(peer: Address) -> bool {
+            return is_some(try call Peer(peer).balance())
+        }
+    }"#;
+    soro::compile(src).unwrap();
+    run_lean(
+        src,
+        r#"
+def committed : World := {external := [.number "u32" 7]}
+def withPeer (r : Reply Unit) : State := {hooks := {call_Peer_pay := fun _ _ => r}}
+def settle (r : Reply Unit) :=
+  let (result,s) := step (entry_settle "peer" false) (withPeer r)
+  (result, s.s_count, s.external.length)
+#guard settle (.ok () committed) == (.ok 0, some 1, 1)
+#guard settle (.rejection 22) == (.ok 1, some 1, 0)
+#guard settle .invocation == (.ok 2, some 1, 0)
+#guard settle (.unreadable committed) == (.ok 3, some 1, 1)
+#guard settle .abort == (.error .host, none, 0)
+#guard match (entry_settle "peer" false).run {} with
+  | .error (.unmodeled _) => true
+  | _ => false
+def bad := withPeer (.unreadable committed)
+#guard match step (entry_settle "peer" true) bad with
+  | (.error (.contract .err_Bad), s) => s.s_count.isNone && s.external.isEmpty
+  | _ => false
+#guard ((entry_settle "peer" true).attempted bad).length == 2
+def query (r : Reply Int) :=
+  (step (entry_query "peer") {hooks := {call_Peer_balance := fun _ _ => r}}).1
+#guard query (.unreadable committed) == .error .decode
+#guard query .invocation == .ok false
+#guard query (.ok 0 committed) == .ok true
+"#,
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn storage_lifetime_scope_and_laziness() {
+    let src = r#"contract Store {
+        temporary slots[u32]: u32 key 'Slot'
+        pub fn save(user: Address, id: u32) -> u32 {
+            auth user for (id)
+            slots[id] = 7
+            extend slots[id](threshold: 2, to: 10)
+            return slots[id] ?? (1 / 0)
+        }
+        pub fn load(id: u32) -> u32 { return slots[id] ?? 42 }
+        pub fn clear(id: u32) { delete slots[id] }
+    }"#;
+    soro::compile(src).unwrap();
+    run_lean(
+        src,
+        r#"
+def initial : State := {sequence := 90, permit := some fun c f u sc args =>
+  c == "contract" && f == "save" && u == "a" && sc && args == [.number "u32" 3]}
+def saved := step (entry_save "a" 3) initial
+#guard saved.1 == .ok 7
+#guard (step (entry_save "a" 4) initial).1 == .error .unauthorized
+#guard (step (entry_load 3) {saved.2 with sequence := 100}).1 == .ok 7
+#guard (step (entry_load 3) {saved.2 with sequence := 101}).1 == .ok 42
+#guard (step (entry_load 3) {saved.2 with access := fun _ => .malformed}).1 == .error .decode
+#guard (step (entry_load 3) (step (entry_clear 3) saved.2).2).1 == .ok 42
+"#,
+    );
 }
 
 #[test]
@@ -95,6 +349,7 @@ fn swap() {
         src,
         r#"
 def initial : State := {
+  assets := fun t => if t == "x" || t == "y" then some {sac := true} else none
   allowed := ["a","b"]
   funds := fun t u => if t == "x" && u == "a" then 1000 else if t == "y" && u == "b" then 5000 else 0
 }

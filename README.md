@@ -67,7 +67,7 @@ The [counter](examples/counter.soro) compiled from source was [deployed to testn
 - [Language proposal and source comparisons](reports/Designing%20Soro%20for%20Stellar.md)
 - [Compiler plan and acceptance criteria](PLAN.md)
 - [Implemented examples](examples): [per-user counter](examples/tallies.soro), [atomic swap](examples/swap.soro), [token](examples/token.soro), [pausable token](examples/harbor.soro), [liquidity pool](examples/liquidity_pool.soro)
-- [Lean 4 prototype and assumptions](spec/verification.md)
+- [Writing specifications in Lean 4](spec/verification.md) and [a checked companion proof](lean/TalliesSpec.lean)
 
 The [Blend V2 examples](examples/blend) include a lending pool, factory and backstop with release-WASM differential tests. Soro supports `//` line comments and nested `/* block comments */`.
 
@@ -85,7 +85,7 @@ The [WebAuthn verifier](examples/openzeppelin/webauthn_verifier.soro) deserializ
 
 The [NFT module](stdlib/oz_nft.soro) shares transfers, approvals, and metadata across four collections. [Consecutive minting](examples/openzeppelin/nft_consecutive.soro) stores range endpoints in 3,200-token buckets. Its `u32` bitmap operations use `bit_and`, `bit_or`, `leading_zeros`, and `shift_right` (counts of 32 or more trap).
 
-Current limits include `try call` for void receipts and selected scalar results, bundled modules (`Pause`, `Fungible`, `OzFungible`, `OzAccess`, `OzCountries`, `OzOwnable`, `OzTokenBinder`, `OzAccountTypes`, `OzNft`, `OzVotes`, `OzGovernor`), `Ordered` specialization for `u32` and `i128`, and partial validation of nested data at the ABI boundary. Read-only analysis is conservative. The Lean emitter supports a subset and is not a proof of WASM correctness.
+Current limits include `try call` for void receipts and selected scalar results, bundled modules (`Pause`, `Fungible`, `OzFungible`, `OzAccess`, `OzCountries`, `OzOwnable`, `OzTokenBinder`, `OzAccountTypes`, `OzNft`, `OzVotes`, `OzGovernor`), `Ordered` specialization for `u32` and `i128`, and partial validation of nested data at the ABI boundary. Read-only analysis is conservative. The Lean emitter models typed IR with explicit host assumptions; proofs about that model do not certify WASM.
 
 Constructorless upgrades can reuse an initialized module with `module roles = OzAccess(existing)`. The compiler still requires an operation policy. The OpenZeppelin modules preserve SDK storage keys; see [the token migration](examples/openzeppelin/upgradeable_v2.soro) for moving legacy supply without overwriting intervening mints.
 
