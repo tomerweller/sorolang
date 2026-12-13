@@ -38,9 +38,9 @@ test "record only improvements" {
 
 `view` permits reads, failures and traps. The compiler checks effects through local helpers, including iteration callbacks. Writes, deletions, TTL extensions, events, logs, authorization and external calls are forbidden even when a remote method only reads state. Inspect effects with `soro analyze`.
 
-This contract fails with `effect forbidden in view`:
+A view can only call local helpers declared `view`:
 
-```soro compile_fail effect forbidden in view
+```soro compile_fail view cannot call a non-view function
 contract Incorrect {
     instance n: u32
     fn store() { n = 1 }

@@ -10,12 +10,10 @@ impl Emitter<'_> {
         for arg in &e.args {
             write!(sig, "{} → ", ty(self.c, typ(arg))?).unwrap();
         }
-        let (name, ret) = if let Some((mode, n)) = op.split_once(':')
-            && matches!(mode, "call" | "try")
-        {
+        let (name, ret) = if matches!(e.kind(), Kind::Call | Kind::TryCall) {
             (
-                format!("call_{}", n.replace('_', "ₘ").replace('.', "_")),
-                self.c.interfaces[n].output.as_str(),
+                format!("call_{}", op.replace('_', "ₘ").replace('.', "_")),
+                self.c.interfaces[op].output.as_str(),
             )
         } else {
             let types = e.args.iter().map(typ).collect::<Vec<_>>().join("_");
@@ -41,14 +39,20 @@ impl Emitter<'_> {
         {
             return Err((e.at, format!("ambiguous Lean host signature {name}")));
         }
-        let handler = match (op.starts_with("try:"), ret) {
+        let handler = match (e.kind() == Kind::TryCall, ret) {
             (true, "void") => "receipt",
             (true, _) => "recover",
             _ => "ordinary",
         };
+        let label = match e.kind() {
+            Kind::Call => format!("call:{op}"),
+            Kind::TryCall => format!("try:{op}"),
+            Kind::Builtin(B::Decode) => format!("@decode${ret}"),
+            _ => op.clone(),
+        };
         Ok(format!(
             "(← {handler} (← dispatch {} {} (fun s => s.hooks.{name} s.toHostState {})))",
-            quoted(op),
+            quoted(&label),
             observations(self.c, &e.args, xs),
             xs.join(" ")
         ))
@@ -98,59 +102,54 @@ impl Emitter<'_> {
         })
     }
 
-    pub(super) fn builtin(&mut self, e: &Expr, xs: &[String]) -> Result<String> {
-        let op = e.op.as_str();
+    pub(super) fn builtin(&mut self, op: B, e: &Expr, xs: &[String]) -> Result<String> {
         let a = &e.args;
         let args = xs.join(" ");
         let t = typ(e);
         let x = xs.first().map_or("", String::as_str);
         let y = xs.get(1).map_or("", String::as_str);
         Ok(match op {
-            "ledger_timestamp" => "(← get).timestamp".into(),
-            "network_id" => "(← get).network".into(),
-            "unit" => "()".into(),
-            "@void_val" => "Val.unit".into(),
-            "@some" => format!("some {x}"),
-            n if n.starts_with("@none$") => "none".into(),
-            "@is_some" => format!("{x}.isSome"),
-            "@unwrap" => format!("(← readM {x} (throw .trap))"),
-            "@is_bool" => format!("matchesBool {x}"),
-            "@is_map" => format!("{x}.isMap"),
-            "@decode$Map<Symbol,Val>" => format!("(← readM {x}.fields (throw .decode))"),
-            "@decode$Bytes" => format!("(← readM {x}.rawBytes (throw .decode))"),
-            "@is_i128" => format!("(asI128 {x}).isSome"),
-            "@decode$i128" => format!("(← readM (asI128 {x}) (throw .decode))"),
-            "@decode$Symbol" => format!("(← readM (asSymbol {x}) (throw .decode))"),
-            "@decode$Vec<Val>" => format!("(← readM {x}.elements (throw .decode))"),
-            "@values" => observations(self.c, a, xs),
-            "@vec" => format!("[{}]", xs.join(", ")),
-            "@get" if let Some(fields) = tuple_fields(typ(&a[0])) => {
-                let i = a[1].op.replace('_', "").parse::<usize>().unwrap();
+            B::Timestamp => "(← get).timestamp".into(),
+            B::Network => "(← get).network".into(),
+            B::Unit => "()".into(),
+            B::VoidVal => "Val.unit".into(),
+            B::Some => format!("some {x}"),
+            B::None => "none".into(),
+            B::IsSome => format!("{x}.isSome"),
+            B::Unwrap => format!("(← readM {x} (throw .trap))"),
+            B::IsBool => format!("matchesBool {x}"),
+            B::IsMap => format!("{x}.isMap"),
+            B::Decode if t == "Map<Symbol,Val>" => format!("(← readM {x}.fields (throw .decode))"),
+            B::Decode if t == "Bytes" => format!("(← readM {x}.rawBytes (throw .decode))"),
+            B::IsI128 => format!("(asI128 {x}).isSome"),
+            B::Decode if t == "i128" => format!("(← readM (asI128 {x}) (throw .decode))"),
+            B::Decode if t == "Symbol" => format!("(← readM (asSymbol {x}) (throw .decode))"),
+            B::Decode if t == "Vec<Val>" => format!("(← readM {x}.elements (throw .decode))"),
+            B::Values => observations(self.c, a, xs),
+            B::Vec => format!("[{}]", xs.join(", ")),
+            B::Project(i) if let crate::ir::Shape::Tuple(fields) = &a[0].ty().shape => {
                 format!(
                     "{x}{}{}",
                     ".2".repeat(i),
-                    if i + 1 == fields.count() { "" } else { ".1" }
+                    if i + 1 == fields.len() { "" } else { ".1" }
                 )
             }
-            "@empty_bytes" => "[]".into(),
-            n if n.starts_with("@empty_vec$") || n.starts_with("@empty_map$") => "[]".into(),
-            "@len" => format!("Int.ofNat {x}.length"),
-            "@push" => format!("{x} ++ [{y}]"),
-            "@prepend" => format!("{y} :: {x}"),
-            "@get" if matches!(self.c.schemas.get(typ(&a[0])), Some(Schema::Tuple(_))) => format!(
-                "{x}.f_{}",
-                a[1].op.replace('_', "").parse::<usize>().unwrap()
-            ),
-            "@get" => format!("(← atIndex {args})"),
-            "@contains" => format!("{x}.contains {y}"),
-            "@index_of" => format!("({x}.findIdx? (· == {y})).map Int.ofNat"),
-            "@remove" => format!("(← removeAt {args})"),
-            "@slice" => format!("(← sliceM {args})"),
-            "@vec_set" => format!("(← setAt {args})"),
-            "@lookup" => format!("(List.lookup {y} {x}).getD {}", xs[2]),
-            "@keys" => format!("{x}.map Prod.fst"),
-            "@erase" => format!("(← mapErase {args})"),
-            "@put" => {
+            B::EmptyBytes => "[]".into(),
+            B::EmptyVec | B::EmptyMap => "[]".into(),
+            B::Len => format!("Int.ofNat {x}.length"),
+            B::Push => format!("{x} ++ [{y}]"),
+            B::Prepend => format!("{y} :: {x}"),
+            B::Project(i) => format!("{x}.f_{i}"),
+            B::Get => format!("(← atIndex {args})"),
+            B::Contains => format!("{x}.contains {y}"),
+            B::IndexOf => format!("({x}.findIdx? (· == {y})).map Int.ofNat"),
+            B::Remove => format!("(← removeAt {args})"),
+            B::Slice => format!("(← sliceM {args})"),
+            B::VecSet => format!("(← setAt {args})"),
+            B::Lookup => format!("(List.lookup {y} {x}).getD {}", xs[2]),
+            B::Keys => format!("{x}.map Prod.fst"),
+            B::Erase => format!("(← mapErase {args})"),
+            B::Put => {
                 let (k, _) = map_types(t).unwrap();
                 let lt = match k {
                     "Address" => "Wire.addressLT",
@@ -166,7 +165,7 @@ impl Emitter<'_> {
                 };
                 format!("mapPut {args} {lt}")
             }
-            "@hex" => {
+            B::Hex => {
                 let digits = a[0].op.trim_matches('"');
                 let bytes = (0..digits.len())
                     .step_by(2)
@@ -175,92 +174,100 @@ impl Emitter<'_> {
                 format!("[{}]", bytes.join(", "))
             }
             // Soroban strings are byte strings, including non-UTF8 host inputs.
-            "@bytes" | "@utf8" | "@wide" => x.into(),
-            "@concat" => format!("{x} ++ {y}"),
-            "@reverse" => format!("{x}.reverse"),
-            "@byte_at" => format!("Int.ofNat (← atIndex {args}).toNat"),
-            "@set_byte" => format!("(← setByte {x} {y} {})", xs[2]),
-            n if n.starts_with("@fixed$") => format!(
+            B::Bytes | B::Utf8 | B::Wide => x.into(),
+            B::Concat => format!("{x} ++ {y}"),
+            B::Reverse => format!("{x}.reverse"),
+            B::ByteAt => format!("Int.ofNat (← atIndex {args}).toNat"),
+            B::SetByte => format!("(← setByte {x} {y} {})", xs[2]),
+            B::Fixed => format!(
                 "(← chooseM ({x}.length == {}) (pure {x}) (throw .decode))",
                 &t[5..]
             ),
-            "@to_be" => format!("beBytes {x}"),
-            "@from_be" => format!("(← fromBE {x})"),
-            "@base64url32" => format!("(base64url32 {x})"),
-            "@as_u64" | "@as_u128" => format!("(← checked {} false {x})", &t[1..]),
-            "@plus_seconds" => format!("(← checked 64 false ({x} + {y}))"),
-            "@sqrt" => format!(
+            B::ToBe => format!("beBytes {x}"),
+            B::FromBe => format!("(← fromBE {x})"),
+            B::Base64url32 => format!("(base64url32 {x})"),
+            B::AsU64 | B::AsU128 => format!("(← checked {} false {x})", &t[1..]),
+            B::PlusSeconds => format!("(← checked 64 false ({x} + {y}))"),
+            B::Sqrt => format!(
                 "(← chooseM (decide ({x} < 0)) (throw .arithmetic) (pure (Int.ofNat {x}.toNat.sqrt)))"
             ),
-            "@mul_div" | "@mul_rem" => format!(
+            B::MulDiv | B::MulRem => format!(
                 "(← checked 128 true (← quotient ({x} * {y}) {} {}))",
                 xs[2],
-                op == "@mul_rem"
+                op == B::MulRem
             ),
-            "@leading_zeros" => format!("if {x} == 0 then 32 else 31 - Int.ofNat {x}.toNat.log2"),
-            "@bit_and" => format!("Int.ofNat ({x}.toNat &&& {y}.toNat)"),
-            "@bit_or" => format!("Int.ofNat ({x}.toNat ||| {y}.toNat)"),
-            "@shift_right" => format!(
+            B::LeadingZeros => format!("if {x} == 0 then 32 else 31 - Int.ofNat {x}.toNat.log2"),
+            B::BitAnd => format!("Int.ofNat ({x}.toNat &&& {y}.toNat)"),
+            B::BitOr => format!("Int.ofNat ({x}.toNat ||| {y}.toNat)"),
+            B::ShiftRight => format!(
                 "(← chooseM (decide ({y} < 32)) (pure (Int.ofNat ({x}.toNat >>> {y}.toNat))) (throw .arithmetic))"
             ),
-            "@wrapping_add" => format!("({x} + {y}) % (2^256)"),
-            n if n.ends_with("i32") && n.as_bytes()[0].is_ascii_digit() => n[..n.len() - 3].into(),
-            "@log" => format!(
+            B::WrappingAdd => format!("({x} + {y}) % (2^256)"),
+            B::I32(n) => n.to_string(),
+            B::Log => format!(
                 "(← recordObs (.host \"log\" {}))",
                 observations(self.c, a, xs)
             ),
-            "@sha256" => format!("Hash.sha256 {x}"),
-            "@keccak256" => format!("Hash.keccak256 {x}"),
-            "@from_xdr" => format!("(← readM (Wire.decode {x}) (throw .decode))"),
-            "@to_xdr" => format!(
+            B::Sha256 => format!("Hash.sha256 {x}"),
+            B::Keccak256 => format!("Hash.keccak256 {x}"),
+            B::FromXdr => format!("(← readM (Wire.decode {x}) (throw .decode))"),
+            B::ToXdr => format!(
                 "(← readM (Wire.encode {}) (throw .decode))",
                 observe(self.c, typ(&a[0]), x)
             ),
-            "@strkey" => format!(
+            B::Strkey => format!(
                 "(← chooseM (Wire.address {x}).isSome (pure {x}.toUTF8.toList) (throw .decode))"
             ),
-            "@bn_fr_mul" => format!("({x} * {y}) % Field.bn"),
-            "@bn_fr_add" => format!("({x} + {y}) % Field.bn"),
-            "@bn_fr_sub" => format!("({x} - {y}) % Field.bn"),
-            "@bn_fr_inv" => format!("(← readM (Field.inverse {x}) (throw .arithmetic))"),
-            "@bls_mds3" | "@bls_rounds3" | "@bn_diag4" | "@bn_rounds4" => {
-                format!("(← readM Field.{} (throw .decode))", &op[1..])
+            B::BnFrMul => format!("({x} * {y}) % Field.bn"),
+            B::BnFrAdd => format!("({x} + {y}) % Field.bn"),
+            B::BnFrSub => format!("({x} - {y}) % Field.bn"),
+            B::BnFrInv => format!("(← readM (Field.inverse {x}) (throw .arithmetic))"),
+            B::BlsMds3 | B::BlsRounds3 | B::BnDiag4 | B::BnRounds4 => {
+                format!("(← readM Field.{} (throw .decode))", &e.op[1..])
             }
-            "@poseidon" | "@poseidon2" => format!(
+            B::Poseidon | B::Poseidon2 => format!(
                 "(← readM (Field.permute {} {args}) (throw .host))",
-                op == "@poseidon2"
+                op == B::Poseidon2
             ),
-            "@authorize_calls" => format!("(← authorizeCalls {x})"),
-            "@delegated_signers" | "@delegate_auth" => {
+            B::AuthorizeCalls => format!("(← authorizeCalls {x})"),
+            B::DelegatedSigners | B::DelegateAuth => {
                 self.assumptions
                     .insert("authorization: prevalidated delegated signers in __check_auth".into());
-                if op == "@delegate_auth" {
+                if op == B::DelegateAuth {
                     format!("(← delegateAuth {x})")
                 } else {
                     "(← delegatedSigners)".into()
                 }
             }
-            "@deployed_address" => {
+            B::DeployedAddress => {
                 format!("(← readM (Network.predicted (← get).toFrame {x}) (throw .decode))")
             }
-            "@upgrade" => {
+            B::Upgrade => {
                 self.assumptions
                     .insert("lifecycle: uploaded code and compatible storage layout".into());
                 format!("(← upgradeCode {x})")
             }
-            "@verify_secp256r1" | "@verify_ml_dsa_65" | "@invoke" | "@deploy"
-            | "@verify_ed25519" | "@bls_hash_g2" | "@bls_pairing" | "@g1_add" | "@g1_mul"
-            | "@g1_neg" | "@bn_pairing" => {
+            B::VerifySecp256r1
+            | B::VerifyMlDsa65
+            | B::Invoke
+            | B::Deploy
+            | B::VerifyEd25519
+            | B::BlsHashG2
+            | B::BlsPairing
+            | B::G1Add
+            | B::G1Mul
+            | B::G1Neg
+            | B::BnPairing => {
                 return self.host(e, xs);
             }
-            n if n.starts_with("@decode$") => {
+            B::Decode => {
                 if let Some(decoder) = codec::decoder(self.c, t, x, &mut vec![]) {
                     format!("(← readM ({decoder}) (throw .decode))")
                 } else {
                     return self.host(e, xs);
                 }
             }
-            _ => return Err((e.at, format!("unsupported Lean builtin {op}"))),
+            _ => return Err((e.at, format!("unsupported Lean builtin {op:?}"))),
         })
     }
 }

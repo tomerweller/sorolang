@@ -190,8 +190,8 @@ impl Lower<'_> {
         use crate::ir::Kind;
         let info = e.info.as_ref().unwrap();
         match info.kind {
-            Kind::Builtin | Kind::Fold => {
-                self.builtin(e)?;
+            Kind::Builtin(op) => {
+                self.builtin(op, e)?;
                 return Ok(());
             }
             Kind::Call | Kind::TryCall => return self.invoke(e, false),
@@ -248,7 +248,7 @@ impl Lower<'_> {
             }
             Kind::Value
                 if matches!(info.ty.as_str(), "i128" | "u128")
-                    && e.op.ends_with(&info.ty)
+                    && e.op.ends_with(info.ty.as_str())
                     && e.op.as_bytes()[0].is_ascii_digit() =>
             {
                 let n = e.op[..e.op.len() - 4]
@@ -272,13 +272,16 @@ impl Lower<'_> {
             }
             _ => {}
         }
-        if e.op == "self" {
+        if info.kind == Kind::Value && e.op == "self" {
             self.host("get_current_contract_address");
             return Ok(());
         }
         if e.op == "@tuple"
             || (matches!(info.kind, Kind::Construct)
-                && matches!(self.contract.schemas.get(&info.ty), Some(Schema::Tuple(_))))
+                && matches!(
+                    self.contract.schemas.get(info.ty.as_str()),
+                    Some(Schema::Tuple(_))
+                ))
         {
             self.host("vec_new");
             for arg in &e.args {
@@ -309,11 +312,11 @@ impl Lower<'_> {
             self.push(I::End);
             return Ok(());
         }
-        if e.op == "ledger_sequence" {
+        if info.kind == Kind::Value && e.op == "ledger_sequence" {
             self.host("get_ledger_sequence");
             return Ok(());
         }
-        if e.op == "max_live_until_ledger" {
+        if info.kind == Kind::Value && e.op == "max_live_until_ledger" {
             self.host("get_max_live_until_ledger");
             return Ok(());
         }
@@ -322,7 +325,7 @@ impl Lower<'_> {
         if self.data_expr(e)? {
             return Ok(());
         }
-        if op == "??" || op.starts_with("require:") {
+        if matches!(info.kind, Kind::Default | Kind::Require) {
             let target = &a[0];
             let name = target.op.trim_start_matches('#');
             self.key(name, &target.args, target.at)?;
@@ -341,10 +344,10 @@ impl Lower<'_> {
             self.push(I::LocalTee(value));
             self.validate(&st.ty);
             self.seq([I::LocalGet(value), I::Else]);
-            if op == "??" {
+            if info.kind == Kind::Default {
                 self.expr(&a[1])?;
             } else {
-                self.fail(&op[8..], e.at)?;
+                self.fail(op, e.at)?;
             }
             self.push(I::End);
             return Ok(());
@@ -499,11 +502,11 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 Kind::Construct => Some(e.op.clone()),
                 Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
                 Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
-                Kind::Builtin if matches!(e.op.as_str(), "@mul_div" | "@mul_rem") => {
+                Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => {
                     Some("product".into())
                 }
-                Kind::Fold if e.args[0].ty() == "Bytes" => {
-                    records.insert(info.ty.clone(), 0);
+                Kind::Builtin(crate::ir::Op::Fold) if e.args[0].ty().as_str() == "Bytes" => {
+                    records.insert(info.ty.to_string(), 0);
                     None
                 }
                 _ => None,

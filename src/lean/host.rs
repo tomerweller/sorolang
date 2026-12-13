@@ -101,12 +101,11 @@ impl Emitter<'_> {
                 format!("({raw}).convert (fun v => {d})")
             })
         };
-        let body = if let Some((_, method)) =
-            op.split_once(':').and_then(|(_, n)| n.split_once('.'))
-        {
+        let body = if matches!(e.kind(), Kind::Call | Kind::TryCall) {
+            let method = &self.c.interfaces[op].name;
             self.assumptions.insert(format!(
                 "external: {} (bind by address to a contract, asset model, or explicit hook)",
-                op.split_once(':').unwrap().1
+                op
             ));
             let call_args = observations(self.c, &e.args[1..], &params[1..]);
             convert(format!("s.invoke p0 {} {call_args}", quoted(method)))
@@ -130,9 +129,9 @@ impl Emitter<'_> {
                     ));
                     format!("s.signature {} {args}", quoted(name))
                 }
-                _ if name.starts_with("decode$") => {
+                "decode" => {
                     self.assumptions
-                        .insert(format!("custom decoder required: {name}"));
+                        .insert(format!("custom decoder required: {ret}"));
                     ".unmodeled".into()
                 }
                 _ => {

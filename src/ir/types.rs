@@ -1,4 +1,118 @@
 use super::*;
+
+// Keep the canonical spelling for diagnostics, symbols and ABI emission.
+// Type equality and collection operations use the checked structure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Type {
+    name: String,
+    pub shape: Shape,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Shape {
+    Atom,
+    Fixed(u32),
+    Vector(Box<Type>),
+    Optional(Box<Type>),
+    Map(Box<Type>, Box<Type>),
+    Tuple(Vec<Type>),
+}
+
+impl From<&str> for Type {
+    fn from(name: &str) -> Self {
+        let shape = if let Some(t) = element(name) {
+            Shape::Vector(Box::new(t.into()))
+        } else if let Some(t) = option_inner(name) {
+            Shape::Optional(Box::new(t.into()))
+        } else if let Some((k, v)) = map_types(name) {
+            Shape::Map(Box::new(k.into()), Box::new(v.into()))
+        } else if let Some(fields) = tuple_fields(name) {
+            Shape::Tuple(fields.map(Type::from).collect())
+        } else if let Some(n) = byte_length(name) {
+            Shape::Fixed(n)
+        } else {
+            Shape::Atom
+        };
+        Self {
+            name: name.into(),
+            shape,
+        }
+    }
+}
+impl Type {
+    pub fn as_str(&self) -> &str {
+        &self.name
+    }
+    pub fn tuple(fields: Vec<Type>) -> Self {
+        let parts = fields.iter().map(Type::as_str).collect::<Vec<_>>();
+        Self {
+            name: format!("Tuple<{}>", parts.join(",")),
+            shape: Shape::Tuple(fields),
+        }
+    }
+    pub fn vector(self) -> Self {
+        Self {
+            name: format!("Vec<{}>", self.name),
+            shape: Shape::Vector(Box::new(self)),
+        }
+    }
+    pub fn optional(self) -> Self {
+        Self {
+            name: format!("Option<{}>", self.name),
+            shape: Shape::Optional(Box::new(self)),
+        }
+    }
+    pub fn item(&self) -> Option<&Type> {
+        if let Shape::Vector(t) = &self.shape {
+            Some(t)
+        } else {
+            None
+        }
+    }
+    pub fn entries(&self) -> Option<(&Type, &Type)> {
+        if let Shape::Map(k, v) = &self.shape {
+            Some((k, v))
+        } else {
+            None
+        }
+    }
+    pub fn valid(&self, c: &Contract) -> bool {
+        match &self.shape {
+            Shape::Atom => {
+                builtin_type(&self.name)
+                    || c.records.contains_key(&self.name)
+                    || c.enums.contains_key(&self.name)
+                    || c.schemas.contains_key(&self.name)
+            }
+            Shape::Fixed(_) => true,
+            Shape::Vector(t) => t.valid(c),
+            Shape::Optional(t) => t.option_element(c),
+            Shape::Map(k, v) => k.name != "Unit" && v.name != "Unit" && k.valid(c) && v.valid(c),
+            Shape::Tuple(ts) => ts.iter().all(|t| t.valid(c)),
+        }
+    }
+    pub fn option_element(&self, c: &Contract) -> bool {
+        !matches!(self.as_str(), "Unit" | "Val")
+            && !matches!(self.shape, Shape::Optional(_))
+            && self.valid(c)
+    }
+}
+impl std::ops::Deref for Type {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+impl std::fmt::Display for Type {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl PartialEq<&str> for Type {
+    fn eq(&self, other: &&str) -> bool {
+        self.name == *other
+    }
+}
 pub fn byte_length(t: &str) -> Option<u32> {
     let raw = t.strip_prefix("Bytes")?;
     let len = raw.parse::<u32>().ok()?;
@@ -44,9 +158,6 @@ pub(super) fn reserved(n: &str) -> bool {
             | "max_live_until_ledger"
     )
 }
-pub(super) fn option_element(c: &Contract, t: &str) -> bool {
-    !matches!(t, "Unit" | "Val") && option_inner(t).is_none() && valid_type(c, t)
-}
 pub fn builtin_type(t: &str) -> bool {
     matches!(
         t,
@@ -69,20 +180,5 @@ pub fn builtin_type(t: &str) -> bool {
     ) || byte_length(t).is_some()
 }
 pub(super) fn valid_type(c: &Contract, t: &str) -> bool {
-    if let Some(inner) = option_inner(t) {
-        return option_element(c, inner);
-    }
-    if let Some(inner) = element(t) {
-        return valid_type(c, inner);
-    }
-    if let Some((k, v)) = map_types(t) {
-        return k != "Unit" && v != "Unit" && valid_type(c, k) && valid_type(c, v);
-    }
-    if let Some(mut fields) = tuple_fields(t) {
-        return fields.all(|field| valid_type(c, field));
-    }
-    builtin_type(t)
-        || c.records.contains_key(t)
-        || c.enums.contains_key(t)
-        || c.schemas.contains_key(t)
+    Type::from(t).valid(c)
 }

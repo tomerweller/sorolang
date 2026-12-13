@@ -3,14 +3,15 @@ use crate::{Result, syntax::*};
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
 mod expressions;
 mod signatures;
+pub use signatures::Builtin as Op;
 mod types;
+pub use types::{Shape, Type};
 pub use types::{builtin_type, byte_length, element, map_types, option_inner, tuple_fields};
-use types::{option_element, reserved, valid_type};
+use types::{reserved, valid_type};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
-    Builtin,
-    Fold,
+    Builtin(Op),
     Call,
     TryCall,
     Value,
@@ -29,11 +30,14 @@ pub enum Kind {
 }
 #[derive(Debug, Clone)]
 pub struct Info {
-    pub ty: String,
+    pub ty: Type,
     pub kind: Kind,
 }
 impl Expr {
-    pub fn ty(&self) -> &str {
+    pub fn kind(&self) -> Kind {
+        self.info.as_ref().expect("checked expression").kind
+    }
+    pub fn ty(&self) -> &Type {
         &self.info.as_ref().expect("checked expression").ty
     }
 }
@@ -56,7 +60,7 @@ impl Typed {
 }
 struct Checker<'a> {
     c: &'a Contract,
-    locals: Map<String, String>,
+    locals: Map<String, Type>,
     effects: Set<String>,
     calls: Set<String>,
 }
@@ -140,11 +144,11 @@ impl Checker<'_> {
                     args.push(value);
                     return Ok(());
                 }
-                ("unit".into(), Kind::Builtin, "Unit".into())
+                ("unit".into(), Kind::Builtin(Op::Unit), "Unit".into())
             }
             EventFormat::Map if data.is_empty() => (
-                "@empty_map$Map<Symbol,Val>".into(),
-                Kind::Builtin,
+                "@empty_map".into(),
+                Kind::Builtin(Op::EmptyMap),
                 "Map<Symbol,Val>".into(),
             ),
             EventFormat::Map => (
@@ -152,9 +156,11 @@ impl Checker<'_> {
                 Kind::Construct,
                 format!("$event_{name}"),
             ),
-            EventFormat::Vec if data.is_empty() => {
-                ("@empty_vec$Val".into(), Kind::Builtin, "Vec<Val>".into())
-            }
+            EventFormat::Vec if data.is_empty() => (
+                "@empty_vec".into(),
+                Kind::Builtin(Op::EmptyVec),
+                "Vec<Val>".into(),
+            ),
             EventFormat::Vec => {
                 let fields = event.fields[event.topics..]
                     .iter()
@@ -352,7 +358,11 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         }
         let mut checker = Checker {
             c: &c,
-            locals: f.params.iter().cloned().collect(),
+            locals: f
+                .params
+                .iter()
+                .map(|(n, t)| (n.clone(), Type::from(t.as_str())))
+                .collect(),
             effects: Set::new(),
             calls: Set::new(),
         };

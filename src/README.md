@@ -51,7 +51,9 @@ directory, use `soro::Source::new(&text, directory).compile(30)` or call
 
 ## Extending the language
 
-Add fixed argument types, results and effects to [the signature table](ir/signatures.rs).
+Register a built-in's spelling and operation in [the signature table](ir/signatures.rs),
+along with any fixed argument types, results and effects. The checked expression
+carries the operation and its [structured result type](ir/types.rs) into both backends.
 Use [the expression checker](ir/expressions.rs) for polymorphic operations or
 literal constraints. Implement the corresponding WASM and Lean paths. Exercise both
 valid and rejected calls in the [test suites](../tests/) and document the

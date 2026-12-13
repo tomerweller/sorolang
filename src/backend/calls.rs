@@ -2,8 +2,7 @@ use super::*;
 
 impl Lower<'_> {
     pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) -> Result<()> {
-        let (mode, name) = e.op.split_once(':').unwrap();
-        let f = &self.contract.interfaces[name];
+        let f = &self.contract.interfaces[&e.op];
         self.expr(&e.args[0])?;
         self.symbol(&f.name, e.at)?;
         self.host("vec_new");
@@ -12,7 +11,7 @@ impl Lower<'_> {
             self.host("vec_push_back")
         }
         let result = self.slot();
-        if mode == "call" {
+        if e.kind() == crate::ir::Kind::Call {
             self.host("call");
             self.push(I::LocalTee(result));
             self.validate(&f.output);

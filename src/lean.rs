@@ -4,6 +4,7 @@ mod builtins;
 mod codec;
 mod host;
 mod types;
+use crate::ir::Op as B;
 use crate::{
     Result,
     ir::{Kind, Typed, option_inner, tuple_fields},
@@ -30,7 +31,7 @@ fn quoted(s: &str) -> String {
     out
 }
 fn typ(e: &Expr) -> &str {
-    &e.info.as_ref().unwrap().ty
+    e.ty()
 }
 fn observe(c: &Contract, t: &str, v: &str) -> String {
     match t {
@@ -159,7 +160,7 @@ impl Emitter<'_> {
         let t = typ(e);
         let a = &e.args;
         let op = e.op.as_str();
-        let kind = e.info.as_ref().unwrap().kind;
+        let kind = e.kind();
         let lean_ty = ty(self.c, t)?;
         use Kind::*;
         let rhs = match kind {
@@ -188,11 +189,11 @@ impl Emitter<'_> {
                 let fallback = if kind == Default {
                     self.lazy(&a[1])?
                 } else {
-                    format!("(throw {})", failure(&op[8..]))
+                    format!("(throw {})", failure(op))
                 };
                 format!("(← readM {read} {fallback})")
             }
-            Builtin if matches!(op, "@present" | "@optional") => {
+            Builtin(B::Present | B::Optional) => {
                 let read = self.read(&a[0], op == "@present")?;
                 if op == "@present" {
                     format!("{read}.isSome")
@@ -247,9 +248,9 @@ impl Emitter<'_> {
                 id(&op[1..]),
                 self.args(&a[1..])?.join(" ")
             ),
-            Fold => {
+            Builtin(B::Fold | B::Repeat) => {
                 let mut xs = self.args(&a[..2])?;
-                if a[0].info.as_ref().unwrap().ty == "Bytes" {
+                if a[0].ty().as_str() == "Bytes" {
                     xs[0] = format!("(({}).map (fun b => Int.ofNat b.toNat))", xs[0]);
                 }
                 let f = if op == "@fold" {
@@ -260,7 +261,7 @@ impl Emitter<'_> {
                 format!("(← {f} {} f_{})", xs.join(" "), id(&a[2].op))
             }
             Read => return Err((e.at, "bare Lean storage read".into())),
-            Checked | Compare | Field | Construct | LocalCall | Call | TryCall | Builtin => {
+            Checked | Compare | Field | Construct | LocalCall | Call | TryCall | Builtin(_) => {
                 let xs = self.args(a)?;
                 let args = xs.join(" ");
                 match kind {
@@ -281,7 +282,7 @@ impl Emitter<'_> {
                         format!("(← checked {} {} {calc})", &t[1..], t.starts_with('i'))
                     }
                     Compare => self.compare(e, &xs)?,
-                    Builtin => self.builtin(e, &xs)?,
+                    Builtin(op) => self.builtin(op, e, &xs)?,
                     Call | TryCall => self.host(e, &xs)?,
                     _ => unreachable!(),
                 }

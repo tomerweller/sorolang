@@ -313,7 +313,7 @@ impl Lower<'_> {
             "match:" => {
                 // A nonescaping receipt needs neither a host vector nor symbol allocation.
                 let direct = matches!(a[0].info.as_ref().unwrap().kind, crate::ir::Kind::TryCall);
-                let t = a[0].ty();
+                let t = a[0].ty().as_str();
                 if direct {
                     self.invoke(&a[0], true)?
                 } else {
@@ -402,7 +402,7 @@ impl Lower<'_> {
                     return Ok(true);
                 }
                 self.expr(base)?;
-                let record = base.ty();
+                let record = base.ty().as_str();
                 let t = e.ty();
                 let source = match self.ops.last() {
                     Some(Op::Wasm(I::LocalGet(index)))
