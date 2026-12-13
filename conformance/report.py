@@ -1,17 +1,15 @@
 """Fail on any differential mismatch; publish paired metrics only after success."""
 import json
 import os
-import re
 from pathlib import Path
 from statistics import median
 import subprocess
 import sys
 
-from upstream import ROOT as project, REFERENCE, verify_stellar
+from upstream import ROOT as project, source_tree, source_size, rust_sources
 
 os.chdir(project)
-src = Path(sys.argv[1]) if len(sys.argv) > 1 else REFERENCE / "upstream"
-verify_stellar(src)
+src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
 env = dict(os.environ, SORO_DIFFERENTIAL="1")
 test = subprocess.run(
     ["cargo", "test", "--locked", "--test", "conformance", "--", "--nocapture", "--test-threads=1"],
@@ -26,15 +24,6 @@ for line in test.stdout.splitlines():
     if "MEASURE," in line:
         case, op, lang, *ns = line.split("MEASURE,")[1].split(",")
         metrics.setdefault((case, op), {})[lang] = list(map(int, ns))
-
-def size(paths):
-    lines = []
-    for path in paths:
-        for line in path.read_text().splitlines():
-            text = line.split("//")[0].strip()
-            if text and text not in {"mod test;", "#[cfg(test)]"}:
-                lines.append(text)
-    return len(lines), len(re.findall(r'''"[^"]*"|'[A-Za-z_0-9]+'|\w+|::|->|=>|==|!=|>=|<=|\?\?|\S''', "\n".join(lines)))
 
 def ratio(x):
     return f"{100*x:.1f}%"
@@ -85,10 +74,10 @@ for case in sorted(seen | {"account","deployer","old_contract"}):
         "old_contract":["upgradeable_contract/old_contract","upgradeable_contract/new_contract"],
     }.get(case,[case])
     names = {"auth":"tallies","increment":"counter","atomic_swap":"swap","token":"reference_token"}
-    rust = sorted((p for d in upstream for p in (src/d/"src").glob("*.rs") if not p.name.startswith("test")),
+    rust = sorted((p for d in upstream for p in rust_sources(src / d)),
                   key=lambda p: (p.name != "lib.rs", p.name))
     soro = [project/"examples"/(names.get(Path(d).name,Path(d).name)+".soro") for d in upstream]
-    a,b = size(soro),size(rust)
+    a,b = source_size(soro),source_size(rust)
     data["lines"][case] = [a[0], b[0]]
     if case in {"increment", "atomic_swap", "token", "liquidity_pool", "timelock"}:
         data["examples"][case] = {

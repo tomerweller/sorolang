@@ -10,6 +10,26 @@ fn tests_execute_isolated_wasm_and_do_not_ship() {
 }
 
 #[test]
+fn fixture_exports_are_scoped_and_tokenized() {
+    let suite = r#"contract C {
+        fn hidden() -> u32 { return 7 }
+        pub fn value() -> u32 { return hidden() }
+    }
+    test "override" { profile("changed") assert value() == 9 }
+    test "expose" { profile("inspect") assert hidden() == 7 }
+    test "base" { assert value() == 7 }
+    fixture changed { fn hidden() -> u32 { return 9 } }
+    fixture inspect { /* expose missing */ expose hidden; }
+    "#;
+    assert_eq!(soro::run_tests(suite).unwrap(), 3);
+    assert!(
+        soro::run_tests(&suite.replace("expose hidden", "expose missing"))
+            .unwrap_err()
+            .contains("unknown test export")
+    );
+}
+
+#[test]
 fn failed_expectations_cannot_pass_as_contract_errors() {
     let src = include_str!("../examples/counter.soro");
     for check in [

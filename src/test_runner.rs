@@ -319,6 +319,10 @@ pub fn run_test_file(path: &Path) -> Result<usize> {
 /// the contract file. Returns test names in execution order on success.
 /// Missing tests, compilation errors and failed cases return an error.
 pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
+    let (src, protocol) = suite_source(path)?;
+    run(&src, path.parent().unwrap_or(Path::new(".")), protocol)
+}
+fn suite_source(path: &Path) -> Result<(String, u32)> {
     let mut src = std::fs::read_to_string(path).map_err(err)?;
     let tests = path.with_extension("test.soro");
     let mut protocol = 30;
@@ -333,75 +337,29 @@ pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
         src.push('\n');
         src.push_str(sidecar);
     }
-    run(&src, path.parent().unwrap_or(Path::new(".")), protocol)
+    Ok((src, protocol))
+}
+fn compile_contract(c: syntax::Contract, protocol: u32) -> Result<Vec<u8>> {
+    crate::modules::expand(c)
+        .and_then(crate::ir::check)
+        .and_then(|ir| crate::backend::emit(&ir, protocol))
+        .map_err(err)
 }
 fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
+    let (mut c, fixtures) = syntax::parse_suite(src, root).map_err(err)?;
+    let tests = std::mem::take(&mut c.tests);
+    let wasm = compile_contract(c, protocol)?;
     let mut profiles = BTreeMap::new();
-    let tokens = syntax::lex(src).map_err(err)?;
-    let mut bounds = vec![];
-    let mut depth = 0i32;
-    for (tok, pos) in tokens {
-        match tok {
-            "{" => depth += 1,
-            "}" => depth -= 1,
-            "fixture" if depth == 0 => bounds.push(pos),
-            _ => {}
-        }
+    for (name, fixture) in fixtures {
+        profiles.insert(name, compile_contract(fixture, protocol)?);
     }
-    bounds.push(src.len());
-    let full = src;
-    let src = &full[..bounds[0]];
-    for pair in bounds.windows(2) {
-        let part = &full[pair[0] + "fixture".len()..pair[1]];
-        let mut base = syntax::parse(src, root).map_err(err)?;
-        let mut body = String::new();
-        for line in part.lines() {
-            if let Some(name) = line.trim().strip_prefix("expose ") {
-                let f = base
-                    .functions
-                    .iter_mut()
-                    .find(|f| f.name == name)
-                    .ok_or_else(|| format!("unknown test export {name}"))?;
-                f.public = true;
-            } else {
-                body.push_str(line);
-                body.push('\n')
-            }
-        }
-        let fixture = syntax::parse(&format!("contract {body}"), root).map_err(err)?;
-        for f in fixture.functions {
-            base.functions.retain(|old| old.name != f.name);
-            base.functions.push(f);
-        }
-        base.storage.extend(fixture.storage);
-        base.errors.extend(fixture.errors);
-        base.records.extend(fixture.records);
-        base.enums.extend(fixture.enums);
-        base.schemas.extend(fixture.schemas);
-        base.events.extend(fixture.events);
-        base.docs.extend(fixture.docs);
-        let ir = crate::modules::expand(base)
-            .and_then(crate::ir::check)
-            .map_err(err)?;
-        if profiles
-            .insert(
-                fixture.name,
-                crate::backend::emit(&ir, protocol).map_err(err)?,
-            )
-            .is_some()
-        {
-            return Err("duplicate fixture".into());
-        }
-    }
-    let wasm = Source::new(src, root).compile(protocol)?;
-    let c = syntax::parse(src, root).map_err(err)?;
-    let count = c.tests.len();
+    let count = tests.len();
     if count == 0 {
         return Err("no test blocks found".into());
     }
     let mut errors = vec![];
     let mut names = vec![];
-    for (name, mut checks) in c.tests {
+    for (name, mut checks) in tests {
         names.push(name.trim_matches('"').to_owned());
         let mut wasm = &wasm;
         if checks[0].op == "do" && checks[0].args[0].op == "@profile" {

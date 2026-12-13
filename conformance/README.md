@@ -20,12 +20,12 @@ individual percentage reductions.
 
 | Suite | Pairs | Smaller WASM | Median byte reduction | Fewer source lines | Median line reduction |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Stellar | 42 | 42 | 55.1% | 42 | 63.5% |
-| OpenZeppelin | 54 | 54 | 59.5% | 54 | 60.5% |
-| Blend | 3 | 3 | 40.7% | 3 | 72.6% |
-| All | 99 | 99 | 57.7% | 99 | 62.3% |
+| Stellar | 42 | 42 | 55.2% | 42 | 63.5% |
+| OpenZeppelin | 54 | 54 | 60.3% | 54 | 60.5% |
+| Blend | 3 | 3 | 42.0% | 3 | 72.6% |
+| All | 99 | 99 | 58.3% | 99 | 62.3% |
 
-The 99 comparisons total 586,949 Soro bytes and 1,386,681 Rust bytes.
+The 99 comparisons total 575,136 Soro bytes and 1,386,681 Rust bytes.
 These are upstream cases, not unique binaries: some workspaces reuse the
 same contract. Deep authorization counts three Soro modules together.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
@@ -38,7 +38,7 @@ and imported libraries on both sides. OpenZeppelin contracts use
 [source extensions](../packages/openzeppelin/) for shared implementations.
 
 **CPU:** 3,547 of 3,548 metered calls used fewer modeled instructions in Soro.
-The TTL check tied. The median reduction was 11.0% across 245 Stellar,
+The TTL check tied. The median reduction was 11.9% across 245 Stellar,
 3,169 OpenZeppelin and 134 Blend calls, including expected failures.
 Each invocation counts once, so repeated spending-history calls have a
 large influence on the median. The result applies to these inputs.

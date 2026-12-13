@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tomllib
 
-from upstream import REFERENCE as ROOT, REPOS, verify_stellar
+from upstream import REFERENCE as ROOT, REPOS, source_tree
 
 SRC = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "upstream"
 CASES = """increment auth hello_world custom_types events errors ttl cross_contract/contract_a
@@ -24,7 +24,7 @@ if not SRC.exists():
     repo, revision = REPOS["stellar"]
     run("git", "clone", f"https://github.com/{repo}.git", SRC)
     run("git", "-C", SRC, "checkout", "--detach", revision)
-verify_stellar(SRC)
+source_tree("stellar", SRC)
 os.environ["CARGO_TARGET_DIR"] = str(ROOT / "build")
 for case in CASES:
     manifest = SRC / case / "Cargo.toml"

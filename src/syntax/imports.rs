@@ -127,7 +127,7 @@ impl Parser<'_> {
             } else {
                 c.has_auth_context |= name == "stellar/auth";
                 let mut parser = Parser::new(source, Some(at))?;
-                parser.members(c, imports, parent)?;
+                parser.members(c, imports, parent, None)?;
                 if !parser.token().is_empty() {
                     return Err((
                         at,

@@ -7,44 +7,16 @@ from statistics import median
 import subprocess
 import sys
 
-from upstream import REFERENCE, REPOS, ROOT
-
-
-def source_tree(key, default, revision):
-    path = Path(os.getenv(key.upper() + "_SOURCE", REFERENCE / default))
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True)
-    if head.strip() != revision:
-        raise SystemExit(f"Expected {path} at {revision}")
-    subprocess.run(["git", "diff", "--exit-code", "HEAD"], cwd=path, check=True)
-    return path
-
-
-def lines(paths):
-    count = 0
-    for path in paths:
-        text = path.read_text()
-        if path.suffix == ".rs":
-            text = re.split(r"#\[cfg\(test\)\]\s*(?:pub )?mod tests? \{", text)[0]
-        # Preserve quoted URLs and comment markers inside strings.
-        text = re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/',
-                      lambda m: m[0] if m[0].startswith('"') else " ", text, flags=re.S)
-        count += sum(line.strip() not in {"", "#[cfg(test)]", "mod test;", "mod tests;",
-                                          "mod proptest;", "mod testutils;"}
-                     for line in text.splitlines())
-    if not count:
-        raise SystemExit("Missing contract source")
-    return count
+from upstream import REPOS, ROOT, source_tree, source_size, rust_sources
 
 
 def contract(case, sources, crate, size):
-    rust = [p for p in (crate / "src").rglob("*.rs")
-            if not p.name.startswith(("test", "proptest")) and "test" not in p.parts]
     modules[case] = size
-    counts[case] = [lines(sources), lines(rust)]
+    counts[case] = [source_size(sources)[0], source_size(rust_sources(crate))[0]]
 
 
 def blend():
-    root = source_tree("blend", "blend-v2", "c19abee5b9be4f49e0cda9057e87d343e5dcc095")
+    root = source_tree("blend")
     log = subprocess.check_output(
         ["cargo", "test", "--locked", "--test", "correctness", "blend::", "--",
          "--ignored", "--nocapture", "--test-threads=1"],
@@ -108,8 +80,8 @@ os.chdir(ROOT)
 modules, counts, cpu, memory = {}, {}, {}, {}
 sizes = {case: [int(a), int(b)] for case, a, b in re.findall(
     r"^SIZE (\S+) (\d+) (\d+)$", Path(sys.argv[1]).read_text(), re.M)}
-for key, (_, revision) in REPOS.items():
-    repo = source_tree(key, "upstream" if key == "stellar" else key, revision)
+for key in REPOS:
+    repo = source_tree(key)
     for line in Path(f"conformance/{key}-tests.txt").read_text().splitlines():
         if line.startswith(" ") or line.endswith("\tPENDING"):
             continue

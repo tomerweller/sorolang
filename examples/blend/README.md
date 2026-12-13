@@ -4,9 +4,9 @@ Soro ports of the three contracts in [Blend v2.0.0](https://github.com/blend-cap
 
 | Contract | Soro bytes | Published Rust bytes |
 |---|---:|---:|
-| [Pool Factory](factory.soro) | 1,692 | 3,230 |
-| [Pool](pool.soro) | 46,371 | 57,328 |
-| [Backstop](backstop.soro) | 18,241 | 30,772 |
+| [Pool Factory](factory.soro) | 1,681 | 3,230 |
+| [Pool](pool.soro) | 45,439 | 57,328 |
+| [Backstop](backstop.soro) | 17,845 | 30,772 |
 
 From the repository root:
 

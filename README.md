@@ -11,7 +11,7 @@ Soro is a small, statically typed language for writing smart contracts on Stella
 <!-- benchmarks -->
 | Smaller WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: |
-| **57.7%** | **11.0%** | **62.3%** |
+| **58.3%** | **11.9%** | **62.3%** |
 
 Median reductions against Soroban Rust across 99 matched contracts and 3548 metered calls.
 [Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)

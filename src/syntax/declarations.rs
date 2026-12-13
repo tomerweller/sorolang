@@ -89,11 +89,20 @@ impl Parser<'_> {
         imports: &mut Imports,
         dir: &std::path::Path,
     ) -> Result<Contract> {
+        let c = self.contract_body(imports, dir)?;
+        self.finish()?;
+        Ok(c)
+    }
+    pub(super) fn contract_body(
+        &mut self,
+        imports: &mut Imports,
+        dir: &std::path::Path,
+    ) -> Result<Contract> {
         let mut c = Contract::default();
         self.need("contract")?;
         c.name = self.ident()?;
         self.need("{")?;
-        self.members(&mut c, imports, dir)?;
+        self.members(&mut c, imports, dir, None)?;
         self.need("}")?;
         while self.eat("test") {
             let name = self.token();
@@ -109,10 +118,14 @@ impl Parser<'_> {
             }
             c.tests.push((name.to_string(), checks));
         }
+        Ok(c)
+    }
+
+    pub(super) fn finish(&self) -> Result<()> {
         if !self.token().is_empty() {
             return Err((self.at(), "unexpected tokens after contract".into()));
         }
-        Ok(c)
+        Ok(())
     }
 
     pub(super) fn members(
@@ -120,10 +133,24 @@ impl Parser<'_> {
         c: &mut Contract,
         imports: &mut Imports,
         dir: &std::path::Path,
+        mut profile: Option<&mut Contract>,
     ) -> Result<()> {
         while !matches!(self.token(), "}" | "") {
             let at = self.at();
             let doc = self.offset();
+            if let Some(base) = profile.as_deref_mut()
+                && self.eat("expose")
+            {
+                let name = self.ident()?;
+                let f = base
+                    .functions
+                    .iter_mut()
+                    .find(|f| f.name == name)
+                    .ok_or_else(|| (at, format!("unknown test export {name}")))?;
+                f.public = true;
+                self.eat(";");
+                continue;
+            }
             if self.eat("use") {
                 self.import(c, imports, dir, at, None)?;
                 continue;

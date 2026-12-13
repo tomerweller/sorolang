@@ -9,7 +9,7 @@ import tempfile
 from time import perf_counter_ns
 import tomllib
 
-from upstream import ROOT, REFERENCE, verify_stellar
+from upstream import ROOT, REFERENCE, source_tree
 
 CASES = [
     ("increment", "counter", "increment"),
@@ -72,6 +72,6 @@ def benchmark(upstream, work):
 
 if __name__ == "__main__":
     upstream = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else REFERENCE / "upstream"
-    verify_stellar(upstream)
+    source_tree("stellar", upstream)
     with tempfile.TemporaryDirectory() as tmp:
         benchmark(upstream, Path(tmp))

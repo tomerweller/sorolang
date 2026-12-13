@@ -91,21 +91,13 @@ fn paired_invocations() {
                 continue;
             }
             let path = Path::new("examples").join(file);
-            let src = std::fs::read_to_string(&path).unwrap();
-            let companion =
-                std::fs::read_to_string(path.with_extension("test.soro")).unwrap_or_default();
-            let (protocol, tests) = companion
-                .strip_prefix("protocol 28\n")
-                .map_or((30, companion.as_str()), |tests| (28, tests));
-            let tests = tests.split("\nfixture ").next().unwrap();
-            let contract =
-                syntax::parse(&format!("{src}\n{tests}"), path.parent().unwrap()).unwrap();
-            let soro = Source::new(&src, path.parent().unwrap())
-                .compile(protocol)
-                .unwrap();
+            let (src, protocol) = suite_source(&path).unwrap();
+            let (mut contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
+            let tests = std::mem::take(&mut contract.tests);
+            let soro = compile_contract(contract, protocol).unwrap();
             let rust = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
                 .unwrap_or_else(|e| panic!("{case}: run conformance/replay.py first: {e}"));
-            for (name, checks) in contract.tests {
+            for (name, checks) in tests {
                 if !name.trim_matches('"').starts_with(&format!("{case}::")) {
                     continue;
                 }

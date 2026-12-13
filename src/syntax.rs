@@ -19,6 +19,7 @@ pub enum EventFormat {
     Single,
 }
 
+#[derive(Clone)]
 pub struct Event {
     pub at: usize,
     pub prefix: Vec<String>,
@@ -54,7 +55,7 @@ pub struct Func {
     pub at: usize,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Contract {
     pub name: String,
     pub docs: BTreeMap<String, Doc>,
@@ -89,6 +90,7 @@ impl Contract {
     }
 }
 
+#[derive(Clone)]
 pub enum Schema {
     Tuple(Vec<String>),
     Union(Vec<(String, Vec<String>)>),
@@ -108,6 +110,7 @@ impl Schema {
     }
 }
 
+#[derive(Clone)]
 pub struct Storage {
     pub explicit_key: bool,
     pub key: String,
@@ -127,6 +130,43 @@ struct Parser<'a> {
 
 pub fn parse(src: &str, dir: &std::path::Path) -> Result<Contract> {
     Parser::new(src, None)?.contract(&mut Imports::new(dir), dir)
+}
+
+pub fn parse_suite(
+    src: &str,
+    dir: &std::path::Path,
+) -> Result<(Contract, BTreeMap<String, Contract>)> {
+    let mut parser = Parser::new(src, None)?;
+    let mut imports = Imports::new(dir);
+    let mut base = parser.contract_body(&mut imports, dir)?;
+    let tests = std::mem::take(&mut base.tests);
+    let mut profiles = BTreeMap::new();
+    while parser.eat("fixture") {
+        let at = parser.at();
+        let name = parser.ident()?;
+        parser.need("{")?;
+        let mut profile = base.clone();
+        let mut fixture = Contract::default();
+        parser.members(&mut fixture, &mut imports, dir, Some(&mut profile))?;
+        parser.need("}")?;
+        for f in fixture.functions {
+            profile.functions.retain(|old| old.name != f.name);
+            profile.functions.push(f);
+        }
+        profile.storage.extend(fixture.storage);
+        profile.errors.extend(fixture.errors);
+        profile.records.extend(fixture.records);
+        profile.enums.extend(fixture.enums);
+        profile.schemas.extend(fixture.schemas);
+        profile.events.extend(fixture.events);
+        profile.docs.extend(fixture.docs);
+        if profiles.insert(name, profile).is_some() {
+            return Err((at, "duplicate fixture".into()));
+        }
+    }
+    parser.finish()?;
+    base.tests = tests;
+    Ok((base, profiles))
 }
 
 impl<'a> Parser<'a> {
