@@ -223,8 +223,8 @@ impl Test<'_> {
     ) -> Result<ScVal> {
         let h = &self.h;
         #[cfg(test)]
-        let implementation = if id == &self.current && name != "__constructor" {
-            meter::implementation(h, id)?
+        let before = if id == &self.current {
+            Some(meter::snapshot(h, id)?)
         } else {
             None
         };
@@ -239,24 +239,6 @@ impl Test<'_> {
                 h.call(target, Symbol::try_from_val(h, &name).map_err(err)?, args)
             }
         };
-        #[cfg(test)]
-        if let Some(implementation) = implementation {
-            let cpu = h
-                .get_last_invocation_resources()
-                .ok_or("missing meter")?
-                .instructions;
-            self.calls.push(meter::Call {
-                implementation,
-                name: name.to_owned(),
-                args: args.to_vec(),
-                outcome: ScVal::try_from_val(
-                    h,
-                    &result.as_ref().copied().unwrap_or_else(|e| e.error.into()),
-                )
-                .map_err(err)?,
-                cpu,
-            });
-        }
         self.events.clear();
         for e in h.get_contract_events().map_err(err)?.0 {
             if e.failed_call || e.event.type_ != ContractEventType::Contract {
@@ -269,6 +251,46 @@ impl Test<'_> {
                 vector(body.topics.to_vec())?,
                 body.data,
             ])?);
+        }
+        #[cfg(test)]
+        if let Some(prior) = before {
+            let cpu = if name == "__constructor" {
+                0
+            } else {
+                h.get_last_invocation_resources()
+                    .ok_or("missing meter")?
+                    .instructions
+            };
+            let after = meter::snapshot(h, id)?;
+            if result.is_err()
+                && (prior.storage != after.storage || prior.implementation != after.implementation)
+            {
+                return Err(format!("{name}: failed invocation changed storage"));
+            }
+            self.calls.push(meter::Call {
+                upgrade: if name != "__constructor" && prior.implementation != after.implementation
+                {
+                    Some(after.implementation.ok_or("missing upgraded code")?)
+                } else {
+                    None
+                },
+                implementation: if name == "__constructor" {
+                    None
+                } else {
+                    prior.implementation
+                },
+                name: name.to_owned(),
+                args: args.to_vec(),
+                events: self.events.clone(),
+                storage: after.storage,
+                auth: h.get_authenticated_authorizations().map_err(err)?,
+                outcome: ScVal::try_from_val(
+                    h,
+                    &result.as_ref().copied().unwrap_or_else(|e| e.error.into()),
+                )
+                .map_err(err)?,
+                cpu,
+            });
         }
         match result {
             Err(e) if catch => ScVal::try_from_val(h, &Val::from(e.error)).map_err(err),

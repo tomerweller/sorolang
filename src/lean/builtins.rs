@@ -186,7 +186,8 @@ impl Emitter<'_> {
             B::ToBe => format!("beBytes {x}"),
             B::FromBe => format!("(← fromBE {x})"),
             B::Base64url32 => format!("(base64url32 {x})"),
-            B::AsU64 | B::AsU128 => format!("(← checked {} false {x})", &t[1..]),
+            B::AsI128 => format!("(← checked 128 true {x})"),
+            B::AsU32 | B::AsU64 | B::AsU128 => format!("(← checked {} false {x})", &t[1..]),
             B::PlusSeconds => format!("(← checked 64 false ({x} + {y}))"),
             B::Sqrt => format!(
                 "(← chooseM (decide ({x} < 0)) (throw .arithmetic) (pure (Int.ofNat {x}.toNat.sqrt)))"
@@ -251,6 +252,7 @@ impl Emitter<'_> {
             | B::VerifyMlDsa65
             | B::Invoke
             | B::Deploy
+            | B::ContractId
             | B::VerifyEd25519
             | B::BlsHashG2
             | B::BlsPairing

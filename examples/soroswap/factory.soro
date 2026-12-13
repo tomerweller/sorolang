@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+contract SoroswapFactory {
+    interface Pair { fn initialize(factory: Address, token_0: Address, token_1: Address) }
+    error NotInitialized = 201
+    error CreatePairIdenticalTokens = 202
+    error CreatePairAlreadyExists = 203
+    error InitializeAlreadyInitialized = 204
+    error PairDoesNotExist = 205
+    error IndexDoesNotExist = 206
+    instance setter_key: Address key ['FeeToSetter']
+    instance recipient: Address key ['FeeTo']
+    instance enabled: bool key ['FeesEnabled']
+    instance count: u32 key ['TotalPairs']
+    persistent code: Bytes32 key ['PairWasmHash']
+    persistent pairs[Tuple<Address,Address>]: Address key 'PairAddressesByTokens'
+    persistent indices[u32]: Address key 'PairAddressesNIndexed'
+    struct InitializedEvent { setter: Address }
+    struct NewPairEvent { token_0: Address, token_1: Address, pair: Address, new_pairs_length: u32 }
+    struct FeeToSettedEvent { setter: Address, old: Address, new: Address }
+    struct NewSetterEvent { old: Address, new: Address }
+    struct NewFeesEnabledEvent { fees_enabled: bool }
+
+    fn ready() {
+        check present(count) else NotInitialized
+        extend instance(threshold: 501120, to: 518400)
+    }
+    pub fn initialize(setter: Address, pair_wasm_hash: Bytes32) {
+        check !present(count) else InitializeAlreadyInitialized
+        write setter_key = setter
+        write recipient = setter
+        write code = pair_wasm_hash
+        extend code(threshold: 1019520, to: 1036800)
+        write count = 0
+        ready()
+        emit(topics: ["SoroswapFactory", 'init'], data: InitializedEvent(setter: setter))
+    }
+    pub fn fee_to() -> Address { ready(); return require recipient else NotInitialized }
+    pub fn fee_to_setter() -> Address { ready(); return require setter_key else NotInitialized }
+    pub fn fees_enabled() -> bool { ready(); return read_or(enabled, false) }
+    pub fn all_pairs_length() -> u32 { ready(); return require count else NotInitialized }
+    pub fn set_fee_to(to: Address) {
+        let setter = fee_to_setter()
+        auth setter
+        let old = fee_to()
+        write recipient = to
+        emit(topics: ["SoroswapFactory", 'fee_to'], data: FeeToSettedEvent(setter: setter, old: old, new: to))
+    }
+    pub fn set_fee_to_setter(new_setter: Address) {
+        let old = fee_to_setter()
+        auth old
+        write setter_key = new_setter
+        emit(topics: ["SoroswapFactory", 'setter'], data: NewSetterEvent(old: old, new: new_setter))
+    }
+    pub fn set_fees_enabled(is_enabled: bool) {
+        let setter = fee_to_setter()
+        auth setter
+        write enabled = is_enabled
+        emit(topics: ["SoroswapFactory", 'fees'], data: NewFeesEnabledEvent(fees_enabled: is_enabled))
+    }
+    fn sorted(a: Address, b: Address) -> Tuple<Address,Address> {
+        ready()
+        check a != b else CreatePairIdenticalTokens
+        return if a < b { tuple(a,b) } else { tuple(b,a) }
+    }
+    pub fn all_pairs(n: u32) -> Address {
+        ready()
+        let pair = require indices[n] else IndexDoesNotExist
+        extend indices[n](threshold: 1019520, to: 1036800)
+        return pair
+    }
+    pub fn get_pair(token_a: Address, token_b: Address) -> Address {
+        let key = sorted(token_a, token_b)
+        let pair = require pairs[key] else PairDoesNotExist
+        extend pairs[key](threshold: 1019520, to: 1036800)
+        return pair
+    }
+    pub fn pair_exists(token_a: Address, token_b: Address) -> bool {
+        let key = sorted(token_a, token_b)
+        if present(pairs[key]) { extend pairs[key](threshold: 1019520, to: 1036800) }
+        return present(pairs[key])
+    }
+    pub fn create_pair(token_a: Address, token_b: Address) -> Address {
+        let key = sorted(token_a, token_b)
+        check !present(pairs[key]) else CreatePairAlreadyExists
+        let a = get(key, 0)
+        let b = get(key, 1)
+        let hash = require code else NotInitialized
+        extend code(threshold: 1019520, to: 1036800)
+        let pair = host::deploy(hash, sha256(concat(to_xdr(a), to_xdr(b))), empty_vec::<Val>())
+        call Pair(pair).initialize(self, a, b)
+        let n = all_pairs_length()
+        write pairs[key] = pair
+        write indices[n] = pair
+        extend pairs[key](threshold: 1019520, to: 1036800)
+        extend indices[n](threshold: 1019520, to: 1036800)
+        write count = n + 1
+        emit(topics: ["SoroswapFactory", 'new_pair'], data: NewPairEvent(token_0: a, token_1: b, pair: pair, new_pairs_length: n + 1))
+        return pair
+    }
+}

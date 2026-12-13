@@ -406,7 +406,23 @@ impl Parser<'_> {
                 self.need(":")?;
                 let ty = self.type_name()?;
                 let explicit_key = self.eat("key");
-                let key = if explicit_key {
+                let key = if explicit_key
+                    && self
+                        .token()
+                        .as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_digit)
+                {
+                    if !indices.is_empty() {
+                        return Err((at, "numeric storage keys cannot be indexed".into()));
+                    }
+                    let value = self
+                        .token()
+                        .parse::<u32>()
+                        .map_err(|_| (self.at(), "expected u32 storage key".to_string()))?;
+                    self.pos += 1;
+                    format!(":{value}")
+                } else if explicit_key {
                     let tagged = self.eat("[");
                     let k = self.token();
                     if !k.starts_with('\'') {
@@ -414,6 +430,11 @@ impl Parser<'_> {
                     }
                     self.pos += 1;
                     let key = &k[1..k.len() - 1];
+                    // Keep symbol text distinct from the internal markers
+                    // for numeric and single-element vector keys.
+                    if !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                        return Err((at, "invalid storage key symbol".into()));
+                    }
                     if tagged {
                         self.need("]")?;
                         if !indices.is_empty() {

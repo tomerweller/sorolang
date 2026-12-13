@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+contract SoroswapPair {
+    use "stellar/token"
+    use "soroswap/balances"
+    fn bump() { renew() }
+    fn keep(id: Address) { extend balances[id](threshold: 2056320, to: 2073600) }
+    interface Factory { fn fees_enabled() -> bool; fn fee_to() -> Address }
+    error AlreadyInitialized = 101
+    error NotInitialized = 102
+    error TokenOrderInvalid = 103
+    error InsufficientToken0 = 104
+    error InsufficientToken1 = 105
+    error FirstLiquidity = 106
+    error InsufficientMinted = 107
+    error InsufficientOutput = 108
+    error NegativeOutput = 109
+    error InsufficientLiquidity = 110
+    error InvalidTo = 111
+    error InsufficientInput = 112
+    error ConstantNotMet = 114
+    error NoLiquidity = 115
+    error InsufficientShares = 116
+    error InsufficientBurned = 117
+    instance left: Address key 0
+    instance right: Address key 1
+    instance parent: Address key 4
+    instance ra: i128 key 2
+    instance rb: i128 key 3
+    instance last: i128 key 5
+    instance supply: i128 key ['TotalSupply']
+    struct Liquidity { to: Address, amount_0: i128, amount_1: i128, liquidity: i128, new_reserve_0: i128, new_reserve_1: i128 }
+    struct SwapEvent { to: Address, amount_0_in: i128, amount_1_in: i128, amount_0_out: i128, amount_1_out: i128 }
+    struct SyncEvent { new_reserve_0: i128, new_reserve_1: i128 }
+    struct SkimEvent { skimmed_0: i128, skimmed_1: i128 }
+    fn short(token: Address) -> Bytes {
+        let text = bytes(call Token(token).symbol())
+        return slice(text, 0, if len(text) > 6 { 6 } else { len(text) })
+    }
+    pub fn initialize(factory: Address, token_0: Address, token_1: Address) {
+        renew()
+        check !present(left) else AlreadyInitialized
+        check token_0 < token_1 else TokenOrderInvalid
+        write parent = factory
+        write left = token_0
+        write right = token_1
+        write ra = 0i128
+        write rb = 0i128
+        let prefix = concat(concat(short(token_0), bytes("-")), short(token_1))
+        write metadata = TokenMetadata(decimal: 7, name: utf8(concat(prefix, bytes(" Soroswap LP Token"))), symbol: utf8(concat(prefix, bytes("-SOROSWAP-LP"))))
+    }
+    fn renew() { extend instance(threshold: 501120, to: 518400) }
+    pub fn token_0() -> Address { renew(); return require left else trap }
+    pub fn token_1() -> Address { renew(); return require right else trap }
+    pub fn factory() -> Address { renew(); return require parent else trap }
+    pub fn k_last() -> i128 { renew(); return read_or(last, 0i128) }
+    pub fn get_reserves() -> Tuple<i128,i128> {
+        renew()
+        return tuple(require ra else trap, require rb else trap)
+    }
+    pub view fn total_supply() -> i128 { return read_or(supply, 0i128) }
+    fn reduce(amount: i128) { write supply = total_supply() - amount }
+    fn issue(to: Address, amount: i128) {
+        write supply = total_supply() + amount
+        credit(to, amount)
+        emit(topics: ['mint', self, to], data: amount)
+    }
+    fn fees(a: i128, b: i128) -> bool {
+        let f = factory()
+        let on = call Factory(f).fees_enabled()
+        let k = k_last()
+        if on {
+            let to = call Factory(f).fee_to()
+            if k != 0i128 {
+                let root = sqrt(a * b)
+                let old = sqrt(k)
+                if root > old {
+                    let amount = total_supply() * (root - old) / (root * 5i128 + old)
+                    if amount > 0i128 { issue(to, amount) }
+                }
+            }
+        } else { if k != 0i128 { write last = 0i128 } }
+        return on
+    }
+    fn update(a: i128, b: i128) {
+        write ra = a
+        write rb = b
+        emit(topics: ["SoroswapPair", 'sync'], data: SyncEvent(new_reserve_0: a, new_reserve_1: b))
+    }
+    pub fn sync() {
+        update(call Token(token_0()).balance(self), call Token(token_1()).balance(self))
+    }
+    pub fn skim(to: Address) {
+        let a = token_0()
+        let b = token_1()
+        let x = call Token(a).balance(self) - (require ra else trap)
+        let y = call Token(b).balance(self) - (require rb else trap)
+        call Token(a).transfer(self, to, x)
+        call Token(b).transfer(self, to, y)
+        emit(topics: ["SoroswapPair", 'skim'], data: SkimEvent(skimmed_0: x, skimmed_1: y))
+    }
+    fn initial(x: i128, y: i128) -> i128 {
+        let n = sqrt(x * y)
+        check n > 1000i128 else FirstLiquidity
+        issue(self, 1000i128)
+        return n - 1000i128
+    }
+    view fn min(x: i128, y: i128) -> i128 { return if x < y { x } else { y } }
+    pub fn deposit(to: Address) -> i128 {
+        let a = require ra else NotInitialized
+        let b = require rb else NotInitialized
+        let x = call Token(token_0()).balance(self)
+        let y = call Token(token_1()).balance(self)
+        check x > a else InsufficientToken0
+        check y > b else InsufficientToken1
+        let on = fees(a,b)
+        let s = total_supply()
+        let minted = if s == 0i128 { initial(x,y) } else { min((x-a)*s/a, (y-b)*s/b) }
+        check minted > 0i128 else InsufficientMinted
+        issue(to, minted)
+        update(x,y)
+        if on { write last = x*y }
+        emit(topics: ["SoroswapPair", 'deposit'], data: Liquidity(to: to, amount_0: x-a, amount_1: y-b, liquidity: minted, new_reserve_0: x, new_reserve_1: y))
+        return minted
+    }
+    view fn charge(n: i128) -> i128 {
+        let p = n * 3i128
+        let q = p / 1000i128
+        return if q * 1000i128 == p { q } else { q + 1i128 }
+    }
+    pub fn swap(amount_0_out: i128, amount_1_out: i128, to: Address) {
+        let a = require ra else NotInitialized
+        let b = require rb else NotInitialized
+        check amount_0_out != 0i128 || amount_1_out != 0i128 else InsufficientOutput
+        check amount_0_out >= 0i128 && amount_1_out >= 0i128 else NegativeOutput
+        check amount_0_out < a && amount_1_out < b else InsufficientLiquidity
+        let l = token_0()
+        let r = token_1()
+        check to != l && to != r else InvalidTo
+        if amount_0_out > 0i128 { call Token(l).transfer(self, to, amount_0_out) }
+        if amount_1_out > 0i128 { call Token(r).transfer(self, to, amount_1_out) }
+        let x = call Token(l).balance(self)
+        let y = call Token(r).balance(self)
+        let dx = x - min(x, a - amount_0_out)
+        let dy = y - min(y, b - amount_1_out)
+        check dx != 0i128 || dy != 0i128 else InsufficientInput
+        check (x - charge(dx)) * (y - charge(dy)) >= a*b else ConstantNotMet
+        update(x,y)
+        emit(topics: ["SoroswapPair", 'swap'], data: SwapEvent(to: to, amount_0_in: dx, amount_1_in: dy, amount_0_out: amount_0_out, amount_1_out: amount_1_out))
+    }
+    pub fn withdraw(to: Address) -> Tuple<i128,i128> {
+        let a = require ra else NotInitialized
+        let b = require rb else NotInitialized
+        let held = balance(self)
+        check held != 0i128 else NoLiquidity
+        let n = held - 1000i128
+        check n > 0i128 else InsufficientShares
+        let on = fees(a,b)
+        let s = total_supply()
+        let x = call Token(token_0()).balance(self) * n / s
+        let y = call Token(token_1()).balance(self) * n / s
+        check x > 0i128 && y > 0i128 else InsufficientBurned
+        destroy(self, n)
+        call Token(token_0()).transfer(self, to, x)
+        call Token(token_1()).transfer(self, to, y)
+        sync()
+        let u = require ra else trap
+        let v = require rb else trap
+        if on { write last = u*v }
+        emit(topics: ["SoroswapPair", 'withdraw'], data: Liquidity(to: to, amount_0: x, amount_1: y, liquidity: n, new_reserve_0: u, new_reserve_1: v))
+        return tuple(x,y)
+    }
+}

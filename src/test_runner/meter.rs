@@ -2,34 +2,55 @@
 //! test setup. Fixture profiles have no corresponding upstream artifact.
 use super::*;
 
+type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
+
+pub(super) struct Snapshot {
+    pub implementation: Option<Hash>,
+    pub storage: Storage,
+}
+
 pub(super) struct Call {
-    pub implementation: Hash,
+    pub upgrade: Option<Hash>,
+    pub implementation: Option<Hash>,
     pub name: String,
     pub args: Vec<ScVal>,
+    pub events: Vec<ScVal>,
+    pub storage: Storage,
+    pub auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
     pub outcome: ScVal,
     pub cpu: i64,
 }
 
-pub(super) fn implementation(h: &Host, id: &ContractId) -> Result<Option<Hash>> {
-    let key = LedgerKey::ContractData(LedgerKeyContractData {
-        contract: ScAddress::Contract(id.clone()),
-        key: ScVal::LedgerKeyContractInstance,
-        durability: ContractDataDurability::Persistent,
-    });
-    // A ledger lookup would itself restore an expired instance, changing
-    // the measured footprint. Inspect the host's snapshot instead.
-    if let Some((entry, _)) = h
-        .get_stored_entries()
-        .map_err(err)?
-        .into_iter()
-        .find_map(|(k, entry)| if *k == key { entry } else { None })
-        && let LedgerEntryData::ContractData(data) = &entry.data
-        && let ScVal::ContractInstance(instance) = &data.val
-        && let ContractExecutable::Wasm(hash) = &instance.executable
-    {
-        return Ok(Some(hash.clone()));
+// Inspect the snapshot, not get_ledger_entry: a ledger read could restore
+// expired state. Include child contracts and keep upgraded code hashes intact.
+pub(super) fn snapshot(h: &Host, id: &ContractId) -> Result<Snapshot> {
+    let mut data = BTreeMap::new();
+    let mut implementation = None;
+    let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
+    for (key, entry) in h.get_stored_entries().map_err(err)? {
+        let Some((entry, ttl)) = entry else { continue };
+        let LedgerEntryData::ContractData(d) = &entry.data else {
+            continue;
+        };
+        if d.durability == ContractDataDurability::Temporary
+            && ttl.is_some_and(|end| end < sequence)
+        {
+            continue;
+        }
+        let mut value = d.val.clone();
+        if d.contract == ScAddress::Contract(id.clone())
+            && let ScVal::ContractInstance(instance) = &mut value
+            && let ContractExecutable::Wasm(hash) = &instance.executable
+        {
+            implementation = Some(hash.clone());
+            instance.executable = ContractExecutable::Wasm([0; 32].into());
+        }
+        data.insert((*key).clone(), (value, ttl));
     }
-    Ok(None)
+    Ok(Snapshot {
+        implementation,
+        storage: data,
+    })
 }
 
 fn measure(
@@ -79,6 +100,16 @@ fn measure(
 #[test]
 #[ignore = "requires optimized WASMs from conformance/replay.py"]
 fn paired_invocations() {
+    compare(&["oz", "stellar"], true);
+}
+
+#[test]
+#[ignore = "requires pinned AMM WASMs from conformance/amm.py"]
+fn amm_invocations() {
+    compare(&["amm"], false);
+}
+
+fn compare(inventories: &[&str], enforce_cost: bool) {
     use std::sync::{
         Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -86,7 +117,7 @@ fn paired_invocations() {
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
     let mut prepared = vec![];
     let mut work = vec![];
-    for inventory in ["oz", "stellar"] {
+    for inventory in inventories {
         let text = std::fs::read_to_string(format!("conformance/{inventory}-tests.txt")).unwrap();
         for line in text.lines().filter(|l| !l.starts_with(' ')) {
             let fields = line.split('\t').collect::<Vec<_>>();
@@ -102,7 +133,7 @@ fn paired_invocations() {
             let tests = std::mem::take(&mut contract.tests);
             let soro = compile_contract(contract, protocol).unwrap();
             let rust = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
-                .unwrap_or_else(|e| panic!("{case}: run conformance/replay.py first: {e}"));
+                .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let case_idx = prepared.len();
             let prefix = format!("{case}::");
             prepared.push((
@@ -112,11 +143,17 @@ fn paired_invocations() {
                 soro,
                 rust,
             ));
+            let start = work.len();
             for (name, fixture, checks) in tests {
-                if !name.trim_matches('"').starts_with(&prefix) || fixture.is_some() {
+                if (*inventory != "amm" && !name.trim_matches('"').starts_with(&prefix))
+                    || fixture.is_some()
+                {
                     continue;
                 }
                 work.push((case_idx, name, checks));
+            }
+            if *inventory == "amm" {
+                assert!(work.len() > start, "{case}: no paired tests");
             }
         }
     }
@@ -147,6 +184,10 @@ fn paired_invocations() {
                     let mut rows = vec![];
                     let mut regressions = vec![];
                     for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                        assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
+                        assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
+                        assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
+                        assert_eq!(x.storage, y.storage, "{case} {name} #{i} {}", x.name);
                         assert_eq!(
                             (&x.name, &x.args, &x.outcome),
                             (&y.name, &y.args, &y.outcome),
@@ -180,5 +221,7 @@ fn paired_invocations() {
     }
     println!("Measured {total} calls, {} regressions", regressions.len());
     assert!(total > 0, "no matching calls");
-    assert!(regressions.is_empty(), "{}", regressions.join("\n"));
+    if enforce_cost {
+        assert!(regressions.is_empty(), "{}", regressions.join("\n"));
+    }
 }

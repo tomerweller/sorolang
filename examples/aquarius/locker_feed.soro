@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+contract LockerFeed {
+    use "aquarius/upgrade"
+    instance operations: Address key ['OperationsAdmin']
+    instance supply: u128 key ['TotalSupply']
+
+    init(admin: Address, operations_admin: Address, emergency_admin: Address) {
+        write owner = admin
+        write operations = operations_admin
+        nominate('EmergencyAdmin', emergency_admin)
+        _ = accept('EmergencyAdmin')
+    }
+    pub fn set_total_supply(operations_admin: Address, total_supply: u128) {
+        auth operations_admin
+        bump()
+        let operator = require operations else Unauthorized
+        check operator == operations_admin else Unauthorized
+        write supply = total_supply
+    }
+    pub view fn total_supply() -> u128 { return read_or(supply, as_u128(0i128)) }
+    pub fn set_privileged_addrs(admin: Address, operations_admin: Address) {
+        authorize(admin)
+        write operations = operations_admin
+        emit(topics: ['set_privileged_addrs'], data: tuple(admin, operations_admin, admin, empty_vec::<Address>()))
+    }
+    pub fn get_privileged_addrs() -> Map<Symbol,Vec<Address>> {
+        bump()
+        let roles = put(empty_map::<Symbol,Vec<Address>>(), 'Admin', vec(require owner else RoleNotFound))
+        return put(roles, 'OperationsAdmin', vec(require operations else RoleNotFound))
+    }
+}

@@ -177,7 +177,7 @@
       19440
     ],
     "examples/confidential/compliant-token": [
-      32530,
+      32574,
       65999
     ],
     "examples/confidential/factory": [
@@ -241,7 +241,7 @@
       4577
     ],
     "examples/multisig-smart-account/account": [
-      16994,
+      17150,
       47601
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -1917,7 +1917,7 @@
       752276
     ],
     "examples/confidential/compliant-token \u00b7 clawback": [
-      533016,
+      530860,
       640629
     ],
     "examples/confidential/compliant-token \u00b7 force_revoke_spender": [
@@ -1925,7 +1925,7 @@
       621085
     ],
     "examples/confidential/compliant-token \u00b7 register": [
-      607024,
+      606880,
       714711
     ],
     "examples/confidential/compliant-token \u00b7 deposit": [
@@ -1933,7 +1933,7 @@
       3650504
     ],
     "examples/confidential/compliant-token \u00b7 merge": [
-      852213,
+      852357,
       942597
     ],
     "examples/confidential/compliant-token \u00b7 clawback_nonce": [
@@ -1941,7 +1941,7 @@
       639289
     ],
     "examples/confidential/compliant-token \u00b7 confidential_balance": [
-      529807,
+      529951,
       673256
     ],
     "examples/confidential/compliant-token \u00b7 confidential_transfer": [
@@ -1949,7 +1949,7 @@
       1521914
     ],
     "examples/confidential/compliant-token \u00b7 set_spender": [
-      700407,
+      700551,
       811673
     ],
     "examples/confidential/compliant-token \u00b7 get_spender_delegation": [
@@ -1961,11 +1961,11 @@
       1304187
     ],
     "examples/confidential/compliant-token \u00b7 revoke_spender": [
-      1135887,
+      1136031,
       1410277
     ],
     "examples/confidential/compliant-token \u00b7 is_spender": [
-      503329,
+      503473,
       614917
     ],
     "examples/confidential/compliant-token \u00b7 compliance_config": [
@@ -1978,23 +1978,23 @@
     ],
     "examples/confidential/factory \u00b7 deploy_token": [
       3008724,
-      3138231
+      3138759
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist": [
       961246,
-      1090057
+      1090201
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist_and_token": [
       3816881,
-      3926757
+      3927573
     ],
     "examples/confidential/factory \u00b7 predict_allowlist_address": [
       221992,
-      350068
+      350212
     ],
     "examples/confidential/factory \u00b7 predict_token_address": [
       246488,
-      376367
+      376511
     ],
     "examples/fee-forwarder-permissioned \u00b7 forward": [
       481351,
@@ -2317,8 +2317,8 @@
       1011373
     ],
     "examples/multisig-smart-account/factory \u00b7 deploy": [
-      1743441,
-      1912879
+      1762870,
+      1932308
     ],
     "examples/multisig-smart-account/factory \u00b7 predict_address": [
       359438,

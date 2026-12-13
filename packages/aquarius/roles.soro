@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+instance rewards_admin_id: Address key ['Operator']
+instance operations: Address key ['OperationsAdmin']
+instance pause: Address key ['PauseAdmin']
+instance stoppers: Vec<Address> key ['EmPauseAdmins']
+fn roles(rewards: Address, ops: Address, pauser: Address, stop: Vec<Address>) {
+    write rewards_admin_id = rewards
+    write operations = ops
+    write pause = pauser
+    write stoppers = stop
+}
+pub fn set_privileged_addrs(admin: Address, rewards_admin: Address, operations_admin: Address, pause_admin: Address, emergency_pause_admins: Vec<Address>) {
+    authorize(admin)
+    roles(rewards_admin,operations_admin,pause_admin,emergency_pause_admins)
+    emit(topics: ['set_privileged_addrs'], data: tuple(rewards_admin,operations_admin,pause_admin,emergency_pause_admins))
+}
+pub fn get_privileged_addrs() -> Map<Symbol,Vec<Address>> {
+    bump()
+    let a = require owner else RoleNotFound
+    let m = put(empty_map::<Symbol,Vec<Address>>(),'Admin',vec(a))
+    let empty = empty_vec::<Address>()
+    let e = put(m,'EmergencyAdmin',if present(emergency) { vec(require emergency else RoleNotFound) } else { empty })
+    let r = put(e,'RewardsAdmin',if present(rewards_admin_id) { vec(require rewards_admin_id else RoleNotFound) } else { empty })
+    let o = put(r,'OperationsAdmin',if present(operations) { vec(require operations else RoleNotFound) } else { empty })
+    let p = put(o,'PauseAdmin',if present(pause) { vec(require pause else RoleNotFound) } else { empty })
+    return put(p,'EmergencyPauseAdmin',read_or(stoppers,empty_vec::<Address>()))
+}
+fn operate(admin: Address) {
+    auth admin
+    let a = require owner else Unauthorized
+    check admin == a || admin == read_or(operations,a) else Unauthorized
+}
+fn reward_access(admin: Address) {
+    auth admin
+    let a = require owner else Unauthorized
+    check admin == a || admin == read_or(rewards_admin_id,a) else Unauthorized
+}

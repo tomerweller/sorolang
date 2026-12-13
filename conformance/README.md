@@ -47,8 +47,14 @@ large influence on the median. The result applies to these inputs.
 
 The [native comparison](../src/test_runner/meter.rs) runs the same test
 steps against the two production binaries on separate hosts. It compares
-method names, arguments and outcomes before checking each CPU pair. It
-excludes constructors, test-only profiles and identical fixture binaries.
+method names, arguments, outcomes, ordered contract events, authenticated
+invocation trees and contract data after each target call, including constructors.
+Snapshots include child contracts, storage keys, durability, values and live-until
+ledgers. They omit expired temporary entries and normalize the target's WASM
+hash; upgrade destinations are checked separately. A failed call must leave
+contract data unchanged on each host. Code entries and diagnostic logs are
+outside the snapshot. CPU comparisons exclude constructors and identical
+fixture binaries. Test-only profiles are excluded from the paired run.
 Dependencies and mocks are held fixed. The logging assertion and token's
 raw allowance accessor are Soro-only checks. The Arkworks fixture lifts
 resource limits for both sides, as the Rust contract exceeds them.
@@ -106,6 +112,36 @@ first argument. [The timing script](build_times.py) works on temporary copies
 with Cargo offline. It makes 31 edits per Soro contract and 7 per Rust
 contract, checking that each edit changes the WASM bytes. Run it on an idle
 machine for more consistent results.
+
+## Soroswap and Aquarius
+
+Build the pinned Rust contracts with Rust 1.95.0 and `wasm32v1-none`, then
+run the comparisons from the repository root:
+
+```sh
+python3 conformance/amm.py
+cargo test --locked --test correctness amm:: -- --ignored
+cargo test --locked --lib amm_invocations -- --ignored --nocapture
+```
+
+The [inventory](amm-tests.txt) lists the case, Soro example and Rust artifact.
+The builder caches release WASMs by source revision, inventory and build script.
+It supplies legacy import filenames, caps lints for old SDK macros and makes
+the Aquarius upgrade `DataKey` private to avoid a duplicate spec export.
+
+The first test command compares function names, arguments and successful
+return types. It also checks Aquarius permissions and trades through both
+routers on separate deployments, comparing results, authorization and events.
+The Aquarius multi-pool trade uses relaxed host resource limits on both sides.
+The second command runs adjacent test cases with the same native comparison
+described above. Deployed fixtures in these cases use the
+same Soro code on both hosts. Set `SORO_METER_CASE=aquarius_pool` to filter
+the paired run. CPU differences are reported, not gated against these
+unoptimized-by-Stellar-CLI builds.
+
+These are selected ports of upstream scenarios. Every paired call must match
+the Rust contract-data snapshot, including expiry. The integration trades
+use different dependency binaries and compare observable behavior separately.
 
 ## Native Soro tests
 

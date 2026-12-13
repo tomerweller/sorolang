@@ -1,0 +1,31 @@
+test "default pool, updates, repeated and unordered lookups" {
+    env::mock_auth()
+    let a = env::address(1)
+    let b = env::address(2)
+    assert init_admin(a) == unit
+    assert env::fails(init_admin(b)) == env::error(103)
+    assert get(env::vec()) == env::vec()
+    let default_row = env::vec('standard',env::vec(30u128),env::vec(0u128,0u128))
+    assert get(env::vec(a)) == env::vec(default_row)
+    let args = env::vec(10u128,750u128,0u128,750u128,0u128)
+    let amounts = env::vec(100u128,200u128,300u128)
+    assert update(a,'stable',args,amounts) == unit
+    let row = env::vec('stable',args,amounts)
+    assert get(env::vec(a,b,a)) == env::vec(row,default_row,row)
+    assert update(a,'standard',env::vec(30u128),env::vec(0u128,0u128)) == unit
+    assert get(env::vec(a)) == env::vec(default_row)
+}
+test "emergency admin appointment and replacement" {
+    env::mock_auth()
+    let a = env::address(1)
+    let b = env::address(2)
+    assert init_admin(a) == unit
+    assert env::fails(get_future_address('EmergencyAdmin')) == env::error(101)
+    assert commit_transfer_ownership(a,'EmergencyAdmin',b) == unit
+    assert apply_transfer_ownership(a,'EmergencyAdmin') == unit
+    assert set_emergency_mode(b,true) == unit
+    assert commit_transfer_ownership(a,'EmergencyAdmin',a) == unit
+    assert env::fails(apply_transfer_ownership(a,'EmergencyAdmin')) == env::error(2908)
+    assert revert_transfer_ownership(a,'EmergencyAdmin') == unit
+    assert get_future_address('EmergencyAdmin') == b
+}

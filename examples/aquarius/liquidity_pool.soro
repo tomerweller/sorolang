@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+contract LiquidityPool {
+    use "aquarius/pool"
+    instance fee_rate: u32 key ['FeeFraction']
+    instance token_a: Address key ['TokenA']
+    instance token_b: Address key ['TokenB']
+    instance reserve_a: u128 key ['ReserveA']
+    instance reserve_b: u128 key ['ReserveB']
+    fn store_tokens(tokens: Vec<Address>) {
+        write token_a = get(tokens,0)
+        write token_b = get(tokens,1)
+    }
+    fn store_reserves(r: Vec<u128>) {
+        write reserve_a = get(r,0)
+        write reserve_b = get(r,1)
+    }
+    pub view fn get_tokens() -> Vec<Address> {
+        return vec(require token_a else ValueNotInitialized,require token_b else ValueNotInitialized)
+    }
+    pub view fn get_reserves() -> Vec<u128> {
+        return vec(require reserve_a else ValueNotInitialized,require reserve_b else ValueNotInitialized)
+    }
+    pub view fn pool_type() -> Symbol { return 'constant_product' }
+    pub fn initialize(admin: Address, privileged_addrs: Tuple<Address,Address,Address,Address,Vec<Address>>, router: Address, lp_token_wasm_hash: Bytes32, tokens: Vec<Address>, fee_fraction: u32) {
+        check !present(owner) else AlreadyInitialized
+        check len(tokens) == 2 else WrongInputVecSize
+        setup(admin,privileged_addrs,router,lp_token_wasm_hash,tokens,fee_fraction)
+    }
+    pub fn initialize_all(admin: Address, privileged_addrs: Tuple<Address,Address,Address,Address,Vec<Address>>, router: Address, lp_token_wasm_hash: Bytes32, tokens: Vec<Address>, fee_fraction: u32, reward_config: Tuple<Address,Address,Address>, plane: Address) {
+        init_pools_plane(plane)
+        initialize(admin,privileged_addrs,router,lp_token_wasm_hash,tokens,fee_fraction)
+        configure(reward_config)
+    }
+    fn publish_pool(r: Vec<u128>) {
+        call Plane(get_pools_plane()).update(self,'standard',vec(as_u128(wide(get_fee_fraction()))),r)
+    }
+    pub view fn get_info() -> Map<Symbol,Val> {
+        let m = put(empty_map::<Symbol,Val>(),'pool_type',get(values(pool_type()),0))
+        return put(m,'fee',get(values(get_fee_fraction()),0))
+    }
+    pub view fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 {
+        valid(in_idx,out_idx)
+        let r = get_reserves()
+        return if in_amount == 0u128 { 0u128 } else { after_fee(ratio(in_amount,get(r,out_idx),get(r,in_idx)+in_amount)) }
+    }
+    pub view fn estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 {
+        valid(in_idx,out_idx)
+        let r = get_reserves()
+        let n = gross(out_amount)
+        let y = get(r,out_idx)
+        check out_amount == 0u128 || n < y else InsufficientBalance
+        return if out_amount == 0u128 { 0u128 } else { ratio(n,get(r,in_idx),y-n)+1u128 }
+    }
+    pub fn deposit(user: Address, desired_amounts: Vec<u128>, min_shares: u128) -> Tuple<Vec<u128>,u128> {
+        auth user
+        check !get_is_killed_deposit() else PoolDepositKilled
+        check len(desired_amounts) == 2 else WrongInputVecSize
+        let x = get(desired_amounts,0)
+        let y = get(desired_amounts,1)
+        let s = get_total_shares()
+        check s > 0u128 || (x > 0u128 && y > 0u128) else AllCoinsRequired
+        let a = get(get_reserves(),0)
+        let b = get(get_reserves(),1)
+        let q = if s == 0u128 { y } else { ratio(x,b,a) }
+        let dx = if q <= y { x } else { ratio(y,a,b) }
+        let dy = if q <= y { q } else { y }
+        let u = if s == 0u128 { as_u128(sqrt(as_i128(dx)*as_i128(dy))) } else { ratio(dx,s,a) }
+        let v = if s == 0u128 { u } else { ratio(dy,s,b) }
+        let n = if u < v { u } else { v }
+        check n >= min_shares else OutMinNotSatisfied
+        let amounts = vec(dx,dy)
+        settle_requested(user,amounts,n,true,desired_amounts,0u128)
+        return tuple(amounts,n)
+    }
+}

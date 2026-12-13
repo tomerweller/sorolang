@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 // Compare every callable signature, including argument names used by
 // Stellar CLI. Ignore documentation and Rust-only internal structs.
-fn api(
+pub(super) fn api(
     wasm: &[u8],
 ) -> (
     BTreeMap<String, xdr::ScSpecFunctionV0>,

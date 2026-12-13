@@ -1,0 +1,24 @@
+test "router validation and quote errors" {
+    env::mock_auth()
+    let a = env::address(1)
+    let b = env::address(2)
+    let path = env::vec(a,b)
+    assert env::fails(get_factory()) == env::error(501)
+    assert env::fails(quote(0i128,1i128,1i128)) == env::error(301)
+    assert env::fails(sort_tokens(a,a)) == env::error(306)
+    assert initialize(a) == unit
+    assert get_factory() == a
+    assert env::fails(initialize(b)) == env::error(504)
+    assert router_quote(2i128,100i128,200i128) == 4i128
+    assert router_get_amount_out(3i128,100i128,100i128) == 1i128
+    assert router_get_amount_in(1i128,100i128,100i128) == 3i128
+    assert env::fails(router_quote(0i128,1i128,1i128)) == env::error(510)
+    assert env::fails(router_get_amount_out(1i128,0i128,1i128)) == env::error(511)
+    assert env::fails(router_get_amount_out(0i128,1i128,1i128)) == env::error(512)
+    assert env::fails(router_get_amount_in(0i128,1i128,1i128)) == env::error(513)
+    assert env::fails(router_get_amounts_out(1i128,env::vec(a))) == env::error(514)
+    assert env::fails(router_pair_for(a,a)) == env::error(515)
+    env::ledger(10,100u64)
+    assert env::fails(swap_exact_tokens_for_tokens(1i128,0i128,path,b,100u64)) == env::error(503)
+    assert env::fails(swap_tokens_for_exact_tokens(1i128,2i128,path,b,99u64)) == env::error(503)
+}

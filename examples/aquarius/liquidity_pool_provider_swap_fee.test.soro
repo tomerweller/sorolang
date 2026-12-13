@@ -1,0 +1,84 @@
+test "provider limits and claims" {
+    env::mock_auth()
+    let r = env::address(1)
+    let op = env::address(2)
+    let dst = env::address(3)
+    let token = env::address(4)
+    assert env::init(r,op,dst,100) == unit
+    assert get_router() == r
+    assert get_fee_destination() == dst
+    assert get_max_swap_fee_fraction() == 100
+    assert env::fails(claim_fees(dst,token)) == env::error(102)
+    assert env::fails(swap_chained(dst,env::vec(),token,1u128,0u128,101)) == env::error(2904)
+    assert env::fails(swap_chained_strict_receive(dst,env::vec(),token,1u128,2u128,100)) == env::error(307)
+    env::mock(token,'balance',env::vec(self),100i128)
+    env::mock(token,'transfer',env::vec(self,dst,100i128),unit)
+    assert claim_fees(op,token) == 100u128
+}
+test "exact input charges output fee" {
+    env::mock_auth()
+    let r = env::address(1)
+    let user = env::address(2)
+    let a = env::address(3)
+    let b = env::address(4)
+    let path = env::vec(env::vec(env::vec(a,b),env::wasm_hash("plane.soro"),b))
+    assert env::init(r,user,user,100) == unit
+    env::mock(a,'transfer',env::vec(user,self,1000i128),unit)
+    env::mock(r,'swap_chained',env::vec(self,path,a,1000u128,990u128),1001u128)
+    env::mock(b,'transfer',env::vec(self,user,991i128),unit)
+    assert swap_chained(user,path,a,1000u128,990u128,100) == 991u128
+}
+test "test_strict_receive" {
+    env::mock_auth()
+    let router = env::address(1)
+    let user = env::address(2)
+    let a = env::address(3)
+    let b = env::address(4)
+    let path = env::vec(env::vec(env::vec(a,b),env::wasm_hash("plane.soro"),b))
+    assert env::init(router,user,user,100) == unit
+    assert env::fails(swap_chained_strict_receive(user,path,a,500u128,1200u128,101)) == env::error(2904)
+    env::mock(a,'transfer',env::vec(user,self,1200i128),unit)
+    env::mock(router,'swap_chained_strict_receive',env::vec(self,path,a,500u128,1200u128),1001u128)
+    env::mock(b,'transfer',env::vec(self,user,500i128),unit)
+    env::mock(a,'transfer',env::vec(self,user,189i128),unit)
+    assert swap_chained_strict_receive(user,path,a,500u128,1200u128,100) == 1011u128
+}
+test "test_strict_receive_bad_slippage" {
+    env::mock_auth()
+    let router = env::address(1)
+    let user = env::address(2)
+    let a = env::address(3)
+    let b = env::address(4)
+    let path = env::vec(env::vec(env::vec(a,b),env::wasm_hash("plane.soro"),b))
+    assert env::init(router,user,user,100) == unit
+    env::mock(a,'transfer',env::vec(user,self,1000i128),unit)
+    env::mock(router,'swap_chained_strict_receive',env::vec(self,path,a,500u128,1000u128),1000u128)
+    env::mock(b,'transfer',env::vec(self,user,500i128),unit)
+    assert env::fails(swap_chained_strict_receive(user,path,a,500u128,1000u128,100)) == env::error(2020)
+}
+test "test_strict_send_bad_slippage" {
+    env::mock_auth()
+    let router = env::address(1)
+    let user = env::address(2)
+    let a = env::address(3)
+    let b = env::address(4)
+    let path = env::vec(env::vec(env::vec(a,b),env::wasm_hash("plane.soro"),b))
+    assert env::init(router,user,user,100) == unit
+    env::mock(a,'transfer',env::vec(user,self,1000i128),unit)
+    env::mock(router,'swap_chained',env::vec(self,path,a,1000u128,1000u128),1000u128)
+    assert env::fails(swap_chained(user,path,a,1000u128,1000u128,100)) == env::error(2006)
+}
+test "test_claim_fee_and_swap" {
+    env::mock_auth()
+    let router = env::address(1)
+    let op = env::address(2)
+    let a = env::address(3)
+    let b = env::address(4)
+    let dst = env::address(5)
+    let path = env::vec(env::vec(env::vec(a,b),env::wasm_hash("plane.soro"),b))
+    assert env::init(router,op,dst,100) == unit
+    env::mock(a,'balance',env::vec(self),1000i128)
+    env::mock(router,'swap_chained',env::vec(self,path,a,1000u128,990u128),1001u128)
+    env::mock(b,'transfer',env::vec(self,dst,1001i128),unit)
+    assert claim_fees_and_swap(op,path,a,990u128) == 1001u128
+}

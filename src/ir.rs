@@ -359,7 +359,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     let mut graph = Map::new();
     for (n, st) in &c.storage {
-        let key = st.key.strip_prefix('#').unwrap_or(&st.key);
+        let key = st.key.strip_prefix(['#', ':']).unwrap_or(&st.key);
         if reserved(n)
             || !valid(&st.ty)
             || st.indices.iter().any(|t| !valid(t))

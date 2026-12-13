@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+    use "./ownership"
+    error ValueNotInitialized = 501
+    instance emergency_mode: bool key ['EmergencyMode']
+    instance upgrade_end: u64 key ['UpgradeDeadline']
+    instance future: Bytes32 key ['FutureWASM']
+
+    pub fn set_emergency_mode(emergency_admin: Address, value: bool) {
+        auth emergency_admin
+        bump()
+        let current = require emergency else Unauthorized
+        check emergency_admin == current else Unauthorized
+        write emergency_mode = value
+        let topic = if value { 'enable_emergency_mode' } else { 'disable_emergency_mode' }
+        emit(topics: [topic], data: unit)
+    }
+    pub fn get_emergency_mode() -> bool {
+        bump()
+        return read_or(emergency_mode, false)
+    }
+    fn plan_upgrade(admin: Address, new_wasm_hash: Bytes32) {
+        authorize(admin)
+        check read_or(upgrade_end, as_u64(0i128)) == as_u64(0i128) else AnotherActionActive
+        write upgrade_end = plus_seconds(ledger_timestamp, 259200)
+        write future = new_wasm_hash
+    }
+    fn install_upgrade(admin: Address) -> Bytes32 {
+        authorize(admin)
+        let end = read_or(upgrade_end, as_u64(0i128))
+        if !get_emergency_mode() {
+            check ledger_timestamp >= end else ActionNotReadyYet
+            check end != as_u64(0i128) else NoActionActive
+        }
+        write upgrade_end = as_u64(0i128)
+        let hash = require future else ValueNotInitialized
+        host::upgrade(hash)
+        return hash
+    }
+    pub fn revert_upgrade(admin: Address) {
+        authorize(admin)
+        write upgrade_end = as_u64(0i128)
+        emit(topics: ['revert_upgrade'], data: unit)
+    }
