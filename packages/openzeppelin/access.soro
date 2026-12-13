@@ -173,6 +173,6 @@ contract OzAccess {
         check !present(pending) || ledger_sequence > (require pending else trap).live_until_ledger else TransferInProgress
         delete pending
         delete chief
-        emit(topics: ['admin_renounced', old], data: empty_map::<Symbol,Val>())
+        emit(topics: ['admin_renounced', old])
     }
 }

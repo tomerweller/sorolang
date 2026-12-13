@@ -104,7 +104,7 @@
         let checked = fold(entries, true, validate)
         check !present(owners[account]) else IdentityOverwrite
         owners[account] = identity
-        emit(topics: ['identity_stored', account, identity], data: empty_map::<Symbol,Val>())
+        emit(topics: ['identity_stored', account, identity])
         records[account] = IdentityProfile(IdentityType.Individual, entries)
         let events = fold(entries, account, added)
     }
@@ -136,7 +136,7 @@
         let checked = fold(linked_tokens(), account, check_balance)
         if present(sources[account]) { clear_source(account) }
         delete owners[account]
-        emit(topics: ['identity_unstored', account, id], data: empty_map::<Symbol,Val>())
+        emit(topics: ['identity_unstored', account, id])
         let old = require records[account] else trap
         delete records[account]
         let events = fold(old.countries, account, removed)
@@ -155,7 +155,7 @@
         delete records[old_account]
         targets[old_account] = new_account
         sources[new_account] = old_account
-        emit(topics: ['identity_recovered', old_account, new_account], data: empty_map::<Symbol,Val>())
+        emit(topics: ['identity_recovered', old_account, new_account])
     }
     view fn append(entries: Vec<Val>, raw: Val, i: u32) -> Vec<Val> { return push(entries, raw) }
     pub fn add_country_data_entries(account: Address, profiles: Vec<Val>, operator: Address) {

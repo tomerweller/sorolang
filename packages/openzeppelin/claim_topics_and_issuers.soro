@@ -48,7 +48,7 @@
         check !contains(old, claim_topic) else ClaimTopicAlreadyExists
         topics = push(old, claim_topic)
         by_topic[claim_topic] = empty_vec::<Address>()
-        emit(topics: ['claim_topic_added', claim_topic], data: empty_map::<Symbol,Val>())
+        emit(topics: ['claim_topic_added', claim_topic])
     }
     fn drop_topic(issuer: Address, old: Vec<u32>, index: u32) { by_issuer[issuer] = remove(old, index) }
     fn forget(topic: u32, issuer: Address, i: u32) -> u32 {
@@ -65,7 +65,7 @@
         topics = remove(old, unwrap(index))
         let cleaned = fold(get_trusted_issuers(), claim_topic, forget)
         delete by_topic[claim_topic]
-        emit(topics: ['claim_topic_removed', claim_topic], data: empty_map::<Symbol,Val>())
+        emit(topics: ['claim_topic_removed', claim_topic])
     }
     view fn unique(seen: Vec<u32>, topic: u32, i: u32) -> Vec<u32> {
         check !contains(seen, topic) else ClaimTopicAlreadyExists
@@ -119,7 +119,7 @@
         trusted = remove(old, unwrap(index))
         delete by_issuer[trusted_issuer]
         let removed = fold(selected, Diff(trusted_issuer, empty_vec::<u32>()), unlink)
-        emit(topics: ['trusted_issuer_removed', trusted_issuer], data: empty_map::<Symbol,Val>())
+        emit(topics: ['trusted_issuer_removed', trusted_issuer])
     }
     pub fn update_issuer_claim_topics(trusted_issuer: Address, claim_topics: Vec<u32>, operator: Address) {
         authorize(operator)

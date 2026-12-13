@@ -18,9 +18,9 @@
     }
     fn added(claim: Claim, id: Bytes32) {
         indices[claim.topic] = push(indices[claim.topic] ?? empty_vec::<Bytes32>(), id)
-        emit(topics: ['claim_added', claim], data: empty_map::<Symbol,Val>())
+        emit(topics: ['claim_added', claim])
     }
-    fn changed(claim: Claim) { emit(topics: ['claim_changed', claim], data: empty_map::<Symbol,Val>()) }
+    fn changed(claim: Claim) { emit(topics: ['claim_changed', claim]) }
     pub fn add_claim(topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String) -> Bytes32 {
         owner_role.only_owner()
         call Issuer(issuer).is_claim_valid(self, topic, scheme, signature, data)
@@ -45,5 +45,5 @@
         let ids = indices[claim.topic] ?? empty_vec::<Bytes32>()
         let index = index_of(ids, claim_id)
         if is_some(index) { unlink(claim.topic, ids, unwrap(index)) }
-        emit(topics: ['claim_removed', claim], data: empty_map::<Symbol,Val>())
+        emit(topics: ['claim_removed', claim])
     }

@@ -28,14 +28,14 @@
         authorize(operator)
         let owner = owner_of(token_id)
         delete specific[token_id]
-        emit(topics: ['remove_token_royalty', token_id], data: empty_map::<Symbol,Val>())
+        emit(topics: ['remove_token_royalty', token_id])
     }
     fn override_for(id: u32) -> RoyaltyInfo {
         extend specific[id](threshold: 501120, to: 518400)
         return require specific[id] else trap
     }
-    pub fn royalty_info(token_id: u32, sale_price: i128) -> AddressAmount {
+    pub fn royalty_info(token_id: u32, sale_price: i128) -> Tuple<Address,i128> {
         let owner = owner_of(token_id)
         let rate = if present(specific[token_id]) { override_for(token_id) } else { standard ?? RoyaltyInfo(self, 0) }
-        return pair(rate.receiver, sale_price * wide(rate.basis_points) / 10000i128)
+        return tuple(rate.receiver, sale_price * wide(rate.basis_points) / 10000i128)
     }

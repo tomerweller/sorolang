@@ -38,5 +38,5 @@ contract MerkleVoting {
         emit(topics: ['set_claimed'], data: SetClaimed(vote_data.index))
         let counted = if approve { yes(vote_data.voting_power) } else { no(vote_data.voting_power) }
     }
-    pub view fn get_vote_results() -> Pair { return pair(pro ?? 0i128, against ?? 0i128) }
+    pub view fn get_vote_results() -> Tuple<i128,i128> { return tuple(pro ?? 0i128, against ?? 0i128) }
 }

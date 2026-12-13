@@ -195,6 +195,27 @@ fn map_lookups_validate_host_values_and_static_types() {
 }
 
 #[test]
+fn tuple_projection_checks_host_shape_and_generic_decode() {
+    let src = "contract C {
+        pub view fn read(t: Tuple<bool,u32>) -> u32 { return get(t, 1) }
+        pub view fn raw(v: Val) -> u32 {
+            return get(decode::<Vec<u32>>(v), 0)
+        }
+    }";
+    let c = Contract::new(src);
+    let vector = |xs: &[Val]| Val::from(c.0.vec_new_from_slice(xs).unwrap());
+    assert_eq!(c.number("read", &[vector(&[true.into(), 7u32.into()])]), 7);
+    assert_eq!(c.number("raw", &[vector(&[9u32.into()])]), 9);
+    assert!(
+        c.call("read", &[vector(&[1u32.into(), 7u32.into()])])
+            .is_err()
+    );
+    assert!(c.call("read", &[vector(&[true.into()])]).is_err());
+    assert!(c.call("raw", &[vector(&[false.into()])]).is_err());
+    assert!(soro::compile(&src.replace("get(t, 1)", "get(t, 2)")).is_err());
+}
+
+#[test]
 fn conditional_statements_scope_bindings_and_check_both_branches() {
     let src = "contract C {
         instance x: u32

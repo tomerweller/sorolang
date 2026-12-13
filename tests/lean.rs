@@ -120,7 +120,7 @@ fn recursive_schemas_and_dynamic_values() {
             let item = get(forest.trees, 0)
             let value = match item { Leaf(x) => x, Branch => 0i128 }
             let raw = get(values(values(value)), 0)
-            let signed = get(decode::<Values>(raw), 0)
+            let signed = get(decode::<Vec<Val>>(raw), 0)
             check is_i128(signed) && node == item else trap
             return decode::<i128>(signed)
         }

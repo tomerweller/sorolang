@@ -26,7 +26,7 @@ test "two items" { assert fee(2) == 50i128 }
 | `String` | `"Soro Dollar"` | Text |
 | `Bytes`, `BytesN` | `empty_bytes()`, `hex("CAFE")` | Variable length or exactly N bytes; here `Bytes2` |
 | `Address` | `self` or a parameter | Account or contract address |
-| `MuxedAddress`, `OptionalId` | `address(to)`, `muxed_id(to)` | Destination with optional `u64` ID; compare ID with `no_id` |
+| `MuxedAddress`, `Option<u64>` | `address(to)`, `muxed_id(to)` | Destination with optional `u64` ID; test presence with `is_some(muxed_id(to))` |
 | `Unit` | `unit` | Explicit void value, useful as an accumulator or membership marker |
 | `Val` | `void_val()` or a raw argument | Untyped Soroban host value |
 
@@ -34,7 +34,7 @@ test "two items" { assert fee(2) == 50i128 }
 
 ## Composite types
 
-Use [records, tuple structs, enums and unions](/language/data/) for named types. [Collections](/language/collections/) include `Vec<T>`, `Map<K,V>`, `Tuple<A,B>` and `Option<T>`. Map keys and tuple elements are single type names. Map values can also be vectors. Named records let you group more complex fields.
+Use [records, tuple structs, enums and unions](/language/data/) for named types. [Collections](/language/collections/) include `Vec<T>`, `Map<K,V>`, `Tuple<A,B>` and `Option<T>`. Collection types can nest, for example `Vec<Tuple<Address,i128>>`. An option cannot wrap `Unit`, `Val` or another option because absence is encoded as void. Named records let you group more complex fields.
 
 ## ABI boundary
 

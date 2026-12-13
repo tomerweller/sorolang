@@ -23,7 +23,7 @@ Collection updates return a value. Keep the result, or the update is lost. See [
 | `fold(Bytes, A, step) → A` | Apply `step(A, u32, u32) → A` to each byte and its zero-based index |
 | `repeat(u32, A, step) → A` | Apply `step(A, u32) → A` the specified number of times |
 
-Indices are zero-based. Invalid positions or slice bounds can trap. `empty_vec` supports `Address`, `u32`, `i128`, `Val`, `String`, `Symbol`, `u256`, `Bytes`, fixed bytes, maps, records and tuple structs.
+Indices are zero-based. Invalid positions or slice bounds can trap. `empty_vec::<T>()` accepts the same element types as `Vec<T>`.
 
 ## Maps
 
@@ -69,7 +69,4 @@ The explicit `some` and `none` constructors support `Address`, `u32`, `i128`, `S
 | Signature | Result |
 | --- | --- |
 | `tuple(A, B, …) → Tuple<A,B,…>` | Positional values |
-| `get(item, 0)` | Field at a literal position in a named tuple struct |
-| `pair(i128, i128) → Pair` | Two amounts |
-| `pair(Address, i128) → AddressAmount` | An address and amount |
-| `amount(AddressAmount) → i128` | Second field |
+| `get(item, 0)` | Field at a literal position in a tuple or tuple struct |

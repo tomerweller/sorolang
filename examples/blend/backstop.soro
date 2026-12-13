@@ -21,7 +21,7 @@ contract Backstop {
     }
     interface Emitter {
         fn get_last_distro(backstop: Address) -> u64
-        fn drop(list: Vec<AddressAmount>)
+        fn drop(list: Vec<Tuple<Address,i128>>)
     }
     use "stellar/token"
     error InvalidRewardZoneEntry = 1002
@@ -42,7 +42,7 @@ contract Backstop {
     instance blnd: Address key 'BLNDTkn'
     instance usdc: Address key 'USDCTkn'
     instance factory: Address key 'PoolFact'
-    persistent drops: Vec<AddressAmount> key 'DropList'
+    persistent drops: Vec<Tuple<Address,i128>> key 'DropList'
     persistent zone: Vec<Address> key 'RZ'
     persistent users[PoolUserKey]: UserBalance key 'UserBalance'
     persistent pools[Address]: PoolBalance key 'PoolBalance'
@@ -56,7 +56,7 @@ contract Backstop {
     persistent stream[Address]: BackstopEmissionData key 'BEmisData'
     persistent earned[PoolUserKey]: UserEmissionData key 'UEmisData'
     init(backstop_token: Address, emitter: Address, blnd_token: Address, usdc_token: Address,
-         pool_factory: Address, drop_list: Vec<AddressAmount>) {
+         pool_factory: Address, drop_list: Vec<Tuple<Address,i128>>) {
         lp = backstop_token
         blnd = blnd_token
         usdc = usdc_token
@@ -67,7 +67,7 @@ contract Backstop {
         extend drops(threshold: 1728000, to: 2073600)
         source = emitter
     }
-    view fn sum_drop(total: i128, item: AddressAmount, i: u32) -> i128 { return total + amount(item) }
+    view fn sum_drop(total: i128, item: Tuple<Address,i128>, i: u32) -> i128 { return total + get(item, 1) }
     fn renew() { extend instance(threshold: 518400, to: 535680) }
     pub view fn backstop_token() -> Address { return require lp else trap }
     fn read_zone() -> Vec<Address> {
@@ -136,7 +136,7 @@ contract Backstop {
     }
     pub fn drop() {
         let list = require drops else trap
-        call Emitter(require source else trap).drop(push(list, pair(self, backfill_amount())))
+        call Emitter(require source else trap).drop(push(list, tuple(self, backfill_amount())))
     }
     fn cap(n: i128) -> i128 {
         let old = backfill_amount()

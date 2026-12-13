@@ -71,7 +71,7 @@ contract TimelockController {
         let state = get_operation_state(operation_id)
         check state == OperationState.Waiting || state == OperationState.Ready else InvalidOperationState
         delete ready[operation_id]
-        emit(topics: ['operation_cancelled', operation_id], data: empty_map::<Symbol,Val>())
+        emit(topics: ['operation_cancelled', operation_id])
     }
     fn consume(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32) {
         let id = hash_operation(target, function, args, predecessor, salt)

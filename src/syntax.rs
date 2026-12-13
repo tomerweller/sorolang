@@ -203,33 +203,27 @@ impl<'a> Parser<'a> {
             return Err((self.at(), "collection type nested too deeply".into()));
         }
         let n = self.ident()?;
-        if n != "Map" && n != "Vec" {
+        if !matches!(n.as_str(), "Map" | "Vec" | "Option" | "Tuple") {
             return Ok(n);
         }
         self.need("<")?;
         let ty = if n == "Map" {
             self.map_type(depth + 1)?
         } else {
-            format!("Vec<{}>", self.item_type(depth + 1)?)
+            let mut parts = vec![self.item_type(depth + 1)?];
+            while n == "Tuple" && self.eat(",") {
+                if parts.len() == 12 {
+                    return Err((self.at(), "at most 12 tuple fields".into()));
+                }
+                parts.push(self.item_type(depth + 1)?);
+            }
+            format!("{n}<{}>", parts.join(","))
         };
         self.need(">")?;
         Ok(ty)
     }
     fn type_name(&mut self) -> Result<String> {
-        if !matches!(self.token(), "Option" | "Tuple") {
-            return self.item_type(0);
-        }
-        let n = self.ident()?;
-        self.need("<")?;
-        let mut parts = vec![self.item_type(0)?];
-        while n == "Tuple" && self.eat(",") {
-            if parts.len() == 12 {
-                return Err((self.at(), "at most 12 tuple fields".into()));
-            }
-            parts.push(self.item_type(0)?);
-        }
-        self.need(">")?;
-        Ok(format!("{n}<{}>", parts.join(",")))
+        self.item_type(0)
     }
     fn payload(&mut self, c: &mut Contract, owner: Option<&str>) -> Result<Vec<String>> {
         self.need("(")?;
@@ -393,10 +387,18 @@ impl<'a> Parser<'a> {
                 self.need("topics")?;
                 self.need(":")?;
                 let mut args = self.indices()?;
-                self.need(",")?;
-                self.need("data")?;
-                self.need(":")?;
-                args.push(self.expr(0)?);
+                if self.eat(",") {
+                    self.need("data")?;
+                    self.need(":")?;
+                    args.push(self.expr(0)?);
+                } else {
+                    args.push(Expr {
+                        op: "@empty_map$Map<Symbol,Val>".into(),
+                        args: vec![],
+                        at,
+                        info: None,
+                    });
+                }
                 self.need(")")?;
                 return Ok(Stmt { op, name, args, at });
             }

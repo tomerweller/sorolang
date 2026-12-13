@@ -48,7 +48,7 @@ The first command checks generated definitions, handwritten theorems and concret
 
 The generated inputs are deterministic. Arithmetic case `n` uses batch `n / 1000`, offset `n % 1000`. For program seed `n`, inspect `target/generated/batch<n / 100>/{pair.soro,lib.rs}`, function `p<n % 100>`. Stateful tests print the sequence and step on trace differences. Run a single suite with `cargo test --locked --release --test correctness token_model -- --ignored`. Reduce a failing sequence to the prefix ending at that step before removing unrelated calls.
 
-Token seed 5, step 1 exposed a mismatch: a transfer without a muxed ID emitted `to_muxed_id: Void` instead of omitting the field. Both token examples now construct a separate one-field payload, and the backend compares immediate `OptionalId` values without calling the object-only comparator. The corpus includes ordinary recipients and muxed IDs 0 and `u64::MAX`. [Measurements](../conformance/RESULTS.md) include the fix.
+Token seed 5, step 1 exposed a mismatch: a transfer without a muxed ID emitted `to_muxed_id: Void` instead of omitting the field. Both token examples now construct a separate one-field payload, and the backend compares immediate `Option<u64>` values without calling the object-only comparator. The corpus includes ordinary recipients and muxed IDs 0 and `u64::MAX`. [Measurements](../conformance/RESULTS.md) include the fix.
 
 ### Independent review checklist
 

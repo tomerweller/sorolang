@@ -187,7 +187,7 @@ contract OzGovernor {
         check delayed || state == ProposalState.Succeeded else ProposalNotSuccessful
         let done = fold(targets, Calls(functions, args), dispatch)
         transition(id, ProposalState.Executed)
-        emit(topics: ['proposal_executed', id], data: empty_map::<Symbol,Val>())
+        emit(topics: ['proposal_executed', id])
         return id
     }
     fn unschedule(id: Bytes32) { call Lock(timelock()).cancel(require operations[id] else trap, self) }
@@ -199,7 +199,7 @@ contract OzGovernor {
         if proposals_need_queuing() && present(operations[id]) { unschedule(id) }
         check p.state != ProposalState.Canceled && p.state != ProposalState.Expired && p.state != ProposalState.Executed else ProposalNotCancellable
         transition(id, ProposalState.Canceled)
-        emit(topics: ['proposal_cancelled', id], data: empty_map::<Symbol,Val>())
+        emit(topics: ['proposal_cancelled', id])
         return id
     }
 }

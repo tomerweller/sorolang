@@ -242,7 +242,7 @@ theorem transfer_spec (s : State) (src : Address) (dst : Muxed) (n : Int) (hs : 
       (ledger s).paused = false ∧ 0 ≤ n ∧ n ≤ (ledger s).balance src ∧
       ledger t = (ledger s).move src dst.1 n ∧
       Observed s t src [addr src,Wire.muxed dst,amount n] [topic "transfer",addr src,addr dst.1]
-        (if dst.2 = none then amount n else R_Payment.toVal ⟨n,dst.2⟩) := by
+        (if dst.2 = none then amount n else R_Payment.toVal ⟨n,dst.2.map Int.ofNat⟩) := by
   unfold entry_transfer f_transfer f_ₘtoken_debit f_ₘtoken_credit f_ₘtoken_plain
     f_ₘtoken_muxed modifyLog recordObs checked chooseM
   execute_token

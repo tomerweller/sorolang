@@ -15,7 +15,7 @@ contract OzFungible {
     struct AllowanceKey { owner: Address, spender: Address }
     struct AllowanceData { amount: i128, live_until_ledger: u32 }
     struct Amount { amount: i128 }
-    struct Payment { amount: i128, to_muxed_id: OptionalId }
+    struct Payment { amount: i128, to_muxed_id: Option<u64> }
     instance metadata: Metadata key ['Meta']
     persistent supply: i128 key ['TotalSupply']
     persistent balances[Address]: i128 key 'Balance'
@@ -109,7 +109,7 @@ contract OzFungible {
     fn plain(from: Address, to: Address, amount: i128) {
         emit(topics: ['transfer', from, to], data: amount)
     }
-    fn muxed(from: Address, to: Address, amount: i128, id: OptionalId) {
+    fn muxed(from: Address, to: Address, amount: i128, id: Option<u64>) {
         emit(topics: ['transfer', from, to], data: Payment(amount, id))
     }
     pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
@@ -118,7 +118,7 @@ contract OzFungible {
         let dest = address(to)
         credit(dest, amount)
         let id = muxed_id(to)
-        let sent = if id == no_id { plain(from, dest, amount) } else { muxed(from, dest, amount, id) }
+        if !is_some(id) { plain(from, dest, amount) } else { muxed(from, dest, amount, id) }
     }
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(spender, from, amount)

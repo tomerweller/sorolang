@@ -33,7 +33,7 @@ contract Account {
         return v
     }
     fn authorize(left: Map<Address,i128>, raw: Val, i: u32) -> Map<Address,i128> {
-        let ctx = decode::<Values>(raw)
+        let ctx = decode::<Vec<Val>>(raw)
         check decode::<Symbol>(get(ctx, 0)) == 'Contract' else NotEnoughSigners
         let call_ctx = decode::<ContractContext>(get(ctx, 1))
         check call_ctx.contract != self else NotEnoughSigners

@@ -16,7 +16,6 @@ Read these names without parentheses.
 | `max_live_until_ledger` | `u32` | Latest permitted expiration ledger |
 | `ledger_timestamp` | `u64` | Ledger close time in Unix seconds |
 | `unit` | `Unit` | Explicit void value |
-| `no_id` | `OptionalId` | Absent muxed ID |
 
 ## Arithmetic
 
@@ -51,14 +50,14 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 | --- | --- |
 | `strkey(Address) → String` | Encode an address for display |
 | `address(MuxedAddress) → Address` | Extract the base address |
-| `muxed_id(MuxedAddress) → OptionalId` | Extract the optional ID |
+| `muxed_id(MuxedAddress) → Option<u64>` | Extract the optional ID |
 | `to_xdr(T) → Bytes` | Serialize a host value as XDR |
 | `from_xdr(Bytes) → Val` | Deserialize an XDR host value; invalid input traps |
 | `void_val() → Val` | Raw void |
 | `is_i128(Val)`, `is_bool(Val)`, `is_map(Val) → bool` | Test the host value type |
-| `decode::<T>(Val) → T` | Decode `Symbol`, `Bytes`, `i128` or a named record |
-| `decode::<Fields>(Val) → Map<Symbol,Val>` | Decode a field map for inspection |
-| `decode::<Values>(Val) → Vec<Val>` | Decode a raw vector |
+| `decode::<T>(Val) → T` | Check the host representation of `T`. Container elements are checked on access. |
+| `decode::<Map<Symbol,Val>>(Val) → Map<Symbol,Val>` | Decode a field map for inspection |
+| `decode::<Vec<Val>>(Val) → Vec<Val>` | Decode a raw vector |
 
 A failed type check during decoding traps. Nested shapes are not exhaustively validated. Check raw values before decoding where a predicate exists.
 

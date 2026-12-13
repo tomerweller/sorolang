@@ -36,13 +36,13 @@
         admin_auth()
         check !paused() else EnforcedPause
         stopped = true
-        emit(topics: ['paused'], data: empty_map::<Symbol,Val>())
+        emit(topics: ['paused'])
     }
     pub fn unpause(_caller: Address) {
         admin_auth()
         check paused() else ExpectedPause
         stopped = false
-        emit(topics: ['unpaused'], data: empty_map::<Symbol,Val>())
+        emit(topics: ['unpaused'])
     }
     pub view fn version() -> String { return require revision else VersionNotSet }
     pub view fn onchain_id() -> Address { return require identity else OnchainIdNotSet }
@@ -50,11 +50,11 @@
     pub view fn identity_verifier() -> Address { return require verifier else IdentityVerifierNotSet }
     fn bind_policy(account: Address) {
         policy_address = account
-        emit(topics: ['compliance_set', account], data: empty_map::<Symbol,Val>())
+        emit(topics: ['compliance_set', account])
     }
     fn bind_verifier(account: Address) {
         verifier = account
-        emit(topics: ['identity_verifier_set', account], data: empty_map::<Symbol,Val>())
+        emit(topics: ['identity_verifier_set', account])
     }
     pub fn set_compliance(compliance: Address, operator: Address) {
         manager(operator)
@@ -75,7 +75,7 @@
     fn snapshot(a: Address) -> AccountSnapshot { return AccountSnapshot(a, balance(a), get_frozen_tokens(a)) }
     fn block_account(a: Address, freeze: bool) {
         blocked[a] = freeze
-        emit(topics: ['address_frozen', a, freeze], data: empty_map::<Symbol,Val>())
+        emit(topics: ['address_frozen', a, freeze])
     }
     fn freeze_tokens(a: Address, amount: i128) {
         check amount >= 0i128 else NegativeFreeze
@@ -139,15 +139,15 @@
     fn plain(from: Address, to: Address, amount: i128) {
         emit(topics: ['transfer', from, to], data: amount)
     }
-    fn muxed(from: Address, to: Address, amount: i128, id: OptionalId) {
+    fn muxed(from: Address, to: Address, amount: i128, id: Option<u64>) {
         emit(topics: ['transfer', from, to], data: Payment(amount, id))
     }
-    fn move(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, spender: Option<Address>, id: OptionalId) {
+    fn move(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, spender: Option<Address>, id: Option<u64>) {
         token.move_authorized(from.address, to.address, amount, spender)
         call Compliance(compliance()).transferred(from, to, amount, kind, self)
-        let event = if id == no_id { plain(from.address, to.address, amount) } else { muxed(from.address, to.address, amount, id) }
+        if !is_some(id) { plain(from.address, to.address, amount) } else { muxed(from.address, to.address, amount, id) }
     }
-    fn standard(from: Address, to: Address, amount: i128, spender: Option<Address>, batch: bool, id: OptionalId) {
+    fn standard(from: Address, to: Address, amount: i128, spender: Option<Address>, batch: bool, id: Option<u64>) {
         let src = snapshot(from)
         let dst = snapshot(to)
         check !paused() else EnforcedPause
@@ -159,19 +159,19 @@
         move(src, dst, amount, kind, spender, id)
     }
     pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
-        check muxed_id(to) == no_id else IdentityVerificationFailed
+        check muxed_id(to) == none::<u64>() else IdentityVerificationFailed
         auth from
         standard(from, address(to), amount, none::<Address>(), false, muxed_id(to))
     }
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         auth spender
-        standard(from, to, amount, some(spender), false, no_id)
+        standard(from, to, amount, some(spender), false, none::<u64>())
     }
     fn privileged(from: Address, to: Address, amount: i128, kind: TransferKind) {
         let src = snapshot(from)
         let dst = snapshot(to)
         release(src, amount)
-        move(src, dst, amount, kind, none::<Address>(), no_id)
+        move(src, dst, amount, kind, none::<Address>(), none::<u64>())
     }
     fn force(from: Address, to: Address, amount: i128) {
         verify(to)
@@ -185,7 +185,7 @@
         let frozen = get_frozen_tokens(old)
         privileged(old, new, amount, TransferKind.Recovery)
         if frozen > 0i128 { freeze_tokens(new, frozen) }
-        emit(topics: ['recovery_success', old, new], data: empty_map::<Symbol,Val>())
+        emit(topics: ['recovery_success', old, new])
         return true
     }
     pub fn recover_balance(old_account: Address, new_account: Address, operator: Address) -> bool {
@@ -202,7 +202,7 @@
     struct Batch { from: Address, amounts: Vec<i128> }
     struct ForcedBatch { to: Vec<Address>, amounts: Vec<i128> }
     fn send_one(b: Batch, to: Address, i: u32) -> Batch {
-        standard(b.from, to, get(b.amounts, i), none::<Address>(), true, no_id)
+        standard(b.from, to, get(b.amounts, i), none::<Address>(), true, none::<u64>())
         return b
     }
     fn force_one(b: ForcedBatch, from: Address, i: u32) -> ForcedBatch {

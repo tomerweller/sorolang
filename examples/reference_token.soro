@@ -10,7 +10,7 @@ contract ReferenceToken {
         topic from: Address, topic spender: Address, amount: i128, live_until_ledger: u32
     }
     event Transfer('transfer') {
-        topic from: Address, topic to: Address, to_muxed_id: OptionalId, amount: i128
+        topic from: Address, topic to: Address, to_muxed_id: Option<u64>, amount: i128
     }
     instance owner: Address key ['Admin']
     instance metadata: TokenMetadata key 'METADATA'
@@ -110,7 +110,7 @@ contract ReferenceToken {
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(from, spender, amount)
         credit(to, amount)
-        emit Transfer(from, to, no_id, amount)
+        emit Transfer(from, to, none::<u64>(), amount)
     }
     pub fn burn(from: Address, amount: i128) {
         take(from, amount)

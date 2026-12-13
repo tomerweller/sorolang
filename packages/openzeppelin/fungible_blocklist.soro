@@ -5,11 +5,11 @@
     persistent listed[Address]: Unit key 'Blocked'
     fn add(user: Address) {
         listed[user] = unit
-        emit(topics: ['user_blocked', user], data: empty_map::<Symbol,Val>())
+        emit(topics: ['user_blocked', user])
     }
     fn erase(user: Address) {
         delete listed[user]
-        emit(topics: ['user_unblocked', user], data: empty_map::<Symbol,Val>())
+        emit(topics: ['user_unblocked', user])
     }
     pub fn block_user(user: Address, operator: Address) {
         authorize(operator)

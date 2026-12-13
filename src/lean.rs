@@ -37,17 +37,6 @@ fn observe(c: &Contract, t: &str, v: &str) -> String {
         "Val" => v.into(),
         "Unit" | "void" => "Val.unit".into(),
         "MuxedAddress" => format!("(Wire.muxed {v})"),
-        "OptionalId" => {
-            format!("(match {v} with | none => Val.unit | some i => Val.number \"u64\" i)")
-        }
-        "Pair" | "AddressAmount" => format!(
-            "(Val.vector [{}, Val.number \"i128\" {v}.2])",
-            observe(
-                c,
-                if t == "Pair" { "i128" } else { "Address" },
-                &format!("{v}.1")
-            )
-        ),
         _ if let Some(parts) = tuple_fields(t) => {
             let fields = parts.collect::<Vec<_>>();
             let xs = fields
@@ -278,7 +267,7 @@ impl Emitter<'_> {
                     LocalCall => format!("(← f_{} {args})", id(&op[1..])),
                     Field => match op {
                         "@address" => format!("{args}.1"),
-                        "@muxed_id" => format!("{args}.2"),
+                        "@muxed_id" => format!("{args}.2.map Int.ofNat"),
                         _ => format!("{args}.f_{}", id(&op[1..])),
                     },
                     Construct if op == "@tuple" => format!("({})", xs.join(", ")),

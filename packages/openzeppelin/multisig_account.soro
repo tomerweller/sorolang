@@ -107,7 +107,7 @@
     fn delete_signer(id: u32, signer: Signer) {
         delete signer_data[id]
         delete signer_lookup[sha256(to_xdr(signer))]
-        emit(topics: ['signer_deregistered', id], data: empty_map::<Symbol,Val>())
+        emit(topics: ['signer_deregistered', id])
     }
     fn reduce_signer(id: u32, item: SignerEntry) { signer_data[id] = SignerEntry(item.signer, item.count - 1) }
     fn release_signer(n: u32, id: u32, i: u32) -> u32 {
@@ -135,7 +135,7 @@
     fn delete_policy(id: u32, policy: Address) {
         delete policy_data[id]
         delete policy_lookup[policy]
-        emit(topics: ['policy_deregistered', id], data: empty_map::<Symbol,Val>())
+        emit(topics: ['policy_deregistered', id])
     }
     fn reduce_policy(id: u32, item: PolicyEntry) { policy_data[id] = PolicyEntry(item.policy, item.count - 1) }
     fn release_policy(id: u32) {
@@ -220,7 +220,7 @@
         let released = fold(rule.signer_ids, 0, release_signer)
         delete rules[context_rule_id]
         count = get_context_rules_count() - 1
-        emit(topics: ['context_rule_removed', context_rule_id], data: empty_map::<Symbol,Val>())
+        emit(topics: ['context_rule_removed', context_rule_id])
     }
     fn save(id: u32, data: ContextRuleEntry, sids: Vec<u32>, pids: Vec<u32>) -> ContextRuleEntry {
         validate_ids(sids, pids)

@@ -138,7 +138,7 @@ impl Parser<'_> {
                     self.need("<")?;
                     if op == "empty_map" {
                         op = format!("empty_map${}", self.map_type(1)?);
-                    } else if matches!(op.as_str(), "none" | "empty_vec") {
+                    } else if matches!(op.as_str(), "none" | "empty_vec" | "decode") {
                         op = format!("{op}${}", self.item_type(0)?);
                     } else {
                         op = format!("{}${}", op, self.ident()?);

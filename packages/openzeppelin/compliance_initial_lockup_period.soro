@@ -64,7 +64,7 @@
     pub fn mark_preset_completed(token: Address, operator: Address) {
         authorize(operator)
         finalized[token] = unit
-        emit(topics: ['preset_completed', token], data: empty_map::<Symbol,Val>())
+        emit(topics: ['preset_completed', token])
     }
     view fn append(details: LockedDetails, lock: LockedTokens, i: u32) -> LockedDetails {
         return LockedDetails(sum(details.total_locked, lock, i), push(details.locks, lock))

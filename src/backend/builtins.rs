@@ -269,21 +269,31 @@ impl Lower<'_> {
             }
             n if n.starts_with("@empty_vec$") => self.host("vec_new"),
             n if n.starts_with("@empty_map$") => self.host("map_new"),
-            "@amount" => {
+            "@get"
+                if let Some(fields) = crate::ir::tuple_fields(&a[0].info.as_ref().unwrap().ty) =>
+            {
+                // A host tuple is a vector. Check its arity and all fields,
+                // including those the caller does not project.
                 let v = self.slot();
                 self.expr(&a[0])?;
                 self.push(I::LocalTee(v));
                 self.host("vec_len");
-                self.seq([I::I64Const((2 << 32) | 4), I::I64Ne]);
+                let fields: Vec<_> = fields.collect();
+                self.seq([val(fields.len()), I::I64Ne]);
                 self.trap_if();
-                self.seq([I::LocalGet(v), I::I64Const(4)]);
-                self.host("vec_get");
-                self.validate("Address");
-                self.seq([I::LocalGet(v), I::I64Const((1 << 32) | 4)]);
-                self.host("vec_get");
-                self.push(I::LocalTee(v));
-                self.validate("i128");
-                self.push(I::LocalGet(v));
+                let index = a[1].op.replace('_', "").parse::<usize>().unwrap();
+                for (i, ty) in fields.iter().enumerate() {
+                    self.seq([I::LocalGet(v), val(i)]);
+                    self.host("vec_get");
+                    if i == index {
+                        let field = self.slot();
+                        self.push(I::LocalTee(field));
+                        self.validate(ty);
+                        self.push(I::LocalGet(field));
+                    } else {
+                        self.validate(ty);
+                    }
+                }
             }
             "@plus_seconds" => {
                 let (time, sum) = (self.slot(), self.slot());
@@ -402,14 +412,13 @@ impl Lower<'_> {
             "ledger_timestamp" => self.host("get_ledger_timestamp"),
             "network_id" => self.host("get_ledger_network_id"),
             "unit" | "@void_val" => self.push(I::I64Const(2)),
-            "@vec" | "@pair" | "@values" => {
+            "@vec" | "@values" => {
                 self.host("vec_new");
                 for arg in a {
                     self.expr(arg)?;
                     self.host("vec_push_back")
                 }
             }
-            "no_id" => self.push(I::I64Const(2)),
             "@present" | "@optional" => {
                 let name = a[0].op.trim_start_matches('#');
                 self.key(name, &a[0].args, e.at)?;

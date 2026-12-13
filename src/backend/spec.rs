@@ -31,14 +31,6 @@ pub(super) fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         "i256" => ScSpecTypeDef::I256,
         "i64" => ScSpecTypeDef::I64,
         "u128" => ScSpecTypeDef::U128,
-        "Pair" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
-            value_types: vec![ScSpecTypeDef::I128; 2].try_into().unwrap(),
-        })),
-        "AddressAmount" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
-            value_types: vec![ScSpecTypeDef::Address, ScSpecTypeDef::I128]
-                .try_into()
-                .unwrap(),
-        })),
         _ if crate::ir::byte_length(name).is_some() => ScSpecTypeDef::BytesN(ScSpecTypeBytesN {
             n: crate::ir::byte_length(name).unwrap(),
         }),
@@ -48,9 +40,6 @@ pub(super) fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         "u32" => ScSpecTypeDef::U32,
         "i128" => ScSpecTypeDef::I128,
         "MuxedAddress" => ScSpecTypeDef::MuxedAddress,
-        "OptionalId" => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
-            value_type: Box::new(ScSpecTypeDef::U64),
-        })),
         "bool" => ScSpecTypeDef::Bool,
         "Address" => ScSpecTypeDef::Address,
         "Symbol" => ScSpecTypeDef::Symbol,

@@ -101,19 +101,6 @@ fn decode_inner(c: &Contract, t: &str, x: &str, path: &mut Vec<String>) -> Optio
             )
         }
         "MuxedAddress" => format!("Wire.asMuxed {x}"),
-        "OptionalId" => format!(
-            "(match {x} with | .unit => some none | .number \"u64\" i => some (some i.toNat) | _ => none)"
-        ),
-        "Pair" | "AddressAmount" => {
-            let first = if t == "Pair" {
-                ".number \"i128\""
-            } else {
-                ".text \"Address\""
-            };
-            format!(
-                "(match {x}.elements with | some [{first} a, .number \"i128\" b] => some (a,b) | _ => none)"
-            )
-        }
         "Unit" => format!("(match {x} with | .unit => some () | _ => none)"),
         "u32" | "i32" | "u64" | "i64" | "u128" | "i128" | "u256" | "i256" => format!(
             "(match {x} with | .number \"{t}\" a => if inRange {} {} a then some a else none | _ => none)",

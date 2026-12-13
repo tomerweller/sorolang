@@ -26,7 +26,7 @@ Names are case-sensitive. Start with an ASCII letter or `_`, then use letters, d
 
 `let name = expression` evaluates once and infers a fixed type. A binding cannot shadow a parameter, storage name, reserved value or previous binding. To transform a value, bind the result to a new name. Assignment without `let` writes [storage](/language/storage/).
 
-There is no separate constant declaration. Use a literal, a local binding or a zero-argument view function. The reserved values include `true`, `false`, `unit`, `no_id` and the [host values](/library/builtins/#host-values).
+There is no separate constant declaration. Use a literal, a local binding or a zero-argument view function. The reserved values include `true`, `false`, `unit` and the [host values](/library/builtins/#host-values).
 
 The compiler rejects the second `let` below with `duplicate binding`:
 

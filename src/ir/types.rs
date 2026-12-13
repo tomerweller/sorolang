@@ -38,7 +38,6 @@ pub(super) fn reserved(n: &str) -> bool {
             | "false"
             | "self"
             | "unit"
-            | "no_id"
             | "ledger_timestamp"
             | "network_id"
             | "ledger_sequence"
@@ -46,11 +45,7 @@ pub(super) fn reserved(n: &str) -> bool {
     )
 }
 pub(super) fn option_element(c: &Contract, t: &str) -> bool {
-    matches!(t, "Address" | "u32" | "i128" | "Symbol" | "String" | "bool")
-        || c.records.contains_key(t)
-        || byte_length(t).is_some()
-        || (map_types(t).is_some() && valid_type(c, t))
-        || element(t).is_some_and(|item| element(item).is_none() && valid_type(c, item))
+    !matches!(t, "Unit" | "Val") && option_inner(t).is_none() && valid_type(c, t)
 }
 pub fn builtin_type(t: &str) -> bool {
     matches!(
@@ -62,7 +57,6 @@ pub fn builtin_type(t: &str) -> bool {
             | "String"
             | "i128"
             | "MuxedAddress"
-            | "OptionalId"
             | "u64"
             | "Unit"
             | "i32"
@@ -72,12 +66,13 @@ pub fn builtin_type(t: &str) -> bool {
             | "u128"
             | "Bytes"
             | "Val"
-            | "Pair"
-            | "AddressAmount"
     ) || byte_length(t).is_some()
 }
 pub(super) fn valid_type(c: &Contract, t: &str) -> bool {
-    if let Some(inner) = element(t).or_else(|| option_inner(t)) {
+    if let Some(inner) = option_inner(t) {
+        return option_element(c, inner);
+    }
+    if let Some(inner) = element(t) {
         return valid_type(c, inner);
     }
     if let Some((k, v)) = map_types(t) {

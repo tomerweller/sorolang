@@ -86,7 +86,7 @@
     pub fn mark_preset_completed(token: Address, operator: Address) {
         authorize(operator)
         finalized[token] = unit
-        emit(topics: ['preset_completed', token], data: empty_map::<Symbol,Val>())
+        emit(topics: ['preset_completed', token])
     }
     fn credit(token: Address, id: Address, amount: i128, exempt: bool) {
         let before = get_id_balance(token, id)

@@ -27,7 +27,7 @@ contract Scores {
 
 Here the topics are `['score', player]` and the data is a map keyed by the symbol `'score'`. Like the Rust SDK, event maps omit fields whose value is void, including absent options. To change the data format, add `vec` after the parentheses for a vector in declaration order, or `single` for one value (void if there are no data fields). The `IncrementEvent` above publishes the count directly.
 
-Use `emit(topics: [topic, …], data: value)` for raw events without a spec entry. `log("message", value)` is a diagnostic. Neither logging nor emitting events is allowed in a view.
+Use `emit(topics: [topic, …], data: value)` for raw events without a spec entry. Omit `data` to emit an empty map: `emit(topics: ['paused'])`. `log("message", value)` is a diagnostic. Neither logging nor emitting events is allowed in a view.
 
 ## Document the contract interface
 

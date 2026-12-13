@@ -164,7 +164,6 @@ impl Lower<'_> {
             "i32" => self.seq([I::I32WrapI64, I::I32Const(5), I::I32Ne]),
             "u64" => self.tags(6, 64),
             "Unit" => self.seq([I::I64Const(2), I::I64Ne]),
-            "Pair" | "AddressAmount" => self.tags(75, 75),
             _ if t.starts_with("Tuple<") => self.tags(75, 75),
             _ if crate::ir::element(t).is_some() => self.tags(75, 75),
             _ if crate::ir::byte_length(t).is_some() => {
@@ -199,12 +198,6 @@ impl Lower<'_> {
                 _ => self.tags(75, 75),
             },
             "MuxedAddress" => self.tags(77, 78),
-            "OptionalId" => {
-                let v = self.slot();
-                self.seq([I::LocalTee(v), I::I64Const(2), I::I64Ne, I::LocalGet(v)]);
-                self.tags(6, 64);
-                self.push(I::I32And);
-            }
             "void" => self.seq([I::I64Const(2), I::I64Ne]),
             "Address" => self.seq([I::I64Const(255), I::I64And, I::I64Const(77), I::I64Ne]),
             "Symbol" => self.tags(14, 74),

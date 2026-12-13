@@ -88,14 +88,7 @@ impl Checker<'_> {
             }
             _ if op.starts_with("@empty_vec$") && a.is_empty() => {
                 let t = &op[11..];
-                let supported = matches!(
-                    t,
-                    "Address" | "u32" | "i128" | "Val" | "String" | "Symbol" | "u256" | "Bytes"
-                ) || byte_length(t).is_some()
-                    || self.c.records.contains_key(t)
-                    || self.c.schemas.contains_key(t)
-                    || (map_types(t).is_some() && valid_type(self.c, t));
-                if !supported {
+                if !valid_type(self.c, t) {
                     return Err((at, "unsupported vector element".into()));
                 }
                 (Builtin, format!("Vec<{t}>"))
@@ -124,22 +117,12 @@ impl Checker<'_> {
             }
             _ if op.starts_with("@decode$") && a.len() == 1 => {
                 let t = &op[8..];
-                if !matches!(t, "Symbol" | "i128" | "Values" | "Fields" | "Bytes")
-                    && !self.c.records.contains_key(t)
-                {
+                if !valid_type(self.c, t) {
                     return Err((at, "unsupported decode target".into()));
                 }
                 self.typed(&mut a[0], "Val")?;
                 self.effects.insert("trap:decode".into());
-                (
-                    Builtin,
-                    match t {
-                        "Values" => "Vec<Val>",
-                        "Fields" => "Map<Symbol,Val>",
-                        _ => t,
-                    }
-                    .into(),
-                )
+                (Builtin, t.into())
             }
             "network_id" => {
                 self.effects.insert("read:network".into());
@@ -150,7 +133,6 @@ impl Checker<'_> {
                 (Builtin, "u64".into())
             }
             "unit" => (Builtin, "Unit".into()),
-            "no_id" => (Builtin, "OptionalId".into()),
             "@present" | "@optional" if a.len() == 1 => {
                 let n = a[0].op.trim_start_matches('#').to_owned();
                 let t = self.key(&n, &mut a[0].args, at)?;
@@ -200,9 +182,9 @@ impl Checker<'_> {
                 mark(&mut a[2], LocalCall, &acc);
                 (Fold, acc)
             }
-            "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@deploy" | "@pair"
-            | "@verify_ed25519" | "@verify_secp256r1" | "@bytes" | "@slice" | "@g1_add"
-            | "@g1_mul" | "@g1_neg" | "@vec_set" | "@index_of" => {
+            "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@deploy" | "@verify_ed25519"
+            | "@verify_secp256r1" | "@bytes" | "@slice" | "@g1_add" | "@g1_mul" | "@g1_neg"
+            | "@vec_set" | "@index_of" => {
                 let types = a
                     .iter_mut()
                     .map(|arg| self.expr(arg))
@@ -226,16 +208,17 @@ impl Checker<'_> {
                     ("@index_of", [v, t]) if element(v) == Some(*t) => "Option<u32>".into(),
                     ("@get", [v, "u32"]) if element(v).is_some() => element(v).unwrap().into(),
                     ("@get", [v, "u32"]) => {
-                        let Some(Schema::Tuple(fields)) = self.c.schemas.get(*v) else {
-                            return Err((at, "expected vector or tuple struct".into()));
-                        };
-                        a[1].op
-                            .replace('_', "")
-                            .parse::<usize>()
-                            .ok()
-                            .and_then(|i| fields.get(i))
-                            .cloned()
-                            .ok_or((at, "tuple field requires an in-range literal index".into()))?
+                        let index = a[1].op.replace('_', "").parse::<usize>().map_err(|_| {
+                            (at, "tuple field requires a literal index".to_string())
+                        })?;
+                        if let Some(mut fields) = tuple_fields(v) {
+                            fields.nth(index).map(String::from)
+                        } else if let Some(Schema::Tuple(fields)) = self.c.schemas.get(*v) {
+                            fields.get(index).cloned()
+                        } else {
+                            return Err((at, "expected vector or tuple".into()));
+                        }
+                        .ok_or((at, "tuple index out of range".into()))?
                     }
                     ("@remove", [v, "u32"]) if element(v).is_some() => v.to_string(),
                     ("@bytes", [t]) if *t == "String" || byte_length(t).is_some() => "Bytes".into(),
@@ -250,8 +233,6 @@ impl Checker<'_> {
                         self.effects.insert("trap:signature".into());
                         "void".into()
                     }
-                    ("@pair", ["i128", "i128"]) => "Pair".into(),
-                    ("@pair", ["Address", "i128"]) => "AddressAmount".into(),
                     _ => return Err((at, format!("invalid arguments for {op}"))),
                 };
                 (Builtin, t)
@@ -284,7 +265,7 @@ impl Checker<'_> {
                     if op == "@address" {
                         "Address"
                     } else {
-                        "OptionalId"
+                        "Option<u64>"
                     }
                     .into(),
                 )

@@ -58,7 +58,7 @@
     pub fn mark_preset_completed(token: Address, operator: Address) {
         authorize(operator)
         finalized[token] = unit
-        emit(topics: ['preset_completed', token], data: empty_map::<Symbol,Val>())
+        emit(topics: ['preset_completed', token])
     }
     // Transfers conserve supply. Only the configured controller can change it.
     pub fn on_transfer(_from: AccountSnapshot, _to: AccountSnapshot, _amount: i128, _kind: TransferKind, _token: Address) {}

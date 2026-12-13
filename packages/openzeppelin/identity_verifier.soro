@@ -22,11 +22,11 @@
     instance topics: Address key ['ClaimTopicsAndIssuers']
     fn set_registry(addr: Address) {
         registry = addr
-        emit(topics: ['identity_registry_storage_set', addr], data: empty_map::<Symbol,Val>())
+        emit(topics: ['identity_registry_storage_set', addr])
     }
     fn set_topics(addr: Address) {
         topics = addr
-        emit(topics: ['claim_topics_and_issuers_set', addr], data: empty_map::<Symbol,Val>())
+        emit(topics: ['claim_topics_and_issuers_set', addr])
     }
     pub fn set_identity_registry_storage(identity_registry_storage: Address, _operator: Address) {
         authorize()

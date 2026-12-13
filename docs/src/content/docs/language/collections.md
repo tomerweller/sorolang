@@ -33,7 +33,7 @@ contract Defaults {
 }
 ```
 
-`tuple('USD', 5i128)` constructs a `Tuple<Symbol, i128>`. Anonymous tuple types take 1–12 named elements. Use a [tuple struct](/language/data/#records-and-tuple-structs) when you need indexed field access.
+`tuple('USD', 5i128)` constructs a `Tuple<Symbol, i128>`. Tuples take 1–12 elements. Use a literal index for access: `get(tuple(7, true), 1)` returns `true`.
 
 ## Iteration
 

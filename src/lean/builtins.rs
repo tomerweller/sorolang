@@ -108,7 +108,6 @@ impl Emitter<'_> {
         Ok(match op {
             "ledger_timestamp" => "(← get).timestamp".into(),
             "network_id" => "(← get).network".into(),
-            "no_id" => "none".into(),
             "unit" => "()".into(),
             "@void_val" => "Val.unit".into(),
             "@some" => format!("some {x}"),
@@ -117,22 +116,22 @@ impl Emitter<'_> {
             "@unwrap" => format!("(← readM {x} (throw .trap))"),
             "@is_bool" => format!("matchesBool {x}"),
             "@is_map" => format!("{x}.isMap"),
-            "@decode$Fields" => format!("(← readM {x}.fields (throw .decode))"),
+            "@decode$Map<Symbol,Val>" => format!("(← readM {x}.fields (throw .decode))"),
             "@decode$Bytes" => format!("(← readM {x}.rawBytes (throw .decode))"),
             "@is_i128" => format!("(asI128 {x}).isSome"),
             "@decode$i128" => format!("(← readM (asI128 {x}) (throw .decode))"),
             "@decode$Symbol" => format!("(← readM (asSymbol {x}) (throw .decode))"),
-            "@decode$Values" => format!("(← readM {x}.elements (throw .decode))"),
+            "@decode$Vec<Val>" => format!("(← readM {x}.elements (throw .decode))"),
             "@values" => observations(self.c, a, xs),
-            "@vec" | "@pair" => {
-                let vs = xs.join(", ");
-                if op == "@vec" {
-                    format!("[{vs}]")
-                } else {
-                    format!("({vs})")
-                }
+            "@vec" => format!("[{}]", xs.join(", ")),
+            "@get" if let Some(fields) = tuple_fields(typ(&a[0])) => {
+                let i = a[1].op.replace('_', "").parse::<usize>().unwrap();
+                format!(
+                    "{x}{}{}",
+                    ".2".repeat(i),
+                    if i + 1 == fields.count() { "" } else { ".1" }
+                )
             }
-            "@amount" => format!("{x}.2"),
             "@empty_bytes" => "[]".into(),
             n if n.starts_with("@empty_vec$") || n.starts_with("@empty_map$") => "[]".into(),
             "@len" => format!("Int.ofNat {x}.length"),

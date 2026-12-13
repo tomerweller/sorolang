@@ -3,11 +3,11 @@
     persistent listed[Address]: Unit key 'Allowed'
     fn add(account: Address) {
         listed[account] = unit
-        emit(topics: ['user_allowed', account], data: empty_map::<Symbol,Val>())
+        emit(topics: ['user_allowed', account])
     }
     fn erase(account: Address) {
         delete listed[account]
-        emit(topics: ['user_disallowed', account], data: empty_map::<Symbol,Val>())
+        emit(topics: ['user_disallowed', account])
     }
     pub fn allow(account: Address, operator: Address) {
         authorize(operator)

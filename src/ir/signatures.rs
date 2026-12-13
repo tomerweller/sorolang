@@ -43,7 +43,6 @@ pub(super) fn signature(op: &str) -> Option<Signature> {
         "@shift_right" => (&["u32", "u32"], "u32", arithmetic),
         "@mul_div" | "@mul_rem" => (&["i128", "i128", "i128"], "i128", arithmetic),
         "@plus_seconds" => (&["u64", "u32"], "u64", arithmetic),
-        "@amount" => (&["AddressAmount"], "i128", None),
         "@utf8" => (&["Bytes"], "String", Some("trap:decode")),
         "@from_xdr" => (&["Bytes"], "Val", Some("trap:decode")),
         "@is_map" | "@is_i128" | "@is_bool" => (&["Val"], "bool", None),

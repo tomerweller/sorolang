@@ -92,7 +92,7 @@ impl Lower<'_> {
         let mixed = t.starts_with("Option<")
             || matches!(
                 t,
-                "Val" | "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256" | "OptionalId"
+                "Val" | "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256"
             );
         if mixed {
             // An immediate RHS (often 0i128) needs neither a spill nor an
@@ -520,8 +520,7 @@ impl Lower<'_> {
                     // SDK event maps omit void values. Evaluate the expression
                     // exactly once, even when the field is omitted.
                     if op.starts_with("@$event_")
-                        && (matches!(t.as_str(), "OptionalId" | "Unit" | "Val")
-                            || t.starts_with("Option<"))
+                        && (matches!(t.as_str(), "Unit" | "Val") || t.starts_with("Option<"))
                     {
                         let map = self.slot();
                         let value = self.slot();

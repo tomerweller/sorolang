@@ -16,7 +16,7 @@ contract Pool {
         rb = 0i128
     }
     pub view fn balance_shares(user: Address) -> i128 { return shares[user] ?? 0i128 }
-    pub view fn get_rsrvs() -> Pair { return pair(require ra else trap, require rb else trap) }
+    pub view fn get_rsrvs() -> Tuple<i128,i128> { return tuple(require ra else trap, require rb else trap) }
     view fn min(a: i128, b: i128) -> i128 { return if a < b { a } else { b } }
 
     pub fn deposit(to: Address, desired_a: i128, min_a: i128, desired_b: i128, min_b: i128) {
@@ -72,7 +72,7 @@ contract Pool {
         rb = next_b
     }
 
-    pub fn withdraw(to: Address, share_amount: i128, min_a: i128, min_b: i128) -> Pair {
+    pub fn withdraw(to: Address, share_amount: i128, min_a: i128, min_b: i128) -> Tuple<i128,i128> {
         auth to
         let owned = balance_shares(to)
         check owned >= share_amount else trap
@@ -90,6 +90,6 @@ contract Pool {
         call Token(right).transfer(self, to, ob)
         ra = ca - oa
         rb = cb - ob
-        return pair(oa, ob)
+        return tuple(oa, ob)
     }
 }
