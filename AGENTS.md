@@ -9,8 +9,13 @@ pushing. Put example tests in adjacent `.test.soro` files so CI discovers them.
 
 # Merging changes
 
-Agents may merge their completed changes automatically, including into `main`,
-without waiting for operator approval. Respect required checks and branch protections.
+All repository changes must go through a pull request. Work on a branch and
+never push directly to `main`, including for documentation-only changes.
+
+Automatically merge your PR once all applicable GitHub Actions checks pass
+for its latest commit. No separate operator approval is needed. If a check
+fails, fix it on the PR branch and wait for the new commit's checks. Never
+bypass required reviews or branch protections.
 
 # Writing for readers
 
