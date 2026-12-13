@@ -8,6 +8,18 @@ Build a standalone compiler in Rust. Parse Soro into a source-located AST, resol
 
 Use native WASM locals internally when appropriate. Validate and encode Soroban values at boundaries. Use host-managed collections, object handles and the versioned environment definitions. Emit XDR specifications, environment metadata and optional contract metadata. Pin the target environment; reject unsupported features and validate binaries against the official host. Use the Rust SDK as an independent behavioral reference.
 
+### Verification-ready architecture ([#1](https://github.com/tomerweller/sorolang/issues/1))
+
+Both WASM and future Lean 4 backends consume structured, typed contract IR **before** stack lowering or optimization. No Lean dependency for ordinary builds. The initial M1–M3 emitter fused checking with code generation; separate those phases before advancing M4. See [semantic rules and proof boundaries](spec/verification.md).
+
+| When | Required evidence |
+|---|---|
+| M1–M3 retrofit | Reject recursive call cycles, preserve expression types and source sites, test evaluation order, expose transitive per-function footprints via `soro analyze`. |
+| M4–M5 | Keep checked operators, conditional branches, ledger reads/writes/deletes, TTL, both authorization forms, checks, events and both call forms distinct. Test first failure, rollback and successful calls with bad receipts. |
+| M6–M7 | Report token write sets. Reject private state access from parents/siblings, indirect policy bypasses and storage-key collisions. Test negative compositions. |
+| After M6, alongside M7–M8 | Prototype `soro emit-lean` for Tallies, Swap and Harbor with an executable `SoroHost` model. Compare shared vectors against the official host. Report unsupported nodes and assumptions; never silently approximate a proof. Track independently of WASM conformance. |
+| After M8 | Type-check and erase specs, add interface models, constrained types and `soro verify`. Verify identical executable bytes with/without erased annotations. Explore translation validation later. |
+
 ## Vertical milestones
 
 | Step | Deliverable | Demonstration |
@@ -19,8 +31,8 @@ Use native WASM locals internally when appropriate. Validate and encode Soroban 
 | M4 | Data and effects | Structs, enums, matching, optionals, numbered errors, events, TTL and view checking |
 | M5 | Cross-contract calls | Checked i128, token transfers, swaps, rollback and distinct recoverable failure paths |
 | M6 | Fungible token | Complete SEP-41 contract, Rust client interoperability |
-| M7 | Reuse | Modules, exhaustive policies, generic specialization and standard library |
-| M8 | Conformance | Pinned example suite, differential testing and benchmark reports |
+| M7 | Reuse | Encapsulated modules, exhaustive policies, generic specialization and standard library |
+| M8 | Conformance | Pinned example suite, differential testing, effect and benchmark reports; publish separate Lean prototype parity status |
 
 Push reviewed increments to `main`. Record test commands and evidence for each gate. A passing local host test is not evidence of testnet deployment.
 
