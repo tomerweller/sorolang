@@ -307,7 +307,7 @@ impl Checker<'_> {
                     "Address" | "u32" | "i128" | "Val" | "String" | "Symbol" | "u256" | "Bytes"
                 ) && byte_length(t).is_none()
                     && !self.c.records.contains_key(t)
-                    && !matches!(self.c.schemas.get(t), Some(Schema::Tuple(_)))
+                    && !self.c.schemas.contains_key(t)
                 {
                     return Err((at, "unsupported vector element".into()));
                 }

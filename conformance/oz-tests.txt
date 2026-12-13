@@ -157,7 +157,98 @@ examples/fungible-votes	openzeppelin/fungible_votes.soro	43
   test::transfer_updates_delegate_votes
 examples/merkle-voting	openzeppelin/merkle_voting.soro	1
   test::test_merkle_voting
-examples/multisig-smart-account/account	PENDING
+examples/multisig-smart-account/account	openzeppelin/multisig_account.soro	91
+  auth_entries::auth_digest_matches_off_chain_encoding
+  auth_entries::delegated_signer_authorizes_with_nested_auth_entry
+  auth_entries::delegated_signer_invoking_account_fails - should panic
+  auth_entries::delegated_signer_nested_entry_with_digest_argument_fails
+  auth_entries::delegated_signer_without_nested_auth_entry_fails
+  auth_entries::external_signer_authorizes_by_signing_auth_digest
+  auth_entries::external_signer_signing_signature_payload_fails
+  auth_entries::mutually_delegated_account_authorizes_with_partner_key
+  auth_entries::mutually_delegated_signers_without_keys_fail - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_different_context_types
+  auth_entries::smart_account::test::context_rules::add_context_rule_duplicate_signer_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_max_size_external_key_succeeds
+  auth_entries::smart_account::test::context_rules::add_context_rule_multiple_rules
+  auth_entries::smart_account::test::context_rules::add_context_rule_name_too_long_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_next_id_overflow_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_next_policy_id_overflow_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_next_signer_id_overflow_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_oversized_external_key_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_past_valid_until_fails - should panic
+  auth_entries::smart_account::test::context_rules::add_context_rule_self_delegated_fails - should panic
+  auth_entries::smart_account::test::context_rules::authenticate_delegated_signer_authorizes_preimage
+  auth_entries::smart_account::test::context_rules::authenticate_external_signer_verification_fails - should panic
+  auth_entries::smart_account::test::context_rules::authenticate_mixed_signers_success
+  auth_entries::smart_account::test::context_rules::do_check_auth_authentication_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_context_rule_ids_length_mismatch_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_context_validation_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_digest_bound_to_other_account_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_multiple_contexts_success
+  auth_entries::smart_account::test::context_rules::do_check_auth_rule_selection_downgrade_fails - should panic
+  auth_entries::smart_account::test::context_rules::do_check_auth_rule_selection_matching_succeeds
+  auth_entries::smart_account::test::context_rules::do_check_auth_single_context_with_policies_success
+  auth_entries::smart_account::test::context_rules::do_check_auth_unauthorized_external_signer_rejected - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_external_ref_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_external_ref_with_ctor_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_host_fn_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_with_ctor_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_default_rule_matches_any_context
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_default_rule_matches_external_ref
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_direct_match_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_expired_rule_fails - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_external_ref_rule_rejects_other_tag - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_insufficient_signers_fails - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_not_yet_expired_succeeds
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_wasm_rule_rejects_external_ref - should panic
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_with_policies_success
+  auth_entries::smart_account::test::context_rules::get_validated_context_by_id_wrong_context_type_fails - should panic
+  auth_entries::smart_account::test::context_rules::remove_context_rule_nonexistent_fails - should panic
+  auth_entries::smart_account::test::context_rules::remove_context_rule_success
+  auth_entries::smart_account::test::context_rules::update_context_rule_name_too_long_fails - should panic
+  auth_entries::smart_account::test::context_rules::update_context_rule_nonexistent_fails - should panic
+  auth_entries::smart_account::test::context_rules::update_context_rule_past_valid_until_fails - should panic
+  auth_entries::smart_account::test::context_rules::update_context_rule_success
+  auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_delegated_duplicates - should panic
+  auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_different_verifiers_same_key
+  auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_no_duplicates
+  auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_same_canonical_keys - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_policy_duplicate_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_policy_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_policy_success
+  auth_entries::smart_account::test::signers_and_policies::add_signer_duplicate_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_signer_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_signer_oversized_external_key_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_signer_self_delegated_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::add_signer_success
+  auth_entries::smart_account::test::signers_and_policies::batch_add_signer_duplicate_signer_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::batch_add_signer_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::batch_add_signer_self_delegated_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::batch_add_signer_success
+  auth_entries::smart_account::test::signers_and_policies::get_policy_id_not_found - should panic
+  auth_entries::smart_account::test::signers_and_policies::get_policy_id_success
+  auth_entries::smart_account::test::signers_and_policies::get_signer_id_not_found - should panic
+  auth_entries::smart_account::test::signers_and_policies::get_signer_id_success
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_last_one_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_not_found_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_shared_across_rules_decrements_count
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_success
+  auth_entries::smart_account::test::signers_and_policies::remove_policy_with_signers_present_success
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_last_one_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_nonexistent_rule_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_not_found_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_shared_across_rules_decrements_count
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_success
+  auth_entries::smart_account::test::signers_and_policies::remove_signer_with_policy_present_success
+  auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_no_signers_and_policies_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_success
+  auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_too_many_policies_fails - should panic
+  auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_too_many_signers_fails - should panic
+  test::batch_add_signer_adds_all_signers
+  test::create_account
 examples/multisig-smart-account/ed25519-verifier	openzeppelin/ed25519_verifier.soro	5
   ed25519_batch_canonicalize_key_preserves_order
   ed25519_canonicalize_key

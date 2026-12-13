@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/accounts/src/smart_account.
+// Use with OzAccountTypes. See examples/openzeppelin/LICENSE.
+contract OzSigners {
+    interface Verifier { fn batch_canonicalize_key(keys_data: Vec<Bytes>) -> Vec<Bytes> }
+    error DuplicateSigner = 3007
+    init() {}
+
+    // Batch external keys by verifier. Canonical bytes detect duplicates;
+    // the original signer data (including credential IDs) determines the salt.
+    struct Groups { delegated: Vec<Address>, external: Map<Address,Vec<Bytes>> }
+    view fn delegated(g: Groups, signer: Address) -> Groups {
+        check !contains(g.delegated, signer) else DuplicateSigner
+        return Groups(push(g.delegated, signer), g.external)
+    }
+    view fn external(g: Groups, verifier: Address, key: Bytes) -> Groups {
+        let batch = lookup(g.external, verifier, empty_vec::<Bytes>())
+        return Groups(g.delegated, put(g.external, verifier, push(batch, key)))
+    }
+    view fn group(g: Groups, signer: Signer, i: u32) -> Groups {
+        return match signer {
+            Delegated(account) => delegated(g, account),
+            External(verifier, key) => external(g, verifier, key)
+        }
+    }
+    view fn unique(seen: Vec<Bytes>, key: Bytes, i: u32) -> Vec<Bytes> {
+        check !contains(seen, key) else DuplicateSigner
+        return push(seen, key)
+    }
+    fn validate(g: Groups, verifier: Address, i: u32) -> Groups {
+        let batch = lookup(g.external, verifier, empty_vec::<Bytes>())
+        let canonical = call Verifier(verifier).batch_canonicalize_key(batch)
+        let seen = if len(batch) > 1 { fold(canonical, empty_vec::<Bytes>(), unique) } else { canonical }
+        return g
+    }
+    pub fn validate_unique(signers: Vec<Signer>) {
+        let groups = fold(signers, Groups(empty_vec::<Address>(), empty_map::<Address,Vec<Bytes>>()), group)
+        let checked = fold(keys(groups.external), groups, validate)
+    }
+}
