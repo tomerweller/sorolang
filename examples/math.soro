@@ -1,0 +1,10 @@
+contract Math {
+    view fn double(n: u32) -> u32 {
+        return n * 2
+    }
+
+    pub view fn sum(a: u32, b: u32) -> u32 {
+        let total = a + double(b)
+        return total
+    }
+}

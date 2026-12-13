@@ -1,5 +1,20 @@
 //! Direct Soroban WASM emission.
 
+mod backend;
+mod syntax;
+type Result<T> = std::result::Result<T, (usize, String)>;
+
+pub fn compile(source: &str) -> std::result::Result<Vec<u8>, String> {
+    syntax::parse(source)
+        .and_then(|c| backend::emit(&c))
+        .map_err(|(at, msg)| {
+            let before = &source[..at];
+            let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
+            let column = before.rsplit('\n').next().unwrap().chars().count() + 1;
+            format!("{line}:{column}: {msg}")
+        })
+}
+
 use soroban_env_common::{
     Val, meta,
     xdr::{self, Limits, ScSpecEntry, ScSpecFunctionV0, ScSpecTypeDef, ScSymbol, WriteXdr},
@@ -10,7 +25,7 @@ use wasm_encoder::{
 };
 
 /// M0: emit one zero-argument entry point returning a Soroban u32.
-pub fn constant_contract(name: &str, value: u32) -> Result<Vec<u8>, xdr::Error> {
+pub fn constant_contract(name: &str, value: u32) -> std::result::Result<Vec<u8>, xdr::Error> {
     let spec = ScSpecEntry::FunctionV0(ScSpecFunctionV0 {
         doc: Default::default(),
         name: ScSymbol(name.try_into()?),

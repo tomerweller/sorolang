@@ -1,0 +1,274 @@
+use crate::Result;
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub op: String,
+    pub args: Vec<Expr>,
+    pub at: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Stmt {
+    pub op: String,
+    pub name: String,
+    pub args: Vec<Expr>,
+    pub at: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Func {
+    pub name: String,
+    pub public: bool,
+    pub view: bool,
+    pub params: Vec<(String, String)>,
+    pub output: String,
+    pub body: Vec<Stmt>,
+    pub at: usize,
+}
+
+#[derive(Default)]
+pub struct Contract {
+    pub functions: Vec<Func>,
+}
+
+struct Parser<'a> {
+    tokens: Vec<(&'a str, usize)>,
+    pos: usize,
+    depth: usize,
+}
+
+pub fn parse(src: &str) -> Result<Contract> {
+    let mut tokens = vec![];
+    let mut i = 0;
+    let bytes = src.as_bytes();
+    while i < bytes.len() {
+        let start = i;
+        let b = bytes[i];
+        i += 1;
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if src[start..].starts_with("//") {
+            i = src[start..].find('\n').map_or(src.len(), |n| start + n);
+            continue;
+        }
+        if b.is_ascii_alphanumeric() || b == b'_' {
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1
+            }
+        } else if matches!(b, b'\'' | b'"') {
+            while i < bytes.len() && bytes[i] != b && bytes[i] != b'\n' {
+                i += 1
+            }
+            if bytes.get(i) != Some(&b) {
+                return Err((start, "unterminated literal".into()));
+            }
+            i += 1;
+        } else if ["->", "==", "!=", ">=", "<=", "??", "=>", "&&", "||"]
+            .iter()
+            .any(|s| src[start..].starts_with(s))
+        {
+            i += 1;
+        } else if !b"{}()[]:;,.=+-*/<>!".contains(&b) {
+            return Err((start, "unexpected character".into()));
+        }
+        tokens.push((&src[start..i], start));
+    }
+    tokens.push(("", src.len()));
+    Parser {
+        tokens,
+        pos: 0,
+        depth: 0,
+    }
+    .contract()
+}
+
+impl<'a> Parser<'a> {
+    fn token(&self) -> &'a str {
+        self.tokens[self.pos].0
+    }
+    fn at(&self) -> usize {
+        self.tokens[self.pos].1
+    }
+    fn eat(&mut self, s: &str) -> bool {
+        if self.token() != s {
+            return false;
+        }
+        self.pos += 1;
+        true
+    }
+    fn need(&mut self, s: &str) -> Result<()> {
+        if self.eat(s) {
+            Ok(())
+        } else {
+            Err((
+                self.at(),
+                format!("expected `{s}`, found `{}`", self.token()),
+            ))
+        }
+    }
+    fn ident(&mut self) -> Result<String> {
+        let s = self.token();
+        if !s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') || s.len() > 32 {
+            return Err((
+                self.at(),
+                "expected identifier (up to 32 characters)".into(),
+            ));
+        }
+        self.pos += 1;
+        Ok(s.into())
+    }
+    fn params(&mut self) -> Result<Vec<(String, String)>> {
+        let mut items = vec![];
+        self.need("(")?;
+        if !self.eat(")") {
+            loop {
+                let at = self.at();
+                let name = self.ident()?;
+                if items.iter().any(|(n, _)| *n == name) {
+                    return Err((at, "duplicate parameter".into()));
+                }
+                self.need(":")?;
+                items.push((name, self.ident()?));
+                if self.eat(")") {
+                    break;
+                }
+                self.need(",")?;
+            }
+        }
+        Ok(items)
+    }
+    fn contract(mut self) -> Result<Contract> {
+        let mut c = Contract::default();
+        self.need("contract")?;
+        self.ident()?;
+        self.need("{")?;
+        while !self.eat("}") {
+            let at = self.at();
+            let public = self.eat("pub");
+            let view = self.eat("view");
+            self.need("fn")?;
+            let name = self.ident()?;
+            if name.starts_with("__") || c.functions.iter().any(|f| f.name == name) {
+                return Err((at, "duplicate or reserved function name".into()));
+            }
+            let params = self.params()?;
+            let output = if self.eat("->") {
+                self.ident()?
+            } else {
+                "void".into()
+            };
+            self.need("{")?;
+            let mut body = vec![];
+            while !self.eat("}") {
+                body.push(self.statement()?);
+                self.eat(";");
+            }
+            c.functions.push(Func {
+                name,
+                public,
+                view,
+                params,
+                output,
+                body,
+                at,
+            });
+        }
+        if !self.token().is_empty() {
+            return Err((self.at(), "unexpected tokens after contract".into()));
+        }
+        if !c.functions.iter().any(|f| f.public) {
+            return Err((0, "expected at least one public function".into()));
+        }
+        Ok(c)
+    }
+    fn statement(&mut self) -> Result<Stmt> {
+        let at = self.at();
+        let op = self.ident()?;
+        let mut name = String::new();
+        match op.as_str() {
+            "let" => {
+                name = self.ident()?;
+                self.need("=")?;
+            }
+            "return" => {}
+            _ => return Err((at, format!("unknown statement `{op}`"))),
+        }
+        Ok(Stmt {
+            op,
+            name,
+            args: vec![self.expr(0)?],
+            at,
+        })
+    }
+    fn args(&mut self) -> Result<Vec<Expr>> {
+        let mut items = vec![];
+        self.need("(")?;
+        if !self.eat(")") {
+            loop {
+                items.push(self.expr(0)?);
+                if self.eat(")") {
+                    break;
+                }
+                self.need(",")?;
+            }
+        }
+        Ok(items)
+    }
+    fn expr(&mut self, min: u8) -> Result<Expr> {
+        let at = self.at();
+        self.depth += 1;
+        if self.depth > 64 {
+            return Err((at, "expression too deeply nested".into()));
+        }
+        let mut lhs = if self.eat("(") {
+            let e = self.expr(0)?;
+            self.need(")")?;
+            e
+        } else {
+            let token = self.token();
+            let mut args = vec![];
+            let mut op;
+            if token.starts_with(|c: char| c.is_ascii_digit() || c == '\'' || c == '"') {
+                op = token.into();
+                self.pos += 1;
+            } else {
+                op = self.ident()?;
+                if self.token() == "(" {
+                    op.insert(0, '@');
+                    args = self.args()?
+                }
+            }
+            Expr { op, args, at }
+        };
+        let mut chain = 0;
+        loop {
+            let op = self.token();
+            let prec = match op {
+                "||" => 1,
+                "&&" => 2,
+                "==" | "!=" | ">" | "<" | ">=" | "<=" => 3,
+                "??" => 4,
+                "+" | "-" => 5,
+                "*" | "/" => 6,
+                _ => break,
+            };
+            if prec < min {
+                break;
+            }
+            chain += 1;
+            if chain > 64 {
+                return Err((at, "expression too long".into()));
+            }
+            let at = self.at();
+            self.pos += 1;
+            lhs = Expr {
+                op: op.into(),
+                args: vec![lhs, self.expr(prec + 1)?],
+                at,
+            };
+        }
+        self.depth -= 1;
+        Ok(lhs)
+    }
+}
