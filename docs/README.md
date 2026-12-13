@@ -34,9 +34,8 @@ Use these fenced-code info strings:
 | `soro template` | Empty fence: include and run the scaffold used by `soro new`. |
 | `soro example=tallies/tallies.test.soro` | Empty fence: run the included companion with the preceding contract. |
 | `soro compile_fail missing return` | Require compilation to fail with the stated diagnostic. |
-| `soro fragment` | Incomplete syntax only. Complete contracts are rejected in fragments. |
 | `soro companion` | Save as `main.test.soro` and run alongside the preceding unannotated Soro contract. |
-| `soro api=soro/pause` | Empty fence: list declarations from a source package, not a standalone contract. |
+| `soro api=soro/pause` | Empty fence: list module declarations and public signatures. For `use` fragments, include local function signatures too. |
 | `lean4 example=tallies/tallies.spec.lean` | Empty fence: include the companion proof relative to `examples/` verbatim. |
 
 The [formal verification tutorial](src/content/docs/verification/index.md) uses the
@@ -69,8 +68,8 @@ records the revision, and the site links to the corresponding sources.
 ## Publishing
 
 Pull requests run **Soro Reference** independently for fast feedback.
-On `main`, CI calls the same workflow after tests, proofs and differential
-replay pass. The [verification page](src/content/docs/verification/status.mdx)
+On `main`, CI calls the same workflow after tests, proofs, differential
+checks, benchmarks and protocol replay pass. The [verification page](src/content/docs/verification/status.mdx)
 uses results from those jobs and links to their commit and run. Local and PR
 previews show no pass claims. To republish, run **CI** on `main`.
 Only the deployment job uses Pages write permissions. GitHub Pages serves

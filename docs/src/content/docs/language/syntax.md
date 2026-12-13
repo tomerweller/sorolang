@@ -2,7 +2,7 @@
 title: Syntax and bindings
 ---
 
-A source file contains one named `contract` followed by zero or more [test blocks](/start/#write-a-test). Declarations live inside the contract. [Imports](/language/modules/) load shared declarations or aliased contracts.
+An entry file contains one named `contract` followed by zero or more [test blocks](/start/#write-a-test). A `use` fragment contains declarations without the contract wrapper. A `module` import loads a named contract. See [imports](/language/modules/) and [companion tests](/testing/).
 
 ```soro
 contract Limits {
@@ -18,7 +18,9 @@ contract Limits {
 
 ## Tokens
 
-Names are case-sensitive. Start with an ASCII letter or `_`, then use letters, digits or `_`, up to 32 characters. Function parameters, record fields and fieldless enum variants are limited to 30. Separate statements with a newline or `;`. Delimited lists and incomplete expressions may continue across lines. Keep a call’s opening parenthesis on the same line as the name. A newline in a block comment also separates statements. Parameter and argument lists accept a trailing comma.
+Names are case-sensitive. Start with an ASCII letter or `_`, then use ASCII letters, digits or `_`, up to 32 characters. Function parameters, record and event fields, and variants of plain `enum` declarations are limited to 30. Numeric `enum …: u32` and `union` variants use the 32-character limit. Function names beginning with `__` are reserved except for `__check_auth`.
+
+Separate statements with a newline or `;`. Delimited lists and incomplete expressions may continue across lines. Keep a call’s opening parenthesis on the same line as the name. A newline in a block comment also separates statements. Parameter and argument lists accept a trailing comma.
 
 `//` runs to the end of a line. `/* … */` may nest and span lines. Strings support `\"`, `\\`, `\n`, `\r` and `\t`. Use escapes instead of literal line breaks.
 

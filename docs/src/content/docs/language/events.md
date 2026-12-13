@@ -45,7 +45,7 @@ stellar contract info interface --wasm examples/events/events.wasm --output json
 ```soro example=errors/errors.soro
 ```
 
-`error LimitReached = 1` assigns a contract error a `u32` code. Names and codes must each be unique across the expanded contract. The sixth increment fails before the write. Failed invocations do not commit their ledger changes.
+`error LimitReached = 1` assigns a contract error a `u32` code. Within one scope, declare each name and code only once. Modules can share the same name and code, but reusing just the name or just the code is a collision. `trap` is reserved. The sixth increment fails before the write. Failed invocations do not commit their ledger changes.
 
 | Form | Failure condition |
 | --- | --- |
@@ -55,5 +55,6 @@ stellar contract info interface --wasm examples/events/events.wasm --output json
 | `check condition else "invalid"` | Trap with a message rather than a named ABI error |
 | `fail LimitReached` | Reject immediately when this expression is selected |
 | `fail trap` | Trap immediately when this expression is selected |
+| `fail "invalid"` | Log a diagnostic and trap when this expression is selected |
 
 `require` is an expression. `check` is a statement. Both take a declared error, `trap` or a diagnostic string after `else`. Parenthesize a required read before accessing a field: `(require config else Missing).limit`. Use a named error for conditions a client should distinguish. Traps can also arise from arithmetic or bad decoding. See [recoverable calls](/language/calls/#recoverable-calls).

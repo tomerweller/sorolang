@@ -89,7 +89,7 @@ Follow a call to `transfer`:
 2. The `policy token` guard checks `!paused()` before entering the module. If the recipient is unlisted and the contract is paused, the membership check fails first.
 3. The [voting module](https://github.com/tomerweller/sorolang/blob/main/packages/openzeppelin/voting_fungible.soro) calls the ledger, which requires the sender's authorization and moves the balance. It then moves voting units and updates checkpoints for the affected delegates. A failure rolls back the invocation.
 
-The parent exports individual queries instead of the whole `SEP41` group, which would conflict with the allowlist wrappers. It uses `token.get_owner()` internally to check who may manage membership. The separate `auth operator` requires that account to authorize the change.
+The inner fungible ledger declares the `SEP41` group. The voting module exposes individual methods, so the parent names the queries and voting operations it wants to forward. The allowlist supplies `approve`, transfers and burns. Exporting those methods from `token` too would create duplicate entry points. The parent uses `token.get_owner()` to check who may manage membership. The separate `auth operator` requires that account to authorize the change.
 
 ## Test the assembled contract
 

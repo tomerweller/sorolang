@@ -6,7 +6,7 @@ Success means a developer can write, test and deploy a Stellar contract without 
 
 ## Architecture
 
-Build a standalone compiler in Rust. Parse Soro into a source-located AST, resolve names, check types and effects, expand modules and policies, then lower into typed contract-aware IR. Keep authorization, host calls, ledger operations, events and checked arithmetic distinct until WASM lowering. Encode directly with `wasm-encoder`. No generated Rust, Cargo subprocess, LLVM backend or custom on-chain runtime.
+Build a standalone compiler in Rust. Parse Soro and its imports into a source-located AST, expand modules and policies, then resolve names and check types and effects to produce typed contract-aware IR. Keep authorization, host calls, ledger operations, events and checked arithmetic distinct until WASM lowering. Encode directly with `wasm-encoder`. No generated Rust, Cargo subprocess, LLVM backend or custom on-chain runtime.
 
 Use native WASM locals internally when appropriate. Validate and encode Soroban values at boundaries. Use host-managed collections, object handles and the versioned environment definitions. Emit XDR specifications, environment metadata and optional contract metadata. Pin the target environment; reject unsupported features and validate binaries against the official host. Use the Rust SDK as an independent behavioral reference.
 
@@ -36,7 +36,7 @@ Both WASM and Lean 4 backends consume structured, typed contract IR **before** s
 | M7 | Reuse | Encapsulated modules, named groups, exhaustive policies and standard library |
 | M8 | Conformance | Pinned example suite, differential testing, effect and benchmark reports; publish separate Lean prototype parity status |
 
-Push reviewed increments to `main`. Record test commands and evidence for each gate. A passing local host test is not evidence of testnet deployment.
+Merge changes through pull requests after CI passes. Record test commands and evidence for each gate. A passing local host test is not evidence of testnet deployment.
 
 ### Execution record
 
@@ -49,7 +49,7 @@ The M0–M8 vertical prototypes have working demonstrations. Release gates below
 | M6–M7 | [SEP-41 client](tests/token.rs), [policies and negative compositions](tests/modules.rs), [Lean comparisons](tests/lean.rs). `approve` in Harbor writes grants only; the guard applies on local and exported mutation paths. |
 | M8 | [16 differential traces against 19 reference modules](conformance/README.md), [paired size, CPU, memory, footprint and source reports](conformance/RESULTS.md). Run `cargo test --locked` for local tests, `python conformance/build.py` then `python conformance/report.py` for paired runs. The [Lean checks](lean/README.md) run separately under Lean 4.36.0. |
 
-Outstanding beyond these demonstrations: full nested ABI validation, recovery for non-void results, more general module and generic support, the wider OpenZeppelin suite, production tooling, assurance and developer studies. Live testnet evidence is for the M0 constant and source counter only. The measured scenarios are not a statement of equivalence for arbitrary inputs.
+Outstanding beyond these demonstrations: full nested ABI validation, [recoverable calls](docs/src/content/docs/language/calls.md) for results beyond void, integers, addresses and Booleans, more general module and generic support, the [pending OpenZeppelin confidential verifier](conformance/oz-tests.txt), production tooling, assurance and developer studies. Live testnet evidence is for the M0 constant and source counter only. The measured scenarios are not a statement of equivalence for arbitrary inputs.
 
 ## Release gates
 
@@ -76,7 +76,7 @@ Stellar CLI 30.0.1, testnet protocol 30: [uploaded unchanged](https://stellar.ex
 - [ ] Complete all agreed conformance suites, contract deployment/upgrades, custom accounts, advanced cryptography, generics, modules and access policies.
 - [ ] Reproducible binaries from identical pinned inputs, explicit protocol targeting, stable ABI and storage layout, upgrade and migration tests.
 - [ ] Meet efficiency targets. Publish benchmarks and differential results.
-- [ ] Add `deploy`, `invoke`, `inspect`, `analyze`, locked packages, language server, VS Code and Neovim support.
+- [ ] Add `deploy`, `invoke`, `inspect`, locked packages, language server, VS Code and Neovim support. `analyze` already reports function effects.
 - [ ] Specify grammar, evaluation order, types, functions, arithmetic, storage, authorization, effects, errors, events, modules, ABI and compatibility independently of compiler code. Compile and test all normative documentation examples in CI.
 
 ### 4. Version 1.0

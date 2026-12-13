@@ -65,7 +65,7 @@ test "lookup" {
 | `optional(location) → Option<T>` | Optional storage read |
 | `read_or(location, fallback) → T` | Read a stored value, evaluating the fallback only on absence |
 
-The explicit `some` and `none` constructors support `Address`, `u32`, `i128`, `Symbol`, `String`, `bool`, named records, fixed bytes and single-level vectors of valid elements. For example, `none::<Vec<Bytes32>>()` represents an absent vector, distinct from `some(empty_vec::<Bytes32>())`. Other operations can produce additional option types.
+`some(value)` and `none::<T>()` accept any valid value type `T` except `Unit`, `Val` and another `Option`. Absence uses the host's void value. For example, `none::<Vec<Bytes32>>()` represents an absent vector, distinct from `some(empty_vec::<Bytes32>())`.
 
 ## Tuples
 

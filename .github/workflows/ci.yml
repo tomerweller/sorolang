@@ -49,9 +49,10 @@ jobs:
               write(True, True)
               raise SystemExit(0)
 
-          files = subprocess.check_output(
-              ["git", "diff", "--name-only", "HEAD^1", "HEAD"], text=True
-          ).splitlines()
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"]
+          )
+          files = [os.fsdecode(path) for path in changed.split(b"\0") if path]
 
           def readme_benchmarks_changed():
               def extract(rev):
@@ -149,8 +150,12 @@ jobs:
           tar --zstd -xf lean.tar.zst
           rm -f lean.tar.zst
       - id: rustc
-        run: echo "key=$(rustc -V | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          key=$(rustc -V | sha256sum | cut -c1-12)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
+        id: cargo-cache
         with:
           path: |
             ~/.cargo/registry/index
@@ -167,6 +172,9 @@ jobs:
           export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
           python3 lean/check.py
           cargo test --locked --test lean -- --ignored
+      - name: Prune test binaries before cache save
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        run: find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
 
   differential:
     needs: [changes]
@@ -228,7 +236,7 @@ jobs:
           path: |
             target/reference/matched/soroswap_*
             target/reference/matched/aquarius_*
-          key: ref-amm-1.95.0-${{ hashFiles('conformance/amm.py', 'conformance/amm-tests.txt') }}
+          key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/amm.py', 'conformance/amm-tests.txt') }}
       - run: python3 conformance/amm.py
         env:
           RUSTUP_TOOLCHAIN: 1.95.0
@@ -237,7 +245,7 @@ jobs:
           path: |
             target/reference/matched/reflector_*
             target/reference/matched/governor_*
-          key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/protocols.py', 'conformance/protocol-tests.txt') }}
+          key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/protocols.py', 'conformance/protocol-tests.txt') }}
       - run: python3 conformance/protocols.py
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
@@ -267,6 +275,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.95.0 --profile minimal
       - uses: actions/cache@v4
+        id: replay-cache
         with:
           path: |
             ~/.cargo/registry
@@ -276,8 +285,11 @@ jobs:
             target/reference/replay-build-${{ matrix.suite }}/debug/deps
             target/reference/replay-build-${{ matrix.suite }}/debug/build
             target/reference/replay-build-${{ matrix.suite }}/debug/.fingerprint
-          key: protocol-replay-${{ matrix.suite }}-1.95.0-${{ hashFiles('Cargo.lock', 'conformance/protocols.py') }}
+          key: protocol-replay-${{ matrix.suite }}-1.95.0-${{ hashFiles('Cargo.lock', 'conformance/protocols.py', 'conformance/protocol_replay.py', 'conformance/upstream.py') }}
       - run: python3 conformance/protocol_replay.py ${{ matrix.suite }}
+      - name: Prune test binaries before cache save
+        if: steps.replay-cache.outputs.cache-hit != 'true'
+        run: find target/debug/deps target/reference/replay-build-${{ matrix.suite }}/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
 
   replay:
     needs: [changes]
@@ -308,7 +320,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: target/reference/matched
-          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt') }}
+          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/replay.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt') }}
           restore-keys: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-
       - uses: actions/cache@v4
         id: replay-cache
@@ -323,7 +335,7 @@ jobs:
             target/reference/replay-build-${{ matrix.suite }}/debug/deps
             target/reference/replay-build-${{ matrix.suite }}/debug/build
             target/reference/replay-build-${{ matrix.suite }}/debug/.fingerprint
-          key: cargo-replay-${{ matrix.suite }}-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/upstream.py') }}
+          key: cargo-replay-${{ matrix.suite }}-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/upstream.py', 'conformance/replay.py') }}
       - name: Replay upstream suite
         shell: bash
         run: |
@@ -385,7 +397,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: rustc
-        run: echo "key=$(rustc -V | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          key=$(rustc -V | sha256sum | cut -c1-12)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         id: cargo-cache
         with:
@@ -416,7 +431,7 @@ jobs:
 
   docs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [test, proofs, differential, benchmarks]
+    needs: [test, proofs, differential, benchmarks, protocol-replay]
     permissions:
       contents: read
       pages: write

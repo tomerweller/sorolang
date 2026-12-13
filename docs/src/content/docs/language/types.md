@@ -33,6 +33,8 @@ test "two items" { assert fee(2) == 50i128 }
 
 `void` is the implicit function result when `-> Type` is omitted. Unlike `Unit`, it is not a parameter type. `BytesN` is notation: write a decimal length such as `Bytes32`, without leading zeroes.
 
+`Val` and `Option<T>` support equality and inequality only. Decode a `Val` or unwrap an option before ordering its contents. Symbols compare lexicographically by ASCII character, including `_` between `Z` and `a`.
+
 ## Composite types
 
 Use [records, tuple structs, enums and unions](/language/data/) for named types. [Collections](/language/collections/) include `Vec<T>`, `Map<K,V>`, `Tuple<A,B>` and `Option<T>`. Collection types can nest, for example `Vec<Tuple<Address,i128>>`. An option cannot wrap `Unit`, `Val` or another option because absence is encoded as void. Named records let you group more complex fields.

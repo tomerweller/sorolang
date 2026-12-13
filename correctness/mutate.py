@@ -4,9 +4,15 @@ import os
 import shutil
 import subprocess
 
+root = Path(__file__).resolve().parents[1]
+work = root / "target/mutations/work"
+sign = """I::LocalTee(high),
+                I::I64Const(63),
+                I::I64ShrS,"""
+
 mutants = [
     ("backend.rs", "I::I64Const(u32::MAX as i64)", "I::I64Const(-1)", "critical", "critical overflow"),
-    ("backend/calls.rs", "I::I64ShrS,", "I::I64ShrU,", "critical", "critical sign"),
+    ("backend/calls.rs", sign, sign.replace("ShrS", "ShrU"), "critical", "critical sign"),
     ("backend/data.rs", '">=" => I::I64GeU', '">=" => I::I64GtU', "critical", "critical branch"),
     ("backend.rs", 'self.host("require_auth")', '', "authorization_is_scoped_and_state_is_per_address", 'call("increment"'),
     ("backend.rs", "for a in &s.args[1..]", "for a in s.args[1..].iter().rev()", "signed_swaps", "left == right"),
@@ -38,19 +44,26 @@ def run(suite, tests, expected=None):
         raise SystemExit(result.stderr[-800:] + result.stdout[:800])
 
 
-# Reuse compiled third-party dependencies from the main target directory while
-# compiling the mutated copy from its own manifest path (distinct crate hash).
-os.environ.setdefault("CARGO_TARGET_DIR", str(Path("target").resolve()))
-work = Path("target/mutations/work").resolve()
-shutil.rmtree(work, ignore_errors=True)
-work.mkdir(parents=True)
-try:
+def mutated(source, old, new):
+    count = source.count(old)
+    if count != 1:
+        raise SystemExit(f"expected one mutation site, found {count}: {old}")
+    return source.replace(old, new)
+
+
+def detection(site):
+    return "detected " + " ".join(site.split())
+
+
+def main():
+    # Reuse dependencies while compiling mutants from a distinct manifest.
+    os.environ.setdefault("CARGO_TARGET_DIR", str(root / "target"))
     for item in ["Cargo.toml", "Cargo.lock"]:
-        shutil.copy(item, work)
+        shutil.copy(root / item, work)
     for item in ["src", "examples", "tests", "lean", "stdlib", "packages"]:
-        shutil.copytree(item, work / item)
+        shutil.copytree(root / item, work / item)
     (work / "target").mkdir()
-    (work / "target/reference").symlink_to(Path("target/reference").resolve())
+    (work / "target/reference").symlink_to(root / "target/reference")
     by_suite = {}
     for test in sorted({m[3] for m in mutants}):
         by_suite.setdefault(suite_for(test), []).append(test)
@@ -59,11 +72,16 @@ try:
     for path, old, new, test, expected in mutants:
         file = work / "src" / path
         original = file.read_text()
-        if old not in original:
-            raise SystemExit(f"missing mutation site: {old}")
-        file.write_text(original.replace(old, new, 1))
+        file.write_text(mutated(original, old, new))
         run(suite_for(test), [test], expected)
-        print("detected", old, flush=True)
+        print(detection(old), flush=True)
         file.write_text(original)
-finally:
+
+
+if __name__ == "__main__":
     shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    try:
+        main()
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

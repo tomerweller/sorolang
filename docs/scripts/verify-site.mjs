@@ -1,9 +1,10 @@
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync, statSync } from 'node:fs';
 import { fromHtml } from 'hast-util-from-html';
 import { visit } from 'unist-util-visit';
 
 // Verify the output actually served by Pages, including generated sidebar links.
 const prefix = '/sorolang/';
+const base = new URL(prefix, 'https://site.invalid');
 const pages = new Map();
 const links = [];
 let highlighted = 0;
@@ -15,7 +16,7 @@ for (const file of globSync('dist/**/*.html')) {
     const { id, href, src, dataLanguage } = node.properties;
     if (id) ids.add(id);
     for (const link of [href, src]) {
-      if (link?.startsWith('/') || link?.startsWith('#')) links.push([file, link]);
+      if (typeof link === 'string' && !/^(?:[a-z][\w+.-]*:|\/\/)/i.test(link)) links.push([file, link]);
     }
     if (node.tagName !== 'pre' || dataLanguage !== 'soro') return;
     // Shiki's plain-text fallback can still have a language label.
@@ -30,10 +31,17 @@ for (const file of globSync('dist/**/*.html')) {
 if (!highlighted) throw Error('No highlighted Soro examples found');
 
 for (const [file, link] of links) {
-  const [path, anchor] = link.split('#');
-  if (path && !path.startsWith(prefix)) throw Error(`${file}: outside Pages base: ${link}`);
-  const target = path ? `dist/${path.slice(prefix.length)}${path.endsWith('/') ? 'index.html' : ''}` : file;
-  if (!existsSync(target) || (anchor && !pages.get(target)?.has(decodeURIComponent(anchor)))) {
+  const url = new URL(link, new URL(file.slice('dist/'.length), base));
+  const path = decodeURIComponent(url.pathname);
+  if (!path.startsWith(prefix) || path.split('/').includes('..')) throw Error(`${file}: outside Pages base: ${link}`);
+  let target = `dist/${path.slice(prefix.length)}`;
+  let stat = statSync(target, { throwIfNoEntry: false });
+  if (stat?.isDirectory()) {
+    target = `${target.replace(/\/$/, '')}/index.html`;
+    stat = statSync(target, { throwIfNoEntry: false });
+  }
+  const anchor = decodeURIComponent(url.hash.slice(1));
+  if (!stat?.isFile() || (anchor && !pages.get(target)?.has(anchor))) {
     throw Error(`${file}: broken link ${link}`);
   }
 }

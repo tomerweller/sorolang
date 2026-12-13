@@ -11,9 +11,9 @@ Soro is a small, statically typed language for writing smart contracts on Stella
 <!-- benchmarks -->
 | Smaller WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: |
-| **58.4%** | **11.9%** | **62.5%** |
+| **59.1%** | **13.5%** | **64.2%** |
 
-Median reductions against Soroban Rust across 99 matched contracts and 3548 metered calls.
+Median reductions against Soroban Rust across 99 matched contracts and 3749 metered calls.
 [Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
 <!-- /benchmarks -->
 
@@ -43,7 +43,7 @@ contract Counter {
     instance count: u32 key 'COUNTER'
 
     pub fn increment() -> u32 {
-        let next = (read_or(count, 0)) + 1
+        let next = read_or(count, 0) + 1
         write count = next
         extend instance(threshold: 50, to: 100)
         return next

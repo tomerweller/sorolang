@@ -54,11 +54,19 @@ export function expand(node) {
     const path = modules.get(meta.slice(4));
     if (!path) throw Error(`Unknown module: ${meta}`);
     const text = source(path);
-    const declarations = text.match(/^(?:    )?(?:use ".+"|export .+|pub (?:view )?fn [^{]+|init\([^{]+|error .+|(?:group|interface|struct|union|enum) \w+(?:: u32)? \{[^}]*\})/gm);
-    if (!declarations) throw Error(`Empty module: ${path}`);
+    const contract = /^contract /m.test(text);
+    const declarations = [];
+    // Match whole interfaces before looking for functions inside a fragment.
+    const members = /^(?:    )?(?:(?:use|export|module|error) .+|struct \w+\([^)]*\)|(?:group|interface|struct|union|enum|event) [^{]+\{[^}]*\}|(?:(?:pub )?(?:view )?fn |init\()[^{]+)/gm;
+    for (const [member] of text.matchAll(members)) {
+      const line = member.trimEnd();
+      if (contract && /^\s*(?:view )?fn /.test(line)) continue;
+      declarations.push(line.startsWith('    ') ? line.replace(/^    /gm, '') : line);
+    }
+    if (!declarations.length) throw Error(`Empty module: ${path}`);
     const name = meta.slice(4);
-    const usage = /^contract /m.test(text) ? `module lib = "${name}"()` : `use "${name}"`;
-    return [`// ${usage}`, ...declarations.map(line => line.trim().replace(/\n    /g, '\n'))].join('\n');
+    const usage = contract ? `module lib = "${name}"()` : `use "${name}"`;
+    return [`// ${usage}`, ...declarations].join('\n');
   }
   return node.value;
 }

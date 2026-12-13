@@ -58,8 +58,8 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 | Signature | Behavior |
 | --- | --- |
 | `builtin:strkey` | Encode an address for display |
-| `address(MuxedAddress) → Address` | Extract the base address |
-| `muxed_id(MuxedAddress) → Option<u64>` | Extract the optional ID |
+| `builtin:address` | Extract the base address |
+| `builtin:muxed_id` | Extract the optional ID |
 | `to_xdr(T) → Bytes` | Serialize a host value as XDR |
 | `builtin:from_xdr` | Deserialize an XDR host value; invalid input traps |
 | `builtin:void_val` | Raw void |

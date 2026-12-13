@@ -3,6 +3,8 @@ from pathlib import Path
 import subprocess
 import re
 import os
+import tarfile
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "target/reference"
@@ -10,40 +12,66 @@ STELLAR_MODULES = """increment auth hello_world custom_types events errors ttl c
 cross_contract/contract_b atomic_swap token timelock atomic_multiswap liquidity_pool
 deployer/contract deployer/deployer upgradeable_contract/old_contract
 upgradeable_contract/new_contract account""".split()
-REPOS = {
+REPOS = ("stellar", "oz")
+PINS = {
     "stellar": ("stellar/soroban-examples", "53536cff84f45f2a436f00afd3a9e7eb208cc783"),
     "oz": ("OpenZeppelin/stellar-contracts", "ddc327eb92d63709436da3a8455f641c2d5476c5"),
+    "blend": ("blend-capital/blend-contracts-v2", "c19abee5b9be4f49e0cda9057e87d343e5dcc095"),
+    "reflector": ("reflector-network/reflector-contract", "b006d297ac1a11dbf97de5f74b9e45dac1acb14a"),
+    "governor": ("script3/soroban-governor", "a2ac6de81055be5bd13e31f922c9546309bfdb8a"),
+    "soroswap": ("soroswap/core", "2adfed2e30cdc37a9d783509be3f89c84b7a1186"),
+    "aquarius": ("PositiveSecurity/aquarius-cantina-fv", "bd6edf6a5015f392d5d43d65b78b32af5f7583d8"),
 }
-PINS = {**REPOS, "blend": ("blend-capital/blend-contracts-v2", "c19abee5b9be4f49e0cda9057e87d343e5dcc095")}
+
+
+def source_path(key, source):
+    default = {"stellar": "upstream", "oz": "oz", "blend": "blend-v2"}.get(key, f"{key}-{PINS[key][1]}")
+    return Path(source or os.getenv(key.upper() + "_SOURCE", REFERENCE / default)).resolve()
 
 
 def ensure_source(key, source=None):
-    default = {"stellar": "upstream", "blend": "blend-v2"}.get(key, key)
-    source = Path(source) if source else Path(os.getenv(key.upper() + "_SOURCE", REFERENCE / default))
+    source = source_path(key, source)
     repo, revision = PINS[key]
-    if not source.exists():
-        source.mkdir(parents=True, exist_ok=True)
+    source.mkdir(parents=True, exist_ok=True)
+    if not any(source.iterdir()):
         subprocess.run(["git", "init", "-q"], cwd=source, check=True)
-        subprocess.run(["git", "remote", "add", "origin", f"https://github.com/{repo}.git"], cwd=source, check=True)
-        subprocess.run(["git", "fetch", "--depth=1", "origin", revision], cwd=source, check=True)
-        subprocess.run(["git", "checkout", "--detach", "-q", "FETCH_HEAD"], cwd=source, check=True)
+    # Retry an interrupted initial fetch, but never reset an existing checkout.
+    if (source / ".git").exists() and not any(p.name != ".git" for p in source.iterdir()):
+        head = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"],
+                              cwd=source, stdout=subprocess.DEVNULL)
+        if head.returncode == 1 and not subprocess.check_output(["git", "ls-files"], cwd=source):
+            subprocess.run(["git", "fetch", "--depth=1", f"https://github.com/{repo}.git", revision],
+                           cwd=source, check=True)
+            subprocess.run(["git", "checkout", "--detach", "-q", revision], cwd=source, check=True)
     return source_tree(key, source)
 
 
+def extract_archive(key, tree):
+    """Only export tracked files at the pin; callers can safely patch the copy."""
+    source = ensure_source(key)
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["git", "archive", PINS[key][1]], cwd=source, stdout=archive, check=True)
+        archive.seek(0)
+        with tarfile.open(fileobj=archive) as tar:
+            tar.extractall(tree, filter="data")
+
+
 def tool_stamp(*parts):
-    rustc = subprocess.check_output(["rustc", "--version"], text=True).strip()
-    stellar = subprocess.check_output(["stellar", "--version"], text=True).strip()
+    rustc = subprocess.check_output(["rustc", "--version"], cwd=ROOT, text=True).strip()
+    stellar = subprocess.check_output(["stellar", "--version"], cwd=ROOT, text=True).strip()
     return "\n".join([rustc, stellar, *map(str, parts)]) + "\n"
 
 
 def source_tree(key, source=None):
-    default = {"stellar": "upstream", "blend": "blend-v2"}.get(key, key)
-    source = source or Path(os.getenv(key.upper() + "_SOURCE", REFERENCE / default))
+    source = source_path(key, source)
     repo, revision = PINS[key]
+    if not (source / ".git").exists():
+        raise SystemExit(f"{source}: expected a Git checkout of {repo}")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True)
     if head.strip() != revision:
         raise SystemExit(f"Expected {repo} at {revision}")
-    subprocess.run(["git", "diff", "--exit-code", "HEAD"], cwd=source, check=True)
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=source):
+        raise SystemExit(f"{source}: expected a clean checkout of {repo}")
     return source
 
 
