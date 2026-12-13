@@ -26,6 +26,7 @@ with [Lean installed](../lean/README.md#run-the-checks) to discover and check pr
 | How do contracts call each other? | [Caller](cross_contract/contract_b.soro), [callee](cross_contract/contract_a.soro), [nested authorization](deep_contract_auth/) | Typed interfaces and delegated authority |
 | How do I test failed calls? | [Reproducible inputs](fuzzing/fuzzing.test.soro), [multiswap](atomic_multiswap/atomic_multiswap.soro) | Test helpers versus the contract’s `try call` |
 | How do I compose a token? | [Token](token/token.soro), [Harbor](harbor/harbor.soro), [source packages](../packages/) | Storage, operation policies and exports |
+| How do I combine several modules? | [Composition guide](../docs/src/content/docs/composition.md), [voting token](composition/governance.soro), [capped token](composition/capped.soro) | Choosing which methods to wrap, forward or keep internal |
 | What happens during an upgrade? | [Original](upgrade/old_contract.soro), [replacement](upgrade/new_contract.soro), [test](upgrade/old_contract.test.soro) | Code upload, replacement and storage migration |
 | How do I check a proof? | [Groth16 verifiers](groth16/), [Privacy Pools](privacy_pools/privacy_pools.soro) | Curve selection, field encoding and proof inputs |
 
