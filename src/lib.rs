@@ -28,6 +28,13 @@ pub fn analyze(source: &str) -> std::result::Result<String, String> {
 pub fn emit_lean(source: &str) -> std::result::Result<String, String> {
     process(source, lean::emit)
 }
+pub use lean::runtime as lean_host;
+pub fn emit_shared_lean(source: &str) -> std::result::Result<String, String> {
+    process(source, lean::shared)
+}
+pub fn lean_assumptions(source: &str) -> std::result::Result<String, String> {
+    process(source, lean::assumptions)
+}
 
 fn process<T>(
     source: &str,

@@ -2,6 +2,7 @@
 //! expressions: even an unused argument may change state or abort the call.
 mod builtins;
 mod codec;
+mod host;
 mod types;
 use crate::{
     Result,
@@ -35,6 +36,34 @@ fn observe(c: &Contract, t: &str, v: &str) -> String {
     match t {
         "Val" => v.into(),
         "Unit" | "void" => "Val.unit".into(),
+        "MuxedAddress" => format!("(Wire.muxed {v})"),
+        "OptionalId" => {
+            format!("(match {v} with | none => Val.unit | some i => Val.number \"u64\" i)")
+        }
+        "Pair" | "AddressAmount" => format!(
+            "(Val.vector [{}, Val.number \"i128\" {v}.2])",
+            observe(
+                c,
+                if t == "Pair" { "i128" } else { "Address" },
+                &format!("{v}.1")
+            )
+        ),
+        _ if let Some(parts) = t.strip_prefix("Tuple<").and_then(|s| s.strip_suffix('>')) => {
+            let fields = parts.split(',').collect::<Vec<_>>();
+            let xs = fields
+                .iter()
+                .enumerate()
+                .map(|(i, ty)| {
+                    let field = format!(
+                        "{v}{}{}",
+                        ".2".repeat(i),
+                        if i + 1 == fields.len() { "" } else { ".1" }
+                    );
+                    observe(c, ty, &field)
+                })
+                .collect::<Vec<_>>();
+            format!("(Val.vector [{}])", xs.join(", "))
+        }
         "bool" => format!("(Val.boolean {v})"),
         "Symbol" | "Address" => format!("(Val.text \"{t}\" {v})"),
         "u32" | "i32" | "u64" | "i64" | "u128" | "i128" | "u256" | "i256" => {
@@ -86,6 +115,7 @@ fn failure(n: &str) -> String {
 struct Emitter<'a> {
     c: &'a Contract,
     hooks: BTreeMap<String, String>,
+    assumptions: std::collections::BTreeSet<String>,
     lines: Vec<String>,
     next: usize,
 }
@@ -114,8 +144,24 @@ impl Emitter<'_> {
         let name = e.op.trim_start_matches('#');
         let xs = self.args(&e.args)?;
         let loc = self.location(name, &e.args, &xs);
+        if presence {
+            return Ok(format!(
+                "(← storageRead {loc} (fun s => (s.s_{} {}).map (fun _ => ())) true (some (fun _ => some ())))",
+                id(name),
+                xs.join(" ")
+            ));
+        }
+        let t = &self.c.storage[name].ty;
+        let decode = codec::decoder(self.c, t, "raw", &mut vec![]).map_or_else(
+            || {
+                self.assumptions
+                    .insert(format!("linked storage decoder required: {name} ({t})"));
+                "none".into()
+            },
+            |d| format!("(some (fun raw => {d}))"),
+        );
         Ok(format!(
-            "(← storageRead {loc} (fun s => s.s_{} {}) {presence})",
+            "(← storageRead {loc} (fun s => s.s_{} {}) false {decode})",
             id(name),
             xs.join(" ")
         ))
@@ -367,7 +413,7 @@ impl Emitter<'_> {
             }
             writeln!(
                 out,
-                "  modify fun s => {{s with entry := {}, scope := [{}]}}\n  f_{name} {}",
+                "  modify fun s => {{s with entry := {}, scope := [{}], pending := [], active := if s.ancestors.isEmpty then [] else s.active}}\n  f_{name} {}",
                 quoted(&f.name),
                 scope.join(", "),
                 vars.join(" ")
@@ -379,10 +425,22 @@ impl Emitter<'_> {
 }
 
 pub fn emit(ir: &Typed) -> Result<String> {
+    render(ir, false, false)
+}
+pub fn shared(ir: &Typed) -> Result<String> {
+    render(ir, true, false)
+}
+pub fn assumptions(ir: &Typed) -> Result<String> {
+    render(ir, true, true)
+}
+pub use host::runtime;
+
+fn render(ir: &Typed, shared: bool, report: bool) -> Result<String> {
     let c = &ir.contract;
     let mut gen_lean = Emitter {
         c,
         hooks: BTreeMap::new(),
+        assumptions: Default::default(),
         lines: vec![],
         next: 0,
     };
@@ -392,11 +450,28 @@ pub fn emit(ir: &Typed) -> Result<String> {
         gen_lean.function(f, &mut body)?;
     }
     let ns = format!("Soro_{}", c.name);
-    let mut out = include_str!("../lean/SoroHost.lean").replacen(
-        "import Std",
-        &format!("import Std\n\nnamespace {ns}"),
-        1,
+    let adapter = gen_lean.adapter()?;
+    let mut inventory = format!(
+        "{}: protocol 30 logical model; assumes well-formed input and sufficient host resources\n",
+        c.name
     );
+    inventory.push_str("Authorization: explicit credentials, allow-list or permit policy; signatures on credentials assumed checked\n");
+    for item in &gen_lean.assumptions {
+        writeln!(inventory, "{item}").unwrap();
+    }
+    if report {
+        return Ok(inventory);
+    }
+    let mut out = if shared {
+        format!(
+            "import SoroHost\nopen Soro\nnamespace {ns}\nset_option linter.unusedVariables false\nset_option maxRecDepth 4096\nset_option maxHeartbeats 2000000\n"
+        )
+    } else {
+        host::inline(&ns)
+    };
+    for item in inventory.lines() {
+        writeln!(out, "-- {item}").unwrap();
+    }
     types::declarations(c, &mut out)?;
     out.push_str("\nstructure Hooks where\n");
     for (name, sig) in gen_lean.hooks {
@@ -424,6 +499,7 @@ pub fn emit(ir: &Typed) -> Result<String> {
     out.push('\n');
     out += include_str!("../lean/Operations.lean");
     out += &body;
+    out += &adapter;
     writeln!(out, "\nend {ns}\nopen {ns}").unwrap();
     Ok(out)
 }

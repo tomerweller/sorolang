@@ -31,9 +31,9 @@ impl Emitter<'_> {
         };
         write!(
             sig,
-            "Reply {} := fun {}=> .unmodeled",
+            "Reply {} := {}",
             ty(self.c, ret)?,
-            "_ ".repeat(xs.len() + 1)
+            self.interpretation(e, ret)
         )
         .unwrap();
         if let Some(prev) = self.hooks.insert(name.clone(), sig.clone())
@@ -69,10 +69,10 @@ impl Emitter<'_> {
         }
         if t == "Address" {
             return Ok(match op {
-                "<" => format!("(← get).addressOrder {x} {y}"),
-                ">" => format!("(← get).addressOrder {y} {x}"),
-                "≤" => format!("!((← get).addressOrder {y} {x})"),
-                _ => format!("!((← get).addressOrder {x} {y})"),
+                "<" => format!("Wire.addressLT {x} {y}"),
+                ">" => format!("Wire.addressLT {y} {x}"),
+                "≤" => format!("!(Wire.addressLT {y} {x})"),
+                _ => format!("!(Wire.addressLT {x} {y})"),
             });
         }
         if matches!(self.c.schemas.get(t), Some(Schema::Numeric(_))) {
@@ -158,10 +158,16 @@ impl Emitter<'_> {
             "@put" => {
                 let (k, _) = map_types(t).unwrap();
                 let lt = match k {
-                    "Address" => "(← get).addressOrder",
+                    "Address" => "Wire.addressLT",
                     "Symbol" | "String" | "i32" | "i64" | "i128" | "i256" | "u32" | "u64"
                     | "u128" | "u256" | "bool" | "Bytes" => "(fun a b => decide (a < b))",
-                    _ => return Ok(format!("mapPut {args} (← keyOrder {})", quoted(k))),
+                    _ => {
+                        return Ok(format!(
+                            "mapPut {args} (fun l r => Wire.lt {} {})",
+                            observe(self.c, k, "l"),
+                            observe(self.c, k, "r")
+                        ));
+                    }
                 };
                 format!("mapPut {args} {lt}")
             }
@@ -207,12 +213,48 @@ impl Emitter<'_> {
                 "(← recordObs (.host \"log\" {}))",
                 observations(self.c, a, xs)
             ),
-            "@from_xdr" | "@verify_secp256r1" => return self.host(e, xs),
-            "@bn_fr_mul" | "@bn_fr_sub" | "@bls_mds3" | "@bls_rounds3" | "@poseidon"
-            | "@delegated_signers" | "@delegate_auth" | "@verify_ml_dsa_65" | "@to_xdr"
-            | "@sha256" | "@authorize_calls" | "@invoke" | "@upgrade" | "@deploy"
-            | "@deployed_address" | "@verify_ed25519" | "@strkey" | "@keccak256"
-            | "@bls_hash_g2" | "@bls_pairing" | "@g1_add" | "@g1_mul" | "@bn_pairing" => {
+            "@sha256" => format!("Hash.sha256 {x}"),
+            "@keccak256" => format!("Hash.keccak256 {x}"),
+            "@from_xdr" => format!("(← readM (Wire.decode {x}) (throw .decode))"),
+            "@to_xdr" => format!(
+                "(← readM (Wire.encode {}) (throw .decode))",
+                observe(self.c, typ(&a[0]), x)
+            ),
+            "@strkey" => format!(
+                "(← chooseM (Wire.address {x}).isSome (pure {x}.toUTF8.toList) (throw .decode))"
+            ),
+            "@bn_fr_mul" => format!("({x} * {y}) % Field.bn"),
+            "@bn_fr_add" => format!("({x} + {y}) % Field.bn"),
+            "@bn_fr_sub" => format!("({x} - {y}) % Field.bn"),
+            "@bn_fr_inv" => format!("(← readM (Field.inverse {x}) (throw .arithmetic))"),
+            "@bls_mds3" | "@bls_rounds3" | "@bn_diag4" | "@bn_rounds4" => {
+                format!("(← readM Field.{} (throw .decode))", &op[1..])
+            }
+            "@poseidon" | "@poseidon2" => format!(
+                "(← readM (Field.permute {} {args}) (throw .host))",
+                op == "@poseidon2"
+            ),
+            "@authorize_calls" => format!("(← authorizeCalls {x})"),
+            "@delegated_signers" | "@delegate_auth" => {
+                self.assumptions
+                    .insert("authorization: prevalidated delegated signers in __check_auth".into());
+                if op == "@delegate_auth" {
+                    format!("(← delegateAuth {x})")
+                } else {
+                    "(← delegatedSigners)".into()
+                }
+            }
+            "@deployed_address" => {
+                format!("(← readM (Network.predicted (← get).toFrame {x}) (throw .decode))")
+            }
+            "@upgrade" => {
+                self.assumptions
+                    .insert("lifecycle: uploaded code and compatible storage layout".into());
+                format!("(← upgradeCode {x})")
+            }
+            "@verify_secp256r1" | "@verify_ml_dsa_65" | "@invoke" | "@deploy"
+            | "@verify_ed25519" | "@bls_hash_g2" | "@bls_pairing" | "@g1_add" | "@g1_mul"
+            | "@bn_pairing" => {
                 return self.host(e, xs);
             }
             n if n.starts_with("@decode$") => {

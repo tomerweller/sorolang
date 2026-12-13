@@ -49,15 +49,10 @@ def step (action : SoroM α) (pre : State) : Except Failure α × State :=
   | .error reason => (.error reason, pre)
 
 def recordObs (o : Observation) : SoroM Unit :=
-  modify fun s => {s with trace := s.trace ++ [o]}
+  modify fun s => {s with trace := s.trace ++ [o], history := s.history ++ [o]}
 
-def ordered (x y : Val) : SoroM Bool := do
-  let some lt := (← get).valueOrder | throw (.unmodeled "object order")
-  return lt x y
-
-def keyOrder [Repr α] (tag : String) : SoroM (α → α → Bool) := do
-  let some lt := (← get).valueOrder | throw (.unmodeled "key order")
-  return fun x y => lt (observe tag x) (observe tag y)
+def ordered (x y : Val) : SoroM Bool :=
+  pure (Wire.lt x y)
 
 def modifyLog (topics : List Val) (data : Val) : SoroM Unit := do
   recordObs (.event topics data)
@@ -65,17 +60,37 @@ def modifyLog (topics : List Val) (data : Val) : SoroM Unit := do
 
 def authorize (principal : Address) (isScoped : Bool) (args : List Val) : SoroM Unit := do
   let s ← get
-  let ok := match s.permit with
-    | some p => p s.self s.entry principal isScoped args
-    | none => s.allowed.contains principal
-  if !ok then throw .unauthorized
-  recordObs (.auth s.self s.entry principal isScoped args)
-  modify fun t => {t with auth := t.auth ++ [(principal, args)]}
+  let some w := Auth.check s.toFrame principal isScoped args | throw .unauthorized
+  let obs := Observation.auth s.self s.entry principal isScoped args
+  modify fun t => {t with toWorld := w, trace := t.trace ++ [obs], auth := t.auth ++ [(principal,args)]}
+
+def authorizeCalls (args : List Val) : SoroM Unit := do
+  let some paths := args.mapM (Auth.paths 100) | throw .decode
+  modify fun s => {s with pending := s.pending ++ paths.flatten}
+  recordObs (.host "authorize_calls" args)
+
+def delegateAuth (who : Address) : SoroM Unit := do
+  let s ← get
+  if s.entry != "__check_auth" || !s.signers.contains who then throw .unauthorized
+  recordObs (.host "delegate_auth" [.text "Address" who])
+
+def delegatedSigners : SoroM (List Address) := do
+  let s ← get
+  if s.entry != "__check_auth" then throw .unauthorized
+  return s.signers
+
+def upgradeCode (hash : Bytes) : SoroM Unit := do
+  let s ← get
+  if !s.uploaded.contains hash then throw .host
+  modify fun t => {t with toWorld := Network.install t.toWorld t.self hash}
+  recordObs (.host "upgrade" [.bytes "Bytes" hash])
 
 def dispatch (name : String) (args : List Val) (run : State → Reply α) :
     SoroM (Reply α) := do
-  let r := run (← get)
   recordObs (.host name args)
+  let r := run (← get)
+  if name.startsWith "call:" || name.startsWith "try:" || name == "@invoke" || name == "@deploy" then
+    modify fun s => {s with pending := []}
   match r with
   | .unmodeled => throw (.unmodeled name)
   | .abort => throw .host
@@ -108,10 +123,6 @@ def receipt (r : Reply Unit) : SoroM Receipt :=
   | .invocation => pure .c_InvokeError
   | .unreadable _ => pure .c_DecodeError
   | .abort => throw .host
-
-def inRange (width : Nat) (signed : Bool) (n : Int) : Bool :=
-  let limit : Int := 2^(if signed then width - 1 else width)
-  decide ((if signed then -limit else 0) ≤ n ∧ n < limit)
 
 def asI128 : Val → Option Int
   | .number "i128" n => if inRange 128 true n then some n else none
@@ -147,13 +158,19 @@ def lifetime (loc : Location) : Location :=
 def expired (s : State) (loc : Location) : Bool :=
   (s.liveUntil (lifetime loc)).any (· < s.sequence)
 
-def storageRead (loc : Location) (read : State → Option α) (presence : Bool := false) :
+def storageRead (loc : Location) (read : State → Option α) (presence : Bool)
+    (decode : Option (Val → Option α)) :
     SoroM (Option α) := do
   let s ← get
   recordObs (.read loc)
   if expired s loc && loc.durability == 0 then return none
   if expired s loc || s.access loc == .archived then throw .archived
   if !presence && s.access loc == .malformed then throw .decode
+  if s.linked then
+    let some raw := s.cells s.self loc | return none
+    let some parse := decode | throw (.unmodeled "linked storage decoder")
+    let some x := parse raw | throw .decode
+    return some x
   return read s
 
 def storageWrite (loc : Location) (v : Option Val) : SoroM Unit := do
@@ -164,6 +181,7 @@ def storageWrite (loc : Location) (v : Option Val) : SoroM Unit := do
   let ttl := if v.isNone then none else if expired s loc || (s.liveUntil loc).isNone then
     some (s.sequence + minTTL - 1) else s.liveUntil loc
   modify fun t => {t with
+    cells := fun a k => if a == t.self && k == loc then v else t.cells a k
     access := fun k => if k == loc then .ready else t.access k
     liveUntil := fun k => if k == loc && loc.durability != 2 then ttl else t.liveUntil k}
 
@@ -221,3 +239,16 @@ def foldM (xs : List β) (init : α) (f : α → β → Int → SoroM α) : Soro
 
 def repeatSteps (count : Int) (init : α) (f : α → Int → SoroM α) : SoroM α :=
   count.toNat.foldM (fun i _ a => f a (Int.ofNat i)) init
+
+def runLinked (s : State) (action : SoroM α) (encode : α → Val) : Reply Val :=
+  match action.run s with
+  | .ok (x,post) =>
+    .ok (encode x) {post.toWorld with lifetimes := fun a =>
+      if a == s.self then post.liveUntil else post.lifetimes a}
+  | .error (.contract code) => .rejection (errorCode code)
+  | .error (.unmodeled _) => .unmodeled
+  | .error .host => .abort
+  | .error _ => .invocation
+
+theorem failed_step_preserves (a : SoroM α) (s : State) (e : Failure)
+    (h : a.run s = .error e) : (step a s).2 = s := by simp [step,h]

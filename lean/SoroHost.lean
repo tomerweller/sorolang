@@ -1,5 +1,5 @@
 -- Logical IR, not WASM. Assumes decoded well-formed inputs/state and adequate
--- resources. Supply host semantics in Hooks (defaults report .unmodeled).
+-- resources. See the generated assumption inventory and spec/verification.md.
 import Std
 
 set_option linter.unusedVariables false
@@ -79,12 +79,50 @@ inductive Observation where
   | extend (loc : Location) (threshold target : Int)
   deriving Repr, DecidableEq
 
+structure Invocation where
+  target : Address
+  method : String
+  args : List Val
+  deriving Repr, DecidableEq
+
+-- One credential per already authenticated root. Children are paths of
+-- authorized calls relative to it. Repeated paths require repeated entries.
+structure Credential where
+  principal : Address
+  nonce : Int
+  expires : Int
+  root : Invocation
+  children : List (List Invocation) := []
+
+structure Asset where
+  admin : Option Address := none
+  decimals : Int := 7
+  name : Bytes := []
+  symbol : Bytes := []
+  sac : Bool := false
+  clawback : Bool := false
+
+structure CryptoFact where
+  operation : String
+  arguments : List Val
+  result : Val
+  deriving Repr, DecidableEq
+
 -- The caller's private storage is not an external effect. World carries
 -- callee state, including any state needed to script subsequent calls.
 structure World where
   funds : Address → Address → Int := fun _ _ => 0
   transfers : List (Address × Address × Address × Int) := []
   external : List Val := []
+  cells : Address → Location → Option Val := fun _ _ => none
+  lifetimes : Address → Location → Option Int := fun _ _ => none
+  installed : Address → Option Bytes := fun _ => none
+  assets : Address → Option Asset := fun _ => none
+  grants : Address → Address → Address → Int × Int := fun _ _ _ => (0,0)
+  frozen : Address → Address → Bool := fun _ _ => false
+  used : List (Address × Int) := []
+  active : List (Address × List Invocation × List (List Invocation)) := []
+  history : List Observation := []
 
 inductive Reply (α : Type) where
   | ok (value : α) (world : World)
@@ -94,7 +132,7 @@ inductive Reply (α : Type) where
   | abort
   | unmodeled
 
-structure HostState extends World where
+structure Frame extends World where
   self : Address := "contract"
   sequence : Int := 0
   timestamp : Int := 0
@@ -102,6 +140,14 @@ structure HostState extends World where
   network : Bytes := List.replicate 32 0
   allowed : List Address := []
   permit : Option (Address → String → Address → Bool → List Val → Bool) := none
+  credentials : List Credential := []
+  ancestors : List Invocation := []
+  pending : List (List Invocation) := []
+  signers : List Address := []
+  facts : List CryptoFact := []
+  linked : Bool := false
+  creating : Bool := false
+  uploaded : List Bytes := []
   entry : String := ""
   scope : List Val := []
   auth : List (Address × List Val) := []
@@ -111,8 +157,16 @@ structure HostState extends World where
   liveUntil : Location → Option Int := fun k => if k.durability == 2 then some 0 else none
   minPersistent : Int := 1
   minTemporary : Int := 1
-  addressOrder : Address → Address → Bool := fun a b => decide (a < b)
-  valueOrder : Option (Val → Val → Bool) := none
+
+abbrev Router := Frame → Address → String → List Val → Reply Val
+abbrev Contract := Router → Frame → Reply Val
+
+structure HostState extends Frame where
+  route : Router := fun _ _ _ _ => .unmodeled
+
+def inRange (width : Nat) (signed : Bool) (n : Int) : Bool :=
+  let limit : Int := 2^(if signed then width - 1 else width)
+  decide ((if signed then -limit else 0) ≤ n ∧ n < limit)
 
 -- Optional example assumption; never selected by interface name.
 def trustedTransfer (s : HostState) (asset src dst : Address) (amount : Int) : Reply Unit :=

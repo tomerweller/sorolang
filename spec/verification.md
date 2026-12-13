@@ -5,8 +5,10 @@ version the companion proof. No annotations or proof runtime are added to Soro.
 From the repository root, with Lean 4.36.0 on `PATH`:
 
 ```sh
-cargo run --locked -- emit-lean examples/tallies.soro > Tallies.lean
-lean -DwarningAsError=true -o Tallies.olean Tallies.lean
+cargo run --locked -- lean-host > SoroHost.lean
+lean -DwarningAsError=true -o SoroHost.olean SoroHost.lean
+cargo run --locked -- emit-lean examples/tallies.soro --shared > Tallies.lean
+LEAN_PATH=. lean -DwarningAsError=true -o Tallies.olean Tallies.lean
 LEAN_PATH=. lean -DwarningAsError=true lean/TalliesSpec.lean
 ```
 
@@ -54,19 +56,49 @@ For an action `a := entry_increment user amount` and a state `s`:
 
 ## Interpreting Soroban
 
-`Hooks` lists the typed operations the contract needs from its environment:
-interface methods, dynamic invocation, deployment, upgrades, delegation,
-cryptography and XDR. Common record decoders are generated structurally;
+Run `soro lean-assumptions examples/swap.soro` for a static inventory, also
+included in the emitted source. This lists dependencies across all branches;
+it does not certify which assumptions a particular proof uses. Record your
+bindings and economic hypotheses in Lean and inspect the theorem statement
+as well as `#print axioms`.
+
+`--shared` imports the same `SoroHost` module for each contract. Without it,
+the emitter inlines the runtime for single-file use. See
+[NetworkSpec.lean](../lean/NetworkSpec.lean) for a three-contract invocation,
+scoped descendant authorization, persisted writes and nonce replay.
+
+Choose the environment **per address**:
+
+- Register a generated `contractModel` with `Network.register`. Use
+  `net.invoke frame target method args` and carry the returned `World` into
+  the next frame on success. Linked storage uses `cells` keyed by address and
+  location, not the standalone `s_` fields. `history` includes committed child
+  observations. Recursive calls to an active contract are rejected. Exhausting
+  the model's call depth (default 32) reports `.unmodeled`.
+- Set `assets := fun t => if t == "x" then some {sac := true} else none`
+  and seed `funds` to assume the standard token model. This takes precedence
+  over registered code. SEP-41 operations include transfer, allowance, approval,
+  burn and metadata. SAC adds configurable administration, mint, freeze and
+  clawback. These are balance abstractions with model-specific errors; they
+  omit classic trustlines, reserves, issuer rules and token event details.
+- Quantify over a typed `Hooks` field or a `Contract` for adversarial behavior.
+  Constrain its effects explicitly: a replacement hook can return any `World`.
+  A missing destination is `.unmodeled`, never an assumed successful transfer.
+
+`Network.upload` associates a code hash with a model; supply `uploaded` in
+the frame as the eligible hashes. Deployment derives the address from the
+network ID, canonical deployer and salt, and runs the constructor. Model
+existing deployments in `installed`; upgrades assume compatible storage.
+
+Common record decoders are generated structurally;
 recursive or unsupported field layouts, or inline decoders exceeding 32 levels
 or 32 KiB, require an explicit decoder hook. Supply functions in `s.hooks`
-or quantify over them. An omitted hook returns `.unmodeled`, **not a possible
+or quantify over them. A missing interpretation is `.unmodeled`, **not a possible
 Soroban rejection**. Exclude this outcome explicitly in claims about real
 executions. A hook receives `HostState` followed by its evaluated arguments;
 the first argument of an interface call is the callee address. `World`
 represents external effects. For pure operations return the original
-`s.toWorld`. To assume the toy transfer model for Swap, use
-`hooks := { call_Token_transfer := trustedTransfer }` as in [the tests](../tests/lean.rs).
-The interface name alone gives no such guarantee.
+`s.toWorld`. See [the executable comparisons](../tests/lean.rs).
 
 | Hook reply | Ordinary call | Void `try call` | Scalar `try call` |
 |---|---|---|---|
@@ -78,17 +110,29 @@ The interface name alone gives no such guarantee.
 
 Only `.ok` and `.unreadable` install a child world. Enclosing failure still
 rolls it back. `permit` interprets authorization by contract, entry, principal,
-scope mode and arguments; `none` uses `allowed`. The model does not verify
-signatures, replay protection, nested authorization trees or host budgets.
+scope mode and arguments. Otherwise `allowed` grants blanket access, the
+immediate caller can authorize itself, and `credentials` are preauthenticated
+roots with nonce, expiration and exact descendant paths. Use `Network.invoke`
+for fresh transaction boundaries. This path model does not implement the full
+host authorization tracker or authenticate account signatures. `signers`
+assumes validated delegation. Budgets are outside the model.
+
+SHA-256, Keccak-256, BN254 scalar arithmetic and Poseidon presets execute in
+Lean. Signature checks, pairings and group operations require `facts` matching
+operation and exact arguments or a hook. For signatures use `.boolean true`
+or `.boolean false`; absence is unknown. Validity is separate from any
+unforgeability assumption.
 
 Use well-formed decoded inputs, states and hook results. Integers are `Int`
 with checked operators and public scalar range checks; fixed byte parameters
 have length checks. Nested values must already satisfy their bounds. `Bytes`
-and Soroban strings are lists of bytes. Addresses are logical names. Maps
-are unique, ordered association lists; provide `addressOrder` for a specific
-host address ordering and `valueOrder` for complex keys. `Val` observations
-are logical, not XDR: some composite values use tagged `Repr` descriptions.
-Do not infer wire identity or canonical serialization from them.
+and Soroban strings are lists of bytes. Use canonical G/C/M StrKeys at wire
+boundaries; abstract names have a fallback lexical order. Maps are unique,
+ordered association lists. `Wire` implements logical SCVal ordering and
+canonical XDR for supported numeric, Boolean, void, bytes, string, symbol,
+address, vector and map values. Restrict wire claims to these types and
+depth at most 100; host-only tags and opaque `composite` values are outside
+the domain and cannot be round-tripped.
 
 Indexed storage is a function into `Option`. Set `sequence`, `timestamp`,
 `maxLive`, `minPersistent`, `minTemporary`, `access` and `liveUntil` consistently

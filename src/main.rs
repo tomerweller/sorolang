@@ -1,8 +1,12 @@
 use std::{env, fs, path::PathBuf, process::ExitCode};
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let usage = "usage: soro new DIR | soro <build|check|test|fmt|analyze|emit-lean> [FILE.soro] [--protocol 28|30 (build only)]";
+    let usage = "usage: soro new DIR | soro lean-host | soro <build|check|test|fmt|analyze|emit-lean|lean-assumptions> [FILE.soro] [--shared (emit-lean only) | --protocol 28|30 (build only)]";
     let cmd = args.next().ok_or(usage)?;
+    if cmd == "lean-host" && args.len() == 0 {
+        print!("{}", soro::lean_host());
+        return Ok(());
+    }
     if cmd == "new" {
         let root = PathBuf::from(args.next().ok_or(usage)?);
         if args.next().is_some() {
@@ -13,7 +17,10 @@ fn run() -> Result<(), String> {
             "\ntest \"increments persist\" {\n    assert increment() == 1\n    assert increment() == 2\n}\n").map_err(|e|e.to_string());
     }
     let path = PathBuf::from(args.next().unwrap_or_else(|| "main.soro".into()));
-    let protocol = match args.next().as_deref() {
+    let option = args.next();
+    let shared = option.as_deref() == Some("--shared") && cmd == "emit-lean";
+    let protocol = match option.as_deref() {
+        Some("--shared") if shared => 30,
         None => 30,
         Some("--protocol") if cmd == "build" => {
             args.next().ok_or(usage)?.parse().map_err(|_| usage)?
@@ -23,7 +30,7 @@ fn run() -> Result<(), String> {
     if args.next().is_some()
         || !matches!(
             cmd.as_str(),
-            "build" | "check" | "analyze" | "emit-lean" | "fmt" | "test"
+            "build" | "check" | "analyze" | "emit-lean" | "lean-assumptions" | "fmt" | "test"
         )
         || path.extension().is_none_or(|e| e != "soro")
     {
@@ -42,9 +49,13 @@ fn run() -> Result<(), String> {
         }
         return Ok(());
     }
-    if cmd == "analyze" || cmd == "emit-lean" {
+    if matches!(cmd.as_str(), "analyze" | "emit-lean" | "lean-assumptions") {
         let text = if cmd == "analyze" {
             soro::analyze(&src)
+        } else if shared {
+            soro::emit_shared_lean(&src)
+        } else if cmd == "lean-assumptions" {
+            soro::lean_assumptions(&src)
         } else {
             soro::emit_lean(&src)
         };

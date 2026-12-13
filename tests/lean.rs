@@ -37,6 +37,79 @@ fn compare(src: &str, vector: &str, observed: &[i128]) {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn signature_assumptions_are_exact() {
+    let src = r#"contract Signed {
+        pub fn verify(key: Bytes32, message: Bytes, sig: Bytes64) {
+            verify_ed25519(key, message, sig)
+        }
+    }"#;
+    assert!(
+        soro::lean_assumptions(src)
+            .unwrap()
+            .contains("crypto: verify_ed25519")
+    );
+    run_lean(
+        src,
+        r#"
+def key : Bytes := List.replicate 32 1
+def sig : Bytes := List.replicate 64 2
+def assumed (valid : Bool) : State :=
+  { facts := [⟨"verify_ed25519",[.bytes "Bytes" key,.bytes "Bytes" [3],.bytes "Bytes" sig],
+      .boolean valid⟩] }
+#guard (step (entry_verify key [3] sig) (assumed true)).1 == .ok ()
+#guard (step (entry_verify key [3] sig) (assumed false)).1 == .error .host
+#guard (step (entry_verify key [4] sig) (assumed true)).1 == .error (.unmodeled "@verify_ed25519")
+"#,
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn wire_and_crypto_against_host() {
+    let src = r#"contract WireTest {
+        pub fn digest(a: Address, n: i128) -> Bytes {
+            let raw = to_xdr(values(a, n, 'test', true))
+            return concat(bytes(sha256(raw)), bytes(keccak256(to_xdr(from_xdr(raw)))))
+        }
+        pub fn fields(x: Bytes32) -> Bytes {
+            let n = from_be(bytes(x))
+            let a = poseidon(vec(n,n,n), 'BLS12_381', 3, 5, 8, 56, bls_mds3(), bls_rounds3())
+            let b = poseidon2(vec(n,n,n,n), 'BN254', 4, 5, 8, 56, bn_diag4(), bn_rounds4())
+            return concat(to_be(get(a, 0)), to_be(bn_fr_inv(get(b, 1))))
+        }
+    }"#;
+    let e = Env::default();
+    e.cost_estimate().budget().reset_unlimited();
+    let id = e.register(soro::compile(src).unwrap().as_slice(), ());
+    let digest = e.invoke_contract::<soroban_sdk::Bytes>(
+        &id,
+        &Symbol::new(&e, "digest"),
+        (id.clone(), i128::MIN).into_val(&e),
+    );
+    let input = soroban_sdk::BytesN::from_array(&e, &[1; 32]);
+    let fields = e.invoke_contract::<soroban_sdk::Bytes>(
+        &id,
+        &Symbol::new(&e, "fields"),
+        (input,).into_val(&e),
+    );
+    run_lean(
+        src,
+        &format!(
+            r#"
+#guard (step (entry_digest "{}" (-(2^127))) {{}}).1 == .ok {:?}
+#guard (step (entry_fields (List.replicate 32 1)) {{}}).1 == .ok {:?}
+#guard Wire.decode [0,0,0,0,0,0,0,2] == none
+#guard Wire.decode [0,0,0,1,0] == none
+"#,
+            id.to_string(),
+            digest.iter().collect::<Vec<_>>(),
+            fields.iter().collect::<Vec<_>>()
+        ),
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn recursive_schemas_and_dynamic_values() {
     let src = r#"contract Shapes {
         struct Forest { trees: Vec<Node> }
@@ -276,7 +349,7 @@ fn swap() {
         src,
         r#"
 def initial : State := {
-  hooks := { call_Token_transfer := trustedTransfer }
+  assets := fun t => if t == "x" || t == "y" then some {sac := true} else none
   allowed := ["a","b"]
   funds := fun t u => if t == "x" && u == "a" then 1000 else if t == "y" && u == "b" then 5000 else 0
 }

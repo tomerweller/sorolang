@@ -28,12 +28,14 @@ lowering or a second implementation of Soroban.
 
 | Check | What it establishes |
 |---|---|
-| `python3 lean/check.py` | 99/99 example models, 1,116 public wrappers including constructors, elaborated with Lean 4.36.0 and warnings as errors. |
+| `python3 lean/check.py` | 101 example models, 1,167 public wrappers including constructors, checked with the shared host on Lean 4.36.0 with warnings as errors. |
 | [TalliesSpec](../lean/TalliesSpec.lean) | Two theorems against a fresh import: unauthorized increments fail under the allow-list policy; a failed increment commits no state. |
-| `cargo test --locked --test lean -- --ignored` | Four Soroban comparisons (Tallies, Swap, Harbor, arithmetic/iteration) and four model tests covering recursive data, record decoding, child outcomes and ledger semantics. |
+| [NetworkSpec](../lean/NetworkSpec.lean) | Executable checks of linked calls, descendant authorization, nonce replay, storage across invocations, rollback and allowance expiry. |
+| `cargo test --locked --test lean -- --ignored` | Five Soroban comparisons (Tallies, Swap, Harbor, arithmetic/iteration, XDR and cryptography) and five model tests covering recursive data, record decoding, child outcomes, signature assumptions and ledger semantics. |
 
-Of the 99 models, 58 declare at least one typed hook: 34 use an interface,
-38 use a host primitive, and 14 use both. The presence of a hook does not
+For the corpus at `a8adcf8`, 51 models declare at least one typed hook.
+The assumption inventories identify 37 models with external calls and 12
+with cryptographic assumptions. The presence of a hook does not
 mean every path calls it. A missing interpretation produces `.unmodeled`;
 it must not be counted as a contract rejection. Review [the proof
 boundary](verification.md#interpreting-soroban) before drawing conclusions.
