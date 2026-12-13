@@ -12,6 +12,7 @@ test "mint-lock::test::test" {
     assert mint(token_1, address(5), address(6), 97i128) == unit
     assert invoke_at(token_1, 'balance', address(6)) == 97i128
     assert minter(token_1, address(5)) == vec(map('epoch_length', 10000, 'limit', 100i128), 150, map('consumed_limit', 97i128))
+    assert ttl('Temporary', vec('MinterStats', token_1, address(5), 10000, 150)) == 1509999
 }
 
 test "mint-lock::test::test_disallow_negative" {

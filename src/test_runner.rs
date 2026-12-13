@@ -375,6 +375,18 @@ impl Test<'_> {
             )),
             ("@error", [U32(n)]) => Ok(Error(ScError::Contract(*n))),
             ("@events", []) => vector(self.events.clone()),
+            ("@logs", []) => {
+                let topic = symbol("log")?;
+                let mut logs = std::vec::Vec::new();
+                for event in h.get_diagnostic_events().map_err(err)?.0 {
+                    let ContractEventBody::V0(body) = event.event.body;
+                    if body.topics.as_slice() == std::slice::from_ref(&topic) {
+                        let emitter = event.event.contract_id.ok_or("missing log emitter")?;
+                        logs.push(vector(vec![address(&emitter), body.data])?);
+                    }
+                }
+                vector(logs)
+            }
             ("@debug", []) => {
                 h.enable_debug().map_err(err)?;
                 Ok(Void)

@@ -1,5 +1,7 @@
 test "logging::test::test" {
-    mock_auth()
+    debug()
+    target(address("0808080808080808080808080808080808080808080808080808080808080808"))
     assert init() == unit
     assert hello('Dev') == unit
+    assert logs() == vec(vec(self, vec("Hello {}", 'Dev')))
 }
