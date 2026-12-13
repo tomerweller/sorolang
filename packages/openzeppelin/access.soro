@@ -105,13 +105,9 @@ contract OzAccess {
     }
     fn erase_group(role: Symbol) {
         let roles = get_existing_roles()
-        _ = fold(roles, role, erase_if)
+        let index = index_of(roles, role)
+        if is_some(index) { write groups = remove(roles, unwrap(index)) }
     }
-    fn erase_if(role: Symbol, current: Symbol, i: u32) -> Symbol {
-        if current == role { erase_at(i) }
-        return role
-    }
-    fn erase_at(i: u32) { write groups = remove(require groups else trap, i) }
     fn revoke(account: Address, role: Symbol, caller: Address) {
         let index = has_role(account, role)
         check is_some(index) else RoleNotHeld

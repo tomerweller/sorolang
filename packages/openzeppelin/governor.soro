@@ -196,6 +196,7 @@ contract OzGovernor {
         let p = core(id)
         check operator == p.proposer else trap
         auth operator
+        // The upstream timelock wrapper cancels before delegating to governor::cancel.
         if proposals_need_queuing() && present(operations[id]) { unschedule(id) }
         check p.state != ProposalState.Canceled && p.state != ProposalState.Expired && p.state != ProposalState.Executed else ProposalNotCancellable
         transition(id, ProposalState.Canceled)

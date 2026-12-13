@@ -35,14 +35,14 @@ test "test_zero_allowance" {
 }
 test "decimal_is_over_max" {
     let a = env::address(1)
-    let failure = env::fails(initialize(a,256,"Token","T"))
+    assert env::fails(initialize(a,256,"Token","T")) == env::xdr("000000020000000100000006")
     assert initialize(a,255,"Token","T") == unit
     assert decimals() == 255
 }
 test "initialize_already_initialized" {
     let a = env::address(1)
     assert initialize(a,7,"Token","T") == unit
-    let failure = env::fails(initialize(a,9,"Changed","C"))
+    assert env::fails(initialize(a,9,"Changed","C")) == env::xdr("000000020000000100000006")
     assert name() == "Token"
     assert decimals() == 7
 }
@@ -52,7 +52,7 @@ test "transfer_insufficient_balance" {
     let b = env::address(2)
     assert initialize(a,7,"Token","T") == unit
     assert mint(a,1000i128) == unit
-    let failure = env::fails(transfer(a,b,1001i128))
+    assert env::fails(transfer(a,b,1001i128)) == env::xdr("000000020000000100000006")
     assert balance(a) == 1000i128
     assert balance(b) == 0i128
 }
@@ -64,7 +64,7 @@ test "transfer_from_insufficient_allowance" {
     assert initialize(a,7,"Token","T") == unit
     assert mint(a,1000i128) == unit
     assert approve(a,c,100i128,200) == unit
-    let failure = env::fails(transfer_from(c,a,b,101i128))
+    assert env::fails(transfer_from(c,a,b,101i128)) == env::xdr("000000020000000100000006")
     assert balance(a) == 1000i128
     assert allowance(a,c) == 100i128
 }

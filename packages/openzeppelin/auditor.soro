@@ -12,9 +12,9 @@
            coordinates before modular arithmetic can reduce them. */
         let x = from_be(slice(bytes(point), 0, 32))
         let y = from_be(slice(bytes(point), 32, 64))
-        let zero = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000000")))
-        let r = from_be(bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001")))
-        let b = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000011")))
+        let zero = 0u256
+        let r = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001u256
+        let b = 17u256
         check x != zero || y != zero else IdentityPoint
         check x < r && y < r else PointNotOnCurve
         check bn_fr_mul(y, y) == bn_fr_sub(bn_fr_mul(bn_fr_mul(x, x), x), b) else PointNotOnCurve

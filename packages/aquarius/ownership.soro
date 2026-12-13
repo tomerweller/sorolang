@@ -23,14 +23,14 @@
     fn pending(role: Symbol) -> u64 {
         bump()
         check role == 'Admin' || role == 'EmergencyAdmin' else BadRoleUsage
-        return if role == 'Admin' { read_or(deadline, as_u64(0i128)) } else { read_or(rescue_end, as_u64(0i128)) }
+        return if role == 'Admin' { read_or(deadline, 0u64) } else { read_or(rescue_end, 0u64) }
     }
     fn schedule(role: Symbol, end: u64) {
         if role == 'Admin' { write deadline = end } else { write rescue_end = end }
     }
     fn nominate(role: Symbol, candidate: Address) {
-        check pending(role) == as_u64(0i128) else AnotherActionActive
-        schedule(role, plus_seconds(ledger_timestamp, 259200))
+        check pending(role) == 0u64 else AnotherActionActive
+        schedule(role, ledger_timestamp + 259200u64)
         if role == 'Admin' { write successor = candidate } else { write rescue = candidate }
     }
     pub fn commit_transfer_ownership(admin: Address, role_name: Symbol, new_address: Address) {
@@ -39,7 +39,7 @@
         emit(topics: ['commit_transfer_ownership', role_name], data: vec(new_address))
     }
     pub fn get_future_address(role_name: Symbol) -> Address {
-        let active = pending(role_name) != as_u64(0i128)
+        let active = pending(role_name) != 0u64
         return if role_name == 'Admin' {
             if active { require successor else NoActionActive } else { require owner else RoleNotFound }
         } else {
@@ -48,10 +48,10 @@
     }
     fn accept(role: Symbol) -> Address {
         let end = pending(role)
-        check end != as_u64(0i128) else NoActionActive
+        check end != 0u64 else NoActionActive
         check ledger_timestamp >= end || (role == 'EmergencyAdmin' && !present(emergency)) else ActionNotReadyYet
         let next = get_future_address(role)
-        schedule(role, as_u64(0i128))
+        schedule(role, 0u64)
         if role == 'Admin' { write owner = next } else { write emergency = next }
         return next
     }
@@ -63,7 +63,7 @@
     pub fn revert_transfer_ownership(admin: Address, role_name: Symbol) {
         authorize(admin)
         _ = pending(role_name)
-        schedule(role_name, as_u64(0i128))
+        schedule(role_name, 0u64)
         emit(topics: ['revert_transfer_ownership', role_name], data: unit)
     }
     pub view fn version() -> u32 { return 150 }

@@ -90,14 +90,14 @@ contract LiquidityPoolRouter {
     }
     pub view fn get_tokens_sets_count() -> u128 { return read_or(count,0u128) }
     pub view fn get_tokens(index: u128) -> Vec<Address> { return require sets[index] else ValueNotInitialized }
-    struct Page { start: u128, end: u128, rows: Vec<Tuple<Vec<Address>,Map<Bytes32,Address>>> }
+    struct Page { start: u128, rows: Vec<Tuple<Vec<Address>,Map<Bytes32,Address>>> }
     view fn page(p: Page, i: u32) -> Page {
         let k = p.start+as_u128(wide(i))
         let tokens = get_tokens(k)
         return Page(rows: push(p.rows,tuple(tokens,get_pools(tokens))), ..p)
     }
     pub view fn get_pools_for_tokens_range(start: u128, end: u128) -> Vec<Tuple<Vec<Address>,Map<Bytes32,Address>>> {
-        let p = Page(start: start,end: end,rows: empty_vec::<Tuple<Vec<Address>,Map<Bytes32,Address>>>())
+        let p = Page(start: start,rows: empty_vec::<Tuple<Vec<Address>,Map<Bytes32,Address>>>())
         let n = if end <= start { 0u128 } else { end-start }
         check n <= get_tokens_sets_count() else ValueNotInitialized
         return repeat(as_u32(as_i128(n)),p,page).rows

@@ -1,7 +1,6 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/deep_contract_auth
 contract ContractA {
-    struct ContractContext { contract: Address, fn_name: Symbol, args: Vec<Val> }
-    struct SubContractInvocation { context: ContractContext, sub_invocations: Vec<Val> }
+    use "soro/invocation"
     interface B { fn authorized_fn_b(authorizer: Address, contract_c_address: Address) }
     pub fn call_b(contract_b_address: Address, contract_c_address: Address) {
         /* The immediate caller already authorizes B. Scope the additional

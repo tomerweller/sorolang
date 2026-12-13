@@ -37,7 +37,7 @@
     }
     view fn input(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 {
         check amount_out > 0i128 else InsufficientOutputAmount
-        check reserve_in > 0i128 && reserve_out > 0i128 else InsufficientLiquidity
+        check reserve_in > 0i128 && reserve_out > amount_out else InsufficientLiquidity
         return ceiling(reserve_in * amount_out * 1000i128, (reserve_out - amount_out) * 997i128) + 1i128
     }
 

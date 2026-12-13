@@ -88,7 +88,7 @@ contract Pool {
     struct Allocation { count: u32, shares: Map<u32,u64> }
     fn assign(a: Allocation, m: ReserveEmissionMetadata, i: u32) -> Allocation {
         let id = m.res_index * 2 + m.res_type
-        check m.res_type <= 1 && m.res_index < a.count && wide(m.share) > 0i128 else BadRequest
+        check m.res_type <= 1 && m.res_index < a.count && m.share > 0u64 else BadRequest
         return Allocation(count: a.count, shares: put(a.shares, id, m.share))
     }
     pub fn set_emissions_config(res_emission_metadata: Vec<ReserveEmissionMetadata>) {
@@ -121,7 +121,7 @@ contract Pool {
         touch_res(id)
         let old = require emissions[id] else trap
         let end = if ledger_timestamp > old.expiration { old.expiration } else { ledger_timestamp }
-        return if old.last_time >= old.expiration || ledger_timestamp == old.last_time || wide(old.eps) == 0i128 || supply == 0i128 {
+        return if old.last_time >= old.expiration || ledger_timestamp == old.last_time || old.eps == 0u64 || supply == 0i128 {
             old
         } else {
             record_index(id, ReserveEmissionData(expiration: old.expiration, eps: old.eps,
@@ -170,20 +170,20 @@ contract Pool {
     struct Distribution { shares: Map<u32,u64>, list: Vec<Address>, total: i128, amount: i128 }
     fn sum_enabled(d: Distribution, id: u32, i: u32) -> Distribution {
         let m = metadata_for(get(d.list, id / 2))
-        let n = if m.enabled { wide(lookup(d.shares, id, as_u64(0i128))) } else { 0i128 }
+        let n = if m.enabled { wide(lookup(d.shares, id, 0u64)) } else { 0i128 }
         return Distribution(shares: d.shares, list: d.list, total: d.total + n, amount: d.amount)
     }
     fn schedule(d: Distribution, id: u32, r: Reserve) {
-        let share = mul_div(wide(lookup(d.shares, id, as_u64(0i128))), 10000000i128, d.total)
+        let share = mul_div(wide(lookup(d.shares, id, 0u64)), 10000000i128, d.total)
         let amount = mul_div(share, d.amount, 10000000i128)
         let supply = if id / 2 * 2 == id { r.data.d_supply } else { r.data.b_supply }
         let old = if present(emissions[id]) { advance(id, supply, r.scalar) }
-            else { ReserveEmissionData(expiration: ledger_timestamp, eps: as_u64(0i128), index: 0i128, last_time: ledger_timestamp) }
+            else { ReserveEmissionData(expiration: ledger_timestamp, eps: 0u64, index: 0i128, last_time: ledger_timestamp) }
         let left = if old.expiration > ledger_timestamp {
             mul_div(wide(old.eps), wide(old.expiration) - wide(ledger_timestamp), 10000000i128)
         } else { 0i128 }
         let eps = as_u64((amount + left) * 10000000i128 / 604800i128)
-        let end = plus_seconds(ledger_timestamp, 604800)
+        let end = ledger_timestamp + 604800u64
         let saved = record_index(id, ReserveEmissionData(expiration: end, eps: eps, index: old.index, last_time: ledger_timestamp))
         emit(topics: ['reserve_emission_update'], data: tuple(id, eps, end))
     }
@@ -282,7 +282,7 @@ contract Pool {
             && metadata.r_base >= 1000 && metadata.r_base < 10000000 && metadata.r_one <= metadata.r_two
             && metadata.r_two <= metadata.r_three && metadata.reactivity <= 1000 else InvalidReserveMetadata
         check !present(settings[asset]) || validate_change(asset, metadata) else InvalidReserveMetadata
-        let unlock = if get_config().status == 6 { ledger_timestamp } else { plus_seconds(ledger_timestamp, 604800) }
+        let unlock = if get_config().status == 6 { ledger_timestamp } else { ledger_timestamp + 604800u64 }
         write queue[asset] = QueuedReserveInit(new_config: metadata, unlock_time: unlock)
         extend queue[asset](threshold: 1728000, to: 2073600)
         emit(topics: ['queue_set_reserve', admin], data: tuple(asset, metadata))
@@ -334,11 +334,12 @@ contract Pool {
         return i
     }
     view fn scale(n: u32) -> i128 {
-        let a = if n >= 16 { 10000000000000000i128 } else { 1i128 }
-        let b = if n / 8 == 1 { a * 100000000i128 } else { a }
-        let c = if n / 4 - n / 8 * 2 == 1 { b * 10000i128 } else { b }
-        let d = if n / 2 - n / 4 * 2 == 1 { c * 100i128 } else { c }
-        return if n - n / 2 * 2 == 1 { d * 10i128 } else { d }
+        check n <= 38 else trap
+        let a = if n >= 32 { 100000000000000000000000000000000i128 } else if n >= 16 { 10000000000000000i128 } else { 1i128 }
+        let b = if bit_and(n, 8) != 0 { a * 100000000i128 } else { a }
+        let c = if bit_and(n, 4) != 0 { b * 10000i128 } else { b }
+        let d = if bit_and(n, 2) != 0 { c * 100i128 } else { c }
+        return if bit_and(n, 1) != 0 { d * 10i128 } else { d }
     }
     pub fn get_reserve(asset: Address) -> Reserve {
         let m = metadata_for(asset)
@@ -561,7 +562,7 @@ contract Pool {
     }
     fn price(asset: Address) -> i128 {
         let p = call Oracle(get_config().oracle).lastprice(values('Stellar', asset))
-        check plus_seconds(p.timestamp, 86400) >= ledger_timestamp && p.price > 0i128 else InvalidPrice
+        check p.timestamp + 86400u64 >= ledger_timestamp && p.price > 0i128 else InvalidPrice
         return p.price
     }
     fn value_asset(h: Health, r: Reserve, b: i128, d: i128) -> Health {

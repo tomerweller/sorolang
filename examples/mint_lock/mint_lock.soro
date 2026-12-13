@@ -33,14 +33,14 @@ contract MintLock {
         let spent = stats.consumed_limit + amount
         check spent <= config.limit else DailyLimitInsufficient
         write usage[contract, minter, length, epoch] = MinterStats(consumed_limit: spent)
+        // Upstream passes the epoch-end ledger itself as the relative TTL.
         let end = length * (epoch + 1) - 1
         extend usage[contract, minter, length, epoch](threshold: end, to: end)
     }
-    fn exempt() {}
     pub fn mint(contract: Address, minter: Address, to: Address, amount: i128) {
         auth minter for (contract, to, amount)
         check amount >= 0i128 else NegativeAmount
-        _ = if admin() == minter { exempt() } else { charge(contract, minter, amount) }
+        if admin() != minter { charge(contract, minter, amount) }
         call Token(contract).mint(to, amount)
     }
 }

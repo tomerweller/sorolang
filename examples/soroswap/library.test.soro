@@ -24,6 +24,11 @@ test "get_amount_in" {
     assert env::fails(get_amount_in(1i128,0i128,1i128)) == env::error(302)
     assert env::fails(get_amount_in(1i128,1i128,0i128)) == env::error(302)
 }
+// The pinned SDK traps at equality and returns a negative quote above it.
+test "local::reject_exhausted_reserve" {
+    assert env::fails(get_amount_in(100i128,100i128,100i128)) == env::error(302)
+    assert env::fails(get_amount_in(200i128,100i128,100i128)) == env::error(302)
+}
 test "sort_tokens and pair_for" {
     let a = env::address(1)
     let b = env::address(2)

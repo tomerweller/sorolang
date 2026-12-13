@@ -58,7 +58,7 @@ contract PrivacyPools {
     view fn hash(p: Params, left: Bytes32, right: Bytes32) -> Bytes32 {
         let modulus = hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001")
         check left < modulus && right < modulus else "input exceeds field modulus"
-        let state = vec(from_be(bytes(zero())), from_be(bytes(left)), from_be(bytes(right)))
+        let state = vec(0u256, from_be(bytes(left)), from_be(bytes(right)))
         let result = poseidon(state, 'BLS12_381', 3, 5, 8, 56, p.mds, p.rounds)
         return fixed::<Bytes32>(to_be(get(result, 0)))
     }

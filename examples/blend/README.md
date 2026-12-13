@@ -2,11 +2,7 @@
 
 Soro ports of the three contracts in [Blend v2.0.0](https://github.com/blend-capital/blend-contracts-v2/tree/c19abee5b9be4f49e0cda9057e87d343e5dcc095), under the upstream [AGPL](LICENSE). These are experimental examples.
 
-| Contract | Soro bytes | Published Rust bytes |
-|---|---:|---:|
-| [Pool Factory](factory.soro) | 1,681 | 3,230 |
-| [Pool](pool.soro) | 45,439 | 57,328 |
-| [Backstop](backstop.soro) | 17,845 | 30,772 |
+See the [comparison data](../../conformance/status.json) for the latest recorded WASM sizes of [Pool Factory](factory.soro), [Pool](pool.soro) and [Backstop](backstop.soro). The `modules` entries under `blend/` list Soro bytes first and published Rust bytes second.
 
 From the repository root:
 
@@ -15,7 +11,7 @@ python3 conformance/blend.py
 cargo test --locked --test correctness blend:: -- --ignored
 ```
 
-The downloader checks each release digest. Tests compare the callable ABI, emitted public record fields and individual file sizes. The protocol 30 host then compares outcomes, authorizations, calls, events, storage and expiry after each operation, normalizing the implementation hash.
+The downloader checks each release digest. Tests compare function signatures and the records emitted by Soro, and require each Soro file to be no larger than its Rust counterpart. The protocol 30 host runs both implementations. Tests compare outcomes, authorizations, events, storage and expiry after each traced operation, normalizing the implementation hash.
 
 To inspect modeled CPU instructions and memory bytes for each call, run:
 

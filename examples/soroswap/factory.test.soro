@@ -53,9 +53,10 @@ test "non_authorized_invocation" {
     let b = env::address(2)
     assert initialize(a,env::wasm_hash("pair.soro")) == unit
     env::no_auth()
-    let setter = env::fails(set_fee_to_setter(b))
-    let recipient = env::fails(set_fee_to(b))
-    let enabled = env::fails(set_fees_enabled(true))
+    let denied = env::xdr("000000020000000900000006")
+    assert env::fails(set_fee_to_setter(b)) == denied
+    assert env::fails(set_fee_to(b)) == denied
+    assert env::fails(set_fees_enabled(true)) == denied
     assert fee_to() == a
     assert fee_to_setter() == a
     assert !fees_enabled()

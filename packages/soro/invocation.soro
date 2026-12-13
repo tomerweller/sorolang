@@ -1,0 +1,2 @@
+use "stellar/auth"
+struct SubContractInvocation { context: ContractContext, sub_invocations: Vec<Val> }

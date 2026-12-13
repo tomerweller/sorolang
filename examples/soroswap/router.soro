@@ -33,16 +33,30 @@ contract SoroswapRouter {
     }
     pub view fn get_amount_in(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 {
         check amount_out > 0i128 else LibraryOutput
-        check reserve_in > 0i128 && reserve_out > 0i128 else LibraryLiquidity
+        check reserve_in > 0i128 && reserve_out > amount_out else LibraryLiquidity
         return input(amount_out,reserve_in,reserve_out)
+    }
+    // Each hop must use the library exports so even later failures return 30x.
+    fn library_forward(r: Route, token: Address, i: u32) -> Route {
+        let reserves = get_reserves(r.factory, r.token, token)
+        let out = get_amount_out(get(r.amounts, i), get(reserves, 0), get(reserves, 1))
+        return Route(token: token, amounts: push(r.amounts, out), ..r)
+    }
+    fn library_backward(r: Route, i: u32) -> Route {
+        let token = get(r.path, len(r.path) - 2 - i)
+        let reserves = get_reserves(r.factory, token, r.token)
+        let cost = get_amount_in(get(r.amounts, 0), get(reserves, 0), get(reserves, 1))
+        return Route(token: token, amounts: prepend(r.amounts, cost), ..r)
     }
     pub fn get_amounts_out(factory: Address, amount_in: i128, path: Vec<Address>) -> Vec<i128> {
         check len(path) >= 2 else LibraryPath
-        return outputs(factory,amount_in,path)
+        let r = Route(factory: factory, token: get(path, 0), amounts: vec(amount_in), path: path)
+        return fold(slice(path, 1, len(path)), r, library_forward).amounts
     }
     pub fn get_amounts_in(factory: Address, amount_out: i128, path: Vec<Address>) -> Vec<i128> {
         check len(path) >= 2 else LibraryPath
-        return inputs(factory,amount_out,path)
+        let r = Route(factory: factory, token: get(path, len(path) - 1), amounts: vec(amount_out), path: path)
+        return repeat(len(path)-1, r, library_backward).amounts
     }
     use "soroswap/quotes"
     use "stellar/token"

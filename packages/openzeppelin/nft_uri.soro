@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+// A u32 has at most ten digits. Write at least one, even for token zero.
+struct Digits { remaining: u32, text: Bytes, start: u32 }
+view fn more_digits(d: Digits, i: u32) -> bool { return i == 0 || d.remaining != 0 }
+view fn digit(d: Digits, i: u32) -> Digits {
+    let q = d.remaining / 10
+    let ascii = 48 + (d.remaining - q * 10)
+    let start = 9 - i
+    return Digits(remaining: q, text: set_byte(d.text, start, ascii), start: start)
+}
+view fn compose(prefix: Bytes, id: u32) -> String {
+    let digits = repeat_while(10, Digits(remaining: id, text: bytes("0000000000"), start: 10), more_digits, digit)
+    return utf8(concat(prefix, slice(digits.text, digits.start, 10)))
+}

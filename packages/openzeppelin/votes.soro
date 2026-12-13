@@ -57,15 +57,15 @@ contract OzVotes {
     }
     pub fn get_votes(account: Address) -> u128 { return latest(some(account), num_checkpoints(account)).votes }
     pub fn get_total_supply() -> u128 { return latest(none::<Address>(), read_or(supply_count, 0)).votes }
-    fn bisect(s: Search) -> Search {
+    fn bisect(s: Search, i: u32) -> Search {
         let mid = s.high - (s.high - s.low) / 2
         return if get_checkpoint(s.account, mid).ledger <= s.ledger {
             Search(account: s.account, ledger: s.ledger, low: mid, high: s.high)
         } else { Search(account: s.account, ledger: s.ledger, low: s.low, high: mid - 1) }
     }
-    fn step(s: Search, i: u32) -> Search { return if s.low < s.high { bisect(s) } else { s } }
+    view fn searching(s: Search, i: u32) -> bool { return s.low < s.high }
     fn find(account: Option<Address>, ledger: u32, n: u32) -> u128 {
-        let pos = repeat(32, Search(account: account, ledger: ledger, low: 0, high: n - 1), step)
+        let pos = repeat_while(32, Search(account: account, ledger: ledger, low: 0, high: n - 1), searching, bisect)
         return get_checkpoint(account, pos.low).votes
     }
     fn historical(account: Option<Address>, ledger: u32) -> u128 {

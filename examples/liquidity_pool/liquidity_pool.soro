@@ -54,7 +54,7 @@ contract Pool {
         let b = require rb else trap
         let sell = if buy_a { b } else { a }
         let buy = if buy_a { a } else { b }
-        check buy >= out else trap
+        check out > 0i128 && out < buy else trap
         let cost = sell * out * 1000i128 / ((buy - out) * 997i128) + 1i128
         check cost <= in_max else trap
         let left = require x else trap
@@ -76,7 +76,7 @@ contract Pool {
     pub fn withdraw(to: Address, share_amount: i128, min_a: i128, min_b: i128) -> Tuple<i128,i128> {
         auth to
         let owned = balance_shares(to)
-        check owned >= share_amount else trap
+        check share_amount > 0i128 && owned >= share_amount else trap
         let left = require x else trap
         let right = require y else trap
         let ca = call Token(left).balance(self)

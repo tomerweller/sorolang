@@ -75,15 +75,15 @@
     view fn limb(part: Bytes) -> u256 { return from_be(concat(bytes(hex("00000000")), reverse(part))) }
     view fn address_field(account: Address) -> Bytes32 {
         let s = bytes(strkey(account))
-        let one = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000001")))
-        let iv = from_be(bytes(hex("0000000000000000000000000000000000000000000000030000000000000000")))
+        let one = 1u256
+        let iv = 0x30000000000000000u256
         let state = vec(one, limb(slice(s, 0, 28)), limb(slice(s, 28, 56)), iv)
         let output = poseidon2(state, 'BN254', 4, 5, 8, 56, bn_diag4(), bn_rounds4())
         return fixed::<Bytes32>(to_be(get(output, 0)))
     }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
     view fn identity() -> Bytes64 { return fixed::<Bytes64>(concat(bytes(zero()), bytes(zero()))) }
-    view fn modulus() -> u256 { return from_be(bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"))) }
+    view fn modulus() -> u256 { return 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001u256 }
     struct Point { x: u256, y: u256 }
     view fn coordinates(p: Bytes64) -> Point {
         return Point(x: from_be(slice(bytes(p), 0, 32)), y: from_be(slice(bytes(p), 32, 64)))
@@ -91,11 +91,11 @@
     view fn encode(x: u256, y: u256) -> Bytes64 { return fixed::<Bytes64>(concat(to_be(x), to_be(y))) }
     view fn valid(p: Bytes64) {
         let a = coordinates(p)
-        let b = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000011")))
+        let b = 17u256
         check a.x < modulus() && a.y < modulus() else InvalidPoint
         check p == identity() || bn_fr_mul(a.y, a.y) == bn_fr_sub(bn_fr_mul(bn_fr_mul(a.x, a.x), a.x), b) else InvalidPoint
     }
-    view fn neg(y: u256) -> u256 { return bn_fr_sub(from_be(bytes(zero())), y) }
+    view fn neg(y: u256) -> u256 { return bn_fr_sub(0u256, y) }
     view fn tangent(p: Point) -> u256 {
         let xx = bn_fr_mul(p.x, p.x)
         return bn_fr_mul(bn_fr_add(xx, bn_fr_add(xx, xx)), bn_fr_inv(bn_fr_add(p.y, p.y)))
@@ -123,10 +123,10 @@
         let result = if s.scalar != half * 2i128 { combine(s.result, s.base) } else { s.result }
         return Product(scalar: half, base: if half > 0i128 { combine(s.base, s.base) } else { s.base }, result: result)
     }
-    view fn advance(s: Product, i: u32) -> Product { return if s.scalar > 0i128 { bit(s, i) } else { s } }
+    view fn has_bits(s: Product, i: u32) -> bool { return s.scalar > 0i128 }
     view fn commitment(amount: i128) -> Bytes64 {
         let g = hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")
-        return repeat(127, Product(scalar: amount, base: g, result: identity()), advance).result
+        return repeat_while(127, Product(scalar: amount, base: g, result: identity()), has_bits, bit).result
     }
     event ComplianceConfigChanged('compliance_config_changed') { policy: Option<Address>, sac_passthrough: bool }
     fn configure(config: ComplianceConfig) {

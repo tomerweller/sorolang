@@ -37,6 +37,26 @@ test "liquidity_pool::test::swap_reserve_one_nonzero_other_zero" {
     assert env::fails(swap(env::address(6), false, 1i128, 1i128)) == env::xdr("000000020000000100000006")
 }
 
+test "local::reject_invalid_amounts" {
+    env::mock_auth()
+    let a = env::address(1)
+    let b = env::address(2)
+    let user = env::address(3)
+    assert env::init(a, b) == unit
+    env::mock(a, 'transfer', env::vec(user, self, 100i128), unit)
+    env::mock(b, 'transfer', env::vec(user, self, 100i128), unit)
+    env::mock(a, 'balance', env::vec(self), 100i128)
+    env::mock(b, 'balance', env::vec(self), 100i128)
+    assert deposit(user, 100i128, 0i128, 100i128, 0i128) == unit
+    let trap_error = env::xdr("000000020000000100000006")
+    assert env::fails(swap(user, true, 0i128, 5i128)) == trap_error
+    assert env::fails(swap(user, true, 100i128, 5i128)) == trap_error
+    assert env::fails(withdraw(user, -1i128, 0i128, 0i128)) == trap_error
+    assert env::fails(withdraw(user, 0i128, 0i128, 0i128)) == trap_error
+    assert get_rsrvs() == env::vec(100i128, 100i128)
+    assert balance_shares(user) == 100i128
+}
+
 test "liquidity_pool::test::test" {
     env::mock_auth()
     env::target(env::address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))

@@ -30,6 +30,8 @@ contract MerkleVoting {
     }
     fn yes(n: i128) { write pro = (require pro else trap) + n }
     fn no(n: i128) { write against = (require against else trap) + n }
+    // Upstream accepts a proof from any submitter. The leaf binds the account,
+    // but neither authenticates the submitter nor commits to a vote direction.
     pub fn vote(vote_data: VoteData, proof: Vec<Bytes32>, approve: bool) {
         let expected = require root else RootNotSet
         check !has_voted(vote_data.index) else IndexAlreadyClaimed
