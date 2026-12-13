@@ -30,15 +30,34 @@ contract Quotes {
     pub view fn amount(q: Quote) -> i128 {
         return match q {
             Fixed(n) => n,
-            Tagged(label, n) => n,
+            Tagged(..) => 0i128,
             Missing => 0i128
         }
     }
 }
+test "ignore both tagged fields" {
+    assert amount(Quote.Tagged('USD', 5i128)) == 0i128
+    assert amount(Quote.Fixed(5i128)) == 5i128
+}
 ```
 
-Each case must appear exactly once. Bindings are local to their arm and all arms must produce the same type. The arm `Tagged(..) => 0i128` would ignore both fields. There is no wildcard arm. Construct a case with its qualified name and typed payload, for example `Quote.Tagged('USD', 5i128)`.
+Each case must appear exactly once. Bindings are local to their arm and all arms must produce the same type. To keep the tagged amount instead, write `Tagged(label, n) => n`. There is no wildcard arm. Construct a case with its qualified name and typed payload, for example `Quote.Tagged('USD', 5i128)`.
 
 ## Numeric enums
 
-`enum Rank: u32 { Low = 1, High = 2 }` declares explicit, unique numeric discriminants. Refer to a value as `Rank.Low`. Both numeric and fieldless enums support exhaustive `match`. Unknown numeric discriminants trap. For `Option<T>`, use `match value { Some(x) => x, None => fail Missing }`.
+Numeric enums declare explicit, unique `u32` discriminants. An unknown discriminant traps when matched.
+
+```soro
+contract Rankings {
+    enum Rank: u32 { Low = 1, High = 2 }
+    pub view fn weight(rank: Rank) -> u32 {
+        return match rank { Low => 10, High => 20 }
+    }
+}
+test "weights use the declared cases" {
+    assert weight(Rank.Low) == 10
+    assert weight(Rank.High) == 20
+}
+```
+
+For `Option<T>`, match `Some` and `None` as in the [options example](/language/collections/#options-and-tuples).

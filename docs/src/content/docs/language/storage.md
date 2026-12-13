@@ -47,7 +47,9 @@ For a location `entry` holding `T`:
 | `write entry = value` | Create or replace the stored value |
 | `delete entry` | Remove the entry |
 
-Substitute `limits[owner, spender]` for `entry` to address an indexed value. A bare storage name is not an ordinary local value.
+Substitute `limits[owner, spender]` for `entry` to address an indexed value. Indices are evaluated once, from left to right. A bare storage name is not an ordinary local value.
+
+In `read_or(count, 0) + 1`, the addition runs on both a hit and a miss. Only the second argument of `read_or` is conditional. In contrast, [map lookup](/library/collections/#maps) evaluates its default even when the key exists.
 
 ## Extend a lifetime
 

@@ -18,7 +18,7 @@ const reference = new Set();
 
 try {
   symlinkSync(resolve('../packages'), join(dir, 'packages'), 'dir');
-  for (const path of ['../README.md', ...globSync('src/content/docs/**/*.md{,x}')]) {
+  for (const path of ['../README.md', '../conformance/README.md', ...globSync('src/content/docs/**/*.md{,x}')]) {
     const text = readFileSync(path, 'utf8');
     const tree = parser.parse(text);
     if (path === '../README.md' && !text.includes('```soro\n' + source('src/template.soro').trimEnd() + '\n```')) {
@@ -38,7 +38,9 @@ try {
       const location = `${path}:${node.position.start.line}`;
       const code = expand(node);
       const meta = node.meta ?? '';
-      const paired = previousContract;
+      const paired = meta.startsWith('companion=')
+        ? expand({meta: meta.replace('companion=', 'example=')})
+        : previousContract;
       previousContract = /\bcontract\s+\w+\s*\{/.test(code) ? code : undefined;
       if (meta.startsWith('api=')) {
         missing.delete(meta.slice(4));
@@ -47,7 +49,7 @@ try {
       if (meta === 'fragment' && !/\bcontract\s+\w+\s*\{/.test(code)) return;
       const failure = meta.match(/^compile_fail (.+)$/)?.[1];
       rmSync(companion, { force: true });
-      const isCompanion = meta === 'companion' || (meta.startsWith('example=') && meta.endsWith('.test.soro'));
+      const isCompanion = meta === 'companion' || meta.startsWith('companion=') || (meta.startsWith('example=') && meta.endsWith('.test.soro'));
       if (isCompanion) {
         if (!paired) throw Error(`${location}: missing preceding contract`);
         writeFileSync(file, paired);

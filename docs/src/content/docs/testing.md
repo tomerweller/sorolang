@@ -15,7 +15,7 @@ contract Register {
     pub fn add(n: u32) -> u32 {
         auth (require owner else trap)
         check n > 0 else Empty
-        let next = (read_or(count, 0)) + n
+        let next = read_or(count, 0) + n
         write count = next
         emit(topics: ['added'], data: next)
         return next
@@ -29,7 +29,7 @@ test "records the signer and the new count" {
     assert add(3) == 3
     assert env::auths() == env::vec(env::vec(admin, env::vec(self, 'add', env::vec(3), env::vec())))
     assert env::events() == env::vec(env::vec(self, env::vec('added'), 3))
-    assert env::fails(add(0)) == env::error(1)
+    assert env::fails(add(0)) == env::error(Empty)
     assert env::read('Instance', 'Count') == 3
 }
 ```
@@ -58,7 +58,7 @@ Test helpers use the `env::` namespace. An unqualified call such as `len()` invo
 | --- | --- |
 | `helper:env::address` | Deterministic contract address from a `u32` or a 32-byte hex string |
 | `self`, `unit`, `true`, `false` | Current contract, void and Boolean values |
-| `5`, `5u32`, `5u64`, `5i32`, `5i128` | Integer literals; use the exact argument type |
+| `5`, `0x5u32`, `5u64`, `-5i32`, `5i64`, `5i128`, `5u128` | Integer literals; use the exact argument type |
 | `'topic'`, `"text"`, `helper:env::hex` | Symbol, string and raw bytes |
 | `helper:env::xdr`, `helper:env::to_xdr` | Decode a hex-encoded Soroban value or serialize a value to bytes |
 | `helper:env::vec`, `helper:env::tuple`, `helper:env::map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
@@ -74,7 +74,7 @@ Use `let` for a local binding and `assert` for a Boolean condition. Compare valu
 contract Counter {
     instance n: u32
     pub fn next() -> u32 {
-        let value = (read_or(n, 0)) + 1
+        let value = read_or(n, 0) + 1
         write n = value
         return value
     }
@@ -156,6 +156,8 @@ contract Prices {
 Put this in `main.test.soro`:
 
 ```soro companion
+protocol 30
+
 test "fee rounds down" with internal {
     assert fee(19) == 1
 }

@@ -13,6 +13,7 @@ Collection updates return a value. Keep the result, or the update is lost. See [
 | `values(…) → Vec<Val>` | Raw arguments, possibly heterogeneous or empty |
 | `len(Vec<T>) → u32` | Number of elements |
 | `get(Vec<T>, u32) → T` | Element at an index |
+| `get(Bytes, u32) → u32` | Byte at an index, trapping if out of range |
 | `push(Vec<T>, T)`, `prepend(Vec<T>, T) → Vec<T>` | Insert at end or beginning |
 | `vec_set(Vec<T>, u32, T) → Vec<T>` | Replace the indexed element |
 | `remove(Vec<T>, u32) → Vec<T>` | Delete one element, shifting the suffix left |
@@ -61,6 +62,7 @@ test "lookup" {
 | `unwrap(Option<T>) → T` | Value, trapping on absence |
 | `present(location) → bool` | Existence of a ledger entry |
 | `optional(location) → Option<T>` | Optional storage read |
+| `read_or(location, fallback) → T` | Read a stored value, evaluating the fallback only on absence |
 
 The explicit `some` and `none` constructors support `Address`, `u32`, `i128`, `Symbol`, `String`, `bool`, named records, fixed bytes and single-level vectors of valid elements. For example, `none::<Vec<Bytes32>>()` represents an absent vector, distinct from `some(empty_vec::<Bytes32>())`. Other operations can produce additional option types.
 

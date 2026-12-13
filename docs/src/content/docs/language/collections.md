@@ -21,6 +21,8 @@ test "sum" { assert sum(4) == 7 }
 
 `Map<K,V>` holds typed keys and values. Both can be named types, including a union key. `Unit` is not a valid map key or value. `put(m, k, v)` returns an updated map; it does not mutate `m`. To persist changes, use `write slot = put(m, k, v)`. For per-key ledger lifetimes use [indexed storage](/language/storage/) instead.
 
+Use `get(bytes, i)` for a byte index. Invalid sequence indices trap; `lookup(map, key, fallback)` instead supplies a value for an absent key.
+
 ## Options and tuples
 
 `some(3)` and `none::<u32>()` have type `Option<u32>`. Check `is_some` before `unwrap`, which traps on absence. An optional value from storage is distinct from the storage location itself.
@@ -28,10 +30,18 @@ test "sum" { assert sum(4) == 7 }
 ```soro
 contract Defaults {
     pub view fn read(n: Option<u32>) -> u32 {
-        return if is_some(n) { unwrap(n) } else { 0 }
+        return match n { Some(value) => value, None => 0 }
     }
+    pub view fn empty() -> Map<u32, u32> { return empty_map() }
+}
+test "present and absent" {
+    assert read(7) == 7
+    assert read(unit) == 0
+    assert empty() == env::map()
 }
 ```
+
+When a declared return type or parameter fixes the type, `none()`, `empty_vec()` and `empty_map()` can omit their type arguments. For an untyped local, supply them explicitly: `let scores = empty_map::<u32,u32>()`.
 
 `tuple('USD', 5i128)` constructs a `Tuple<Symbol, i128>`. Tuples take 1–12 elements. Use a literal index for access: `get(tuple(7, true), 1)` returns `true`.
 
@@ -51,5 +61,3 @@ test "powers" {
 ```
 
 Iteration consumes host budget. Bound caller-selected counts and input lengths. For side effects use `unit` as the initial accumulator and return `unit` after each step. See the [collection API](/library/collections/).
-
-Use `get(bytes, i)` for a byte index. Invalid sequence indices trap; `lookup(map, key, fallback)` instead supplies a value for an absent key. When a declared return type or parameter fixes the type, `none()`, `empty_vec()` and `empty_map()` can omit their type arguments.

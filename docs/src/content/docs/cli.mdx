@@ -27,6 +27,8 @@ soro build examples/counter/counter.soro --out target/counter.wasm
 `soro new DIR` fails if the directory already exists. Project dependencies are [local files](/language/modules/#package-imports).
 Pass the contract file to `soro test`. [No test blocks](/testing/#test-discovery) is an error.
 
+`soro fmt` reindents the file and splits semicolon-separated statements onto separate lines. It writes the result only if the compiled WASM is identical.
+
 ## Formal verification
 
 These commands write to standard output and do not invoke Lean. Use Lean 4.36.0 to [check a proof](/verification/).
