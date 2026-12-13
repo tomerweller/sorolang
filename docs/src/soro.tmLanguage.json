@@ -8,7 +8,7 @@
     { "name": "string.quoted.single.soro", "match": "'[^'\\n]*'" },
     { "name": "string.quoted.double.soro", "match": "\"[^\"\\n]*\"" },
     { "name": "constant.numeric.soro", "match": "\\b[0-9][0-9_]*(i32|i128|u32|u64|u128)?\\b" },
-    { "name": "keyword.control.soro", "match": "\\b(fixture|expose|in|protocol)\\b" },
+    { "name": "keyword.control.soro", "match": "\\b(fixture|expose|in|protocol|event|topic|single)\\b" },
     { "name": "constant.language.soro", "match": "\\b(true|false|unit|no_id|self|network_id|ledger_timestamp|ledger_sequence|max_live_until_ledger)\\b" },
     { "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z_0-9]*)", "captures": { "1": { "name": "keyword.control.soro" }, "2": { "name": "entity.name.function.soro" } } },
     { "name": "keyword.control.soro", "match": "\\b(contract|init|pub|view|fn|return|let|if|else|match|struct|enum|union|module|policy|when|always|export|existing|interface|try|call|error|check|require|trap|auth|for|emit|delete|extend|key|persistent|temporary|instance|test|assert)\\b" },

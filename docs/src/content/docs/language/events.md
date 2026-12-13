@@ -7,7 +7,38 @@ title: Events and errors
 
 ## Emit an event
 
-`emit(topics: [topic, …], data: value)` publishes an ordered list of topics and one data value. Consumers can filter by the topics. Keep their order and types stable. Use a record or `tuple(...)` for multiple data fields. `log("message", value)` is a diagnostic, not a contract event. Neither operation belongs in a view.
+Declare an `event` to include its schema in the WASM contract spec. The compiler checks the number and types of arguments to `emit`. The fixed symbols in parentheses come first in the topic list. Supply up to two, or use `()` for none. Then declare any `topic` fields before the data fields.
+
+```soro
+contract Scores {
+    /// A player's score changed.
+    event ScoreChanged('score') {
+        topic player: Address,
+        score: u32
+    }
+
+    /** Publish the latest score. */
+    pub fn update(player: Address, score: u32) {
+        auth player
+        emit ScoreChanged(player, score)
+    }
+}
+```
+
+Here the topics are `['score', player]` and the data is a map keyed by the symbol `'score'`. Like the Rust SDK, event maps omit fields whose value is void, including absent options. To change the data format, add `vec` after the parentheses for a vector in declaration order, or `single` for one value (void if there are no data fields). The `IncrementEvent` above publishes the count directly.
+
+Use `emit(topics: [topic, …], data: value)` for raw events without a spec entry. `log("message", value)` is a diagnostic. Neither logging nor emitting events is allowed in a view.
+
+## Document the contract interface
+
+Write `///` lines or a `/** … */` block before a public function, constructor, parameter, exported type, field, variant, error or event. Each description can contain up to 1,024 UTF-8 bytes. Ordinary `//` and `/* … */` comments stay in the source.
+
+Inspect the embedded `contractspecv0` entries with the Stellar CLI:
+
+```sh
+soro build examples/events.soro
+stellar contract info interface --wasm examples/events.wasm --output json
+```
 
 ## Reject an invocation
 

@@ -749,6 +749,69 @@ impl Checker<'_> {
         mark(e, kind, &t);
         Ok(t)
     }
+    // Lower a checked event to the same topics and payload as a raw emit.
+    // The WASM and Lean backends then share the exact same field order.
+    fn event(&mut self, name: &str, args: &mut Vec<Expr>, at: usize) -> Result<()> {
+        let event = self
+            .c
+            .events
+            .get(name)
+            .ok_or_else(|| (at, format!("unknown event `{name}`")))?;
+        self.args(args, &event.fields, at)?;
+        let mut data = args.split_off(event.topics);
+        let mut prefix = Vec::new();
+        for symbol in &event.prefix {
+            let mut e = Expr {
+                op: format!("'{symbol}'"),
+                args: vec![],
+                at,
+                info: None,
+            };
+            mark(&mut e, Kind::Value, "Symbol");
+            prefix.push(e);
+        }
+        args.splice(..0, prefix);
+        let (op, kind, ty) = match event.format {
+            EventFormat::Single => {
+                if let Some(value) = data.pop() {
+                    args.push(value);
+                    return Ok(());
+                }
+                ("unit".into(), Kind::Builtin, "Unit".into())
+            }
+            EventFormat::Map if data.is_empty() => {
+                ("@empty_map".into(), Kind::Builtin, "AmountMap".into())
+            }
+            EventFormat::Map => (
+                format!("@$event_{name}"),
+                Kind::Construct,
+                format!("$event_{name}"),
+            ),
+            EventFormat::Vec if data.is_empty() => {
+                ("@empty_vec$Val".into(), Kind::Builtin, "Vec<Val>".into())
+            }
+            EventFormat::Vec => {
+                let fields = event.fields[event.topics..]
+                    .iter()
+                    .map(|(_, t)| t.as_str())
+                    .collect::<Vec<_>>();
+                (
+                    "@tuple".into(),
+                    Kind::Construct,
+                    format!("Tuple<{}>", fields.join(",")),
+                )
+            }
+        };
+        let mut payload = Expr {
+            op,
+            args: data,
+            at,
+            info: None,
+        };
+        mark(&mut payload, kind, &ty);
+        args.push(payload);
+        Ok(())
+    }
     fn stmt(&mut self, s: &mut Stmt, f: &Func) -> Result<()> {
         let n = &s.name;
         let a = &mut s.args;
@@ -787,8 +850,12 @@ impl Checker<'_> {
                 self.effects.insert(format!("ttl:{n}"));
             }
             "emit" => {
-                for arg in a {
-                    self.expr(arg)?;
+                if n.is_empty() {
+                    for arg in a {
+                        self.expr(arg)?;
+                    }
+                } else {
+                    self.event(n, a, at)?;
                 }
                 self.effects.insert("emit".into());
             }
@@ -924,6 +991,25 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 .map(String::from)
                 .into(),
         );
+    }
+    for (name, event) in &c.events {
+        if c.records.contains_key(name)
+            || c.enums.contains_key(name)
+            || c.schemas.contains_key(name)
+            || name == "Error"
+            || event.fields.iter().any(|(_, ty)| !valid_type(&c, ty))
+        {
+            return Err((
+                event.at,
+                format!("invalid or conflicting event declaration `{name}`"),
+            ));
+        }
+        if event.format == EventFormat::Map && event.fields.len() > event.topics {
+            c.records.insert(
+                format!("$event_{name}"),
+                event.fields[event.topics..].to_vec(),
+            );
+        }
     }
     let valid = |t: &str| valid_type(&c, t);
     for schema in c.schemas.values() {

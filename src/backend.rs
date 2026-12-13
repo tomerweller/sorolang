@@ -75,7 +75,7 @@ fn spec(c: &Contract, f: &Func) -> Result<Vec<u8>> {
     let mut inputs = vec![];
     for (n, t) in &f.params {
         inputs.push(ScSpecFunctionInputV0 {
-            doc: Default::default(),
+            doc: c.doc(&format!("fn {}.{n}", f.name)),
             name: n
                 .as_str()
                 .try_into()
@@ -89,7 +89,7 @@ fn spec(c: &Contract, f: &Func) -> Result<Vec<u8>> {
         vec![ty(c, &f.output, f.at)?]
     };
     ScSpecEntry::FunctionV0(ScSpecFunctionV0 {
-        doc: Default::default(),
+        doc: c.doc(&format!("fn {}", f.name)),
         name: ScSymbol(f.name.as_str().try_into().unwrap()),
         inputs: inputs.try_into().unwrap(),
         outputs: outputs.try_into().unwrap(),

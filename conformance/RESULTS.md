@@ -14,21 +14,21 @@ Each cell is **Soro / optimized Rust**. Bytes are module size, CPU is modeled in
 | contract_b | last | 273 / 688 | 141,013 / 414,368 | 152,668 / 2,254,194 | 4 / 4 | 0 / 0 |
 | custom_types | last | 513 / 1,164 | 104,017 / 253,512 | 80,531 / 1,198,194 | 2 / 2 | 0 / 0 |
 | errors | last | 340 / 748 | 86,558 / 220,935 | 78,045 / 1,128,638 | 2 / 2 | 0 / 0 |
-| events | last | 300 / 916 | 115,154 / 255,420 | 81,513 / 1,198,522 | 2 / 2 | 1 / 1 |
+| events | last | 461 / 916 | 115,172 / 255,420 | 81,671 / 1,198,522 | 2 / 2 | 1 / 1 |
 | hello_world | last | 231 / 626 | 95,657 / 224,763 | 144,111 / 1,194,294 | 2 / 2 | 0 / 0 |
 | increment | last | 276 / 613 | 100,055 / 241,472 | 79,914 / 1,131,231 | 2 / 2 | 1 / 1 |
 | liquidity_pool | deposit | 4,554 / 8,862 | 842,920 / 981,511 | 255,302 / 1,300,383 | 13 / 13 | 7 / 7 |
 | liquidity_pool | swap | 4,554 / 8,862 | 941,125 / 935,245 | 248,566 / 1,291,981 | 10 / 10 | 6 / 6 |
 | liquidity_pool | withdraw | 4,554 / 8,862 | 878,749 / 997,522 | 252,710 / 1,298,160 | 11 / 11 | 7 / 7 |
 | timelock | claim | 1,623 / 3,005 | 441,920 / 601,542 | 197,587 / 1,251,281 | 8 / 8 | 4 / 4 |
-| token | approve | 4,542 / 6,788 | 388,843 / 480,046 | 187,512 / 1,233,064 | 5 / 5 | 2 / 2 |
-| token | balance | 4,542 / 6,788 | 334,864 / 422,943 | 175,981 / 1,221,549 | 3 / 3 | 0 / 0 |
-| token | burn | 4,542 / 6,788 | 402,172 / 494,321 | 184,476 / 1,229,249 | 5 / 5 | 2 / 2 |
-| token | mint | 4,542 / 6,788 | 395,580 / 487,557 | 186,959 / 1,231,860 | 5 / 5 | 2 / 2 |
-| token | transfer | 4,542 / 6,788 | 464,876 / 557,823 | 192,814 / 1,236,003 | 6 / 6 | 3 / 3 |
+| token | approve | 5,092 / 6,788 | 388,789 / 480,046 | 187,859 / 1,233,064 | 5 / 5 | 2 / 2 |
+| token | balance | 5,092 / 6,788 | 334,810 / 422,943 | 176,328 / 1,221,549 | 3 / 3 | 0 / 0 |
+| token | burn | 5,092 / 6,788 | 402,118 / 494,321 | 184,823 / 1,229,249 | 5 / 5 | 2 / 2 |
+| token | mint | 5,092 / 6,788 | 395,526 / 487,557 | 187,306 / 1,231,860 | 5 / 5 | 2 / 2 |
+| token | transfer | 5,092 / 6,788 | 464,474 / 557,823 | 193,161 / 1,236,003 | 6 / 6 | 3 / 3 |
 | ttl | last | 511 / 1,355 | 18,639 / 18,639 | 2,843 / 2,843 | 3 / 3 | 0 / 0 |
 
-Median Soro/Rust: bytes per module **45.5%**, CPU per operation **81.0%**, memory per operation **15.2%**.
+Median Soro/Rust: bytes per module **46.7%**, CPU per operation **81.0%**, memory per operation **15.2%**.
 
 ## Source
 
@@ -44,13 +44,13 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 | custom_types | 12 / 27 | 72 / 189 |
 | deployer | 14 / 42 | 98 / 300 |
 | errors | 10 / 26 | 44 / 195 |
-| events | 9 / 19 | 48 / 149 |
+| events | 10 / 19 | 52 / 149 |
 | hello_world | 5 / 10 | 27 / 75 |
 | increment | 9 / 16 | 45 / 141 |
 | liquidity_pool | 92 / 254 | 927 / 1,989 |
 | old_contract | 27 / 60 | 160 / 454 |
 | timelock | 28 / 88 | 236 / 527 |
-| token | 122 / 308 | 1,102 / 2,171 |
+| token | 122 / 308 | 1,045 / 2,171 |
 | ttl | 13 / 29 | 98 / 209 |
 
 Median reduction: **57.2%** lines and **54.3%** tokens.
@@ -71,14 +71,14 @@ One row per deployable module, including both members of caller/callee, deployer
 | custom_types | 513 | 1,164 | -55.9% |
 | deployer | 485 | 1,043 | -53.5% |
 | errors | 340 | 748 | -54.5% |
-| events | 300 | 916 | -67.2% |
+| events | 461 | 916 | -49.7% |
 | hello_world | 231 | 626 | -63.1% |
 | increment | 276 | 613 | -55.0% |
 | liquidity_pool | 4,554 | 8,862 | -48.6% |
 | new_contract | 725 | 1,446 | -49.9% |
 | old_contract | 461 | 980 | -53.0% |
 | timelock | 1,623 | 3,005 | -46.0% |
-| token | 4,542 | 6,788 | -33.1% |
+| token | 5,092 | 6,788 | -25.0% |
 | ttl | 511 | 1,355 | -62.3% |
 
-Soro is smaller in **19 of 19** pairs. Median reduction **53.5%**. Summing files: **21,285 vs 40,628 bytes** (47.6% smaller).
+Soro is smaller in **19 of 19** pairs. Median reduction **53.3%**. Summing files: **21,996 vs 40,628 bytes** (45.9% smaller).

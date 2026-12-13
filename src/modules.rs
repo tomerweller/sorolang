@@ -145,6 +145,20 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
                 return Err((at, "module interface collision".into()));
             }
         }
+        for (n, mut event) in m.events {
+            event.at = at;
+            if c.events.insert(n, event).is_some() {
+                return Err((at, "module event collision".into()));
+            }
+        }
+        for (key, doc) in m.docs {
+            if let Some(method) = key.strip_prefix("fn ")
+                && !exports.contains(method.split('.').next().unwrap())
+            {
+                continue;
+            }
+            c.docs.insert(key, doc);
+        }
         for (n, schema) in m.schemas {
             if c.enums.contains_key(&n)
                 || c.records.contains_key(&n)
@@ -212,7 +226,9 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             f.name = names[&format!("@{original}")][1..].into();
             for s in &mut f.body {
                 s.at = at;
-                if let Some(n) = names.get(&s.name) {
+                if s.op != "emit"
+                    && let Some(n) = names.get(&s.name)
+                {
                     s.name = n.clone()
                 }
                 for e in &mut s.args {

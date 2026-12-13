@@ -3,8 +3,15 @@ contract ReferenceToken {
     struct TokenMetadata { decimal: u32, name: String, symbol: String }
     struct AllowanceDataKey { from: Address, spender: Address }
     struct AllowanceValue { amount: i128, live_until_ledger: u32 }
-    struct Payment { amount: i128, to_muxed_id: OptionalId }
-    struct PlainPayment { amount: i128 }
+    event MintWithAmountOnly('mint') single { topic to: Address, amount: i128 }
+    event SetAdmin('set_admin') single { topic admin: Address, new_admin: Address }
+    event Burn('burn') single { topic from: Address, amount: i128 }
+    event Approve('approve') vec {
+        topic from: Address, topic spender: Address, amount: i128, live_until_ledger: u32
+    }
+    event Transfer('transfer') {
+        topic from: Address, topic to: Address, to_muxed_id: OptionalId, amount: i128
+    }
     instance owner: Address key ['Admin']
     instance metadata: TokenMetadata key 'METADATA'
     persistent balances[Address]: i128 key 'Balance'
@@ -44,14 +51,14 @@ contract ReferenceToken {
         auth require owner else trap
         renew()
         credit(to, amount)
-        emit(topics: ['mint', to], data: amount)
+        emit MintWithAmountOnly(to, amount)
     }
     pub fn set_admin(new_admin: Address) {
         let admin = require owner else trap
         auth admin
         renew()
         owner = new_admin
-        emit(topics: ['set_admin', admin], data: new_admin)
+        emit SetAdmin(admin, new_admin)
     }
     pub view fn get_allowance(from: Address, spender: Address) -> Option<AllowanceValue> {
         return optional(approvals[AllowanceDataKey(from, spender)])
@@ -77,7 +84,7 @@ contract ReferenceToken {
         check amount >= 0i128 else trap
         renew()
         grant(AllowanceDataKey(from, spender), amount, live_until_ledger)
-        emit(topics: ['approve', from, spender], data: tuple(amount, live_until_ledger))
+        emit Approve(from, spender, amount, live_until_ledger)
     }
     fn spend(from: Address, spender: Address, amount: i128) {
         auth spender
@@ -99,26 +106,19 @@ contract ReferenceToken {
         take(from, amount)
         let to = address(to_muxed)
         credit(to, amount)
-        let id = muxed_id(to_muxed)
-        let sent = if id == no_id { plain(from, to, amount) } else { muxed(from, to, amount, id) }
-    }
-    fn plain(from: Address, to: Address, amount: i128) {
-        emit(topics: ['transfer', from, to], data: PlainPayment(amount))
-    }
-    fn muxed(from: Address, to: Address, amount: i128, id: OptionalId) {
-        emit(topics: ['transfer', from, to], data: Payment(amount, id))
+        emit Transfer(from, to, muxed_id(to_muxed), amount)
     }
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(from, spender, amount)
         credit(to, amount)
-        plain(from, to, amount)
+        emit Transfer(from, to, no_id, amount)
     }
     pub fn burn(from: Address, amount: i128) {
         take(from, amount)
-        emit(topics: ['burn', from], data: amount)
+        emit Burn(from, amount)
     }
     pub fn burn_from(spender: Address, from: Address, amount: i128) {
         spend(from, spender, amount)
-        emit(topics: ['burn', from], data: amount)
+        emit Burn(from, amount)
     }
 }

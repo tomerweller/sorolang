@@ -5,6 +5,125 @@ use soroban_env_host::{
 use wasmparser::{Parser, Payload};
 
 #[test]
+fn documentation_and_event_only_types_reach_the_wasm_spec() {
+    use soroban_env_host::xdr::{Limited, ScSpecEventDataFormat, ScSpecEventParamLocationV0};
+    let source = r#"
+    contract Changes {
+        /** Saved state. */
+        struct Snapshot {
+            /// New count.
+            count: u32
+        }
+        /// Cannot decrease.
+        error Decrease = 1
+        /** Count changed.
+         * Includes the new state. */
+        event Changed('change') {
+            /// Sequence number.
+            topic seq: u32,
+            state: Snapshot
+        }
+        /// Internal only.
+        fn internal() {}
+        /// Publish a change.
+        /// Résumé.
+        pub fn publish(
+            /// Next count.
+            n: u32
+        ) {
+            emit Changed(n, Snapshot(n))
+        }
+    }
+    test "published map" {
+        assert publish(7) == unit
+        assert events() == vec(vec(self, vec('change', 7), map('state', map('count', 7))))
+    }"#;
+    let wasm = soro::compile(source).unwrap();
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+    let mut entries = vec![];
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::CustomSection(s) = payload.unwrap()
+            && s.name() == "contractspecv0"
+        {
+            let mut data = s.data();
+            while !data.is_empty() {
+                entries.push(
+                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap(),
+                );
+            }
+        }
+    }
+    let [
+        ScSpecEntry::UdtStructV0(record),
+        ScSpecEntry::UdtErrorEnumV0(errors),
+        ScSpecEntry::EventV0(event),
+        ScSpecEntry::FunctionV0(function),
+    ] = entries.as_slice()
+    else {
+        panic!("unexpected public spec: {entries:?}")
+    };
+    assert_eq!(record.doc.as_slice(), b"Saved state.");
+    assert_eq!(record.fields[0].doc.as_slice(), b"New count.");
+    assert_eq!(errors.cases[0].doc.as_slice(), b"Cannot decrease.");
+    assert_eq!(
+        event.doc.as_slice(),
+        b"Count changed.\nIncludes the new state."
+    );
+    assert_eq!(event.params[0].doc.as_slice(), b"Sequence number.");
+    assert_eq!(
+        event.params[0].location,
+        ScSpecEventParamLocationV0::TopicList
+    );
+    assert_eq!(event.params[1].location, ScSpecEventParamLocationV0::Data);
+    assert_eq!(event.data_format, ScSpecEventDataFormat::Map);
+    assert_eq!(
+        function.doc.as_slice(),
+        "Publish a change.\nRésumé.".as_bytes()
+    );
+    assert_eq!(function.inputs[0].doc.as_slice(), b"Next count.");
+}
+
+#[test]
+fn only_map_events_omit_absent_fields() {
+    let source = r#"
+    contract State {
+        event Sparse('map') { previous: Option<u32>, next: u32 }
+        event Ordered('vec') vec { previous: Option<u32>, next: u32 }
+        pub fn publish() {
+            emit Sparse(none::<u32>(), 1)
+            emit Sparse(some(1), 2)
+            emit Ordered(none::<u32>(), 1)
+        }
+    }
+    test "wire formats" {
+        assert publish() == unit
+        assert events() == vec(
+            vec(self, vec('map'), map('next', 1)),
+            vec(self, vec('map'), map('previous', 1, 'next', 2)),
+            vec(self, vec('vec'), vec(unit, 1)))
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn event_declarations_enforce_the_published_shape() {
+    for (declaration, call) in [
+        ("event A('a') single { n: u32 }", "emit A(true)"),
+        ("event A('a') vec { topic n: u32 }", "emit A()"),
+        ("event A('a', 'b', 'c') {}", "emit A()"),
+        ("event A() single { a: u32, b: u32 }", "emit A(1, 2)"),
+        ("event A() { a: u32, topic b: u32 }", "emit A(1, 2)"),
+        ("event A() { a: u32, a: u32 }", "emit A(1, 2)"),
+        ("event A() {}", "emit Unknown()"),
+    ] {
+        let source = format!("contract C {{ {declaration} pub fn f() {{ {call} }} }}");
+        assert!(soro::compile(&source).is_err(), "{source}");
+    }
+    let source = format!("contract C {{ /// {}\npub fn f() {{}} }}", "é".repeat(513));
+    assert!(soro::compile(&source).unwrap_err().contains("1024 bytes"));
+}
+
+#[test]
 fn host_executes_tagged_u32_exports() {
     for value in [42, 0, u32::MAX] {
         let wasm = soro::constant_contract("answer", value).unwrap();

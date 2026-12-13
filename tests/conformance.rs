@@ -45,7 +45,34 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
     let src = std::fs::read_to_string(format!("examples/{name}.soro")).unwrap();
     let bytes = soro::compile(&src).unwrap();
     if std::env::var_os("SORO_DIFFERENTIAL").is_some() {
-        let limit = wasm(case, true).len();
+        let reference = wasm(case, true);
+        let limit = reference.len();
+        if matches!(case, "events" | "token") {
+            let spec = |module: &[u8]| {
+                use soroban_env_host::xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
+                let mut entries = std::vec::Vec::new();
+                for section in wasmparser::Parser::new(0).parse_all(module) {
+                    if let wasmparser::Payload::CustomSection(s) = section.unwrap()
+                        && s.name() == "contractspecv0"
+                    {
+                        let mut data = s.data();
+                        while !data.is_empty() {
+                            let entry =
+                                ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
+                                    .unwrap();
+                            if case == "events" || matches!(entry, ScSpecEntry::EventV0(_)) {
+                                entries.push(entry);
+                            }
+                        }
+                    }
+                }
+                entries.sort();
+                entries
+            };
+            let expected = spec(&reference);
+            assert!(!expected.is_empty());
+            assert_eq!(spec(&bytes), expected);
+        }
         assert!(
             bytes.len() <= limit,
             "{case}: {} bytes exceeds optimized Rust {limit}",

@@ -10,13 +10,13 @@ contract CustomTypesContract {
         admin: Address, a64: u64, assets_vec: Vec<ComplexEnum2>, base_asset: ComplexEnum2,
         a32: u32, b32: u32, c32: u32, complex_enum3: ComplexEnum3
     }
-    struct AuthData { world: Symbol }
+    event AuthEvent('auth') { topic hello: Address, world: Symbol }
     error NumberMustBeOdd = 1
     persistent counter: u32 key 'COUNTER'
     pub view fn hello(hello: Symbol) -> Symbol { return hello }
     pub fn auth(addr: Address, world: Symbol) -> Address {
         auth addr
-        emit(topics: ['auth', addr], data: AuthData(world))
+        emit AuthEvent(addr, world)
         return addr
     }
     pub view fn get_count() -> u32 { return counter ?? 0 }

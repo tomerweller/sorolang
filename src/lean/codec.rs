@@ -22,7 +22,16 @@ pub(super) fn encoder(c: &Contract, n: &str, out: &mut String) {
                 format!("(Val.text \"Symbol\" {}, {value})", quoted(key))
             })
             .collect::<Vec<_>>();
-        writeln!(out, "  Val.dict [{}]", pairs.join(", ")).unwrap();
+        if n.starts_with("$event_") {
+            writeln!(
+                out,
+                "  Val.dict ([{}].filter (fun p => match p.2 with | .unit => false | _ => true))",
+                pairs.join(", ")
+            )
+            .unwrap();
+        } else {
+            writeln!(out, "  Val.dict [{}]", pairs.join(", ")).unwrap();
+        }
     } else if let Some(Schema::Tuple(fields)) = c.schemas.get(n) {
         let xs = fields
             .iter()

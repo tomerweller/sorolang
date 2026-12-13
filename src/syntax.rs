@@ -1,4 +1,23 @@
 use crate::Result;
+use soroban_env_common::xdr::{SC_SPEC_DOC_LIMIT, StringM};
+use std::collections::BTreeMap;
+
+pub type Doc = StringM<SC_SPEC_DOC_LIMIT>;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum EventFormat {
+    Map,
+    Vec,
+    Single,
+}
+
+pub struct Event {
+    pub at: usize,
+    pub prefix: Vec<String>,
+    pub fields: Vec<(String, String)>,
+    pub topics: usize,
+    pub format: EventFormat,
+}
 
 #[derive(Clone, Debug)]
 pub struct Expr {
@@ -30,6 +49,8 @@ pub struct Func {
 #[derive(Default)]
 pub struct Contract {
     pub name: String,
+    pub docs: BTreeMap<String, Doc>,
+    pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
     pub tests: Vec<(String, Vec<Expr>)>,
     pub modules: std::collections::BTreeMap<String, (String, usize, bool)>,
@@ -46,6 +67,9 @@ pub struct Contract {
 }
 
 impl Contract {
+    pub fn doc(&self, key: &str) -> Doc {
+        self.docs.get(key).cloned().unwrap_or_default()
+    }
     // Matching inspects the leading symbol without binding the payload.
     pub fn variants(&self, name: &str) -> Option<Vec<String>> {
         match self.schemas.get(name) {
@@ -84,12 +108,18 @@ pub struct Storage {
 
 struct Parser<'a> {
     tokens: Vec<(&'a str, usize)>,
+    docs: BTreeMap<usize, String>,
     pos: usize,
     depth: usize,
 }
 
 pub fn lex(src: &str) -> Result<Vec<(&str, usize)>> {
+    scan(src, &mut BTreeMap::new())
+}
+
+fn scan<'a>(src: &'a str, docs: &mut BTreeMap<usize, String>) -> Result<Vec<(&'a str, usize)>> {
     let mut tokens = vec![];
+    let mut pending = Vec::new();
     let mut i = 0;
     let bytes = src.as_bytes();
     while i < bytes.len() {
@@ -101,6 +131,14 @@ pub fn lex(src: &str) -> Result<Vec<(&str, usize)>> {
         }
         if src[start..].starts_with("//") {
             i = src[start..].find('\n').map_or(src.len(), |n| start + n);
+            if let Some(text) = src[start..i]
+                .strip_prefix("///")
+                .filter(|v| !v.starts_with('/'))
+            {
+                pending.push(text.trim());
+            } else {
+                pending.clear();
+            }
             continue;
         }
         if bytes[start..].starts_with(b"/*") {
@@ -120,7 +158,20 @@ pub fn lex(src: &str) -> Result<Vec<(&str, usize)>> {
                 }
                 i += 2;
             }
+            let text = &src[start + 2..i - 2];
+            if let Some(doc) = text.strip_prefix('*').filter(|v| !v.starts_with('*')) {
+                pending.extend(doc.trim().lines().map(|line| {
+                    let line = line.trim();
+                    line.strip_prefix('*').unwrap_or(line).trim()
+                }));
+            } else {
+                pending.clear();
+            }
             continue;
+        }
+        if !pending.is_empty() {
+            docs.insert(start, pending.join("\n"));
+            pending.clear();
         }
         if b.is_ascii_alphanumeric() || b == b'_' {
             while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
@@ -148,9 +199,11 @@ pub fn lex(src: &str) -> Result<Vec<(&str, usize)>> {
     Ok(tokens)
 }
 pub fn parse(src: &str) -> Result<Contract> {
-    let tokens = lex(src)?;
+    let mut docs = BTreeMap::new();
+    let tokens = scan(src, &mut docs)?;
     Parser {
         tokens,
+        docs,
         pos: 0,
         depth: 0,
     }
@@ -158,6 +211,18 @@ pub fn parse(src: &str) -> Result<Contract> {
 }
 
 impl<'a> Parser<'a> {
+    fn document(&mut self, c: &mut Contract, at: usize, key: String) -> Result<()> {
+        if let Some(text) = self.docs.remove(&at) {
+            let doc = text.as_str().try_into().map_err(|_| {
+                (
+                    at,
+                    format!("documentation exceeds {SC_SPEC_DOC_LIMIT} bytes"),
+                )
+            })?;
+            c.docs.insert(key, doc);
+        }
+        Ok(())
+    }
     fn token(&self) -> &'a str {
         self.tokens[self.pos].0
     }
@@ -241,22 +306,29 @@ impl<'a> Parser<'a> {
         }
         Ok(n)
     }
-    fn payload(&mut self) -> Result<Vec<String>> {
+    fn payload(&mut self, c: &mut Contract, owner: Option<&str>) -> Result<Vec<String>> {
         self.need("(")?;
-        let mut types = vec![self.type_name()?];
-        while self.eat(",") {
+        let mut types = vec![];
+        loop {
+            if let Some(name) = owner {
+                self.document(c, self.at(), format!("type {name}.{}", types.len()))?;
+            }
             types.push(self.type_name()?);
+            if !self.eat(",") {
+                break;
+            }
         }
         self.need(")")?;
         Ok(types)
     }
-    fn params(&mut self) -> Result<Vec<(String, String)>> {
+    fn params(&mut self, c: &mut Contract, owner: &str) -> Result<Vec<(String, String)>> {
         let mut items = vec![];
         self.need("(")?;
         if !self.eat(")") {
             loop {
                 let at = self.at();
                 let name = self.ident()?;
+                self.document(c, at, format!("fn {owner}.{name}"))?;
                 if items.iter().any(|(n, _)| *n == name) {
                     return Err((at, "duplicate parameter".into()));
                 }
@@ -270,6 +342,89 @@ impl<'a> Parser<'a> {
         }
         Ok(items)
     }
+    fn event(&mut self, c: &mut Contract, at: usize) -> Result<()> {
+        let name = self.ident()?;
+        self.document(c, at, format!("event {name}"))?;
+        self.need("(")?;
+        let mut prefix = vec![];
+        if !self.eat(")") {
+            loop {
+                let Some(symbol) = self
+                    .token()
+                    .strip_prefix('\'')
+                    .and_then(|s| s.strip_suffix('\''))
+                else {
+                    return Err((self.at(), "expected event prefix symbol".into()));
+                };
+                if prefix.len() == 2
+                    || symbol.len() > 32
+                    || !symbol
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                {
+                    return Err((
+                        self.at(),
+                        "expected at most two valid event prefix symbols".into(),
+                    ));
+                }
+                prefix.push(symbol.to_owned());
+                self.pos += 1;
+                if self.eat(")") {
+                    break;
+                }
+                self.need(",")?;
+            }
+        }
+        let format = if self.eat("single") {
+            EventFormat::Single
+        } else if self.eat("vec") {
+            EventFormat::Vec
+        } else {
+            EventFormat::Map
+        };
+        self.need("{")?;
+        let mut fields = vec![];
+        let mut topics = 0;
+        while !self.eat("}") {
+            let pos = self.at();
+            if self.eat("topic") {
+                if topics != fields.len() {
+                    return Err((pos, "event topics must precede data fields".into()));
+                }
+                topics += 1;
+            }
+            let field = self.ident()?;
+            if field.len() > 30 || fields.iter().any(|(n, _)| n == &field) {
+                return Err((pos, "invalid or duplicate event field".into()));
+            }
+            self.document(c, pos, format!("event {name}.{field}"))?;
+            self.need(":")?;
+            fields.push((field, self.type_name()?));
+            if !self.eat(",") {
+                self.need("}")?;
+                break;
+            }
+        }
+        if format == EventFormat::Single && fields.len() > topics + 1 {
+            return Err((at, "single event accepts at most one data field".into()));
+        }
+        if c.events
+            .insert(
+                name,
+                Event {
+                    at,
+                    prefix,
+                    fields,
+                    topics,
+                    format,
+                },
+            )
+            .is_some()
+        {
+            return Err((at, "duplicate event".into()));
+        }
+        Ok(())
+    }
     fn contract(mut self) -> Result<Contract> {
         let mut c = Contract::default();
         self.need("contract")?;
@@ -277,6 +432,10 @@ impl<'a> Parser<'a> {
         self.need("{")?;
         while !self.eat("}") {
             let at = self.at();
+            if self.eat("event") {
+                self.event(&mut c, at)?;
+                continue;
+            }
             if self.eat("module") {
                 let alias = self.ident()?;
                 self.need("=")?;
@@ -335,7 +494,7 @@ impl<'a> Parser<'a> {
                 while !self.eat("}") {
                     self.need("fn")?;
                     let name = self.ident()?;
-                    let params = self.params()?;
+                    let params = self.params(&mut c, &format!("{interface}.{name}"))?;
                     let output = if self.eat("->") {
                         self.type_name()?
                     } else {
@@ -360,6 +519,7 @@ impl<'a> Parser<'a> {
             }
             if self.eat("error") {
                 let name = self.ident()?;
+                self.document(&mut c, at, format!("error {name}"))?;
                 self.need("=")?;
                 let code = self
                     .token()
@@ -379,6 +539,7 @@ impl<'a> Parser<'a> {
                     self.need("enum")?
                 }
                 let n = self.ident()?;
+                self.document(&mut c, at, format!("type {n}"))?;
                 if c.records.contains_key(&n)
                     || c.enums.contains_key(&n)
                     || c.schemas.contains_key(&n)
@@ -419,7 +580,8 @@ impl<'a> Parser<'a> {
                     return Err((at, "duplicate or reserved type".into()));
                 }
                 if record && self.token() == "(" {
-                    c.schemas.insert(n, Schema::Tuple(self.payload()?));
+                    let types = self.payload(&mut c, Some(&n))?;
+                    c.schemas.insert(n, Schema::Tuple(types));
                     continue;
                 }
                 if union || (!record && self.eat(":")) {
@@ -431,13 +593,15 @@ impl<'a> Parser<'a> {
                     let mut numbers = vec![];
                     let mut seen = std::collections::BTreeSet::new();
                     loop {
+                        let pos = self.at();
                         let tag = self.ident()?;
+                        self.document(&mut c, pos, format!("type {n}.{tag}"))?;
                         if !seen.insert(tag.clone()) {
                             return Err((at, "duplicate variant".into()));
                         }
                         if union {
                             let fields = if self.token() == "(" {
-                                self.payload()?
+                                self.payload(&mut c, None)?
                             } else {
                                 vec![]
                             };
@@ -472,7 +636,9 @@ impl<'a> Parser<'a> {
                 self.need("{")?;
                 let mut fields = vec![];
                 loop {
+                    let pos = self.at();
                     let field = self.ident()?;
+                    self.document(&mut c, pos, format!("type {n}.{field}"))?;
                     if field.len() > 30 || fields.iter().any(|(f, _)| f == &field) {
                         return Err((at, "invalid or duplicate field".into()));
                     }
@@ -579,7 +745,8 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
-            let params = self.params()?;
+            self.document(&mut c, at, format!("fn {name}"))?;
+            let params = self.params(&mut c, &name)?;
             let output = if self.eat("->") {
                 if init {
                     return Err((at, "constructor must not return a value".into()));
@@ -727,6 +894,11 @@ impl<'a> Parser<'a> {
                 return Ok(Stmt { op, name, args, at });
             }
             "emit" => {
+                if self.token() != "(" {
+                    name = self.ident()?;
+                    let args = self.args()?;
+                    return Ok(Stmt { op, name, args, at });
+                }
                 self.need("(")?;
                 self.need("topics")?;
                 self.need(":")?;

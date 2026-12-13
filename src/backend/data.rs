@@ -8,12 +8,16 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         work.push(f.output.as_str());
         work.extend(f.params.iter().map(|(_, t)| t.as_str()));
     }
+    for event in c.events.values() {
+        work.extend(event.fields.iter().map(|(_, t)| t.as_str()));
+    }
     while let Some(t) = work.pop() {
         if !visible.insert(t) {
             continue;
         }
         if let Some(inner) = t.split_once('<').and_then(|(_, s)| s.strip_suffix('>')) {
-            work.extend(inner.split(','));
+            // Nested containers may refer to types that are only used in events.
+            work.extend(inner.split(['<', '>', ',']).filter(|s| !s.is_empty()));
         }
         if let Some(fields) = c.records.get(t) {
             work.extend(fields.iter().map(|(_, ty)| ty.as_str()));
@@ -33,12 +37,13 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
                 let mut fields = vec![];
                 for (i, t) in types.iter().enumerate() {
                     fields.push(ScSpecUdtStructFieldV0 {
-                        doc: Default::default(),
+                        doc: c.doc(&format!("type {n}.{i}")),
                         name: i.to_string().as_str().try_into().unwrap(),
                         type_: ty(c, t, 0)?,
                     });
                 }
                 ScSpecEntry::UdtStructV0(ScSpecUdtStructV0 {
+                    doc: c.doc(&format!("type {n}")),
                     name,
                     fields: fields.try_into().unwrap(),
                     ..Default::default()
@@ -50,10 +55,11 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
                     .map(|(tag, value)| ScSpecUdtEnumCaseV0 {
                         name: tag.as_str().try_into().unwrap(),
                         value: *value,
-                        doc: Default::default(),
+                        doc: c.doc(&format!("type {n}.{tag}")),
                     })
                     .collect::<Vec<_>>();
                 ScSpecEntry::UdtEnumV0(ScSpecUdtEnumV0 {
+                    doc: c.doc(&format!("type {n}")),
                     name,
                     cases: cases.try_into().unwrap(),
                     ..Default::default()
@@ -63,7 +69,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
                 let mut cases = vec![];
                 for (tag, fields) in variants {
                     let name = tag.as_str().try_into().unwrap();
-                    let doc = Default::default();
+                    let doc = c.doc(&format!("type {n}.{tag}"));
                     cases.push(if fields.is_empty() {
                         ScSpecUdtUnionCaseV0::VoidV0(ScSpecUdtUnionCaseVoidV0 { name, doc })
                     } else {
@@ -79,6 +85,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
                     });
                 }
                 ScSpecEntry::UdtUnionV0(ScSpecUdtUnionV0 {
+                    doc: c.doc(&format!("type {n}")),
                     name,
                     cases: cases.try_into().unwrap(),
                     ..Default::default()
@@ -93,13 +100,14 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         let mut spec = vec![];
         for (field, t) in fields {
             spec.push(ScSpecUdtStructFieldV0 {
-                doc: Default::default(),
+                doc: c.doc(&format!("type {n}.{field}")),
                 name: field.as_str().try_into().unwrap(),
                 type_: ty(c, t, 0)?,
             });
         }
         spec.sort_by(|a, b| a.name.cmp(&b.name));
         entries.push(ScSpecEntry::UdtStructV0(ScSpecUdtStructV0 {
+            doc: c.doc(&format!("type {n}")),
             name: n.as_str().try_into().unwrap(),
             fields: spec.try_into().unwrap(),
             ..Default::default()
@@ -114,11 +122,12 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
             .map(|v| {
                 ScSpecUdtUnionCaseV0::VoidV0(ScSpecUdtUnionCaseVoidV0 {
                     name: v.as_str().try_into().unwrap(),
-                    doc: Default::default(),
+                    doc: c.doc(&format!("type {n}.{v}")),
                 })
             })
             .collect::<Vec<_>>();
         entries.push(ScSpecEntry::UdtUnionV0(ScSpecUdtUnionV0 {
+            doc: c.doc(&format!("type {n}")),
             name: n.as_str().try_into().unwrap(),
             cases: cases.try_into().unwrap(),
             ..Default::default()
@@ -131,13 +140,45 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
             .map(|(n, &value)| ScSpecUdtErrorEnumCaseV0 {
                 name: n.as_str().try_into().unwrap(),
                 value,
-                doc: Default::default(),
+                doc: c.doc(&format!("error {n}")),
             })
             .collect::<Vec<_>>();
         entries.push(ScSpecEntry::UdtErrorEnumV0(ScSpecUdtErrorEnumV0 {
             name: "Error".try_into().unwrap(),
             cases: cases.try_into().unwrap(),
             ..Default::default()
+        }));
+    }
+    for (name, event) in &c.events {
+        let mut params = vec![];
+        for (i, (field, t)) in event.fields.iter().enumerate() {
+            params.push(ScSpecEventParamV0 {
+                doc: c.doc(&format!("event {name}.{field}")),
+                name: field.as_str().try_into().unwrap(),
+                type_: ty(c, t, event.at)?,
+                location: if i < event.topics {
+                    ScSpecEventParamLocationV0::TopicList
+                } else {
+                    ScSpecEventParamLocationV0::Data
+                },
+            });
+        }
+        let prefix_topics = event
+            .prefix
+            .iter()
+            .map(|s| ScSymbol(s.as_str().try_into().unwrap()))
+            .collect::<Vec<_>>();
+        entries.push(ScSpecEntry::EventV0(ScSpecEventV0 {
+            doc: c.doc(&format!("event {name}")),
+            lib: Default::default(),
+            name: name.as_str().try_into().unwrap(),
+            prefix_topics: prefix_topics.try_into().unwrap(),
+            params: params.try_into().unwrap(),
+            data_format: match event.format {
+                EventFormat::Map => ScSpecEventDataFormat::Map,
+                EventFormat::Vec => ScSpecEventDataFormat::Vec,
+                EventFormat::Single => ScSpecEventDataFormat::SingleValue,
+            },
         }));
     }
     let mut bytes = vec![];
@@ -532,6 +573,29 @@ impl Lower<'_> {
                 }
                 self.host("map_new");
                 for ((field, t), arg) in fields.iter().zip(a) {
+                    // SDK event maps omit void values. Evaluate the expression
+                    // exactly once, even when the field is omitted.
+                    if op.starts_with("@$event_")
+                        && (matches!(t.as_str(), "OptionalId" | "Unit" | "Val")
+                            || t.starts_with("Option<"))
+                    {
+                        let map = self.slot();
+                        let value = self.slot();
+                        self.push(I::LocalSet(map));
+                        self.typed(arg, t)?;
+                        self.seq([
+                            I::LocalTee(value),
+                            I::I64Const(2),
+                            I::I64Ne,
+                            I::If(BlockType::Result(I64)),
+                            I::LocalGet(map),
+                        ]);
+                        self.symbol(field, e.at)?;
+                        self.push(I::LocalGet(value));
+                        self.host("map_put");
+                        self.seq([I::Else, I::LocalGet(map), I::End]);
+                        continue;
+                    }
                     self.symbol(field, e.at)?;
                     self.typed(arg, t)?;
                     self.host("map_put");
