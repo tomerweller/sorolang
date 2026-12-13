@@ -24,6 +24,13 @@ contract Inspect {
 }
 ```
 
+## OzSigners
+
+Use `OzSigners()` with `OzAccountTypes()` to check for duplicate signers. `validate_unique` compares delegated addresses directly. It groups external keys by verifier and compares the canonical keys returned by each verifier. See `examples/openzeppelin/account_factory.soro`.
+
+```soro api=OzSigners
+```
+
 ## OzCountries
 
 Configure the compliance controller and identity registry for each token. The allow and restrict lists use `u32` country codes. Use the corresponding list update methods to add or remove codes. `receive` and `transfer` consult the registry; the `restrict` flag selects the restriction policy. The parent must protect configuration and list changes. Lookups can renew storage.

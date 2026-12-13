@@ -2,7 +2,7 @@
 title: CLI reference
 ---
 
-`soro new DIR` creates a new directory with a counter and a test. It fails if the directory already exists. All other commands take a `.soro` file and default to `main.soro` in the current directory.
+`soro new DIR` creates a new directory with a counter and a test. It fails if the directory already exists. Commands that accept a `.soro` file default to `main.soro` in the current directory.
 
 ## Build
 
@@ -21,7 +21,9 @@ soro build examples/counter.soro --protocol 28
 | `soro test [FILE]` | Run top-level [tests](/start/#write-a-test) on the embedded host. No blocks is an error. |
 | `soro fmt [FILE]` | Reindent in place using four spaces after verifying identical compiled bytes. |
 | `soro analyze [FILE]` | Print inferred effects, including effects inherited from helpers. |
-| `soro emit-lean [FILE]` | Print Lean for the supported subset. See `spec/verification.md` for assumptions. This does not prove the emitted WASM correct. |
+| `soro emit-lean [FILE]` | Print a Lean model. Use `soro emit-lean FILE --shared` to import a shared host model. |
+| `soro lean-host` | Print the shared Lean host definitions. |
+| `soro lean-assumptions [FILE]` | List the model’s assumptions. See `spec/verification.md` for how to check a companion proof. |
 
 ## Read an error
 
