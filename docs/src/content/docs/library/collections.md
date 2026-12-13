@@ -51,17 +51,6 @@ test "lookup" {
 
 `M` stands for `Map<K,V>`. Maps can also appear inside other types, such as `Option<Map<Symbol,String>>` and `Map<u32,Vec<Address>>`.
 
-Existing code can mix these aliases with generic types without a conversion:
-
-| Generic type | Alias | Constructor shorthand |
-| --- | --- | --- |
-| `Map<Address,i128>` | `AmountMap` | `empty_map()` |
-| `Map<u32,i128>` | `IndexMap` | `empty_indices()` |
-| `Map<u32,u64>` | `WeightMap` | `empty_weights()` |
-| `Map<u32,Vec<Address>>` | `AddressListMap` | `empty_address_lists()` |
-| `Map<u32,bool>` | `BoolMap` | — |
-| `Map<Symbol,String>` | `StringMap` | — |
-
 ## Options and storage
 
 | Signature | Result |

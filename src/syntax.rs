@@ -76,20 +76,6 @@ pub struct Contract {
     pub errors: std::collections::BTreeMap<String, u32>,
 }
 
-// Compatibility spellings are normalized before type checking.
-const MAP_ALIASES: &[(&str, &str, &str)] = &[
-    ("AmountMap", "empty_map", "Map<Address,i128>"),
-    ("IndexMap", "empty_indices", "Map<u32,i128>"),
-    ("WeightMap", "empty_weights", "Map<u32,u64>"),
-    (
-        "AddressListMap",
-        "empty_address_lists",
-        "Map<u32,Vec<Address>>",
-    ),
-    ("BoolMap", "", "Map<u32,bool>"),
-    ("StringMap", "", "Map<Symbol,String>"),
-];
-
 impl Contract {
     pub fn doc(&self, key: &str) -> Doc {
         self.docs.get(key).cloned().unwrap_or_default()
@@ -217,9 +203,6 @@ impl<'a> Parser<'a> {
             return Err((self.at(), "collection type nested too deeply".into()));
         }
         let n = self.ident()?;
-        if let Some((_, _, map)) = MAP_ALIASES.iter().find(|(name, _, _)| *name == n) {
-            return Ok((*map).into());
-        }
         if n != "Map" && n != "Vec" {
             return Ok(n);
         }

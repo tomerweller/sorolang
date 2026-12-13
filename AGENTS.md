@@ -1,3 +1,9 @@
+# Compatibility
+
+Soro is experimental. Backward compatibility is not a priority. Prefer a
+smaller, clearer design over compatibility aliases or shims. When changing
+an API or syntax, update affected libraries, examples, tests and documentation.
+
 # Merging changes
 
 Agents may merge their completed changes automatically, including into `main`,

@@ -147,12 +147,6 @@ impl Parser<'_> {
                 }
                 if self.token() == "(" {
                     args = self.args()?;
-                    if args.is_empty()
-                        && let Some((_, _, map)) =
-                            MAP_ALIASES.iter().find(|(_, ctor, _)| *ctor == op)
-                    {
-                        op = format!("empty_map${map}");
-                    }
                     op.insert(0, '@');
                 } else if self.token() == "[" {
                     op.insert(0, '#');
