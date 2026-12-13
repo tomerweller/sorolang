@@ -1,0 +1,7 @@
+test "pause::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert paused() == false
+    assert set(true) == unit
+    assert paused() == true
+}

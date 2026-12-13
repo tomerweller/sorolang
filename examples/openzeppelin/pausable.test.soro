@@ -1,0 +1,54 @@
+protocol 28
+
+test "examples/pausable::test::errors_emergency_reset_when_not_paused" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert fails(emergency_reset()) == error(1001)
+}
+
+test "examples/pausable::test::errors_increment_when_paused" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert pause(address(1)) == unit
+    assert events() == vec(vec(self, vec('paused'), map()))
+    assert fails(increment()) == error(1000)
+}
+
+test "examples/pausable::test::errors_pause_unauthorized" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert fails(pause(address(2))) == error(1)
+}
+
+test "examples/pausable::test::errors_unpause_unauthorized" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert pause(address(1)) == unit
+    assert events() == vec(vec(self, vec('paused'), map()))
+    assert fails(unpause(address(2))) == error(1)
+}
+
+test "examples/pausable::test::initial_state" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert paused() == false
+    assert increment() == 1i32
+}
+
+test "examples/pausable::test::pause_works" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert pause(address(1)) == unit
+    assert events() == vec(vec(self, vec('paused'), map()))
+    assert paused() == true
+}
+
+test "examples/pausable::test::unpause_works" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert pause(address(1)) == unit
+    assert events() == vec(vec(self, vec('paused'), map()))
+    assert unpause(address(1)) == unit
+    assert events() == vec(vec(self, vec('unpaused'), map()))
+    assert paused() == false
+}

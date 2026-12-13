@@ -1,0 +1,8 @@
+test "deployer/deployer::test::test" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    assert deploy(wasm_hash("contract.soro"), hex("0000000000000000000000000000000000000000000000000000000000000000"), vec(5)) == address("49b86c516bc57af0ddb5d2d225ef58aea2e9a948e51fe02342656246cc3d4bcb")
+    assert auths() == vec(vec(address(1), vec(self, 'deploy', vec(wasm_hash("contract.soro"), hex("0000000000000000000000000000000000000000000000000000000000000000"), vec(5)), vec())))
+    assert invoke_at(address("49b86c516bc57af0ddb5d2d225ef58aea2e9a948e51fe02342656246cc3d4bcb"), 'value') == 5
+}

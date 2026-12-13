@@ -75,7 +75,7 @@ Run these commands from the directory containing `main.soro`, or pass a `.soro` 
 | `soro lean-host` | Print the shared `SoroHost` module. Takes no file argument. |
 | `soro lean-assumptions` | List model assumptions and dependencies, including calls to external contracts. |
 
-The local test runner supports zero-argument deployment and `u32`, `i128`, and `bool` literals. For constructors with arguments, account authorization, events, and multi-contract tests, see the [SDK integration tests](tests/conformance.rs).
+`soro test` also loads a sibling `*.test.soro` file. [Native Soro tests](conformance/README.md#native-soro-tests) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage and check events. Run `cargo test --locked --test upstream` to execute the imported cases without downloading upstream projects.
 
 ## Examples
 
@@ -94,7 +94,7 @@ Browse [all examples](examples/) and [bundled modules](stdlib/). The [design pro
 
 Can an unauthorized caller change a tally? Soro generates an executable model from the checked contract. Write properties in a separate Lean 4 file, without adding annotations to the contract. Lean is optional for ordinary builds.
 
-The [Tallies proof](lean/TalliesSpec.lean) shows that every in-range increment denied by the stated allow-list policy fails with an authorization error, and that any failed increment preserves the committed state. To check it alongside the other examples, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
+Keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. The [Tallies proof](examples/tallies.spec.lean) checks authorization and rollback. The [OpenZeppelin token proof](examples/openzeppelin/fungible_pausable.spec.lean) checks that all balances sum to total supply. To discover and check the proofs, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
 
 ```sh
 soro lean-assumptions examples/tallies.soro

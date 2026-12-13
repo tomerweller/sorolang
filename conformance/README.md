@@ -7,6 +7,59 @@ python conformance/build.py
 python conformance/report.py
 ```
 
+## Native Soro tests
+
+Run `soro test examples/ttl.soro` to execute the tests in
+[`ttl.test.soro`](../examples/ttl.test.soro). Each case starts with a fresh
+Soroban host. Tests and fixtures are excluded from production WASM.
+
+```soro
+test "increment requires the user's authorization" {
+    mock_auth()
+    let user = address(2)
+    assert increment(user, 5) == 5
+    assert auths() == vec(vec(user, vec(self, 'increment', vec(user, 5), vec())))
+    no_auth()
+    assert fails(increment(user, 1)) == xdr("000000020000000900000006")
+}
+```
+
+This example uses [`tallies.soro`](../examples/tallies.soro). `mock_auth()`
+records authorization requests; `no_auth()` enforces an empty authorization
+list. `auth_entries(hex(...), ...)` enforces XDR authorization entries, as in
+the [delegation tests](../examples/modular_account.test.soro). Compare
+`events()` and `auths()` immediately after the invocation they describe.
+`unordered` sorts a vector for comparisons where order doesn't matter.
+
+- `init(args...)` calls the constructor. Without it, the first contract call
+  deploys with no arguments. `target(address(...))` selects a contract ID.
+  `deploy(id, "other.soro", args...)` compiles a sibling dependency;
+  `invoke_at(id, 'method', args...)` calls it. `mock(id, 'method', vec(args...), result)`
+  queues an expected call. Each mock checks arguments and call order.
+- `vec`, `map` (alternating keys and values), `hex`, `xdr`, `unit`, symbols
+  and integer literals build structural XDR values. `error(n)` is a contract
+  error. `read`, `has`, `store` and `erase` take a storage kind (`'Instance'`,
+  `'Persistent'` or `'Temporary'`) and key. `ledger(sequence, timestamp)` sets
+  the sequence and timestamp; `ttl()` reads the instance lifetime.
+- `for i in 100` runs a zero-based loop. `reset()` replaces the host.
+  [`fuzzing.test.soro`](../examples/fuzzing.test.soro) uses reproducible
+  `sample_i128(seed, index)` inputs and checks invariants after each attempt.
+- A sidecar can begin with `protocol 28` to target older WASM imports.
+  A `fixture` after the tests can expose private functions with `expose name`
+  or replace functions for package-level tests. Select it with `profile("name")`
+  as the first step. See the [weighted policy](../examples/openzeppelin/weighted_threshold_policy.test.soro).
+
+`cargo test --locked --test upstream` compares the names that actually ran
+with the two SDK replay inventories below and the [Stellar library inventory](stellar-library-tests.txt).
+The library tests exercise the Privacy Pools Poseidon reduction, sibling paths,
+storage round trips, Groth16 proofs and packed encodings through test fixtures.
+They run separately from the upstream SDK contract replay. The initial contract ports use recorded calls, inputs,
+results and events from upstream SDK tests running the Soro WASMs, supplemented
+by explicit checks such as authorization trees and ledger restoration. Matching
+names does not establish assertion-by-assertion equivalence. Keep running the
+original Rust assertions independently, especially for panic diagnostics,
+SDK-only checks and newly generated property-test inputs.
+
 ## Replaying upstream tests
 
 Run `python3 conformance/replay.py` with the same tools, or pass `stellar` or

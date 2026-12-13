@@ -1,0 +1,11 @@
+test "import_ark_bn254::test::test_running_contract_as_native" {
+    mock_auth()
+    assert init() == unit
+    assert mock_verify(map('g1', hex("9a8bcafe92edd791297fee8ae890df72d075e6a8b37a3d9e474dda75a936be02d7128504ee96b037c076b9a283511bdc82e5b826c08fad6cbd18e941f2fc5ca8"), 'g2', hex("3dc0e23352e6f3f4c03bca548d99c2372bd842b40876bdf46bda8e7a2606b3131a974315497768c02765b2e0e62cef07a0226a38dc68c68ab1417a2ad325930804b7192bab90ada0eb668811e6dc18cb4829dc394ddbafc8cae1da4dc5cf082834eaa8a6d7ec382bf5918ead54f5b93adf9e169f6adab6d6b867b45525dd8eac"))) == false
+}
+
+test "import_ark_bn254::test::test_running_contract_as_wasm" {
+    mock_auth()
+    assert init() == unit
+    assert mock_verify(map('g1', hex("9a8bcafe92edd791297fee8ae890df72d075e6a8b37a3d9e474dda75a936be02d7128504ee96b037c076b9a283511bdc82e5b826c08fad6cbd18e941f2fc5ca8"), 'g2', hex("3dc0e23352e6f3f4c03bca548d99c2372bd842b40876bdf46bda8e7a2606b3131a974315497768c02765b2e0e62cef07a0226a38dc68c68ab1417a2ad325930804b7192bab90ada0eb668811e6dc18cb4829dc394ddbafc8cae1da4dc5cf082834eaa8a6d7ec382bf5918ead54f5b93adf9e169f6adab6d6b867b45525dd8eac"))) == false
+}

@@ -1,0 +1,116 @@
+protocol 28
+
+test "examples/rwa/compliance-max-balance::test::batch_preset_id_balances_rejects_length_mismatch" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert fails(batch_preset_id_balances(address(3), vec(address(4)), vec(1i128, 2i128), address(2))) == error(397)
+}
+
+test "examples/rwa/compliance-max-balance::test::cap_applies_to_identity_aggregate" {
+    mock_auth()
+    target(address("bd892df8929d9c9612c3b74b63d537725506f87546b03be2acb5e864052c7c0b"))
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_identity_registry_storage(address(4), address(9), address(2)) == unit
+    assert set_max_balance(address(4), 100i128, address(2)) == unit
+    assert events() == vec(vec(self, vec('max_balance_set', address(4)), map('max', 100i128)))
+    assert preset_id_balance(address(4), address(7), 50i128, address(2)) == unit
+    assert events() == vec(vec(self, vec('id_balance_preset', address(4), address(7)), map('balance', 50i128)))
+    mock(address(9), 'stored_identity', vec(address(5)), address(7))
+    assert on_created(map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 50i128, address(4)) == unit
+    mock(address(9), 'stored_identity', vec(address(6)), address(7))
+    assert fails(on_created(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 1i128, address(4))) == error(393)
+}
+
+test "examples/rwa/compliance-max-balance::test::mark_preset_completed_flips_flag" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert is_preset_completed(address(3)) == false
+    assert mark_preset_completed(address(3), address(2)) == unit
+    assert events() == vec(vec(self, vec('preset_completed', address(3)), map()))
+    assert is_preset_completed(address(3)) == true
+}
+
+test "examples/rwa/compliance-max-balance::test::name_returns_module_identifier" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert name() == "MaxBalanceModule"
+}
+
+test "examples/rwa/compliance-max-balance::test::on_created_and_on_destroyed_track_aggregate_supply" {
+    mock_auth()
+    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(6), address(3), address(1)) == unit
+    assert set_identity_registry_storage(address(6), address(8), address(2)) == unit
+    assert set_max_balance(address(6), 100i128, address(2)) == unit
+    assert events() == vec(vec(self, vec('max_balance_set', address(6)), map('max', 100i128)))
+    mock(address(8), 'stored_identity', vec(address(4)), address(5))
+    assert on_created(map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 40i128, address(6)) == unit
+    mock(address(8), 'stored_identity', vec(address(4)), address(5))
+    assert on_created(map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 30i128, address(6)) == unit
+    assert get_id_balance(address(6), address(5)) == 70i128
+    mock(address(8), 'stored_identity', vec(address(4)), address(5))
+    assert on_destroyed(map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 20i128, address(6)) == unit
+    assert get_id_balance(address(6), address(5)) == 50i128
+}
+
+test "examples/rwa/compliance-max-balance::test::on_transfer_panics_when_irs_not_configured" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(6), address(3), address(1)) == unit
+    assert set_max_balance(address(6), 100i128, address(2)) == unit
+    assert events() == vec(vec(self, vec('max_balance_set', address(6)), map('max', 100i128)))
+    assert fails(on_transfer(map('address', address(4), 'balance', 0i128, 'frozen', 0i128), map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 10i128, vec('Standard'), address(6))) == error(396)
+}
+
+test "examples/rwa/compliance-max-balance::test::preset_and_batch_preset_id_balances_work" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert preset_id_balance(address(3), address(4), 100i128, address(2)) == unit
+    assert events() == vec(vec(self, vec('id_balance_preset', address(3), address(4)), map('balance', 100i128)))
+    assert get_id_balance(address(3), address(4)) == 100i128
+    assert batch_preset_id_balances(address(3), vec(address(5), address(6)), vec(200i128, 300i128), address(2)) == unit
+    assert events() == vec(vec(self, vec('id_balance_preset', address(3), address(5)), map('balance', 200i128)), vec(self, vec('id_balance_preset', address(3), address(6)), map('balance', 300i128)))
+    assert get_id_balance(address(3), address(5)) == 200i128
+    assert get_id_balance(address(3), address(6)) == 300i128
+}
+
+test "examples/rwa/compliance-max-balance::test::preset_id_balance_panics_after_completed" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert mark_preset_completed(address(3), address(2)) == unit
+    assert events() == vec(vec(self, vec('preset_completed', address(3)), map()))
+    assert fails(preset_id_balance(address(3), address(4), 1i128, address(2))) == error(395)
+}
+
+test "examples/rwa/compliance-max-balance::test::set_and_get_compliance_address_round_trip" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert get_compliance_address(address(3)) == address(4)
+}
+
+test "examples/rwa/compliance-max-balance::test::set_and_get_max_balance_work" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert get_max_balance(address(3)) == 0i128
+    assert set_max_balance(address(3), 500i128, address(2)) == unit
+    assert events() == vec(vec(self, vec('max_balance_set', address(3)), map('max', 500i128)))
+    assert get_max_balance(address(3)) == 500i128
+}
+
+test "examples/rwa/compliance-max-balance::test::set_compliance_address_requires_admin_auth" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert auths() == vec(vec(address(1), vec(self, 'set_compliance_address', vec(address(3), address(4), address(1)), vec())))
+}
+
+test "examples/rwa/compliance-max-balance::test::set_max_balance_requires_manager_auth" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_max_balance(address(3), 100i128, address(2)) == unit
+    assert auths() == vec(vec(address(2), vec(self, 'set_max_balance', vec(address(3), 100i128, address(2)), vec())))
+    assert events() == vec(vec(self, vec('max_balance_set', address(3)), map('max', 100i128)))
+}

@@ -1,0 +1,30 @@
+privacy-pools/libs/lean-imt	privacy_pools.soro	22
+  tests::test_new_tree
+  tests::test_insert_u64
+  tests::test_hash_pair
+  tests::test_compute_node_at_level_multiple_levels
+  tests::test_generate_proof_two_leaves
+  tests::test_bls_scalar_to_bytes_roundtrip
+  tests::test_bytes_to_bls_scalar_roundtrip
+  tests::test_field_reduction_behavior
+  tests::test_depth_2_tree_creation
+  tests::test_depth_4_tree_creation
+  tests::test_depth_2_tree_proof
+  tests::test_incremental_update_functional_approach
+  tests::test_path_recomputation_efficiency
+  tests::test_depth_20_tree_with_leaves
+  tests::test_depth_20_tree_proof_generation
+  tests::test_depth_20_tree_creation
+  tests::test_from_storage_deserialization
+  tests::test_storage_serialization_comprehensive
+  tests::test_storage_roundtrip_consistency
+  tests::test_capacity_check
+  tests::test_insert_beyond_capacity_returns_error
+  tests::test_capacity_for_various_depths
+privacy-pools/libs/zk	privacy_pools.soro	6
+  test::test_with_hardcoded_vk
+  test::test_with_circom2soroban_output
+  test::test_coin_ownership
+  test::test_vk_serde
+  test::test_proof_serde
+  test::test_public_signals_serde

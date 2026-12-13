@@ -2,26 +2,16 @@
 
 Write specifications directly in Lean 4. Keep the generated model disposable and
 version the companion proof. No annotations or proof runtime are added to Soro.
-From the repository root, with Rust and Lean 4.36.0 on `PATH`, check the
-[per-user counter](../examples/tallies.soro) without generating files in the source tree:
+Place `NAME.spec.lean` beside `NAME.soro` and its optional `NAME.test.soro`.
+From the repository root with Rust, Python 3 and Lean 4.36.0 on `PATH`:
 
 ```sh
-cargo build --locked
-export PATH="$PWD/target/debug:$PATH"
-soro lean-assumptions examples/tallies.soro
-mkdir -p target/proof
-soro lean-host > target/proof/SoroHost.lean
-soro emit-lean examples/tallies.soro --shared > target/proof/Tallies.lean
-(
-  cd target/proof
-  export LEAN_PATH="$PWD"
-  lean -DwarningAsError=true -o SoroHost.olean SoroHost.lean
-  lean -DwarningAsError=true -o Tallies.olean Tallies.lean
-  lean -DwarningAsError=true ../../lean/TalliesSpec.lean
-)
+python3 lean/check.py
+# After editing just the proof, recheck it against the generated model:
+LEAN_PATH=target/lean lean -DwarningAsError=true examples/tallies.spec.lean
 ```
 
-[TalliesSpec.lean](../lean/TalliesSpec.lean) imports `Tallies` and opens
+[tallies.spec.lean](../examples/tallies.spec.lean) imports `examples.tallies` and opens
 `Soro` and `Soro_Tallies`. It proves denial for every in-range increment by a user
 outside the allow-list on a root call with no custom policy or credentials, and rollback for every failed
 increment. Regenerate the model and `.olean` whenever the source changes.
@@ -29,11 +19,19 @@ increment. Regenerate the model and `.olean` whenever the source changes.
 
 ## Adapt the example
 
-Replace the source path and `Tallies.lean` with your contract and chosen module
-filename. `import` uses the filename without the extension; `open Soro_<contract>`
-uses the contract declaration. Use `open Soro` for shared host names. For a
-single standalone model, omit `--shared`, skip generating `SoroHost`, and open
-only the contract namespace.
+The checker discovers `examples/**/*.spec.lean` recursively and rejects a
+companion without a matching contract. It emits shared models under
+`target/lean/`, mirroring the source paths. For `examples/payments/vault.soro`
+declaring `contract Vault`, start `examples/payments/vault.spec.lean` with:
+
+```lean
+import examples.payments.vault
+open Soro Soro_Vault
+```
+
+The import follows the file path; the namespace follows the declaration.
+Import additional generated modules the same way for linked calls. Shared
+host checks such as [NetworkSpec](../lean/NetworkSpec.lean) stay in `lean/`.
 
 Start with a concrete check, then replace the example inputs with theorem
 parameters. For Tallies, this line after the `open` declaration demonstrates a
@@ -46,6 +44,47 @@ successful increment from an empty state:
 For general proofs, use `SoroM.run_bind` to expose intermediate states and
 `failed_step_preserves` to reuse rollback. See the [runtime guide](../lean/README.md)
 for other proof rules and how to rerun one companion file.
+
+## OpenZeppelin fungible token
+
+[fungible_pausable.spec.lean](../examples/openzeppelin/fungible_pausable.spec.lean) verifies the generated
+[PausableToken](../examples/openzeppelin/fungible_pausable.soro) model, including
+the [OzFungible ledger](../stdlib/oz_fungible.soro) expanded by the compiler.
+The parent chooses mint authority and pause rules. Those claims do not apply
+to other compositions or to the module's internal untracked operations.
+
+`Sound s` means every balance is nonnegative and there exists a finite list
+of distinct addresses covering all nonzero balances whose sum equals supply.
+No particular list or number of holders is assumed. `deployment_sound`
+establishes this on successful construction from the empty state.
+`preserves_supply` proves it for the committed result of each of the eight
+mutations below, including failures. Mint and burn **change** supply; they
+preserve its equality to the sum. `Sound.bounds` bounds each account by supply.
+
+| Successful call | Required behavior |
+|---|---|
+| `transfer`, `transfer_from` | Debit and credit the same amount, including self-transfers. Preserve supply. Use the underlying address for muxed recipients and include the ID in the event. |
+| `burn`, `burn_from` | Debit the source and decrease supply by exactly the same amount. Neither may underflow. |
+| `transfer_from`, `burn_from` | Authenticate the spender. Require sufficient live allowance. Positive spends reduce only the owner/spender grant and retain its expiry, even on self-transfer. Zero spends leave grants unchanged. |
+| `approve` | Authenticate the owner. Replace only the selected grant, respecting ledger bounds. Approval is permitted while paused. |
+| `mint` | Authenticate the stored administrator. Increase the recipient balance and supply together. |
+| `pause`, `unpause` | Authenticate the administrator and flip only the pause flag in the business ledger. While paused no mint, burn or transfer can succeed. |
+
+Each mutation theorem checks the authorization arguments and event appended
+to the existing logs. Getter theorems preserve the business ledger, allowing
+TTL renewal. The allowance getter accounts for both temporary storage expiry
+and the grant's inclusive last ledger.
+
+The proofs use standalone typed storage (`linked = false`). `Ensures` states
+what must hold **if** a call succeeds. It does not guarantee that every valid
+request succeeds or specify every failure code. A separate `#guard` trace
+exercises all eight mutations, including rollback after a delegated debit
+fails. Signatures and host execution remain subject to the model assumptions
+below. This specification is for Soro's port, not a certification of upstream Rust.
+
+Run `python3 lean/check.py` to regenerate and check the proofs. To iterate
+after generation, run `LEAN_PATH=target/lean lean -DwarningAsError=true examples/openzeppelin/fungible_pausable.spec.lean`.
+For the corresponding host tests use `soro test examples/openzeppelin/fungible_pausable.soro`.
 
 ## Execution
 

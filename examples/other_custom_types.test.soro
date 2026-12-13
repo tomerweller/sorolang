@@ -1,0 +1,5 @@
+test "other_custom_types::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert u32_fail_on_even(1) == 1
+}

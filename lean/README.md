@@ -6,7 +6,8 @@ and proof in a companion module so regeneration cannot overwrite them.
 
 | If you want to… | Read |
 | --- | --- |
-| Prove a property of a public entry point | [Tallies](../examples/tallies.soro) and [its authorization and rollback theorems](TalliesSpec.lean) |
+| Prove a property of a public entry point | [Tallies](../examples/tallies.soro) and [its authorization and rollback theorems](../examples/tallies.spec.lean) |
+| Prove a supply invariant | [OpenZeppelin's pausable token](../examples/openzeppelin/fungible_pausable.spec.lean) |
 | Connect several contracts | [NetworkSpec](NetworkSpec.lean), including credential replay and token allowance checks |
 | Inspect assumptions and failure modes | [Host semantics](../spec/verification.md#interpreting-soroban) |
 | Compare Lean with the official host | [Rust integration tests](../tests/lean.rs) and [coverage notes](../spec/lean-manifest.md) |
@@ -25,7 +26,7 @@ It checks the shared host, each example model and the companion files. To
 iterate on a proof after generation:
 
 ```sh
-LEAN_PATH=target/lean lean -DwarningAsError=true lean/TalliesSpec.lean
+LEAN_PATH=target/lean lean -DwarningAsError=true examples/tallies.spec.lean
 ```
 
 If an import is missing, check `LEAN_PATH` and the case of the module name.

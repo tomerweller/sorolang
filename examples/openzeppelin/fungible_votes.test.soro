@@ -1,0 +1,547 @@
+protocol 28
+
+test "examples/fungible-votes::package_votes::binary_search_with_many_checkpoints" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("00000009000000000000000000000000000003e8")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    ledger(100, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000003f2"), 'previous_votes', xdr("00000009000000000000000000000000000003e8"))))
+    ledger(200, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000003fc"), 'previous_votes', xdr("00000009000000000000000000000000000003f2"))))
+    ledger(300, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000406"), 'previous_votes', xdr("00000009000000000000000000000000000003fc"))))
+    ledger(400, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000410"), 'previous_votes', xdr("0000000900000000000000000000000000000406"))))
+    ledger(500, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("000000090000000000000000000000000000041a"), 'previous_votes', xdr("0000000900000000000000000000000000000410"))))
+    ledger(600, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000424"), 'previous_votes', xdr("000000090000000000000000000000000000041a"))))
+    ledger(700, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("000000090000000000000000000000000000042e"), 'previous_votes', xdr("0000000900000000000000000000000000000424"))))
+    ledger(800, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000438"), 'previous_votes', xdr("000000090000000000000000000000000000042e"))))
+    ledger(900, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000442"), 'previous_votes', xdr("0000000900000000000000000000000000000438"))))
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("000000090000000000000000000000000000044c"), 'previous_votes', xdr("0000000900000000000000000000000000000442"))))
+    ledger(1100, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000456"), 'previous_votes', xdr("000000090000000000000000000000000000044c"))))
+    ledger(1200, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000460"), 'previous_votes', xdr("0000000900000000000000000000000000000456"))))
+    ledger(1300, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("000000090000000000000000000000000000046a"), 'previous_votes', xdr("0000000900000000000000000000000000000460"))))
+    ledger(1400, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000474"), 'previous_votes', xdr("000000090000000000000000000000000000046a"))))
+    ledger(1500, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("000000090000000000000000000000000000047e"), 'previous_votes', xdr("0000000900000000000000000000000000000474"))))
+    ledger(1600, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000488"), 'previous_votes', xdr("000000090000000000000000000000000000047e"))))
+    ledger(1700, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000492"), 'previous_votes', xdr("0000000900000000000000000000000000000488"))))
+    ledger(1800, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("000000090000000000000000000000000000049c"), 'previous_votes', xdr("0000000900000000000000000000000000000492"))))
+    ledger(1900, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000004a6"), 'previous_votes', xdr("000000090000000000000000000000000000049c"))))
+    ledger(2000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000090000000000000000000000000000000a")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000004b0"), 'previous_votes', xdr("00000009000000000000000000000000000004a6"))))
+    assert invoke_at(self, 'num_checkpoints', address(4)) == 21
+    ledger(3000, 0u64)
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 50) == xdr("00000009000000000000000000000000000003e8")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 100) == xdr("00000009000000000000000000000000000003f2")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 500) == xdr("000000090000000000000000000000000000041a")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 1000) == xdr("000000090000000000000000000000000000044c")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 1500) == xdr("000000090000000000000000000000000000047e")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 2000) == xdr("00000009000000000000000000000000000004b0")
+}
+
+test "examples/fungible-votes::package_votes::burn_all_voting_units" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'transfer_voting_units', address(3), unit, xdr("0000000900000000000000000000000000000064")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000000"), 'previous_votes', xdr("0000000900000000000000000000000000000064"))))
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_total_supply') == xdr("0000000900000000000000000000000000000000")
+}
+
+test "examples/fungible-votes::package_votes::burn_decreases_voting_units" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'transfer_voting_units', address(3), unit, xdr("000000090000000000000000000000000000001e")) == unit
+    assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000046")
+    assert invoke_at(self, 'get_total_supply') == xdr("0000000900000000000000000000000000000046")
+}
+
+test "examples/fungible-votes::package_votes::change_delegate" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'get_votes', address(5)) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'delegate', address(3), address(5)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', address(4), 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000000"), 'previous_votes', xdr("0000000900000000000000000000000000000064"))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_votes', address(5)) == xdr("0000000900000000000000000000000000000064")
+}
+
+test "examples/fungible-votes::package_votes::checkpoints_created_on_delegation" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'num_checkpoints', address(4)) == 1
+}
+
+test "examples/fungible-votes::package_votes::delegate_to_other" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_delegate', address(3)) == address(4)
+    assert invoke_at(self, 'get_votes', address(3)) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000064")
+}
+
+test "examples/fungible-votes::package_votes::delegate_to_same_delegate_errors" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    ledger(2000, 0u64)
+    assert fails(invoke_at(self, 'delegate', address(3), address(4))) == error(4103)
+}
+
+test "examples/fungible-votes::package_votes::delegate_to_self" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(3)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(3))), vec(self, vec('delegate_votes_changed', address(3)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_delegate', address(3)) == address(3)
+    assert invoke_at(self, 'get_votes', address(3)) == xdr("0000000900000000000000000000000000000064")
+}
+
+test "examples/fungible-votes::package_votes::delegate_votes_overflow" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("00000009ffffffffffffffffffffffffffffffff")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(5)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009ffffffffffffffffffffffffffffffff"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert fails(invoke_at(self, 'transfer_voting_units', unit, address(4), xdr("0000000900000000000000000000000000000001"))) == error(4101)
+}
+
+test "examples/fungible-votes::package_votes::delegate_without_voting_units" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))))
+    assert invoke_at(self, 'get_delegate', address(3)) == address(4)
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000000")
+}
+
+test "examples/fungible-votes::package_votes::different_timestamps_create_new_checkpoints" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'num_checkpoints', address(4)) == 1
+    ledger(2000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000032")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000096"), 'previous_votes', xdr("0000000900000000000000000000000000000064"))))
+    assert invoke_at(self, 'num_checkpoints', address(4)) == 2
+    ledger(3000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000019")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000000af"), 'previous_votes', xdr("0000000900000000000000000000000000000096"))))
+    assert invoke_at(self, 'num_checkpoints', address(4)) == 3
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("00000009000000000000000000000000000000af")
+}
+
+test "examples/fungible-votes::package_votes::get_checkpoint_directly_panics_when_missing" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert fails(invoke_at(self, 'get_checkpoint', address(3), 0)) == error(4104)
+}
+
+test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_at_current_timestamp" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert fails(invoke_at(self, 'get_total_supply_at_checkpoint', 1000)) == error(4100)
+}
+
+test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_before_first_checkpoint" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    ledger(2000, 0u64)
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 500) == xdr("0000000900000000000000000000000000000000")
+}
+
+test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_fails_for_future_ledger" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert fails(invoke_at(self, 'get_total_supply_at_checkpoint', 1000)) == error(4100)
+}
+
+test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_future_timestamp" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert fails(invoke_at(self, 'get_total_supply_at_checkpoint', 2000)) == error(4100)
+}
+
+test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_returns_historical_value" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    ledger(2000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000032")) == unit
+    ledger(3000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', address(3), unit, xdr("000000090000000000000000000000000000001e")) == unit
+    ledger(4000, 0u64)
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 999) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 1000) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 1500) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 2000) == xdr("0000000900000000000000000000000000000096")
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 2500) == xdr("0000000900000000000000000000000000000096")
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 3000) == xdr("0000000900000000000000000000000000000078")
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 3500) == xdr("0000000900000000000000000000000000000078")
+}
+
+test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_at_current_timestamp" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert fails(invoke_at(self, 'get_votes_at_checkpoint', address(3), 1000)) == error(4100)
+}
+
+test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_before_first_checkpoint" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    ledger(2000, 0u64)
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 500) == xdr("0000000900000000000000000000000000000000")
+}
+
+test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_fails_for_future_ledger" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert fails(invoke_at(self, 'get_votes_at_checkpoint', address(3), 1000)) == error(4100)
+}
+
+test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_future_timestamp" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert fails(invoke_at(self, 'get_votes_at_checkpoint', address(3), 2000)) == error(4100)
+}
+
+test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_returns_historical_value" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    ledger(2000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000032")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000096"), 'previous_votes', xdr("0000000900000000000000000000000000000064"))))
+    ledger(3000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000019")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000000af"), 'previous_votes', xdr("0000000900000000000000000000000000000096"))))
+    ledger(4000, 0u64)
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 999) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 1000) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 1500) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 2000) == xdr("0000000900000000000000000000000000000096")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 2500) == xdr("0000000900000000000000000000000000000096")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 3000) == xdr("00000009000000000000000000000000000000af")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(4), 3500) == xdr("00000009000000000000000000000000000000af")
+}
+
+test "examples/fungible-votes::package_votes::initial_state_has_zero_votes" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'get_votes', address(3)) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'num_checkpoints', address(3)) == 0
+    assert invoke_at(self, 'get_delegate', address(3)) == unit
+    assert invoke_at(self, 'get_total_supply') == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_votes_at_checkpoint', address(3), 500) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 500) == xdr("0000000900000000000000000000000000000000")
+}
+
+test "examples/fungible-votes::package_votes::large_voting_power" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000097fffffffffffffffffffffffffffffff")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("000000097fffffffffffffffffffffffffffffff"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("000000097fffffffffffffffffffffffffffffff")
+    assert invoke_at(self, 'get_total_supply') == xdr("000000097fffffffffffffffffffffffffffffff")
+}
+
+test "examples/fungible-votes::package_votes::mint_does_not_create_votes_without_delegation" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'get_votes', address(3)) == xdr("0000000900000000000000000000000000000000")
+}
+
+test "examples/fungible-votes::package_votes::mint_increases_voting_units" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'get_total_supply') == xdr("0000000900000000000000000000000000000064")
+}
+
+test "examples/fungible-votes::package_votes::mint_overflow_voting_units" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("00000009ffffffffffffffffffffffffffffffff")) == unit
+    assert fails(invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000001"))) == error(4101)
+}
+
+test "examples/fungible-votes::package_votes::multiple_operations_same_timestamp_single_checkpoint" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000032")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000096"), 'previous_votes', xdr("0000000900000000000000000000000000000064"))))
+    assert invoke_at(self, 'num_checkpoints', address(4)) == 1
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000096")
+}
+
+test "examples/fungible-votes::package_votes::receive_voting_units_after_delegation" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'delegate', address(3), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(4))))
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000064")
+}
+
+test "examples/fungible-votes::package_votes::total_supply_checkpoint_updates_on_mint_burn" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    ledger(1000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    ledger(2000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000032")) == unit
+    ledger(3000, 0u64)
+    assert invoke_at(self, 'transfer_voting_units', address(3), unit, xdr("000000090000000000000000000000000000004b")) == unit
+    ledger(4000, 0u64)
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 1000) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 2000) == xdr("0000000900000000000000000000000000000096")
+    assert invoke_at(self, 'get_total_supply_at_checkpoint', 3000) == xdr("000000090000000000000000000000000000004b")
+    assert invoke_at(self, 'get_total_supply') == xdr("000000090000000000000000000000000000004b")
+}
+
+test "examples/fungible-votes::package_votes::transfer_moves_voting_units" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'transfer_voting_units', address(3), address(4), xdr("0000000900000000000000000000000000000028")) == unit
+    assert invoke_at(self, 'get_voting_units', address(3)) == xdr("000000090000000000000000000000000000003c")
+    assert invoke_at(self, 'get_voting_units', address(4)) == xdr("0000000900000000000000000000000000000028")
+    assert invoke_at(self, 'get_total_supply') == xdr("0000000900000000000000000000000000000064")
+}
+
+test "examples/fungible-votes::package_votes::transfer_to_self_with_delegation" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(3)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(3))), vec(self, vec('delegate_votes_changed', address(3)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_votes', address(3)) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'transfer_voting_units', address(3), address(3), xdr("0000000900000000000000000000000000000032")) == unit
+    assert invoke_at(self, 'get_votes', address(3)) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000064")
+}
+
+test "examples/fungible-votes::package_votes::transfer_updates_delegate_votes" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert invoke_at(self, 'delegate', address(3), address(5)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_votes', address(5)) == xdr("0000000900000000000000000000000000000064")
+    assert invoke_at(self, 'transfer_voting_units', unit, address(4), xdr("0000000900000000000000000000000000000032")) == unit
+    assert invoke_at(self, 'delegate', address(4), address(6)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(4)), map('from_delegate', unit, 'to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000032"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert invoke_at(self, 'get_votes', address(6)) == xdr("0000000900000000000000000000000000000032")
+    assert invoke_at(self, 'transfer_voting_units', address(3), address(4), xdr("000000090000000000000000000000000000001e")) == unit
+    assert events() == vec(vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("0000000900000000000000000000000000000046"), 'previous_votes', xdr("0000000900000000000000000000000000000064"))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000050"), 'previous_votes', xdr("0000000900000000000000000000000000000032"))))
+    assert invoke_at(self, 'get_votes', address(5)) == xdr("0000000900000000000000000000000000000046")
+    assert invoke_at(self, 'get_votes', address(6)) == xdr("0000000900000000000000000000000000000050")
+}
+
+test "examples/fungible-votes::package_votes::transfer_voting_units_insufficient_balance" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
+    assert fails(invoke_at(self, 'transfer_voting_units', address(3), address(4), xdr("0000000900000000000000000000000000000096"))) == error(4102)
+}
+
+test "examples/fungible-votes::package_votes::zero_transfer_is_noop" {
+    mock_auth()
+    assert deploy(self, "../../stdlib/oz_votes.soro") == unit
+    assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000000")) == unit
+    assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000000")
+    assert invoke_at(self, 'get_total_supply') == xdr("0000000900000000000000000000000000000000")
+}
+
+test "examples/fungible-votes::test::burn_all_tokens_zeroes_delegate_votes" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert mint(address(2), 1000i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 1000i128)))
+    assert delegate(address(2), address(3)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(2)), map('from_delegate', unit, 'to_delegate', address(3))), vec(self, vec('delegate_votes_changed', address(3)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert get_votes(address(3)) == xdr("00000009000000000000000000000000000003e8")
+    assert burn(address(2), 1000i128) == unit
+    assert events() == vec(vec(self, vec('burn', address(2)), map('amount', 1000i128)), vec(self, vec('delegate_votes_changed', address(3)), map('new_votes', xdr("0000000900000000000000000000000000000000"), 'previous_votes', xdr("00000009000000000000000000000000000003e8"))))
+    assert balance(address(2)) == 0i128
+    assert get_votes(address(3)) == xdr("0000000900000000000000000000000000000000")
+}
+
+test "examples/fungible-votes::test::burn_from_insufficient_allowance_panics" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert mint(address(2), 1000i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 1000i128)))
+    assert approve(address(2), address(3), 200i128, 1000) == unit
+    assert events() == vec(vec(self, vec('approve', address(2), address(3)), map('amount', 200i128, 'live_until_ledger', 1000)))
+    assert fails(burn_from(address(3), address(2), 300i128)) == error(101)
+}
+
+test "examples/fungible-votes::test::burn_from_updates_delegate_votes" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert mint(address(2), 1000i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 1000i128)))
+    assert delegate(address(2), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(2)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert approve(address(2), address(3), 500i128, 1000) == unit
+    assert events() == vec(vec(self, vec('approve', address(2), address(3)), map('amount', 500i128, 'live_until_ledger', 1000)))
+    assert get_votes(address(4)) == xdr("00000009000000000000000000000000000003e8")
+    assert burn_from(address(3), address(2), 300i128) == unit
+    assert events() == vec(vec(self, vec('burn', address(2)), map('amount', 300i128)), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000002bc"), 'previous_votes', xdr("00000009000000000000000000000000000003e8"))))
+    assert balance(address(2)) == 700i128
+    assert get_votes(address(4)) == xdr("00000009000000000000000000000000000002bc")
+}
+
+test "examples/fungible-votes::test::burn_insufficient_balance_panics" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert mint(address(2), 100i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 100i128)))
+    assert fails(burn(address(2), 150i128)) == error(100)
+}
+
+test "examples/fungible-votes::test::burn_self_delegated_updates_votes" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert mint(address(2), 1000i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 1000i128)))
+    assert delegate(address(2), address(2)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(2)), map('from_delegate', unit, 'to_delegate', address(2))), vec(self, vec('delegate_votes_changed', address(2)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert get_votes(address(2)) == xdr("00000009000000000000000000000000000003e8")
+    assert burn(address(2), 400i128) == unit
+    assert events() == vec(vec(self, vec('burn', address(2)), map('amount', 400i128)), vec(self, vec('delegate_votes_changed', address(2)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("00000009000000000000000000000000000003e8"))))
+    assert balance(address(2)) == 600i128
+    assert get_votes(address(2)) == xdr("0000000900000000000000000000000000000258")
+}
+
+test "examples/fungible-votes::test::burn_updates_delegate_votes" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert mint(address(2), 1000i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 1000i128)))
+    assert delegate(address(2), address(3)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(2)), map('from_delegate', unit, 'to_delegate', address(3))), vec(self, vec('delegate_votes_changed', address(3)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert get_votes(address(3)) == xdr("00000009000000000000000000000000000003e8")
+    assert burn(address(2), 400i128) == unit
+    assert events() == vec(vec(self, vec('burn', address(2)), map('amount', 400i128)), vec(self, vec('delegate_votes_changed', address(3)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("00000009000000000000000000000000000003e8"))))
+    assert balance(address(2)) == 600i128
+    assert get_votes(address(3)) == xdr("0000000900000000000000000000000000000258")
+}
+
+test "examples/fungible-votes::test::mint_and_delegate_works" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert mint(address(2), 1000i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 1000i128)))
+    assert balance(address(2)) == 1000i128
+    assert delegate(address(2), address(3)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(2)), map('from_delegate', unit, 'to_delegate', address(3))), vec(self, vec('delegate_votes_changed', address(3)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert get_votes(address(3)) == xdr("00000009000000000000000000000000000003e8")
+}
+
+test "examples/fungible-votes::test::transfer_updates_delegate_votes" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert mint(address(2), 1000i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 1000i128)))
+    assert mint(address(3), 500i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(3)), map('amount', 500i128)))
+    assert delegate(address(2), address(4)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(2)), map('from_delegate', unit, 'to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert delegate(address(3), address(5)) == unit
+    assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000001f4"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert transfer(address(2), address(3), 300i128) == unit
+    assert events() == vec(vec(self, vec('transfer', address(2), address(3)), 300i128), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000002bc"), 'previous_votes', xdr("00000009000000000000000000000000000003e8"))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("0000000900000000000000000000000000000320"), 'previous_votes', xdr("00000009000000000000000000000000000001f4"))))
+    assert get_votes(address(4)) == xdr("00000009000000000000000000000000000002bc")
+    assert get_votes(address(5)) == xdr("0000000900000000000000000000000000000320")
+}

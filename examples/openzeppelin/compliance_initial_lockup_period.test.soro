@@ -1,0 +1,103 @@
+protocol 28
+
+test "examples/rwa/compliance-initial-lockup-period::test::mark_preset_completed_flips_flag" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert is_preset_completed(address(3)) == false
+    assert mark_preset_completed(address(3), address(2)) == unit
+    assert events() == vec(vec(self, vec('preset_completed', address(3)), map()))
+    assert is_preset_completed(address(3)) == true
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::name_returns_module_identifier" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert name() == "InitialLockupPeriodModule"
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::on_created_locks_minted_tokens" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    assert events() == vec(vec(self, vec('lockup_period_set', address(4)), map('period', 100)))
+    assert on_created(map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 80i128, address(4)) == unit
+    assert get_locked_details(address(4), address(5)) == map('locks', vec(map('amount', 80i128, 'release_ledger', 100)), 'total_locked', 80i128)
+    assert get_locked_amount(address(4), address(5)) == 80i128
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::on_destroyed_consumes_expired_locks" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    assert events() == vec(vec(self, vec('lockup_period_set', address(4)), map('period', 100)))
+    assert on_created(map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 100i128, address(4)) == unit
+    ledger(100, 0u64)
+    assert on_destroyed(map('address', address(5), 'balance', 100i128, 'frozen', 0i128), 60i128, address(4)) == unit
+    assert get_locked_details(address(4), address(5)) == map('locks', vec(map('amount', 40i128, 'release_ledger', 100)), 'total_locked', 40i128)
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::on_transfer_panics_when_tokens_still_locked" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    assert events() == vec(vec(self, vec('lockup_period_set', address(4)), map('period', 100)))
+    assert on_created(map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 80i128, address(4)) == unit
+    assert fails(on_transfer(map('address', address(5), 'balance', 80i128, 'frozen', 0i128), map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 1i128, vec('Standard'), address(4))) == error(399)
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::preset_locks_panics_after_completed" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert mark_preset_completed(address(3), address(2)) == unit
+    assert events() == vec(vec(self, vec('preset_completed', address(3)), map()))
+    assert fails(preset_locks(address(3), address(4), vec(), address(2))) == error(395)
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::preset_locks_seeds_wallet" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert preset_locks(address(3), address(4), vec(map('amount', 40i128, 'release_ledger', 500)), address(2)) == unit
+    assert events() == vec(vec(self, vec('lockup_state_preset', address(3), address(4)), map('total_locked', 40i128)))
+    assert get_locked_details(address(3), address(4)) == map('locks', vec(map('amount', 40i128, 'release_ledger', 500)), 'total_locked', 40i128)
+    assert get_locked_amount(address(3), address(4)) == 40i128
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::set_and_get_compliance_address_round_trip" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert get_compliance_address(address(3)) == address(4)
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::set_and_get_lockup_period_work" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert get_lockup_period(address(3)) == 0
+    assert set_lockup_period(address(3), 17280, address(2)) == unit
+    assert events() == vec(vec(self, vec('lockup_period_set', address(3)), map('period', 17280)))
+    assert get_lockup_period(address(3)) == 17280
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::set_lockup_period_requires_manager_auth" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_lockup_period(address(3), 100, address(2)) == unit
+    assert auths() == vec(vec(address(2), vec(self, 'set_lockup_period', vec(address(3), 100, address(2)), vec())))
+    assert events() == vec(vec(self, vec('lockup_period_set', address(3)), map('period', 100)))
+}
+
+test "examples/rwa/compliance-initial-lockup-period::test::transfers_are_limited_to_unlocked_tokens" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    assert events() == vec(vec(self, vec('lockup_period_set', address(4)), map('period', 100)))
+    assert on_created(map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 80i128, address(4)) == unit
+    ledger(100, 0u64)
+    assert on_transfer(map('address', address(5), 'balance', 80i128, 'frozen', 0i128), map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 30i128, vec('Standard'), address(4)) == unit
+    assert get_locked_details(address(4), address(5)) == map('locks', vec(map('amount', 50i128, 'release_ledger', 100)), 'total_locked', 50i128)
+    assert get_locked_details(address(4), address(6)) == map('locks', vec(), 'total_locked', 0i128)
+}

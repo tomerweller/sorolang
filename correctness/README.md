@@ -19,7 +19,7 @@ The report runs release-mode tests including the otherwise ignored large suites,
 
 ## What Lean checks
 
-The [primitive proofs](Primitives.lean) cover specific integer representations and operations. Contract proofs have a different scope: they reason about the typed program before WASM lowering. For example, the [Tallies theorems](../lean/TalliesSpec.lean) establish authorization failure under a stated policy and rollback on failure. Neither set of theorems establishes that every emitted module implements its model.
+The [primitive proofs](Primitives.lean) cover specific integer representations and operations. Contract proofs have a different scope: they reason about the typed program before WASM lowering. For example, the [Tallies theorems](../examples/tallies.spec.lean) establish authorization failure under a stated policy and rollback on failure. Neither set of theorems establishes that every emitted module implements its model.
 
 To reproduce the contract checks independently of the benchmark setup, use Rust, Python 3 and Lean 4.36.0:
 

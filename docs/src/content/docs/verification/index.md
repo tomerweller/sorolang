@@ -25,30 +25,30 @@ cargo build --locked
 export PATH="$PWD/target/debug:$PATH"
 lean --version
 soro lean-assumptions examples/tallies.soro
-mkdir -p target/proof
+mkdir -p target/proof/examples
 soro lean-host > target/proof/SoroHost.lean
-soro emit-lean examples/tallies.soro --shared > target/proof/Tallies.lean
+soro emit-lean examples/tallies.soro --shared > target/proof/examples/tallies.lean
 ```
 
-`SoroHost` provides shared values and host operations. `Tallies` defines the generated `Soro_Tallies` namespace. The file name determines what to `import`; the contract name determines what to `open`.
+`SoroHost` provides shared values and host operations. The generated file mirrors the source path: `import examples.tallies`. The contract declaration determines the namespace: `open Soro_Tallies`.
 
 ## 3. Check the companion proof
 
-The repository already contains `lean/TalliesSpec.lean`. Compile the two imports and check that file:
+The repository contains `examples/tallies.spec.lean` beside `examples/tallies.soro`. Compile the two imports and check the proof:
 
 ```sh
 (
   cd target/proof
   export LEAN_PATH="$PWD"
   lean -DwarningAsError=true -o SoroHost.olean SoroHost.lean
-  lean -DwarningAsError=true -o Tallies.olean Tallies.lean
-  lean -DwarningAsError=true ../../lean/TalliesSpec.lean
+  lean -DwarningAsError=true -o examples/tallies.olean examples/tallies.lean
+  lean -DwarningAsError=true ../../examples/tallies.spec.lean
 )
 ```
 
-Expect the names `increment_requires_auth` and `failed_increment_rolls_back` followed by their axiom dependencies. Checking `Tallies.lean` alone only checks that the model is well-formed.
+Expect the names `increment_requires_auth` and `failed_increment_rolls_back` followed by their axiom dependencies. Checking the generated `examples/tallies.lean` alone only checks that the model is well-formed.
 
-```lean4 example=TalliesSpec.lean
+```lean4 example=tallies.spec.lean
 ```
 
 ## 4. Read the assumptions
@@ -59,7 +59,7 @@ The second theorem uses `step`, which pairs the result with the committed state.
 
 ## Try your own contract
 
-1. Change the source path and generated module name. Keep your handwritten `Spec.lean` in version control. Regenerate both imports whenever the contract or compiler changes.
+1. Keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. Run `python3 lean/check.py` from the repository root to regenerate the example models and discover all companion proofs under `examples/`. For example, [the token proof](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_pausable.spec.lean) imports `examples.openzeppelin.fungible_pausable`.
 2. Start with a concrete successful call. For example, add this check below the `open` line of the Tallies proof and rerun the last command from `target/proof`:
 
    ```lean4

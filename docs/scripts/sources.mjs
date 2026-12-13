@@ -38,8 +38,8 @@ export function includeSoro() {
     visit(tree, 'code', node => {
       if (node.lang === 'lean4' && node.meta?.startsWith('example=')) {
         const file = node.meta.slice(8);
-        if (!/^\w+Spec\.lean$/.test(file)) throw Error(`Bad Lean example: ${file}`);
-        node.value = source(`lean/${file}`).trimEnd();
+        if (!/^(?:\w+\/)*\w+\.spec\.lean$/.test(file)) throw Error(`Bad Lean example: ${file}`);
+        node.value = source(`examples/${file}`).trimEnd();
         node.meta = null;
         return;
       }
