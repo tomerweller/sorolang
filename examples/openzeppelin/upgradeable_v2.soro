@@ -9,6 +9,7 @@ contract TokenV2 {
     export AccessControl from roles
     module token = OzFungible(existing)
     policy token {
+        always: issue_shares, redeem_shares
         always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
     }
     export SEP41 from token

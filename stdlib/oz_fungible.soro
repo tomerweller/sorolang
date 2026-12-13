@@ -81,12 +81,25 @@ contract OzFungible {
     }
     fn spend(spender: Address, from: Address, amount: i128) {
         auth spender
+        spend_authorized(spender, from, amount)
+    }
+    fn spend_authorized(spender: Address, from: Address, amount: i128) {
         check amount >= 0i128 else LessThanZero
         let key = AllowanceKey(from, spender)
         let g = read(key)
         check amount <= g.amount else InsufficientAllowance
         let updated = if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) } else { noop() }
         debit(from, amount)
+    }
+    // Vault entry points authenticate the operator and emit Deposit/Withdraw
+    // instead of the mint/burn events used by standalone fungible tokens.
+    pub fn issue_shares(receiver: Address, shares: i128) {
+        increase_supply(shares)
+        credit(receiver, shares)
+    }
+    pub fn redeem_shares(owner: Address, operator: Address, shares: i128) {
+        let spent = if owner == operator { debit(owner, shares) } else { spend_authorized(operator, owner, shares) }
+        decrease(shares)
     }
     fn plain(from: Address, to: Address, amount: i128) {
         emit(topics: ['transfer', from, to], data: amount)

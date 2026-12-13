@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/fungible-vault.
+contract Vault {
+    module token = OzFungible()
+    policy token {
+        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer,
+            transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares
+    }
+    export balance from token
+    export allowance from token
+    export transfer from token
+    export transfer_from from token
+    export approve from token
+    export name from token
+    export symbol from token
+    export total_supply from token
+    interface Asset {
+        fn decimals() -> u32
+        fn balance(account: Address) -> i128
+        fn transfer(from: Address, to: Address, amount: i128)
+        fn transfer_from(spender: Address, from: Address, to: Address, amount: i128)
+    }
+    struct Exchange { assets: i128, shares: i128 }
+    error VaultAssetAddressNotSet = 400
+    error VaultInvalidAssetsAmount = 403
+    error VaultInvalidSharesAmount = 404
+    error VaultExceededMaxDeposit = 405
+    error VaultExceededMaxMint = 406
+    error VaultExceededMaxWithdraw = 407
+    error VaultExceededMaxRedeem = 408
+    error VaultMaxDecimalsOffsetExceeded = 409
+    error VaultOverflow = 410
+    error VaultZeroShares = 411
+    error VaultZeroAssets = 412
+    error FixedPointOverflow = 1500
+    instance underlying: Address key ['AssetAddress']
+    instance offset: u32 key ['VirtualDecimalsOffset']
+    init(name: String, symbol: String, asset: Address, decimals_offset: u32) {
+        token.init()
+        underlying = asset
+        check decimals_offset <= 10 else VaultMaxDecimalsOffsetExceeded
+        offset = decimals_offset
+        token.set_metadata(decimals(), name, symbol)
+    }
+    pub view fn query_asset() -> Address { return require underlying else VaultAssetAddressNotSet }
+    pub fn decimals() -> u32 {
+        let base = call Asset(query_asset()).decimals()
+        let extra = offset ?? 0
+        check base <= 4294967295 - extra else VaultOverflow
+        return base + extra
+    }
+    pub fn total_assets() -> i128 { return call Asset(query_asset()).balance(self) }
+    view fn maximum() -> i128 { return 170141183460469231731687303715884105727i128 }
+    view fn scale(n: i128, i: u32) -> i128 { return n * 10i128 }
+    view fn virtual_shares() -> i128 { return repeat(offset ?? 0, 1i128, scale) }
+    fn effective_supply() -> i128 {
+        let extra = virtual_shares()
+        let issued = total_supply()
+        check issued <= maximum() - extra else VaultOverflow
+        return issued + extra
+    }
+    fn effective_assets() -> i128 {
+        let held = total_assets()
+        check held < maximum() else VaultOverflow
+        return held + 1i128
+    }
+    // When y > d, test the quotient bound before narrowing the 256-bit
+    // product. A fractional excess smaller than one still fits for floor.
+    view fn fits(x: i128, y: i128, d: i128, ceil: bool) -> bool {
+        let bound = mul_div(maximum(), d, y)
+        return x <= bound || (!ceil && x == bound + 1i128 && y - mul_rem(maximum(), d, y) < d)
+    }
+    view fn convert(x: i128, y: i128, d: i128, ceil: bool) -> i128 {
+        check y <= d || fits(x, y, d, ceil) else FixedPointOverflow
+        let base = mul_div(x, y, d)
+        return if ceil && mul_rem(x, y, d) != 0i128 { base + 1i128 } else { base }
+    }
+    fn to_shares(assets: i128, ceil: bool) -> i128 {
+        check assets >= 0i128 else VaultInvalidAssetsAmount
+        return if assets == 0i128 { 0i128 } else { convert(assets, effective_supply(), effective_assets(), ceil) }
+    }
+    fn to_assets(shares: i128, ceil: bool) -> i128 {
+        check shares >= 0i128 else VaultInvalidSharesAmount
+        return if shares == 0i128 { 0i128 } else { convert(shares, effective_assets(), effective_supply(), ceil) }
+    }
+    pub fn convert_to_shares(assets: i128) -> i128 { return to_shares(assets, false) }
+    pub fn convert_to_assets(shares: i128) -> i128 { return to_assets(shares, false) }
+    pub fn preview_deposit(assets: i128) -> i128 { return convert_to_shares(assets) }
+    pub fn preview_mint(shares: i128) -> i128 { return to_assets(shares, true) }
+    pub fn preview_withdraw(assets: i128) -> i128 { return to_shares(assets, true) }
+    pub fn preview_redeem(shares: i128) -> i128 { return convert_to_assets(shares) }
+    fn available() -> i128 {
+        let remaining = maximum() - virtual_shares() - total_supply()
+        return if remaining > 0i128 { remaining } else { 0i128 }
+    }
+    view fn payable(limit: i128, assets: i128) -> i128 {
+        let supply = maximum() - limit
+        let bound = if supply >= assets { maximum() } else { mul_div(maximum(), supply, assets) }
+        return if limit < bound { limit } else { bound }
+    }
+    fn mint_bound(limit: i128) -> i128 {
+        let held = total_assets()
+        return if held == maximum() { 0i128 } else { payable(limit, held + 1i128) }
+    }
+    pub fn max_mint(receiver: Address) -> i128 {
+        let limit = available()
+        return if limit == 0i128 { 0i128 } else { mint_bound(limit) }
+    }
+    fn asset_bound(shares: i128) -> i128 {
+        let held = total_assets()
+        let supply = effective_supply()
+        return if held == maximum() { 0i128 } else {
+            if held + 1i128 > supply && !fits(shares, held + 1i128, supply, false) { maximum() }
+            else { mul_div(shares, held + 1i128, supply) }
+        }
+    }
+    pub fn max_deposit(receiver: Address) -> i128 {
+        let shares = max_mint(receiver)
+        return if shares == 0i128 { 0i128 } else { asset_bound(shares) }
+    }
+    pub fn max_withdraw(owner: Address) -> i128 { return convert_to_assets(balance(owner)) }
+    pub fn max_redeem(owner: Address) -> i128 {
+        let shares = balance(owner)
+        return if convert_to_assets(shares) == 0i128 { 0i128 } else { shares }
+    }
+    fn receive(operator: Address, from: Address, receiver: Address, assets: i128, shares: i128) {
+        check shares <= available() else VaultOverflow
+        let paid = if operator == from {
+            call Asset(query_asset()).transfer(from, self, assets)
+        } else {
+            call Asset(query_asset()).transfer_from(operator, from, self, assets)
+        }
+        token.issue_shares(receiver, shares)
+        emit(topics: ['deposit', operator, from, receiver], data: Exchange(assets, shares))
+    }
+    pub fn deposit(assets: i128, receiver: Address, from: Address, operator: Address) -> i128 {
+        auth operator
+        let shares = preview_deposit(assets)
+        check shares <= available() else VaultExceededMaxDeposit
+        check shares > 0i128 || assets == 0i128 else VaultZeroShares
+        receive(operator, from, receiver, assets, shares)
+        return shares
+    }
+    pub fn mint(shares: i128, receiver: Address, from: Address, operator: Address) -> i128 {
+        auth operator
+        check shares <= max_mint(receiver) else VaultExceededMaxMint
+        let assets = preview_mint(shares)
+        receive(operator, from, receiver, assets, shares)
+        return assets
+    }
+    fn release(operator: Address, receiver: Address, owner: Address, assets: i128, shares: i128) {
+        token.redeem_shares(owner, operator, shares)
+        call Asset(query_asset()).transfer(self, receiver, assets)
+        emit(topics: ['withdraw', operator, receiver, owner], data: Exchange(assets, shares))
+    }
+    pub fn withdraw(assets: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
+        auth operator
+        check assets <= max_withdraw(owner) else VaultExceededMaxWithdraw
+        let shares = preview_withdraw(assets)
+        release(operator, receiver, owner, assets, shares)
+        return shares
+    }
+    pub fn redeem(shares: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
+        auth operator
+        check shares <= max_redeem(owner) else VaultExceededMaxRedeem
+        let assets = preview_redeem(shares)
+        check assets > 0i128 || shares == 0i128 else VaultZeroAssets
+        release(operator, receiver, owner, assets, shares)
+        return assets
+    }
+}

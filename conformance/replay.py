@@ -66,6 +66,7 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/fungible-vault", "openzeppelin/fungible_vault", "ExampleContract"),
         ("examples/nft-consecutive", "openzeppelin/nft_consecutive", "ExampleContract"),
         ("examples/nft-enumerable", "openzeppelin/nft_enumerable", "ExampleContract"),
         ("examples/nft-sequential-minting", "openzeppelin/nft_sequential_minting", "ExampleContract"),

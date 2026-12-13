@@ -70,7 +70,19 @@ examples/fungible-pausable	openzeppelin/fungible_pausable.soro	9
   test::transfer_from_fails_when_paused - should panic
   test::transfer_from_works
   test::transfer_works
-examples/fungible-vault	PENDING
+examples/fungible-vault	openzeppelin/fungible_vault.soro	12
+  test::test_conversion_functions
+  test::test_deposit_exceeding_virtual_supply_bound_is_rejected
+  test::test_deposit_max_validation
+  test::test_max_functions
+  test::test_multiple_users_deposit_withdraw
+  test::test_redeem_exceeds_max - should panic
+  test::test_vault_deposit
+  test::test_vault_initialization
+  test::test_vault_mint
+  test::test_vault_redeem
+  test::test_vault_withdraw
+  test::test_withdraw_exceeds_max - should panic
 examples/fungible-votes	PENDING
 examples/merkle-voting	openzeppelin/merkle_voting.soro	1
   test::test_merkle_voting
