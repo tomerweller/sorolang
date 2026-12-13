@@ -246,7 +246,7 @@
         write accounts[account] = ConfidentialAccount(spending_public_key: d.payload.y, viewing_public_key: d.payload.pvk, spendable_commitment: identity(), receiving_commitment: identity(), auditor_id: auditor_id)
         emit(topics: ['register', account], data: RegisterEvent(auditor_id: auditor_id))
     }
-    struct DepositEvent { amount: i128 }
+    struct AmountEvent { amount: i128 }
     pub fn deposit(from: Address, to: Address, amount: i128) {
         auth from
         on_move(from, to)
@@ -254,7 +254,7 @@
         let recipient = confidential_balance(to)
         call Token(require asset else UnderlyingAssetNotSet).transfer(from, self, amount)
         receive(to, commitment(amount))
-        emit(topics: ['deposit', from, to], data: DepositEvent(amount: amount))
+        emit(topics: ['deposit', from, to], data: AmountEvent(amount: amount))
     }
     pub fn merge(account: Address) {
         auth account
@@ -418,5 +418,10 @@
         save(account, a, add(total, encode(seized.x, neg(seized.y))), identity())
         write nonces[account] = n + 1
         let paid = is_some(destination) && pay(unwrap(destination), amount)
-        emit(topics: ['clawback', account], data: ClawbackEvent(amount: amount, destination: destination))
+        // The SDK omits absent optional fields from event maps.
+        if is_some(destination) {
+            emit(topics: ['clawback', account], data: ClawbackEvent(amount: amount, destination: destination))
+        } else {
+            emit(topics: ['clawback', account], data: AmountEvent(amount: amount))
+        }
     }

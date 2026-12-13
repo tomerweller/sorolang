@@ -12,6 +12,8 @@
     struct SignerChange { signer_id: u32 }
     struct PolicyChange { policy_id: u32 }
     struct Meta { name: String, valid_until: Option<u32> }
+    struct RuleWithoutExpiry { name: String, context_type: ContextRuleType, signer_ids: Vec<u32>, policy_ids: Vec<u32> }
+    struct NameOnly { name: String }
     interface Policy {
         fn install(params: Val, rule: ContextRule, account: Address)
         fn uninstall(rule: ContextRule, account: Address)
@@ -181,7 +183,11 @@
         write rules[id] = data
         let rule = ContextRule(id: id, context_type: kind, name: name, signers: signers, signer_ids: sids, policies: addresses, policy_ids: pids, valid_until: expiry)
         _ = fold(addresses, Installation(params: policies, rule: rule), install)
-        emit(topics: ['context_rule_added', id], data: data)
+        if is_some(expiry) {
+            emit(topics: ['context_rule_added', id], data: data)
+        } else {
+            emit(topics: ['context_rule_added', id], data: RuleWithoutExpiry(name: name, context_type: kind, signer_ids: sids, policy_ids: pids))
+        }
         write next_rule = increment(id)
         write count = get_context_rules_count() + 1
         return rule
@@ -193,7 +199,11 @@
     fn update_meta(id: u32, data: ContextRuleEntry, name: String, expiry: Option<u32>) -> ContextRule {
         let updated = ContextRuleEntry(name: name, context_type: data.context_type, valid_until: expiry, signer_ids: data.signer_ids, policy_ids: data.policy_ids)
         write rules[id] = updated
-        emit(topics: ['context_rule_meta_updated', id], data: Meta(name: name, valid_until: expiry))
+        if is_some(expiry) {
+            emit(topics: ['context_rule_meta_updated', id], data: Meta(name: name, valid_until: expiry))
+        } else {
+            emit(topics: ['context_rule_meta_updated', id], data: NameOnly(name: name))
+        }
         return expand(id, updated)
     }
     pub fn update_context_rule_name(context_rule_id: u32, name: String) -> ContextRule {

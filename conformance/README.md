@@ -47,8 +47,14 @@ large influence on the median. The result applies to these inputs.
 
 The [native comparison](../src/test_runner/meter.rs) runs the same test
 steps against the two production binaries on separate hosts. It compares
-method names, arguments and outcomes before checking each CPU pair. It
-excludes constructors, test-only profiles and identical fixture binaries.
+method names, arguments, outcomes, ordered contract events, authenticated
+invocation trees and contract data after each target call, including constructors.
+Snapshots include child contracts, storage keys, durability, values and live-until
+ledgers. They omit expired temporary entries and normalize the target's WASM
+hash; upgrade destinations are checked separately. A failed call must leave
+contract data unchanged on each host. Code entries and diagnostic logs are
+outside the snapshot. CPU comparisons exclude constructors and identical
+fixture binaries. Test-only profiles are excluded from the paired run.
 Dependencies and mocks are held fixed. The logging assertion and token's
 raw allowance accessor are Soro-only checks. The Arkworks fixture lifts
 resource limits for both sides, as the Rust contract exceeds them.
@@ -127,14 +133,18 @@ The first test command compares function names, arguments and successful
 return types. It also checks Aquarius permissions and trades through both
 routers on separate deployments, comparing results, authorization and events.
 The Aquarius multi-pool trade uses relaxed host resource limits on both sides.
-The second command runs adjacent test cases on isolated hosts, comparing
-calls, outcomes and contract events. Deployed fixtures in these cases use the
+The second command runs adjacent test cases with the same native comparison
+described above. Deployed fixtures in these cases use the
 same Soro code on both hosts. Set `SORO_METER_CASE=aquarius_pool` to filter
 the paired run. CPU differences are reported, not gated against these
 unoptimized-by-Stellar-CLI builds.
 
-These are selected ports of upstream scenarios. They do not run every
-upstream Rust test or establish storage, TTL or resource parity.
+These are selected ports of upstream scenarios. The Soroswap pair and
+Aquarius standard pool, stable pool and router have known storage differences.
+[The baseline](amm-storage-differences.txt) records the case, test, number
+of differing snapshots and SHA-256 of the differing XDR entries on both
+hosts. CI rejects new, changed or removed differences. To inspect the first
+unequal snapshot, run the paired test with `SORO_STRICT_STORAGE=1`.
 
 ## Native Soro tests
 

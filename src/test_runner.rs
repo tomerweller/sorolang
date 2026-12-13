@@ -223,8 +223,8 @@ impl Test<'_> {
     ) -> Result<ScVal> {
         let h = &self.h;
         #[cfg(test)]
-        let implementation = if id == &self.current && name != "__constructor" {
-            meter::implementation(h, id)?
+        let before = if id == &self.current {
+            Some(meter::snapshot(h, id)?)
         } else {
             None
         };
@@ -253,16 +253,37 @@ impl Test<'_> {
             ])?);
         }
         #[cfg(test)]
-        if let Some(implementation) = implementation {
-            let cpu = h
-                .get_last_invocation_resources()
-                .ok_or("missing meter")?
-                .instructions;
+        if let Some(prior) = before {
+            let cpu = if name == "__constructor" {
+                0
+            } else {
+                h.get_last_invocation_resources()
+                    .ok_or("missing meter")?
+                    .instructions
+            };
+            let after = meter::snapshot(h, id)?;
+            if result.is_err()
+                && (prior.storage != after.storage || prior.implementation != after.implementation)
+            {
+                return Err(format!("{name}: failed invocation changed storage"));
+            }
             self.calls.push(meter::Call {
-                implementation,
+                upgrade: if name != "__constructor" && prior.implementation != after.implementation
+                {
+                    Some(after.implementation.ok_or("missing upgraded code")?)
+                } else {
+                    None
+                },
+                implementation: if name == "__constructor" {
+                    None
+                } else {
+                    prior.implementation
+                },
                 name: name.to_owned(),
                 args: args.to_vec(),
                 events: self.events.clone(),
+                storage: after.storage,
+                auth: h.get_authenticated_authorizations().map_err(err)?,
                 outcome: ScVal::try_from_val(
                     h,
                     &result.as_ref().copied().unwrap_or_else(|e| e.error.into()),

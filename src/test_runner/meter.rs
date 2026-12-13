@@ -1,36 +1,75 @@
 //! Run production entry points on isolated hosts with the same native
 //! test setup. Fixture profiles have no corresponding upstream artifact.
 use super::*;
+use sha2::{Digest, Sha256};
+
+type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
+
+pub(super) struct Snapshot {
+    pub implementation: Option<Hash>,
+    pub storage: Storage,
+}
 
 pub(super) struct Call {
-    pub implementation: Hash,
+    pub upgrade: Option<Hash>,
+    pub implementation: Option<Hash>,
     pub name: String,
     pub args: Vec<ScVal>,
     pub events: Vec<ScVal>,
+    pub storage: Storage,
+    pub auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
     pub outcome: ScVal,
     pub cpu: i64,
 }
 
-pub(super) fn implementation(h: &Host, id: &ContractId) -> Result<Option<Hash>> {
-    let key = LedgerKey::ContractData(LedgerKeyContractData {
-        contract: ScAddress::Contract(id.clone()),
-        key: ScVal::LedgerKeyContractInstance,
-        durability: ContractDataDurability::Persistent,
-    });
-    // A ledger lookup would itself restore an expired instance, changing
-    // the measured footprint. Inspect the host's snapshot instead.
-    if let Some((entry, _)) = h
-        .get_stored_entries()
-        .map_err(err)?
-        .into_iter()
-        .find_map(|(k, entry)| if *k == key { entry } else { None })
-        && let LedgerEntryData::ContractData(data) = &entry.data
-        && let ScVal::ContractInstance(instance) = &data.val
-        && let ContractExecutable::Wasm(hash) = &instance.executable
-    {
-        return Ok(Some(hash.clone()));
+// Inspect the snapshot, not get_ledger_entry: a ledger read could restore
+// expired state. Include child contracts and keep upgraded code hashes intact.
+pub(super) fn snapshot(h: &Host, id: &ContractId) -> Result<Snapshot> {
+    let mut data = BTreeMap::new();
+    let mut implementation = None;
+    let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
+    for (key, entry) in h.get_stored_entries().map_err(err)? {
+        let Some((entry, ttl)) = entry else { continue };
+        let LedgerEntryData::ContractData(d) = &entry.data else {
+            continue;
+        };
+        if d.durability == ContractDataDurability::Temporary
+            && ttl.is_some_and(|end| end < sequence)
+        {
+            continue;
+        }
+        let mut value = d.val.clone();
+        if d.contract == ScAddress::Contract(id.clone())
+            && let ScVal::ContractInstance(instance) = &mut value
+            && let ContractExecutable::Wasm(hash) = &instance.executable
+        {
+            implementation = Some(hash.clone());
+            instance.executable = ContractExecutable::Wasm([0; 32].into());
+        }
+        data.insert((*key).clone(), (value, ttl));
     }
-    Ok(None)
+    Ok(Snapshot {
+        implementation,
+        storage: data,
+    })
+}
+
+// Pin the exact XDR of both sides of known layout differences. An added,
+// removed or changed entry on either host changes the test's fingerprint.
+fn record_difference(digest: &mut Sha256, i: usize, a: &Storage, b: &Storage) {
+    digest.update((i as u64).to_be_bytes());
+    for (left, right) in [(a, b), (b, a)] {
+        for (key, (value, ttl)) in left {
+            if left.get(key) == right.get(key) {
+                continue;
+            }
+            digest.update([1]);
+            digest.update(key.to_xdr(Limits::none()).unwrap());
+            digest.update(value.to_xdr(Limits::none()).unwrap());
+            digest.update(ttl.to_xdr(Limits::none()).unwrap());
+        }
+        digest.update([0]);
+    }
 }
 
 fn measure(
@@ -95,6 +134,7 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
         atomic::{AtomicUsize, Ordering},
     };
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
+    let strict = std::env::var_os("SORO_STRICT_STORAGE").is_some();
     let mut prepared = vec![];
     let mut work = vec![];
     for inventory in inventories {
@@ -163,9 +203,18 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                     assert_eq!(a.len(), b.len());
                     let mut rows = vec![];
                     let mut regressions = vec![];
+                    let mut digest = Sha256::new();
+                    let mut mismatches = 0;
                     for (i, (x, y)) in a.iter().zip(&b).enumerate() {
-                        if inventories == ["amm"] {
-                            assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
+                        assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
+                        assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
+                        assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
+                        if x.storage != y.storage {
+                            if strict || enforce_cost {
+                                assert_eq!(x.storage, y.storage, "{case} {name} #{i} {}", x.name);
+                            }
+                            record_difference(&mut digest, i, &x.storage, &y.storage);
+                            mismatches += 1;
                         }
                         assert_eq!(
                             (&x.name, &x.args, &x.outcome),
@@ -183,15 +232,19 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                         }
                         rows.push(row);
                     }
-                    results.lock().unwrap()[idx] = Some((rows, regressions));
+                    let difference = (mismatches > 0)
+                        .then(|| format!("{case}\t{name}\t{mismatches}\t{:x}", digest.finalize()));
+                    results.lock().unwrap()[idx] = Some((rows, regressions, difference));
                 }
             });
         }
     });
     let mut regressions = vec![];
     let mut total = 0;
+    let mut differences = vec![];
     for slot in results.into_inner().unwrap() {
-        let (rows, bad) = slot.unwrap();
+        let (rows, bad, difference) = slot.unwrap();
+        differences.extend(difference);
         for row in rows {
             println!("PAIRED {row}");
             total += 1;
@@ -202,5 +255,15 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
     assert!(total > 0, "no matching calls");
     if enforce_cost {
         assert!(regressions.is_empty(), "{}", regressions.join("\n"));
+    } else if !strict {
+        differences.sort();
+        let expected = include_str!("../../conformance/amm-storage-differences.txt")
+            .lines()
+            .filter(|line| line.split('\t').next().unwrap().contains(&filter))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            differences, expected,
+            "storage differences changed; inspect with SORO_STRICT_STORAGE=1"
+        );
     }
 }
