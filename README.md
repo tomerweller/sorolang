@@ -15,7 +15,7 @@ contract Tallies {
 }
 ```
 
-This compiles today. The **M8 prototype** targets protocol 30 and is experimental. It has not been audited for production use.
+Soro is experimental and targets Soroban protocol 30 by default. It has not been audited for production use.
 
 See [correctness evidence and review scope](correctness/README.md) for the generated differential suites, signed authorization tests, mutation results and Lean proof boundaries.
 
@@ -72,7 +72,7 @@ Current limits include `try call` for void receipts and selected scalar results,
 
 Constructorless upgrades can reuse an initialized module with `module roles = OzAccess(existing)`. The compiler still requires an operation policy. The OpenZeppelin modules preserve SDK storage keys; see [the token migration](examples/openzeppelin/upgradeable_v2.soro) for moving legacy supply without overwriting intervening mints.
 
-## Try the backend proof (M0)
+## Generate a minimal WebAssembly contract
 
 With stable Rust installed:
 

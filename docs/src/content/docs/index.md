@@ -7,7 +7,7 @@ description: Write statically typed Stellar smart contracts that compile directl
 
 Soro is a small, statically typed language for Stellar smart contracts. The compiler emits Soroban WebAssembly directly.
 
-<mark>Experimental</mark> &nbsp; M8 prototype · Protocol 30 by default · Not audited for production
+<mark>Experimental</mark> &nbsp; Protocol 30 by default · Not audited for production
 
 ## A counter per account
 
