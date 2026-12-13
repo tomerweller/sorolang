@@ -1,8 +1,149 @@
+use ed25519_dalek::{Signer, SigningKey};
 use soroban_sdk::{
     Address, Env, Error, IntoVal, Symbol, TryFromVal, Val,
     testutils::{Address as _, EnvTestConfig},
     xdr::{self, LedgerEntryData, ScVal},
 };
+use soroban_sdk::{
+    BytesN, contract, contractimpl, testutils::Ledger as _, token::StellarAssetClient,
+};
+
+#[contract]
+struct SignerAccount;
+
+#[contractimpl]
+impl SignerAccount {
+    #[allow(non_snake_case)]
+    pub fn __check_auth(e: Env, payload: BytesN<32>, signature: BytesN<64>, _contexts: Val) {
+        let key = SigningKey::from_bytes(&[42; 32]).verifying_key();
+        e.crypto().ed25519_verify(
+            &BytesN::from_array(&e, key.as_bytes()),
+            &payload.into(),
+            &signature,
+        );
+    }
+}
+
+fn swap_fixture(wasm: &[u8]) -> (Env, Address, soroban_sdk::Vec<Val>) {
+    let e = env();
+    e.ledger().set_sequence_number(10);
+    e.mock_all_auths();
+    let a = e.register(SignerAccount, ());
+    let b = e.register(SignerAccount, ());
+    let admin = Address::generate(&e);
+    let [x, y] = [&a, &b].map(|user| {
+        let asset = e
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        StellarAssetClient::new(&e, &asset).mint(user, &10000);
+        asset
+    });
+    let id = e.register(wasm, ());
+    let args = (a, b, x, y, 1000i128, 4500i128, 5000i128, 950i128).into_val(&e);
+    (e, id, args)
+}
+
+#[test]
+#[ignore = "requires pinned atomic_swap.wasm"]
+fn signed_swaps() {
+    use xdr::{SorobanCredentials::Address as Credential, WriteXdr};
+    let modules = [
+        soro::compile(include_str!("../examples/swap.soro")).unwrap(),
+        std::fs::read("target/reference/atomic_swap.wasm").unwrap(),
+    ];
+    let recorded = modules.each_ref().map(|m| {
+        let (e, id, args) = swap_fixture(m);
+        e.invoke_contract::<()>(&id, &Symbol::new(&e, "swap"), args);
+        e.to_snapshot().auth.0.pop().unwrap()
+    });
+    assert_eq!(recorded[0], recorded[1]);
+    assert_eq!(recorded[0].len(), 2);
+    for case in [
+        "valid",
+        "absent",
+        "principal",
+        "argument",
+        "nested",
+        "expired",
+        "signature",
+    ] {
+        let runs = [0, 1].map(|side| {
+            let (e, id, args) = swap_fixture(&modules[side]);
+            let mut entries = Vec::new();
+            for (i, (address, root)) in recorded[1 - side].iter().enumerate() {
+                let mut invocation = root.clone();
+                assert!(!invocation.sub_invocations.is_empty());
+                let xdr::SorobanAuthorizedFunction::ContractFn(f) = &mut invocation.function else {
+                    panic!()
+                };
+                assert_eq!(f.args.len(), 4);
+                if i == 0 && case == "argument" {
+                    let mut values = f.args.to_vec();
+                    values.swap(0, 1);
+                    f.args = values.try_into().unwrap();
+                }
+                if i == 1 && case == "nested" {
+                    invocation.sub_invocations = Default::default();
+                }
+                let nonce = 900 + i as i64;
+                let signature_expiration_ledger = if case == "expired" { 9 } else { 100 };
+                let preimage = xdr::HashIdPreimage::SorobanAuthorization(
+                    xdr::HashIdPreimageSorobanAuthorization {
+                        network_id: e.ledger().network_id().to_array().into(),
+                        nonce,
+                        signature_expiration_ledger,
+                        invocation: invocation.clone(),
+                    },
+                )
+                .to_xdr(xdr::Limits::none())
+                .unwrap();
+                let hash = e
+                    .crypto()
+                    .sha256(&soroban_sdk::Bytes::from_slice(&e, &preimage));
+                let mut sig = SigningKey::from_bytes(&[42; 32])
+                    .sign(&hash.to_array())
+                    .to_bytes();
+                if case == "signature" {
+                    sig[0] ^= 1;
+                }
+                entries.push(xdr::SorobanAuthorizationEntry {
+                    root_invocation: invocation,
+                    credentials: Credential(xdr::SorobanAddressCredentials {
+                        address: if case == "principal" {
+                            recorded[0][1 - i].0.clone()
+                        } else {
+                            address.clone()
+                        },
+                        nonce,
+                        signature_expiration_ledger,
+                        signature: ScVal::Bytes(sig.to_vec().try_into().unwrap()),
+                    }),
+                });
+            }
+            if case == "absent" {
+                entries.clear();
+            }
+            let mut results = Vec::new();
+            for attempt in 0..=usize::from(case == "valid") {
+                e.set_auths(&entries);
+                let before = e.to_ledger_snapshot().ledger_entries;
+                let outcome =
+                    e.try_invoke_contract::<(), Error>(&id, &Symbol::new(&e, "swap"), args.clone());
+                assert_eq!(
+                    outcome.is_ok(),
+                    case == "valid" && attempt == 0,
+                    "{case} {attempt} {outcome:?}"
+                );
+                if outcome.is_err() {
+                    assert_eq!(before, e.to_ledger_snapshot().ledger_entries);
+                }
+                results.push(outcome.err().map(|v| v.unwrap()));
+            }
+            results
+        });
+        assert_eq!(runs[0], runs[1], "{case}");
+    }
+}
 
 fn env() -> Env {
     let mut e = Env::default();
@@ -72,6 +213,30 @@ fn sample(mut n: u64) -> i128 {
     n = (n ^ (n >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     n = (n ^ (n >> 27)).wrapping_mul(0x94d049bb133111eb);
     ((n as i128) << 64) | (n ^ (n >> 31)) as i128
+}
+
+#[test]
+fn critical() {
+    let bytes = soro::compile(
+        "contract Probe {
+        pub fn plus(a: u32, b: u32) -> u32 { return a + b }
+        pub fn wide(a: i128, b: i128) -> i128 { return a + b }
+        pub fn branch(a: u32, b: u32) -> u32 { return if a >= b { 1 } else { 1 / 0 } }
+    }",
+    )
+    .unwrap();
+    let e = env();
+    let id = e.register(bytes.as_slice(), ());
+    assert!(
+        invoke(&e, &id, "plus", u32::MAX, 1).is_err(),
+        "critical overflow"
+    );
+    assert_eq!(
+        invoke(&e, &id, "wide", i128::MIN, 1),
+        Ok(i128::MIN + 1),
+        "critical sign"
+    );
+    assert_eq!(invoke(&e, &id, "branch", 7u32, 7), Ok(1), "critical branch");
 }
 
 #[test]
@@ -145,31 +310,53 @@ struct Trace {
 }
 
 fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trace {
-    let before = e.to_snapshot().auth.0.len();
+    let initial = e.to_snapshot();
+    let before = initial.auth.0.len();
+    let address: xdr::ScAddress = id.try_into().unwrap();
+    let implementation = initial
+        .ledger
+        .ledger_entries
+        .iter()
+        .find_map(|(_, (v, _))| {
+            if let LedgerEntryData::ContractData(d) = &v.data
+                && d.contract == address
+                && let ScVal::ContractInstance(i) = &d.val
+                && let xdr::ContractExecutable::Wasm(hash) = &i.executable
+            {
+                Some(hash)
+            } else {
+                None
+            }
+        })
+        .unwrap();
     let result = match e.try_invoke_contract::<Val, Error>(id, &Symbol::new(e, name), args) {
         Ok(Ok(v)) => Ok(ScVal::try_from_val(e, &v).unwrap()),
         Err(Ok(err)) => Err(err.try_into().unwrap()),
         _ => panic!("invalid outcome"),
     };
     let snapshot = e.to_snapshot();
-    let ledger = snapshot
+    let mut ledger: Vec<_> = snapshot
         .ledger
         .ledger_entries
         .into_iter()
         .map(|(k, (mut v, ttl))| {
             // The two implementations have different code hashes, including in the instance.
             let mut key = *k;
-            if let xdr::LedgerKey::ContractCode(c) = &mut key {
+            if let xdr::LedgerKey::ContractCode(c) = &mut key
+                && &c.hash == implementation
+            {
                 c.hash = [0; 32].into();
             }
             match &mut v.data {
-                LedgerEntryData::ContractCode(c) => {
+                LedgerEntryData::ContractCode(c) if &c.hash == implementation => {
                     c.hash = [0; 32].into();
                     c.code = Default::default();
                     c.ext = xdr::ContractCodeEntryExt::V0;
                 }
                 LedgerEntryData::ContractData(d) => {
-                    if let ScVal::ContractInstance(i) = &mut d.val {
+                    if let ScVal::ContractInstance(i) = &mut d.val
+                        && i.executable == xdr::ContractExecutable::Wasm(implementation.clone())
+                    {
                         i.executable = xdr::ContractExecutable::Wasm([0; 32].into());
                     }
                 }
@@ -178,6 +365,7 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
             (key, *v, ttl)
         })
         .collect();
+    ledger.sort_by(|a, b| a.0.cmp(&b.0));
     let events = e.host().get_events().unwrap().0.into_iter().filter_map(|h| {
         let xdr::ContractEventBody::V0(body) = &h.event.body;
         if h.event.type_ == xdr::ContractEventType::Diagnostic &&
@@ -191,6 +379,55 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
         ledger,
         auth: snapshot.auth.0.into_iter().skip(before).collect(),
         events,
+    }
+}
+
+#[test]
+#[ignore = "requires pinned reference contracts"]
+fn trace_examples() {
+    for case in ["errors", "events", "ttl", "swap"] {
+        let reference = if case == "swap" { "atomic_swap" } else { case };
+        let modules = [
+            soro::compile(&std::fs::read_to_string(format!("examples/{case}.soro")).unwrap())
+                .unwrap(),
+            std::fs::read(format!("target/reference/{reference}.wasm")).unwrap(),
+        ];
+        let [s, r] = modules.map(|m| {
+            if case == "swap" {
+                let (e, id, args) = swap_fixture(&m);
+                e.host().enable_debug().unwrap();
+                return vec![trace(&e, &id, "swap", args)];
+            }
+            let e = env();
+            e.host().enable_debug().unwrap();
+            e.ledger().set_min_persistent_entry_ttl(500);
+            let id = e.register(m.as_slice(), ());
+            let ops = if case == "ttl" {
+                vec![
+                    "setup",
+                    "extend_persistent",
+                    "extend_instance",
+                    "extend_temporary",
+                ]
+            } else {
+                vec!["increment"; 6]
+            };
+            ops.into_iter()
+                .map(|op| trace(&e, &id, op, soroban_sdk::vec![&e]))
+                .collect()
+        });
+        for (i, (a, b)) in s.iter().zip(&r).enumerate() {
+            assert_eq!(a.result, b.result, "{case} outcome {i}");
+            assert_eq!(a.auth, b.auth, "{case} authorization {i}");
+            assert_eq!(a.events, b.events, "{case} events {i}");
+            assert_eq!(a.ledger, b.ledger, "{case} ledger {i}");
+            if case == "errors" && i == 5 {
+                assert_eq!(a.result, Err(xdr::ScError::Contract(1)));
+                assert_eq!(a.ledger, s[i - 1].ledger);
+            } else {
+                assert!(a.result.is_ok());
+            }
+        }
     }
 }
 
