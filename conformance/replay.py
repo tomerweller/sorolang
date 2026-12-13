@@ -12,6 +12,9 @@ import sys
 import tempfile
 import tomllib
 
+from timelock import timelock_tests
+from rwa import rwa_tests
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "target/reference"
 REPOS = {
@@ -66,6 +69,16 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/rwa/token", "openzeppelin/rwa_token", "RWATokenContract"),
+        ("examples/multisig-smart-account/factory", "openzeppelin/account_factory", "AccountFactoryContract"),
+        ("examples/confidential/allowlist-policy", "openzeppelin/allowlist_policy", "AllowlistPolicyContract"),
+        ("examples/confidential/factory", "openzeppelin/confidential_factory", "ConfidentialFactoryContract"),
+        ("examples/timelock-controller", "openzeppelin/timelock_controller", "TimelockController"),
+        ("examples/fungible-governor/governor", "openzeppelin/governor", ""),
+        ("examples/fungible-governor-timelock/governor", "openzeppelin/governor_timelock", ""),
+        ("examples/fungible-votes", "openzeppelin/fungible_votes", "ExampleContract"),
+        ("examples/fungible-governor/token", "openzeppelin/governance_token", "TokenContract"),
+        ("examples/fungible-governor-timelock/token", "openzeppelin/governance_token", "TokenContract"),
         ("examples/fungible-vault", "openzeppelin/fungible_vault", "ExampleContract"),
         ("examples/nft-consecutive", "openzeppelin/nft_consecutive", "ExampleContract"),
         ("examples/nft-enumerable", "openzeppelin/nft_enumerable", "ExampleContract"),
@@ -99,7 +112,6 @@ CASES = {
         ("examples/fungible-allowlist", "openzeppelin/fungible_allowlist", "ExampleContract"),
         ("examples/fungible-blocklist", "openzeppelin/fungible_blocklist", "ExampleContract"),
         ("examples/confidential/auditor", "openzeppelin/auditor", "ConfidentialAuditorContract"),
-        ("examples/confidential/allowlist-policy", "openzeppelin/allowlist_policy", "AllowlistPolicyContract"),
         ("examples/sac-admin-wrapper", "openzeppelin/sac_admin_wrapper", "ExampleContract"),
         ("examples/fee-forwarder-permissionless", "openzeppelin/fee_forwarder_permissionless", "FeeForwarder"),
         ("examples/fungible-capped", "openzeppelin/fungible_capped", "ExampleContract"),
@@ -191,6 +203,33 @@ def policy_tests(tree, crate, binary, policy, client):
         lib.write("\n#[cfg(test)] mod test;\n")
 
 
+def votes_tests(tree, crate):
+    # Deploy the module directly to test the package's internal unit-moving
+    # API without exposing it in the production voting tokens.
+    module = ROOT / "stdlib/oz_votes.soro"
+    run(ROOT / "target/debug/soro", "build", module, "--protocol", "28")
+    shutil.copyfile(module.with_suffix(".wasm"), crate / "votes.wasm")
+    source = (tree / "packages/governance/src/votes/test.rs").read_text()
+    source = re.sub(r"use crate::votes::\{[^}]+\};",
+        'mod votes { soroban_sdk::contractimport!(file = "votes.wasm"); }', source)
+    source = source.replace("e.mock_all_auths();", "e.mock_all_auths_allowing_non_root_auth();")
+    source = source.replace("let (e, contract_address) = setup_env();", """
+    let (e, contract_address) = setup_env();
+    let votes = votes::Client::new(&e, &e.register(votes::WASM, ()));""")
+    source = source.replace("get_total_supply(&e)", "votes.get_total_supply()")
+    source = source.replace("get_checkpoint(&e, &CheckpointType::Account(alice.clone()), 0)",
+                            "votes.get_checkpoint(&Some(alice.clone()), &0)")
+    source = re.sub(r"\b(get_votes|get_delegate|get_voting_units|num_checkpoints|delegate)\(&e, ", r"votes.\1(", source)
+    source = re.sub(r"get_votes_at_checkpoint\(&e, (&\w+), (\d+)\)", r"votes.get_votes_at_checkpoint(\1, &\2)", source)
+    source = source.replace("get_total_supply_at_checkpoint(&e, ", "votes.get_total_supply_at_checkpoint(&")
+    source = re.sub(r"transfer_voting_units\(&e, ([^,]+), ([^,]+), ([^)]+)\)",
+        r"votes.transfer_voting_units(&\1.cloned(), &\2.cloned(), &\3)", source)
+    source = source.replace("&None.cloned()", "&None")
+    (crate / "src/package_votes.rs").write_text(source)
+    with (crate / "src/lib.rs").open("a") as lib:
+        lib.write("\n#[cfg(test)] mod package_votes;\n")
+
+
 def replay(tree, case, name, symbol):
     crate = tree / case
     manifest = crate / "Cargo.toml"
@@ -201,6 +240,12 @@ def replay(tree, case, name, symbol):
     run(ROOT / "target/debug/soro", "build", src, "--protocol", protocol)
     binary = src.with_suffix(".wasm")
     bindings = {symbol: binary} if symbol else {}
+    # Both governance workspaces keep their integration tests in the token crate.
+    if case == "examples/fungible-governor/token":
+        bindings["GovernorContract"] = src.with_name("governor.wasm")
+    if case == "examples/fungible-governor-timelock/token":
+        bindings["GovernorTimelockContract"] = src.with_name("governor_timelock.wasm")
+        bindings["TimelockController"] = src.with_name("timelock_controller.wasm")
     if case == "workspace/contract_b":
         bindings["ContractA"] = ROOT / "examples/contract_a.wasm"
     if case == "deep_contract_auth":
@@ -238,7 +283,15 @@ def replay(tree, case, name, symbol):
             dependency = ((path.parent if prefix.startswith("include") else crate) / relative).resolve()
             if not dependency.is_relative_to(tree):
                 raise SystemExit(f"unexpected external WASM path: {relative}")
-            if case.startswith("examples/upgradeable/"):
+            if (case, dependency.name) in {
+                ("examples/multisig-smart-account/factory", "multisig_account_example.wasm"),
+                ("examples/confidential/factory", "confidential_compliant_token_example.wasm"),
+            }:
+                # Pinned upstream deployment fixtures until these children are ported.
+                continue
+            if case == "examples/confidential/factory":
+                source = {"confidential_allowlist_policy_example": "openzeppelin/allowlist_policy"}[dependency.stem]
+            elif case.startswith("examples/upgradeable/"):
                 source = "openzeppelin/" + {
                     "upgradeable_lazy_v2_example": "lazy_v2",
                     "upgradeable_v1_example": "upgradeable_v1",
@@ -255,6 +308,12 @@ def replay(tree, case, name, symbol):
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
     test_args = ["--tests"]
+    if name == "openzeppelin/rwa_token":
+        rwa_tests(tree, crate, src, run, ROOT)
+    if name == "openzeppelin/timelock_controller":
+        timelock_tests(tree, crate)
+    if name == "openzeppelin/fungible_votes":
+        votes_tests(tree, crate)
     if name == "openzeppelin/ed25519_verifier":
         manifest, test_args = ed25519_tests(tree, binary)
     elif name == "openzeppelin/threshold_policy":

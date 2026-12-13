@@ -14,7 +14,7 @@ contract NftAccessControl {
     }
     export NonFungibleToken from nft
     init(uri: String, name: String, symbol: String, admin: Address) {
-        roles.init(admin, empty_vec::<Address>(), 'minter', empty_vec::<Address>())
+        roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
         nft.init(uri, name, symbol)
     }
     pub fn admin_restricted_function() -> Vec<String> {

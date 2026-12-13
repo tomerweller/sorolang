@@ -197,7 +197,11 @@ impl<'a> Parser<'a> {
             self.need("<")?;
             let key = self.ident()?;
             self.need(",")?;
-            let value = self.ident()?;
+            let value = if self.token() == "Vec" {
+                self.type_name()?
+            } else {
+                self.ident()?
+            };
             self.need(">")?;
             return Ok(format!("Map<{key},{value}>"));
         }
@@ -892,7 +896,18 @@ impl<'a> Parser<'a> {
                 if self.eat(":") {
                     self.need(":")?;
                     self.need("<")?;
-                    op = format!("{}${}", op, self.ident()?);
+                    if op == "empty_map" {
+                        let key = self.ident()?;
+                        self.need(",")?;
+                        let value = if self.token() == "Vec" {
+                            self.type_name()?
+                        } else {
+                            self.ident()?
+                        };
+                        op = format!("empty_map$Map<{key},{value}>");
+                    } else {
+                        op = format!("{}${}", op, self.ident()?);
+                    }
                     self.need(">")?;
                 }
                 if self.token() == "(" {
@@ -917,9 +932,17 @@ impl<'a> Parser<'a> {
                     return Err((at, "too many fields".into()));
                 }
                 chain += 1;
+                let field = self.ident()?;
+                let mut args = vec![lhs];
+                if self.token() == "(" {
+                    args.extend(self.args()?);
+                    if args.len() == 1 {
+                        return Err((at, "omit parentheses for a fieldless variant".into()));
+                    }
+                }
                 lhs = Expr {
-                    op: format!(".{}", self.ident()?),
-                    args: vec![lhs],
+                    op: format!(".{field}"),
+                    args,
                     at,
                     info: None,
                 };

@@ -15,7 +15,7 @@ contract CountryRestrict {
     export get_compliance_address from countries
     export is_country_restricted from countries
     init(admin: Address, manager: Address) {
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
         countries.init()
     }
     pub view fn name() -> String { return "CountryRestrictModule" }

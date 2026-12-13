@@ -117,6 +117,69 @@ impl Lower<'_> {
 
     pub(super) fn convert(&mut self, kind: Conversion) {
         let (value, high) = (self.slot(), self.slot());
+        // The small unsigned forms carry the same 56-bit body. Objects need
+        // limb conversion, including a check of both discarded high limbs.
+        if matches!(
+            kind,
+            Conversion::WidenUnsigned | Conversion::NarrowUnsigned | Conversion::ToUnsigned
+        ) {
+            let (src, dst) = match kind {
+                Conversion::WidenUnsigned => (10, 12),
+                Conversion::NarrowUnsigned => (12, 10),
+                _ => (11, 10),
+            };
+            self.seq([
+                I::LocalTee(value),
+                I::I64Const(255),
+                I::I64And,
+                I::I64Const(src),
+                I::I64Eq,
+                I::If(BlockType::Result(I64)),
+            ]);
+            if kind == Conversion::ToUnsigned {
+                self.seq([I::LocalGet(value), I::I64Const(0), I::I64LtS]);
+                self.trap_if();
+            }
+            self.seq([
+                I::LocalGet(value),
+                I::I64Const(dst - src),
+                I::I64Add,
+                I::Else,
+            ]);
+            match kind {
+                Conversion::WidenUnsigned => {
+                    self.seq([I::I64Const(0), I::I64Const(0), I::LocalGet(value)]);
+                    self.host("obj_to_u128_hi64");
+                    self.push(I::LocalGet(value));
+                    self.host("obj_to_u128_lo64");
+                    self.host("obj_from_u256_pieces");
+                }
+                Conversion::NarrowUnsigned => {
+                    for limb in ["obj_to_u256_hi_hi", "obj_to_u256_hi_lo"] {
+                        self.push(I::LocalGet(value));
+                        self.host(limb);
+                        self.seq([I::I64Const(0), I::I64Ne]);
+                        self.trap_if();
+                    }
+                    self.push(I::LocalGet(value));
+                    self.host("obj_to_u256_lo_hi");
+                    self.push(I::LocalGet(value));
+                    self.host("obj_to_u256_lo_lo");
+                    self.host("obj_from_u128_pieces");
+                }
+                _ => {
+                    self.push(I::LocalGet(value));
+                    self.host("obj_to_i128_hi64");
+                    self.seq([I::LocalTee(high), I::I64Const(0), I::I64LtS]);
+                    self.trap_if();
+                    self.seq([I::LocalGet(high), I::LocalGet(value)]);
+                    self.host("obj_to_i128_lo64");
+                    self.host("obj_from_u128_pieces");
+                }
+            }
+            self.push(I::End);
+            return;
+        }
         if kind == Conversion::Widen {
             self.seq([
                 I::LocalTee(value),

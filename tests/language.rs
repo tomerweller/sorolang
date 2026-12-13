@@ -43,6 +43,75 @@ fn map_lookups_validate_host_values_and_static_types() {
 }
 
 #[test]
+fn typed_maps_preserve_vector_values_and_key_order() {
+    let src = "contract C {
+        pub fn read() -> u32 {
+            let m = put(empty_map::<u32,Vec<u32>>(), 9, vec(42))
+            let ordered = put(m, 2, vec(17))
+            return get(lookup(ordered, get(keys(ordered), 0), vec(0)), 0)
+        }
+    }";
+    assert_eq!(Contract::new(src).number("read", &[]), 17);
+    for ty in ["Unknown,Vec<u32>", "u32,Vec<Unknown>", "u32,Vec<bool>"] {
+        assert!(soro::compile(&src.replace("u32,Vec<u32>", ty)).is_err());
+    }
+}
+
+#[test]
+fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
+    let src = "contract Unsigned {
+        pub fn add(a:u128,b:u128)->u128 { return a+b }
+        pub fn sub(a:u128,b:u128)->u128 { return a-b }
+        pub fn mul(a:u128,b:u128)->u128 { return a*b }
+        pub fn div(a:u128,b:u128)->u128 { return a/b }
+        pub fn cast(a:i128)->u128 { return as_u128(a) }
+        pub fn max()->u128 { return 340282366920938463463374607431768211455u128 }
+    }";
+    let read = |c: &Contract, name, args: &[Val]| {
+        c.call(name, args)
+            .ok()
+            .map(|v| u128::try_from_val(&c.0, &v).unwrap())
+    };
+    let c = Contract::new(src);
+    assert_eq!(read(&c, "max", &[]), Some(u128::MAX));
+    let cases = [
+        0u128,
+        1,
+        2,
+        (1 << 56) - 1,
+        1 << 56,
+        (1 << 64) - 1,
+        1 << 64,
+        1 << 127,
+        u128::MAX,
+    ];
+    for a in cases {
+        // Keep each batch within an independent host budget.
+        let c = Contract::new(src);
+        for b in cases {
+            let args = [
+                Val::try_from_val(&c.0, &a).unwrap(),
+                Val::try_from_val(&c.0, &b).unwrap(),
+            ];
+            for (op, expected) in [
+                ("add", a.checked_add(b)),
+                ("sub", a.checked_sub(b)),
+                ("mul", a.checked_mul(b)),
+                ("div", a.checked_div(b)),
+            ] {
+                assert_eq!(read(&c, op, &args), expected, "{a} {op} {b}");
+            }
+        }
+    }
+    for n in [i128::MIN, -1, 0, 1, i128::MAX] {
+        assert_eq!(
+            read(&c, "cast", &[Val::try_from_val(&c.0, &n).unwrap()]),
+            u128::try_from(n).ok()
+        );
+    }
+}
+
+#[test]
 fn signed_operations_match_checked_rust() {
     let c = Contract::new(
         "contract Signed {
@@ -87,6 +156,7 @@ fn union_match_checks_exhaustiveness_and_payload_shape() {
     let src = "contract C {
         union U { Empty, Value(u32) }
         pub fn classify(x: U) -> u32 { return match x { Empty => 0, Value(n) => n } }
+        pub fn roundtrip(n: u32) -> u32 { return classify(if n == 0 { U.Empty } else { U.Value(n) }) }
     }";
     for invalid in [
         src.replace(", Value(n) => n", ""),
@@ -95,10 +165,16 @@ fn union_match_checks_exhaustiveness_and_payload_shape() {
         src.replace("Empty => 0", "Empty => n"),
         src.replace("Empty => 0", "Empty(n) => n"),
         src.replace("union U", "union Outcome"),
+        src.replace("U.Value(n)", "U.Value(false)"),
+        src.replace("U.Value(n)", "U.Value"),
+        src.replace("U.Empty", "U.Empty(n)"),
     ] {
         assert!(soro::compile(&invalid).is_err(), "{invalid}");
     }
     let c = Contract::new(src);
+    for n in [0u32, 42] {
+        assert_eq!(c.number("roundtrip", &[n.into()]), n);
+    }
     let classify = |name: &str, fields: &[Val]| {
         let mut data = vec![Symbol::try_from_val(&c.0, &name).unwrap().into()];
         data.extend_from_slice(fields);

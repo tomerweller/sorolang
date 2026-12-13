@@ -3,7 +3,7 @@
 contract PausableToken {
     module token = OzFungible()
     policy token {
-        when !paused() else EnforcedPause: issue_shares, redeem_shares
+        when !paused() else EnforcedPause: issue_shares, redeem_shares, move_authorized
         always: set_metadata, total_supply, balance, approve
         when !paused() else EnforcedPause: issue, issue_untracked, increase_supply, transfer, transfer_from, burn, burn_from, burn_untracked, burn_from_untracked
     }

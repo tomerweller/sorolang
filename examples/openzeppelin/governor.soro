@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/fungible-governor/governor.
+contract Governor {
+    module gov = OzGovernor()
+    policy gov {
+        always: has_voted, quorum, proposal_state, proposal_snapshot, proposal_deadline,
+            proposal_proposer, propose, cast_vote, queue, execute, cancel
+    }
+    export Governor from gov
+    init(token_contract: Address, voting_delay: u32, voting_period: u32, proposal_threshold: u128, quorum: u128) {
+        gov.init("ExampleGovernor", token_contract, none::<Address>(), voting_delay, voting_period, proposal_threshold, quorum)
+    }
+}

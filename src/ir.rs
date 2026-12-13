@@ -166,6 +166,11 @@ impl Checker<'_> {
                 (Builtin, "void".into())
             }
             "@empty_bytes" if a.is_empty() => (Builtin, "Bytes".into()),
+            "@as_u128" if a.len() == 1 => {
+                self.typed(&mut a[0], "i128")?;
+                self.effects.insert("trap:arithmetic".into());
+                (Builtin, "u128".into())
+            }
             "@leading_zeros" if a.len() == 1 => {
                 self.typed(&mut a[0], "u32")?;
                 (Builtin, "u32".into())
@@ -209,6 +214,17 @@ impl Checker<'_> {
                 (Builtin, "Bytes32".into())
             }
             "@empty_map" if a.is_empty() => (Builtin, "AmountMap".into()),
+            _ if op.starts_with("@empty_map$") && a.is_empty() => {
+                let ty = &op[11..];
+                if !valid_type(self.c, ty) {
+                    return Err((at, "invalid map entry type".into()));
+                }
+                (Builtin, ty.into())
+            }
+            "@deployed_address" if a.len() == 1 => {
+                self.typed(&mut a[0], "Bytes32")?;
+                (Builtin, "Address".into())
+            }
             "@empty_indices" if a.is_empty() => (Builtin, "IndexMap".into()),
             "@empty_weights" if a.is_empty() => (Builtin, "WeightMap".into()),
             "@empty_address_lists" if a.is_empty() => (Builtin, "AddressListMap".into()),
@@ -516,6 +532,13 @@ impl Checker<'_> {
                     (Call, f.output.clone())
                 }
             }
+            _ if op.ends_with("u128") && op.as_bytes()[0].is_ascii_digit() => {
+                op[..op.len() - 4]
+                    .replace('_', "")
+                    .parse::<u128>()
+                    .map_err(|_| (at, "invalid u128 literal".into()))?;
+                (Value, "u128".into())
+            }
             _ if op.ends_with("i128") && op.as_bytes()[0].is_ascii_digit() => {
                 op[..op.len() - 4]
                     .replace('_', "")
@@ -539,7 +562,7 @@ impl Checker<'_> {
             }
             "+" | "-" | "*" | "/" => {
                 let t = self.expr(&mut a[0])?;
-                if !matches!(t.as_str(), "i128" | "u32" | "i32") {
+                if !matches!(t.as_str(), "i128" | "u128" | "u32" | "i32") {
                     return Err((at, "expected integer operands".into()));
                 }
                 self.typed(&mut a[1], &t)?;
@@ -548,6 +571,9 @@ impl Checker<'_> {
             }
             "==" | "!=" | "<" | "<=" | ">" | ">=" => {
                 let t = self.expr(&mut a[0])?;
+                if t.starts_with("Option<") && !matches!(op, "==" | "!=") {
+                    return Err((at, "options support only equality comparisons".into()));
+                }
                 self.typed(&mut a[1], &t)?;
                 (Compare, "bool".into())
             }
@@ -613,8 +639,31 @@ impl Checker<'_> {
             }
             _ if op.starts_with('.') => {
                 let field = &op[1..];
-                let base = &mut a[0];
-                if let Some(v) = self.c.enums.get(&base.op) {
+                let (base, payload) = a.split_first_mut().unwrap();
+                if let Some(Schema::Union(cases)) = self.c.schemas.get(&base.op) {
+                    let (_, types) = cases
+                        .iter()
+                        .find(|(name, _)| name == field)
+                        .ok_or((at, "unknown union variant".into()))?;
+                    if payload.len() != types.len() {
+                        return Err((at, "wrong union payload length".into()));
+                    }
+                    for (arg, ty) in payload.iter_mut().zip(types) {
+                        self.typed(arg, ty)?;
+                    }
+                    let t = base.op.clone();
+                    mark(base, Value, &t);
+                    (Variant, t)
+                } else if !payload.is_empty() {
+                    return Err((at, "only union variants take payloads".into()));
+                } else if let Some(Schema::Numeric(v)) = self.c.schemas.get(&base.op) {
+                    if !v.iter().any(|(n, _)| n == field) {
+                        return Err((at, "unknown numeric variant".into()));
+                    }
+                    let t = base.op.clone();
+                    mark(base, Value, &t);
+                    (Variant, t)
+                } else if let Some(v) = self.c.enums.get(&base.op) {
                     if !v.iter().any(|n| n == field) {
                         return Err((at, "unknown variant".into()));
                     }
@@ -783,21 +832,7 @@ fn reserved(n: &str) -> bool {
             | "max_live_until_ledger"
     )
 }
-pub fn check(mut c: Contract) -> Result<Typed> {
-    if c.enums.contains_key("Outcome")
-        || c.records.contains_key("Outcome")
-        || c.schemas.contains_key("Outcome")
-    {
-        return Err((0, "reserved type Outcome".into()));
-    }
-    if !c.interfaces.is_empty() {
-        c.enums.insert(
-            "Outcome".into(),
-            ["Ok", "ContractError", "InvokeError", "DecodeError"]
-                .map(String::from)
-                .into(),
-        );
-    }
+fn valid_type(c: &Contract, t: &str) -> bool {
     let valid_element = |t: &str| {
         let t = element(t)
             .map(|inner| element(inner).unwrap_or(inner))
@@ -835,13 +870,30 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             || c.enums.contains_key(t)
             || c.schemas.contains_key(t)
     };
-    let valid = |t: &str| match t.strip_prefix("Tuple<").and_then(|s| s.strip_suffix('>')) {
+    match t.strip_prefix("Tuple<").and_then(|s| s.strip_suffix('>')) {
         Some(fields) => fields.split(',').all(valid_element),
         None if t.starts_with("Map<") => map_types(t).is_some_and(|(k, v)| {
             k != "Unit" && v != "Unit" && valid_element(k) && valid_element(v)
         }),
         None => valid_element(t),
-    };
+    }
+}
+pub fn check(mut c: Contract) -> Result<Typed> {
+    if c.enums.contains_key("Outcome")
+        || c.records.contains_key("Outcome")
+        || c.schemas.contains_key("Outcome")
+    {
+        return Err((0, "reserved type Outcome".into()));
+    }
+    if !c.interfaces.is_empty() {
+        c.enums.insert(
+            "Outcome".into(),
+            ["Ok", "ContractError", "InvokeError", "DecodeError"]
+                .map(String::from)
+                .into(),
+        );
+    }
+    let valid = |t: &str| valid_type(&c, t);
     for schema in c.schemas.values() {
         if schema.types().iter().any(|t| !valid(t)) {
             return Err((0, "invalid ABI schema field type".into()));

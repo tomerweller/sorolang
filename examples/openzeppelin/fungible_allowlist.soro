@@ -9,7 +9,7 @@ contract AllowlistToken {
     export AccessControl from roles
     module token = OzFungible()
     policy token {
-        always: issue_shares, redeem_shares
+        always: issue_shares, redeem_shares, move_authorized
         always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
     }
     export total_supply from token
@@ -23,7 +23,7 @@ contract AllowlistToken {
     init(name: String, symbol: String, admin: Address, manager: Address, initial_supply: i128) {
         token.init()
         token.set_metadata(18, name, symbol)
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
         add(admin)
         token.issue(admin, initial_supply)
     }

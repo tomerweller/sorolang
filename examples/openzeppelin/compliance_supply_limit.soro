@@ -22,7 +22,7 @@ contract SupplyLimit {
     persistent counts[Address]: i128 key 'SupplyCount'
     persistent finalized[Address]: Unit key 'PresetCompleted'
     init(admin: Address, manager: Address) {
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
     pub view fn name() -> String { return "SupplyLimitModule" }
     fn authorize(operator: Address) {

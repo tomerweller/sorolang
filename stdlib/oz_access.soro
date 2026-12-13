@@ -27,11 +27,19 @@ contract OzAccess {
     persistent sizes[Symbol]: u32 key 'RoleAccountsCount'
     persistent managers[Symbol]: Symbol key 'RoleAdmin'
 
-    init(admin: Address, initial: Vec<Address>, role: Symbol, executors: Vec<Address>) {
+    init(admin: Address, initial: Vec<Address>, roles: Vec<Symbol>, executors: Vec<Address>) {
         check !present(chief) else AdminAlreadySet
         chief = admin
-        let seeded = fold(initial, role, seed)
+        let seeded = fold(initial, roles, seed_account)
         let added = fold(executors, 'executor', seed)
+    }
+    fn seed_account(roles: Vec<Symbol>, account: Address, i: u32) -> Vec<Symbol> {
+        let granted = fold(roles, account, seed_role)
+        return roles
+    }
+    fn seed_role(account: Address, role: Symbol, i: u32) -> Address {
+        grant(account, role, require chief else AdminNotSet)
+        return account
     }
     fn seed(role: Symbol, account: Address, i: u32) -> Symbol {
         grant(account, role, require chief else AdminNotSet)

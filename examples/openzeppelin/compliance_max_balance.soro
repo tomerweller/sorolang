@@ -30,7 +30,7 @@ contract MaxBalance {
     persistent holdings[Address, Address]: i128 key 'IdBalance'
     persistent finalized[Address]: Unit key 'PresetCompleted'
     init(admin: Address, manager: Address) {
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
     pub view fn name() -> String { return "MaxBalanceModule" }
     fn authorize(operator: Address) {

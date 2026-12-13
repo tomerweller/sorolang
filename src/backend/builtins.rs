@@ -192,6 +192,10 @@ impl Lower<'_> {
             "@empty_map" | "@empty_indices" | "@empty_weights" | "@empty_address_lists" => {
                 self.host("map_new")
             }
+            "@as_u128" => {
+                self.expr(&a[0])?;
+                self.ops.push(Op::Convert(Conversion::ToUnsigned));
+            }
             "@as_u64" => {
                 let v = self.slot();
                 self.expr(&a[0])?;
@@ -236,6 +240,7 @@ impl Lower<'_> {
                 self.seq([I::End, I::End]);
             }
             n if n.starts_with("@empty_vec$") => self.host("vec_new"),
+            n if n.starts_with("@empty_map$") => self.host("map_new"),
             "@amount" => {
                 let v = self.slot();
                 self.expr(&a[0])?;
@@ -449,7 +454,7 @@ impl Lower<'_> {
                 self.push(I::I64Const(((v as i64) << 32) | 5))
             }
             op => {
-                if op == "@deploy" {
+                if matches!(op, "@deploy" | "@deployed_address") {
                     self.host("get_current_contract_address")
                 }
                 for arg in a {
@@ -498,6 +503,7 @@ impl Lower<'_> {
                     "@prepend" => "vec_push_front",
                     "@contains" | "@index_of" => "vec_first_index_of",
                     "@deploy" => "create_contract_with_constructor",
+                    "@deployed_address" => "get_contract_id",
                     "@upgrade" => "update_current_contract_wasm",
                     "@verify_ed25519" => "verify_sig_ed25519",
                     _ => unreachable!(),

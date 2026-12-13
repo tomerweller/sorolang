@@ -28,7 +28,7 @@ contract IdentityVerifier {
     instance registry: Address key ['IdentityRegistryStorage']
     instance topics: Address key ['ClaimTopicsAndIssuers']
     init(admin: Address, manager: Address, identity_registry_storage: Address, claim_topics_and_issuers: Address) {
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
         set_registry(identity_registry_storage)
         set_topics(claim_topics_and_issuers)
     }

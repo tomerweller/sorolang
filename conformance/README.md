@@ -29,7 +29,21 @@ the diff. The Ed25519 verifier and three multisig policies replay tests from
 mock frame and allow mocked authorization in the nested WASM call. Five
 weighted-policy tests use a test-only export of `calculate_weight`; the
 size comparison uses the production ABI. The spending-history entry size
-test writes directly to storage, as upstream does. Other package-level
+test writes directly to storage, as upstream does. The fungible votes row
+also includes the governance package's votes tests, run against a separate
+deployment of `OzVotes` so internal methods stay private on the tokens.
+The two governor suites live in their token crates. They register Soro
+WASMs for both governors and tokens, plus the controller for delayed execution.
+The multisig and confidential factory suites use the pinned upstream account
+and compliant-token deployment fixtures. The confidential factory deploys the
+Soro allowlist alongside that token.
+The RWA token example has no test module. Its row runs all 84 tests from
+`packages/tokens/src/rwa/test.rs`. The issuer test uses the production WASM.
+The package tests use a separate build without constructor events, with the
+library's muxed-transfer behavior, cap configuration and internal accessors.
+`tests/identity.rs` exercises the production token with the Soro identity
+and compliance contracts, including partial locks and key revocation.
+Other package-level
 tests, standalone fuzz targets and doctests are outside these inventories.
 Passing the replay does not establish ABI or
 behavioral equivalence for untested inputs.
