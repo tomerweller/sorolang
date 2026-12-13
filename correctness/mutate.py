@@ -19,6 +19,9 @@ mutants = [
 
 
 def run(test, expected=None):
+    # Temporary copies inherit old mtimes. Force a fresh compiler even if the
+    # shared dependency cache still contains a mutant from a previous run.
+    (work / "src/lib.rs").touch()
     suite = {"authorization_is_scoped_and_state_is_per_address": "language",
              "recoverable_call_outcomes": "calls"}.get(test, "correctness")
     cmd = ["cargo", "test", "--locked", "--release", "--test", suite,
