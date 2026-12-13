@@ -1,0 +1,5 @@
+test "hello_world::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert hello("Dev") == vec("Hello", "Dev")
+}

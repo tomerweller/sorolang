@@ -1,0 +1,7 @@
+test "custom_types::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert increment(1) == 1
+    assert increment(10) == 11
+    assert get_state() == map('count', 11, 'last_incr', 10)
+}

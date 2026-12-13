@@ -1,0 +1,17 @@
+protocol 28
+
+test "examples/upgradeable/lazy-v1::test::test_lazy_migration" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert set_score(address(3), 100) == unit
+    assert set_score(address(4), 200) == unit
+    assert get_score(address(3)) == 100
+    assert grant_role(address(2), 'manager', address(1)) == unit
+    assert events() == vec(vec(self, vec('role_granted', 'manager', address(2)), map('caller', address(1))))
+    assert upgrade(wasm_hash("lazy_v2.soro"), address(2)) == unit
+    assert get_score(address(3)) == map('level', 0, 'points', 100)
+    assert get_score(address(4)) == map('level', 0, 'points', 200)
+    assert set_score(address(6), 300, 5) == unit
+    assert get_score(address(6)) == map('level', 5, 'points', 300)
+    assert get_score(address(3)) == map('level', 0, 'points', 100)
+}

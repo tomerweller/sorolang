@@ -1,0 +1,5 @@
+// Protected operations used by the delegated-authority test vectors.
+contract Probe {
+    pub fn ping(caller: Address) { auth caller }
+    pub fn protected(account: Address) { auth account }
+}

@@ -1,0 +1,321 @@
+protocol 28
+
+test "examples/timelock-controller::package_timelock::cancel_operation_already_done" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    ledger(1000, 0u64)
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    ledger(1100, 0u64)
+    mock(address(4), 'set_counter', vec(1), unit)
+    assert execute(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), unit) == unit
+    assert fails(cancel(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(1))) == error(4002)
+}
+
+test "examples/timelock-controller::package_timelock::cancel_operation_not_pending" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    assert hash_operation(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000")) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert fails(cancel(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(1))) == error(4002)
+}
+
+test "examples/timelock-controller::package_timelock::cancel_operation_success" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    ledger(1000, 0u64)
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Waiting')
+    assert cancel(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(1)) == unit
+    assert events() == vec(vec(self, vec('operation_cancelled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")), map()))
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Unset')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Unset')
+}
+
+test "examples/timelock-controller::package_timelock::execute_operation_already_done" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    ledger(1000, 0u64)
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    ledger(1100, 0u64)
+    mock(address(4), 'set_counter', vec(1), unit)
+    assert execute(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), unit) == unit
+    assert fails(execute(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), unit)) == error(4002)
+}
+
+test "examples/timelock-controller::package_timelock::execute_operation_not_ready" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    ledger(1000, 0u64)
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert fails(execute(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), unit)) == error(4002)
+}
+
+test "examples/timelock-controller::package_timelock::execute_operation_success" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    ledger(1000, 0u64)
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    ledger(1100, 0u64)
+    mock(address(4), 'set_counter', vec(1), unit)
+    assert execute(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), unit) == unit
+}
+
+test "examples/timelock-controller::package_timelock::get_min_delay_not_set" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    assert fails(get_min_delay()) == error(4005)
+}
+
+test "examples/timelock-controller::package_timelock::hash_operation_deterministic" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    assert hash_operation(address(3), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000")) == hex("75a7a47dcfb4dcbe398fe2a5cca1919dbb9bb22136a7d25169cbe0f60cec2772")
+    assert hash_operation(address(3), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000")) == hex("75a7a47dcfb4dcbe398fe2a5cca1919dbb9bb22136a7d25169cbe0f60cec2772")
+}
+
+test "examples/timelock-controller::package_timelock::hash_operation_different_with_salt" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    assert hash_operation(address(3), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000")) == hex("75a7a47dcfb4dcbe398fe2a5cca1919dbb9bb22136a7d25169cbe0f60cec2772")
+    assert hash_operation(address(3), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0101010101010101010101010101010101010101010101010101010101010101")) == hex("5d82e20a3098818dc8582e8997de1c7b3082ab1f58702a4b6a8c20d4eafd6e4b")
+}
+
+test "examples/timelock-controller::package_timelock::initial_operation_state" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    assert hash_operation(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000")) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Unset')
+    assert get_operation_ledger(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == 0
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Unset')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Unset')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Unset')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Unset')
+}
+
+test "examples/timelock-controller::package_timelock::operation_state_transitions" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    ledger(1000, 0u64)
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Waiting')
+    ledger(1050, 0u64)
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Waiting')
+    ledger(1100, 0u64)
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Ready')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Ready')
+    mock(address(4), 'set_counter', vec(1), unit)
+    assert execute(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), unit) == unit
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Done')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Done')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Done')
+}
+
+test "examples/timelock-controller::package_timelock::predecessor_dependency" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    ledger(1000, 0u64)
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert schedule(address(5), 'set_counter', vec(1), hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), hex("0101010101010101010101010101010101010101010101010101010101010101"), 100, address(1)) == hex("673ec1597027c7393ed2282ab28c71acd180bcf70eb9d45af171650c5b8d8e6f")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("673ec1597027c7393ed2282ab28c71acd180bcf70eb9d45af171650c5b8d8e6f"), address(5)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), 'salt', hex("0101010101010101010101010101010101010101010101010101010101010101"))))
+    ledger(1100, 0u64)
+    mock(address(4), 'set_counter', vec(1), unit)
+    assert execute(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), unit) == unit
+    mock(address(5), 'set_counter', vec(1), unit)
+    assert execute(address(5), 'set_counter', vec(1), hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), hex("0101010101010101010101010101010101010101010101010101010101010101"), unit) == unit
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Done')
+    assert get_operation_state(hex("673ec1597027c7393ed2282ab28c71acd180bcf70eb9d45af171650c5b8d8e6f")) == vec('Done')
+}
+
+test "examples/timelock-controller::package_timelock::predecessor_dependency_fails_when_not_executed" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    ledger(1000, 0u64)
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert schedule(address(5), 'set_counter', vec(1), hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), hex("0101010101010101010101010101010101010101010101010101010101010101"), 100, address(1)) == hex("673ec1597027c7393ed2282ab28c71acd180bcf70eb9d45af171650c5b8d8e6f")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("673ec1597027c7393ed2282ab28c71acd180bcf70eb9d45af171650c5b8d8e6f"), address(5)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), 'salt', hex("0101010101010101010101010101010101010101010101010101010101010101"))))
+    ledger(1100, 0u64)
+    assert fails(execute(address(5), 'set_counter', vec(1), hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), hex("0101010101010101010101010101010101010101010101010101010101010101"), unit)) == error(4003)
+}
+
+test "examples/timelock-controller::package_timelock::schedule_operation_already_scheduled" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 100, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert fails(schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1))) == error(4000)
+}
+
+test "examples/timelock-controller::package_timelock::schedule_operation_insufficient_delay" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert fails(schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 50, address(1))) == error(4001)
+}
+
+test "examples/timelock-controller::package_timelock::schedule_operation_min_delay_not_set" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    assert fails(schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 100, address(1))) == error(4005)
+}
+
+test "examples/timelock-controller::package_timelock::schedule_operation_success" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    ledger(1000, 0u64)
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert schedule(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 150, address(1)) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7"), address(4)), map('args', vec(1), 'delay', 150, 'function', 'set_counter', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert hash_operation(address(4), 'set_counter', vec(1), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000")) == hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Waiting')
+    assert get_operation_ledger(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == 1150
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Waiting')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Waiting')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Waiting')
+    assert get_operation_state(hex("eea43daad84e8dfa119ce22c17dd3a9bc5c9188999a7ac9a6f18764b74718bd7")) == vec('Waiting')
+}
+
+test "examples/timelock-controller::package_timelock::set_and_get_min_delay" {
+    mock_auth()
+    assert init(0, vec(address(1)), vec(), address(1)) == unit
+    erase('Instance', vec('MinDelay'))
+    assert update_delay(100, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 100, 'old_delay', 0)))
+    assert get_min_delay() == 100
+    assert update_delay(200, address(1)) == unit
+    assert events() == vec(vec(self, vec('min_delay_changed'), map('new_delay', 200, 'old_delay', 100)))
+    assert get_min_delay() == 200
+}
+
+test "examples/timelock-controller::test::cancel_operation" {
+    mock_auth()
+    assert init(10, vec(address(1)), vec(), unit) == unit
+    assert schedule(address(2), 'set_value', vec(42), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 10, address(1)) == hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9"), address(2)), map('args', vec(42), 'delay', 10, 'function', 'set_value', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert get_operation_state(hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")) == vec('Waiting')
+    assert cancel(hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9"), address(1)) == unit
+    assert events() == vec(vec(self, vec('operation_cancelled', hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")), map()))
+    assert get_operation_state(hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")) == vec('Unset')
+}
+
+test "examples/timelock-controller::test::execute_before_ready" {
+    mock_auth()
+    assert init(10, vec(address(1)), vec(address(2)), unit) == unit
+    assert schedule(address(3), 'set_value', vec(42), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 10, address(1)) == hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd"), address(3)), map('args', vec(42), 'delay', 10, 'function', 'set_value', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert fails(execute(address(3), 'set_value', vec(42), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), address(2))) == error(4002)
+}
+
+test "examples/timelock-controller::test::initialization" {
+    mock_auth()
+    assert init(10, vec(address(1)), vec(address(2)), address(3)) == unit
+    assert get_min_delay() == 10
+    assert has_role(address(1), 'proposer') == 0
+    assert has_role(address(1), 'canceller') == 0
+    assert has_role(address(2), 'executor') == 0
+    assert get_admin() == address(3)
+}
+
+test "examples/timelock-controller::test::schedule_and_execute_operation" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    assert init(10, vec(address(1)), vec(address(2)), unit) == unit
+    assert schedule(address(3), 'set_value', vec(42), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 10, address(1)) == hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd"), address(3)), map('args', vec(42), 'delay', 10, 'function', 'set_value', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert get_operation_state(hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd")) == vec('Waiting')
+    assert get_operation_state(hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd")) == vec('Waiting')
+    assert get_operation_state(hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd")) == vec('Waiting')
+    ledger(10, 0u64)
+    assert get_operation_state(hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd")) == vec('Ready')
+    mock(address(3), 'set_value', vec(42), 42)
+    assert execute(address(3), 'set_value', vec(42), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), address(2)) == 42
+    assert get_operation_state(hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd")) == vec('Done')
+}
+
+test "examples/timelock-controller::test::schedule_and_execute_operation_no_executors" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(10, vec(address(1)), vec(), unit) == unit
+    assert schedule(address(2), 'set_value', vec(42), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 10, address(1)) == hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")
+    assert events() == vec(vec(self, vec('operation_scheduled', hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9"), address(2)), map('args', vec(42), 'delay', 10, 'function', 'set_value', 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))))
+    assert get_operation_state(hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")) == vec('Waiting')
+    assert get_operation_state(hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")) == vec('Waiting')
+    assert get_operation_state(hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")) == vec('Waiting')
+    ledger(10, 0u64)
+    assert get_operation_state(hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")) == vec('Ready')
+    mock(address(2), 'set_value', vec(42), 42)
+    assert execute(address(2), 'set_value', vec(42), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), unit) == 42
+    assert get_operation_state(hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")) == vec('Done')
+}
+
+test "examples/timelock-controller::test::schedule_and_execute_self_admin_operation" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(10, vec(address(1)), vec(address(2)), unit) == unit
+    deploy(address(1), "../../tests/fixtures/approving_account.soro")
+    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f000000087363686564756c6500000007000000120000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000f0000000c7570646174655f64656c6179000000100000000100000001000000030000002a0000000d0000002000000000000000000000000000000000000000000000000000000000000000000000000d000000200000000000000000000000000000000000000000000000000000000000000000000000030000000a0000001200000001000000000000000000000000000000000000000000000000000000000000000100000000"))
+    assert schedule(self, 'update_delay', vec(42), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 10, address(1)) == hex("39fb622e43afb1a44dc1bfa047fa4f688691bc383cac2dbc8e1f76329bf64b0a")
+    assert get_operation_state(hex("39fb622e43afb1a44dc1bfa047fa4f688691bc383cac2dbc8e1f76329bf64b0a")) == vec('Waiting')
+    assert get_operation_state(hex("39fb622e43afb1a44dc1bfa047fa4f688691bc383cac2dbc8e1f76329bf64b0a")) == vec('Waiting')
+    assert get_operation_state(hex("39fb622e43afb1a44dc1bfa047fa4f688691bc383cac2dbc8e1f76329bf64b0a")) == vec('Waiting')
+    ledger(10, 0u64)
+    assert get_operation_state(hex("39fb622e43afb1a44dc1bfa047fa4f688691bc383cac2dbc8e1f76329bf64b0a")) == vec('Ready')
+    deploy(address(2), "../../tests/fixtures/approving_account.soro")
+    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000200000000000000020060504900000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000c5f5f636865636b5f61757468000000060000000f0000000a657865637574655f6f700000000000120000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000f0000000c7570646174655f64656c6179000000100000000100000001000000030000002a0000000d0000002000000000000000000000000000000000000000000000000000000000000000000000000d00000020000000000000000000000000000000000000000000000000000000000000000000000000"))
+    assert __check_auth(hex("a74e431183a905f687cbcfca4d7486fdd5990d784f00939d97d018fe95fa0ab1"), vec(map('executor', address(2), 'predecessor', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt', hex("0000000000000000000000000000000000000000000000000000000000000000"))), vec(vec('Contract', map('args', vec(42), 'contract', self, 'fn_name', 'update_delay')))) == unit
+    assert get_operation_state(hex("39fb622e43afb1a44dc1bfa047fa4f688691bc383cac2dbc8e1f76329bf64b0a")) == vec('Done')
+}
+
+test "examples/timelock-controller::test::schedule_with_insufficient_delay" {
+    mock_auth()
+    assert init(10, vec(address(1)), vec(), unit) == unit
+    assert fails(schedule(address(2), 'set_value', vec(42), hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 5, address(1))) == error(4001)
+}

@@ -41,7 +41,7 @@ test "increments persist" {
 }
 ```
 
-The embedded runner currently handles zero-argument deployment and `u32`, `i128` and Boolean test literals. For accounts, constructors with arguments, events and multi-contract flows, see [the SDK integration tests](tests/conformance.rs).
+`soro test` also loads a sibling `*.test.soro` file. [Native Soro tests](conformance/README.md#native-soro-tests) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage and check events. Run `cargo test --locked --test upstream` to execute the imported cases without downloading upstream projects.
 
 ## Results
 

@@ -1,0 +1,7 @@
+test "alloc::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert sum(1) == 0
+    assert sum(2) == 1
+    assert sum(5) == 10
+}

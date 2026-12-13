@@ -1,0 +1,114 @@
+protocol 28
+
+test "examples/rwa/compliance-country-allow::test::add_allowed_country_requires_manager_auth" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_allowed_country(address(3), 276, address(2)) == unit
+    assert auths() == vec(vec(address(2), vec(self, 'add_allowed_country', vec(address(3), 276, address(2)), vec())))
+    assert events() == vec(vec(self, vec('country_allowed', address(3)), map('country', 276)))
+}
+
+test "examples/rwa/compliance-country-allow::test::add_and_remove_allowed_country_work" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert is_country_allowed(address(3), 276) == false
+    assert add_allowed_country(address(3), 276, address(2)) == unit
+    assert events() == vec(vec(self, vec('country_allowed', address(3)), map('country', 276)))
+    assert is_country_allowed(address(3), 276) == true
+    assert remove_allowed_country(address(3), 276, address(2)) == unit
+    assert events() == vec(vec(self, vec('country_unallowed', address(3)), map('country', 276)))
+    assert is_country_allowed(address(3), 276) == false
+}
+
+test "examples/rwa/compliance-country-allow::test::batch_allow_and_disallow_countries_work" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert batch_allow_countries(address(3), vec(250, 276), address(2)) == unit
+    assert events() == vec(vec(self, vec('country_allowed', address(3)), map('country', 250)), vec(self, vec('country_allowed', address(3)), map('country', 276)))
+    assert is_country_allowed(address(3), 250) == true
+    assert is_country_allowed(address(3), 276) == true
+    assert batch_disallow_countries(address(3), vec(250), address(2)) == unit
+    assert events() == vec(vec(self, vec('country_unallowed', address(3)), map('country', 250)))
+    assert is_country_allowed(address(3), 250) == false
+    assert is_country_allowed(address(3), 276) == true
+}
+
+test "examples/rwa/compliance-country-allow::test::get_compliance_address_panics_when_not_configured" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert fails(get_compliance_address(address(3))) == error(398)
+}
+
+test "examples/rwa/compliance-country-allow::test::hooks_pass_for_allowed_recipient" {
+    mock_auth()
+    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    assert init(address(1), address(2)) == unit
+    assert set_identity_registry_storage(address(4), address(7), address(2)) == unit
+    assert add_allowed_country(address(4), 276, address(2)) == unit
+    assert events() == vec(vec(self, vec('country_allowed', address(4)), map('country', 276)))
+    mock(address(7), 'get_country_data_entries', vec(address(5)), vec(map('country', vec('Individual', vec('Residence', 250)), 'metadata', unit), map('country', vec('Organization', vec('OperatingJurisdiction', 276)), 'metadata', unit)))
+    assert on_transfer(map('address', address(3), 'balance', 0i128, 'frozen', 0i128), map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 100i128, vec('Standard'), address(4)) == unit
+    mock(address(7), 'get_country_data_entries', vec(address(5)), vec(map('country', vec('Individual', vec('Residence', 250)), 'metadata', unit), map('country', vec('Organization', vec('OperatingJurisdiction', 276)), 'metadata', unit)))
+    assert on_created(map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 100i128, address(4)) == unit
+}
+
+test "examples/rwa/compliance-country-allow::test::name_returns_module_identifier" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert name() == "CountryAllowModule"
+}
+
+test "examples/rwa/compliance-country-allow::test::on_created_panics_for_disallowed_recipient" {
+    mock_auth()
+    target(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"))
+    assert init(address(1), address(2)) == unit
+    assert set_identity_registry_storage(address(3), address(6), address(2)) == unit
+    assert add_allowed_country(address(3), 276, address(2)) == unit
+    assert events() == vec(vec(self, vec('country_allowed', address(3)), map('country', 276)))
+    mock(address(6), 'get_country_data_entries', vec(address(4)), vec(map('country', vec('Individual', vec('Residence', 250)), 'metadata', unit)))
+    assert fails(on_created(map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 100i128, address(3))) == error(386)
+}
+
+test "examples/rwa/compliance-country-allow::test::on_transfer_forced_is_exempt_from_policy" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert on_transfer(map('address', address(3), 'balance', 0i128, 'frozen', 0i128), map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 100i128, vec('Forced'), address(5)) == unit
+}
+
+test "examples/rwa/compliance-country-allow::test::on_transfer_panics_for_disallowed_recipient" {
+    mock_auth()
+    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    assert init(address(1), address(2)) == unit
+    assert set_identity_registry_storage(address(4), address(7), address(2)) == unit
+    assert add_allowed_country(address(4), 276, address(2)) == unit
+    assert events() == vec(vec(self, vec('country_allowed', address(4)), map('country', 276)))
+    mock(address(7), 'get_country_data_entries', vec(address(5)), vec(map('country', vec('Individual', vec('Residence', 250)), 'metadata', unit)))
+    assert fails(on_transfer(map('address', address(3), 'balance', 0i128, 'frozen', 0i128), map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 100i128, vec('Standard'), address(4))) == error(386)
+}
+
+test "examples/rwa/compliance-country-allow::test::on_transfer_panics_when_irs_not_configured" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert fails(on_transfer(map('address', address(3), 'balance', 0i128, 'frozen', 0i128), map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 100i128, vec('Standard'), address(5))) == error(396)
+}
+
+test "examples/rwa/compliance-country-allow::test::set_and_get_compliance_address_round_trip" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert get_compliance_address(address(3)) == address(4)
+}
+
+test "examples/rwa/compliance-country-allow::test::set_compliance_address_requires_admin_auth" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert auths() == vec(vec(address(1), vec(self, 'set_compliance_address', vec(address(3), address(4), address(1)), vec())))
+}
+
+test "examples/rwa/compliance-country-allow::test::set_identity_registry_storage_requires_manager_auth" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_identity_registry_storage(address(3), address(4), address(2)) == unit
+    assert auths() == vec(vec(address(2), vec(self, 'set_identity_registry_storage', vec(address(3), address(4), address(2)), vec())))
+}

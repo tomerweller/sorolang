@@ -26,7 +26,7 @@ if __name__ == "__main__":
     (root / "SoroHost.lean").write_bytes(subprocess.check_output(["target/debug/soro", "lean-host"]))
     subprocess.run(["lean", "-DwarningAsError=true", "-o", "SoroHost.olean", "SoroHost.lean"],
                    cwd=root, check=True)
-    sources = sorted(Path("examples").rglob("*.soro"))
+    sources = sorted(p for p in Path("examples").rglob("*.soro") if not p.name.endswith(".test.soro"))
     assert sources
     with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 1, 8)) as pool:
         failures = list(filter(None, pool.map(check, sources)))

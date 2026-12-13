@@ -1,0 +1,5 @@
+test "logging::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert hello('Dev') == unit
+}

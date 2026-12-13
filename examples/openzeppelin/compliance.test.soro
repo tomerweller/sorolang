@@ -1,0 +1,132 @@
+protocol 28
+
+test "examples/rwa/compliance::test::add_and_get_module_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert is_module_registered(vec('Transferred'), address(4)) == false
+    assert get_modules_for_hook(vec('Transferred')) == vec()
+    assert add_module_to(vec('Transferred'), address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('module_added', vec('Transferred')), map('module', address(4))))
+    assert is_module_registered(vec('Transferred'), address(4)) == true
+    assert get_modules_for_hook(vec('Transferred')) == vec(address(4))
+}
+
+test "examples/rwa/compliance::test::add_module_already_registered_panics" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_module_to(vec('Created'), address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('module_added', vec('Created')), map('module', address(4))))
+    assert fails(add_module_to(vec('Created'), address(4), address(2))) == error(360)
+}
+
+test "examples/rwa/compliance::test::bind_and_unbind_token_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert linked_tokens() == vec()
+    assert bind_token(address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('token_bound', address(4)), map()))
+    assert linked_tokens() == vec(address(4))
+    assert unbind_token(address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('token_unbound', address(4)), map()))
+    assert linked_tokens() == vec()
+}
+
+test "examples/rwa/compliance::test::bind_tokens_batch_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert bind_tokens(vec(address(4), address(5), address(6)), address(2)) == unit
+    assert events() == vec(vec(self, vec('token_bound', address(4)), map()), vec(self, vec('token_bound', address(5)), map()), vec(self, vec('token_bound', address(6)), map()))
+    assert linked_tokens() == vec(address(4), address(5), address(6))
+}
+
+test "examples/rwa/compliance::test::created_hook_executes_modules" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1), address(2)) == unit
+    assert bind_token(address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('token_bound', address(4)), map()))
+    assert add_module_to(vec('Created'), address(5), address(2)) == unit
+    assert events() == vec(vec(self, vec('module_added', vec('Created')), map('module', address(5))))
+    mock(address(5), 'on_created', vec(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 500i128, address(4)), unit)
+    assert created(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 500i128, address(4)) == unit
+}
+
+test "examples/rwa/compliance::test::created_panics_when_module_rejects" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1), address(2)) == unit
+    assert bind_token(address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('token_bound', address(4)), map()))
+    assert add_module_to(vec('Created'), address(5), address(2)) == unit
+    assert events() == vec(vec(self, vec('module_added', vec('Created')), map('module', address(5))))
+    mock(address(5), 'on_created', vec(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 201i128, address(4)), xdr("000000020000000100000006"))
+    assert fails(created(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 201i128, address(4))) == xdr("000000020000000100000006")
+}
+
+test "examples/rwa/compliance::test::destroyed_hook_executes_modules" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1), address(2)) == unit
+    assert bind_token(address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('token_bound', address(4)), map()))
+    assert add_module_to(vec('Destroyed'), address(5), address(2)) == unit
+    assert events() == vec(vec(self, vec('module_added', vec('Destroyed')), map('module', address(5))))
+    mock(address(5), 'on_destroyed', vec(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 500i128, address(4)), unit)
+    assert destroyed(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 500i128, address(4)) == unit
+}
+
+test "examples/rwa/compliance::test::remove_module_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_module_to(vec('Transferred'), address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('module_added', vec('Transferred')), map('module', address(4))))
+    assert is_module_registered(vec('Transferred'), address(4)) == true
+    assert remove_module_from(vec('Transferred'), address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('module_removed', vec('Transferred')), map('module', address(4))))
+    assert is_module_registered(vec('Transferred'), address(4)) == false
+    assert get_modules_for_hook(vec('Transferred')) == vec()
+}
+
+test "examples/rwa/compliance::test::remove_unregistered_module_panics" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert fails(remove_module_from(vec('Destroyed'), address(4), address(2))) == error(361)
+}
+
+test "examples/rwa/compliance::test::transferred_hook_executes_modules" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1), address(2)) == unit
+    assert bind_token(address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('token_bound', address(4)), map()))
+    assert add_module_to(vec('Transferred'), address(5), address(2)) == unit
+    assert events() == vec(vec(self, vec('module_added', vec('Transferred')), map('module', address(5))))
+    mock(address(5), 'on_transfer', vec(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), map('address', address(7), 'balance', 0i128, 'frozen', 0i128), 500i128, vec('Standard'), address(4)), unit)
+    assert transferred(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), map('address', address(7), 'balance', 0i128, 'frozen', 0i128), 500i128, vec('Standard'), address(4)) == unit
+}
+
+test "examples/rwa/compliance::test::transferred_no_modules_is_noop" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert bind_token(address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('token_bound', address(4)), map()))
+    assert transferred(map('address', address(5), 'balance', 0i128, 'frozen', 0i128), map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 500i128, vec('Standard'), address(4)) == unit
+}
+
+test "examples/rwa/compliance::test::transferred_panics_when_module_rejects" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1), address(2)) == unit
+    assert bind_token(address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('token_bound', address(4)), map()))
+    assert add_module_to(vec('Transferred'), address(5), address(2)) == unit
+    assert events() == vec(vec(self, vec('module_added', vec('Transferred')), map('module', address(5))))
+    mock(address(5), 'on_transfer', vec(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), map('address', address(7), 'balance', 0i128, 'frozen', 0i128), 1001i128, vec('Standard'), address(4)), xdr("000000020000000100000006"))
+    assert fails(transferred(map('address', address(6), 'balance', 0i128, 'frozen', 0i128), map('address', address(7), 'balance', 0i128, 'frozen', 0i128), 1001i128, vec('Standard'), address(4))) == xdr("000000020000000100000006")
+}
+
+test "examples/rwa/compliance::test::transferred_unbound_token_panics" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert fails(transferred(map('address', address(5), 'balance', 0i128, 'frozen', 0i128), map('address', address(6), 'balance', 0i128, 'frozen', 0i128), 100i128, vec('Standard'), address(4))) == error(363)
+}
