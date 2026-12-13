@@ -260,7 +260,7 @@ use stellar_accounts::verifiers::{""")
 def votes_tests(tree, crate):
     # Deploy the module directly to test the package's internal unit-moving
     # API without exposing it in the production voting tokens.
-    module = tree / "soro/packages/openzeppelin/oz_votes.soro"
+    module = tree / "soro/packages/openzeppelin/votes.soro"
     run(ROOT / "target/debug/soro", "build", module, "--protocol", "28")
     shutil.copyfile(module.with_suffix(".wasm"), crate / "votes.wasm")
     source = (tree / "packages/governance/src/votes/test.rs").read_text()
@@ -328,18 +328,12 @@ def replay(tree, case, name, symbol):
     # Private package tests expose individual helpers by name. Expand only
     # the disposable fixture source, after measuring the production binary.
     if name.startswith("openzeppelin/"):
-        registry = {}
-        for line in run(ROOT / "target/debug/soro", "modules", capture_output=True).stdout.splitlines():
-            short, file, path = line.split("\t")
-            registry[short] = registry[path] = ROOT / file
-
-        def expand(match):
-            path, members = match.groups()
-            imports = [f"{path}/{m.strip()}" for m in members.split(",")] if members else [path]
-            return "\n".join(registry[item].read_text() for item in imports)
-
-        src.write_text(re.sub(r"^    use ([\w/]+)(?: \{ ([\w, ]+) \})?$",
-                              expand, src.read_text(), flags=re.M))
+        def inline(match):
+            # Preserve sibling references when moving members to the fixture.
+            library = tree / "soro/packages" / (match[1] + ".soro")
+            return library.read_text().replace('= "./', '= "openzeppelin/')
+        src.write_text(re.sub(r'^    use "(openzeppelin/[a-z_]+)"$', inline,
+                              src.read_text(), flags=re.M))
     dest = crate / "target/wasm32v1-none/release" / artifact
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(reference, dest)
@@ -512,6 +506,9 @@ if __name__ == "__main__":
             for folder in ("examples", "packages"):
                 shutil.copytree(ROOT / folder, tree / "soro" / folder,
                                 ignore=shutil.ignore_patterns("*.wasm", "target"))
+            # Package-level helper contracts are built inside the SDK workspace.
+            if key == "oz":
+                (tree / "packages/openzeppelin").symlink_to(tree / "soro/packages/openzeppelin")
             results = replay_suite(tree, key)
             report = inventory(tree, key, results)
             path = ROOT / f"conformance/{key}-tests.txt"

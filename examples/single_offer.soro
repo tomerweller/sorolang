@@ -1,5 +1,5 @@
 contract SingleOffer {
-    use stellar/token { Token }
+    use "stellar/token"
     struct Offer { seller: Address, sell_token: Address, buy_token: Address, sell_price: u32, buy_price: u32 }
     instance current: Offer key ['Offer']
     pub fn create(seller: Address, sell_token: Address, buy_token: Address, sell_price: u32, buy_price: u32) {

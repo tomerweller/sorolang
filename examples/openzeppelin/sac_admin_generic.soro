@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/sac-admin-generic.
 contract SacAdminGeneric {
-    module types = openzeppelin/accounts/AccountTypes()
+    module types = "openzeppelin/account_types"()
     struct Signature { public_key: Bytes32, signature: Bytes64 }
     struct Limit(i128, i128)
     error Unauthorized = 1

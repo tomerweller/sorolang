@@ -25,15 +25,15 @@ with [Lean installed](../lean/README.md#run-the-checks) to discover and check pr
 | What does a client receive? | [Events](events.soro), [errors](errors.soro), [records](records.soro) | Topics, public error codes and typed fields |
 | How do contracts call each other? | [Caller](contract_b.soro), [callee](contract_a.soro), [nested authorization](deep_contract_auth/) | Typed interfaces and delegated authority |
 | How do I test failed calls? | [Reproducible inputs](fuzzing.test.soro), [multiswap](atomic_multiswap.soro) | Test helpers versus the contract’s `try call` |
-| How do I compose a token? | [Token](token.soro), [Harbor](harbor.soro), [bundled packages](../packages/) | Storage, operation policies and exports |
+| How do I compose a token? | [Token](token.soro), [Harbor](harbor.soro), [source packages](../packages/) | Storage, operation policies and exports |
 | What happens during an upgrade? | [Original](old_contract.soro), [replacement](new_contract.soro), [test](old_contract.test.soro) | Code upload, replacement and storage migration |
 | How do I check a proof? | [Groth16 verifiers](groth16/), [Privacy Pools](privacy_pools.soro) | Curve selection, field encoding and proof inputs |
 
 For larger applications, see [OpenZeppelin ports](openzeppelin/) and
 [Blend lending contracts](blend/). The benchmark uses
 [`reference_token.soro`](reference_token.soro) to match the Rust ledger layout;
-[`token.soro`](token.soro) links to the [bundled Fungible source](../packages/soro/fungible.soro)
-and also tracks supply. Edit the bundled file to change both.
+[`token.soro`](token.soro) links to the [local Fungible source](../packages/soro/fungible.soro)
+and also tracks supply. Edit the package file to change both.
 
 ## Add a contract
 

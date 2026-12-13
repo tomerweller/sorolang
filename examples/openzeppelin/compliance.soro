@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/compliance.
 contract Compliance {
-    use openzeppelin/compliance { Compliance }
-    use openzeppelin/access { AccessControl }
-    module binder = openzeppelin/token/TokenBinder()
+    use "openzeppelin/compliance"
+    use "openzeppelin/access_control"
+    module binder = "openzeppelin/token_binder"()
     policy binder { always: linked_tokens, bind_token, bind_tokens, unbind_token }
     export linked_tokens from binder
     init(admin: Address, manager: Address) {

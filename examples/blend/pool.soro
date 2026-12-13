@@ -35,7 +35,7 @@ contract Pool {
         fn decimals() -> u32
         fn lastprice(asset: Vec<Val>) -> PriceData
     }
-    use stellar/token { Token }
+    use "stellar/token"
     error NegativeAmountError = 8
     error BadRequest = 1200
     error InvalidPoolConfigArgs = 1201

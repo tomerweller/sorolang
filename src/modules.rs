@@ -1,44 +1,7 @@
-//! Expand bundled Soro modules before type checking. `$` cannot begin a source
+//! Expand imported Soro modules before type checking. `$` cannot begin a source
 //! identifier. Module internals are hygienic even when parents reuse names.
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap, BTreeSet};
-
-pub(crate) struct Member {
-    pub path: &'static str,
-    alias: &'static str,
-    file: &'static str,
-    module: bool,
-    fixed_keys: bool,
-    groups: &'static [(&'static str, &'static str)],
-    pub source: &'static str,
-}
-
-include!(concat!(env!("OUT_DIR"), "/packages.rs"));
-
-pub(crate) fn member(name: &str, module: bool) -> Option<&'static Member> {
-    MEMBERS
-        .iter()
-        .find(|m| m.module == module && (m.alias == name || m.path == name))
-}
-
-/// Qualified import, short name and source file for each bundled package member.
-pub fn package_members() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
-    MEMBERS.iter().map(|m| (m.path, m.alias, m.file))
-}
-
-pub fn bundled_modules() -> impl Iterator<Item = (&'static str, &'static str)> {
-    MEMBERS
-        .iter()
-        .filter(|m| m.module)
-        .map(|m| (m.alias, m.file))
-}
-
-pub fn bundled_extensions() -> impl Iterator<Item = (&'static str, &'static str)> {
-    MEMBERS
-        .iter()
-        .filter(|m| !m.module)
-        .map(|m| (m.alias, m.file))
-}
 
 fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
     e.at = at;
@@ -57,60 +20,33 @@ fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
 }
 
 pub fn expand(mut c: Contract) -> Result<Contract> {
-    for (alias, (lib, at, existing)) in std::mem::take(&mut c.modules) {
-        let package = member(&lib, true).ok_or_else(|| (at, format!("unknown module {lib}")))?;
-        let m = parse(package.source).map_err(|(_, msg)| (at, msg))?;
+    for (alias, (mut m, at, existing)) in std::mem::take(&mut c.modules) {
+        if !m.modules.is_empty() || !m.policies.is_empty() || !m.exports.is_empty() {
+            m = expand(m).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
+        }
         c.has_auth_context |= m.has_auth_context;
-        // A schema-only module has no operations to authorize or initialize.
-        let types_only = m.functions.is_empty() && m.storage.is_empty();
-        let mut rules = if types_only {
-            BTreeMap::new()
-        } else {
-            c.policies
-                .remove(&alias)
-                .ok_or((at, format!("missing policy for {alias}")))?
-        };
+        // Pure libraries need no empty policy block. Every mutating method
+        // is still checked individually below, even when it isn't exported.
+        let mut rules = c.policies.remove(&alias).unwrap_or_default();
         let mut exports = BTreeSet::new();
         for (_, item, pos) in c.exports.iter().filter(|(n, _, _)| n == &alias) {
-            let group = package
-                .groups
-                .iter()
-                .find(|(name, _)| name == item)
-                .map(|(_, methods)| *methods);
-            let interface;
-            let list: Vec<&str> = match group {
-                Some(methods) if methods.starts_with('*') => {
-                    let excluded = methods.strip_prefix("*!");
-                    m.functions
-                        .iter()
-                        .filter(|f| {
-                            f.public
-                                && f.name != "__constructor"
-                                && Some(f.name.as_str()) != excluded
-                        })
-                        .map(|f| f.name.as_str())
-                        .collect()
-                }
-                Some(methods) => methods.split(',').collect(),
-                None => {
-                    if let Some((_, path)) = INTERFACE_GROUPS.iter().find(|(name, _)| name == item)
-                    {
-                        // Export names come from the same client interface used by callers.
-                        interface = parse(&format!("contract Client {{ use {path} }}"))?;
-                        if interface.interfaces.is_empty() {
-                            return Err((*pos, format!("empty interface group {item}")));
-                        }
-                        interface
-                            .interfaces
-                            .values()
-                            .map(|f| f.name.as_str())
-                            .collect()
-                    } else {
-                        vec![item.as_str()]
-                    }
-                }
+            let sep41;
+            let list = if item == "SEP41" {
+                sep41 = parse(
+                    "contract Client { use \"stellar/token\" }",
+                    std::path::Path::new("."),
+                )?
+                .interfaces
+                .into_values()
+                .map(|f| f.name)
+                .collect::<Vec<_>>();
+                &sep41[..]
+            } else {
+                m.groups
+                    .get(item)
+                    .map_or(std::slice::from_ref(item), Vec::as_slice)
             };
-            for method in list {
+            for method in list.iter().map(String::as_str) {
                 if !exports.insert(method.to_string())
                     || method == "__constructor"
                     || !m.functions.iter().any(|f| f.name == method && f.public)
@@ -128,7 +64,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
         for (n, mut st) in m.storage {
             let id = format!("${alias}_{n}");
             // Packages implementing an existing ledger schema can retain its keys.
-            if !package.fixed_keys {
+            if !st.explicit_key {
                 st.key = format!("{alias}_{}", st.key);
             }
             st.at = at;
@@ -161,6 +97,14 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
                 continue;
             }
             c.docs.insert(key, doc);
+        }
+        for (name, variants) in m.enums {
+            if c.records.contains_key(&name)
+                || c.schemas.contains_key(&name)
+                || c.enums.insert(name, variants).is_some()
+            {
+                return Err((at, "module enum collision".into()));
+            }
         }
         for (n, schema) in m.schemas {
             if c.enums.contains_key(&n)
@@ -198,7 +142,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
                 "existing modules require a constructorless upgrade".into(),
             ));
         }
-        let mut initialized = existing || types_only;
+        let mut initialized = existing || !m.functions.iter().any(|f| f.name == "__constructor");
         for f in &mut c.functions {
             for s in &mut f.body {
                 if s.op == "do" && s.args[0].op == format!("@{alias}.init") {

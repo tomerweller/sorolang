@@ -98,8 +98,11 @@ fn paired_invocations() {
                 .strip_prefix("protocol 28\n")
                 .map_or((30, companion.as_str()), |tests| (28, tests));
             let tests = tests.split("\nfixture ").next().unwrap();
-            let contract = syntax::parse(&format!("{src}\n{tests}")).unwrap();
-            let soro = compile_for_protocol(&src, protocol).unwrap();
+            let contract =
+                syntax::parse(&format!("{src}\n{tests}"), path.parent().unwrap()).unwrap();
+            let soro = Source::new(&src, path.parent().unwrap())
+                .compile(protocol)
+                .unwrap();
             let rust = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
                 .unwrap_or_else(|e| panic!("{case}: run conformance/replay.py first: {e}"));
             for (name, checks) in contract.tests {

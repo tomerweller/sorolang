@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/nft-consecutive.
 contract Consecutive {
-    use openzeppelin/token { NftConsecutive }
+    use "openzeppelin/nft_consecutive"
     init(uri: String, name: String, symbol: String, owner: Address) {
         issuer = owner
         check len(bytes(uri)) <= 200 else BaseUriMaxLenExceeded

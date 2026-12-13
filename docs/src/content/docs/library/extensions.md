@@ -2,49 +2,49 @@
 title: OpenZeppelin extensions
 ---
 
-Use `use` inside a contract to bring in a bundled implementation. An extension contributes its public methods, private helpers, types and storage to the contract. The compiler rejects duplicate declarations. Unlike an aliased `module`, an extension shares names with the enclosing contract. Its public methods become entry points automatically.
+Use `use` inside a contract to bring in a source implementation. An extension contributes its public methods, private helpers, types and storage to the contract. The compiler rejects duplicate declarations. Unlike an aliased `module`, an extension shares names with the enclosing contract. Its public methods become entry points automatically.
 
-For example, this auditor stores and validates Grumpkin keys. The contract decides which operators can register and rotate them. `OzAuditor` calls `authorize`, and `OzAccessControl` provides the `roles` module and exports the role-management API.
+For example, this auditor stores and validates Grumpkin keys. The contract decides which operators can register and rotate them. `openzeppelin/auditor` calls `authorize`, and `openzeppelin/access_control` provides the `roles` module and exports the role-management API.
 
 ```soro example=openzeppelin/auditor.soro
 ```
 
-Review the public methods and required hooks before composing extensions. A missing hook fails type checking; a hook that omits `auth` can leave an operation unprotected. Run `soro modules` to locate the bundled source. The examples below use OpenZeppelin Stellar Contracts v0.8.0 storage keys.
+Review the public methods and required hooks before composing extensions. A missing hook fails type checking; a hook that omits `auth` can leave an operation unprotected. Copy the [OpenZeppelin source directory](https://github.com/tomerweller/sorolang/tree/main/packages/openzeppelin) into `packages/openzeppelin/`. The examples below use OpenZeppelin Stellar Contracts v0.8.0 storage keys.
 
 ## Roles and forwarding
 
-```soro api=OzAccessControl
+```soro api=openzeppelin/access_control
 ```
 
-```soro api=OzFeeForwarderPermissioned
+```soro api=openzeppelin/fee_forwarder_permissioned
 ```
 
 ## Tokens
 
-`OzVotingToken` combines ownership, balances and voting checkpoints. The constructor sets metadata and initializes each module. Burns are optional; the [voting token example](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_votes.soro) updates voting units when burning.
+`openzeppelin/voting_token` combines ownership, balances and voting checkpoints. The constructor sets metadata and initializes each module. Burns are optional; the [voting token example](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_votes.soro) updates voting units when burning.
 
 ```soro example=openzeppelin/governance_token.soro
 ```
 
-```soro api=OzVotingToken
+```soro api=openzeppelin/voting_token
 ```
 
-```soro api=OzFungibleAllowlist
+```soro api=openzeppelin/fungible_allowlist
 ```
 
-```soro api=OzFungibleBlocklist
+```soro api=openzeppelin/fungible_blocklist
 ```
 
-```soro api=OzFungibleVault
+```soro api=openzeppelin/fungible_vault
 ```
 
-```soro api=OzNftConsecutive
+```soro api=openzeppelin/nft_consecutive
 ```
 
-```soro api=OzNftEnumerable
+```soro api=openzeppelin/nft_enumerable
 ```
 
-```soro api=OzNftRoyalties
+```soro api=openzeppelin/nft_royalties
 ```
 
 ## Smart accounts
@@ -54,65 +54,65 @@ The multisig extension uses the SDK account schemas and signer checks. The const
 ```soro example=openzeppelin/multisig_account.soro
 ```
 
-```soro api=OzMultisigAccount
+```soro api=openzeppelin/multisig_account
 ```
 
-```soro api=OzWeightedThresholdPolicy
+```soro api=openzeppelin/weighted_threshold_policy
 ```
 
-```soro api=OzSpendingLimitPolicy
+```soro api=openzeppelin/spending_limit_policy
 ```
 
-```soro api=OzWebauthnVerifier
+```soro api=openzeppelin/webauthn_verifier
 ```
 
 ## Identity and regulated assets
 
-```soro api=OzIdentity
+```soro api=openzeppelin/identity
 ```
 
-```soro api=OzIdentityRegistry
+```soro api=openzeppelin/identity_registry
 ```
 
-```soro api=OzIdentityVerifier
+```soro api=openzeppelin/identity_verifier
 ```
 
-```soro api=OzClaimIssuer
+```soro api=openzeppelin/claim_issuer
 ```
 
-```soro api=OzClaimTopicsAndIssuers
+```soro api=openzeppelin/claim_topics_and_issuers
 ```
 
-```soro api=OzRwaToken
+```soro api=openzeppelin/rwa_token
 ```
 
-```soro api=OzCompliance
+```soro api=openzeppelin/compliance
 ```
 
-```soro api=OzComplianceInitialLockupPeriod
+```soro api=openzeppelin/compliance_initial_lockup_period
 ```
 
-```soro api=OzComplianceMaxBalance
+```soro api=openzeppelin/compliance_max_balance
 ```
 
-```soro api=OzComplianceSupplyLimit
+```soro api=openzeppelin/compliance_supply_limit
 ```
 
-```soro api=OzComplianceTimeTransfersLimits
+```soro api=openzeppelin/compliance_time_transfers_limits
 ```
 
-```soro api=OzComplianceTransferAllow
+```soro api=openzeppelin/compliance_transfer_allow
 ```
 
 ## Confidential transfers
 
 The token calls an external proof verifier. The test fixtures use mock verifiers.
 
-```soro api=OzCompliantToken
+```soro api=openzeppelin/compliant_token
 ```
 
-```soro api=OzAllowlistPolicy
+```soro api=openzeppelin/allowlist_policy
 ```
 
-```soro api=OzAuditor
+```soro api=openzeppelin/auditor
 ```

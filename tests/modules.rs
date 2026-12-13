@@ -65,7 +65,7 @@ fn reject_incomplete_policies_and_hidden_access() {
 #[test]
 fn existing_modules_require_constructorless_contracts() {
     let upgrade = include_str!("../examples/openzeppelin/lazy_v2.soro");
-    assert!(soro::compile(&upgrade.replace("Access(existing)", "Access()")).is_err());
+    assert!(soro::compile(&upgrade.replace("(existing)", "()")).is_err());
     assert!(soro::compile(&upgrade.replace("struct Score", "init() {} struct Score")).is_err());
 }
 
@@ -139,85 +139,134 @@ fn ordered_specializations() {
     );
 }
 #[test]
-fn package_registry_covers_all_sources() {
-    use std::collections::BTreeSet;
-    fn sources(dir: &std::path::Path, files: &mut BTreeSet<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                sources(&path, files);
-            } else if path.extension().is_some_and(|ext| ext == "soro") {
-                files.insert(path);
-            }
-        }
-    }
-    let mut files = BTreeSet::new();
-    sources(std::path::Path::new("packages"), &mut files);
-    let mut names = BTreeSet::new();
-    let mut registered = BTreeSet::new();
-    for (name, file) in soro::bundled_modules().chain(soro::bundled_extensions()) {
-        assert!(names.insert(name), "duplicate module: {name}");
-        assert!(
-            registered.insert(std::path::PathBuf::from(file)),
-            "duplicate source: {file}"
-        );
-    }
-    assert_eq!(registered, files);
-}
-
-#[test]
-fn qualified_imports_preserve_code_and_reject_wrong_packages() {
-    let source = include_str!("../examples/harbor.soro");
-    let short = source
-        .replace("soro/security/", "")
-        .replace("soro/token/", "");
-    assert_eq!(
-        soro::compile(source).unwrap(),
-        soro::compile(&short).unwrap()
-    );
+fn client_import_has_no_wasm_overhead() {
     let swap = include_str!("../examples/swap.soro");
     let inline = swap.replace(
-        "use stellar/token { Token }",
+        r#"use "stellar/token""#,
         "interface Token { fn transfer(from: Address, to: Address, amount: i128) }",
     );
     assert_eq!(
         soro::compile(swap).unwrap(),
         soro::compile(&inline).unwrap()
     );
-    assert!(soro::compile(&swap.replace("stellar/token", "unknown/token")).is_err());
-    assert!(soro::compile(&source.replace("soro/security", "stellar/security")).is_err());
 }
 
 #[test]
 fn stellar_auth_context_is_independent_of_account_policies() {
-    let src = "contract Custom {
-        use stellar/auth { AuthContext }
+    let src = r#"contract Custom {
+        use "stellar/auth"
         pub fn __check_auth(p: Bytes32, s: Bytes64, c: Vec<Context>) {
             check len(c) > 0 else trap
         }
-    }";
+    }"#;
     soro::compile(src).unwrap();
-    assert!(soro::compile(&src.replace("stellar/auth", "openzeppelin/accounts")).is_err());
-    assert!(soro::compile(&src.replace("AuthContext }", "AuthContext, AuthContext }")).is_err());
+    assert!(soro::compile(&src.replace("stellar/auth", "stellar/missing")).is_err());
 }
 
 #[test]
 fn extensions_share_hooks_but_reject_collisions() {
-    let qualified = include_str!("../examples/openzeppelin/auditor.soro");
-    let example = qualified.replace("use openzeppelin/confidential { Auditor }", "use OzAuditor");
-    assert_eq!(
-        soro::compile(qualified).unwrap(),
-        soro::compile(&example).unwrap()
-    );
+    let example = include_str!("../examples/openzeppelin/auditor.soro");
+    soro::compile(example).unwrap();
     for broken in [
-        example.replace(
-            "use OzAuditor",
-            "use OzAuditor use openzeppelin/confidential { Auditor }",
-        ),
-        example.replace("use OzAuditor", "use Unknown"),
+        example.replace("openzeppelin/auditor", "missing/auditor"),
         example.replace("fn authorize", "fn missing"),
-        example.replace("use OzAuditor", "use OzAuditor fn validate() {}"),
+        example.replace("fn authorize", "fn validate() {} fn authorize"),
     ] {
         assert!(soro::compile(&broken).is_err());
     }
+}
+
+#[test]
+fn project_sources_resolve_from_entry_and_importer_without_registration() {
+    use std::{fs, process::Command};
+    let root = std::env::temp_dir().join(format!("soro-imports-{}", std::process::id()));
+    let lib = root.join("packages/local-math");
+    let app = root.join("src");
+    fs::create_dir_all(&lib).unwrap();
+    fs::create_dir_all(&app).unwrap();
+    fs::write(lib.join("core.soro"), "view fn value() -> u32 { return 7 }").unwrap();
+    fs::write(
+        lib.join("math.soro"),
+        r#"use "./core" view fn unused() -> u32 { return 10 }"#,
+    )
+    .unwrap();
+    fs::write(app.join("helper.soro"), r#"use "local-math/core""#).unwrap();
+    let src = r#"contract App {
+        use "local-math/math"
+        use "./helper"
+        pub view fn get() -> u32 { return value() }
+    } test "answer" { assert get() == 7 }"#;
+    fs::write(app.join("main.soro"), src).unwrap();
+    let project = soro::Source::new(src, &app);
+    let wasm = project.compile(30).unwrap();
+    assert_eq!(
+        wasm,
+        soro::compile(
+            r#"contract App {
+        view fn value() -> u32 { return 7 }
+        pub view fn get() -> u32 { return value() }
+    }"#
+        )
+        .unwrap()
+    );
+    let cli = |cmd| {
+        Command::new(env!("CARGO_BIN_EXE_soro"))
+            .arg(cmd)
+            .current_dir(&app)
+            .output()
+            .unwrap()
+    };
+    for cmd in ["build", "test", "fmt", "analyze", "emit-lean"] {
+        let result = cli(cmd);
+        assert!(
+            result.status.success(),
+            "{cmd}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    assert_eq!(fs::read(app.join("main.wasm")).unwrap(), wasm);
+    // A vendored module can use another module relative to its own file.
+    fs::write(
+        lib.join("inner.soro"),
+        "contract Inner { pub view fn number() -> u32 { return 7 } }",
+    )
+    .unwrap();
+    fs::write(
+        lib.join("outer.soro"),
+        r#"contract Outer {
+        module inner = "./inner"()
+        export number from inner
+        group Values { number }
+    }"#,
+    )
+    .unwrap();
+    let nested = r#"contract App {
+        module outer = "local-math/outer"()
+        export Values from outer
+    } test "nested" { assert number() == 7 }"#;
+    let path = app.join("nested.soro");
+    fs::write(&path, nested).unwrap();
+    assert_eq!(soro::run_test_file(&path).unwrap(), 1);
+    fs::write(
+        lib.join("inner.soro"),
+        r#"contract Inner { module looped = "./outer"() }"#,
+    )
+    .unwrap();
+    assert!(
+        soro::run_test_file(&path)
+            .unwrap_err()
+            .contains("circular import")
+    );
+    fs::write(lib.join("core.soro"), "view fn value() -> u32 { return 8 }").unwrap();
+    assert_ne!(project.compile(30).unwrap(), wasm);
+    fs::write(lib.join("core.soro"), r#"use "./math""#).unwrap();
+    assert!(project.compile(30).unwrap_err().contains("circular import"));
+    fs::write(lib.join("core.soro"), r#"use "../outside""#).unwrap();
+    assert!(
+        project
+            .compile(30)
+            .unwrap_err()
+            .contains("invalid import path")
+    );
+    fs::remove_dir_all(root).unwrap();
 }

@@ -2,7 +2,7 @@ protocol 28
 
 test "examples/fungible-votes::package_votes::binary_search_with_many_checkpoints" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("00000009000000000000000000000000000003e8")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
@@ -78,7 +78,7 @@ test "examples/fungible-votes::package_votes::binary_search_with_many_checkpoint
 
 test "examples/fungible-votes::package_votes::burn_all_voting_units" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
@@ -92,7 +92,7 @@ test "examples/fungible-votes::package_votes::burn_all_voting_units" {
 
 test "examples/fungible-votes::package_votes::burn_decreases_voting_units" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'transfer_voting_units', address(3), unit, xdr("000000090000000000000000000000000000001e")) == unit
     assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000046")
@@ -101,7 +101,7 @@ test "examples/fungible-votes::package_votes::burn_decreases_voting_units" {
 
 test "examples/fungible-votes::package_votes::change_delegate" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
@@ -115,7 +115,7 @@ test "examples/fungible-votes::package_votes::change_delegate" {
 
 test "examples/fungible-votes::package_votes::checkpoints_created_on_delegation" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
@@ -125,7 +125,7 @@ test "examples/fungible-votes::package_votes::checkpoints_created_on_delegation"
 
 test "examples/fungible-votes::package_votes::delegate_to_other" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
@@ -136,7 +136,7 @@ test "examples/fungible-votes::package_votes::delegate_to_other" {
 
 test "examples/fungible-votes::package_votes::delegate_to_same_delegate_errors" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
@@ -147,7 +147,7 @@ test "examples/fungible-votes::package_votes::delegate_to_same_delegate_errors" 
 
 test "examples/fungible-votes::package_votes::delegate_to_self" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(3)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(3))), vec(self, vec('delegate_votes_changed', address(3)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
@@ -157,7 +157,7 @@ test "examples/fungible-votes::package_votes::delegate_to_self" {
 
 test "examples/fungible-votes::package_votes::delegate_votes_overflow" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("00000009ffffffffffffffffffffffffffffffff")) == unit
     assert invoke_at(self, 'delegate', address(3), address(5)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009ffffffffffffffffffffffffffffffff"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
@@ -166,7 +166,7 @@ test "examples/fungible-votes::package_votes::delegate_votes_overflow" {
 
 test "examples/fungible-votes::package_votes::delegate_without_voting_units" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(4))))
     assert invoke_at(self, 'get_delegate', address(3)) == address(4)
@@ -175,7 +175,7 @@ test "examples/fungible-votes::package_votes::delegate_without_voting_units" {
 
 test "examples/fungible-votes::package_votes::different_timestamps_create_new_checkpoints" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
@@ -194,20 +194,20 @@ test "examples/fungible-votes::package_votes::different_timestamps_create_new_ch
 
 test "examples/fungible-votes::package_votes::get_checkpoint_directly_panics_when_missing" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert fails(invoke_at(self, 'get_checkpoint', address(3), 0)) == error(4104)
 }
 
 test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_at_current_timestamp" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert fails(invoke_at(self, 'get_total_supply_at_checkpoint', 1000)) == error(4100)
 }
 
 test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_before_first_checkpoint" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     ledger(2000, 0u64)
@@ -216,21 +216,21 @@ test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_bef
 
 test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_fails_for_future_ledger" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert fails(invoke_at(self, 'get_total_supply_at_checkpoint', 1000)) == error(4100)
 }
 
 test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_future_timestamp" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert fails(invoke_at(self, 'get_total_supply_at_checkpoint', 2000)) == error(4100)
 }
 
 test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_returns_historical_value" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     ledger(2000, 0u64)
@@ -249,14 +249,14 @@ test "examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_ret
 
 test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_at_current_timestamp" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert fails(invoke_at(self, 'get_votes_at_checkpoint', address(3), 1000)) == error(4100)
 }
 
 test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_before_first_checkpoint" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
@@ -267,21 +267,21 @@ test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_before_fir
 
 test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_fails_for_future_ledger" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert fails(invoke_at(self, 'get_votes_at_checkpoint', address(3), 1000)) == error(4100)
 }
 
 test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_future_timestamp" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert fails(invoke_at(self, 'get_votes_at_checkpoint', address(3), 2000)) == error(4100)
 }
 
 test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_returns_historical_value" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
@@ -304,7 +304,7 @@ test "examples/fungible-votes::package_votes::get_votes_at_checkpoint_returns_hi
 
 test "examples/fungible-votes::package_votes::initial_state_has_zero_votes" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'get_votes', address(3)) == xdr("0000000900000000000000000000000000000000")
     assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000000")
@@ -317,7 +317,7 @@ test "examples/fungible-votes::package_votes::initial_state_has_zero_votes" {
 
 test "examples/fungible-votes::package_votes::large_voting_power" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("000000097fffffffffffffffffffffffffffffff")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(4))), vec(self, vec('delegate_votes_changed', address(4)), map('new_votes', xdr("000000097fffffffffffffffffffffffffffffff"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
@@ -327,7 +327,7 @@ test "examples/fungible-votes::package_votes::large_voting_power" {
 
 test "examples/fungible-votes::package_votes::mint_does_not_create_votes_without_delegation" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000064")
     assert invoke_at(self, 'get_votes', address(3)) == xdr("0000000900000000000000000000000000000000")
@@ -335,7 +335,7 @@ test "examples/fungible-votes::package_votes::mint_does_not_create_votes_without
 
 test "examples/fungible-votes::package_votes::mint_increases_voting_units" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000064")
     assert invoke_at(self, 'get_total_supply') == xdr("0000000900000000000000000000000000000064")
@@ -343,14 +343,14 @@ test "examples/fungible-votes::package_votes::mint_increases_voting_units" {
 
 test "examples/fungible-votes::package_votes::mint_overflow_voting_units" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("00000009ffffffffffffffffffffffffffffffff")) == unit
     assert fails(invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000001"))) == error(4101)
 }
 
 test "examples/fungible-votes::package_votes::multiple_operations_same_timestamp_single_checkpoint" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
@@ -363,7 +363,7 @@ test "examples/fungible-votes::package_votes::multiple_operations_same_timestamp
 
 test "examples/fungible-votes::package_votes::receive_voting_units_after_delegation" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'delegate', address(3), address(4)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(4))))
     assert invoke_at(self, 'get_votes', address(4)) == xdr("0000000900000000000000000000000000000000")
@@ -374,7 +374,7 @@ test "examples/fungible-votes::package_votes::receive_voting_units_after_delegat
 
 test "examples/fungible-votes::package_votes::total_supply_checkpoint_updates_on_mint_burn" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     ledger(1000, 0u64)
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     ledger(2000, 0u64)
@@ -390,7 +390,7 @@ test "examples/fungible-votes::package_votes::total_supply_checkpoint_updates_on
 
 test "examples/fungible-votes::package_votes::transfer_moves_voting_units" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'transfer_voting_units', address(3), address(4), xdr("0000000900000000000000000000000000000028")) == unit
     assert invoke_at(self, 'get_voting_units', address(3)) == xdr("000000090000000000000000000000000000003c")
@@ -400,7 +400,7 @@ test "examples/fungible-votes::package_votes::transfer_moves_voting_units" {
 
 test "examples/fungible-votes::package_votes::transfer_to_self_with_delegation" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(3)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(3))), vec(self, vec('delegate_votes_changed', address(3)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
@@ -412,7 +412,7 @@ test "examples/fungible-votes::package_votes::transfer_to_self_with_delegation" 
 
 test "examples/fungible-votes::package_votes::transfer_updates_delegate_votes" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert invoke_at(self, 'delegate', address(3), address(5)) == unit
     assert events() == vec(vec(self, vec('delegate_changed', address(3)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
@@ -429,14 +429,14 @@ test "examples/fungible-votes::package_votes::transfer_updates_delegate_votes" {
 
 test "examples/fungible-votes::package_votes::transfer_voting_units_insufficient_balance" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000064")) == unit
     assert fails(invoke_at(self, 'transfer_voting_units', address(3), address(4), xdr("0000000900000000000000000000000000000096"))) == error(4102)
 }
 
 test "examples/fungible-votes::package_votes::zero_transfer_is_noop" {
     mock_auth()
-    assert deploy(self, "../../packages/openzeppelin/oz_votes.soro") == unit
+    assert deploy(self, "../../packages/openzeppelin/votes.soro") == unit
     assert invoke_at(self, 'transfer_voting_units', unit, address(3), xdr("0000000900000000000000000000000000000000")) == unit
     assert invoke_at(self, 'get_voting_units', address(3)) == xdr("0000000900000000000000000000000000000000")
     assert invoke_at(self, 'get_total_supply') == xdr("0000000900000000000000000000000000000000")

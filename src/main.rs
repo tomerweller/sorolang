@@ -4,8 +4,8 @@ fn run() -> Result<(), String> {
     let usage = "usage: soro new DIR | soro modules | soro lean-host | soro build [FILE.soro] [--protocol 28|30] [--out FILE.wasm] | soro <check|test|fmt|analyze|emit-lean|lean-assumptions> [FILE.soro] [--shared (emit-lean only)]";
     let cmd = args.next().ok_or(usage)?;
     if cmd == "modules" && args.len() == 0 {
-        for (import, name, path) in soro::package_members() {
-            println!("{name}\t{path}\t{import}");
+        for (name, _) in soro::STANDARD {
+            println!("{name}");
         }
         return Ok(());
     }
@@ -59,8 +59,9 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let source = soro::Source::new(&src, path.parent().unwrap());
     if cmd == "fmt" {
-        let text = soro::format_source(&src)?;
+        let text = source.format()?;
         if text != src {
             fs::write(&path, text).map_err(|e| e.to_string())?
         }
@@ -68,13 +69,13 @@ fn run() -> Result<(), String> {
     }
     if matches!(cmd.as_str(), "analyze" | "emit-lean" | "lean-assumptions") {
         let text = if cmd == "analyze" {
-            soro::analyze(&src)
+            source.analyze()
         } else if shared {
-            soro::emit_shared_lean(&src)
+            source.emit_shared_lean()
         } else if cmd == "lean-assumptions" {
-            soro::lean_assumptions(&src)
+            source.lean_assumptions()
         } else {
-            soro::emit_lean(&src)
+            source.emit_lean()
         };
         print!(
             "{}",
@@ -82,7 +83,8 @@ fn run() -> Result<(), String> {
         );
         return Ok(());
     }
-    let wasm = soro::compile_for_protocol(&src, protocol.unwrap_or(30))
+    let wasm = source
+        .compile(protocol.unwrap_or(30))
         .map_err(|msg| format!("{}:{msg}", path.display()))?;
     if cmd == "build" {
         let out = output.unwrap_or_else(|| path.with_extension("wasm"));

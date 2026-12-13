@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, multisig-smart-account/spending-limit-policy.
 contract SpendingLimitPolicy {
-    use openzeppelin/accounts { SpendingLimitPolicy }
-    module types = openzeppelin/accounts/AccountTypes()
+    use "openzeppelin/spending_limit_policy"
+    module types = "openzeppelin/account_types"()
     pub fn enforce(context: Context, authenticated_signers: Vec<Signer>, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check len(authenticated_signers) > 0 else NotAllowed

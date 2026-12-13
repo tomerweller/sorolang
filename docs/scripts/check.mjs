@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { globSync, mkdtempSync, readFileSync, symlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { unified } from 'unified';
@@ -18,6 +18,7 @@ let reference = '';
 const testing = readFileSync('src/content/docs/testing.md', 'utf8');
 
 try {
+  symlinkSync(resolve('../packages'), join(dir, 'packages'), 'dir');
   for (const path of ['../README.md', ...globSync('src/content/docs/**/*.md{,x}')]) {
     const text = readFileSync(path, 'utf8');
     if (path.includes('/library/')) reference += text;

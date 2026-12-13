@@ -1,5 +1,5 @@
 contract PrivacyPools {
-    use stellar/token { Token }
+    use "stellar/token"
     interface Verifier {
         fn verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: Vec<u256>) -> bool
     }

@@ -1,5 +1,5 @@
 contract Pool {
-    use stellar/token { Token }
+    use "stellar/token"
     instance x: Address key ['TokenA']
     instance y: Address key ['TokenB']
     instance total: i128 key ['TotalShares']

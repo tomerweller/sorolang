@@ -2,7 +2,7 @@
 title: Syntax and bindings
 ---
 
-A source file contains one named `contract` followed by zero or more [test blocks](/start/#write-a-test). Declarations live inside the contract. Only bundled [modules](/language/modules/) can be imported.
+A source file contains one named `contract` followed by zero or more [test blocks](/start/#write-a-test). Declarations live inside the contract. [Imports](/language/modules/) load shared declarations or aliased contracts.
 
 ```soro
 contract Limits {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/fee-forwarder-permissionless.
 contract FeeForwarder {
-    use stellar/token { Token }
+    use "stellar/token"
     error InvalidFeeBounds = 5003
     error InvalidUser = 5005
     struct FeeCollected { token: Address, amount: i128 }

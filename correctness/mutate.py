@@ -39,7 +39,7 @@ def run(test, expected=None):
 os.environ["CARGO_TARGET_DIR"] = str(Path("target/mutations").resolve())
 with tempfile.TemporaryDirectory(dir="target") as tmp:
     work = Path(tmp)
-    for item in ["Cargo.toml", "Cargo.lock", "build.rs"]:
+    for item in ["Cargo.toml", "Cargo.lock"]:
         shutil.copy(item, work)
     for item in ["src", "examples", "tests", "lean", "stdlib", "packages"]:
         shutil.copytree(item, work / item)

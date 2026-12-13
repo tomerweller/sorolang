@@ -1,2 +1,0 @@
-module token/Fungible Fungible fungible.soro
-module security/Pause Pause pause.soro

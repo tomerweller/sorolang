@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/compliance-max-balance.
 contract MaxBalance {
-    use openzeppelin/compliance { ComplianceMaxBalance }
-    use openzeppelin/access { AccessControl }
+    use "openzeppelin/compliance_max_balance"
+    use "openzeppelin/access_control"
     init(admin: Address, manager: Address) {
         roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }

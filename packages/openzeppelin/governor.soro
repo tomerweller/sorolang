@@ -2,6 +2,7 @@
 // OpenZeppelin Stellar Contracts v0.8.0, packages/governance/src/governor.
 // License: examples/openzeppelin/LICENSE. Both examples set quorum once.
 contract OzGovernor {
+    group Governor { name, version, voting_delay, voting_period, proposal_threshold, get_token_contract, counting_mode, proposals_need_queuing, quorum, proposal_snapshot, proposal_deadline, proposal_proposer, has_voted, proposal_state, get_proposal_id, propose, cast_vote, queue, execute, cancel }
     interface Votes { fn get_votes_at_checkpoint(account: Address, ledger: u32) -> u128 }
     interface Lock {
         fn schedule(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, delay: u32, proposer: Address) -> Bytes32

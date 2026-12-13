@@ -8,5 +8,5 @@ contract OzAccountTypes {
         id: u32, context_type: ContextRuleType, name: String, signers: Vec<Signer>,
         signer_ids: Vec<u32>, policies: Vec<Address>, policy_ids: Vec<u32>, valid_until: Option<u32>
     }
-    use stellar/auth { AuthContext }
+    use "stellar/auth"
 }

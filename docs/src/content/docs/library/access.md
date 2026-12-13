@@ -8,14 +8,14 @@ Use `Pause` to gate operations, `OzOwnable` for one owner or `OzAccess` for role
 
 The initial state is unpaused. `pause` and `unpause` authorize the configured owner and reject a redundant transition. The module does not automatically stop unrelated methods. Use `when !paused() else Paused` in the protected module's [policy](/language/modules/#classify-operations).
 
-```soro api=Pause
+```soro api=soro/pause
 ```
 
 ## OzOwnable
 
 Call `only_owner()` before protected work. Ownership transfer takes two invocations: the current owner nominates an address, then the nominee authorizes acceptance by the inclusive deadline. A deadline of zero cancels a matching pending transfer. Renunciation removes the owner; `get_owner()` then returns absence.
 
-```soro api=OzOwnable
+```soro api=openzeppelin/ownable
 ```
 
 ### Owner-only counter
@@ -29,5 +29,5 @@ Call `only_owner()` before protected work. Ownership transfer takes two invocati
 
 `export AccessControl from roles` exposes all public non-constructor methods. The role queries can renew TTL, so classify them in the policy unless marked `view`. Role administration and administrator transfer are separate operations. See the [upgrade example](/library/tokens/#upgrade-example).
 
-```soro api=OzAccess
+```soro api=openzeppelin/access
 ```

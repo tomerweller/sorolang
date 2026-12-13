@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/fungible-votes.
 contract FungibleVotes {
-    use openzeppelin/governance { VotingToken }
+    use "openzeppelin/voting_token"
     init(owner: Address) {
         token.init()
         votes.init()

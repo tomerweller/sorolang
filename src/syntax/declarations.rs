@@ -1,17 +1,8 @@
 use super::*;
 impl Parser<'_> {
-    fn import_path(&mut self) -> Result<String> {
-        let mut path = self.ident()?;
-        while self.eat("/") {
-            path.push('/');
-            path.push_str(&self.ident()?);
-        }
-        Ok(path)
-    }
-
-    fn event(&mut self, c: &mut Contract, at: usize) -> Result<()> {
+    fn event(&mut self, c: &mut Contract, at: usize, doc: usize) -> Result<()> {
         let name = self.ident()?;
-        self.document(c, at, format!("event {name}"))?;
+        self.document(c, doc, format!("event {name}"))?;
         self.need("(")?;
         let mut prefix = vec![];
         if !self.eat(")") {
@@ -54,6 +45,7 @@ impl Parser<'_> {
         let mut topics = 0;
         while !self.eat("}") {
             let pos = self.at();
+            let doc = self.offset();
             if self.eat("topic") {
                 if topics != fields.len() {
                     return Err((pos, "event topics must precede data fields".into()));
@@ -64,7 +56,7 @@ impl Parser<'_> {
             if field.len() > 30 || fields.iter().any(|(n, _)| n == &field) {
                 return Err((pos, "invalid or duplicate event field".into()));
             }
-            self.document(c, pos, format!("event {name}.{field}"))?;
+            self.document(c, doc, format!("event {name}.{field}"))?;
             self.need(":")?;
             fields.push((field, self.type_name()?));
             if !self.eat(",") {
@@ -92,59 +84,70 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    pub(super) fn contract(mut self) -> Result<Contract> {
+    pub(super) fn contract(
+        mut self,
+        imports: &mut Imports,
+        dir: &std::path::Path,
+    ) -> Result<Contract> {
         let mut c = Contract::default();
         self.need("contract")?;
         c.name = self.ident()?;
         self.need("{")?;
-        let mut used = std::collections::BTreeSet::new();
-        while !self.eat("}") {
+        self.members(&mut c, imports, dir)?;
+        self.need("}")?;
+        while self.eat("test") {
+            let name = self.token();
+            if !name.starts_with('"') {
+                return Err((self.at(), "expected test title".into()));
+            }
+            self.pos += 1;
+            self.need("{")?;
+            let mut asserted = false;
+            let checks = self.test_steps(&mut asserted, 0)?;
+            if !asserted {
+                return Err((self.at(), "test needs an assertion".into()));
+            }
+            c.tests.push((name.to_string(), checks));
+        }
+        if !self.token().is_empty() {
+            return Err((self.at(), "unexpected tokens after contract".into()));
+        }
+        Ok(c)
+    }
+
+    pub(super) fn members(
+        &mut self,
+        c: &mut Contract,
+        imports: &mut Imports,
+        dir: &std::path::Path,
+    ) -> Result<()> {
+        while !matches!(self.token(), "}" | "") {
             let at = self.at();
+            let doc = self.offset();
             if self.eat("use") {
-                let path = self.import_path()?;
-                let mut names = vec![];
-                if self.eat("{") {
-                    loop {
-                        names.push(format!("{path}/{}", self.ident()?));
-                        if !self.eat(",") {
-                            self.need("}")?;
-                            break;
-                        }
-                    }
-                } else {
-                    names.push(path);
-                }
-                // Extensions are bundled contract members. Parse them in the
-                // caller's scope, including normal collision and policy checks.
-                let mut imports = vec![];
-                for name in names {
-                    let member = crate::modules::member(&name, false)
-                        .ok_or_else(|| (at, format!("unknown extension {name}")))?;
-                    if !used.insert(member.path) {
-                        return Err((at, format!("duplicate extension {name}")));
-                    }
-                    // Only the bundled SDK schema can stand in for raw host contexts.
-                    c.has_auth_context |= member.path == "stellar/auth/AuthContext";
-                    let mut tokens = lex(member.source).map_err(|(_, msg)| (at, msg))?;
-                    tokens.pop();
-                    imports.extend(tokens.into_iter().map(|(t, _)| (t, at)));
-                }
-                self.tokens.splice(self.pos..self.pos, imports);
+                self.import(c, imports, dir, at, None)?;
                 continue;
             }
             if self.eat("event") {
-                self.event(&mut c, at)?;
+                self.event(c, at, doc)?;
                 continue;
             }
             if self.eat("module") {
                 let alias = self.ident()?;
                 self.need("=")?;
-                let lib = self.import_path()?;
-                self.need("(")?;
-                let existing = self.eat("existing");
-                self.need(")")?;
-                if c.modules.insert(alias, (lib, at, existing)).is_some() {
-                    return Err((at, "duplicate module".into()));
+                self.import(c, imports, dir, at, Some(alias))?;
+                continue;
+            }
+            if self.eat("group") {
+                let name = self.ident()?;
+                self.need("{")?;
+                let mut methods = vec![self.ident()?];
+                while self.eat(",") {
+                    methods.push(self.ident()?);
+                }
+                self.need("}")?;
+                if c.groups.insert(name, methods).is_some() {
+                    return Err((at, "duplicate export group".into()));
                 }
                 continue;
             }
@@ -199,7 +202,7 @@ impl Parser<'_> {
                 while !self.eat("}") {
                     self.need("fn")?;
                     let name = self.ident()?;
-                    let params = self.params(&mut c, &format!("{interface}.{name}"))?;
+                    let params = self.params(c, &format!("{interface}.{name}"))?;
                     let output = if self.eat("->") {
                         self.type_name()?
                     } else {
@@ -224,7 +227,7 @@ impl Parser<'_> {
             }
             if self.eat("error") {
                 let name = self.ident()?;
-                self.document(&mut c, at, format!("error {name}"))?;
+                self.document(c, doc, format!("error {name}"))?;
                 self.need("=")?;
                 let code = self
                     .token()
@@ -244,7 +247,7 @@ impl Parser<'_> {
                     self.need("enum")?
                 }
                 let n = self.ident()?;
-                self.document(&mut c, at, format!("type {n}"))?;
+                self.document(c, doc, format!("type {n}"))?;
                 if c.records.contains_key(&n)
                     || c.enums.contains_key(&n)
                     || c.schemas.contains_key(&n)
@@ -285,7 +288,7 @@ impl Parser<'_> {
                     return Err((at, "duplicate or reserved type".into()));
                 }
                 if record && self.token() == "(" {
-                    let types = self.payload(&mut c, Some(&n))?;
+                    let types = self.payload(c, Some(&n))?;
                     c.schemas.insert(n, Schema::Tuple(types));
                     continue;
                 }
@@ -298,15 +301,15 @@ impl Parser<'_> {
                     let mut numbers = vec![];
                     let mut seen = std::collections::BTreeSet::new();
                     loop {
-                        let pos = self.at();
+                        let pos = self.offset();
                         let tag = self.ident()?;
-                        self.document(&mut c, pos, format!("type {n}.{tag}"))?;
+                        self.document(c, pos, format!("type {n}.{tag}"))?;
                         if !seen.insert(tag.clone()) {
                             return Err((at, "duplicate variant".into()));
                         }
                         if union {
                             let fields = if self.token() == "(" {
-                                self.payload(&mut c, None)?
+                                self.payload(c, None)?
                             } else {
                                 vec![]
                             };
@@ -341,9 +344,9 @@ impl Parser<'_> {
                 self.need("{")?;
                 let mut fields = vec![];
                 loop {
-                    let pos = self.at();
+                    let pos = self.offset();
                     let field = self.ident()?;
-                    self.document(&mut c, pos, format!("type {n}.{field}"))?;
+                    self.document(c, pos, format!("type {n}.{field}"))?;
                     if field.len() > 30 || fields.iter().any(|(f, _)| f == &field) {
                         return Err((at, "invalid or duplicate field".into()));
                     }
@@ -384,7 +387,8 @@ impl Parser<'_> {
                 }
                 self.need(":")?;
                 let ty = self.type_name()?;
-                let key = if self.eat("key") {
+                let explicit_key = self.eat("key");
+                let key = if explicit_key {
                     let tagged = self.eat("[");
                     let k = self.token();
                     if !k.starts_with('\'') {
@@ -414,6 +418,7 @@ impl Parser<'_> {
                 c.storage.insert(
                     name,
                     Storage {
+                        explicit_key,
                         class: class as i64,
                         key,
                         indices,
@@ -450,8 +455,8 @@ impl Parser<'_> {
             } else {
                 None
             };
-            self.document(&mut c, at, format!("fn {name}"))?;
-            let params = self.params(&mut c, &name)?;
+            self.document(c, doc, format!("fn {name}"))?;
+            let params = self.params(c, &name)?;
             let output = if self.eat("->") {
                 if init {
                     return Err((at, "constructor must not return a value".into()));
@@ -496,23 +501,6 @@ impl Parser<'_> {
                 c.functions.push(f)
             }
         }
-        while self.eat("test") {
-            let name = self.token();
-            if !name.starts_with('"') {
-                return Err((self.at(), "expected test title".into()));
-            }
-            self.pos += 1;
-            self.need("{")?;
-            let mut asserted = false;
-            let checks = self.test_steps(&mut asserted, 0)?;
-            if !asserted {
-                return Err((self.at(), "test needs an assertion".into()));
-            }
-            c.tests.push((name.to_string(), checks));
-        }
-        if !self.token().is_empty() {
-            return Err((self.at(), "unexpected tokens after contract".into()));
-        }
-        Ok(c)
+        Ok(())
     }
 }

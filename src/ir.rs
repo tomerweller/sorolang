@@ -360,6 +360,20 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         graph.insert(f.name.clone(), (checker.effects, checker.calls));
         bodies.push(body);
     }
+    // Check every declaration, but ship only entry points and their transitive
+    // callees. The checked call graph includes fold callbacks and policy guards.
+    let mut pending: Vec<_> = c
+        .functions
+        .iter()
+        .filter(|f| f.public)
+        .map(|f| f.name.clone())
+        .collect();
+    let mut reachable = Set::new();
+    while let Some(name) = pending.pop() {
+        if reachable.insert(name.clone()) {
+            pending.extend(graph[&name].1.iter().cloned());
+        }
+    }
     let mut effects: Map<String, Set<String>> = Map::new();
     let mut order = vec![];
     while !graph.is_empty() {
@@ -393,6 +407,9 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         }
         f.body = body;
     }
+    c.functions.retain(|f| reachable.contains(&f.name));
+    order.retain(|name| reachable.contains(name));
+    effects.retain(|name, _| reachable.contains(name));
     Ok(Typed {
         contract: c,
         order,

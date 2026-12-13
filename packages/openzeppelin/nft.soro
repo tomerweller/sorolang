@@ -2,6 +2,7 @@
 // OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/non_fungible.
 // License: examples/openzeppelin/LICENSE. The caller chooses the mint policy.
 contract OzNft {
+    group NonFungibleToken { balance, owner_of, transfer, transfer_from, approve, approve_for_all, get_approved, is_approved_for_all, name, symbol, token_uri }
     struct Metadata { base_uri: String, name: String, symbol: String }
     struct ApprovalData { approved: Address, live_until_ledger: u32 }
     struct OperatorData { operator: Address, live_until_ledger: u32 }

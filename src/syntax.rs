@@ -3,6 +3,9 @@ use soroban_env_common::xdr::{SC_SPEC_DOC_LIMIT, StringM};
 use std::collections::BTreeMap;
 mod declarations;
 mod expressions;
+mod imports;
+use imports::Imports;
+pub use imports::STANDARD;
 mod lexer;
 pub use lexer::lex;
 use lexer::scan;
@@ -58,7 +61,9 @@ pub struct Contract {
     pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
     pub tests: Vec<(String, Vec<Expr>)>,
-    pub modules: std::collections::BTreeMap<String, (String, usize, bool)>,
+    pub modules: BTreeMap<String, (Contract, usize, bool)>,
+    pub groups: BTreeMap<String, Vec<String>>,
+    imported: std::collections::BTreeSet<std::path::PathBuf>,
     pub exports: Vec<(String, String, usize)>,
     pub policies:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<Stmt>>>,
@@ -104,6 +109,7 @@ impl Schema {
 }
 
 pub struct Storage {
+    pub explicit_key: bool,
     pub key: String,
     pub class: i64,
     pub indices: Vec<String>,
@@ -116,21 +122,25 @@ struct Parser<'a> {
     docs: BTreeMap<usize, String>,
     pos: usize,
     depth: usize,
+    import_site: Option<usize>,
 }
 
-pub fn parse(src: &str) -> Result<Contract> {
-    let mut docs = BTreeMap::new();
-    let tokens = scan(src, &mut docs)?;
-    Parser {
-        tokens,
-        docs,
-        pos: 0,
-        depth: 0,
-    }
-    .contract()
+pub fn parse(src: &str, dir: &std::path::Path) -> Result<Contract> {
+    Parser::new(src, None)?.contract(&mut Imports::new(dir), dir)
 }
 
 impl<'a> Parser<'a> {
+    fn new(src: &'a str, import_site: Option<usize>) -> Result<Self> {
+        let mut docs = BTreeMap::new();
+        let tokens = scan(src, &mut docs)?;
+        Ok(Self {
+            tokens,
+            docs,
+            pos: 0,
+            depth: 0,
+            import_site,
+        })
+    }
     fn document(&mut self, c: &mut Contract, at: usize, key: String) -> Result<()> {
         if let Some(text) = self.docs.remove(&at) {
             let doc = text.as_str().try_into().map_err(|_| {
@@ -147,6 +157,11 @@ impl<'a> Parser<'a> {
         self.tokens[self.pos].0
     }
     fn at(&self) -> usize {
+        self.import_site.unwrap_or(self.offset())
+    }
+    // Documentation is indexed within the declaring source even when
+    // diagnostics for an imported member point at the caller's use site.
+    fn offset(&self) -> usize {
         self.tokens[self.pos].1
     }
     fn eat(&mut self, s: &str) -> bool {
@@ -231,7 +246,7 @@ impl<'a> Parser<'a> {
         let mut types = vec![];
         loop {
             if let Some(name) = owner {
-                self.document(c, self.at(), format!("type {name}.{}", types.len()))?;
+                self.document(c, self.offset(), format!("type {name}.{}", types.len()))?;
             }
             types.push(self.type_name()?);
             if !self.eat(",") {
@@ -246,7 +261,7 @@ impl<'a> Parser<'a> {
         self.need("(")?;
         if !self.eat(")") {
             loop {
-                let at = self.at();
+                let at = self.offset();
                 let name = self.ident()?;
                 self.document(c, at, format!("fn {owner}.{name}"))?;
                 if items.iter().any(|(n, _)| *n == name) {

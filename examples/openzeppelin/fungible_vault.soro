@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/fungible-vault.
 contract Vault {
-    use openzeppelin/token { FungibleVault }
-    module token = openzeppelin/token/Fungible()
+    use "openzeppelin/fungible_vault"
+    module token = "openzeppelin/fungible"()
     policy token {
         always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer,
             transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares, move_authorized

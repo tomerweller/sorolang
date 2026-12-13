@@ -1,5 +1,5 @@
 contract Swap {
-    use stellar/token { Token }
+    use "stellar/token"
     error TooLittleB = 1
     error TooLittleA = 2
 

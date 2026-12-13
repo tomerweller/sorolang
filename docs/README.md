@@ -34,7 +34,7 @@ Use these fenced-code info strings:
 | `soro compile_fail missing return` | Require compilation to fail with the stated diagnostic. |
 | `soro fragment` | Incomplete syntax only. Complete contracts are rejected in fragments. |
 | `soro companion` | Save as `main.test.soro` and run alongside the preceding unannotated Soro contract. |
-| `soro api=Pause` | Empty fence: list declarations from a bundled module, not a standalone contract. |
+| `soro api=soro/pause` | Empty fence: list declarations from a source package, not a standalone contract. |
 | `lean4 example=tallies.spec.lean` | Empty fence: include the companion proof relative to `examples/` verbatim. |
 
 The [formal verification tutorial](src/content/docs/verification/index.md) uses the
@@ -43,8 +43,7 @@ same proof as the `proofs` CI job. From the repository root, run
 checks Soro examples, not Lean proofs.
 
 `npm run check` also runs the root README's Soro examples.
-`scripts/sources.mjs` calls `soro modules` to read the compiler's module
-registry. Rebuild the CLI after changing the registry. It scans the `ir`
+`scripts/sources.mjs` reads APIs from `packages/` and `stdlib/stellar/`. It scans the `ir`
 and `test_runner` Rust modules, including submodules, for built-in names
 and test helpers.
 Document each test helper in `testing.md` with an inline code signature.

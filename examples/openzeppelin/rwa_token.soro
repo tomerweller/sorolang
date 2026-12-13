@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/token.
 contract RWAToken {
-    use openzeppelin/token { RwaToken }
-    use openzeppelin/access { AccessControl }
-    module token = openzeppelin/token/Fungible()
+    use "openzeppelin/rwa_token"
+    use "openzeppelin/access_control"
+    module token = "openzeppelin/fungible"()
     policy token {
         always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer,
             transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares, move_authorized

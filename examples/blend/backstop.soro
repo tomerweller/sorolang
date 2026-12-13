@@ -23,7 +23,7 @@ contract Backstop {
         fn get_last_distro(backstop: Address) -> u64
         fn drop(list: Vec<AddressAmount>)
     }
-    use stellar/token { Token }
+    use "stellar/token"
     error InvalidRewardZoneEntry = 1002
     error RewardZoneFull = 1009
     error MaxBackfillEmissions = 1010

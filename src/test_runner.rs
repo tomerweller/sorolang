@@ -5,7 +5,7 @@ mod eval;
 #[cfg(test)]
 mod meter;
 use crate::{
-    compile_for_protocol,
+    Source,
     syntax::{self, Expr},
 };
 use soroban_env_host::{
@@ -185,8 +185,8 @@ impl Test<'_> {
     }
     fn dependency(&self, name: &str) -> Result<Vec<u8>> {
         let path = self.root.join(name);
-        let src = std::fs::read_to_string(path).map_err(err)?;
-        compile_for_protocol(&src, self.protocol)
+        let src = std::fs::read_to_string(&path).map_err(err)?;
+        Source::new(&src, path.parent().unwrap()).compile(self.protocol)
     }
     fn invoke(
         &mut self,
@@ -353,7 +353,7 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
     let src = &full[..bounds[0]];
     for pair in bounds.windows(2) {
         let part = &full[pair[0] + "fixture".len()..pair[1]];
-        let mut base = syntax::parse(src).map_err(err)?;
+        let mut base = syntax::parse(src, root).map_err(err)?;
         let mut body = String::new();
         for line in part.lines() {
             if let Some(name) = line.trim().strip_prefix("expose ") {
@@ -368,7 +368,7 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
                 body.push('\n')
             }
         }
-        let fixture = syntax::parse(&format!("contract {body}")).map_err(err)?;
+        let fixture = syntax::parse(&format!("contract {body}"), root).map_err(err)?;
         for f in fixture.functions {
             base.functions.retain(|old| old.name != f.name);
             base.functions.push(f);
@@ -393,8 +393,8 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
             return Err("duplicate fixture".into());
         }
     }
-    let wasm = compile_for_protocol(src, protocol)?;
-    let c = syntax::parse(src).map_err(err)?;
+    let wasm = Source::new(src, root).compile(protocol)?;
+    let c = syntax::parse(src, root).map_err(err)?;
     let count = c.tests.len();
     if count == 0 {
         return Err("no test blocks found".into());

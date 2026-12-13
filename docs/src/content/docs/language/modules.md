@@ -5,17 +5,28 @@ title: Modules and policies
 ```soro example=harbor.soro
 ```
 
-`module token = soro/token/Fungible()` expands a bundled implementation into this contract. It shares the host invocation and needs no separate deployment. `Harbor` pauses transfers, burns and minting while still allowing approvals.
+`module token = "soro/fungible"()` expands a local implementation into this contract. It shares the host invocation and needs no separate deployment. `Harbor` pauses transfers, burns and minting while still allowing approvals.
 
 ## Package imports
 
-The first path segment selects the package. `stellar` supplies [client interfaces](/library/tokens/#stellar-clients) and authentication schemas, `soro` contains reusable contract components, and `openzeppelin` contains OpenZeppelin implementations.
+Imports name files without the `.soro` extension. There is no manifest or install step.
 
-Use `use stellar/token { Token }` to bring declarations into the contract's scope. For a stateful module with its own policy, write `module token = openzeppelin/token/Fungible()`. Run `soro modules` for paths and short names. `OzFungible()` and `openzeppelin/token/Fungible()` select the same implementation; `Fungible()` selects `soro/token/Fungible()`.
+| Import | Source |
+| --- | --- |
+| `use "./math"` | `math.soro` beside the importing file |
+| `use "stellar/token"` | [SEP-41 client](/library/tokens/#stellar-clients) built into Soro |
+| `use "openzeppelin/access_control"` | `packages/openzeppelin/access_control.soro` in the project |
+| `module token = "openzeppelin/fungible"()` | `packages/openzeppelin/fungible.soro` as an isolated module |
+
+Starting at the entry file's directory, Soro looks upward for the nearest `packages/` directory. All package imports in that build use this directory. `./` always resolves relative to the importing file. Paths use letters, digits, underscores, hyphens and slashes. Absolute paths and `..` are rejected. `stellar/` and `std/` are reserved for the standard library.
+
+A `use` file contains declarations without a `contract` wrapper. Its functions, types and storage share the caller's scope, so public functions add entry points. Shared dependencies are included once per scope. Cycles and conflicting declarations are errors. A `module` file contains a contract and each alias creates a separate instance. The compiler checks all declarations and emits only functions reachable from public entry points.
+
+Copy [the source packages](https://github.com/tomerweller/sorolang/tree/main/packages) into your project or use Git submodules to pin them. Soro reads local files only. `soro modules` lists standard imports that need no project files.
 
 ## Initialize
 
-Give each import an alias. Call `alias.init(...)` exactly once inside the parent constructor. The schema-only `OzAccountTypes` needs neither initialization nor a policy. For a constructorless upgrade, `module roles = OzAccess(existing)` reuses prior storage and still requires a policy.
+Give each import an alias. If the module declares a constructor, call `alias.init(...)` exactly once inside the parent constructor. The schema-only `OzAccountTypes` needs neither initialization nor a policy. For a constructorless upgrade, `module roles = "openzeppelin/access"(existing)` reuses prior storage and still requires a policy.
 
 ## Classify operations
 
@@ -32,4 +43,4 @@ An operation may look like a query but extend TTL. Follow the actual `view` anno
 
 Group exports from one module with commas: `export balance, allowance from token`. To bring a set of contract members into the enclosing scope, see [OpenZeppelin extensions](/library/extensions/).
 
-`SEP41`, `AccessControl` and `NonFungibleToken` are export groups. Duplicate exports and clashes with parent functions are errors. `Pause` and `Fungible` prefix storage keys with the alias. The OpenZeppelin modules retain SDK keys for upgrades; key, schema and error collisions are rejected.
+`SEP41` is a standard export group. Modules can define their own groups, for example `group Admin { pause, unpause }`. Duplicate exports and clashes with parent functions are errors. Implicit storage keys are prefixed with the alias. An explicit `key` keeps its wire name for upgrades; key, schema and error collisions are rejected.

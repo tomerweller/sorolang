@@ -13,7 +13,7 @@ soro analyze examples/openzeppelin/fungible_pausable.soro
 
 Read the [parent contract](fungible_pausable.soro) alongside its
 [tests](fungible_pausable.test.soro). The parent defines the policy; the
-[fungible module](../../packages/openzeppelin/oz_fungible.soro) owns the ledger operations.
+[fungible module](../../packages/openzeppelin/fungible.soro) owns the ledger operations.
 Compare the [Lean specification](fungible_pausable.spec.lean) for the
 properties proved under explicit assumptions.
 

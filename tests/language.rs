@@ -135,8 +135,8 @@ fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
 fn webauthn_only_accepts_unique_top_level_client_fields() {
     let src = include_str!("../examples/openzeppelin/webauthn_verifier.soro")
         .replace(
-            "    use openzeppelin/accounts { WebauthnVerifier }",
-            include_str!("../packages/openzeppelin/extensions/webauthn_verifier.soro"),
+            "    use \"openzeppelin/webauthn_verifier\"",
+            include_str!("../packages/openzeppelin/webauthn_verifier.soro"),
         )
         .replace("view fn verify_client(", "pub view fn verify_client(");
     let challenge = "A".repeat(43);

@@ -1,7 +1,7 @@
 contract Harbor {
     error Paused = 10
-    module control = soro/security/Pause()
-    module token = soro/token/Fungible()
+    module control = "soro/pause"()
+    module token = "soro/fungible"()
 
     policy control { always: pause, unpause }
     policy token {

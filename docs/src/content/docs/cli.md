@@ -17,7 +17,7 @@ soro build examples/counter.soro --out target/counter.wasm
 
 ## Develop
 
-`soro modules` lists each bundled member's short name, repository-relative source file and qualified import path as tab-separated columns.
+`soro modules` lists built-in standard imports. Project dependencies are [local files](/language/modules/#package-imports).
 
 | Command | Behavior |
 | --- | --- |

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/compliance-time-transfers-limits.
 contract TimeTransfersLimits {
-    use openzeppelin/compliance { ComplianceTimeTransfersLimits }
-    use openzeppelin/access { AccessControl }
+    use "openzeppelin/compliance_time_transfers_limits"
+    use "openzeppelin/access_control"
     init(admin: Address, manager: Address) {
         roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }

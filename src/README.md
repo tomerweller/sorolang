@@ -20,10 +20,11 @@ two modules. The report shows the effects of the functions after expansion.
 2. [syntax.rs](syntax.rs) defines the syntax tree and parses statements and tests.
    The [lexer](syntax/lexer.rs), [declaration parser](syntax/declarations.rs)
    and [expression parser](syntax/expressions.rs) share source offsets.
-   [modules.rs](modules.rs) expands the
-   [bundled packages](../packages/), resolves exports and inserts policy guards.
+   [Import resolution](syntax/imports.rs) reads [source packages](../packages/)
+   and expands shared declarations. [modules.rs](modules.rs) expands aliased
+   contracts, resolves exports and inserts policy guards.
 3. [ir.rs](ir.rs) checks statements, computes transitive effects and rejects
-   recursion. See [type rules](ir/types.rs) and [expression checking](ir/expressions.rs).
+   recursion before dropping unreachable functions. See [type rules](ir/types.rs) and [expression checking](ir/expressions.rs).
    `analyze` reports this checked representation.
 4. [backend.rs](backend.rs) emits WASM directly. [abi.rs](abi.rs) derives
    host import names, arities and protocol bounds from the pinned host.
@@ -44,6 +45,9 @@ source. The [test runner](test_runner.rs) executes compiled contracts on the
 embedded host. Its [expression evaluator](test_runner/eval.rs) implements test
 helpers. Use `run_tests` for strings, `run_test_file` for paths with
 optional test companions and `run_named_tests` for inventory comparisons.
+String APIs resolve imports from the working directory. For a file in another
+directory, use `soro::Source::new(&text, directory).compile(30)` or call
+`analyze`, `format` or `emit_lean` on the same `Source`.
 
 ## Extending the language
 
