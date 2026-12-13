@@ -1,5 +1,7 @@
 # Soro implementation and acceptance plan
 
+After M8: [correctness gates C1–C10](correctness/PLAN.md).
+
 Success means a developer can write, test and deploy a Stellar contract without learning Rust or WebAssembly, while existing Stellar clients can use it unchanged. All thresholds below are targets, not measured results. Correctness and security are release gates, not tradeoffs.
 
 ## Architecture
