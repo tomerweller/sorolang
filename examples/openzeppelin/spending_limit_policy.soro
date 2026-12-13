@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, multisig-smart-account/spending-limit-policy.
+contract SpendingLimitPolicy {
+    module types = OzAccountTypes()
+    struct SpendingLimitAccountParams { spending_limit: i128, period_ledgers: u32 }
+    struct SpendingEntry { amount: i128, ledger_sequence: u32 }
+    struct SpendingLimitData {
+        spending_limit: i128, period_ledgers: u32,
+        spending_history: Vec<SpendingEntry>, cached_total_spent: i128
+    }
+    struct Installation { context_rule_id: u32, spending_limit: i128, period_ledgers: u32 }
+    struct Change { context_rule_id: u32, spending_limit: i128 }
+    struct Removal { context_rule_id: u32 }
+    struct Enforcement { context: Context, context_rule_id: u32, amount: i128, total_spent_in_period: i128 }
+    struct Window { cutoff: u32, first: u32, total: i128 }
+    error SmartAccountNotInstalled = 3220
+    error SpendingLimitExceeded = 3221
+    error InvalidLimitOrPeriod = 3222
+    error NotAllowed = 3223
+    error HistoryCapacityExceeded = 3224
+    error AlreadyInstalled = 3225
+    error LessThanZero = 3226
+    error OnlyCallContractAllowed = 3227
+    persistent limits[Address, u32]: SpendingLimitData key 'AccountContext'
+    pub fn get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
+        let data = require limits[smart_account, context_rule_id] else SmartAccountNotInstalled
+        extend limits[smart_account, context_rule_id](threshold: 501120, to: 518400)
+        return data
+    }
+    pub fn install(install_params: SpendingLimitAccountParams, context_rule: ContextRule, smart_account: Address) {
+        auth smart_account
+        let allowed = match context_rule.context_type {
+            Default => false, CallContract => true, CreateContract => false, CreateContractExternalRef => false
+        }
+        check allowed else OnlyCallContractAllowed
+        let limit = install_params.spending_limit
+        let period = install_params.period_ledgers
+        check limit > 0i128 && period > 0 else InvalidLimitOrPeriod
+        check !present(limits[smart_account, context_rule.id]) else AlreadyInstalled
+        limits[smart_account, context_rule.id] = SpendingLimitData(limit, period, empty_vec::<SpendingEntry>(), 0i128)
+        emit(topics: ['spending_limit_installed', smart_account], data: Installation(context_rule.id, limit, period))
+    }
+    pub fn set_spending_limit(spending_limit: i128, context_rule: ContextRule, smart_account: Address) {
+        auth smart_account
+        check spending_limit > 0i128 else InvalidLimitOrPeriod
+        let old = get_spending_limit_data(context_rule.id, smart_account)
+        limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit, old.period_ledgers, old.spending_history, old.cached_total_spent)
+        emit(topics: ['spending_limit_changed', smart_account], data: Change(context_rule.id, spending_limit))
+    }
+    view fn amount_of(ctx: ContractContext) -> i128 {
+        check ctx.fn_name == 'transfer' && len(ctx.args) > 2 else NotAllowed
+        let raw = get(ctx.args, 2)
+        check is_i128(raw) else NotAllowed
+        return decode::<i128>(raw)
+    }
+    view fn reject() -> i128 { check false else NotAllowed return 0i128 }
+    view fn expire(w: Window, entry: SpendingEntry, i: u32) -> Window {
+        return if i == w.first && entry.ledger_sequence <= w.cutoff {
+            Window(w.cutoff, i + 1, w.total - entry.amount)
+        } else { w }
+    }
+    fn charge(account: Address, id: u32, context: Context, data: SpendingLimitData, amount: i128) {
+        let now = ledger_sequence
+        let cutoff = if now > data.period_ledgers { now - data.period_ledgers } else { 0 }
+        let history = data.spending_history
+        // Entries are chronological. Only scan when the oldest has expired,
+        // then discard the expired prefix with one host slice.
+        let start = Window(cutoff, 0, data.cached_total_spent)
+        let w = if len(history) > 0 && get(history, 0).ledger_sequence <= cutoff {
+            fold(history, start, expire)
+        } else { start }
+        let total = w.total + amount
+        check total <= data.spending_limit else SpendingLimitExceeded
+        check len(history) - w.first < 815 else HistoryCapacityExceeded
+        let kept = if w.first == 0 { history } else { slice(history, w.first, len(history)) }
+        let next = push(kept, SpendingEntry(amount, now))
+        limits[account, id] = SpendingLimitData(data.spending_limit, data.period_ledgers, next, total)
+        emit(topics: ['spending_limit_enforced', account], data: Enforcement(context, id, amount, total))
+    }
+    fn noop() {}
+    pub fn enforce(context: Context, authenticated_signers: Vec<Signer>, context_rule: ContextRule, smart_account: Address) {
+        auth smart_account
+        check len(authenticated_signers) > 0 else NotAllowed
+        let data = get_spending_limit_data(context_rule.id, smart_account)
+        let amount = match context {
+            Contract(ctx) => amount_of(ctx), CreateContractHostFn => reject(), CreateContractWithCtorHostFn => reject()
+        }
+        check amount >= 0i128 else LessThanZero
+        let done = if amount == 0i128 { noop() } else { charge(smart_account, context_rule.id, context, data, amount) }
+    }
+    pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
+        auth smart_account
+        check present(limits[smart_account, context_rule.id]) else SmartAccountNotInstalled
+        delete limits[smart_account, context_rule.id]
+        emit(topics: ['spending_limit_uninstalled', smart_account], data: Removal(context_rule.id))
+    }
+}

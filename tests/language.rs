@@ -22,6 +22,27 @@ impl Contract {
 }
 
 #[test]
+fn map_lookups_validate_host_values_and_static_types() {
+    let src = "contract C {
+        pub fn read(m: Map<bool,u32>) -> u32 { return lookup(m, true, 7) }
+    }";
+    let c = Contract::new(src);
+    let empty = c.0.map_new().unwrap();
+    assert_eq!(c.number("read", &[empty.into()]), 7);
+    let valid = c.0.map_put(empty, true.into(), 42u32.into()).unwrap();
+    assert_eq!(c.number("read", &[valid.into()]), 42);
+    let malformed = c.0.map_put(empty, true.into(), false.into()).unwrap();
+    assert!(c.call("read", &[malformed.into()]).is_err());
+    for invalid in [
+        src.replace("true, 7", "1, 7"),
+        src.replace("true, 7", "true, false"),
+        src.replace("bool,u32", "Unknown,u32"),
+    ] {
+        assert!(soro::compile(&invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn signed_operations_match_checked_rust() {
     let c = Contract::new(
         "contract Signed {

@@ -195,6 +195,10 @@ impl Checker<'_> {
                 self.effects.insert("call:dynamic".into());
                 (Builtin, "Val".into())
             }
+            "@is_i128" if a.len() == 1 => {
+                self.typed(&mut a[0], "Val")?;
+                (Builtin, "bool".into())
+            }
             "@is_some" | "@unwrap" if a.len() == 1 => {
                 let opt = self.expr(&mut a[0])?;
                 let inner = opt
@@ -209,13 +213,9 @@ impl Checker<'_> {
                 }
             }
             "@keys" if a.len() == 1 => {
-                let ty = match self.expr(&mut a[0])?.as_str() {
-                    "StringMap" => "Vec<Symbol>",
-                    "AmountMap" => "Vec<Address>",
-                    "IndexMap" | "WeightMap" | "AddressListMap" => "Vec<u32>",
-                    _ => return Err((at, "expected map".into())),
-                };
-                (Builtin, ty.into())
+                let map = self.expr(&mut a[0])?;
+                let (key, _) = map_types(&map).ok_or((at, "expected map".into()))?;
+                (Builtin, format!("Vec<{key}>"))
             }
             "@erase" if a.len() == 2 => {
                 self.typed(&mut a[0], "IndexMap")?;
@@ -245,7 +245,7 @@ impl Checker<'_> {
                 let t = &op[11..];
                 if !matches!(
                     t,
-                    "Address" | "u32" | "i128" | "Val" | "String" | "Symbol" | "u256"
+                    "Address" | "u32" | "i128" | "Val" | "String" | "Symbol" | "u256" | "Bytes"
                 ) && byte_length(t).is_none()
                     && !self.c.records.contains_key(t)
                     && !matches!(self.c.schemas.get(t), Some(Schema::Tuple(_)))
@@ -274,19 +274,8 @@ impl Checker<'_> {
             }
             "@lookup" | "@put" if a.len() == 3 => {
                 let map = self.expr(&mut a[0])?;
-                let key = match map.as_str() {
-                    "StringMap" => "Symbol",
-                    "IndexMap" | "WeightMap" | "AddressListMap" => "u32",
-                    "AmountMap" => "Address",
-                    _ => return Err((at, "expected map".into())),
-                };
+                let (key, value) = map_types(&map).ok_or((at, "expected map".into()))?;
                 self.typed(&mut a[1], key)?;
-                let value = match map.as_str() {
-                    "StringMap" => "String",
-                    "WeightMap" => "u64",
-                    "AddressListMap" => "Vec<Address>",
-                    _ => "i128",
-                };
                 self.typed(&mut a[2], value)?;
                 (Builtin, if op == "@put" { map } else { value.into() })
             }
@@ -377,8 +366,9 @@ impl Checker<'_> {
                         format!("Vec<{first}>")
                     }
                     ("@len", [v]) if element(v).is_some() => "u32".into(),
-                    ("@len", ["IndexMap" | "Bytes"]) => "u32".into(),
+                    ("@len", [t]) if *t == "Bytes" || map_types(t).is_some() => "u32".into(),
                     ("@slice", ["Bytes", "u32", "u32"]) => "Bytes".into(),
+                    ("@slice", [v, "u32", "u32"]) if element(v).is_some() => v.to_string(),
                     ("@reverse", ["Bytes"]) => "Bytes".into(),
                     ("@byte_at", ["Bytes", "u32"]) => "u32".into(),
                     ("@set_byte", ["Bytes", "u32", "u32"]) => "Bytes".into(),
@@ -731,6 +721,17 @@ pub fn byte_length(t: &str) -> Option<u32> {
     let len = raw.parse::<u32>().ok()?;
     (raw == len.to_string()).then_some(len)
 }
+pub fn map_types(t: &str) -> Option<(&str, &str)> {
+    Some(match t {
+        "AmountMap" => ("Address", "i128"),
+        "IndexMap" => ("u32", "i128"),
+        "WeightMap" => ("u32", "u64"),
+        "BoolMap" => ("u32", "bool"),
+        "AddressListMap" => ("u32", "Vec<Address>"),
+        "StringMap" => ("Symbol", "String"),
+        _ => t.strip_prefix("Map<")?.strip_suffix('>')?.split_once(',')?,
+    })
+}
 pub fn element(t: &str) -> Option<&str> {
     t.strip_prefix("Vec<")?.strip_suffix('>')
 }
@@ -802,6 +803,9 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     };
     let valid = |t: &str| match t.strip_prefix("Tuple<").and_then(|s| s.strip_suffix('>')) {
         Some(fields) => fields.split(',').all(valid_element),
+        None if t.starts_with("Map<") => map_types(t).is_some_and(|(k, v)| {
+            k != "Unit" && v != "Unit" && valid_element(k) && valid_element(v)
+        }),
         None => valid_element(t),
     };
     for schema in c.schemas.values() {

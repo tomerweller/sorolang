@@ -24,8 +24,14 @@ The [Stellar](stellar-tests.txt) and [OpenZeppelin](oz-tests.txt) inventories
 cover example `cdylib` crates. Dependency rows run through another crate's
 tests. The replay checks test names, including ignored tests, and fails on
 inventory drift. Use `--update` to regenerate after adding ports and review
-the diff. Package-level library tests, standalone fuzz targets and doctests
-are outside these inventories. Passing the replay does not establish ABI or
+the diff. The Ed25519 verifier and three multisig policies replay tests from
+`packages/accounts` through WASM clients. Policy tests retain the original
+mock frame and allow mocked authorization in the nested WASM call. Five
+weighted-policy tests use a test-only export of `calculate_weight`; the
+size comparison uses the production ABI. The spending-history entry size
+test writes directly to storage, as upstream does. Other package-level
+tests, standalone fuzz targets and doctests are outside these inventories.
+Passing the replay does not establish ABI or
 behavioral equivalence for untested inputs.
 
 The default compiler target is protocol 30. Use `soro build FILE.soro --protocol 28`

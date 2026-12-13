@@ -59,6 +59,11 @@ impl Lower<'_> {
                 self.seq([I::Else, I::LocalGet(sum), I::End]);
             }
             "@log" => self.diagnostic(&a[0].op[1..a[0].op.len() - 1], Some(&a[1]))?,
+            "@is_i128" => {
+                self.expr(&a[0])?;
+                self.tags(11, 69);
+                self.seq([I::I32Eqz, I::I64ExtendI32U]);
+            }
             "@is_some" => {
                 self.expr(&a[0])?;
                 self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U]);
@@ -265,6 +270,9 @@ impl Lower<'_> {
                 ]);
                 self.host("map_get");
                 self.seq([I::Else, I::LocalGet(d), I::End]);
+                self.push(I::LocalTee(d));
+                self.validate(&e.info.as_ref().unwrap().ty);
+                self.push(I::LocalGet(d));
             }
             "@reverse" => {
                 let (input, output, index) = (self.slot(), self.slot(), self.slot());
@@ -397,7 +405,8 @@ impl Lower<'_> {
                 self.host(match op {
                     "@get" => "vec_get",
                     "@poseidon" => "poseidon_permutation",
-                    "@slice" => "bytes_slice",
+                    "@slice" if a[0].info.as_ref().unwrap().ty == "Bytes" => "bytes_slice",
+                    "@slice" => "vec_slice",
                     "@byte_at" => "bytes_get",
                     "@set_byte" => "bytes_put",
                     "@vec_set" => "vec_put",
@@ -427,7 +436,9 @@ impl Lower<'_> {
                     "@sha256" => "compute_hash_sha256",
                     "@to_xdr" => "serialize_to_bytes",
                     "@remove" => "vec_del",
-                    "@len" if a[0].info.as_ref().unwrap().ty == "IndexMap" => "map_len",
+                    "@len" if crate::ir::map_types(&a[0].info.as_ref().unwrap().ty).is_some() => {
+                        "map_len"
+                    }
                     "@len" => "vec_len",
                     "@push" => "vec_push_back",
                     "@prepend" => "vec_push_front",

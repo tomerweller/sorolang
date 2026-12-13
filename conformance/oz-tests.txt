@@ -75,12 +75,80 @@ examples/fungible-votes	PENDING
 examples/merkle-voting	openzeppelin/merkle_voting.soro	1
   test::test_merkle_voting
 examples/multisig-smart-account/account	PENDING
-examples/multisig-smart-account/ed25519-verifier	PENDING
+examples/multisig-smart-account/ed25519-verifier	openzeppelin/ed25519_verifier.soro	5
+  ed25519_batch_canonicalize_key_preserves_order
+  ed25519_canonicalize_key
+  ed25519_verify_invalid_signature - should panic
+  ed25519_verify_success
+  ed25519_verify_wrong_key - should panic
 examples/multisig-smart-account/factory	PENDING
-examples/multisig-smart-account/spending-limit-policy	PENDING
-examples/multisig-smart-account/threshold-policy	PENDING
+examples/multisig-smart-account/spending-limit-policy	openzeppelin/spending_limit_policy.soro	30
+  test::enforce_create_contract_context_with_signers_errors - should panic
+  test::enforce_exceeds_limit - should panic
+  test::enforce_history_capacity_exceeded - should panic
+  test::enforce_invalid_amount_arg_errors - should panic
+  test::enforce_invalid_amount_arg_with_signers_errors - should panic
+  test::enforce_missing_amount_arg_errors - should panic
+  test::enforce_missing_amount_arg_with_signers_errors - should panic
+  test::enforce_negative_amount_errors - should panic
+  test::enforce_no_singers - should panic
+  test::enforce_non_transfer_context_errors - should panic
+  test::enforce_non_transfer_fn_name_with_signers_errors - should panic
+  test::enforce_on_non_contract_context_errors - should panic
+  test::enforce_within_limit
+  test::enforce_zero_amount_allowed_after_limit_reduction
+  test::get_spending_limit_data_not_installed - should panic
+  test::history_capacity_allows_new_transaction_after_cleanup
+  test::install_already_installed_fails - should panic
+  test::install_create_contract_rule_not_allowed - should panic
+  test::install_default_rule_not_allowed - should panic
+  test::install_invalid_period - should panic
+  test::install_invalid_spending_limit - should panic
+  test::install_success
+  test::multiple_transactions_within_period
+  test::rolling_window_cutoff
+  test::rolling_window_functionality
+  test::set_invalid_spending_limit - should panic
+  test::set_spending_limit_success
+  test::spending_history_past_the_cap_exceeds_the_ledger_entry_limit - should panic
+  test::uninstall_not_installed_fails - should panic
+  test::uninstall_success
+examples/multisig-smart-account/threshold-policy	openzeppelin/threshold_policy.soro	11
+  test::enforce_not_installed_fails - should panic
+  test::enforce_success
+  test::enforce_threshold_not_met_fails - should panic
+  test::install_already_installed_fails - should panic
+  test::install_success
+  test::install_zero_threshold_fails - should panic
+  test::set_threshold_success
+  test::set_threshold_zero_fails - should panic
+  test::smart_account_get_threshold_fails - should panic
+  test::uninstall_not_installed_fails - should panic
+  test::uninstall_success
 examples/multisig-smart-account/webauthn-verifier	PENDING
-examples/multisig-smart-account/weighted-threshold-policy	PENDING
+examples/multisig-smart-account/weighted-threshold-policy	openzeppelin/weighted_threshold_policy.soro	22
+  test::calculate_weight_not_installed_fails - should panic
+  test::calculate_weight_overflow_fails - should panic
+  test::calculate_weight_partial_signers
+  test::calculate_weight_signer_without_weight
+  test::calculate_weight_success
+  test::enforce_not_installed_fails - should panic
+  test::enforce_success
+  test::enforce_threshold_not_met_fails - should panic
+  test::install_already_installed_fails - should panic
+  test::install_math_overflow_fails - should panic
+  test::install_success
+  test::install_threshold_exceeds_total_weight_fails - should panic
+  test::install_zero_threshold_fails - should panic
+  test::set_signer_weight_makes_threshold_unreachable_fails - should panic
+  test::set_signer_weight_not_installed_fails - should panic
+  test::set_signer_weight_success
+  test::set_threshold_not_installed_fails - should panic
+  test::set_threshold_success
+  test::set_threshold_unreachable_fails - should panic
+  test::set_threshold_zero_fails - should panic
+  test::uninstall_not_installed_fails - should panic
+  test::uninstall_success
 examples/nft-access-control	PENDING
 examples/nft-consecutive	PENDING
 examples/nft-enumerable	PENDING

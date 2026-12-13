@@ -192,6 +192,14 @@ impl<'a> Parser<'a> {
     }
     fn type_name(&mut self) -> Result<String> {
         let n = self.ident()?;
+        if n == "Map" {
+            self.need("<")?;
+            let key = self.ident()?;
+            self.need(",")?;
+            let value = self.ident()?;
+            self.need(">")?;
+            return Ok(format!("Map<{key},{value}>"));
+        }
         if n == "Tuple" {
             self.need("<")?;
             let mut parts = vec![self.ident()?];
@@ -384,6 +392,7 @@ impl<'a> Parser<'a> {
                             | "WeightMap"
                             | "AddressListMap"
                             | "StringMap"
+                            | "Map"
                             | "Outcome"
                             | "u32"
                             | "i128"
@@ -629,9 +638,6 @@ impl<'a> Parser<'a> {
         }
         if !self.token().is_empty() {
             return Err((self.at(), "unexpected tokens after contract".into()));
-        }
-        if c.exports.is_empty() && !c.functions.iter().any(|f| f.public) {
-            return Err((0, "expected at least one public function".into()));
         }
         Ok(c)
     }

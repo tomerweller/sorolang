@@ -42,13 +42,19 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             "OzCountries" => include_str!("../stdlib/oz_countries.soro"),
             "OzOwnable" => include_str!("../stdlib/oz_ownable.soro"),
             "OzTokenBinder" => include_str!("../stdlib/oz_token_binder.soro"),
+            "OzAccountTypes" => include_str!("../stdlib/oz_account_types.soro"),
             _ => return Err((at, format!("unknown module {lib}"))),
         };
         let m = parse(source).map_err(|(_, msg)| (at, msg))?;
-        let mut rules = c
-            .policies
-            .remove(&alias)
-            .ok_or((at, format!("missing policy for {alias}")))?;
+        // A schema-only module has no operations to authorize or initialize.
+        let types_only = m.functions.is_empty() && m.storage.is_empty();
+        let mut rules = if types_only {
+            BTreeMap::new()
+        } else {
+            c.policies
+                .remove(&alias)
+                .ok_or((at, format!("missing policy for {alias}")))?
+        };
         let mut exports = BTreeSet::new();
         for (_, item, pos) in c.exports.iter().filter(|(n, _, _)| n == &alias) {
             let list = if item == "AccessControl" && lib == "OzAccess" {
@@ -140,7 +146,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
                 "existing modules require a constructorless upgrade".into(),
             ));
         }
-        let mut initialized = existing;
+        let mut initialized = existing || types_only;
         for f in &mut c.functions {
             for s in &mut f.body {
                 if s.op == "do" && s.args[0].op == format!("@{alias}.init") {
@@ -207,6 +213,9 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
     }
     if !c.policies.is_empty() || !c.exports.is_empty() {
         return Err((0, "unknown policy or export module".into()));
+    }
+    if !c.functions.iter().any(|f| f.public) {
+        return Err((0, "expected at least one public function".into()));
     }
     Ok(c)
 }

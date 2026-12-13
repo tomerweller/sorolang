@@ -66,6 +66,10 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/multisig-smart-account/spending-limit-policy", "openzeppelin/spending_limit_policy", None),
+        ("examples/multisig-smart-account/weighted-threshold-policy", "openzeppelin/weighted_threshold_policy", None),
+        ("examples/multisig-smart-account/threshold-policy", "openzeppelin/threshold_policy", None),
+        ("examples/multisig-smart-account/ed25519-verifier", "openzeppelin/ed25519_verifier", None),
         ("examples/rwa/identity-registry", "openzeppelin/identity_registry", "IdentityRegistryContract"),
         ("examples/rwa/identity", "openzeppelin/identity", "IdentityContract"),
         ("examples/rwa/identity-verifier", "openzeppelin/identity_verifier", "IdentityVerifierContract"),
@@ -114,6 +118,70 @@ def checkout(key, source, tree):
         run("git", "-C", source, "archive", rev, stdout=archive)
         archive.seek(0)
         run("tar", "-x", "-C", tree, stdin=archive)
+
+
+def ed25519_tests(tree, binary):
+    # This example has no tests of its own. Redirect the accounts package's
+    # free-function calls to a generated contract client, keeping its mock
+    # frames, signatures, assertions and expected host errors.
+    package = tree / "packages/accounts"
+    original = (package / "src/verifiers/test/ed25519.rs").read_text()
+    tests = package / "tests"
+    tests.mkdir(exist_ok=True)
+    target = tests / "soro_ed25519.rs"
+    source = original.replace("crate::verifiers::ed25519::", "crate::adapter::")
+    if source == original:
+        raise SystemExit("upstream verifier imports changed")
+    shutil.copyfile(binary, package / "soro_ed25519.wasm")
+    target.write_text(source + (ROOT / "conformance/ed25519_adapter.rs").read_text())
+    return package / "Cargo.toml", ["--test", "soro_ed25519"]
+
+
+def policy_tests(tree, crate, binary, policy, client):
+    # Use the example's Rust client inside the original mock contract frames.
+    # Each test needs one deployment shared across all of its frames.
+    source = (tree / f"packages/accounts/src/policies/test/{policy}.rs").read_text()
+    source = source.replace("use crate::{", "use stellar_accounts::{")
+    # The WASM invocation is one level below the original mock frame.
+    source = source.replace("e.mock_all_auths();", "e.mock_all_auths_allowing_non_root_auth();")
+    registration = "let address = e.register(MockContract, ());"
+    if source.count(registration) != source.count("#[test]"):
+        raise SystemExit(f"{policy}: unexpected test fixture")
+    if policy == "weighted_threshold":
+        # The package also tests a non-exported helper. Expose it only for
+        # those tests, leaving the measured production ABI untouched.
+        helper = crate / "helper.soro"
+        helper.write_text(binary.with_suffix(".soro").read_text().replace(
+            "    fn calculate_weight(", "    pub fn calculate_weight("))
+        run(ROOT / "target/debug/soro", "build", helper, "--protocol", "28")
+        source = source.replace("policies::weighted_threshold::*", "policies::weighted_threshold::WeightedThresholdAccountParams")
+    elif policy == "spending_limit":
+        source = source.replace("policies::spending_limit::*",
+            "policies::spending_limit::{SpendingLimitAccountParams, SpendingLimitData, SpendingEntry, SpendingLimitStorageKey, MAX_HISTORY_ENTRIES}")
+    else:
+        source = source.replace("policies::simple_threshold::*", "policies::simple_threshold::{Signer, SimpleThresholdAccountParams}")
+    sections = source.split("#[test]")
+    for i, section in enumerate(sections[1:], 1):
+        if "e.storage().persistent().set(&key, &data)" in section:
+            # The upstream size test deliberately bypasses the public API.
+            sections[i] = section.replace("MockContract, ()", f'include_bytes!(r"{binary}").as_slice(), ()')
+            continue
+        wasm = helper.with_suffix(".wasm") if "calculate_weight(&e," in section else binary
+        sections[i] = section.replace(registration, registration + f'''
+    let id = e.register(include_bytes!(r"{wasm}").as_slice(), ());
+    let client = crate::contract::{client}Client::new(&e, &id);''')
+    source = "#[test]".join(sections)
+    source = source.replace("calculate_weight(&e, &signers, &context_rule, &smart_account)",
+        'e.invoke_contract::<u32>(&id, &soroban_sdk::Symbol::new(&e, "calculate_weight"), (&signers, &context_rule, &smart_account).into_val(&e))')
+    source = re.sub(r"\b(install|uninstall|enforce|get_threshold|set_threshold|get_signer_weights|set_signer_weight)\(&e, ", r"client.\1(", source)
+    source = source.replace("client.get_threshold(context_rule.id,", "client.get_threshold(&context_rule.id,")
+    source = re.sub(r"client.set_threshold\((\d+),", r"client.set_threshold(&\1,", source)
+    source = re.sub(r"client.set_signer_weight\(([^,]+), (\d+),", r"client.set_signer_weight(\1, &\2,", source)
+    source = source.replace("get_spending_limit_data(&e, context_rule.id,", "client.get_spending_limit_data(&context_rule.id,")
+    source = source.replace("set_spending_limit(&e, ", "client.set_spending_limit(&")
+    (crate / "src/test.rs").write_text(source)
+    with (crate / "src/lib.rs").open("a") as lib:
+        lib.write("\n#[cfg(test)] mod test;\n")
 
 
 def replay(tree, case, name, symbol):
@@ -179,7 +247,16 @@ def replay(tree, case, name, symbol):
                 imports[dependency] = dependency.read_bytes() if dependency.exists() else None
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
-    if symbol is None and not any(p.read_bytes() == binary.read_bytes() for p in imports):
+    test_args = ["--tests"]
+    if name == "openzeppelin/ed25519_verifier":
+        manifest, test_args = ed25519_tests(tree, binary)
+    elif name == "openzeppelin/threshold_policy":
+        policy_tests(tree, crate, binary, "simple_threshold", "ThresholdPolicyContract")
+    elif name == "openzeppelin/weighted_threshold_policy":
+        policy_tests(tree, crate, binary, "weighted_threshold", "WeightedThresholdPolicyContract")
+    elif name == "openzeppelin/spending_limit_policy":
+        policy_tests(tree, crate, binary, "spending_limit", "SpendingLimitPolicyContract")
+    elif symbol is None and not any(p.read_bytes() == binary.read_bytes() for p in imports):
         raise SystemExit(f"{case}: no Soro WASM imported")
     replacements = set()
     if case == "other_custom_types":
@@ -212,7 +289,7 @@ def replay(tree, case, name, symbol):
         run("cargo", "test", "--locked", "--manifest-path", manifest, "--lib")
         test.write_text(soro)
     result = subprocess.run(["cargo", "test", "--locked", "--manifest-path", manifest,
-                 "--tests", "--", "--include-ignored"], text=True, stdout=subprocess.PIPE)
+                 *test_args, "--", "--include-ignored"], text=True, stdout=subprocess.PIPE)
     for dependency, original in imports.items():
         if original is None:
             dependency.unlink()

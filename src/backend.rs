@@ -19,24 +19,13 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         _ if name.starts_with("Option<") => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
             value_type: Box::new(ty(c, &name[7..name.len() - 1], at)?),
         })),
-        "AmountMap" | "IndexMap" | "WeightMap" | "AddressListMap" => {
+        _ if crate::ir::map_types(name).is_some() => {
+            let (key, value) = crate::ir::map_types(name).unwrap();
             ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
-                key_type: Box::new(if name != "AmountMap" {
-                    ScSpecTypeDef::U32
-                } else {
-                    ScSpecTypeDef::Address
-                }),
-                value_type: Box::new(match name {
-                    "WeightMap" => ScSpecTypeDef::U64,
-                    "AddressListMap" => ty(c, "Vec<Address>", at)?,
-                    _ => ScSpecTypeDef::I128,
-                }),
+                key_type: Box::new(ty(c, key, at)?),
+                value_type: Box::new(ty(c, value, at)?),
             }))
         }
-        "StringMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
-            key_type: Box::new(ScSpecTypeDef::Symbol),
-            value_type: Box::new(ScSpecTypeDef::String),
-        })),
         "Unit" => ScSpecTypeDef::Void,
         "Val" => ScSpecTypeDef::Val,
         "Bytes" => ScSpecTypeDef::Bytes,
@@ -46,10 +35,6 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         "i256" => ScSpecTypeDef::I256,
         "i64" => ScSpecTypeDef::I64,
         "u128" => ScSpecTypeDef::U128,
-        "BoolMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
-            key_type: Box::new(ScSpecTypeDef::U32),
-            value_type: Box::new(ScSpecTypeDef::Bool),
-        })),
         "Pair" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
             value_types: vec![ScSpecTypeDef::I128; 2].try_into().unwrap(),
         })),
@@ -221,9 +206,7 @@ impl Lower<'_> {
                 self.push(I::End);
                 return;
             }
-            "AmountMap" | "IndexMap" | "WeightMap" | "BoolMap" | "AddressListMap" | "StringMap" => {
-                self.tags(76, 76)
-            }
+            name if crate::ir::map_types(name).is_some() => self.tags(76, 76),
             "Bytes" => self.tags(72, 72),
             "Val" => {
                 self.push(I::Drop);
