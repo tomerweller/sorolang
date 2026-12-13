@@ -406,7 +406,27 @@ impl Parser<'_> {
                 self.need(":")?;
                 let ty = self.type_name()?;
                 let explicit_key = self.eat("key");
-                let key = if explicit_key
+                let key = if explicit_key && self.eat("singleton") {
+                    if indices != ["Address"] {
+                        return Err((at, "singleton keys require one Address index".into()));
+                    }
+                    "@".into()
+                } else if explicit_key && self.eat("raw") {
+                    let [index] = indices.as_slice() else {
+                        return Err((at, "raw keys require exactly one index".into()));
+                    };
+                    if !matches!(index.as_str(), "Address" | "u64" | "u128") {
+                        return Err((at, "raw key must be Address, u64 or u128".into()));
+                    }
+                    format!("!{index}")
+                } else if explicit_key && self.token().starts_with('"') {
+                    if !indices.is_empty() {
+                        return Err((at, "string keys cannot be indexed".into()));
+                    }
+                    let text = self.token();
+                    self.pos += 1;
+                    format!("\"{}", &text[1..text.len() - 1])
+                } else if explicit_key
                     && self
                         .token()
                         .as_bytes()

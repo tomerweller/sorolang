@@ -23,6 +23,13 @@ Use `instance reserve: i128 key 2` to match a contract that stores a bare
 `u32` key. The decimal number must fit in `u32` and is distinct from the
 symbol `'2'`. Numeric keys are only available for unindexed storage.
 
+`key "period"` uses a string rather than a symbol. For a single `Address`,
+`u64` or `u128` index, `key raw` uses the index itself without a vector or
+prefix. For example, `temporary prices[u64]: i128 key raw` stores each price
+under its timestamp. Only one raw index of each type can exist per storage class.
+For a one-field SDK tuple struct wrapping an address, `key singleton` stores
+the address in a one-element vector without a leading symbol.
+
 ```soro
 contract Grants {
     persistent limits[Address, Address]: i128 key 'Grant'

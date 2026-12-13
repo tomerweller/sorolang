@@ -46,6 +46,15 @@ impl Lower<'_> {
                         .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap()),
                 );
             }
+            B::Shl256 | B::Shr256 => {
+                self.expr(&a[0])?;
+                self.expr(&a[1])?;
+                self.host(if matches!(op, B::Shl256) {
+                    "u256_shl"
+                } else {
+                    "u256_shr"
+                });
+            }
             B::WrappingAdd => {
                 let (x, y, sum) = (self.slot(), self.slot(), self.slot());
                 for (arg, slot) in a.iter().zip([x, y]) {
@@ -251,7 +260,7 @@ impl Lower<'_> {
                 self.ops.push(Op::Convert(Conversion::ToUnsigned));
             }
             B::AsU32 => {
-                // All in-range i128 values have the immediate representation.
+                // Limb conversions can produce an object even for small values.
                 let v = self.slot();
                 self.expr(&a[0])?;
                 self.seq([
@@ -259,17 +268,23 @@ impl Lower<'_> {
                     I::I64Const(255),
                     I::I64And,
                     I::I64Const(11),
-                    I::I64Ne,
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
                     I::LocalGet(v),
-                    I::I64Const(1 << 40),
-                    I::I64GeU,
-                    I::I32Or,
+                    I::I64Const(8),
+                    I::I64ShrS,
+                    I::Else,
+                    I::LocalGet(v),
                 ]);
+                self.host("obj_to_i128_hi64");
+                self.seq([I::I64Const(0), I::I64Ne]);
+                self.trap_if();
+                self.push(I::LocalGet(v));
+                self.host("obj_to_i128_lo64");
+                self.seq([I::End, I::LocalTee(v), I::I64Const(1 << 32), I::I64GeU]);
                 self.trap_if();
                 self.seq([
                     I::LocalGet(v),
-                    I::I64Const(8),
-                    I::I64ShrU,
                     I::I64Const(32),
                     I::I64Shl,
                     I::I64Const(4),

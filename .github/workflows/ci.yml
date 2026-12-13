@@ -232,16 +232,52 @@ jobs:
       - run: python3 conformance/amm.py
         env:
           RUSTUP_TOOLCHAIN: 1.95.0
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/reference/matched/reflector_*
+            target/reference/matched/governor_*
+          key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/protocols.py', 'conformance/protocol-tests.txt') }}
+      - run: python3 conformance/protocols.py
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
         id: correctness
       - run: cargo test --locked --release --lib amm_invocations -- --ignored
+      - run: cargo test --locked --release --lib protocol_invocations -- --ignored --nocapture
       - name: Check Stellar benchmark snapshots
         run: git diff --exit-code -- conformance/RESULTS.md conformance/benchmarks.json docs/public/soroban-examples-LICENSE.txt
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |
           find target/debug/deps target/release/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
+
+  protocol-replay:
+    needs: [changes]
+    if: needs.changes.outputs.differential == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [reflector, governor]
+    env:
+      RUSTUP_TOOLCHAIN: 1.95.0
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target/debug/deps
+            target/debug/build
+            target/debug/.fingerprint
+            target/reference/replay-build-${{ matrix.suite }}/debug/deps
+            target/reference/replay-build-${{ matrix.suite }}/debug/build
+            target/reference/replay-build-${{ matrix.suite }}/debug/.fingerprint
+          key: protocol-replay-${{ matrix.suite }}-1.95.0-${{ hashFiles('Cargo.lock', 'conformance/protocols.py') }}
+      - run: python3 conformance/protocol_replay.py ${{ matrix.suite }}
 
   replay:
     needs: [changes]

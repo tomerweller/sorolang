@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: MIT
+use "./checkpoints"
+error AlreadyInitialized = 3
+error NegativeAmount = 8
+error AllowanceError = 9
+error BalanceError = 10
+error Overflow = 12
+error InsufficientVotes = 100
+error InvalidDelegatee = 101
+error InvalidCheckpoint = 102
+error SequenceNotClosed = 103
+error InvalidEmissionConfig = 104
+struct TokenMetadata { decimal: u32, name: String, symbol: String }
+instance initialized: bool key 'IsInit'
+instance gov: Address key 'GOV'
+instance metadata: TokenMetadata key 'METADATA'
+persistent supply: u128 key 'SUPPLY'
+persistent holdings[Address]: i128 key 'Balance'
+persistent power[Address]: u128 key 'Votes'
+persistent delegates[Address]: Address key 'Delegate'
+fn bump() { extend instance(threshold: 518400,to: 535680) }
+fn setup(governor: Address, decimal: u32, name: String, symbol: String) {
+    bump()
+    write initialized = true
+    write gov = governor
+    write metadata = TokenMetadata(decimal: decimal,name: name,symbol: symbol)
+}
+pub view fn decimals() -> u32 { return (require metadata else trap).decimal }
+pub view fn name() -> String { return (require metadata else trap).name }
+pub view fn symbol() -> String { return (require metadata else trap).symbol }
+fn supply_word() -> u128 {
+    if present(supply) { extend supply(threshold: 1900800,to: 2073600) }
+    return read_or(supply,0u128)
+}
+fn vote_word(account: Address) -> u128 {
+    if present(power[account]) { extend power[account](threshold: 1900800,to: 2073600) }
+    return read_or(power[account],0u128)
+}
+pub fn balance(id: Address) -> i128 {
+    bump()
+    return read_balance(id)
+}
+fn read_balance(id: Address) -> i128 {
+    if present(holdings[id]) { extend holdings[id](threshold: 1900800,to: 2073600) }
+    return read_or(holdings[id],0i128)
+}
+pub fn get_votes(account: Address) -> i128 { bump(); return units(vote_word(account)) }
+pub fn total_supply() -> i128 { bump(); return units(supply_word()) }
+pub fn get_delegate(account: Address) -> Address {
+    bump()
+    if present(delegates[account]) { extend delegates[account](threshold: 1900800,to: 2073600) }
+    return read_or(delegates[account],account)
+}
+fn adjust(account: Address, delta: i128) {
+    let old = vote_word(account)
+    let before = units(old)
+    let after = before+delta
+    check after >= 0i128 else InsufficientVotes
+    write power[account] = pack(after)
+    extend power[account](threshold: 1900800,to: 2073600)
+    if present(sequences) {
+        let items = read_or(unit_history[account],empty_vec::<u128>())
+        let next = checkpoint(items,old)
+        if items != next {
+            write unit_history[account] = next
+            extend unit_history[account](threshold: 259200,to: 259200)
+        }
+    }
+    emit(topics: ['votes_changed',account],data: tuple(before,after))
+}
+fn move_votes(from: Address, to: Address, amount: i128) {
+    if from != to && amount > 0i128 {
+        adjust(from,0i128-amount)
+        adjust(to,amount)
+    }
+}
+pub fn delegate(account: Address, delegatee: Address) {
+    auth account
+    let old = get_delegate(account)
+    check old != delegatee else InvalidDelegatee
+    write delegates[account] = delegatee
+    extend delegates[account](threshold: 1900800,to: 2073600)
+    move_votes(old,delegatee,balance(account))
+    emit(topics: ['delegate',account,delegatee],data: old)
+}
+fn store_balance(id: Address, n: i128) {
+    write holdings[id] = n
+    extend holdings[id](threshold: 1900800,to: 2073600)
+}
+fn change(user: Address, delta: i128) {
+    if delta != 0i128 {
+        let b = read_balance(user)
+        check delta >= 0i128 || b >= 0i128-delta else BalanceError
+        let old = supply_word()
+        let n = units(old)
+        accrue(user,b,n)
+        check delta <= 170141183460469231731687303715884105727i128-n else Overflow
+        write supply = pack(n+delta)
+        extend supply(threshold: 1900800,to: 2073600)
+        if present(sequences) {
+            let items = read_or(supply_history,empty_vec::<u128>())
+            let next = checkpoint(items,old)
+            if items != next {
+                write supply_history = next
+                extend supply_history(threshold: 259200,to: 259200)
+            }
+        }
+        adjust(get_delegate(user),delta)
+        store_balance(user,b+delta)
+    }
+}

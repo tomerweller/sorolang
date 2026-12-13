@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+// A checkpoint is one unsigned word: ledger in the top 32 bits, units
+// in the lower 96. Historical entries only cover scheduled voting ledgers.
+temporary sequences: Vec<u32> key 'VOTE_SEQ'
+temporary supply_history: Vec<u128> key 'SPLYCHECK'
+temporary unit_history[Address]: Vec<u128> key 'VotesCheck'
+view fn seq(word: u128) -> u32 { return as_u32(as_i128(word/79228162514264337593543950336u128)) }
+view fn units(word: u128) -> i128 {
+    return as_i128(word-as_u128(wide(seq(word)))*79228162514264337593543950336u128)
+}
+view fn pack(amount: i128) -> u128 {
+    check amount >= 0i128 && amount < 79228162514264337593543950336i128 else InvalidCheckpoint
+    return as_u128(wide(ledger_sequence))*79228162514264337593543950336u128+as_u128(amount)
+}
+struct Schedule { target: u32, added: bool, items: Vec<u32> }
+view fn schedule(s: Schedule, n: u32, i: u32) -> Schedule {
+    let keep = ledger_sequence < 259200 || n >= ledger_sequence-259200
+    let insert = keep && !s.added && n > s.target
+    let v = if insert { push(s.items,s.target) } else { s.items }
+    return Schedule(added: s.added || insert || (keep && n == s.target),items: if keep { push(v,n) } else { v }, ..s)
+}
+pub fn set_vote_sequence(sequence: u32) {
+    let g = require gov else trap
+    auth g
+    bump()
+    let old = read_or(sequences,empty_vec::<u32>())
+    let s = fold(old,Schedule(target: sequence,added: false,items: empty_vec::<u32>()),schedule)
+    write sequences = if s.added { s.items } else { push(s.items,sequence) }
+    extend sequences(threshold: 535680,to: 535680)
+}
+struct Window { target: u32, prev: Option<u32>, next: Option<u32> }
+view fn window(w: Window, n: u32, i: u32) -> Window {
+    return if n < w.target { Window(prev: some(n), ..w) } else {
+        if is_some(w.next) { w } else { Window(next: some(n), ..w) }
+    }
+}
+struct History { first: u128, items: Vec<u128> }
+view fn prune(h: History, word: u128, i: u32) -> History {
+    return History(items: if word <= h.first { vec(word) } else { push(h.items,word) }, ..h)
+}
+view fn checkpoint(old: Vec<u128>, word: u128) -> Vec<u128> {
+    let dates = read_or(sequences,empty_vec::<u32>())
+    let w = fold(dates,Window(target: seq(word),prev: none::<u32>(),next: none::<u32>()),window)
+    let n = len(old)
+    let add = (is_some(w.next) && unwrap(w.next) < ledger_sequence) || (!is_some(w.next) && w.target == 0 && ledger_sequence > 0)
+    let last = if n == 0 { 0 } else { seq(get(old,n-1)) }
+    let replace = n > 0 && (last == w.target || (is_some(w.prev) && last > unwrap(w.prev)))
+    let items = if add { if replace { vec_set(old,n-1,word) } else { push(old,word) } } else { old }
+    let cutoff = as_u128(wide(get(dates,0)))*79228162514264337593543950336u128
+    return fold(items,History(first: cutoff,items: empty_vec::<u128>()),prune).items
+}
+struct Lookup { at: u32, result: i128 }
+view fn upper(r: Lookup, word: u128, i: u32) -> Lookup {
+    return if seq(word) <= r.at { Lookup(result: units(word), ..r) } else { r }
+}
+view fn past(word: u128, sequence: u32, items: Vec<u128>) -> i128 {
+    check sequence < ledger_sequence else SequenceNotClosed
+    return if seq(word) <= sequence { units(word) } else { fold(items,Lookup(at: sequence,result: 0i128),upper).result }
+}
+pub fn get_past_total_supply(sequence: u32) -> i128 {
+    bump()
+    return past(supply_word(),sequence,read_or(supply_history,empty_vec::<u128>()))
+}
+pub fn get_past_votes(user: Address, sequence: u32) -> i128 {
+    bump()
+    return past(vote_word(user),sequence,read_or(unit_history[user],empty_vec::<u128>()))
+}

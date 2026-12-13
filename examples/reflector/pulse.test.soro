@@ -1,0 +1,228 @@
+test "sparse price masks, cache eviction and skipped periods" {
+    env::mock_auth()
+    env::ledger(100,3600u64)
+    let a = env::address(1)
+    let usd = env::vec('Other','USD')
+    let x = env::vec('Stellar',env::address(2))
+    let y = env::vec('Other','BTC')
+    let config_data = env::map('admin',a,'assets',env::vec(x,y),'base_asset',usd,'cache_size',1,'decimals',7,'fee_config',env::vec('None'),'history_retention_period',30000000u64,'resolution',300000)
+    assert config(config_data) == unit
+    assert env::fails(config(config_data)) == env::error(0)
+    assert admin() == a
+    assert assets() == env::vec(x,y)
+    assert resolution() == 300
+    assert history_retention_period() == 30000u64
+    assert expires(x) == 15555600u64
+    assert lastprice(x) == unit
+    let row = env::map('mask',env::hex("03"),'prices',env::vec(100i128,200i128))
+    assert set_price(row,2700000u64) == unit
+    assert env::fails(set_price(row,2700000u64)) == env::error(5)
+    assert set_price(env::map('mask',env::hex("02"),'prices',env::vec(250i128)),3300000u64) == unit
+    assert price(x,3300u64) == unit
+    let first = env::map('price',100i128,'timestamp',2700u64)
+    assert price(x,2999u64) == first
+    assert lastprice(x) == first
+    assert prices(y,2) == env::vec(env::map('price',250i128,'timestamp',3300u64),env::map('price',200i128,'timestamp',2700u64))
+    assert lastprice(usd) == env::map('price',10000000i128,'timestamp',3300u64)
+    assert env::fails(add_assets(env::vec(y))) == env::error(3)
+    assert set_fee_config(env::vec('Some',env::vec(a,86400i128))) == unit
+    assert estimate_retention_cost(123u64) == env::vec(a,123i128)
+    env::mock(a,'burn',env::vec(a,86400i128),unit)
+    assert extend_asset_ttl(a,y,86400i128) == 15642000u64
+}
+
+test "history crosses a 128-bit limb and expires after 256 periods" {
+    env::mock_auth()
+    env::ledger(100,100000u64)
+    let x = env::vec('Other','BTC')
+    let y = env::vec('Other','ETH')
+    let usd = env::vec('Other','USD')
+    let a = env::address(1)
+    assert config(env::map('admin',a,'assets',env::vec(x,y),'base_asset',usd,'cache_size',0,'decimals',7,'fee_config',env::vec('None'),'history_retention_period',30000000u64,'resolution',1000)) == unit
+    let first = env::map('mask',env::hex("01"),'prices',env::vec(10i128))
+    let other = env::map('mask',env::hex("02"),'prices',env::vec(20i128))
+    assert set_price(first,1000000u64) == unit
+    assert set_price(other,1129000u64) == unit
+    assert set_price(other,1255000u64) == unit
+    assert lastprice(x) == env::map('price',10i128,'timestamp',1000u64)
+    assert set_price(other,1256000u64) == unit
+    assert lastprice(x) == unit
+    assert set_price(first,1512000u64) == unit
+    assert lastprice(y) == unit
+    assert set_cache_size(1) == unit
+    assert set_history_retention_period(0u64) == unit
+    assert history_retention_period() == unit
+    assert update_contract(env::wasm_hash("beam.soro")) == unit
+}
+
+test "prices::timestamp validation and fetch_prices::skipped rounds" {
+    env::mock_auth()
+    env::ledger(100,10000u64)
+    let x = env::vec('Other','BTC')
+    let a = env::address(1)
+    assert config(env::map('admin',a,'assets',env::vec(x),'base_asset',env::vec('Other','USD'),'cache_size',2,'decimals',8,'fee_config',env::vec('None'),'history_retention_period',86400000u64,'resolution',300000)) == unit
+    let row = env::map('mask',env::hex("01"),'prices',env::vec(12345678i128))
+    assert set_price(row,600000u64) == unit
+    assert env::fails(set_price(row,0u64)) == env::error(5)
+    assert env::fails(set_price(row,10200000u64)) == env::error(5)
+    assert env::fails(set_price(row,900001u64)) == env::error(5)
+    assert env::fails(set_price(row,600000u64)) == env::error(5)
+    assert env::fails(set_price(row,300000u64)) == env::error(5)
+    let first = env::map('price',12345678i128,'timestamp',600u64)
+    assert lastprice(x) == first
+    assert set_price(row,3000000u64) == unit
+    let second = env::map('price',12345678i128,'timestamp',3000u64)
+    assert prices(x,3) == env::vec(second,first)
+    env::ledger(101,12000u64)
+    assert set_price(row,12000000u64) == unit
+    assert prices(x,3) == env::vec(env::map('price',12345678i128,'timestamp',12000u64),second)
+}
+
+fixture internals {
+    expose normalize
+    expose distance
+    expose available
+    expose marked
+    pub fn old_config(a: Address) {
+        write owner = a
+        write denom = Asset.Other('USD')
+        write tick = 300000
+        write retention = 86400000u64
+        list_assets(vec(Asset.Other('BTC'),Asset.Other('ETH')))
+    }
+    pub view fn version_state() -> Tuple<u32,u64> { return tuple(read_or(protocol_id,1),read_or(scheduled,0u64)) }
+    pub view fn v1(id: u32, t: u64) -> Option<PriceData> { return old_price(id,t) }
+    pub fn gap(n: u32) {
+        let a = if n == 256 { blank() } else { to_be(shl256(from_be(set_byte(blank(),31,1)),n)) }
+        write history = concat(a,set_byte(blank(),31,1))
+    }
+    // The reference's internal fixed-point division is not an oracle entry point.
+    view fn digits_left(v: i128, i: u32) -> i128 { return v/10i128 }
+    view fn feed(v: Vec<Asset>, i: u32) -> Vec<Asset> {
+        return push(v,Asset.Stellar(deployed_address(sha256(to_xdr(i)))))
+    }
+    pub fn seed(a: Address, count: u32) {
+        write owner = a
+        write denom = Asset.Other('USD')
+        write tick = 300000
+        write protocol_id = 2
+        write feeds = repeat(count,empty_vec::<Asset>(),feed)
+    }
+    view fn hundred(v: Vec<i128>, i: u32) -> Vec<i128> { return push(v,100i128) }
+    pub fn full(t: u64) {
+        set_price(PriceUpdate(prices: repeat(255,empty_vec::<i128>(),hundred),mask: bytes(hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))),t)
+    }
+    pub view fn first() -> Asset { return get(assets(),0) }
+    pub fn period(i: u32) {
+        let mask = 2+if i%2 == 0 { 4 } else { 0 }
+        let n = mask+(if i%3 == 0 { 8 } else { 0 })+(if i%4 == 0 { 16 } else { 0 })
+        set_price(PriceUpdate(prices: repeat(5,empty_vec::<i128>(),hundred),mask: set_byte(blank(),0,n)),as_u64((wide(i)+1i128)*300000i128))
+    }
+    struct Pattern { round: u32, bits: Bytes }
+    view fn mark(p: Pattern, i: u32) -> Pattern {
+        let b = i/8
+        let n = repeat(i%8,1,double)
+        return if bit_and(p.round,i) == 0 { Pattern(bits: set_byte(p.bits,b,byte_at(p.bits,b)+n), ..p) } else { p }
+    }
+    view fn double(n: u32, i: u32) -> u32 { return n*2 }
+    view fn verify(p: Pattern, i: u32) -> Pattern {
+        check marked(p.bits,i) == (bit_and(p.round,i) == 0) else InvalidPricesUpdate
+        return p
+    }
+    pub view fn check_mask(i: u32) {
+        let p = repeat(254,Pattern(round: i,bits: blank()),mark)
+        _ = repeat(254,p,verify)
+    }
+    struct Shift { value: i128, left: u32 }
+    view fn magnitude(s: Shift, i: u32) -> Shift {
+        return if s.value >= 10i128 { Shift(value: s.value/10i128,left: s.left-1) } else { s }
+    }
+    pub view fn fixed_div_floor(a: i128, b: i128, decimals: u32) -> Option<i128> {
+        let room = repeat(38,Shift(value: a,left: 38),magnitude).left
+        let n = if room < decimals { room } else { decimals }
+        let factor = repeat(n,1i128,ten)
+        let d = repeat(decimals-n,b,digits_left)
+        return if a <= 0i128 || d <= 0i128 || a > 170141183460469231731687303715884105727i128/factor { none::<i128>() } else { some(a*factor/d) }
+    }
+}
+test "util::position encoding and update masks" with internals {
+    env::mock_auth()
+    env::ledger(100,600000u64)
+    assert seed(env::address(1),5) == unit
+    for i in 130 { period(i) }
+    for i in 130 {
+        assert available(0,129-i) == false
+        assert available(1,129-i) == true
+        assert available(2,129-i) == (i%2 == 0)
+        assert available(3,129-i) == (i%3 == 0)
+        assert available(4,129-i) == (i%4 == 0)
+    }
+    for i in 70 { check_mask(i) }
+}
+test "fetch_prices::255 assets and a 30-round gap" with internals {
+    env::mock_auth()
+    env::ledger(100,600000u64)
+    assert seed(env::address(1),255) == unit
+    assert full(600000u64) == unit
+    assert full(9600000u64) == unit
+    assert prices(first(),3) == env::vec(env::map('price',100i128,'timestamp',9600u64),env::map('price',100i128,'timestamp',600u64))
+}
+test "v1 retains sparse prices until one day after scheduling" with internals {
+    env::mock_auth()
+    env::ledger(100,900u64)
+    assert old_config(env::address(1)) == unit
+    assert normalize(0i128) == 0i128
+    assert normalize(600000i128) == 600000i128
+    assert normalize(623456i128) == 600000i128
+    let row = env::map('mask',env::hex("02"),'prices',env::vec(25i128))
+    let y = env::vec('Other','ETH')
+    assert set_price(row,900000u64) == unit
+    assert version_state() == env::vec(1,900000u64)
+    assert v1(0,900000u64) == unit
+    assert v1(1,900000u64) == env::map('price',25i128,'timestamp',900u64)
+    env::ledger(101,87300u64)
+    assert price(y,900u64) == env::map('price',25i128,'timestamp',900u64)
+    env::ledger(102,87600u64)
+    assert set_price(row,87600000u64) == unit
+    assert version_state() == env::vec(2,0u64)
+    assert v1(1,87600000u64) == unit
+    assert lastprice(y) == env::map('price',25i128,'timestamp',87600u64)
+}
+test "util::history mask and period boundaries" with internals {
+    assert gap(0) == unit
+    assert distance(0) == 0
+    assert gap(1) == unit
+    assert distance(0) == 1
+    assert gap(127) == unit
+    assert distance(0) == 127
+    assert available(0,127) == true
+    assert gap(128) == unit
+    assert distance(0) == 128
+    assert available(0,127) == false
+    assert gap(255) == unit
+    assert distance(0) == 255
+    assert gap(256) == unit
+    assert distance(0) == 256
+    assert distance(1) == 0
+    assert distance(2) == 256
+    assert marked(env::hex("8001"),7) == true
+    assert marked(env::hex("8001"),8) == true
+    assert marked(env::hex("8001"),9) == false
+}
+test "util::fixed_div_floor" with internals {
+    let max = 170141183460469231731687303715884105727i128
+    let smaller = 1701411834604692317316873037158841057i128
+    assert fixed_div_floor(1i128,0i128,14) == unit
+    assert fixed_div_floor(0i128,1i128,14) == unit
+    assert fixed_div_floor(0i128,0i128,14) == unit
+    assert fixed_div_floor(-1i128,0i128,14) == unit
+    assert fixed_div_floor(0i128,-1i128,14) == unit
+    assert fixed_div_floor(-1i128,-1i128,14) == unit
+    assert fixed_div_floor(1000000000000000000000i128,5i128,18) == unit
+    assert fixed_div_floor(5000000000000000000000000000000i128,10000000000i128,14) == unit
+    assert fixed_div_floor(max,1i128,14) == unit
+    assert fixed_div_floor(154467226919499i128,133928752749774i128,14) == 115335373284703i128
+    assert fixed_div_floor(smaller,231731687303715884105728i128,14) == 734216306110962248249052545i128
+    assert fixed_div_floor(231731687303715884105728i128,smaller,14) == 13i128
+    assert fixed_div_floor(max,max,14) == 100000000000000i128
+}

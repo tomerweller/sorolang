@@ -50,9 +50,69 @@ fn numeric_storage_keys_are_bare_u32s() {
         "instance a: u32 key ':invalid'",
         "persistent a[u32]: u32 key 1",
         "instance a: u32 key 1 instance b: u32 key 01",
+        "persistent a[u64]: u32 key raw persistent b[u64]: u32 key raw",
+        "persistent a[u32]: u32 key raw",
+        "persistent a[Address,u64]: u32 key singleton",
+        "temporary a[u64]: u32 key \"feed\"",
     ] {
         assert!(soro::compile(&format!("contract Keys {{ {fields} pub fn run() {{}} }}")).is_err());
     }
+}
+
+#[test]
+fn logical_shifts_cross_limbs_and_trap_on_overshift() {
+    let c = Contract::new(
+        r#"contract Shift {
+        pub view fn roundtrip(n: u32) -> u32 {
+            let one = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000001")))
+            return byte_at(to_be(shr256(shl256(one,n),n)),31)
+        }
+    }"#,
+    );
+    for n in [0u32, 63, 64, 127, 128, 255] {
+        assert_eq!(c.number("roundtrip", &[n.into()]), 1);
+    }
+    assert!(c.call("roundtrip", &[256u32.into()]).is_err());
+}
+
+#[test]
+fn sdk_storage_key_shapes() {
+    use soroban_env_host::xdr::{LedgerKey, ScVal};
+    let c = Contract::new(
+        r#"contract Keys {
+        persistent text: u32 key "feed"
+        persistent symbol: u32 key 'feed'
+        persistent prices[u64]: u32 key raw
+        persistent by_user[Address]: u32 key raw
+        persistent wrapped[Address]: u32 key singleton
+        pub fn save() {
+            write text = 1
+            write symbol = 2
+            write prices[123u64] = 3
+            write by_user[self] = 4
+            write wrapped[self] = 5
+        }
+    }"#,
+    );
+    c.call("save", &[]).unwrap();
+    let mut shapes = [false; 5];
+    for (key, value) in c.0.get_stored_entries().unwrap() {
+        if let LedgerKey::ContractData(k) = &*key
+            && value.is_some()
+        {
+            match &k.key {
+                ScVal::String(s) if s.to_string() == "feed" => shapes[0] = true,
+                ScVal::Symbol(s) if s.to_string() == "feed" => shapes[1] = true,
+                ScVal::U64(123) => shapes[2] = true,
+                ScVal::Address(_) => shapes[3] = true,
+                ScVal::Vec(Some(v)) if matches!(v.as_slice(), [ScVal::Address(_)]) => {
+                    shapes[4] = true
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(shapes, [true; 5]);
 }
 
 #[test]
@@ -327,6 +387,7 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
         pub fn cast(a:i128)->u128 { return as_u128(a) }
         pub fn signed(a:u128)->i128 { return as_i128(a) }
         pub fn index(a:i128)->u32 { return as_u32(a) }
+        pub fn via_object()->u32 { return as_u32(as_i128(7u128)) }
         pub fn max()->u128 { return 340282366920938463463374607431768211455u128 }
     }";
     let read = |c: &Contract, name, args: &[Val]| {
@@ -336,6 +397,7 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
     };
     let c = Contract::new(src);
     assert_eq!(read(&c, "max", &[]), Some(u128::MAX));
+    assert_eq!(c.number("via_object", &[]), 7);
     let cases = [
         0u128,
         1,

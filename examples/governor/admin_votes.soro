@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MIT
+contract AdminVotes {
+    use "governor/admin"
+    pub fn clawback(from: Address, amount: i128) {
+        check amount >= 0i128 else NegativeAmount
+        let a = admin()
+        auth a
+        bump()
+        change(from,0i128-amount)
+        emit(topics: ['clawback',from],data: amount)
+    }
+}

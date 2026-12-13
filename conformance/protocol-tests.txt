@@ -1,0 +1,7 @@
+reflector_pulse	reflector/pulse.soro	reflector_pulse_contract
+reflector_beam	reflector/beam.soro	reflector_beam_contract
+governor_admin	governor/admin_votes.soro	soroban_admin_votes
+governor_token	governor/votes.soro	soroban_votes
+governor_bonding	governor/bonding.soro	soroban_votes_bonding
+governor_core	governor/governor.soro	soroban_governor
+governor_subcall	governor/subcall.soro	mock_subcall

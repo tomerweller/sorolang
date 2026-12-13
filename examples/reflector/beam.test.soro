@@ -1,0 +1,54 @@
+test "paid access, base asset and expiration" {
+    env::mock_auth()
+    env::ledger(30,900u64)
+    let a = env::address(1)
+    let c = env::address(2)
+    let token = env::address(3)
+    let usd = env::vec('Other','USD')
+    let x = env::vec('Other','BTC')
+    let items = env::vec(x,usd)
+    let fee = env::vec('Some',env::vec(token,86400i128))
+    assert config(env::map('admin',a,'assets',env::vec(x),'base_asset',usd,'cache_size',2,'decimals',7,'fee_config',fee,'history_retention_period',30000000u64,'resolution',300000)) == unit
+    assert env::fails(lastprice(c,x)) == env::error(102)
+    assert env::fails(track(a,c,env::vec(x,x),100i128)) == env::error(103)
+    env::mock(token,'burn',env::vec(a,200i128),unit)
+    assert track(a,c,items,200i128) == env::vec(1000u64,32503680000u64)
+    assert tracked_until(c,items) == env::vec(1000u64,32503680000u64)
+    assert expires(x) == 1000u64
+    assert set_price(env::map('mask',env::hex("01"),'prices',env::vec(45i128)),900000u64) == unit
+    env::ledger(31,1000u64)
+    assert lastprice(c,x) == env::map('price',45i128,'timestamp',900u64)
+    env::ledger(32,1001u64)
+    assert env::fails(price(c,x,900u64)) == env::error(102)
+    env::mock(token,'burn',env::vec(a,100i128),unit)
+    assert track(a,c,env::vec(x),100i128) == env::vec(1101u64)
+}
+
+test "independent consumers only increase shared feed expirations" {
+    env::mock_auth()
+    env::ledger(100,0u64)
+    let a = env::address(1)
+    let b = env::address(2)
+    let t = env::address(3)
+    let usd = env::vec('Other','USD')
+    let x = env::vec('Other','BTC')
+    let y = env::vec('Other','ETH')
+    let z = env::vec('Other','XLM')
+    assert config(env::map('admin',a,'assets',env::vec(x,y,z),'base_asset',usd,'cache_size',0,'decimals',7,'fee_config',env::vec('None'),'history_retention_period',0u64,'resolution',1000)) == unit
+    assert expires(usd) == 32503680000u64
+    assert env::fails(track(a,b,env::vec(x),10i128)) == env::error(4)
+    assert set_fee_config(env::vec('Some',env::vec(t,86400i128))) == unit
+    env::mock(t,'burn',env::vec(a,5i128),unit)
+    assert track(a,a,env::vec(x),5i128) == env::vec(5u64)
+    env::mock(t,'burn',env::vec(a,1i128),unit)
+    assert track(a,b,env::vec(x),1i128) == env::vec(1u64)
+    env::mock(t,'burn',env::vec(a,9i128),unit)
+    assert track(a,b,env::vec(y),9i128) == env::vec(9u64)
+    assert expires(x) == 5u64
+    assert expires(y) == 9u64
+    assert expires(z) == 0u64
+    env::mock(t,'burn',env::vec(a,9i128),unit)
+    assert track(a,b,env::vec(usd),9i128) == env::vec(32503680000u64)
+    assert expires(y) == 9u64
+    assert tracked_until(b,env::vec(x,y,z)) == env::vec(1u64,9u64,0u64)
+}

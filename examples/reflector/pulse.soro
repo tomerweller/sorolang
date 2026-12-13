@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+contract Pulse {
+    use "reflector/oracle"
+    view fn initial_expiration() -> u64 { return as_u64(now()+15552000000i128) }
+    pub fn set_fee_config(fee_config: FeeConfig) { set_fees(fee_config) }
+    pub view fn estimate_retention_cost(period: u64) -> Tuple<Address,i128> {
+        let f = cost()
+        let v = wide(period)*1000i128*get(f,1)
+        return tuple(get(f,0),v/86400000i128+if v%86400000i128 == 0i128 { 0i128 } else { 1i128 })
+    }
+    pub fn extend_asset_ttl(sponsor: Address, asset: Asset, amount: i128) -> u64 {
+        auth sponsor
+        check amount > 0i128 else InvalidAmount
+        let i = index(asset)
+        let f = cost()
+        let bump = amount*86400000i128/get(f,1)
+        check bump > 0i128 else InvalidAmount
+        call Token(get(f,0)).burn(sponsor,amount)
+        let v = require ends else trap
+        let old = wide(get(v,i))
+        let end = as_u64((if old < now() { now() } else { old })+bump)
+        write ends = vec_set(v,i,end)
+        return seconds(end)
+    }
+    pub fn price(asset: Asset, timestamp: u64) -> Option<PriceData> { return at(asset,timestamp) }
+    pub fn lastprice(asset: Asset) -> Option<PriceData> { return latest_price(asset) }
+    pub fn prices(asset: Asset, records: u32) -> Option<Vec<PriceData>> { return series(asset,records) }
+}

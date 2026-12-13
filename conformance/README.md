@@ -143,6 +143,41 @@ These are selected ports of upstream scenarios. Every paired call must match
 the Rust contract-data snapshot, including expiry. The integration trades
 use different dependency binaries and compare observable behavior separately.
 
+## Reflector and Soroban Governor
+
+The [reference builder](protocols.py) pins Reflector 7.1.0 and Soroban
+Governor 1.1.1. The [inventory](protocol-tests.txt) includes Pulse, Beam,
+Governor, bonding, SEP-41 and clawback Votes, and a nested-call fixture.
+Use the same tools as above:
+
+```sh
+python3 conformance/protocols.py
+cargo test --locked --test correctness protocol_interfaces -- --ignored
+cargo test --locked --lib protocol_invocations -- --ignored --nocapture
+python3 conformance/protocol_replay.py
+```
+
+The paired runner compares each public invocation in the adjacent scenarios
+against Rust WASM, including returned values or failures, events, authorization
+trees, upgrades, child storage, durability and expiry. Dependencies are held
+fixed. Each `PAIRED` line ends with the Soro and Rust CPU counts. These
+reference builds are separate from the optimized Stellar benchmark series.
+
+| Suite | Paired calls | Higher CPU in Soro | Median CPU change vs Rust |
+| --- | ---: | ---: | ---: |
+| Reflector | 68 | 62 | +13.3% |
+| Governor and Votes, including subcall | 63 | 4 | −19.6% |
+
+The SDK replay is a separate check. It runs all 98 Pulse and Beam tests
+and 84 Governor workspace integration tests against Soro WASM, including
+the three WASM lifecycle tests. The replay uses the upstream SDK protocol
+(28 or 20); protocol 20 is a test-only compiler target. SDK 20's cumulative
+budget is relaxed for multi-transaction tests. The workspaces also run
+35 oracle and 52 governance helper tests in Rust. Adjacent Soro fixtures
+exercise private logic such as mask boundaries, fixed-point division,
+checkpoint pruning, voting thresholds and emissions. Fixture exports are
+excluded from paired CPU measurements.
+
 ## Native Soro tests
 
 Run `soro test examples/ttl/ttl.soro` to execute the tests in

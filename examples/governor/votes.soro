@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+contract Votes {
+    use "governor/admin"
+    struct AllowanceDataKey { from: Address, spender: Address }
+    struct AllowanceValue { amount: i128, expiration_ledger: u32 }
+    temporary grants[AllowanceDataKey]: AllowanceValue key 'Allowance'
+    pub view fn allowance(from: Address, spender: Address) -> i128 {
+        let key = AllowanceDataKey(from: from,spender: spender)
+        let v = read_or(grants[key],AllowanceValue(amount: 0i128,expiration_ledger: 0))
+        return if ledger_sequence > v.expiration_ledger { 0i128 } else { v.amount }
+    }
+    fn grant(key: AllowanceDataKey, amount: i128, end: u32) {
+        write grants[key] = AllowanceValue(amount: amount,expiration_ledger: end)
+        if amount > 0i128 {
+            let ttl = end-ledger_sequence
+            extend grants[key](threshold: ttl,to: ttl)
+        }
+    }
+    pub fn approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+        auth from
+        bump()
+        check amount >= 0i128 else NegativeAmount
+        check amount == 0i128 || expiration_ledger >= ledger_sequence else AllowanceError
+        grant(AllowanceDataKey(from: from,spender: spender),amount,expiration_ledger)
+        emit(topics: ['approve',from,spender],data: tuple(amount,expiration_ledger))
+    }
+    fn spend(from: Address, spender: Address, amount: i128) {
+        auth spender
+        bump()
+        check amount >= 0i128 else NegativeAmount
+        let key = AllowanceDataKey(from: from,spender: spender)
+        let v = read_or(grants[key],AllowanceValue(amount: 0i128,expiration_ledger: 0))
+        check v.amount >= amount && ledger_sequence <= v.expiration_ledger else AllowanceError
+        grant(key,v.amount-amount,v.expiration_ledger)
+    }
+    fn send(from: Address, to: Address, amount: i128) {
+        if amount > 0i128 {
+            let b = balance(from)
+            check b >= amount else BalanceError
+            store_balance(from,b-amount)
+            store_balance(to,balance(to)+amount)
+            move_votes(get_delegate(from),get_delegate(to),amount)
+        }
+        emit(topics: ['transfer',from,to],data: amount)
+    }
+    pub fn transfer(from: Address, to: Address, amount: i128) {
+        auth from
+        bump()
+        check amount >= 0i128 else NegativeAmount
+        send(from,to,amount)
+    }
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+        spend(from,spender,amount)
+        send(from,to,amount)
+    }
+    fn destroy(from: Address, amount: i128) {
+        change(from,0i128-amount)
+        emit(topics: ['burn',from],data: amount)
+    }
+    pub fn burn(from: Address, amount: i128) {
+        auth from
+        bump()
+        check amount >= 0i128 else NegativeAmount
+        destroy(from,amount)
+    }
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
+        spend(from,spender,amount)
+        destroy(from,amount)
+    }
+}

@@ -66,6 +66,19 @@ impl Lower<'_> {
     }
     fn key(&mut self, name: &str, args: &[Expr], at: usize) -> Result<()> {
         let st = &self.contract.storage[name];
+        if st.key.starts_with('!') {
+            return self.expr(&args[0]);
+        }
+        if st.key == "@" {
+            self.host("vec_new");
+            self.expr(&args[0])?;
+            self.host("vec_push_back");
+            return Ok(());
+        }
+        if let Some(text) = st.key.strip_prefix('"') {
+            self.literal(text, "string_new_from_linear_memory");
+            return Ok(());
+        }
         if let Some(number) = st.key.strip_prefix(':') {
             let value = number.parse::<u32>().unwrap();
             self.push(I::I64Const(((value as i64) << 32) | 4));

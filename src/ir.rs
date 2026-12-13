@@ -359,13 +359,13 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     let mut graph = Map::new();
     for (n, st) in &c.storage {
-        let key = st.key.strip_prefix(['#', ':']).unwrap_or(&st.key);
-        if reserved(n)
-            || !valid(&st.ty)
-            || st.indices.iter().any(|t| !valid(t))
-            || key.len() > 32
-            || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        {
+        let key = st
+            .key
+            .strip_prefix(['#', ':', '"', '!', '@'])
+            .unwrap_or(&st.key);
+        let invalid_key = !st.key.starts_with('"')
+            && (key.len() > 32 || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+        if reserved(n) || !valid(&st.ty) || st.indices.iter().any(|t| !valid(t)) || invalid_key {
             return Err((st.at, "invalid storage declaration".into()));
         }
     }
@@ -403,8 +403,13 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 "invalid custom account authentication signature".into(),
             ));
         }
+        // `auth` starts a statement, but is unambiguous as a parameter
+        // in an expression. Preserve that name in imported SDK interfaces.
         if f.params.iter().any(|(n, t)| {
-            reserved(n) || c.constants.contains_key(n) || !valid(t) || c.storage.contains_key(n)
+            (reserved(n) && n != "auth")
+                || c.constants.contains_key(n)
+                || !valid(t)
+                || c.storage.contains_key(n)
         }) || f.output != "void" && !valid(&f.output)
         {
             return Err((f.at, "invalid signature or shadowed storage".into()));
