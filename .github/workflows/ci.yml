@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -11,6 +12,8 @@ permissions:
 jobs:
   proofs:
     runs-on: ubuntu-latest
+    outputs:
+      models: ${{ steps.check.outputs.models }}
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -19,12 +22,15 @@ jobs:
           tar --zstd -xf lean.tar.zst
           lean-4.36.0-linux/bin/lean -DwarningAsError=true correctness/Primitives.lean
       - name: Elaborate all Soro models and check handwritten specs and traces
+        id: check
         run: |
           export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
           python3 lean/check.py
           cargo test --locked --test lean -- --ignored
   differential:
     runs-on: ubuntu-latest
+    outputs:
+      evidence: ${{ steps.correctness.outputs.evidence }}
     timeout-minutes: 60
     env:
       RUSTUP_TOOLCHAIN: 1.95.0
@@ -49,6 +55,7 @@ jobs:
       - run: python3 conformance/blend.py
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
+        id: correctness
       - name: Check matched contract sizes, source lines and metered calls
         shell: bash
         run: |
@@ -73,3 +80,14 @@ jobs:
         run: |
           ../debug/soro build --out ../demo.wasm --protocol 30
           cmp main.wasm ../demo.wasm
+  docs:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [test, proofs, differential]
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml
+    with:
+      models: ${{ needs.proofs.outputs.models }}
+      evidence: ${{ needs.differential.outputs.evidence }}

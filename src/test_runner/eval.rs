@@ -3,22 +3,25 @@ impl Test<'_> {
     pub(super) fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
         use ScVal::*;
         let op = e.op.as_str();
-        if op == "@fails" {
+        if op == helper::fails {
             let [call] = &e.args[..] else {
                 return Err("fails expects one invocation".into());
             };
-            if !call.op.starts_with('@') || call.op == "@fails" {
+            if !call.op.starts_with('@') || call.op == helper::fails {
                 return Err("fails expects a contract invocation".into());
             }
             let result = self.eval(call, true)?;
             if !matches!(result, Error(_))
-                || matches!(call.op.as_str(), "@error" | "@xdr" | "@try_call")
+                || matches!(
+                    call.op.as_str(),
+                    helper::error | helper::xdr | helper::try_call
+                )
             {
                 return Err("expected a failed host invocation".into());
             }
             return Ok(result);
         }
-        if op == "@collect"
+        if op == helper::collect
             && let [count, index, body] = &e.args[..]
         {
             let U32(n @ 0..=10000) = self.eval(count, false)? else {
@@ -66,17 +69,17 @@ impl Test<'_> {
                     .map(|x| x.val.clone())
                     .ok_or_else(|| format!("missing field {field}"))
             }
-            ("@len", [Vec(Some(v))]) => Ok(U32(v.len() as u32)),
-            ("@get", [Vec(Some(v)), U32(i)]) => v
+            (helper::len, [Vec(Some(v))]) => Ok(U32(v.len() as u32)),
+            (helper::get, [Vec(Some(v)), U32(i)]) => v
                 .get(*i as usize)
                 .cloned()
                 .ok_or_else(|| "index out of range".into()),
-            ("@unordered", [Vec(Some(v))]) => {
+            (helper::unordered, [Vec(Some(v))]) => {
                 let mut items = v.to_vec();
                 items.sort();
                 vector(items)
             }
-            ("@sample_i128", [U32(seed), U32(index)]) => {
+            (helper::sample_i128, [U32(seed), U32(index)]) => {
                 let mut bytes = [0; 32];
                 let input = ((*seed as u64) << 32) | *index as u64;
                 let hash = h
@@ -89,7 +92,7 @@ impl Test<'_> {
                     lo: u64::from_be_bytes(bytes[8..16].try_into().unwrap()),
                 }))
             }
-            ("@entry_bytes", [key]) => {
+            (helper::entry_bytes, [key]) => {
                 let key = LedgerKey::ContractData(LedgerKeyContractData {
                     contract: ScAddress::Contract(self.current.clone()),
                     key: key.clone(),
@@ -101,7 +104,7 @@ impl Test<'_> {
                     .ok_or("missing persistent entry")?;
                 Ok(U32(entry.to_xdr(Limits::none()).map_err(err)?.len() as u32))
             }
-            ("@try_call", [Symbol(method), rest @ ..]) => {
+            (helper::try_call, [Symbol(method), rest @ ..]) => {
                 let result = h
                     .try_call(
                         object(h, &self.current)?,
@@ -120,8 +123,8 @@ impl Test<'_> {
             ("false", []) => Ok(Bool(false)),
             ("unit", []) => Ok(Void),
             ("self", []) => Ok(address(&self.current)),
-            ("@vec" | "@tuple", _) => vector(args),
-            ("@map", _) => {
+            (helper::vec | helper::tuple, _) => vector(args),
+            (helper::map, _) => {
                 let (pairs, []) = args.as_chunks::<2>() else {
                     return Err("map expects alternating keys and values".into());
                 };
@@ -138,29 +141,29 @@ impl Test<'_> {
                 }
                 Ok(Map(Some(entries.try_into().map_err(err)?)))
             }
-            ("@address", [U32(n)]) => {
+            (helper::address, [U32(n)]) => {
                 let mut id = [0; 32];
                 id[28..].copy_from_slice(&n.to_be_bytes());
                 Ok(address(&contract(id)))
             }
-            ("@address", [String(s)]) => Ok(address(&contract(
+            (helper::address, [String(s)]) => Ok(address(&contract(
                 hex(&s.to_utf8_string_lossy())?.try_into().map_err(err)?,
             ))),
-            ("@hex", [String(s)]) => Ok(Bytes(
+            (helper::hex, [String(s)]) => Ok(Bytes(
                 hex(&s.to_utf8_string_lossy())?.try_into().map_err(err)?,
             )),
-            ("@xdr", [String(s)]) => {
+            (helper::xdr, [String(s)]) => {
                 ScVal::from_xdr(hex(&s.to_utf8_string_lossy())?, Limits::none()).map_err(err)
             }
-            ("@to_xdr", [v]) => Ok(Bytes(
+            (helper::to_xdr, [v]) => Ok(Bytes(
                 v.to_xdr(Limits::none())
                     .map_err(err)?
                     .try_into()
                     .map_err(err)?,
             )),
-            ("@error", [U32(n)]) => Ok(Error(ScError::Contract(*n))),
-            ("@events", []) => vector(self.events.clone()),
-            ("@logs", []) => {
+            (helper::error, [U32(n)]) => Ok(Error(ScError::Contract(*n))),
+            (helper::events, []) => vector(self.events.clone()),
+            (helper::logs, []) => {
                 let topic = symbol("log")?;
                 let mut logs = std::vec::Vec::new();
                 for event in h.get_diagnostic_events().map_err(err)?.0 {
@@ -172,11 +175,11 @@ impl Test<'_> {
                 }
                 vector(logs)
             }
-            ("@debug", []) => {
+            (helper::debug, []) => {
                 h.enable_debug().map_err(err)?;
                 Ok(Void)
             }
-            ("@diagnostic", [String(needle)]) => {
+            (helper::diagnostic, [String(needle)]) => {
                 let needle = needle.to_utf8_string_lossy();
                 Ok(Bool(
                     h.get_diagnostic_events()
@@ -186,14 +189,14 @@ impl Test<'_> {
                         .any(|event| event.to_string().contains(&needle)),
                 ))
             }
-            ("@auths", []) => vector(
+            (helper::auths, []) => vector(
                 h.get_authenticated_authorizations()
                     .map_err(err)?
                     .into_iter()
                     .map(|(a, i)| vector(vec![Address(a), auth_tree(&i)?]))
                     .collect::<Result<_>>()?,
             ),
-            ("@ttl_limits", [U32(p), U32(t), U32(max)]) => {
+            (helper::ttl_limits, [U32(p), U32(t), U32(max)]) => {
                 h.with_mut_ledger_info(|li| {
                     li.min_persistent_entry_ttl = *p;
                     li.min_temp_entry_ttl = *t;
@@ -202,7 +205,7 @@ impl Test<'_> {
                 .map_err(err)?;
                 Ok(Void)
             }
-            ("@ttl", []) => {
+            (helper::ttl, []) => {
                 let live = h
                     .get_contract_instance_live_until_ledger(object(h, &self.current)?)
                     .map_err(err)?;
@@ -210,7 +213,7 @@ impl Test<'_> {
                     h.get_ledger_sequence().map_err(err)?.into(),
                 )))
             }
-            ("@resources", [Symbol(field)]) => {
+            (helper::resources, [Symbol(field)]) => {
                 let r = h
                     .get_last_invocation_resources()
                     .ok_or("no metered invocation")?;
@@ -221,7 +224,7 @@ impl Test<'_> {
                     _ => return Err("unknown resource".into()),
                 }))
             }
-            ("@reset", []) => {
+            (helper::reset, []) => {
                 self.verify_mocks()?;
                 self.h = fresh()?;
                 self.deployed = false;
@@ -229,11 +232,11 @@ impl Test<'_> {
                 self.mocks.clear();
                 Ok(Void)
             }
-            ("@unlimited", []) => {
+            (helper::unlimited, []) => {
                 h.set_invocation_resource_limits(None).map_err(err)?;
                 Ok(Void)
             }
-            ("@ledger", [U32(seq), U64(time)]) => {
+            (helper::ledger, [U32(seq), U64(time)]) => {
                 h.with_mut_ledger_info(|li| {
                     li.sequence_number = *seq;
                     li.timestamp = *time;
@@ -241,15 +244,15 @@ impl Test<'_> {
                 .map_err(err)?;
                 Ok(Void)
             }
-            ("@mock_auth", []) => {
+            (helper::mock_auth, []) => {
                 h.switch_to_recording_auth(false).map_err(err)?;
                 Ok(Void)
             }
-            ("@no_auth", []) => {
+            (helper::no_auth, []) => {
                 h.set_authorization_entries(vec![]).map_err(err)?;
                 Ok(Void)
             }
-            ("@auth_entries", _) => {
+            (helper::auth_entries, _) => {
                 let entries = args
                     .iter()
                     .map(|v| match v {
@@ -263,7 +266,10 @@ impl Test<'_> {
                 h.set_authorization_entries(entries).map_err(err)?;
                 Ok(Void)
             }
-            ("@store" | "@erase" | "@read" | "@has" | "@ttl", [Symbol(kind), key, tail @ ..]) => {
+            (
+                helper::store | helper::erase | helper::read | helper::has | helper::ttl,
+                [Symbol(kind), key, tail @ ..],
+            ) => {
                 let ty = match kind.to_utf8_string_lossy().as_str() {
                     "Instance" => soroban_env_host::StorageType::Instance,
                     "Persistent" => soroban_env_host::StorageType::Persistent,
@@ -280,17 +286,17 @@ impl Test<'_> {
                     self.current.clone(),
                     soroban_env_host::Symbol::try_from_val(h, &"fixture").map_err(err)?,
                     || match (op, value) {
-                        ("@store", Some(v)) => h.put_contract_data(key, v, ty).map(Into::into),
-                        ("@erase", None) => h.del_contract_data(key, ty).map(Into::into),
-                        ("@has", None) => h.has_contract_data(key, ty).map(Into::into),
-                        ("@ttl", None) => Ok(h
+                        (helper::store, Some(v)) => h.put_contract_data(key, v, ty).map(Into::into),
+                        (helper::erase, None) => h.del_contract_data(key, ty).map(Into::into),
+                        (helper::has, None) => h.has_contract_data(key, ty).map(Into::into),
+                        (helper::ttl, None) => Ok(h
                             .get_contract_data_live_until_ledger(key, ty)?
                             .saturating_sub(h.get_ledger_sequence()?.into())
                             .into()),
-                        ("@read", None) if h.has_contract_data(key, ty)?.into() => {
+                        (helper::read, None) if h.has_contract_data(key, ty)?.into() => {
                             h.get_contract_data(key, ty)
                         }
-                        ("@read", None) => Ok(Val::VOID.into()),
+                        (helper::read, None) => Ok(Val::VOID.into()),
                         _ => Err(soroban_env_host::Error::from_contract_error(0).into()),
                     },
                 );
@@ -301,7 +307,7 @@ impl Test<'_> {
                 };
                 ScVal::try_from_val(h, &v).map_err(err)
             }
-            ("@target", [Address(ScAddress::Contract(id))]) => {
+            (helper::target, [Address(ScAddress::Contract(id))]) => {
                 self.current = id.clone();
                 let key = LedgerKey::ContractData(LedgerKeyContractData {
                     contract: ScAddress::Contract(id.clone()),
@@ -311,7 +317,7 @@ impl Test<'_> {
                 self.deployed = h.get_ledger_entry(&Rc::new(key)).map_err(err)?.is_some();
                 Ok(Void)
             }
-            ("@wasm_hash", [String(path)]) => {
+            (helper::wasm_hash, [String(path)]) => {
                 let wasm = self.dependency(&path.to_utf8_string_lossy())?;
                 let hash = h
                     .upload_wasm(h.bytes_new_from_slice(&wasm).map_err(err)?)
@@ -319,7 +325,7 @@ impl Test<'_> {
                 ScVal::try_from_val(h, &hash.to_val()).map_err(err)
             }
             (
-                "@mock",
+                helper::mock,
                 [
                     Address(ScAddress::Contract(id)),
                     Symbol(method),
@@ -340,7 +346,7 @@ impl Test<'_> {
                 });
                 Ok(Void)
             }
-            ("@asset", [Bytes(b), rest @ ..]) => {
+            (helper::asset, [Bytes(b), rest @ ..]) => {
                 let flags = match rest {
                     [] => 0,
                     [U32(f)] => *f,
@@ -377,7 +383,7 @@ impl Test<'_> {
                     .map_err(err)?;
                 ScVal::try_from_val(h, &a.to_val()).map_err(err)
             }
-            ("@deploy", [Address(ScAddress::Contract(id)), String(path), rest @ ..]) => {
+            (helper::deploy, [Address(ScAddress::Contract(id)), String(path), rest @ ..]) => {
                 let wasm = if path.to_utf8_string_lossy() == "self" {
                     self.wasm.to_vec()
                 } else {
@@ -389,16 +395,16 @@ impl Test<'_> {
                 }
                 Ok(Void)
             }
-            ("@init_at", [Address(ScAddress::Contract(id)), rest @ ..]) => {
+            (helper::init_at, [Address(ScAddress::Contract(id)), rest @ ..]) => {
                 self.current = id.clone();
                 let val = self.invoke(id, "__constructor", rest, catch)?;
                 self.deployed = !catch;
                 Ok(val)
             }
-            ("@invoke_at", [Address(ScAddress::Contract(id)), Symbol(method), rest @ ..]) => {
+            (helper::invoke_at, [Address(ScAddress::Contract(id)), Symbol(method), rest @ ..]) => {
                 self.invoke(id, &method.to_utf8_string_lossy(), rest, catch)
             }
-            ("@init", _) => {
+            (helper::init, _) => {
                 let v = self.invoke(&self.current.clone(), "__constructor", &args, catch)?;
                 self.deployed = !catch;
                 Ok(v)

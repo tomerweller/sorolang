@@ -1,19 +1,41 @@
 import { globSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { visit } from 'unist-util-visit';
+import { execFileSync } from 'node:child_process';
 
+// npm runs both scripts and Astro's bundled renderer from docs/.
+const root = resolve('..');
 export function source(path) {
-  return readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  return readFileSync(resolve(root, path), 'utf8');
 }
+export const cli = process.env.SORO ?? resolve(root, 'target/debug/soro');
+function help(...topic) {
+  return execFileSync(cli, ['--help', ...topic], { encoding: 'utf8' }).trim().split('\n');
+}
+export const commands = help().map(line => line.split('\t'));
+export const signatures = new Map();
+function inventory(topic, prefix) {
+  const names = new Set();
+  for (const signature of help(topic)) {
+    const name = signature.split('(')[0];
+    names.add(name);
+    if (signature === name) continue; // Generic operation: documented by overload.
+    const key = `${prefix}:${name}`;
+    signatures.set(key, [signatures.get(key), signature].filter(Boolean).join(', '));
+  }
+  return names;
+}
+export const builtins = inventory('builtins', 'builtin');
+export const testHelpers = inventory('testing', 'helper');
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
-function rustModule(name) {
-  return [`src/${name}.rs`, ...globSync(`src/${name}/**/*.rs`, { cwd: root })].map(source).join('\n');
+export function expandSignatures(tree) {
+  visit(tree, 'inlineCode', node => {
+    if (!/^(builtin|helper):/.test(node.value)) return;
+    const text = signatures.get(node.value);
+    if (!text) throw Error(`Unknown signature: ${node.value}`);
+    node.value = text;
+  });
 }
-export const builtins = new Set([...rustModule('ir').matchAll(/"@(\w+)\$?"/g)].map(match => match[1]));
-// The test-only meter also mentions contract methods that are not helpers.
-const runner = source('src/test_runner.rs') + source('src/test_runner/eval.rs');
-export const testHelpers = new Set([...runner.matchAll(/"@(\w+)"/g)].map(match => match[1]));
 
 export const modules = new Map();
 for (const file of globSync(['packages/**/*.soro', 'stdlib/stellar/*.soro'], { cwd: root })) {
@@ -22,9 +44,10 @@ for (const file of globSync(['packages/**/*.soro', 'stdlib/stellar/*.soro'], { c
 
 export function expand(node) {
   const meta = node.meta ?? '';
+  if (meta === 'template') return source('src/template.soro').trimEnd();
   if (meta.startsWith('example=')) {
     const path = meta.slice(8);
-    if (!/^[\w/]+\.soro$/.test(path)) throw Error(`Bad example: ${path}`);
+    if (!/^(?:\w+\/)*\w+(?:\.test)?\.soro$/.test(path)) throw Error(`Bad example: ${path}`);
     return source(`examples/${path}`).trimEnd();
   }
   if (meta.startsWith('api=')) {
@@ -42,6 +65,7 @@ export function expand(node) {
 
 export function includeSoro() {
   return tree => {
+    expandSignatures(tree);
     visit(tree, 'link', node => {
       if (node.url.startsWith('/')) node.url = '/sorolang' + node.url;
     });

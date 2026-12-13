@@ -7,7 +7,7 @@ description: Generate a Soro model, check an authorization theorem in Lean 4 and
 
 Can a user outside the allow-list increment a tally? A test can try one address and one amount. A Lean theorem can cover every address, every initial tally and every valid amount under a stated authorization policy.
 
-Soro generates an executable Lean model from the same checked, typed representation used to produce WebAssembly. You write the property and proof in a separate Lean file. The proof applies to the model under its assumptions. It does not certify the emitted WebAssembly, the compiler or the live Soroban host.
+Soro generates an executable Lean model from the same checked, typed representation used to produce WebAssembly. You write the property and proof in a separate Lean file. The proof applies to the model under its assumptions. It does not certify the emitted WebAssembly, the compiler or the live Soroban host. See [verification status](/verification/status/) for the checked specifications and tests.
 
 ## 1. Choose the property
 
@@ -15,6 +15,13 @@ Soro generates an executable Lean model from the same checked, typed representat
 ```
 
 `auth user` comes before the read and addition. With a valid `u32` argument, an unauthorized root call should fail **with an authorization error**, even if the addition would overflow. A claim that the call merely fails could pass for the wrong reason.
+
+The companion test checks specific calls and inspects the recorded authorization tree:
+
+```soro example=tallies.test.soro
+```
+
+Recording an authorization request does not show that a missing authorization causes rollback. That is the property we will prove.
 
 ## 2. Generate the model
 

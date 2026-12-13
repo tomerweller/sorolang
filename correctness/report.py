@@ -40,3 +40,7 @@ Path("target/correctness.md").write_text(report)
 if summary := os.getenv("GITHUB_STEP_SUMMARY"):
     with open(summary, "a") as out:
         out.write(report)
+if output := os.getenv("GITHUB_OUTPUT"):
+    with open(output, "a") as out:
+        print("evidence=" + json.dumps({"revision": revision, "tests": sorted(passed),
+                                       "mutants": len(detected)}), file=out)

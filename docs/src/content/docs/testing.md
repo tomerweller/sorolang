@@ -48,7 +48,7 @@ soro test examples/contract_b.soro
 soro test examples/openzeppelin/fungible_pausable.soro
 ```
 
-Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `init(args…)` first if the constructor needs arguments. A companion file may start with `protocol 28` on its own first line to compile that suite and its dependencies for the older protocol. Otherwise the target is 30.
+Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `helper:init` first if the constructor needs arguments. A companion file may start with `protocol 28` on its own first line to compile that suite and its dependencies for the older protocol. Otherwise the target is 30.
 
 ## Values and assertions
 
@@ -56,15 +56,15 @@ The runner evaluates test expressions separately from contract code. A helper na
 
 | Expression | Meaning inside a test |
 | --- | --- |
-| `address(2)`, `address("…")` | Deterministic contract address from a `u32` or a 32-byte hex string |
+| `helper:address` | Deterministic contract address from a `u32` or a 32-byte hex string |
 | `self`, `unit`, `true`, `false` | Current contract, void and Boolean values |
 | `5`, `5u32`, `5u64`, `5i32`, `5i128` | Integer literals; use the exact argument type |
-| `'topic'`, `"text"`, `hex("ff")` | Symbol, string and raw bytes |
-| `xdr("…")`, `to_xdr(value)` | Decode a hex-encoded Soroban value or serialize a value to bytes |
-| `vec(…)`, `tuple(…)`, `map('key', value, …)` | Structural values. Map arguments alternate keys and values; keys must be unique. |
-| `get(items, i)`, `len(items)`, `unordered(items)` | Index, count or sort a vector for order-insensitive comparison |
-| `fails(call(…))`, `error(n)` | Require a failure and inspect the error, or construct an expected contract error |
-| `try_call('method', …)` | Return the host result or recoverable error for an already deployed target |
+| `'topic'`, `"text"`, `helper:hex` | Symbol, string and raw bytes |
+| `helper:xdr`, `helper:to_xdr` | Decode a hex-encoded Soroban value or serialize a value to bytes |
+| `helper:vec`, `helper:tuple`, `helper:map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
+| `helper:get`, `helper:len`, `helper:unordered` | Index, count or sort a vector for order-insensitive comparison |
+| `helper:fails`, `helper:error` | Require a failure and inspect the error, or construct an expected contract error |
+| `helper:try_call` | Return the host result or recoverable error for an already deployed target |
 
 Use `let` for a local binding and `assert` for a Boolean condition. Compare values with `==` or `!=`. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `||`, map field access and checked `u32` addition.
 
@@ -87,20 +87,20 @@ test "counts in order" {
 }
 ```
 
-`for i in n` uses zero-based indices and accepts 1–10,000 iterations. Each iteration starts with the outer bindings and retains host changes. Loops cannot nest. `collect(n, i, expression)` builds a vector of up to 10,000 values, including an empty one for zero. `sample_i128(seed, index)` generates a repeatable signed input from two `u32` values.
+`for i in n` uses zero-based indices and accepts 1–10,000 iterations. Each iteration starts with the outer bindings and retains host changes. Loops cannot nest. `helper:collect` builds a vector of up to 10,000 values, including an empty one for zero. `helper:sample_i128` generates a repeatable signed input from two `u32` values.
 
 ## Authorization and diagnostics
 
 | Helper | Behavior |
 | --- | --- |
-| `mock_auth()` | Record requested authorizations without requiring credentials |
-| `no_auth()` | Enforce an empty authorization list |
-| `auth_entries(hex(…), …)` | Install encoded Soroban authorization entries for enforcement |
-| `auths()` | Inspect authenticated address and invocation-tree pairs |
-| `events()` | Read successful contract events as emitter, topic vector and data |
-| `debug()` | Enable diagnostics before the call |
-| `logs()` | Read log entries as emitter and log data |
-| `diagnostic("text")` | Check whether any diagnostic contains the text |
+| `helper:mock_auth` | Record requested authorizations without requiring credentials |
+| `helper:no_auth` | Enforce an empty authorization list |
+| `helper:auth_entries` | Install encoded Soroban authorization entries for enforcement |
+| `helper:auths` | Inspect authenticated address and invocation-tree pairs |
+| `helper:events` | Read successful contract events as emitter, topic vector and data |
+| `helper:debug` | Enable diagnostics before the call |
+| `helper:logs` | Read log entries as emitter and log data |
+| `helper:diagnostic` | Check whether any diagnostic contains the text |
 
 Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/logging.test.soro).
 
@@ -110,15 +110,15 @@ Use `'Instance'`, `'Persistent'` or `'Temporary'` for `kind`. Supply the actual 
 
 | Helper | Behavior |
 | --- | --- |
-| `store(kind, key, value)`, `erase(kind, key)` | Seed or remove an entry directly, bypassing contract logic |
-| `has(kind, key)`, `read(kind, key)` | Check presence or read a value. A missing value reads as `unit`. |
-| `entry_bytes(key)` | Encoded size of an existing persistent ledger entry |
-| `ledger(sequence, timestamp)` | Set ledger number (`u32`) and Unix time (`u64`) |
-| `ttl_limits(persistent, temporary, maximum)` | Set minimum lifetimes and the host maximum in ledgers |
-| `ttl()`, `ttl(kind, key)` | Inspect remaining lifetime for the instance or a ledger entry |
-| `resources(field)` | Last metered invocation’s `'write_entries'`, `'write_bytes'` or `'disk_read_bytes'` |
-| `unlimited()` | Disable invocation resource limits on this host |
-| `reset()` | Check pending mocks, replace the host and clear deployment state. Local bindings survive. |
+| `helper:store`, `helper:erase` | Seed or remove an entry directly, bypassing contract logic |
+| `helper:has`, `helper:read` | Check presence or read a value. A missing value reads as `unit`. |
+| `helper:entry_bytes` | Encoded size of an existing persistent ledger entry |
+| `helper:ledger` | Set ledger number (`u32`) and Unix time (`u64`) |
+| `helper:ttl_limits` | Set minimum lifetimes and the host maximum in ledgers |
+| `helper:ttl` | Inspect remaining lifetime for the instance or a ledger entry |
+| `helper:resources` | Last metered invocation’s `'write_entries'`, `'write_bytes'` or `'disk_read_bytes'` |
+| `helper:unlimited` | Disable invocation resource limits on this host |
+| `helper:reset` | Check pending mocks, replace the host and clear deployment state. Local bindings survive. |
 
 ## Multiple contracts and mocks
 
@@ -134,15 +134,15 @@ test "uses the requested feed" {
 }
 ```
 
-`mock(id, 'method', vec(args…), result)` queues an expected call. Calls to a given mock must match the queued order and arguments. A mock tests the caller, not the implementation of the other contract.
+`helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments. A mock tests the caller, not the implementation of the other contract.
 
-- `init_at(id, args…)` selects an address and installs the contract under test there. `target(id)` changes the current target without installing code.
-- `deploy(id, "other.soro", args…)` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. `invoke_at(id, 'method', args…)` calls a deployed contract without switching targets.
-- `wasm_hash("other.soro")` uploads a compiled dependency to the test host and returns its hash. `asset(bytes)` creates a Stellar asset contract from an XDR-encoded asset. An optional second argument supplies issuer flags.
+- `helper:init_at` selects an address and installs the contract under test there. `helper:target` changes the current target without installing code.
+- `helper:deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. `helper:invoke_at` calls a deployed contract without switching targets.
+- `helper:wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:asset` to create a Stellar asset contract from an XDR-encoded asset, optionally with issuer flags.
 
 ## Test-only fixtures
 
-Use a companion file to expose private helpers or replace selected definitions. Put `fixture` declarations **after** all tests. Select the fixture with `profile("name")` as the first step of a test. Other tests still run against the original contract.
+Use a companion file to expose private helpers or replace selected definitions. Put `fixture` declarations **after** all tests. Select the fixture with `helper:profile` as the first step of a test. Other tests still run against the original contract.
 
 For example, put this in `main.soro`:
 

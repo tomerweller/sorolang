@@ -1,0 +1,42 @@
+---
+import { source } from '../../scripts/sources.mjs';
+
+const { SORO_MODELS, SORO_EVIDENCE, GITHUB_SHA, GITHUB_RUN_ID, GITHUB_REF } = process.env;
+const models = SORO_MODELS && JSON.parse(SORO_MODELS);
+const evidence = SORO_EVIDENCE && JSON.parse(SORO_EVIDENCE);
+const repo = 'https://github.com/tomerweller/sorolang';
+if (models || evidence || GITHUB_REF === 'refs/heads/main') {
+  if (!models?.count || !models.specs.length || !evidence?.tests.length || !evidence.mutants ||
+      !GITHUB_SHA || evidence.revision !== GITHUB_SHA || !GITHUB_RUN_ID) {
+    throw Error('Missing or mismatched verification results for this revision');
+  }
+}
+const pending = ['stellar', 'oz'].flatMap(suite =>
+  source(`conformance/${suite}-tests.txt`).split('\n')
+    .filter(line => line.endsWith('\tPENDING')).map(line => `${suite}: ${line.split('\t')[0]}`)
+);
+---
+{evidence && models ? (
+  <>
+    <p>Results for <a href={`${repo}/commit/${GITHUB_SHA}`}><code>{GITHUB_SHA.slice(0, 10)}</code></a>
+      {' · '}<a href={`${repo}/actions/runs/${GITHUB_RUN_ID}`}>CI run and logs</a></p>
+    <ul>
+      <li>{models.count} example contracts compiled to WASM and checked as Lean models.</li>
+      <li>{models.specs.length} Lean specification files checked.</li>
+      <li>{evidence.tests.length} release tests passed, covering differential execution, correctness and translation.</li>
+      <li>{evidence.mutants} compiler mutations detected by the expected tests.</li>
+    </ul>
+    <details><summary>Checked specifications</summary><ul>
+      {models.specs.map((file: string) => <li><a href={`${repo}/blob/${GITHUB_SHA}/${file}`}>{file}</a></li>)}
+    </ul></details>
+    <details><summary>Passing release tests</summary><ul>
+      {evidence.tests.map((name: string) => <li><code>{name}</code></li>)}
+    </ul></details>
+  </>
+) : (
+  <p>This preview has no CI results. See the <a href={`${repo}/actions/workflows/ci.yml`}>verification runs</a>.</p>
+)}
+<h2>Upstream replay</h2>
+{pending.length ? (
+  <p>Cases still marked pending in the replay inventories: <code>{pending.join(', ')}</code>.</p>
+) : <p>No cases are marked pending in the replay inventories.</p>}

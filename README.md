@@ -64,19 +64,7 @@ You can also inspect a [counter deployment on testnet](https://stellar.expert/ex
 
 ## CLI
 
-Run these commands from the directory containing `main.soro`, or pass a `.soro` file explicitly.
-
-| Command | What it does |
-| --- | --- |
-| `soro check` | Compile without writing a WASM file. |
-| `soro test` | Run the contract’s test blocks locally. |
-| `soro build` | Write a sibling `.wasm` file, or choose a path with `--out FILE.wasm`. |
-| `soro modules` | List built-in standard imports. |
-| `soro fmt` | Reindent in place after verifying that the compiled bytes are identical. |
-| `soro analyze` | List effects such as storage writes, authorization checks, and external calls. |
-| `soro emit-lean` | Print a standalone Lean model. Use `soro emit-lean FILE --shared` to import a common host. |
-| `soro lean-host` | Print the shared `SoroHost` module. Takes no file argument. |
-| `soro lean-assumptions` | List model assumptions and dependencies, including calls to external contracts. |
+Run `soro --help` for commands and flags, or read the [CLI reference](https://tomerweller.com/sorolang/cli/). File commands default to `main.soro` in the current directory. Use `soro --help builtins` and `soro --help testing` to look up built-ins and test helpers offline.
 
 ## Testing contracts
 
@@ -114,7 +102,7 @@ Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/
 
 - External imports use local source files under `packages/` or beside the importing file. Recoverable calls (`try call`) support void and selected scalar results. Read-only analysis is conservative.
 - Validation of nested values at the contract boundary is partial. See the [correctness evidence](correctness/README.md) for what the tests cover.
-- Lean proofs establish properties of the typed contract model under explicit assumptions. They do not certify the emitted WASM or the live Soroban host. See [verification evidence](spec/lean-manifest.md).
+- Lean proofs establish properties of the typed contract model under explicit assumptions. They do not certify the emitted WASM or the live Soroban host. See [verification evidence](spec/lean-manifest.md) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
 
 ## Working on Soro
 

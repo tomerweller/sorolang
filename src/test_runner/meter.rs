@@ -101,7 +101,7 @@ fn paired_invocations() {
                 if !name.trim_matches('"').starts_with(&format!("{case}::")) {
                     continue;
                 }
-                if checks[0].op == "do" && checks[0].args[0].op == "@profile" {
+                if checks[0].op == "do" && checks[0].args[0].op == helper::profile {
                     continue;
                 }
                 let run =

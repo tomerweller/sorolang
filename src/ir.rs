@@ -4,6 +4,20 @@ use std::collections::{BTreeMap as Map, BTreeSet as Set};
 mod expressions;
 mod signatures;
 pub use signatures::Builtin as Op;
+
+/// Source names and fixed type signatures. Generic operations have no single fixed signature.
+pub fn builtin_signatures() -> impl Iterator<Item = String> {
+    Op::ALL
+        .iter()
+        .filter_map(|&(name, op)| {
+            let name = name.strip_prefix('@')?;
+            Some(match signatures::signature(op) {
+                Some((args, result, _)) => format!("{name}({}) → {result}", args.join(", ")),
+                None => name.to_owned(),
+            })
+        })
+        .chain(["tuple", "address", "muxed_id"].map(String::from))
+}
 mod types;
 pub use types::{Shape, Type};
 pub use types::{builtin_type, byte_length, element, map_types, option_inner, tuple_fields};
