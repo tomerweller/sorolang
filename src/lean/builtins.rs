@@ -204,6 +204,16 @@ impl Emitter<'_> {
                 "(← chooseM (decide ({y} < 32)) (pure (Int.ofNat ({x}.toNat >>> {y}.toNat))) (throw .arithmetic))"
             ),
             B::WrappingAdd => format!("({x} + {y}) % (2^256)"),
+            B::Shl256 | B::Shr256 => {
+                let shift = if matches!(op, B::Shl256) {
+                    "<<<"
+                } else {
+                    ">>>"
+                };
+                format!(
+                    "(← chooseM (decide ({y} < 256)) (pure (Int.ofNat (({x}.toNat {shift} {y}.toNat) % (2^256)))) (throw .arithmetic))"
+                )
+            }
             B::I32(n) => n.to_string(),
             B::Log => format!(
                 "(← recordObs (.host \"log\" {}))",

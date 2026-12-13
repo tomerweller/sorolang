@@ -1,0 +1,12 @@
+test "clawback removes delegated voting power" {
+    env::mock_auth()
+    let a = env::address(1)
+    let b = env::address(2)
+    assert initialize(a,b,7,"Vote","V") == unit
+    assert mint(a,100i128) == unit
+    assert delegate(a,b) == unit
+    assert set_admin(b) == unit
+    assert env::fails(clawback(a,101i128)) == env::error(10)
+    assert clawback(a,10i128) == unit
+    assert get_votes(b) == 90i128
+}

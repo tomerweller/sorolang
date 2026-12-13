@@ -324,6 +324,12 @@ mod blend;
 #[path = "correctness/amm.rs"]
 mod amm;
 
+#[test]
+#[ignore = "requires conformance/protocols.py"]
+fn protocol_interfaces() {
+    amm::check_interfaces("conformance/protocol-tests.txt", 7);
+}
+
 fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trace {
     let initial = e.to_snapshot();
     let before = initial.auth.0.len();

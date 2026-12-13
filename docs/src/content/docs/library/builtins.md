@@ -43,6 +43,8 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 | `builtin:leading_zeros` | Count zero bits before the highest set bit |
 | `builtin:bit_and`, `builtin:bit_or` | Bitwise AND or OR |
 | `builtin:shift_right` | Logical right shift; counts ≥ 32 trap |
+| `builtin:shl256` | Logical left shift, discarding high bits; counts ≥ 256 trap |
+| `builtin:shr256` | Logical right shift; counts ≥ 256 trap |
 
 Division by zero and out-of-range narrowing trap. Use `mul_div` when the product may exceed `i128` but the quotient fits.
 

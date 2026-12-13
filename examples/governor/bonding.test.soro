@@ -1,0 +1,98 @@
+test "bond, accrue emissions and withdraw" {
+    env::mock_auth()
+    env::ledger(100,900u64)
+    let a = env::address(1)
+    let g = env::address(2)
+    let t = env::address(3)
+    env::mock(t,'decimals',env::vec(),7)
+    assert initialize(t,g,"Vote","V") == unit
+    env::mock(t,'transfer',env::vec(a,self,100i128),unit)
+    assert deposit(a,100i128) == unit
+    env::mock(t,'transfer',env::vec(g,self,200i128),unit)
+    assert set_emis(200i128,1000u64) == unit
+    env::ledger(110,950u64)
+    assert claim(a) == 100i128
+    assert claim(a) == 0i128
+    env::mock(t,'transfer',env::vec(self,a,50i128),unit)
+    assert withdraw(a,50i128) == unit
+    assert total_supply() == 150i128
+}
+
+fixture emissions {
+    expose configure
+    expose accrue
+    pub fn seed(exp: u64, rate: u64, idx: i128, ts: u64) {
+        write config = EmissionConfig(expiration: exp,eps: rate)
+        write emission = EmissionData(index: idx,last_time: ts)
+    }
+    pub fn user(a: Address, idx: i128, amount: i128) {
+        write users[a] = UserEmissionData(index: idx,accrued: amount)
+    }
+    pub view fn result(a: Address) -> Tuple<i128,i128> {
+        let u = require users[a] else trap
+        return tuple(u.index,u.accrued)
+    }
+    pub view fn data() -> Tuple<i128,u64,u64,u64> {
+        let d = require emission else trap
+        let c = require config else trap
+        return tuple(d.index,d.last_time,c.eps,c.expiration)
+    }
+}
+test "emissions::new, existing and zero balances and already updated data" with emissions {
+    env::ledger(123,1500000000u64)
+    let a = env::address(1)
+    let b = env::address(2)
+    let c = env::address(3)
+    assert accrue(a,50000000i128,1000000000i128) == unit
+    env::mock_auth()
+    assert claim(a) == 0i128
+    assert seed(1500432000u64,5000000u64,1234567i128,1499913600u64) == unit
+    assert user(a,1000000i128,4i128) == unit
+    assert accrue(a,500000000000i128,11234560000000i128) == unit
+    assert result(a) == env::vec(1619094i128,30954700004i128)
+    assert data() == env::vec(1619094i128,1500000000u64,5000000u64,1500432000u64)
+    assert claim(a) == 30954700004i128
+    assert result(a) == env::vec(1619094i128,0i128)
+    assert balance(a) == 30954700004i128
+    assert seed(1500432000u64,5000000u64,1000i128,1499913600u64) == unit
+    assert accrue(b,10000000000i128,11234560000000i128) == unit
+    assert result(b) == env::vec(385527i128,385527000i128)
+    assert accrue(c,0i128,11234560000000i128) == unit
+    assert result(c) == env::vec(385527i128,0i128)
+    assert seed(1500432000u64,5000000u64,1234567i128,1500000000u64) == unit
+    assert user(a,1000000i128,0i128) == unit
+    assert accrue(a,500000000000i128,11234560000000i128) == unit
+    assert result(a) == env::vec(1234567i128,11728350000i128)
+}
+test "emissions::expiration, zero accrual and delegated claim" with emissions {
+    env::mock_auth()
+    env::ledger(123,1500000000u64)
+    let a = env::address(1)
+    let b = env::address(2)
+    assert seed(1499999000u64,5000000u64,0i128,1499998900u64) == unit
+    assert accrue(a,420000000i128,1234560000000i128) == unit
+    assert result(a) == env::vec(4050i128,170100i128)
+    assert seed(1500432000u64,2000000u64,1234567i128,1499987655u64) == unit
+    assert user(b,4567i128,0i128) == unit
+    assert accrue(b,0i128,234560000000i128) == unit
+    assert result(b) == env::vec(2287176i128,0i128)
+    assert claim(b) == 0i128
+    assert get_votes(b) == 0i128
+    assert seed(1500432000u64,5000000u64,1234567i128,1500000000u64) == unit
+    assert user(a,1234567i128,30954700000i128) == unit
+    assert delegate(a,b) == unit
+    assert claim(a) == 30954700000i128
+    assert get_votes(b) == 30954700000i128
+    assert get_votes(a) == 0i128
+}
+test "emissions::initialize, replace expired and carry ongoing tokens" with emissions {
+    env::ledger(123,1500000000u64)
+    assert configure(6543210000000i128,140000000000i128,1501209600u64) == unit
+    assert data() == env::vec(0i128,1500000000u64,115740u64,1501209600u64)
+    assert seed(1499999000u64,5000000u64,54321i128,1499999000u64) == unit
+    assert configure(6543210000000i128,700000000000i128,1500604800u64) == unit
+    assert data() == env::vec(54321i128,1500000000u64,1157407u64,1500604800u64)
+    assert seed(1500005000u64,5000000u64,54321i128,1499999000u64) == unit
+    assert configure(6543210000000i128,700000000000i128,1500604800u64) == unit
+    assert data() == env::vec(61962i128,1500000000u64,1198743u64,1500604800u64)
+}

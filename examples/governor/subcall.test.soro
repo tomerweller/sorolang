@@ -1,0 +1,10 @@
+test "forward governor authority" {
+    env::mock_auth()
+    let g = env::address(1)
+    let t = env::address(2)
+    assert initialize(t,g) == unit
+    env::mock(t,'transfer',env::vec(g,self,10i128),unit)
+    assert subcall(10i128) == unit
+    env::mock(t,'subcall',env::vec(12i128),unit)
+    assert call_subcall(t,12i128,true) == unit
+}

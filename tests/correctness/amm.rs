@@ -289,9 +289,13 @@ fn reference(case: &str) -> Vec<u8> {
 #[test]
 #[ignore = "requires conformance/amm.py"]
 fn interfaces() {
+    check_interfaces("conformance/amm-tests.txt", 15);
+}
+
+pub(super) fn check_interfaces(path: &str, count: usize) {
     let mut differences = vec![];
-    let inventory = std::fs::read_to_string("conformance/amm-tests.txt").unwrap();
-    assert_eq!(inventory.lines().count(), 15);
+    let inventory = std::fs::read_to_string(path).unwrap();
+    assert_eq!(inventory.lines().count(), count);
     for line in inventory.lines() {
         let mut fields = line.split('\t');
         let case = fields.next().unwrap();

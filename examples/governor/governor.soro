@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MIT
+contract Governor {
+    interface Voting {
+        fn get_votes(account: Address) -> i128
+        fn set_vote_sequence(sequence: u32)
+        fn get_past_votes(user: Address, sequence: u32) -> i128
+        fn get_past_total_supply(sequence: u32) -> i128
+    }
+    struct GovernorSettings {
+        proposal_threshold: i128, vote_delay: u32, vote_period: u32, timelock: u32,
+        grace_period: u32, quorum: u32, counting_type: u32, vote_threshold: u32
+    }
+    struct Calldata { contract_id: Address, function: Symbol, args: Vec<Val>, auths: Vec<Calldata> }
+    union ProposalAction { Calldata(Calldata), Upgrade(Bytes32), Settings(GovernorSettings), Council(Address), Snapshot }
+    enum ProposalStatus: u32 { Open = 0, Successful = 1, Defeated = 2, Expired = 3, Executed = 4, Canceled = 5 }
+    struct ProposalConfig { title: String, description: String, action: ProposalAction }
+    struct ProposalData { creator: Address, vote_start: u32, vote_end: u32, eta: u32, status: ProposalStatus, executable: bool }
+    struct Proposal { id: u32, config: ProposalConfig, data: ProposalData }
+    struct VoteCount { against: i128, _for: i128, abstain: i128 }
+    struct VoterStatusKey { proposal_id: u32, voter: Address }
+    instance started: bool key 'IsInit'
+    instance token: Address key 'Votes'
+    instance rules: GovernorSettings key 'Settings'
+    instance guardian: Address key 'Council'
+    persistent counter: u32 key 'PropId'
+    temporary configs[u32]: ProposalConfig key 'Config'
+    temporary proposals[u32]: ProposalData key 'Data'
+    temporary supports[VoterStatusKey]: u32 key 'VoterSup'
+    temporary tallies[u32]: VoteCount key 'Votes'
+    temporary open_by[Address]: bool key 'Open'
+    error AlreadyInitialized = 3
+    error Unauthorized = 4
+    error InvalidSettings = 200
+    error Missing = 201
+    error Closed = 202
+    error InvalidSupport = 203
+    error NotFinished = 204
+    error NotExecutable = 205
+    error Timelocked = 206
+    error AlreadyStarted = 207
+    error InsufficientVotes = 208
+    error AlreadyVoted = 209
+    error InvalidType = 210
+    error AlreadyOpen = 211
+    error OutsidePeriod = 212
+    error InvalidAction = 213
+    fn bump() { extend instance(threshold: 725760,to: 777600) }
+    view fn validate(s: GovernorSettings) {
+        check s.vote_period >= 720 && s.vote_period <= 120960 else InvalidSettings
+        check s.grace_period >= 17280 && s.grace_period <= 120960 else InvalidSettings
+        check s.vote_delay+s.vote_period+s.timelock+s.grace_period*2 <= 535680 else InvalidSettings
+        check s.counting_type <= 7 && s.proposal_threshold >= 1i128 else InvalidSettings
+        check s.quorum >= 10 && s.quorum <= 9900 && s.vote_threshold >= 10 && s.vote_threshold <= 9900 else InvalidSettings
+    }
+    pub fn initialize(votes: Address, council: Address, settings: GovernorSettings) {
+        check !present(started) else AlreadyInitialized
+        validate(settings)
+        write rules = settings
+        write guardian = council
+        write token = votes
+        write started = true
+        bump()
+    }
+    pub view fn settings() -> GovernorSettings { return require rules else trap }
+    pub view fn council() -> Address { return require guardian else trap }
+    pub view fn vote_token() -> Address { return require token else trap }
+    view fn kind(action: ProposalAction) -> u32 {
+        return match action { Calldata(..) => 0, Upgrade(..) => 1, Settings(..) => 2, Council(..) => 3, Snapshot => 4 }
+    }
+    view fn external(c: Calldata) { check c.contract_id != self else InvalidAction }
+    view fn valid_action(action: ProposalAction) {
+        _ = match action { Calldata(c) => external(c), Settings(s) => validate(s), Upgrade(..) => noop(), Council(..) => noop(), Snapshot => noop() }
+    }
+    pub fn propose(creator: Address, title: String, description: String, action: ProposalAction) -> u32 {
+        auth creator
+        bump()
+        check !present(open_by[creator]) else AlreadyOpen
+        check kind(action) != 1 || creator == council() else Unauthorized
+        let s = settings()
+        check call Voting(vote_token()).get_votes(creator) >= s.proposal_threshold else InsufficientVotes
+        valid_action(action)
+        let id = read_or(counter,0)
+        let executable = kind(action) != 4
+        let start = if executable { ledger_sequence+s.vote_delay } else { ledger_sequence }
+        let end = start+s.vote_period
+        write counter = id+1
+        extend counter(threshold: 725760,to: 777600)
+        write configs[id] = ProposalConfig(title: title,description: description,action: action)
+        extend configs[id](threshold: 777600,to: 777600)
+        write proposals[id] = ProposalData(creator: creator,vote_start: start,vote_end: end,eta: 0,status: ProposalStatus.Open,executable: executable)
+        extend proposals[id](threshold: 777600,to: 777600)
+        write tallies[id] = VoteCount(against: 0i128,_for: 0i128,abstain: 0i128)
+        extend tallies[id](threshold: 777600,to: 777600)
+        write open_by[creator] = true
+        extend open_by[creator](threshold: 777600,to: 777600)
+        call Voting(vote_token()).set_vote_sequence(start)
+        emit(topics: ['proposal_created',id,creator],data: tuple(title,description,action,start,end))
+        return id
+    }
+    pub view fn get_proposal(proposal_id: u32) -> Option<Proposal> {
+        return if present(configs[proposal_id]) && present(proposals[proposal_id]) {
+            some(Proposal(id: proposal_id,config: require configs[proposal_id] else Missing,data: require proposals[proposal_id] else Missing))
+        } else { none::<Proposal>() }
+    }
+    pub view fn get_vote(voter: Address, proposal_id: u32) -> Option<u32> {
+        let key = VoterStatusKey(proposal_id: proposal_id,voter: voter)
+        return if present(supports[key]) { some(require supports[key] else trap) } else { none::<u32>() }
+    }
+    pub view fn get_proposal_votes(proposal_id: u32) -> Option<VoteCount> {
+        return if present(tallies[proposal_id]) { some(require tallies[proposal_id] else trap) } else { none::<VoteCount>() }
+    }
+    pub fn vote(voter: Address, proposal_id: u32, support: u32) {
+        auth voter
+        bump()
+        let p = require proposals[proposal_id] else Missing
+        check p.status == ProposalStatus.Open else Closed
+        check ledger_sequence >= p.vote_start && ledger_sequence <= p.vote_end else OutsidePeriod
+        let key = VoterStatusKey(proposal_id: proposal_id,voter: voter)
+        check !present(supports[key]) else AlreadyVoted
+        let n = call Voting(vote_token()).get_past_votes(voter,p.vote_start)
+        check n > 0i128 else InsufficientVotes
+        check support <= 2 else InvalidSupport
+        let v = require tallies[proposal_id] else Missing
+        write supports[key] = support
+        extend supports[key](threshold: 725760,to: 777600)
+        write tallies[proposal_id] = if support == 0 { VoteCount(against: v.against+n, ..v) } else {
+            if support == 1 { VoteCount(_for: v._for+n, ..v) } else { VoteCount(abstain: v.abstain+n, ..v) }
+        }
+        emit(topics: ['vote_cast',proposal_id,voter],data: tuple(support,n))
+    }
+    pub fn cancel(from: Address, proposal_id: u32) {
+        bump()
+        auth from
+        let p = require proposals[proposal_id] else Missing
+        if from != p.creator {
+            check from == council() && kind((require configs[proposal_id] else Missing).action) != 3 else Unauthorized
+        }
+        check p.status == ProposalStatus.Open else Closed
+        check p.vote_start > ledger_sequence else AlreadyStarted
+        write proposals[proposal_id] = ProposalData(status: ProposalStatus.Canceled, ..p)
+        delete open_by[p.creator]
+        emit(topics: ['proposal_canceled',proposal_id],data: unit)
+    }
+    view fn over_quorum(v: VoteCount, quorum: u32, counting: u32, total: i128) -> bool {
+        let a = if bit_and(counting,4) != 0 { v.against } else { 0i128 }
+        let b = if bit_and(counting,2) != 0 { v._for } else { 0i128 }
+        let c = if bit_and(counting,1) != 0 { v.abstain } else { 0i128 }
+        return a+b+c > total*wide(quorum)/10000i128
+    }
+    view fn over_threshold(v: VoteCount, threshold: u32) -> bool {
+        return v._for > (v._for+v.against)*wide(threshold)/10000i128
+    }
+    fn passed(s: GovernorSettings, v: VoteCount, start: u32) -> bool {
+        let total = call Voting(vote_token()).get_past_total_supply(start)
+        return over_quorum(v,s.quorum,s.counting_type,total) && over_threshold(v,s.vote_threshold)
+    }
+    pub fn close(proposal_id: u32) {
+        bump()
+        let p = require proposals[proposal_id] else Missing
+        check p.status == ProposalStatus.Open else Closed
+        check ledger_sequence > p.vote_end else NotFinished
+        let s = settings()
+        let v = require tallies[proposal_id] else Missing
+        let expired = ledger_sequence > p.vote_end+s.grace_period
+        if expired { emit(topics: ['proposal_expired',proposal_id],data: unit) }
+        let ok = !expired && passed(s,v,p.vote_start)
+        let status = if expired { ProposalStatus.Expired } else { if ok { ProposalStatus.Successful } else { ProposalStatus.Defeated } }
+        let eta = if ok && p.executable { ledger_sequence+s.timelock } else { 0 }
+        write proposals[proposal_id] = ProposalData(eta: eta,status: status, ..p)
+        delete open_by[p.creator]
+        emit(topics: ['proposal_voting_closed',proposal_id,status,eta],data: v)
+    }
+    // Postorder walk of the approved invocation tree. Each edge is
+    // visited twice. A Calldata record occupies at least 80 XDR bytes.
+    struct Context { contract: Address, fn_name: Symbol, args: Vec<Val> }
+    struct Invocation { context: Context, sub_invocations: Vec<Val> }
+    struct Frame { node: Calldata, children: Vec<Val> }
+    struct Walk { current: Frame, parents: Vec<Frame> }
+    view fn descend(w: Walk, i: u32) -> Walk {
+        let child = get(w.current.node.auths,i)
+        return Walk(current: Frame(node: child,children: values()),parents: push(w.parents,w.current))
+    }
+    view fn ascend(w: Walk) -> Walk {
+        let n = len(w.parents)-1
+        let parent = get(w.parents,n)
+        let c = w.current.node
+        let ctx = Context(contract: c.contract_id,fn_name: c.function,args: c.args)
+        let entry = values('Contract',Invocation(context: ctx,sub_invocations: w.current.children))
+        let frame = Frame(children: push(parent.children,get(values(entry),0)), ..parent)
+        return Walk(current: frame,parents: remove(w.parents,n))
+    }
+    view fn walk(w: Walk, i: u32) -> Walk {
+        let n = len(w.current.children)
+        return if n < len(w.current.node.auths) { descend(w,n) } else {
+            if len(w.parents) > 0 { ascend(w) } else { w }
+        }
+    }
+    fn dispatch(c: Calldata) {
+        let start = Walk(current: Frame(node: c,children: values()),parents: empty_vec::<Frame>())
+        let w = repeat(len(to_xdr(c.auths))/40,start,walk)
+        check len(w.parents) == 0 && len(w.current.children) == len(c.auths) else InvalidAction
+        authorize_calls(w.current.children)
+        _ = invoke(c.contract_id,c.function,c.args)
+    }
+    fn set_rules(s: GovernorSettings) { write rules = s }
+    fn set_council(a: Address) { write guardian = a }
+    fn upgrade(hash: Bytes32) { host::upgrade(hash) }
+    view fn noop() {}
+    fn apply(action: ProposalAction) {
+        check kind(action) != 4 else InvalidType
+        _ = match action { Calldata(c) => dispatch(c), Upgrade(h) => upgrade(h), Settings(s) => set_rules(s), Council(a) => set_council(a), Snapshot => noop() }
+    }
+    pub fn execute(proposal_id: u32) {
+        bump()
+        let p = require proposals[proposal_id] else Missing
+        check p.status == ProposalStatus.Successful && p.executable && p.eta != 0 else NotExecutable
+        check ledger_sequence >= p.eta else Timelocked
+        let expired = ledger_sequence > p.eta+settings().grace_period
+        if expired { emit(topics: ['proposal_expired',proposal_id],data: unit) }
+        else {
+            apply((require configs[proposal_id] else Missing).action)
+            emit(topics: ['proposal_executed',proposal_id],data: unit)
+        }
+        write proposals[proposal_id] = ProposalData(status: if expired { ProposalStatus.Expired } else { ProposalStatus.Executed }, ..p)
+    }
+}

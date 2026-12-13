@@ -1,0 +1,141 @@
+test "replace council after quorum and timelock" {
+    env::mock_auth()
+    env::ledger(100,900u64)
+    let a = env::address(1)
+    let g = env::address(2)
+    let t = env::address(3)
+    let s = env::map('proposal_threshold',10i128,'vote_delay',10,'vote_period',720,'timelock',5,'grace_period',17280,'quorum',500,'counting_type',7,'vote_threshold',5000)
+    assert initialize(t,g,s) == unit
+    env::mock(t,'get_votes',env::vec(a),100i128)
+    env::mock(t,'set_vote_sequence',env::vec(110),unit)
+    assert propose(a,"Council","Replace",env::vec('Council',a)) == 0
+    assert env::fails(close(0)) == env::error(204)
+    env::ledger(111,955u64)
+    env::mock(t,'get_past_votes',env::vec(a,110),100i128)
+    assert vote(a,0,1) == unit
+    assert env::fails(vote(a,0,1)) == env::error(209)
+    assert get_vote(a,0) == 1
+    env::ledger(831,4555u64)
+    env::mock(t,'get_past_total_supply',env::vec(110),500i128)
+    assert close(0) == unit
+    assert env::fails(execute(0)) == env::error(206)
+    env::ledger(836,4580u64)
+    assert execute(0) == unit
+    assert council() == a
+}
+
+test "execute a nested authorized treasury transfer against live voting contracts" {
+    env::mock_auth()
+    env::ledger(100,900u64)
+    let a = env::address(1)
+    let t = env::address(2)
+    let outer = env::address(3)
+    let inner = env::address(4)
+    env::deploy(t,"votes.soro")
+    env::deploy(outer,"subcall.soro")
+    env::deploy(inner,"subcall.soro")
+    assert env::invoke_at(t,'initialize',a,self,7,"Votes","V") == unit
+    assert env::invoke_at(t,'mint',a,100i128) == unit
+    assert env::invoke_at(t,'mint',self,50i128) == unit
+    assert env::invoke_at(outer,'initialize',t,self) == unit
+    assert env::invoke_at(inner,'initialize',t,self) == unit
+    let s = env::map('proposal_threshold',10i128,'vote_delay',10,'vote_period',720,'timelock',5,'grace_period',17280,'quorum',500,'counting_type',7,'vote_threshold',5000)
+    assert initialize(t,a,s) == unit
+    let transfer = env::map('contract_id',t,'function','transfer','args',env::vec(self,inner,25i128),'auths',env::vec())
+    let child = env::map('contract_id',inner,'function','subcall','args',env::vec(25i128),'auths',env::vec(transfer))
+    let root = env::map('contract_id',outer,'function','call_subcall','args',env::vec(inner,25i128,true),'auths',env::vec(child))
+    let action = env::vec('Calldata',root)
+    assert propose(a,"Treasury","Pay",action) == 0
+    assert env::fails(propose(a,"Duplicate","Pay",action)) == env::error(211)
+    env::ledger(111,955u64)
+    assert env::invoke_at(t,'transfer',a,outer,60i128) == unit
+    assert vote(a,0,1) == unit
+    assert get_proposal_votes(0) == env::map('against',0i128,'_for',100i128,'abstain',0i128)
+    env::ledger(831,4555u64)
+    assert close(0) == unit
+    env::ledger(836,4580u64)
+    assert execute(0) == unit
+    assert env::invoke_at(t,'balance',inner) == 25i128
+    assert env::fails(execute(0)) == env::error(205)
+}
+
+test "council cancellation, snapshot expiry and upgrade" {
+    env::mock_auth()
+    env::ledger(100,900u64)
+    let a = env::address(1)
+    let g = env::address(2)
+    let t = env::address(3)
+    let s = env::map('proposal_threshold',10i128,'vote_delay',10,'vote_period',720,'timelock',5,'grace_period',17280,'quorum',500,'counting_type',7,'vote_threshold',5000)
+    assert initialize(t,g,s) == unit
+    assert settings() == s
+    assert vote_token() == t
+    let upgrade = env::vec('Upgrade',env::wasm_hash("subcall.soro"))
+    assert env::fails(propose(a,"Upgrade","Denied",upgrade)) == env::error(4)
+    env::mock(t,'get_votes',env::vec(a),100i128)
+    env::mock(t,'set_vote_sequence',env::vec(110),unit)
+    assert propose(a,"Settings","Reset",env::vec('Settings',s)) == 0
+    assert cancel(g,0) == unit
+    assert env::fails(cancel(g,0)) == env::error(202)
+    env::mock(t,'get_votes',env::vec(a),100i128)
+    env::mock(t,'set_vote_sequence',env::vec(100),unit)
+    assert propose(a,"Survey","Vote",env::vec('Snapshot')) == 1
+    assert env::fails(cancel(a,1)) == env::error(207)
+    env::ledger(18101,91000u64)
+    assert close(1) == unit
+    assert env::fails(execute(1)) == env::error(205)
+    env::mock(t,'get_votes',env::vec(g),100i128)
+    env::mock(t,'set_vote_sequence',env::vec(18111),unit)
+    assert propose(g,"Upgrade","Replace",upgrade) == 2
+    env::ledger(18112,91055u64)
+    env::mock(t,'get_past_votes',env::vec(g,18111),100i128)
+    assert vote(g,2,1) == unit
+    env::ledger(18832,94655u64)
+    env::mock(t,'get_past_total_supply',env::vec(18111),100i128)
+    assert close(2) == unit
+    env::ledger(18837,94680u64)
+    assert execute(2) == unit
+}
+
+fixture voting_rules {
+    expose over_quorum
+    expose over_threshold
+    pub view fn valid(min: i128, delay: u32, period: u32, lock: u32, grace: u32, q: u32, mode: u32, threshold: u32) {
+        validate(GovernorSettings(proposal_threshold: min,vote_delay: delay,vote_period: period,timelock: lock,grace_period: grace,quorum: q,counting_type: mode,vote_threshold: threshold))
+    }
+}
+test "settings::require_valid_settings bounds" with voting_rules {
+    assert valid(10000000i128,17280,86400,17280,120960,100,2,5100) == unit
+    assert valid(10000000i128,51840,120960,120960,120960,100,2,5100) == unit
+    assert env::fails(valid(1i128,51841,120960,120960,120960,100,2,5100)) == env::error(200)
+    assert env::fails(valid(1i128,0,120961,0,17280,100,2,5100)) == env::error(200)
+    assert env::fails(valid(1i128,0,719,0,17280,100,2,5100)) == env::error(200)
+    assert env::fails(valid(1i128,0,720,0,17279,100,2,5100)) == env::error(200)
+    assert env::fails(valid(1i128,0,720,0,120961,100,2,5100)) == env::error(200)
+    assert env::fails(valid(0i128,0,720,0,17280,100,2,5100)) == env::error(200)
+    assert env::fails(valid(1i128,0,720,0,17280,100,8,5100)) == env::error(200)
+    assert env::fails(valid(1i128,0,720,0,17280,9,2,5100)) == env::error(200)
+    assert env::fails(valid(1i128,0,720,0,17280,9901,2,5100)) == env::error(200)
+    assert env::fails(valid(1i128,0,720,0,17280,100,2,9)) == env::error(200)
+    assert env::fails(valid(1i128,0,720,0,17280,100,2,9901)) == env::error(200)
+}
+test "vote_count::quorum masks and threshold precision" with voting_rules {
+    let v = env::map('against',100i128,'_for',101i128,'abstain',1i128)
+    assert over_quorum(v,1000,7,1000i128) == true
+    assert over_quorum(v,1000,6,1000i128) == true
+    assert over_quorum(v,1000,5,1000i128) == true
+    assert over_quorum(v,1000,4,1000i128) == false
+    assert over_quorum(v,1000,3,1000i128) == true
+    assert over_quorum(v,1000,2,1000i128) == true
+    assert over_quorum(v,1000,1,1000i128) == false
+    assert over_quorum(v,1000,0,1000i128) == false
+    let tied = env::map('against',100i128,'_for',100i128,'abstain',1000i128)
+    assert over_threshold(tied,5000) == false
+    assert over_threshold(tied,4999) == true
+    assert over_threshold(v,5000) == true
+    let exact = env::map('against',1000000000000000000i128,'_for',1000000000000000000i128,'abstain',0i128)
+    let plus = env::map('against',1000000000000000000i128,'_for',1000000000000000001i128,'abstain',0i128)
+    assert over_quorum(exact,1,2,10000000000000000000000i128) == false
+    assert over_quorum(plus,1,2,10000000000000000000000i128) == true
+    assert over_threshold(exact,5000) == false
+    assert over_threshold(plus,5000) == true
+}

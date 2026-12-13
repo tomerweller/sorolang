@@ -109,6 +109,36 @@ fn amm_invocations() {
     compare(&["amm"], false);
 }
 
+#[test]
+#[ignore = "requires conformance/protocols.py"]
+fn protocol_invocations() {
+    compare(&["protocol"], false);
+}
+
+// SDK 20 loads only protocol-20 modules. Keep this test-only target out of
+// the public compiler and check every imported host function as usual.
+#[test]
+#[ignore = "emits WASMs for upstream protocol SDK tests"]
+fn protocol_replay_wasms() {
+    let dir = Path::new("target/protocol-replay");
+    std::fs::create_dir_all(dir).unwrap();
+    for line in include_str!("../../conformance/protocol-tests.txt").lines() {
+        let mut fields = line.split('\t');
+        let case = fields.next().unwrap();
+        let path = Path::new("examples").join(fields.next().unwrap());
+        let src = std::fs::read_to_string(&path).unwrap();
+        let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
+        let protocol = if case.starts_with("governor_") {
+            20
+        } else {
+            28
+        };
+        let program =
+            compile_contract(contract, protocol).unwrap_or_else(|err| panic!("{case}: {err}"));
+        std::fs::write(dir.join(format!("{case}.wasm")), program.wasm).unwrap();
+    }
+}
+
 fn compare(inventories: &[&str], enforce_cost: bool) {
     use std::sync::{
         Mutex,
@@ -145,14 +175,14 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
             ));
             let start = work.len();
             for (name, fixture, checks) in tests {
-                if (*inventory != "amm" && !name.trim_matches('"').starts_with(&prefix))
+                if (enforce_cost && !name.trim_matches('"').starts_with(&prefix))
                     || fixture.is_some()
                 {
                     continue;
                 }
                 work.push((case_idx, name, checks));
             }
-            if *inventory == "amm" {
+            if !enforce_cost {
                 assert!(work.len() > start, "{case}: no paired tests");
             }
         }

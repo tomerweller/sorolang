@@ -130,7 +130,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 st.key = format!("{alias}_{}", st.key);
             }
             st.at = at;
-            if st.key.len() > 32
+            if (!st.key.starts_with('"') && st.key.len() > 32)
                 || c.storage
                     .values()
                     .any(|s| s.class == st.class && s.key == st.key)
