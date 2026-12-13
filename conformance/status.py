@@ -7,7 +7,7 @@ from statistics import median
 import subprocess
 import sys
 
-from upstream import REPOS, ROOT, source_tree, source_size, rust_sources
+from upstream import REPOS, ROOT, ensure_source, source_size, rust_sources
 
 
 def contract(case, sources, crate, size):
@@ -16,7 +16,7 @@ def contract(case, sources, crate, size):
 
 
 def blend():
-    root = source_tree("blend")
+    root = ensure_source("blend")
     log = subprocess.check_output(
         ["cargo", "test", "--locked", "--test", "correctness", "blend::", "--",
          "--ignored", "--nocapture", "--test-threads=1"],
@@ -81,7 +81,7 @@ modules, counts, cpu, memory = {}, {}, {}, {}
 sizes = {case: [int(a), int(b)] for case, a, b in re.findall(
     r"^SIZE (\S+) (\d+) (\d+)$", Path(sys.argv[1]).read_text(), re.M)}
 for key in REPOS:
-    repo = source_tree(key)
+    repo = ensure_source(key)
     for line in Path(f"conformance/{key}-tests.txt").read_text().splitlines():
         if line.startswith(" ") or line.endswith("\tPENDING"):
             continue

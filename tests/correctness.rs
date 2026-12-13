@@ -168,11 +168,15 @@ fn paired(name: &str) -> [Vec<u8>; 2] {
 }
 
 fn parallel(n: usize, run: impl Fn(usize) + Sync) {
+    let workers = std::thread::available_parallelism()
+        .map_or(4, usize::from)
+        .min(16)
+        .min(n.max(1));
     std::thread::scope(|s| {
-        for worker in 0..16 {
+        for worker in 0..workers {
             let run = &run;
             s.spawn(move || {
-                for i in (worker..n).step_by(16) {
+                for i in (worker..n).step_by(workers) {
                     run(i);
                 }
             });
@@ -266,11 +270,11 @@ fn primitives() {
         1 << 31,
         u32::MAX as i128,
     ];
-    parallel(1000, |batch| {
+    parallel(100, |batch| {
         let e = env();
         let ids = modules.each_ref().map(|m| e.register(m.as_slice(), ()));
-        for j in 0..1000 {
-            let seed = batch * 1000 + j;
+        for j in 0..10_000 {
+            let seed = batch * 10_000 + j;
             let k = seed / 8;
             let a = if k < 256 {
                 edges[k / 16]

@@ -1,11 +1,29 @@
 """Generate paired entry programs outside the compiler and build the SDK side."""
+from hashlib import sha256
 from pathlib import Path
 import random
 import subprocess
 import shutil
+import sys
 
 root = Path("target/generated")
 root.mkdir(parents=True, exist_ok=True)
+expected = ["primitives", *(f"batch{batch}" for batch in range(100))]
+stamp_path = root / ".stamp"
+stamp = "\n".join([
+    subprocess.check_output(["rustc", "--version"], text=True).strip(),
+    subprocess.check_output(["stellar", "--version"], text=True).strip(),
+    sha256(Path(__file__).read_bytes()).hexdigest(),
+    sha256(Path("Cargo.lock").read_bytes()).hexdigest(),
+]) + "\n"
+if (
+    "--force" not in sys.argv[1:]
+    and stamp_path.exists()
+    and stamp_path.read_text() == stamp
+    and all((root / "wasm" / f"{name}.wasm").exists() and (root / name / "pair.soro").exists() for name in expected)
+):
+    sys.exit(0)
+
 members = []
 ops = {"+": "add", "-": "sub", "*": "mul", "/": "div"}
 
@@ -66,3 +84,4 @@ panic = "abort"
 shutil.copy("Cargo.lock", root / "Cargo.lock")
 subprocess.run(["stellar", "contract", "build", "--out-dir", "wasm", "-q"],
                cwd=root, check=True)
+stamp_path.write_text(stamp)
