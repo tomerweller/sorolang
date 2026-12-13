@@ -15,6 +15,7 @@ import tomllib
 from timelock import timelock_tests
 from rwa import rwa_tests
 from accounts import account_storage_tests
+from confidential import confidential_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "target/reference"
@@ -70,6 +71,7 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/confidential/compliant-token", "openzeppelin/compliant_token", "CompliantTokenContract"),
         ("examples/multisig-smart-account/account", "openzeppelin/multisig_account", "MultisigContract"),
         ("examples/multisig-smart-account/webauthn-verifier", "openzeppelin/webauthn_verifier", "WebauthnVerifierContract"),
         ("examples/rwa/token", "openzeppelin/rwa_token", "RWATokenContract"),
@@ -339,13 +341,11 @@ def replay(tree, case, name, symbol):
             dependency = ((path.parent if prefix.startswith("include") else crate) / relative).resolve()
             if not dependency.is_relative_to(tree):
                 raise SystemExit(f"unexpected external WASM path: {relative}")
-            if case == "examples/confidential/factory" and dependency.name == "confidential_compliant_token_example.wasm":
-                # Pinned upstream deployment fixture until this child is ported.
-                continue
             if case == "examples/multisig-smart-account/factory":
                 source = {"multisig_account_example": "openzeppelin/multisig_account"}[dependency.stem]
             elif case == "examples/confidential/factory":
-                source = {"confidential_allowlist_policy_example": "openzeppelin/allowlist_policy"}[dependency.stem]
+                source = {"confidential_allowlist_policy_example": "openzeppelin/allowlist_policy",
+                          "confidential_compliant_token_example": "openzeppelin/compliant_token"}[dependency.stem]
             elif case.startswith("examples/upgradeable/"):
                 source = "openzeppelin/" + {
                     "upgradeable_lazy_v2_example": "lazy_v2",
@@ -424,6 +424,12 @@ def replay(tree, case, name, symbol):
     tests = re.findall(r"^test (.+?) \.\.\. ok$", result.stdout, re.M)
     if not tests:
         raise SystemExit(f"{case}: no tests ran")
+    if name == "openzeppelin/compliant_token":
+        output = confidential_tests(tree, src, ROOT, run)
+        package_tests = re.findall(r"^test (.+?) \.\.\. ok$", output, re.M)
+        if not package_tests:
+            raise SystemExit("no confidential package tests ran")
+        tests.extend("package::" + test for test in package_tests)
     if name == "openzeppelin/multisig_account":
         auth = account_auth_tests(tree, src)
         entries = re.findall(r"^test (.+?) \.\.\. ok$", auth, re.M)
