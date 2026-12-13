@@ -17,7 +17,7 @@ soro build examples/counter.soro --out target/counter.wasm
 
 ## Develop
 
-`soro modules` lists each bundled module and its repository-relative source path, separated by a tab.
+`soro modules` lists each bundled member's short name, repository-relative source file and qualified import path as tab-separated columns.
 
 | Command | Behavior |
 | --- | --- |

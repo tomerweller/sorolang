@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0 smart account and SDK auth contexts.
+// License: examples/openzeppelin/LICENSE.
+contract OzAccountTypes {
+    union Signer { Delegated(Address), External(Address, Bytes) }
+    union ContextRuleType { Default, CallContract(Address), CreateContract(Bytes32), CreateContractExternalRef(Address, String) }
+    struct ContextRule {
+        id: u32, context_type: ContextRuleType, name: String, signers: Vec<Signer>,
+        signer_ids: Vec<u32>, policies: Vec<Address>, policy_ids: Vec<u32>, valid_until: Option<u32>
+    }
+    use stellar/auth { AuthContext }
+}

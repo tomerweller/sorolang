@@ -1,0 +1,13 @@
+    // SEP-41 client for ordinary Address recipients.
+    interface Token {
+        fn allowance(from: Address, spender: Address) -> i128
+        fn approve(from: Address, spender: Address, amount: i128, live_until_ledger: u32)
+        fn balance(id: Address) -> i128
+        fn transfer(from: Address, to: Address, amount: i128)
+        fn transfer_from(spender: Address, from: Address, to: Address, amount: i128)
+        fn burn(from: Address, amount: i128)
+        fn burn_from(spender: Address, from: Address, amount: i128)
+        fn decimals() -> u32
+        fn name() -> String
+        fn symbol() -> String
+    }

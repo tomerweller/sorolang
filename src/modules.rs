@@ -3,50 +3,42 @@
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap, BTreeSet};
 
-mod extensions;
-pub use extensions::bundled_extensions;
-pub(crate) use extensions::extension;
-
-// Keep lookup and documentation tied to the same embedded sources.
-macro_rules! bundle {
-    ($($name:literal => $file:literal),+ $(,)?) => {
-        const MODULES: &[(&str, &str, &str)] = &[
-            $(($name, concat!("stdlib/", $file), include_str!(concat!("../stdlib/", $file)))),+
-        ];
-    };
-}
-bundle! {
-    "Fungible" => "fungible.soro",
-    "Pause" => "pause.soro",
-    "OzFungible" => "oz_fungible.soro",
-    "OzAccess" => "oz_access.soro",
-    "OzCountries" => "oz_countries.soro",
-    "OzOwnable" => "oz_ownable.soro",
-    "OzTokenBinder" => "oz_token_binder.soro",
-    "OzAccountTypes" => "oz_account_types.soro",
-    "OzSigners" => "oz_signers.soro",
-    "OzNft" => "oz_nft.soro",
-    "OzVotes" => "oz_votes.soro",
-    "OzGovernor" => "oz_governor.soro",
+pub(crate) struct Member {
+    pub path: &'static str,
+    alias: &'static str,
+    file: &'static str,
+    module: bool,
+    fixed_keys: bool,
+    groups: &'static [(&'static str, &'static str)],
+    pub source: &'static str,
 }
 
-/// Names and repository-relative source paths of the embedded standard library.
+include!(concat!(env!("OUT_DIR"), "/packages.rs"));
+
+pub(crate) fn member(name: &str, module: bool) -> Option<&'static Member> {
+    MEMBERS
+        .iter()
+        .find(|m| m.module == module && (m.alias == name || m.path == name))
+}
+
+/// Qualified import, short name and source file for each bundled package member.
+pub fn package_members() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    MEMBERS.iter().map(|m| (m.path, m.alias, m.file))
+}
+
 pub fn bundled_modules() -> impl Iterator<Item = (&'static str, &'static str)> {
-    MODULES.iter().map(|&(name, file, _)| (name, file))
+    MEMBERS
+        .iter()
+        .filter(|m| m.module)
+        .map(|m| (m.alias, m.file))
 }
 
-const SEP41: [&str; 10] = [
-    "allowance",
-    "approve",
-    "balance",
-    "transfer",
-    "transfer_from",
-    "burn",
-    "burn_from",
-    "decimals",
-    "name",
-    "symbol",
-];
+pub fn bundled_extensions() -> impl Iterator<Item = (&'static str, &'static str)> {
+    MEMBERS
+        .iter()
+        .filter(|m| !m.module)
+        .map(|m| (m.alias, m.file))
+}
 
 fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
     e.at = at;
@@ -66,13 +58,9 @@ fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
 
 pub fn expand(mut c: Contract) -> Result<Contract> {
     for (alias, (lib, at, existing)) in std::mem::take(&mut c.modules) {
-        let (_, _, source) = MODULES
-            .iter()
-            .find(|(name, _, _)| *name == lib)
-            .ok_or_else(|| (at, format!("unknown module {lib}")))?;
-        let m = parse(source).map_err(|(_, msg)| (at, msg))?;
-        // Only the bundled SDK schema may stand in for raw auth contexts.
-        c.has_auth_context |= lib == "OzAccountTypes";
+        let package = member(&lib, true).ok_or_else(|| (at, format!("unknown module {lib}")))?;
+        let m = parse(package.source).map_err(|(_, msg)| (at, msg))?;
+        c.has_auth_context |= m.has_auth_context;
         // A schema-only module has no operations to authorize or initialize.
         let types_only = m.functions.is_empty() && m.storage.is_empty();
         let mut rules = if types_only {
@@ -84,38 +72,43 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
         };
         let mut exports = BTreeSet::new();
         for (_, item, pos) in c.exports.iter().filter(|(n, _, _)| n == &alias) {
-            let list = if item == "Governor" && lib == "OzGovernor" {
-                m.functions
-                    .iter()
-                    .filter(|f| {
-                        f.public && !matches!(f.name.as_str(), "__constructor" | "timelock")
-                    })
-                    .map(|f| f.name.as_str())
-                    .collect()
-            } else if item == "AccessControl" && lib == "OzAccess" {
-                m.functions
-                    .iter()
-                    .filter(|f| f.public && f.name != "__constructor")
-                    .map(|f| f.name.as_str())
-                    .collect()
-            } else if item == "NonFungibleToken" && lib == "OzNft" {
-                vec![
-                    "balance",
-                    "owner_of",
-                    "transfer",
-                    "transfer_from",
-                    "approve",
-                    "approve_for_all",
-                    "get_approved",
-                    "is_approved_for_all",
-                    "name",
-                    "symbol",
-                    "token_uri",
-                ]
-            } else if item == "SEP41" {
-                SEP41.to_vec()
-            } else {
-                vec![item.as_str()]
+            let group = package
+                .groups
+                .iter()
+                .find(|(name, _)| name == item)
+                .map(|(_, methods)| *methods);
+            let interface;
+            let list: Vec<&str> = match group {
+                Some(methods) if methods.starts_with('*') => {
+                    let excluded = methods.strip_prefix("*!");
+                    m.functions
+                        .iter()
+                        .filter(|f| {
+                            f.public
+                                && f.name != "__constructor"
+                                && Some(f.name.as_str()) != excluded
+                        })
+                        .map(|f| f.name.as_str())
+                        .collect()
+                }
+                Some(methods) => methods.split(',').collect(),
+                None => {
+                    if let Some((_, path)) = INTERFACE_GROUPS.iter().find(|(name, _)| name == item)
+                    {
+                        // Export names come from the same client interface used by callers.
+                        interface = parse(&format!("contract Client {{ use {path} }}"))?;
+                        if interface.interfaces.is_empty() {
+                            return Err((*pos, format!("empty interface group {item}")));
+                        }
+                        interface
+                            .interfaces
+                            .values()
+                            .map(|f| f.name.as_str())
+                            .collect()
+                    } else {
+                        vec![item.as_str()]
+                    }
+                }
             };
             for method in list {
                 if !exports.insert(method.to_string())
@@ -134,19 +127,8 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
         let mut names = BTreeMap::new();
         for (n, mut st) in m.storage {
             let id = format!("${alias}_{n}");
-            // The OZ ledger must address existing SDK entries after upgrades.
-            // Preserve its explicit keys and still reject collisions below.
-            if !matches!(
-                lib.as_str(),
-                "OzFungible"
-                    | "OzAccess"
-                    | "OzCountries"
-                    | "OzOwnable"
-                    | "OzTokenBinder"
-                    | "OzNft"
-                    | "OzVotes"
-                    | "OzGovernor"
-            ) {
+            // Packages implementing an existing ledger schema can retain its keys.
+            if !package.fixed_keys {
                 st.key = format!("{alias}_{}", st.key);
             }
             st.at = at;

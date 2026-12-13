@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    interface Asset {
-        fn decimals() -> u32
-        fn balance(account: Address) -> i128
-        fn transfer(from: Address, to: Address, amount: i128)
-        fn transfer_from(spender: Address, from: Address, to: Address, amount: i128)
-    }
+    use stellar/token { Token }
     struct Exchange { assets: i128, shares: i128 }
     error VaultAssetAddressNotSet = 400
     error VaultInvalidAssetsAmount = 403
@@ -23,12 +18,12 @@
     instance offset: u32 key ['VirtualDecimalsOffset']
     pub view fn query_asset() -> Address { return require underlying else VaultAssetAddressNotSet }
     pub fn decimals() -> u32 {
-        let base = call Asset(query_asset()).decimals()
+        let base = call Token(query_asset()).decimals()
         let extra = offset ?? 0
         check base <= 4294967295 - extra else VaultOverflow
         return base + extra
     }
-    pub fn total_assets() -> i128 { return call Asset(query_asset()).balance(self) }
+    pub fn total_assets() -> i128 { return call Token(query_asset()).balance(self) }
     view fn maximum() -> i128 { return 170141183460469231731687303715884105727i128 }
     // The constructor caps the offset at ten. These powers fit in the
     // immediate representation, including 10^10.
@@ -113,9 +108,9 @@
     fn receive(operator: Address, from: Address, receiver: Address, assets: i128, shares: i128) {
         check shares <= available() else VaultOverflow
         let paid = if operator == from {
-            call Asset(query_asset()).transfer(from, self, assets)
+            call Token(query_asset()).transfer(from, self, assets)
         } else {
-            call Asset(query_asset()).transfer_from(operator, from, self, assets)
+            call Token(query_asset()).transfer_from(operator, from, self, assets)
         }
         token.issue_shares(receiver, shares)
         emit(topics: ['deposit', operator, from, receiver], data: Exchange(assets, shares))
@@ -139,7 +134,7 @@
     }
     fn release(operator: Address, receiver: Address, owner: Address, assets: i128, shares: i128) {
         token.redeem_shares(owner, operator, shares)
-        call Asset(query_asset()).transfer(self, receiver, assets)
+        call Token(query_asset()).transfer(self, receiver, assets)
         emit(topics: ['withdraw', operator, receiver, owner], data: Exchange(assets, shares))
     }
     pub fn withdraw(assets: i128, receiver: Address, owner: Address, operator: Address) -> i128 {

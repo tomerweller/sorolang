@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/fungible-pausable.
 contract PausableToken {
-    module token = OzFungible()
+    module token = openzeppelin/token/Fungible()
     policy token {
         when !paused() else EnforcedPause: issue_shares, redeem_shares, move_authorized
         always: set_metadata, total_supply, balance, approve

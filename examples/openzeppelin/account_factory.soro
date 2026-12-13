@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/multisig-smart-account/factory.
 contract AccountFactory {
-    module types = OzAccountTypes()
-    module checks = OzSigners()
+    module types = openzeppelin/accounts/AccountTypes()
+    module checks = openzeppelin/accounts/Signers()
     policy checks { always: validate_unique }
     instance pinned: Bytes32 key ['AccountWasmHash']
     init(account_wasm_hash: Bytes32) {

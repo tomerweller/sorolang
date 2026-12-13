@@ -5,7 +5,13 @@ title: Modules and policies
 ```soro example=harbor.soro
 ```
 
-`module token = Fungible()` expands a bundled implementation into this contract. It shares the host invocation and needs no separate deployment. `Harbor` pauses transfers, burns and minting while still allowing approvals.
+`module token = soro/token/Fungible()` expands a bundled implementation into this contract. It shares the host invocation and needs no separate deployment. `Harbor` pauses transfers, burns and minting while still allowing approvals.
+
+## Package imports
+
+The first path segment selects the package. `stellar` supplies [client interfaces](/library/tokens/#stellar-clients) and authentication schemas, `soro` contains reusable contract components, and `openzeppelin` contains OpenZeppelin implementations.
+
+Use `use stellar/token { Token }` to bring declarations into the contract's scope. For a stateful module with its own policy, write `module token = openzeppelin/token/Fungible()`. Run `soro modules` for paths and short names. `OzFungible()` and `openzeppelin/token/Fungible()` select the same implementation; `Fungible()` selects `soro/token/Fungible()`.
 
 ## Initialize
 

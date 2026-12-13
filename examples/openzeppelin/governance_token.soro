@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Both v0.8.0 fungible-governor examples use the same token implementation.
 contract GovernanceToken {
-    use OzVotingToken
+    use openzeppelin/governance { VotingToken }
     init(owner: Address) {
         token.init()
         votes.init()

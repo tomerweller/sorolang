@@ -20,8 +20,8 @@ two modules. The report shows the effects of the functions after expansion.
 2. [syntax.rs](syntax.rs) defines the syntax tree and parses statements and tests.
    The [lexer](syntax/lexer.rs), [declaration parser](syntax/declarations.rs)
    and [expression parser](syntax/expressions.rs) share source offsets.
-   [modules.rs](modules.rs) expands the bundled
-   [standard library](../stdlib/), resolves exports and inserts policy guards.
+   [modules.rs](modules.rs) expands the
+   [bundled packages](../packages/), resolves exports and inserts policy guards.
 3. [ir.rs](ir.rs) checks statements, computes transitive effects and rejects
    recursion. See [type rules](ir/types.rs) and [expression checking](ir/expressions.rs).
    `analyze` reports this checked representation.

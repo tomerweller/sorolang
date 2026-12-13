@@ -4,11 +4,8 @@ fn run() -> Result<(), String> {
     let usage = "usage: soro new DIR | soro modules | soro lean-host | soro build [FILE.soro] [--protocol 28|30] [--out FILE.wasm] | soro <check|test|fmt|analyze|emit-lean|lean-assumptions> [FILE.soro] [--shared (emit-lean only)]";
     let cmd = args.next().ok_or(usage)?;
     if cmd == "modules" && args.len() == 0 {
-        for (name, path) in soro::bundled_modules() {
-            println!("{name}\t{path}");
-        }
-        for (name, path) in soro::bundled_extensions() {
-            println!("{name}\t{path}");
+        for (import, name, path) in soro::package_members() {
+            println!("{name}\t{path}\t{import}");
         }
         return Ok(());
     }

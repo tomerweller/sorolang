@@ -65,7 +65,7 @@ fn reject_incomplete_policies_and_hidden_access() {
 #[test]
 fn existing_modules_require_constructorless_contracts() {
     let upgrade = include_str!("../examples/openzeppelin/lazy_v2.soro");
-    assert!(soro::compile(&upgrade.replace("OzAccess(existing)", "OzAccess()")).is_err());
+    assert!(soro::compile(&upgrade.replace("Access(existing)", "Access()")).is_err());
     assert!(soro::compile(&upgrade.replace("struct Score", "init() {} struct Score")).is_err());
 }
 
@@ -139,16 +139,23 @@ fn ordered_specializations() {
     );
 }
 #[test]
-fn module_registry_covers_the_standard_library() {
+fn package_registry_covers_all_sources() {
     use std::collections::BTreeSet;
-    let files = std::fs::read_dir("stdlib")
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "soro"))
-        .collect::<BTreeSet<_>>();
+    fn sources(dir: &std::path::Path, files: &mut BTreeSet<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, files);
+            } else if path.extension().is_some_and(|ext| ext == "soro") {
+                files.insert(path);
+            }
+        }
+    }
+    let mut files = BTreeSet::new();
+    sources(std::path::Path::new("packages"), &mut files);
     let mut names = BTreeSet::new();
     let mut registered = BTreeSet::new();
-    for (name, file) in soro::bundled_modules() {
+    for (name, file) in soro::bundled_modules().chain(soro::bundled_extensions()) {
         assert!(names.insert(name), "duplicate module: {name}");
         assert!(
             registered.insert(std::path::PathBuf::from(file)),
@@ -156,24 +163,57 @@ fn module_registry_covers_the_standard_library() {
         );
     }
     assert_eq!(registered, files);
-    let files = std::fs::read_dir("stdlib/extensions")
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .collect::<BTreeSet<_>>();
-    let mut extensions = BTreeSet::new();
-    for (name, file) in soro::bundled_extensions() {
-        assert!(names.insert(name));
-        assert!(extensions.insert(std::path::PathBuf::from(file)));
-    }
-    assert_eq!(extensions, files);
+}
+
+#[test]
+fn qualified_imports_preserve_code_and_reject_wrong_packages() {
+    let source = include_str!("../examples/harbor.soro");
+    let short = source
+        .replace("soro/security/", "")
+        .replace("soro/token/", "");
+    assert_eq!(
+        soro::compile(source).unwrap(),
+        soro::compile(&short).unwrap()
+    );
+    let swap = include_str!("../examples/swap.soro");
+    let inline = swap.replace(
+        "use stellar/token { Token }",
+        "interface Token { fn transfer(from: Address, to: Address, amount: i128) }",
+    );
+    assert_eq!(
+        soro::compile(swap).unwrap(),
+        soro::compile(&inline).unwrap()
+    );
+    assert!(soro::compile(&swap.replace("stellar/token", "unknown/token")).is_err());
+    assert!(soro::compile(&source.replace("soro/security", "stellar/security")).is_err());
+}
+
+#[test]
+fn stellar_auth_context_is_independent_of_account_policies() {
+    let src = "contract Custom {
+        use stellar/auth { AuthContext }
+        pub fn __check_auth(p: Bytes32, s: Bytes64, c: Vec<Context>) {
+            check len(c) > 0 else trap
+        }
+    }";
+    soro::compile(src).unwrap();
+    assert!(soro::compile(&src.replace("stellar/auth", "openzeppelin/accounts")).is_err());
+    assert!(soro::compile(&src.replace("AuthContext }", "AuthContext, AuthContext }")).is_err());
 }
 
 #[test]
 fn extensions_share_hooks_but_reject_collisions() {
-    let example = include_str!("../examples/openzeppelin/auditor.soro");
-    soro::compile(example).unwrap();
+    let qualified = include_str!("../examples/openzeppelin/auditor.soro");
+    let example = qualified.replace("use openzeppelin/confidential { Auditor }", "use OzAuditor");
+    assert_eq!(
+        soro::compile(qualified).unwrap(),
+        soro::compile(&example).unwrap()
+    );
     for broken in [
-        example.replace("use OzAuditor", "use OzAuditor use OzAuditor"),
+        example.replace(
+            "use OzAuditor",
+            "use OzAuditor use openzeppelin/confidential { Auditor }",
+        ),
         example.replace("use OzAuditor", "use Unknown"),
         example.replace("fn authorize", "fn missing"),
         example.replace("use OzAuditor", "use OzAuditor fn validate() {}"),

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, multisig-smart-account/webauthn-verifier.
 contract WebauthnVerifier {
-    use OzWebauthnVerifier
+    use openzeppelin/accounts { WebauthnVerifier }
     pub view fn verify(signature_payload: Bytes, key_data: Bytes, sig_data: Bytes) -> bool {
         let raw = from_xdr(sig_data)
         check is_map(raw) && len(decode::<Fields>(raw)) == 3 else "WebAuthnSigData with correct format"

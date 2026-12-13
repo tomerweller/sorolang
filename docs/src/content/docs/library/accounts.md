@@ -2,6 +2,13 @@
 title: Accounts and compliance
 ---
 
+## Stellar authentication contexts
+
+`use stellar/auth { AuthContext }` supplies the host's typed `Vec<Context>` for `__check_auth`. It can be used independently of OpenZeppelin. `OzAccountTypes` already imports these schemas.
+
+```soro api=AuthContext
+```
+
 ## OzAccountTypes
 
 `module types = OzAccountTypes()` imports the SDK authentication schemas. It requires no constructor, exports or policy. A delegated signer names an address; an external signer also supplies bytes. Match `Context` to distinguish a call from deployment with or without constructor arguments.
@@ -13,7 +20,7 @@ Use these definitions in a [custom account](/language/auth/#custom-accounts) or 
 
 ```soro
 contract Inspect {
-    module types = OzAccountTypes()
+    use stellar/auth { AuthContext }
     pub view fn is_call(ctx: Context) -> bool {
         return match ctx {
             Contract => true,

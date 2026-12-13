@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/sac-admin-wrapper.
 contract SacAdminWrapper {
-    interface Asset {
-        fn set_admin(new_admin: Address)
-        fn set_authorized(id: Address, authorize: bool)
-        fn mint(to: Address, amount: i128)
-        fn clawback(from: Address, amount: i128)
-    }
-    use OzAccessControl
+    use stellar/asset { Asset }
+    use openzeppelin/access { AccessControl }
     error SACNotSet = 109
     instance asset: Address key ['Sac']
     init(default_admin: Address, manager: Address, sac: Address) {

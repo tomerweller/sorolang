@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    interface Asset {
-        fn authorized(account: Address) -> bool
-        fn transfer(from: Address, to: Address, amount: i128)
-    }
+    use stellar/token { Token }
+    use stellar/asset { Asset }
     interface Policy { fn is_authorized(account: Address, token: Address) -> bool }
     interface Auditor { fn get_key(auditor_id: u32) -> Bytes64 }
     interface Verifier { fn verify_proof(circuit_type: u32, public_inputs: Bytes, proof: Bytes) -> bool }
@@ -255,7 +253,7 @@
         on_move(from, to)
         check amount >= 0i128 else NegativeAmount
         let recipient = confidential_balance(to)
-        call Asset(require asset else UnderlyingAssetNotSet).transfer(from, self, amount)
+        call Token(require asset else UnderlyingAssetNotSet).transfer(from, self, amount)
         receive(to, commitment(amount))
         emit(topics: ['deposit', from, to], data: DepositEvent(amount))
     }
@@ -276,7 +274,7 @@
         b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
     }
     fn pay(to: Address, amount: i128) -> bool {
-        call Asset(require asset else UnderlyingAssetNotSet).transfer(self, to, amount)
+        call Token(require asset else UnderlyingAssetNotSet).transfer(self, to, amount)
         return true
     }
     pub fn withdraw(from: Address, to: Address, amount: i128, data: Bytes) {

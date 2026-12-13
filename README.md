@@ -11,7 +11,7 @@ Soro is a small, statically typed language for writing smart contracts on Stella
 <!-- benchmarks -->
 | Smaller WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: |
-| **57.7%** | **11.0%** | **62.2%** |
+| **57.7%** | **11.0%** | **62.3%** |
 
 Median reductions against Soroban Rust across 99 matched contracts and 3548 metered calls.
 [Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
@@ -71,7 +71,7 @@ Run these commands from the directory containing `main.soro`, or pass a `.soro` 
 | `soro check` | Compile without writing a WASM file. |
 | `soro test` | Run the contract’s test blocks locally. |
 | `soro build` | Write a sibling `.wasm` file, or choose a path with `--out FILE.wasm`. |
-| `soro modules` | List bundled module names and source paths. |
+| `soro modules` | List short names, source files and qualified package imports. |
 | `soro fmt` | Reindent in place after verifying that the compiled bytes are identical. |
 | `soro analyze` | List effects such as storage writes, authorization checks, and external calls. |
 | `soro emit-lean` | Print a standalone Lean model. Use `soro emit-lean FILE --shared` to import a common host. |
@@ -93,9 +93,9 @@ Run `cargo test --locked --test upstream` to execute the [imported cases](confor
 | Manage liquidity and lending | [Liquidity pool](examples/liquidity_pool.soro) · [Blend lending contracts](examples/blend/) |
 | Implement account policies | [Weighted multisig](examples/openzeppelin/weighted_threshold_policy.soro) · [Spending limits](examples/openzeppelin/spending_limit_policy.soro) · [WebAuthn](examples/openzeppelin/webauthn_verifier.soro) |
 | Preserve balances across an upgrade | [Token migration](examples/openzeppelin/upgradeable_v2.soro) |
-| Track voting power over time | [Voting checkpoints](stdlib/oz_votes.soro) · [Governor](examples/openzeppelin/governor.soro) |
+| Track voting power over time | [Voting checkpoints](packages/openzeppelin/oz_votes.soro) · [Governor](examples/openzeppelin/governor.soro) |
 
-Browse [all examples](examples/) and [bundled modules](stdlib/). The [design proposal](reports/Designing%20Soro%20for%20Stellar.md) also describes proposed syntax; use the reference and examples for what works today.
+Browse [all examples](examples/) and [bundled packages](packages/). Use `use stellar/token { Token }` to call a token, `module token = soro/token/Fungible()` to implement one, or `module token = openzeppelin/token/Fungible()` for OpenZeppelin-compatible storage. The [design proposal](reports/Designing%20Soro%20for%20Stellar.md) also describes proposed syntax; use the reference and examples for what works today.
 
 ## Formal verification with Lean
 
@@ -122,7 +122,7 @@ The compiler is written in Rust. Run `cargo test --locked` from the repository r
 
 | Area | Where to work |
 | --- | --- |
-| Compiler and CLI | [Pipeline and Rust API](src/) · [Bundled modules](stdlib/) |
+| Compiler and CLI | [Pipeline and Rust API](src/) · [Bundled packages](packages/) |
 | Contracts | [Examples, native tests and companion proofs](examples/) |
 | Compiler tests | [Rust integration suites and fixtures](tests/) · [Generated correctness checks](correctness/) |
 | SDK comparisons | [Benchmarks and replay](conformance/) · [Stellar](conformance/stellar-tests.txt) and [OpenZeppelin](conformance/oz-tests.txt) inventories |

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/fungible-capped.
 contract Capped {
-    module token = OzFungible()
+    module token = openzeppelin/token/Fungible()
     policy token {
         always: issue_shares, redeem_shares, move_authorized
         always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked

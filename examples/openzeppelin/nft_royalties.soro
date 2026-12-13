@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/nft-royalties.
 contract NftRoyalties {
-    use OzNftRoyalties
-    use OzAccessControl
-    module nft = OzNft()
+    use openzeppelin/token { NftRoyalties }
+    use openzeppelin/access { AccessControl }
+    module nft = openzeppelin/token/Nft()
     policy nft {
         always: balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all,
             get_approved, mint_with_id, burn, burn_from

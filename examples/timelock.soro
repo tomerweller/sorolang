@@ -1,5 +1,5 @@
 contract Timelock {
-    interface Token { fn transfer(from: Address, to: Address, amount: i128) }
+    use stellar/token { Token }
     enum TimeBoundKind { Before, After }
     struct TimeBound { kind: TimeBoundKind, timestamp: u64 }
     struct ClaimableBalance { token: Address, amount: i128, claimants: Vec<Address>, time_bound: TimeBound }

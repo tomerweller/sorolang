@@ -20,10 +20,10 @@ individual percentage reductions.
 
 | Suite | Pairs | Smaller WASM | Median byte reduction | Fewer source lines | Median line reduction |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Stellar | 42 | 42 | 55.1% | 42 | 62.7% |
+| Stellar | 42 | 42 | 55.1% | 42 | 63.5% |
 | OpenZeppelin | 54 | 54 | 59.0% | 54 | 60.5% |
-| Blend | 3 | 3 | 40.7% | 3 | 72.5% |
-| All | 99 | 99 | 57.7% | 99 | 62.2% |
+| Blend | 3 | 3 | 40.7% | 3 | 72.6% |
+| All | 99 | 99 | 57.7% | 99 | 62.3% |
 
 The 99 comparisons total 593,612 Soro bytes and 1,386,681 Rust bytes.
 These are upstream cases, not unique binaries: some workspaces reuse the
@@ -35,7 +35,7 @@ metadata are not identical across all pairs.
 Source counts cover the inventory's `.soro` file and the corresponding
 crate's Rust `src` files, excluding separate tests, comments, blank lines
 and imported libraries on both sides. OpenZeppelin contracts use
-[bundled extensions](../stdlib/extensions/) for shared implementations.
+[bundled extensions](../packages/openzeppelin/extensions/) for shared implementations.
 
 **CPU:** 3,547 of 3,548 metered calls used fewer modeled instructions in Soro.
 The TTL check tied. The median reduction was 11.0% across 245 Stellar,

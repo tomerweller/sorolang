@@ -1,8 +1,5 @@
 contract Pool {
-    interface Asset {
-        fn balance(id: Address) -> i128
-        fn transfer(from: Address, to: Address, amount: i128)
-    }
+    use stellar/token { Token }
     instance x: Address key ['TokenA']
     instance y: Address key ['TokenB']
     instance total: i128 key ['TotalShares']
@@ -34,10 +31,10 @@ contract Pool {
         check take_a > 0i128 && take_b > 0i128 else trap
         let left = require x else trap
         let right = require y else trap
-        call Asset(left).transfer(to, self, take_a)
-        call Asset(right).transfer(to, self, take_b)
-        let ca = call Asset(left).balance(self)
-        let cb = call Asset(right).balance(self)
+        call Token(left).transfer(to, self, take_a)
+        call Token(right).transfer(to, self, take_b)
+        let ca = call Token(left).balance(self)
+        let cb = call Token(right).balance(self)
         let old = require total else trap
         let next = if first { sqrt(ca * cb) } else { min(ca * old / a, cb * old / b) }
         shares[to] = balance_shares(to) + (next - old)
@@ -61,13 +58,13 @@ contract Pool {
         check cost <= in_max else trap
         let left = require x else trap
         let right = require y else trap
-        call Asset(if buy_a { right } else { left }).transfer(to, self, cost)
-        let ca = call Asset(left).balance(self)
-        let cb = call Asset(right).balance(self)
+        call Token(if buy_a { right } else { left }).transfer(to, self, cost)
+        let ca = call Token(left).balance(self)
+        let cb = call Token(right).balance(self)
         let oa = if buy_a { out } else { 0i128 }
         let ob = if buy_a { 0i128 } else { out }
         check factor(ca,a,oa) * factor(cb,b,ob) >= (1000i128 * a) * (1000i128 * b) else trap
-        call Asset(if buy_a { left } else { right }).transfer(self, to, out)
+        call Token(if buy_a { left } else { right }).transfer(self, to, out)
         let next_a = ca - oa
         let next_b = cb - ob
         check next_a > 0i128 && next_b > 0i128 else trap
@@ -81,16 +78,16 @@ contract Pool {
         check owned >= share_amount else trap
         let left = require x else trap
         let right = require y else trap
-        let ca = call Asset(left).balance(self)
-        let cb = call Asset(right).balance(self)
+        let ca = call Token(left).balance(self)
+        let cb = call Token(right).balance(self)
         let old = require total else trap
         let oa = ca * share_amount / old
         let ob = cb * share_amount / old
         check oa >= min_a && ob >= min_b else trap
         shares[to] = owned - share_amount
         total = old - share_amount
-        call Asset(left).transfer(self, to, oa)
-        call Asset(right).transfer(self, to, ob)
+        call Token(left).transfer(self, to, oa)
+        call Token(right).transfer(self, to, ob)
         ra = ca - oa
         rb = cb - ob
         return pair(oa, ob)

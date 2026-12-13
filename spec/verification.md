@@ -49,7 +49,7 @@ for other proof rules and how to rerun one companion file.
 
 [fungible_pausable.spec.lean](../examples/openzeppelin/fungible_pausable.spec.lean) verifies the generated
 [PausableToken](../examples/openzeppelin/fungible_pausable.soro) model, including
-the [OzFungible ledger](../stdlib/oz_fungible.soro) expanded by the compiler.
+the [OzFungible ledger](../packages/openzeppelin/oz_fungible.soro) expanded by the compiler.
 The parent chooses mint authority and pause rules. Those claims do not apply
 to other compositions or to the module's internal untracked operations.
 

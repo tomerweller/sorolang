@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    interface Token { fn balance(account: Address) -> i128 }
+    use stellar/token { Token }
     enum IdentityType { Individual, Organization }
     union IndividualCountryRelation {
         Residence(u32), Citizenship(u32), SourceOfFunds(u32), TaxResidency(u32), Custom(Symbol, u32)

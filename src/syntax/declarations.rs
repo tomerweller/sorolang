@@ -1,5 +1,14 @@
 use super::*;
 impl Parser<'_> {
+    fn import_path(&mut self) -> Result<String> {
+        let mut path = self.ident()?;
+        while self.eat("/") {
+            path.push('/');
+            path.push_str(&self.ident()?);
+        }
+        Ok(path)
+    }
+
     fn event(&mut self, c: &mut Contract, at: usize) -> Result<()> {
         let name = self.ident()?;
         self.document(c, at, format!("event {name}"))?;
@@ -92,18 +101,35 @@ impl Parser<'_> {
         while !self.eat("}") {
             let at = self.at();
             if self.eat("use") {
-                let name = self.ident()?;
-                if !used.insert(name.clone()) {
-                    return Err((at, format!("duplicate extension {name}")));
+                let path = self.import_path()?;
+                let mut names = vec![];
+                if self.eat("{") {
+                    loop {
+                        names.push(format!("{path}/{}", self.ident()?));
+                        if !self.eat(",") {
+                            self.need("}")?;
+                            break;
+                        }
+                    }
+                } else {
+                    names.push(path);
                 }
-                let source = crate::modules::extension(&name)
-                    .ok_or_else(|| (at, format!("unknown extension {name}")))?;
                 // Extensions are bundled contract members. Parse them in the
                 // caller's scope, including normal collision and policy checks.
-                let mut tokens = lex(source).map_err(|(_, msg)| (at, msg))?;
-                tokens.pop(); // EOF belongs to the enclosing contract.
-                self.tokens
-                    .splice(self.pos..self.pos, tokens.into_iter().map(|(t, _)| (t, at)));
+                let mut imports = vec![];
+                for name in names {
+                    let member = crate::modules::member(&name, false)
+                        .ok_or_else(|| (at, format!("unknown extension {name}")))?;
+                    if !used.insert(member.path) {
+                        return Err((at, format!("duplicate extension {name}")));
+                    }
+                    // Only the bundled SDK schema can stand in for raw host contexts.
+                    c.has_auth_context |= member.path == "stellar/auth/AuthContext";
+                    let mut tokens = lex(member.source).map_err(|(_, msg)| (at, msg))?;
+                    tokens.pop();
+                    imports.extend(tokens.into_iter().map(|(t, _)| (t, at)));
+                }
+                self.tokens.splice(self.pos..self.pos, imports);
                 continue;
             }
             if self.eat("event") {
@@ -113,7 +139,7 @@ impl Parser<'_> {
             if self.eat("module") {
                 let alias = self.ident()?;
                 self.need("=")?;
-                let lib = self.ident()?;
+                let lib = self.import_path()?;
                 self.need("(")?;
                 let existing = self.eat("existing");
                 self.need(")")?;

@@ -1,0 +1,9 @@
+    // Stellar Asset Contract administration and authorization.
+    interface Asset {
+        fn admin() -> Address
+        fn set_admin(new_admin: Address)
+        fn authorized(id: Address) -> bool
+        fn set_authorized(id: Address, authorize: bool)
+        fn mint(to: Address, amount: i128)
+        fn clawback(from: Address, amount: i128)
+    }

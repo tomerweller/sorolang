@@ -1,0 +1,39 @@
+# kind path short-name source [fixed-keys] [group=methods]
+module token/Fungible OzFungible oz_fungible.soro fixed-keys
+module access/Access OzAccess oz_access.soro fixed-keys AccessControl=*
+module identity/Countries OzCountries oz_countries.soro fixed-keys
+module access/Ownable OzOwnable oz_ownable.soro fixed-keys
+module token/TokenBinder OzTokenBinder oz_token_binder.soro fixed-keys
+module accounts/AccountTypes OzAccountTypes oz_account_types.soro
+module accounts/Signers OzSigners oz_signers.soro
+module token/Nft OzNft oz_nft.soro fixed-keys NonFungibleToken=balance,owner_of,transfer,transfer_from,approve,approve_for_all,get_approved,is_approved_for_all,name,symbol,token_uri
+module governance/Votes OzVotes oz_votes.soro fixed-keys
+module governance/Governor OzGovernor oz_governor.soro fixed-keys Governor=*!timelock
+use access/AccessControl OzAccessControl extensions/access_control.soro
+use confidential/AllowlistPolicy OzAllowlistPolicy extensions/allowlist_policy.soro
+use confidential/Auditor OzAuditor extensions/auditor.soro
+use identity/ClaimIssuer OzClaimIssuer extensions/claim_issuer.soro
+use identity/ClaimTopicsAndIssuers OzClaimTopicsAndIssuers extensions/claim_topics_and_issuers.soro
+use compliance/Compliance OzCompliance extensions/compliance.soro
+use compliance/ComplianceInitialLockupPeriod OzComplianceInitialLockupPeriod extensions/compliance_initial_lockup_period.soro
+use compliance/ComplianceMaxBalance OzComplianceMaxBalance extensions/compliance_max_balance.soro
+use compliance/ComplianceSupplyLimit OzComplianceSupplyLimit extensions/compliance_supply_limit.soro
+use compliance/ComplianceTimeTransfersLimits OzComplianceTimeTransfersLimits extensions/compliance_time_transfers_limits.soro
+use compliance/ComplianceTransferAllow OzComplianceTransferAllow extensions/compliance_transfer_allow.soro
+use confidential/CompliantToken OzCompliantToken extensions/compliant_token.soro
+use accounts/FeeForwarderPermissioned OzFeeForwarderPermissioned extensions/fee_forwarder_permissioned.soro
+use token/FungibleAllowlist OzFungibleAllowlist extensions/fungible_allowlist.soro
+use token/FungibleBlocklist OzFungibleBlocklist extensions/fungible_blocklist.soro
+use token/FungibleVault OzFungibleVault extensions/fungible_vault.soro
+use identity/Identity OzIdentity extensions/identity.soro
+use identity/IdentityRegistry OzIdentityRegistry extensions/identity_registry.soro
+use identity/IdentityVerifier OzIdentityVerifier extensions/identity_verifier.soro
+use accounts/MultisigAccount OzMultisigAccount extensions/multisig_account.soro
+use token/NftConsecutive OzNftConsecutive extensions/nft_consecutive.soro
+use token/NftEnumerable OzNftEnumerable extensions/nft_enumerable.soro
+use token/NftRoyalties OzNftRoyalties extensions/nft_royalties.soro
+use token/RwaToken OzRwaToken extensions/rwa_token.soro
+use accounts/SpendingLimitPolicy OzSpendingLimitPolicy extensions/spending_limit_policy.soro
+use governance/VotingToken OzVotingToken extensions/voting_token.soro
+use accounts/WebauthnVerifier OzWebauthnVerifier extensions/webauthn_verifier.soro
+use accounts/WeightedThresholdPolicy OzWeightedThresholdPolicy extensions/weighted_threshold_policy.soro

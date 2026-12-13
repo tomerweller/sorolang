@@ -411,7 +411,7 @@
       53
     ],
     "atomic_swap": [
-      21,
+      19,
       51
     ],
     "auth": [
@@ -491,7 +491,7 @@
       37
     ],
     "liquidity_pool": [
-      94,
+      91,
       254
     ],
     "logging": [
@@ -527,7 +527,7 @@
       14
     ],
     "privacy-pools/contract": [
-      141,
+      138,
       233
     ],
     "simple_account": [
@@ -587,7 +587,7 @@
       64
     ],
     "examples/fee-forwarder-permissionless": [
-      32,
+      28,
       37
     ],
     "examples/fungible-allowlist": [
@@ -755,7 +755,7 @@
       147
     ],
     "examples/sac-admin-wrapper": [
-      37,
+      32,
       38
     ],
     "examples/timelock-controller": [
@@ -783,7 +783,7 @@
       46
     ],
     "blend/backstop": [
-      443,
+      440,
       1411
     ],
     "blend/factory": [
@@ -791,7 +791,7 @@
       168
     ],
     "blend/pool": [
-      900,
+      896,
       3269
     ]
   },
@@ -3424,7 +3424,7 @@
   "nativeCount": 3395,
   "summary": {
     "modules": "57.7%",
-    "lines": "62.2%",
+    "lines": "62.3%",
     "cpu": "11.0%"
   }
 }

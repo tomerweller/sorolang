@@ -18,7 +18,7 @@ Each trader commits to the assets, their offer and their own minimum receipt. Th
 
 ## Custom accounts
 
-The host calls `pub fn __check_auth(payload: Bytes32, signatures: T, contexts: Vec<Val>)` with no result. The contract chooses the signature type. Import [OzAccountTypes](/library/accounts/#ozaccounttypes) to use `Vec<Context>` instead. A successful return accepts authorization; reject invalid inputs before returning.
+The host calls `pub fn __check_auth(payload: Bytes32, signatures: T, contexts: Vec<Val>)` with no result. The contract chooses the signature type. Import [Stellar authentication contexts](/library/accounts/#stellar-authentication-contexts) to use `Vec<Context>` instead. A successful return accepts authorization; reject invalid inputs before returning.
 
 ```soro example=modular_account.soro
 ```

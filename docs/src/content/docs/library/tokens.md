@@ -4,6 +4,29 @@ title: Token modules
 
 The listings below come from the bundled source. They show schemas, error codes, constructors and public signatures. Use [module policies](/language/modules/) to control which operations run and exports to choose the external API.
 
+## Stellar clients
+
+Use `stellar/token` to call an existing SEP-41 token with ordinary address recipients. Use `stellar/asset` for Stellar Asset Contract administration. These interfaces add no entry points or storage.
+
+```soro
+contract Portfolio {
+    use stellar/token { Token }
+    use stellar/asset { Asset }
+
+    pub fn authorized_balance(asset: Address, owner: Address) -> i128 {
+        return if call Asset(asset).authorized(owner) {
+            call Token(asset).balance(owner)
+        } else { 0i128 }
+    }
+}
+```
+
+```soro api=Token
+```
+
+```soro api=Asset
+```
+
 ## Fungible
 
 `Fungible()` initializes the administrator and credits the initial supply. It uses seven decimals, the name “Soro Dollar” and symbol `SRD`. The owner authorizes minting. Transfers authorize the sender; delegated transfers and burns use the spender's allowance. An allowance is valid through its expiration ledger.

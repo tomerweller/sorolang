@@ -1,7 +1,5 @@
 contract Swap {
-    interface Token {
-        fn transfer(from: Address, to: Address, amount: i128)
-    }
+    use stellar/token { Token }
     error TooLittleB = 1
     error TooLittleA = 2
 

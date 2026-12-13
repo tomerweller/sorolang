@@ -1,8 +1,5 @@
 contract PrivacyPools {
-    interface Token {
-        fn balance(id: Address) -> i128
-        fn transfer(from: Address, to: Address, amount: i128)
-    }
+    use stellar/token { Token }
     interface Verifier {
         fn verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: Vec<u256>) -> bool
     }
