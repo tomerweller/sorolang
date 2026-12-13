@@ -131,7 +131,9 @@ impl Lower<'_> {
                 });
                 self.ops.push(Op::Convert(Conversion::Narrow));
             }
-            "@empty_map" | "@empty_indices" | "@empty_weights" => self.host("map_new"),
+            "@empty_map" | "@empty_indices" | "@empty_weights" | "@empty_address_lists" => {
+                self.host("map_new")
+            }
             "@as_u64" => {
                 let v = self.slot();
                 self.expr(&a[0])?;
@@ -304,6 +306,7 @@ impl Lower<'_> {
                 self.push(I::LocalGet(v))
             }
             "ledger_timestamp" => self.host("get_ledger_timestamp"),
+            "network_id" => self.host("get_ledger_network_id"),
             "unit" | "@void_val" => self.push(I::I64Const(2)),
             "@vec" | "@pair" | "@values" => {
                 self.host("vec_new");

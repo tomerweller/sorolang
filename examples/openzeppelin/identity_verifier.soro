@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/identity-verifier.
+contract IdentityVerifier {
+    module roles = OzAccess()
+    policy roles {
+        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
+            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
+    }
+    export AccessControl from roles
+    struct Claim { topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String }
+    struct Requirements { identity: Address, issuers: AddressListMap }
+    struct Candidates { identity: Address, topic: u32, ids: Vec<Bytes32>, valid: bool }
+    interface Registry {
+        fn stored_identity(account: Address) -> Address
+        fn get_recovered_to(old_account: Address) -> Option<Address>
+    }
+    interface Topics { fn get_claim_topics_and_issuers() -> AddressListMap }
+    interface Claims {
+        fn get_claim_ids_by_topic(topic: u32) -> Vec<Bytes32>
+        fn get_claim(claim_id: Bytes32) -> Claim
+    }
+    interface Issuer {
+        fn is_claim_valid(identity: Address, claim_topic: u32, scheme: u32, sig_data: Bytes, claim_data: Bytes)
+    }
+    error IdentityVerificationFailed = 304
+    error ClaimTopicsAndIssuersNotSet = 310
+    error IdentityRegistryStorageNotSet = 311
+    instance registry: Address key ['IdentityRegistryStorage']
+    instance topics: Address key ['ClaimTopicsAndIssuers']
+    init(admin: Address, manager: Address, identity_registry_storage: Address, claim_topics_and_issuers: Address) {
+        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        set_registry(identity_registry_storage)
+        set_topics(claim_topics_and_issuers)
+    }
+    fn authorize() {
+        let admin = get_admin()
+        check is_some(admin) else AdminNotSet
+        auth unwrap(admin)
+    }
+    fn set_registry(addr: Address) {
+        registry = addr
+        emit(topics: ['identity_registry_storage_set', addr], data: empty_map())
+    }
+    fn set_topics(addr: Address) {
+        topics = addr
+        emit(topics: ['claim_topics_and_issuers_set', addr], data: empty_map())
+    }
+    pub fn set_identity_registry_storage(identity_registry_storage: Address, _operator: Address) {
+        authorize()
+        set_registry(identity_registry_storage)
+    }
+    pub fn set_claim_topics_and_issuers(claim_topics_and_issuers: Address, _operator: Address) {
+        authorize()
+        set_topics(claim_topics_and_issuers)
+    }
+    pub view fn identity_registry_storage() -> Address { return require registry else IdentityRegistryStorageNotSet }
+    pub view fn claim_topics_and_issuers() -> Address { return require topics else ClaimTopicsAndIssuersNotSet }
+    pub fn recovery_target(old_account: Address) -> Option<Address> {
+        return call Registry(identity_registry_storage()).get_recovered_to(old_account)
+    }
+    fn validate(identity: Address, topic: u32, issuer: Address, id: Bytes32) -> bool {
+        let claim = call Claims(identity).get_claim(id)
+        return claim.topic == topic && claim.issuer == issuer &&
+            match try call Issuer(issuer).is_claim_valid(identity, topic, claim.scheme, claim.signature, claim.data) {
+                Ok => true, ContractError => false, InvokeError => false, DecodeError => false
+            }
+    }
+    fn candidate(s: Candidates, issuer: Address) -> Candidates {
+        let id = keccak256(concat(to_xdr(issuer), slice(to_xdr(s.topic), 4, 8)))
+        let valid = contains(s.ids, id) && validate(s.identity, s.topic, issuer, id)
+        return Candidates(s.identity, s.topic, s.ids, valid)
+    }
+    fn check_issuer(s: Candidates, issuer: Address, i: u32) -> Candidates {
+        return if s.valid { s } else { candidate(s, issuer) }
+    }
+    fn check_topic(r: Requirements, topic: u32, i: u32) -> Requirements {
+        let issuers = lookup(r.issuers, topic, empty_vec::<Address>())
+        let ids = call Claims(r.identity).get_claim_ids_by_topic(topic)
+        // The upstream verifier fails on the last rejected issuer. An empty
+        // issuer list has no such rejection, and a later issuer may succeed.
+        let result = fold(issuers, Candidates(r.identity, topic, ids, false), check_issuer)
+        check len(issuers) == 0 || result.valid else IdentityVerificationFailed
+        return r
+    }
+    pub fn verify_identity(account: Address) {
+        let identity = call Registry(identity_registry_storage()).stored_identity(account)
+        let requirements = call Topics(claim_topics_and_issuers()).get_claim_topics_and_issuers()
+        let result = fold(keys(requirements), Requirements(identity, requirements), check_topic)
+    }
+}

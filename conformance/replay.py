@@ -66,6 +66,11 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/rwa/identity-registry", "openzeppelin/identity_registry", "IdentityRegistryContract"),
+        ("examples/rwa/identity", "openzeppelin/identity", "IdentityContract"),
+        ("examples/rwa/identity-verifier", "openzeppelin/identity_verifier", "IdentityVerifierContract"),
+        ("examples/rwa/claim-topics-and-issuers", "openzeppelin/claim_topics_and_issuers", "ClaimTopicsAndIssuersContract"),
+        ("examples/rwa/claim-issuer", "openzeppelin/claim_issuer", "ClaimIssuerContract"),
         ("examples/rwa/compliance", "openzeppelin/compliance", "ComplianceContract"),
         ("examples/rwa/compliance-country-allow", "openzeppelin/compliance_country_allow", "CountryAllowContract"),
         ("examples/rwa/compliance-country-restrict", "openzeppelin/compliance_country_restrict", "CountryRestrictContract"),

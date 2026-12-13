@@ -19,17 +19,23 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         _ if name.starts_with("Option<") => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
             value_type: Box::new(ty(c, &name[7..name.len() - 1], at)?),
         })),
-        "AmountMap" | "IndexMap" | "WeightMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
-            key_type: Box::new(if name != "AmountMap" {
-                ScSpecTypeDef::U32
-            } else {
-                ScSpecTypeDef::Address
-            }),
-            value_type: Box::new(if name == "WeightMap" {
-                ScSpecTypeDef::U64
-            } else {
-                ScSpecTypeDef::I128
-            }),
+        "AmountMap" | "IndexMap" | "WeightMap" | "AddressListMap" => {
+            ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
+                key_type: Box::new(if name != "AmountMap" {
+                    ScSpecTypeDef::U32
+                } else {
+                    ScSpecTypeDef::Address
+                }),
+                value_type: Box::new(match name {
+                    "WeightMap" => ScSpecTypeDef::U64,
+                    "AddressListMap" => ty(c, "Vec<Address>", at)?,
+                    _ => ScSpecTypeDef::I128,
+                }),
+            }))
+        }
+        "StringMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
+            key_type: Box::new(ScSpecTypeDef::Symbol),
+            value_type: Box::new(ScSpecTypeDef::String),
         })),
         "Unit" => ScSpecTypeDef::Void,
         "Val" => ScSpecTypeDef::Val,
@@ -215,7 +221,9 @@ impl Lower<'_> {
                 self.push(I::End);
                 return;
             }
-            "AmountMap" | "IndexMap" | "WeightMap" | "BoolMap" => self.tags(76, 76),
+            "AmountMap" | "IndexMap" | "WeightMap" | "BoolMap" | "AddressListMap" | "StringMap" => {
+                self.tags(76, 76)
+            }
             "Bytes" => self.tags(72, 72),
             "Val" => {
                 self.push(I::Drop);
@@ -353,7 +361,10 @@ impl Lower<'_> {
             self.host("get_current_contract_address");
             return Ok("Address".into());
         }
-        if e.op == "@tuple" {
+        if e.op == "@tuple"
+            || (matches!(info.kind, Kind::Construct)
+                && matches!(self.contract.schemas.get(&info.ty), Some(Schema::Tuple(_))))
+        {
             self.host("vec_new");
             for arg in &e.args {
                 self.expr(arg)?;

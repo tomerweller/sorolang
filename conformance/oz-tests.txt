@@ -97,8 +97,31 @@ examples/pausable	openzeppelin/pausable.soro	7
   test::initial_state
   test::pause_works
   test::unpause_works
-examples/rwa/claim-issuer	PENDING
-examples/rwa/claim-topics-and-issuers	PENDING
+examples/rwa/claim-issuer	openzeppelin/claim_issuer.soro	10
+  test::allow_key_and_remove_key_works
+  test::allow_key_duplicate_panics - should panic
+  test::allow_key_for_unregistered_topic_panics - should panic
+  test::is_claim_valid_after_remove_key_panics - should panic
+  test::is_claim_valid_expired_claim_panics - should panic
+  test::is_claim_valid_sig_data_too_short_panics - should panic
+  test::is_claim_valid_unauthorized_key_panics - should panic
+  test::is_claim_valid_works
+  test::is_claim_valid_wrong_scheme_panics - should panic
+  test::remove_nonexistent_key_panics - should panic
+examples/rwa/claim-topics-and-issuers	openzeppelin/claim_topics_and_issuers.soro	13
+  test::add_and_get_claim_topics_works
+  test::add_and_get_trusted_issuer_works
+  test::add_duplicate_claim_topic_panics - should panic
+  test::add_duplicate_issuer_panics - should panic
+  test::add_issuer_for_nonexistent_topic_panics - should panic
+  test::get_claim_topic_issuers_works
+  test::get_claim_topics_and_issuers_map_works
+  test::remove_claim_topic_cleans_up_issuer_mappings
+  test::remove_claim_topic_works
+  test::remove_nonexistent_claim_topic_panics - should panic
+  test::remove_nonexistent_issuer_panics - should panic
+  test::remove_trusted_issuer_works
+  test::update_issuer_claim_topics_works
 examples/rwa/compliance	openzeppelin/compliance.soro	13
   test::add_and_get_module_works
   test::add_module_already_registered_panics - should panic
@@ -205,9 +228,25 @@ examples/rwa/compliance-transfer-allow	openzeppelin/compliance_transfer_allow.so
   test::on_transfer_panics_when_neither_party_allowlisted - should panic
   test::set_and_get_compliance_address_round_trip
   test::set_compliance_address_requires_admin_auth
-examples/rwa/identity	PENDING
-examples/rwa/identity-registry	PENDING
-examples/rwa/identity-verifier	PENDING
+examples/rwa/identity	openzeppelin/identity.soro	8
+  test::add_claim_by_non_owner_panics - should panic
+  test::add_claim_by_owner_works
+  test::add_claim_invalid_issuer_panics - should panic
+  test::get_claim_ids_by_topic_works
+  test::get_claim_works
+  test::get_nonexistent_claim_panics - should panic
+  test::remove_claim_by_non_owner_panics - should panic
+  test::remove_claim_by_owner_works
+examples/rwa/identity-registry	openzeppelin/identity_registry.soro	1
+  test::bind_max
+examples/rwa/identity-verifier	openzeppelin/identity_verifier.soro	7
+  test::recovery_target_returns_new_account_when_set
+  test::recovery_target_returns_none_when_not_set
+  test::set_and_get_claim_topics_and_issuers_works
+  test::set_and_get_identity_registry_storage_works
+  test::verify_identity_fails_with_invalid_claim - should panic
+  test::verify_identity_succeeds_with_second_valid_issuer
+  test::verify_identity_succeeds_with_valid_claim
 examples/rwa/token	PENDING
 examples/sac-admin-generic	PENDING
 examples/sac-admin-wrapper	openzeppelin/sac_admin_wrapper.soro	2

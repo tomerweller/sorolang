@@ -95,6 +95,27 @@ fn union_match_checks_exhaustiveness_and_payload_shape() {
 }
 
 #[test]
+fn tuple_struct_fields_use_checked_literal_indices() {
+    let src = "contract C {
+        struct Entry(u32, bool)
+        pub fn read(n: u32) -> u32 {
+            let entry = Entry(n, true)
+            return if get(entry, 1) { get(entry, 0) } else { 0 }
+        }
+    }";
+    assert_eq!(Contract::new(src).number("read", &[42u32.into()]), 42);
+    for invalid in [
+        src.replace("Entry(n, true)", "Entry(true, n)"),
+        src.replace("Entry(n, true)", "Entry(n)"),
+        src.replace("get(entry, 0)", "get(entry, 2)"),
+        src.replace("get(entry, 0)", "get(entry, n)"),
+        src.replace("get(entry, 0)", "get(entry, 1)"),
+    ] {
+        assert!(soro::compile(&invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn numeric_variants_reject_unknown_discriminants() {
     let c = Contract::new(include_str!("../examples/other_custom_types.soro"));
     for value in 11..=13u32 {

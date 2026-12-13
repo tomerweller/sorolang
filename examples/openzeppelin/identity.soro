@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/identity.
+contract Identity {
+    module owner_role = OzOwnable()
+    policy owner_role { always: only_owner, transfer_ownership, accept_ownership, renounce_ownership }
+    export get_owner from owner_role
+    export transfer_ownership from owner_role
+    export accept_ownership from owner_role
+    export renounce_ownership from owner_role
+    interface Issuer {
+        fn is_claim_valid(identity: Address, claim_topic: u32, scheme: u32, sig_data: Bytes, claim_data: Bytes)
+    }
+    struct Claim { topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String }
+    error ClaimNotFound = 340
+    persistent claims[Bytes32]: Claim key 'Claim'
+    persistent indices[u32]: Vec<Bytes32> key 'ClaimsByTopic'
+    init(owner: Address) { owner_role.init(owner) }
+    fn noop() {}
+    fn renew(topic: u32) { extend indices[topic](threshold: 501120, to: 518400) }
+    pub fn get_claim_ids_by_topic(topic: u32) -> Vec<Bytes32> {
+        let renewed = if present(indices[topic]) { renew(topic) } else { noop() }
+        return indices[topic] ?? empty_vec::<Bytes32>()
+    }
+    pub fn get_claim(claim_id: Bytes32) -> Claim {
+        let claim = require claims[claim_id] else ClaimNotFound
+        extend claims[claim_id](threshold: 501120, to: 518400)
+        return claim
+    }
+    fn added(claim: Claim, id: Bytes32) {
+        indices[claim.topic] = push(indices[claim.topic] ?? empty_vec::<Bytes32>(), id)
+        emit(topics: ['claim_added', claim], data: empty_map())
+    }
+    fn changed(claim: Claim) { emit(topics: ['claim_changed', claim], data: empty_map()) }
+    pub fn add_claim(topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String) -> Bytes32 {
+        owner_role.only_owner()
+        call Issuer(issuer).is_claim_valid(self, topic, scheme, signature, data)
+        // Renewing a claim from the same issuer replaces it in place.
+        let id = keccak256(concat(to_xdr(issuer), slice(to_xdr(topic), 4, 8)))
+        let exists = present(claims[id])
+        let claim = Claim(topic, scheme, issuer, signature, data, uri)
+        claims[id] = claim
+        let result = if exists { changed(claim) } else { added(claim, id) }
+        return id
+    }
+    fn clear(topic: u32) { delete indices[topic] }
+    fn store(topic: u32, ids: Vec<Bytes32>) { indices[topic] = ids }
+    fn unlink(topic: u32, ids: Vec<Bytes32>, i: u32) {
+        let remaining = remove(ids, i)
+        let result = if len(remaining) == 0 { clear(topic) } else { store(topic, remaining) }
+    }
+    pub fn remove_claim(claim_id: Bytes32) {
+        owner_role.only_owner()
+        let claim = require claims[claim_id] else ClaimNotFound
+        delete claims[claim_id]
+        let ids = indices[claim.topic] ?? empty_vec::<Bytes32>()
+        let index = index_of(ids, claim_id)
+        let result = if is_some(index) { unlink(claim.topic, ids, unwrap(index)) } else { noop() }
+        emit(topics: ['claim_removed', claim], data: empty_map())
+    }
+}

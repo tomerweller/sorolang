@@ -40,6 +40,8 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             "OzFungible" => include_str!("../stdlib/oz_fungible.soro"),
             "OzAccess" => include_str!("../stdlib/oz_access.soro"),
             "OzCountries" => include_str!("../stdlib/oz_countries.soro"),
+            "OzOwnable" => include_str!("../stdlib/oz_ownable.soro"),
+            "OzTokenBinder" => include_str!("../stdlib/oz_token_binder.soro"),
             _ => return Err((at, format!("unknown module {lib}"))),
         };
         let m = parse(source).map_err(|(_, msg)| (at, msg))?;
@@ -79,7 +81,10 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             let id = format!("${alias}_{n}");
             // The OZ ledger must address existing SDK entries after upgrades.
             // Preserve its explicit keys and still reject collisions below.
-            if !matches!(lib.as_str(), "OzFungible" | "OzAccess" | "OzCountries") {
+            if !matches!(
+                lib.as_str(),
+                "OzFungible" | "OzAccess" | "OzCountries" | "OzOwnable" | "OzTokenBinder"
+            ) {
                 st.key = format!("{alias}_{}", st.key);
             }
             st.at = at;

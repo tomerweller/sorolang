@@ -206,7 +206,15 @@ impl<'a> Parser<'a> {
         }
         if n == "Vec" || n == "Option" {
             self.need("<")?;
-            let inner = self.ident()?;
+            let inner = if n == "Vec" && self.token() == "Vec" {
+                self.need("Vec")?;
+                self.need("<")?;
+                let item = self.ident()?;
+                self.need(">")?;
+                format!("Vec<{item}>")
+            } else {
+                self.ident()?
+            };
             self.need(">")?;
             return Ok(format!("{n}<{inner}>"));
         }
@@ -374,6 +382,8 @@ impl<'a> Parser<'a> {
                             | "AmountMap"
                             | "IndexMap"
                             | "WeightMap"
+                            | "AddressListMap"
+                            | "StringMap"
                             | "Outcome"
                             | "u32"
                             | "i128"

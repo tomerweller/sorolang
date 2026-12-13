@@ -177,6 +177,7 @@ impl Checker<'_> {
             "@empty_map" if a.is_empty() => (Builtin, "AmountMap".into()),
             "@empty_indices" if a.is_empty() => (Builtin, "IndexMap".into()),
             "@empty_weights" if a.is_empty() => (Builtin, "WeightMap".into()),
+            "@empty_address_lists" if a.is_empty() => (Builtin, "AddressListMap".into()),
             "@as_u64" if a.len() == 1 => {
                 self.typed(&mut a[0], "i128")?;
                 self.effects.insert("trap:arithmetic".into());
@@ -209,8 +210,9 @@ impl Checker<'_> {
             }
             "@keys" if a.len() == 1 => {
                 let ty = match self.expr(&mut a[0])?.as_str() {
+                    "StringMap" => "Vec<Symbol>",
                     "AmountMap" => "Vec<Address>",
-                    "IndexMap" | "WeightMap" => "Vec<u32>",
+                    "IndexMap" | "WeightMap" | "AddressListMap" => "Vec<u32>",
                     _ => return Err((at, "expected map".into())),
                 };
                 (Builtin, ty.into())
@@ -246,6 +248,7 @@ impl Checker<'_> {
                     "Address" | "u32" | "i128" | "Val" | "String" | "Symbol" | "u256"
                 ) && byte_length(t).is_none()
                     && !self.c.records.contains_key(t)
+                    && !matches!(self.c.schemas.get(t), Some(Schema::Tuple(_)))
                 {
                     return Err((at, "unsupported vector element".into()));
                 }
@@ -272,12 +275,18 @@ impl Checker<'_> {
             "@lookup" | "@put" if a.len() == 3 => {
                 let map = self.expr(&mut a[0])?;
                 let key = match map.as_str() {
-                    "IndexMap" | "WeightMap" => "u32",
+                    "StringMap" => "Symbol",
+                    "IndexMap" | "WeightMap" | "AddressListMap" => "u32",
                     "AmountMap" => "Address",
                     _ => return Err((at, "expected map".into())),
                 };
                 self.typed(&mut a[1], key)?;
-                let value = if map == "WeightMap" { "u64" } else { "i128" };
+                let value = match map.as_str() {
+                    "StringMap" => "String",
+                    "WeightMap" => "u64",
+                    "AddressListMap" => "Vec<Address>",
+                    _ => "i128",
+                };
                 self.typed(&mut a[2], value)?;
                 (Builtin, if op == "@put" { map } else { value.into() })
             }
@@ -294,6 +303,10 @@ impl Checker<'_> {
                 self.typed(&mut a[0], "Val")?;
                 self.effects.insert("trap:decode".into());
                 (Builtin, if t == "Values" { "Vec<Val>" } else { t }.into())
+            }
+            "network_id" => {
+                self.effects.insert("read:network".into());
+                (Builtin, "Bytes32".into())
             }
             "ledger_timestamp" => {
                 self.effects.insert("read:timestamp".into());
@@ -383,6 +396,18 @@ impl Checker<'_> {
                     ("@contains", [v, t]) if element(v) == Some(*t) => "bool".into(),
                     ("@index_of", [v, t]) if element(v) == Some(*t) => "Option<u32>".into(),
                     ("@get", [v, "u32"]) if element(v).is_some() => element(v).unwrap().into(),
+                    ("@get", [v, "u32"]) => {
+                        let Some(Schema::Tuple(fields)) = self.c.schemas.get(*v) else {
+                            return Err((at, "expected vector or tuple struct".into()));
+                        };
+                        a[1].op
+                            .replace('_', "")
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|i| fields.get(i))
+                            .cloned()
+                            .ok_or((at, "tuple field requires an in-range literal index".into()))?
+                    }
                     ("@remove", [v, "u32"]) if element(v).is_some() => v.to_string(),
                     ("@upgrade", ["Bytes32"]) => {
                         self.effects.insert("upgrade".into());
@@ -398,7 +423,7 @@ impl Checker<'_> {
                         self.effects.insert("deploy".into());
                         "Address".into()
                     }
-                    ("@verify_ed25519", ["Bytes32", "Bytes32", "Bytes64"]) => {
+                    ("@verify_ed25519", ["Bytes32", "Bytes32" | "Bytes", "Bytes64"]) => {
                         self.effects.insert("trap:signature".into());
                         "void".into()
                     }
@@ -588,6 +613,14 @@ impl Checker<'_> {
                 if let Some(fields) = self.c.records.get(n) {
                     self.args(a, fields, at)?;
                     (Construct, n.into())
+                } else if let Some(Schema::Tuple(fields)) = self.c.schemas.get(n) {
+                    if fields.len() != a.len() {
+                        return Err((at, "wrong tuple field count".into()));
+                    }
+                    for (arg, field) in a.iter_mut().zip(fields) {
+                        self.typed(arg, field)?;
+                    }
+                    (Construct, n.into())
                 } else {
                     let f = self
                         .c
@@ -710,6 +743,7 @@ fn reserved(n: &str) -> bool {
             | "unit"
             | "no_id"
             | "ledger_timestamp"
+            | "network_id"
             | "ledger_sequence"
             | "max_live_until_ledger"
     )
@@ -731,6 +765,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     let valid_element = |t: &str| {
         let t = element(t)
+            .map(|inner| element(inner).unwrap_or(inner))
             .or_else(|| t.strip_prefix("Option<")?.strip_suffix('>'))
             .unwrap_or(t);
         matches!(
@@ -757,6 +792,8 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 | "AmountMap"
                 | "IndexMap"
                 | "WeightMap"
+                | "AddressListMap"
+                | "StringMap"
                 | "AddressAmount"
         ) || byte_length(t).is_some()
             || c.records.contains_key(t)

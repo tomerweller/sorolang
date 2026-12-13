@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/claim-issuer.
+contract ClaimIssuer {
+    module owner_role = OzOwnable()
+    policy owner_role { always: only_owner, transfer_ownership, accept_ownership, renounce_ownership }
+    export get_owner from owner_role
+    export transfer_ownership from owner_role
+    export accept_ownership from owner_role
+    export renounce_ownership from owner_role
+    interface Registry { fn has_claim_topic(issuer: Address, claim_topic: u32) -> bool }
+    error SigDataMismatch = 350
+    error KeyIsEmpty = 351
+    error KeyAlreadyAllowed = 352
+    error KeyNotFound = 353
+    error NotAllowed = 354
+    error LimitExceeded = 355
+    error InvalidClaimDataExpiration = 357
+    struct SigningKey { public_key: Bytes, scheme: u32 }
+    struct Registration(u32, Address)
+    struct KeyChange { registry: Address, scheme: u32, claim_topic: u32 }
+    struct RegistrySearch { registry: Address, found: bool }
+    struct TopicSearch { topic: u32, found: bool }
+    persistent topics[u32]: Vec<SigningKey> key 'Topics'
+    persistent pairs[SigningKey]: Vec<Registration> key 'Pairs'
+    persistent nonces[Address, u32]: u32 key 'ClaimNonce'
+    persistent revoked[Bytes32]: bool key 'RevokedClaim'
+    init(owner: Address) { owner_role.init(owner) }
+    fn noop() {}
+    fn renew_topic(topic: u32) { extend topics[topic](threshold: 501120, to: 518400) }
+    fn renew_pairs(key: SigningKey) { extend pairs[key](threshold: 501120, to: 518400) }
+    fn renew_revoked(id: Bytes32) { extend revoked[id](threshold: 501120, to: 518400) }
+    fn renew_nonce(identity: Address, topic: u32) { extend nonces[identity, topic](threshold: 501120, to: 518400) }
+    fn has_key(key: SigningKey, topic: u32) -> bool {
+        let renewed = if present(topics[topic]) { renew_topic(topic) } else { noop() }
+        return contains(topics[topic] ?? empty_vec::<SigningKey>(), key)
+    }
+    view fn by_registry(s: RegistrySearch, pair: Registration, i: u32) -> RegistrySearch {
+        return RegistrySearch(s.registry, s.found || get(pair, 1) == s.registry)
+    }
+    view fn by_topic(s: TopicSearch, pair: Registration, i: u32) -> TopicSearch {
+        return TopicSearch(s.topic, s.found || get(pair, 0) == s.topic)
+    }
+    fn has_registry(key: SigningKey, registry: Address) -> bool {
+        let renewed = if present(pairs[key]) { renew_pairs(key) } else { noop() }
+        let entries = pairs[key] ?? empty_vec::<Registration>()
+        return fold(entries, RegistrySearch(registry, false), by_registry).found
+    }
+    pub fn is_key_allowed(public_key: Bytes, registry: Address, claim_topic: u32) -> bool {
+        let key = SigningKey(public_key, 101)
+        return has_key(key, claim_topic) && has_registry(key, registry)
+    }
+    fn add_topic(key: SigningKey, topic: u32) {
+        let old = topics[topic] ?? empty_vec::<SigningKey>()
+        check len(old) < 50 else LimitExceeded
+        topics[topic] = push(old, key)
+    }
+    pub fn allow_key(public_key: Bytes, registry: Address, claim_topic: u32) {
+        owner_role.only_owner()
+        check len(public_key) > 0 else KeyIsEmpty
+        check call Registry(registry).has_claim_topic(self, claim_topic) else NotAllowed
+        let key = SigningKey(public_key, 101)
+        let added = if has_key(key, claim_topic) { noop() } else { add_topic(key, claim_topic) }
+        let old = pairs[key] ?? empty_vec::<Registration>()
+        let entry = Registration(claim_topic, registry)
+        check !contains(old, entry) else KeyAlreadyAllowed
+        check len(old) < 20 else LimitExceeded
+        pairs[key] = push(old, entry)
+        emit(topics: ['key_allowed', public_key], data: KeyChange(registry, 101, claim_topic))
+    }
+    fn drop_topic(topic: u32) { delete topics[topic] }
+    fn store_topic(topic: u32, keys: Vec<SigningKey>) { topics[topic] = keys }
+    fn remove_topic(key: SigningKey, topic: u32) {
+        let old = require topics[topic] else trap
+        let updated = remove(old, unwrap(index_of(old, key)))
+        let done = if len(updated) == 0 { drop_topic(topic) } else { store_topic(topic, updated) }
+    }
+    fn drop_pairs(key: SigningKey) { delete pairs[key] }
+    fn store_pairs(key: SigningKey, entries: Vec<Registration>) { pairs[key] = entries }
+    pub fn remove_key(public_key: Bytes, registry: Address, claim_topic: u32) {
+        owner_role.only_owner()
+        let key = SigningKey(public_key, 101)
+        let old = require pairs[key] else KeyNotFound
+        let index = index_of(old, Registration(claim_topic, registry))
+        check is_some(index) else KeyNotFound
+        let updated = remove(old, unwrap(index))
+        let done = if len(updated) == 0 { drop_pairs(key) } else { store_pairs(key, updated) }
+        let linked = fold(updated, TopicSearch(claim_topic, false), by_topic)
+        let removed = if linked.found { noop() } else { remove_topic(key, claim_topic) }
+        emit(topics: ['key_removed', public_key], data: KeyChange(registry, 101, claim_topic))
+    }
+    // Strip the four-byte XDR discriminant to obtain a big-endian integer.
+    view fn word(n: u32) -> Bytes { return slice(to_xdr(n), 4, 8) }
+    pub fn is_claim_valid(identity: Address, claim_topic: u32, scheme: u32, sig_data: Bytes, claim_data: Bytes) {
+        check scheme == 101 && len(sig_data) == 96 else SigDataMismatch
+        let key = slice(sig_data, 0, 32)
+        check has_key(SigningKey(key, 101), claim_topic) else NotAllowed
+        check len(claim_data) >= 16 else InvalidClaimDataExpiration
+        check slice(to_xdr(ledger_timestamp), 4, 12) < slice(claim_data, 8, 16) else NotAllowed
+        // The revocation identifier is nonce-independent. Signatures use a
+        // separate domain and bind the nonce, network and issuer address.
+        let prefix = concat(concat(bytes(network_id), to_xdr(self)), concat(to_xdr(identity), word(claim_topic)))
+        let id = keccak256(concat(bytes(hex("02")), concat(prefix, claim_data)))
+        let renewed = if present(revoked[id]) { renew_revoked(id) } else { noop() }
+        check !(revoked[id] ?? false) else NotAllowed
+        let kept = if present(nonces[identity, claim_topic]) { renew_nonce(identity, claim_topic) } else { noop() }
+        let nonce = nonces[identity, claim_topic] ?? 0
+        let message = concat(concat(bytes(hex("01")), prefix), concat(word(nonce), claim_data))
+        verify_ed25519(fixed::<Bytes32>(key), message, fixed::<Bytes64>(slice(sig_data, 32, 96)))
+    }
+}

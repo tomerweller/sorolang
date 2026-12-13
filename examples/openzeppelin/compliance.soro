@@ -18,17 +18,16 @@ contract Compliance {
         fn on_created(to: AccountSnapshot, amount: i128, token: Address)
         fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address)
     }
-    error TokenNotFound = 330
-    error TokenAlreadyBound = 331
-    error MaxTokensReached = 332
-    error BindBatchDuplicates = 334
+    module binder = OzTokenBinder()
+    policy binder { always: linked_tokens, bind_token, bind_tokens, unbind_token }
+    export linked_tokens from binder
     error ModuleAlreadyRegistered = 360
     error ModuleNotRegistered = 361
     error ModuleBoundExceeded = 362
     error TokenNotBound = 363
-    persistent bound: Vec<Address> key ['Tokens']
     persistent hooks[ComplianceHook]: Vec<Address> key 'HookModules'
     init(admin: Address, manager: Address) {
+        binder.init()
         roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
     }
     fn authorize(operator: Address) {
@@ -36,45 +35,18 @@ contract Compliance {
         auth operator
     }
     fn noop() {}
-    fn renew_tokens() { extend bound(threshold: 501120, to: 518400) }
     fn renew_hook(hook: ComplianceHook) { extend hooks[hook](threshold: 501120, to: 518400) }
-    pub fn linked_tokens() -> Vec<Address> {
-        let renewed = if present(bound) { renew_tokens() } else { noop() }
-        return bound ?? empty_vec::<Address>()
-    }
     pub fn bind_token(token: Address, operator: Address) {
         authorize(operator)
-        let old = linked_tokens()
-        check !contains(old, token) else TokenAlreadyBound
-        check len(old) < 75 else MaxTokensReached
-        bound = push(old, token)
-        emit(topics: ['token_bound', token], data: empty_map())
-    }
-    view fn unique(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
-        check !contains(seen, token) else BindBatchDuplicates
-        return push(seen, token)
-    }
-    fn bind(old: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
-        check !contains(old, token) else TokenAlreadyBound
-        emit(topics: ['token_bound', token], data: empty_map())
-        return push(old, token)
+        binder.bind_token(token)
     }
     pub fn bind_tokens(tokens: Vec<Address>, operator: Address) {
         authorize(operator)
-        let old = linked_tokens()
-        check len(old) + len(tokens) <= 75 else MaxTokensReached
-        let checked = fold(tokens, empty_vec::<Address>(), unique)
-        bound = fold(checked, old, bind)
+        binder.bind_tokens(tokens)
     }
     pub fn unbind_token(token: Address, operator: Address) {
         authorize(operator)
-        let old = linked_tokens()
-        let index = index_of(old, token)
-        check is_some(index) else TokenNotFound
-        let last = len(old) - 1
-        let swapped = if unwrap(index) == last { old } else { vec_set(old, unwrap(index), get(old, last)) }
-        bound = remove(swapped, last)
-        emit(topics: ['token_unbound', token], data: empty_map())
+        binder.unbind_token(token)
     }
     pub fn get_modules_for_hook(hook: ComplianceHook) -> Vec<Address> {
         let renewed = if present(hooks[hook]) { renew_hook(hook) } else { noop() }
