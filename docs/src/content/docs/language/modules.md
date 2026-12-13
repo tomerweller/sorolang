@@ -24,6 +24,8 @@ A `use` file contains declarations without a `contract` wrapper. Its functions, 
 
 Copy [the source packages](https://github.com/tomerweller/sorolang/tree/main/packages) into your project or use Git submodules to pin them. Soro reads local files only. `soro modules` lists standard imports that need no project files.
 
+An imported module must declare its own dependencies. A helper in the parent cannot satisfy a missing reference inside the module. The parent can use an exported view as a policy predicate even if its `export` comes after the policy.
+
 ## Initialize
 
 Give each import an alias. If the module declares a constructor, call `alias.init(...)` exactly once inside the parent constructor. The schema-only `OzAccountTypes` needs neither initialization nor a policy. For a constructorless upgrade, `module roles = "openzeppelin/access"(existing)` reuses prior storage and still requires a policy.
@@ -45,4 +47,10 @@ Qualified and exported calls use the same guarded implementation and have the sa
 
 Group exports from one module with commas: `export balance, allowance from token`. To bring a set of contract members into the enclosing scope, see [OpenZeppelin extensions](/library/extensions/).
 
-Both fungible token packages declare `SEP41` as an ordinary export group. You can also classify a group of public non-view methods in one rule, for example `policy roles { always: RoleOperations }`. Overlapping rules and unclassified mutations are errors. Modules can define their own groups, for example `group Admin { pause, unpause }`. Duplicate exports and clashes with parent functions are errors. Implicit storage keys are prefixed with the alias. An explicit `key` keeps its wire name for upgrades; key, schema and error collisions are rejected.
+## Named groups
+
+Declare `group Admin { pause, unpause }` inside the module. A parent can then use `export Admin from control` to expose both methods. Both fungible token packages declare `SEP41` this way.
+
+A group used in a policy must contain only public non-view methods. For example, `policy roles { always: RoleOperations }` covers the OpenZeppelin role operations, while the `AccessControl` export group also includes the view `get_admin`. Overlapping rules, uncovered mutations, duplicate exports and clashes with parent functions are errors. There is no wildcard rule.
+
+Implicit storage keys are prefixed with the alias. An explicit `key` keeps its wire name for upgrades; key, schema and error collisions are rejected.

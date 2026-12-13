@@ -54,7 +54,7 @@ export function expand(node) {
     const path = modules.get(meta.slice(4));
     if (!path) throw Error(`Unknown module: ${meta}`);
     const text = source(path);
-    const declarations = text.match(/^    (?:export .+|pub (?:view )?fn [^{]+|init\([^{]+|error .+|(?:interface|struct|union|enum) \w+(?:: u32)? \{[^}]*\})/gm);
+    const declarations = text.match(/^    (?:export .+|pub (?:view )?fn [^{]+|init\([^{]+|error .+|(?:group|interface|struct|union|enum) \w+(?:: u32)? \{[^}]*\})/gm);
     if (!declarations) throw Error(`Empty module: ${path}`);
     const name = meta.slice(4);
     const usage = /^contract /m.test(text) ? `module lib = "${name}"()` : `use "${name}"`;

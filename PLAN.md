@@ -33,7 +33,7 @@ Both WASM and Lean 4 backends consume structured, typed contract IR **before** s
 | M4 | Data and effects | Structs, enums, matching, optionals, numbered errors, events, TTL and view checking |
 | M5 | Cross-contract calls | Checked i128, token transfers, swaps, rollback and distinct recoverable failure paths |
 | M6 | Fungible token | Complete SEP-41 contract, Rust client interoperability |
-| M7 | Reuse | Encapsulated modules, exhaustive policies, generic specialization and standard library |
+| M7 | Reuse | Encapsulated modules, named groups, exhaustive policies and standard library |
 | M8 | Conformance | Pinned example suite, differential testing, effect and benchmark reports; publish separate Lean prototype parity status |
 
 Push reviewed increments to `main`. Record test commands and evidence for each gate. A passing local host test is not evidence of testnet deployment.
