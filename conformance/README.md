@@ -34,6 +34,9 @@ also includes the governance package's votes tests, run against a separate
 deployment of `OzVotes` so internal methods stay private on the tokens.
 The two governor suites live in their token crates. They register Soro
 WASMs for both governors and tokens, plus the controller for delayed execution.
+The multisig and confidential factory suites use the pinned upstream account
+and compliant-token deployment fixtures. The confidential factory deploys the
+Soro allowlist alongside that token.
 Other package-level
 tests, standalone fuzz targets and doctests are outside these inventories.
 Passing the replay does not establish ABI or

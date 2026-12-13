@@ -16,7 +16,14 @@ examples/confidential/auditor	openzeppelin/auditor.soro	10
   test::rotate_key_works
   test::rotate_unknown_id_panics - should panic
 examples/confidential/compliant-token	PENDING
-examples/confidential/factory	PENDING
+examples/confidential/factory	openzeppelin/confidential_factory.soro	7
+  test::a_different_salt_yields_a_new_address
+  test::deploy_allowlist_and_token_returns_the_predicted_addresses
+  test::deploy_allowlist_returns_the_predicted_address
+  test::deploy_token_returns_the_predicted_address
+  test::every_argument_changes_the_address
+  test::repeating_a_deploy_fails
+  test::token_is_gated_by_the_allowlist_deployed_alongside_it
 examples/confidential/verifier	PENDING
 examples/fee-forwarder-permissioned	openzeppelin/fee_forwarder_permissioned.soro	2
   test::forward_basic
@@ -157,7 +164,19 @@ examples/multisig-smart-account/ed25519-verifier	openzeppelin/ed25519_verifier.s
   ed25519_verify_invalid_signature - should panic
   ed25519_verify_success
   ed25519_verify_wrong_key - should panic
-examples/multisig-smart-account/factory	PENDING
+examples/multisig-smart-account/factory	openzeppelin/account_factory.soro	12
+  test::account_constructor_errors_fail_deployment
+  test::canonical_duplicate_external_signers_are_rejected
+  test::deployed_account_holds_exactly_the_requested_configuration
+  test::deploying_the_same_tuple_twice_traps
+  test::every_deploy_uses_the_pinned_wasm
+  test::every_part_of_the_tuple_changes_the_address
+  test::exact_duplicate_signers_are_rejected
+  test::extra_salt_gives_one_configuration_several_accounts
+  test::pinned_account_wasm_hash_returns_the_constructor_argument
+  test::policy_map_order_does_not_change_the_address
+  test::predict_address_and_deploy_agree
+  test::signer_order_does_not_change_the_address
 examples/multisig-smart-account/spending-limit-policy	openzeppelin/spending_limit_policy.soro	30
   test::enforce_create_contract_context_with_signers_errors - should panic
   test::enforce_exceeds_limit - should panic

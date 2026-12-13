@@ -43,6 +43,21 @@ fn map_lookups_validate_host_values_and_static_types() {
 }
 
 #[test]
+fn typed_maps_preserve_vector_values_and_key_order() {
+    let src = "contract C {
+        pub fn read() -> u32 {
+            let m = put(empty_map::<u32,Vec<u32>>(), 9, vec(42))
+            let ordered = put(m, 2, vec(17))
+            return get(lookup(ordered, get(keys(ordered), 0), vec(0)), 0)
+        }
+    }";
+    assert_eq!(Contract::new(src).number("read", &[]), 17);
+    for ty in ["Unknown,Vec<u32>", "u32,Vec<Unknown>", "u32,Vec<bool>"] {
+        assert!(soro::compile(&src.replace("u32,Vec<u32>", ty)).is_err());
+    }
+}
+
+#[test]
 fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
     let src = "contract Unsigned {
         pub fn add(a:u128,b:u128)->u128 { return a+b }

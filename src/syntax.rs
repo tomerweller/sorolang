@@ -197,7 +197,11 @@ impl<'a> Parser<'a> {
             self.need("<")?;
             let key = self.ident()?;
             self.need(",")?;
-            let value = self.ident()?;
+            let value = if self.token() == "Vec" {
+                self.type_name()?
+            } else {
+                self.ident()?
+            };
             self.need(">")?;
             return Ok(format!("Map<{key},{value}>"));
         }
@@ -892,7 +896,18 @@ impl<'a> Parser<'a> {
                 if self.eat(":") {
                     self.need(":")?;
                     self.need("<")?;
-                    op = format!("{}${}", op, self.ident()?);
+                    if op == "empty_map" {
+                        let key = self.ident()?;
+                        self.need(",")?;
+                        let value = if self.token() == "Vec" {
+                            self.type_name()?
+                        } else {
+                            self.ident()?
+                        };
+                        op = format!("empty_map$Map<{key},{value}>");
+                    } else {
+                        op = format!("{}${}", op, self.ident()?);
+                    }
                     self.need(">")?;
                 }
                 if self.token() == "(" {

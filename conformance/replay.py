@@ -68,6 +68,9 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/multisig-smart-account/factory", "openzeppelin/account_factory", "AccountFactoryContract"),
+        ("examples/confidential/allowlist-policy", "openzeppelin/allowlist_policy", "AllowlistPolicyContract"),
+        ("examples/confidential/factory", "openzeppelin/confidential_factory", "ConfidentialFactoryContract"),
         ("examples/timelock-controller", "openzeppelin/timelock_controller", "TimelockController"),
         ("examples/fungible-governor/governor", "openzeppelin/governor", ""),
         ("examples/fungible-governor-timelock/governor", "openzeppelin/governor_timelock", ""),
@@ -107,7 +110,6 @@ CASES = {
         ("examples/fungible-allowlist", "openzeppelin/fungible_allowlist", "ExampleContract"),
         ("examples/fungible-blocklist", "openzeppelin/fungible_blocklist", "ExampleContract"),
         ("examples/confidential/auditor", "openzeppelin/auditor", "ConfidentialAuditorContract"),
-        ("examples/confidential/allowlist-policy", "openzeppelin/allowlist_policy", "AllowlistPolicyContract"),
         ("examples/sac-admin-wrapper", "openzeppelin/sac_admin_wrapper", "ExampleContract"),
         ("examples/fee-forwarder-permissionless", "openzeppelin/fee_forwarder_permissionless", "FeeForwarder"),
         ("examples/fungible-capped", "openzeppelin/fungible_capped", "ExampleContract"),
@@ -279,7 +281,15 @@ def replay(tree, case, name, symbol):
             dependency = ((path.parent if prefix.startswith("include") else crate) / relative).resolve()
             if not dependency.is_relative_to(tree):
                 raise SystemExit(f"unexpected external WASM path: {relative}")
-            if case.startswith("examples/upgradeable/"):
+            if (case, dependency.name) in {
+                ("examples/multisig-smart-account/factory", "multisig_account_example.wasm"),
+                ("examples/confidential/factory", "confidential_compliant_token_example.wasm"),
+            }:
+                # Pinned upstream deployment fixtures until these children are ported.
+                continue
+            if case == "examples/confidential/factory":
+                source = {"confidential_allowlist_policy_example": "openzeppelin/allowlist_policy"}[dependency.stem]
+            elif case.startswith("examples/upgradeable/"):
                 source = "openzeppelin/" + {
                     "upgradeable_lazy_v2_example": "lazy_v2",
                     "upgradeable_v1_example": "upgradeable_v1",
