@@ -432,6 +432,92 @@ fn trace_examples() {
 }
 
 #[test]
+#[ignore = "requires pinned token.wasm"]
+fn token_model() {
+    use soroban_sdk::{MuxedAddress, testutils::MuxedAddress as _};
+    let modules = [
+        soro::compile(include_str!("../examples/reference_token.soro")).unwrap(),
+        std::fs::read("target/reference/token.wasm").unwrap(),
+    ];
+    parallel(1000, |seed| {
+        let pair = modules.each_ref().map(|m| {
+            let e = env();
+            e.host().enable_debug().unwrap();
+            e.mock_all_auths();
+            let admin = Address::generate(&e);
+            let text = soroban_sdk::String::from_str(&e, "Test");
+            let id = e.register(m.as_slice(), (admin, 7u32, text.clone(), text));
+            let users = [Address::generate(&e), Address::generate(&e)];
+            (e, id, users)
+        });
+        let mut balances = [0i128; 2];
+        let mut supply = 0;
+        for step in 0..12 {
+            let bits = sample((seed * 12 + step) as u64) as usize;
+            let from = bits % 2;
+            let to = (bits >> 1) % 2;
+            let amount = ((bits >> 2) % 1000) as i128;
+            let op = if step == 0 {
+                "mint"
+            } else {
+                ["mint", "transfer", "burn", "transfer"][(bits >> 12) % 4]
+            };
+            let valid = op == "mint" || balances[from] >= amount;
+            let [s, r] = pair.each_ref().map(|(e, id, u)| {
+                let before = e.to_ledger_snapshot().ledger_entries;
+                let args = if op == "transfer" {
+                    let target = match seed % 3 {
+                        0 => MuxedAddress::new(&u[to], 0),
+                        1 => MuxedAddress::new(&u[to], u64::MAX),
+                        _ => MuxedAddress::from(&u[to]),
+                    };
+                    (&u[from], target, amount).into_val(e)
+                } else {
+                    (&u[from], amount).into_val(e)
+                };
+                let observation = trace(e, id, op, args);
+                if !valid {
+                    assert_eq!(before, e.to_ledger_snapshot().ledger_entries);
+                }
+                observation
+            });
+            assert_eq!(s.result.is_ok(), valid, "seed {seed} step {step}");
+            assert_eq!(s, r, "seed {seed} step {step} {op}");
+            if valid {
+                match op {
+                    "mint" => {
+                        balances[from] += amount;
+                        supply += amount;
+                    }
+                    "burn" => {
+                        balances[from] -= amount;
+                        supply -= amount;
+                    }
+                    _ => {
+                        balances[from] -= amount;
+                        balances[to] += amount;
+                    }
+                }
+            }
+            assert_eq!(balances[0] + balances[1], supply);
+            for (i, expected) in balances.iter().enumerate() {
+                let [s, r] = pair
+                    .each_ref()
+                    .map(|(e, id, u)| trace(e, id, "balance", (&u[i],).into_val(e)));
+                assert_eq!(s, r, "seed {seed} step {step} balance {i}");
+                assert_eq!(
+                    s.result,
+                    Ok(ScVal::I128(xdr::Int128Parts {
+                        hi: 0,
+                        lo: *expected as u64
+                    }))
+                );
+            }
+        }
+    });
+}
+
+#[test]
 #[ignore = "requires pinned auth.wasm"]
 fn stateful() {
     let modules = [

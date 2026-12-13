@@ -1,6 +1,7 @@
 contract Token {
     struct Grant { amount: i128, expires: u32 }
     struct Payment { amount: i128, to_muxed_id: OptionalId }
+    struct PlainPayment { amount: i128 }
     error Negative = 1
     error Insufficient = 2
     error Expired = 3
@@ -60,13 +61,22 @@ contract Token {
         auth from
         let recipient = address(to)
         move(from, recipient, amount)
-        emit(topics: ['transfer', from, recipient], data: Payment(amount, muxed_id(to)))
+        let id = muxed_id(to)
+        let sent = if id == no_id { plain(from, recipient, amount) } else { muxed(from, recipient, amount, id) }
+    }
+
+    fn plain(from: Address, to: Address, amount: i128) {
+        emit(topics: ['transfer', from, to], data: PlainPayment(amount))
+    }
+
+    fn muxed(from: Address, to: Address, amount: i128, id: OptionalId) {
+        emit(topics: ['transfer', from, to], data: Payment(amount, id))
     }
 
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(spender, from, amount)
         move(from, to, amount)
-        emit(topics: ['transfer', from, to], data: amount)
+        plain(from, to, amount)
     }
 
     fn destroy(from: Address, amount: i128) {

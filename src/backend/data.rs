@@ -82,7 +82,7 @@ impl Lower<'_> {
             });
             return;
         }
-        let mixed = matches!(t, "Symbol" | "i128" | "u64" | "i256");
+        let mixed = matches!(t, "Symbol" | "i128" | "u64" | "i256" | "OptionalId");
         if mixed {
             let (r, l) = (self.slot(), self.slot());
             self.seq([

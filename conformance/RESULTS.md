@@ -21,11 +21,11 @@ Each cell is **Soro / optimized Rust**. Bytes are module size, CPU is modeled in
 | liquidity_pool | swap | 9,951 / 8,862 | 920,893 / 935,245 | 248,500 / 1,291,981 | 10 / 10 | 6 / 6 |
 | liquidity_pool | withdraw | 9,951 / 8,862 | 871,937 / 997,522 | 252,644 / 1,298,160 | 11 / 11 | 7 / 7 |
 | timelock | claim | 1,844 / 3,005 | 435,532 / 601,542 | 196,944 / 1,251,281 | 8 / 8 | 4 / 4 |
-| token | approve | 5,294 / 6,788 | 382,147 / 480,046 | 186,491 / 1,233,064 | 5 / 5 | 2 / 2 |
-| token | balance | 5,294 / 6,788 | 328,168 / 422,943 | 174,960 / 1,221,549 | 3 / 3 | 0 / 0 |
-| token | burn | 5,294 / 6,788 | 394,636 / 494,321 | 183,455 / 1,229,249 | 5 / 5 | 2 / 2 |
-| token | mint | 5,294 / 6,788 | 388,044 / 487,557 | 185,938 / 1,231,860 | 5 / 5 | 2 / 2 |
-| token | transfer | 5,294 / 6,788 | 460,788 / 557,823 | 192,092 / 1,236,003 | 6 / 6 | 3 / 3 |
+| token | approve | 5,418 / 6,788 | 382,269 / 480,046 | 186,760 / 1,233,064 | 5 / 5 | 2 / 2 |
+| token | balance | 5,418 / 6,788 | 328,290 / 422,943 | 175,229 / 1,221,549 | 3 / 3 | 0 / 0 |
+| token | burn | 5,418 / 6,788 | 394,758 / 494,321 | 183,724 / 1,229,249 | 5 / 5 | 2 / 2 |
+| token | mint | 5,418 / 6,788 | 388,166 / 487,557 | 186,207 / 1,231,860 | 5 / 5 | 2 / 2 |
+| token | transfer | 5,418 / 6,788 | 456,622 / 557,823 | 192,062 / 1,236,003 | 6 / 6 | 3 / 3 |
 | ttl | last | 533 / 1,355 | 18,639 / 18,639 | 2,843 / 2,843 | 3 / 3 | 0 / 0 |
 
 Median Soro/Rust: bytes per module **49.1%**, CPU per operation **79.6%**, memory per operation **15.1%**.
@@ -50,7 +50,7 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 | liquidity_pool | 92 / 254 | 927 / 1,989 |
 | old_contract | 27 / 60 | 160 / 454 |
 | timelock | 28 / 88 | 236 / 527 |
-| token | 114 / 308 | 1,017 / 2,171 |
+| token | 122 / 308 | 1,102 / 2,171 |
 | ttl | 13 / 29 | 98 / 209 |
 
 Median reduction: **57.2%** lines and **54.3%** tokens.
@@ -78,7 +78,7 @@ One row per deployable module, including both members of caller/callee, deployer
 | new_contract | 769 | 1,446 | -46.8% |
 | old_contract | 497 | 980 | -49.3% |
 | timelock | 1,844 | 3,005 | -38.6% |
-| token | 5,294 | 6,788 | -22.0% |
+| token | 5,418 | 6,788 | -20.2% |
 | ttl | 533 | 1,355 | -60.7% |
 
-Soro is smaller in **17 of 19** pairs. Median reduction **50.4%**. Summing files: **29,551 vs 40,628 bytes** (27.3% smaller).
+Soro is smaller in **17 of 19** pairs. Median reduction **50.4%**. Summing files: **29,675 vs 40,628 bytes** (27.0% smaller).

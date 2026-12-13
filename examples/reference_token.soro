@@ -4,6 +4,7 @@ contract ReferenceToken {
     struct AllowanceDataKey { from: Address, spender: Address }
     struct AllowanceValue { amount: i128, live_until_ledger: u32 }
     struct Payment { amount: i128, to_muxed_id: OptionalId }
+    struct PlainPayment { amount: i128 }
     instance owner: Address key ['Admin']
     instance metadata: TokenMetadata key 'METADATA'
     persistent balances[Address]: i128 key 'Balance'
@@ -98,12 +99,19 @@ contract ReferenceToken {
         take(from, amount)
         let to = address(to_muxed)
         credit(to, amount)
-        emit(topics: ['transfer', from, to], data: Payment(amount, muxed_id(to_muxed)))
+        let id = muxed_id(to_muxed)
+        let sent = if id == no_id { plain(from, to, amount) } else { muxed(from, to, amount, id) }
+    }
+    fn plain(from: Address, to: Address, amount: i128) {
+        emit(topics: ['transfer', from, to], data: PlainPayment(amount))
+    }
+    fn muxed(from: Address, to: Address, amount: i128, id: OptionalId) {
+        emit(topics: ['transfer', from, to], data: Payment(amount, id))
     }
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(from, spender, amount)
         credit(to, amount)
-        emit(topics: ['transfer', from, to], data: Payment(amount, no_id))
+        plain(from, to, amount)
     }
     pub fn burn(from: Address, amount: i128) {
         take(from, amount)
