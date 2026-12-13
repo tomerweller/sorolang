@@ -9,7 +9,7 @@ the expanded contract.
 | Module | Source | Purpose |
 | --- | --- | --- |
 | `Pause` | [pause.soro](pause.soro) | Owner-controlled pause state |
-| `Fungible` | [token.soro](../examples/token.soro) | Token with an initial supply |
+| `Fungible` | [fungible.soro](fungible.soro) | Token with an initial supply |
 | `OzFungible` | [oz_fungible.soro](oz_fungible.soro) | Balances, supply, approvals and shares |
 | `OzNft` | [oz_nft.soro](oz_nft.soro) | Ownership, metadata and approvals by token ID |
 | `OzOwnable` | [oz_ownable.soro](oz_ownable.soro) | Ownership transfer and acceptance |
@@ -33,7 +33,8 @@ and the [OpenZeppelin license](../examples/openzeppelin/LICENSE).
 
 ## Maintaining the bundle
 
-Register new modules in [the expander](../src/modules.rs), add an example,
+Run `soro modules` to see the registry embedded in the CLI. Register new
+modules in [the expander](../src/modules.rs), add an example,
 and document the API using the [source inclusion syntax](../docs/README.md).
 Run `cargo test --locked --test modules` and the documentation checks.
 

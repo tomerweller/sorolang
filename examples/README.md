@@ -32,7 +32,8 @@ with [Lean installed](../lean/README.md#run-the-checks) to discover and check pr
 For larger applications, see [OpenZeppelin ports](openzeppelin/) and
 [Blend lending contracts](blend/). The benchmark uses
 [`reference_token.soro`](reference_token.soro) to match the Rust ledger layout;
-[`token.soro`](token.soro) also tracks supply.
+[`token.soro`](token.soro) links to the [bundled Fungible source](../stdlib/fungible.soro)
+and also tracks supply. Edit the bundled file to change both.
 
 ## Add a contract
 

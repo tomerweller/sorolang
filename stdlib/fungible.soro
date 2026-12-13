@@ -1,0 +1,110 @@
+contract Token {
+    struct Grant { amount: i128, expires: u32 }
+    struct Payment { amount: i128, to_muxed_id: OptionalId }
+    struct PlainPayment { amount: i128 }
+    error Negative = 1
+    error Insufficient = 2
+    error Expired = 3
+    error Unauthorized = 4
+
+    instance owner: Address
+    instance supply: i128
+    persistent balances[Address]: i128
+    persistent grants[Address, Address]: Grant
+
+    init(admin: Address, initial: i128) {
+        owner = admin
+        issue(admin, initial)
+    }
+
+    pub view fn name() -> String { return "Soro Dollar" }
+    pub view fn symbol() -> String { return "SRD" }
+    pub view fn decimals() -> u32 { return 7 }
+    pub view fn total_supply() -> i128 { return supply ?? 0i128 }
+    pub view fn balance(id: Address) -> i128 { return balances[id] ?? 0i128 }
+
+    pub view fn allowance(from: Address, spender: Address) -> i128 {
+        let grant = grants[from, spender] ?? Grant(0i128, 0)
+        return if ledger_sequence <= grant.expires { grant.amount } else { 0i128 }
+    }
+
+    pub fn approve(from: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+        auth from
+        check amount >= 0i128 else Negative
+        check amount == 0i128 || live_until_ledger >= ledger_sequence else Expired
+        grants[from, spender] = Grant(amount, live_until_ledger)
+        emit(topics: ['approve', from, spender], data: tuple(amount, live_until_ledger))
+    }
+
+    fn spend(spender: Address, from: Address, amount: i128) {
+        auth spender
+        check amount >= 0i128 else Negative
+        let grant = require grants[from, spender] else Insufficient
+        check grant.expires >= ledger_sequence else Expired
+        check grant.amount >= amount else Insufficient
+        grants[from, spender] = Grant(grant.amount - amount, grant.expires)
+    }
+
+    fn debit(from: Address, amount: i128) {
+        check amount >= 0i128 else Negative
+        let available = balance(from)
+        check available >= amount else Insufficient
+        balances[from] = available - amount
+    }
+
+    fn move(from: Address, to: Address, amount: i128) {
+        debit(from, amount)
+        balances[to] = balance(to) + amount
+    }
+
+    pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
+        auth from
+        let recipient = address(to)
+        move(from, recipient, amount)
+        let id = muxed_id(to)
+        let sent = if id == no_id { plain(from, recipient, amount) } else { muxed(from, recipient, amount, id) }
+    }
+
+    fn plain(from: Address, to: Address, amount: i128) {
+        emit(topics: ['transfer', from, to], data: PlainPayment(amount))
+    }
+
+    fn muxed(from: Address, to: Address, amount: i128, id: OptionalId) {
+        emit(topics: ['transfer', from, to], data: Payment(amount, id))
+    }
+
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+        spend(spender, from, amount)
+        move(from, to, amount)
+        plain(from, to, amount)
+    }
+
+    fn destroy(from: Address, amount: i128) {
+        debit(from, amount)
+        supply = total_supply() - amount
+        emit(topics: ['burn', from], data: amount)
+    }
+
+    pub fn burn(from: Address, amount: i128) {
+        auth from
+        destroy(from, amount)
+    }
+
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
+        spend(spender, from, amount)
+        destroy(from, amount)
+    }
+
+    fn issue(to: Address, amount: i128) {
+        check amount >= 0i128 else Negative
+        supply = total_supply() + amount
+        balances[to] = balance(to) + amount
+        emit(topics: ['mint', to], data: amount)
+    }
+
+    pub fn mint(to: Address, amount: i128) {
+        let admin = require owner else Unauthorized
+        auth admin
+        issue(to, amount)
+    }
+}

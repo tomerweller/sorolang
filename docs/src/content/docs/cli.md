@@ -10,11 +10,14 @@ title: CLI reference
 soro check examples/counter.soro
 soro build examples/counter.soro
 soro build examples/counter.soro --protocol 28
+soro build examples/counter.soro --out target/counter.wasm
 ```
 
-`check` compiles through WebAssembly emission without writing the module. `build` writes or replaces the sibling `.wasm` file and prints its size. The default target is 30. The only other supported target is 28 for older hosts. Supply the filename before `--protocol`; only `build` accepts the flag. Target selection does not add missing host functions to an older network.
+`check` compiles through WebAssembly emission without writing the module. `build` writes or replaces the sibling `.wasm` file and prints its size. Use `--out` to write to a different `.wasm` path in an existing directory. The default target is 30. The only other supported target is 28 for older hosts. Supply the filename before the build flags. Target selection does not add missing host functions to an older network.
 
 ## Develop
+
+`soro modules` lists each bundled module and its repository-relative source path, separated by a tab.
 
 | Command | Behavior |
 | --- | --- |

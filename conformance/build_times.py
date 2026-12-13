@@ -9,8 +9,8 @@ import tempfile
 from time import perf_counter_ns
 import tomllib
 
-ROOT = Path(__file__).resolve().parents[1]
-REV = "53536cff84f45f2a436f00afd3a9e7eb208cc783"
+from upstream import ROOT, REFERENCE, verify_stellar
+
 CASES = [
     ("increment", "counter", "increment"),
     ("atomic_swap", "swap", "swap"),
@@ -71,10 +71,7 @@ def benchmark(upstream, work):
 
 
 if __name__ == "__main__":
-    upstream = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "target/reference/upstream"
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=upstream, text=True)
-    if revision.strip() != REV:
-        raise SystemExit(f"Expected stellar/soroban-examples at {REV}")
-    subprocess.run(["git", "diff", "--exit-code", "HEAD"], cwd=upstream, check=True)
+    upstream = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else REFERENCE / "upstream"
+    verify_stellar(upstream)
     with tempfile.TemporaryDirectory() as tmp:
         benchmark(upstream, Path(tmp))

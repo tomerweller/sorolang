@@ -5,98 +5,11 @@ use wasm_encoder::{Instruction as I, ValType::I64, *};
 
 mod builtins;
 mod calls;
+mod constant;
 mod data;
-fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
-    Ok(match name {
-        _ if name.starts_with("Tuple<") => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
-            value_types: name[6..name.len() - 1]
-                .split(',')
-                .map(|field| ty(c, field, at))
-                .collect::<Result<Vec<_>>>()?
-                .try_into()
-                .map_err(|_| (at, "tuple too large".into()))?,
-        })),
-        _ if name.starts_with("Option<") => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
-            value_type: Box::new(ty(c, &name[7..name.len() - 1], at)?),
-        })),
-        _ if crate::ir::map_types(name).is_some() => {
-            let (key, value) = crate::ir::map_types(name).unwrap();
-            ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
-                key_type: Box::new(ty(c, key, at)?),
-                value_type: Box::new(ty(c, value, at)?),
-            }))
-        }
-        "Unit" => ScSpecTypeDef::Void,
-        "Val" => ScSpecTypeDef::Val,
-        "Bytes" => ScSpecTypeDef::Bytes,
-        "u64" => ScSpecTypeDef::U64,
-        "i32" => ScSpecTypeDef::I32,
-        "u256" => ScSpecTypeDef::U256,
-        "i256" => ScSpecTypeDef::I256,
-        "i64" => ScSpecTypeDef::I64,
-        "u128" => ScSpecTypeDef::U128,
-        "Pair" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
-            value_types: vec![ScSpecTypeDef::I128; 2].try_into().unwrap(),
-        })),
-        "AddressAmount" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
-            value_types: vec![ScSpecTypeDef::Address, ScSpecTypeDef::I128]
-                .try_into()
-                .unwrap(),
-        })),
-        _ if crate::ir::byte_length(name).is_some() => ScSpecTypeDef::BytesN(ScSpecTypeBytesN {
-            n: crate::ir::byte_length(name).unwrap(),
-        }),
-        _ if crate::ir::element(name).is_some() => ScSpecTypeDef::Vec(Box::new(ScSpecTypeVec {
-            element_type: Box::new(ty(c, crate::ir::element(name).unwrap(), at)?),
-        })),
-        "u32" => ScSpecTypeDef::U32,
-        "i128" => ScSpecTypeDef::I128,
-        "MuxedAddress" => ScSpecTypeDef::MuxedAddress,
-        "OptionalId" => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
-            value_type: Box::new(ScSpecTypeDef::U64),
-        })),
-        "bool" => ScSpecTypeDef::Bool,
-        "Address" => ScSpecTypeDef::Address,
-        "Symbol" => ScSpecTypeDef::Symbol,
-        "String" => ScSpecTypeDef::String,
-        _ if c.records.contains_key(name)
-            || c.enums.contains_key(name)
-            || c.schemas.contains_key(name) =>
-        {
-            ScSpecTypeDef::Udt(ScSpecTypeUdt {
-                name: name.try_into().unwrap(),
-            })
-        }
-        _ => return Err((at, format!("unknown type `{name}`"))),
-    })
-}
-
-fn spec(c: &Contract, f: &Func) -> Result<Vec<u8>> {
-    let mut inputs = vec![];
-    for (n, t) in &f.params {
-        inputs.push(ScSpecFunctionInputV0 {
-            doc: c.doc(&format!("fn {}.{n}", f.name)),
-            name: n
-                .as_str()
-                .try_into()
-                .map_err(|_| (f.at, "parameter name too long".into()))?,
-            type_: ty(c, t, f.at)?,
-        });
-    }
-    let outputs = if f.output == "void" {
-        vec![]
-    } else {
-        vec![ty(c, &f.output, f.at)?]
-    };
-    ScSpecEntry::FunctionV0(ScSpecFunctionV0 {
-        doc: c.doc(&format!("fn {}", f.name)),
-        name: ScSymbol(f.name.as_str().try_into().unwrap()),
-        inputs: inputs.try_into().unwrap(),
-        outputs: outputs.try_into().unwrap(),
-    })
-    .to_xdr(Limits::none())
-    .map_err(|e| (f.at, e.to_string()))
-}
+mod spec;
+pub use constant::constant_contract;
+use spec::ty;
 
 enum Op {
     Wasm(I<'static>),
@@ -628,7 +541,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let mut functions = FunctionSection::new();
     let mut exports = ExportSection::new();
     let mut code = CodeSection::new();
-    let mut specs = data::definitions(c)?;
+    let mut specs = spec::definitions(c)?;
     let mut literals = vec![];
     for st in c.storage.values() {
         ty(c, &st.ty, st.at)?;
@@ -650,7 +563,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let mut helpers = BTreeMap::new();
     for f in &c.functions {
         if f.public {
-            specs.extend(spec(c, f)?);
+            specs.extend(spec::function(c, f)?);
         }
         let (slots, ops) = Lower {
             arithmetic: &arithmetic,

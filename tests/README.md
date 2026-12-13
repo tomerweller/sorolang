@@ -11,9 +11,9 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
 | `tools`, `examples` | Formatter and runner behavior; deterministic compilation and WASM validation for every example contract |
 | `token`, `nft`, `identity`, `compliance` | Contract behavior and interactions on the host |
-| `upstream` | Native `.test.soro` cases and exact executed names against [inventories](../conformance/README.md#native-soro-tests) |
+| `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for [imported suites](../conformance/README.md#native-soro-tests) |
 | `conformance` | Soro scenarios by default; paired optimized Rust WASM with the [comparison setup](../conformance/README.md) |
-| `correctness` | Signed authorization and additional [generated and differential checks](../correctness/README.md), some requiring external artifacts |
+| `correctness` | Signed authorization, [Blend comparisons](correctness/blend.rs) and [generated and differential checks](../correctness/README.md), some requiring external artifacts |
 | `lean` | Opt-in comparisons with generated models; see [Lean prerequisites](../lean/README.md#run-the-checks) |
 
 ## Reproduce a failure

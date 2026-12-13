@@ -7,9 +7,11 @@ from statistics import median
 import subprocess
 import sys
 
-project = Path(__file__).resolve().parents[1]
+from upstream import ROOT as project, REFERENCE, verify_stellar
+
 os.chdir(project)
-src = Path(sys.argv[1]) if len(sys.argv) > 1 else project / "target/reference/upstream"
+src = Path(sys.argv[1]) if len(sys.argv) > 1 else REFERENCE / "upstream"
+verify_stellar(src)
 env = dict(os.environ, SORO_DIFFERENTIAL="1")
 test = subprocess.run(
     ["cargo", "test", "--locked", "--test", "conformance", "--", "--nocapture", "--test-threads=1"],
@@ -103,8 +105,10 @@ sizes = []
 subprocess.run(["cargo", "build", "--locked", "--bin", "soro"], check=True)
 for case in sorted(seen | {"account","deployer","contract","contract_a","old_contract","new_contract"}):
     path = project / "examples" / (names.get(case, case) + ".soro")
-    subprocess.run(["target/debug/soro", "build", path],check=True)
-    s = path.with_suffix(".wasm").stat().st_size
+    output = project / "target/benchmarks" / f"{case}.wasm"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["target/debug/soro", "build", path, "--out", output], check=True)
+    s = output.stat().st_size
     r = (project / "target/reference" / (case+".wasm")).stat().st_size
     if s > r:
         raise SystemExit(f"{case}: {s} bytes exceeds optimized SDK reference {r}")

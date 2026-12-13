@@ -1,17 +1,22 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { globSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { visit } from 'unist-util-visit';
 
 export function source(path) {
   return readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 }
 
-export const builtins = new Set([...source('src/ir.rs').matchAll(/"@(\w+)\$?"/g)].map(match => match[1]));
-export const testHelpers = new Set([...source('src/test_runner.rs').matchAll(/"@(\w+)"/g)].map(match => match[1]));
+const root = fileURLToPath(new URL('../../', import.meta.url));
+function rustModule(name) {
+  return [`src/${name}.rs`, ...globSync(`src/${name}/**/*.rs`, { cwd: root })].map(source).join('\n');
+}
+export const builtins = new Set([...rustModule('ir').matchAll(/"@(\w+)\$?"/g)].map(match => match[1]));
+export const testHelpers = new Set([...rustModule('test_runner').matchAll(/"@(\w+)"/g)].map(match => match[1]));
 
 // The expander is authoritative even when a module's contract name differs.
-export const modules = new Map([...source('src/modules.rs').matchAll(
-  /"(\w+)" => include_str!\("\.\.\/([^"]+\.soro)"\)/g
-)].map(([, name, path]) => [name, path]));
+const registry = execFileSync(process.env.SORO ?? `${root}target/debug/soro`, ['modules'], { encoding: 'utf8' });
+export const modules = new Map(registry.trim().split(/\r?\n/).map(line => line.split('\t')));
 
 export function expand(node) {
   const meta = node.meta ?? '';

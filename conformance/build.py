@@ -6,8 +6,8 @@ import subprocess
 import sys
 import tomllib
 
-REV = "53536cff84f45f2a436f00afd3a9e7eb208cc783"
-ROOT = Path(__file__).resolve().parents[1] / "target" / "reference"
+from upstream import REFERENCE as ROOT, REPOS, verify_stellar
+
 SRC = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "upstream"
 CASES = """increment auth hello_world custom_types events errors ttl cross_contract/contract_a
 cross_contract/contract_b atomic_swap token timelock atomic_multiswap liquidity_pool
@@ -21,10 +21,10 @@ def run(*args):
 
 ROOT.mkdir(parents=True, exist_ok=True)
 if not SRC.exists():
-    run("git", "clone", "https://github.com/stellar/soroban-examples.git", SRC)
-    run("git", "-C", SRC, "checkout", "--detach", REV)
-assert subprocess.check_output(["git", "-C", SRC, "rev-parse", "HEAD"], text=True).strip() == REV
-run("git", "-C", SRC, "diff", "--exit-code", "HEAD")
+    repo, revision = REPOS["stellar"]
+    run("git", "clone", f"https://github.com/{repo}.git", SRC)
+    run("git", "-C", SRC, "checkout", "--detach", revision)
+verify_stellar(SRC)
 os.environ["CARGO_TARGET_DIR"] = str(ROOT / "build")
 for case in CASES:
     manifest = SRC / case / "Cargo.toml"

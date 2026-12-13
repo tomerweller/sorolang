@@ -7,6 +7,11 @@ python conformance/build.py
 python conformance/report.py
 ```
 
+[Source pins](upstream.py) are shared by the build, timing, reporting and
+replay commands. The build caches SDK artifacts under `target/reference/`.
+The report writes Soro artifacts to `target/benchmarks/` and updates
+[the results](RESULTS.md), [site data](benchmarks.json) and README headlines.
+
 ## Contract build times
 
 After renaming an exported function, Soro produced a new WASM file about
@@ -114,6 +119,9 @@ Run `python3 conformance/replay.py` with the same tools, or pass `stellar` or
 Git clones containing the pinned revisions. The runner extracts clean archives,
 builds each optimized Rust reference, checks the Soro size ceiling, then runs
 the original Rust clients and tests with Soro WASM registrations and imports.
+The [package adapters](adapters/) and the replay driver work in a disposable
+tree with fresh copies of the Soro sources. Existing WASMs beside examples
+are neither used nor overwritten.
 `deep_contract_auth` compares the sum of three modules with one SDK artifact.
 For TTL restoration, a real WASM adds one code entry to the native test's
 write count. The runner checks that expectation against both WASMs.

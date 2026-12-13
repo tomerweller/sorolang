@@ -12,17 +12,12 @@ import sys
 import tempfile
 import tomllib
 
-from timelock import timelock_tests
-from rwa import rwa_tests
-from accounts import account_storage_tests
-from confidential import confidential_tests
+from adapters.timelock import timelock_tests
+from adapters.rwa import rwa_tests
+from adapters.accounts import account_storage_tests
+from adapters.confidential import confidential_tests
+from upstream import ROOT, REFERENCE as OUT, REPOS
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "target/reference"
-REPOS = {
-    "stellar": ("stellar/soroban-examples", "53536cff84f45f2a436f00afd3a9e7eb208cc783"),
-    "oz": ("OpenZeppelin/stellar-contracts", "ddc327eb92d63709436da3a8455f641c2d5476c5"),
-}
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
 CASES = {
@@ -162,7 +157,7 @@ def ed25519_tests(tree, binary):
     if source == original:
         raise SystemExit("upstream verifier imports changed")
     shutil.copyfile(binary, package / "soro_ed25519.wasm")
-    target.write_text(source + (ROOT / "conformance/ed25519_adapter.rs").read_text())
+    target.write_text(source + (ROOT / "conformance/adapters/ed25519_adapter.rs").read_text())
     return package / "Cargo.toml", ["--test", "soro_ed25519"]
 
 
@@ -264,7 +259,7 @@ use stellar_accounts::verifiers::{""")
 def votes_tests(tree, crate):
     # Deploy the module directly to test the package's internal unit-moving
     # API without exposing it in the production voting tokens.
-    module = ROOT / "stdlib/oz_votes.soro"
+    module = tree / "soro/stdlib/oz_votes.soro"
     run(ROOT / "target/debug/soro", "build", module, "--protocol", "28")
     shutil.copyfile(module.with_suffix(".wasm"), crate / "votes.wasm")
     source = (tree / "packages/governance/src/votes/test.rs").read_text()
@@ -293,7 +288,7 @@ def replay(tree, case, name, symbol):
     manifest = crate / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
     artifact = package + ".wasm"
-    src = ROOT / f"examples/{name}.soro"
+    src = tree / f"soro/examples/{name}.soro"
     protocol = "28" if name.startswith(("openzeppelin/", "groth16/", "privacy_pools")) else "30"
     run(ROOT / "target/debug/soro", "build", src, "--protocol", protocol)
     binary = src.with_suffix(".wasm")
@@ -305,15 +300,16 @@ def replay(tree, case, name, symbol):
         bindings["GovernorTimelockContract"] = src.with_name("governor_timelock.wasm")
         bindings["TimelockController"] = src.with_name("timelock_controller.wasm")
     if case == "workspace/contract_b":
-        bindings["ContractA"] = ROOT / "examples/contract_a.wasm"
+        bindings["ContractA"] = tree / "soro/examples/contract_a.wasm"
     if case == "deep_contract_auth":
         for letter in "bc":
             child = src.with_name(f"{letter}.soro")
             run(ROOT / "target/debug/soro", "build", child)
             bindings["Contract"+letter.upper()] = child.with_suffix(".wasm")
+    reference = tree / "soro/reference" / artifact
+    reference.parent.mkdir(exist_ok=True)
     run("stellar", "contract", "build", "--locked", "--manifest-path", manifest,
-        "--out-dir", OUT, "-q")
-    reference = OUT / artifact
+        "--out-dir", reference.parent, "-q")
     run("wasm-tools", "validate", reference)
     for wasm in {binary, *bindings.values()}:
         run("wasm-tools", "validate", wasm)
@@ -361,7 +357,7 @@ def replay(tree, case, name, symbol):
             if dependency not in imports:
                 imports[dependency] = dependency.read_bytes() if dependency.exists() else None
             dependency.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
+            shutil.copyfile(tree / f"soro/examples/{source}.wasm", dependency)
     test_args = ["--tests"]
     if name == "openzeppelin/webauthn_verifier":
         webauthn_tests(tree, crate, src)
@@ -471,6 +467,10 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory(dir=OUT) as tmp:
             checkout(key, source, tmp)
             tree = Path(tmp)
+            # Never read stale local WASMs or overwrite a developer's build.
+            for folder in ("examples", "stdlib"):
+                shutil.copytree(ROOT / folder, tree / "soro" / folder,
+                                ignore=shutil.ignore_patterns("*.wasm", "target"))
             results = {case: (name, replay(tree, case, name, symbol))
                        for case, name, symbol in CASES[key]}
             report = inventory(tree, key, results)

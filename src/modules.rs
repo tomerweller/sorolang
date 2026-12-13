@@ -3,6 +3,34 @@
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap, BTreeSet};
 
+// Keep lookup and documentation tied to the same embedded sources.
+macro_rules! bundle {
+    ($($name:literal => $file:literal),+ $(,)?) => {
+        const MODULES: &[(&str, &str, &str)] = &[
+            $(($name, concat!("stdlib/", $file), include_str!(concat!("../stdlib/", $file)))),+
+        ];
+    };
+}
+bundle! {
+    "Fungible" => "fungible.soro",
+    "Pause" => "pause.soro",
+    "OzFungible" => "oz_fungible.soro",
+    "OzAccess" => "oz_access.soro",
+    "OzCountries" => "oz_countries.soro",
+    "OzOwnable" => "oz_ownable.soro",
+    "OzTokenBinder" => "oz_token_binder.soro",
+    "OzAccountTypes" => "oz_account_types.soro",
+    "OzSigners" => "oz_signers.soro",
+    "OzNft" => "oz_nft.soro",
+    "OzVotes" => "oz_votes.soro",
+    "OzGovernor" => "oz_governor.soro",
+}
+
+/// Names and repository-relative source paths of the embedded standard library.
+pub fn bundled_modules() -> impl Iterator<Item = (&'static str, &'static str)> {
+    MODULES.iter().map(|&(name, file, _)| (name, file))
+}
+
 const SEP41: [&str; 10] = [
     "allowance",
     "approve",
@@ -34,21 +62,10 @@ fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
 
 pub fn expand(mut c: Contract) -> Result<Contract> {
     for (alias, (lib, at, existing)) in std::mem::take(&mut c.modules) {
-        let source = match lib.as_str() {
-            "Fungible" => include_str!("../examples/token.soro"),
-            "Pause" => include_str!("../stdlib/pause.soro"),
-            "OzFungible" => include_str!("../stdlib/oz_fungible.soro"),
-            "OzAccess" => include_str!("../stdlib/oz_access.soro"),
-            "OzCountries" => include_str!("../stdlib/oz_countries.soro"),
-            "OzOwnable" => include_str!("../stdlib/oz_ownable.soro"),
-            "OzTokenBinder" => include_str!("../stdlib/oz_token_binder.soro"),
-            "OzAccountTypes" => include_str!("../stdlib/oz_account_types.soro"),
-            "OzSigners" => include_str!("../stdlib/oz_signers.soro"),
-            "OzNft" => include_str!("../stdlib/oz_nft.soro"),
-            "OzVotes" => include_str!("../stdlib/oz_votes.soro"),
-            "OzGovernor" => include_str!("../stdlib/oz_governor.soro"),
-            _ => return Err((at, format!("unknown module {lib}"))),
-        };
+        let (_, _, source) = MODULES
+            .iter()
+            .find(|(name, _, _)| *name == lib)
+            .ok_or_else(|| (at, format!("unknown module {lib}")))?;
         let m = parse(source).map_err(|(_, msg)| (at, msg))?;
         // Only the bundled SDK schema may stand in for raw auth contexts.
         c.has_auth_context |= lib == "OzAccountTypes";

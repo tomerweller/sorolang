@@ -4,14 +4,11 @@ impl Lower<'_> {
     pub(super) fn builtin(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
         match e.op.as_str() {
-            "@bls_mds3" | "@bls_rounds3" | "@bn_diag4" | "@bn_rounds4" => {
+            op if let Some((_, data)) = crate::poseidon::TABLES
+                .iter()
+                .find(|(name, _)| op.strip_prefix('@') == Some(*name)) =>
+            {
                 // Only include the matrices in contracts using this preset.
-                let data: &[u8] = match e.op.as_str() {
-                    "@bls_mds3" => include_bytes!("../../stdlib/poseidon-mds.xdr"),
-                    "@bls_rounds3" => include_bytes!("../../stdlib/poseidon-rc.xdr"),
-                    "@bn_diag4" => include_bytes!("../../stdlib/poseidon2-mat_diag.xdr"),
-                    _ => include_bytes!("../../stdlib/poseidon2-rc.xdr"),
-                };
                 let offset = self.literals.len();
                 self.literals.extend_from_slice(data);
                 for n in [offset, data.len()] {

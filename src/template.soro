@@ -1,0 +1,15 @@
+contract Counter {
+    instance count: u32 key 'COUNTER'
+
+    pub fn increment() -> u32 {
+        let next = (count ?? 0) + 1
+        count = next
+        extend instance(threshold: 50, to: 100)
+        return next
+    }
+}
+
+test "increments persist" {
+    assert increment() == 1
+    assert increment() == 2
+}

@@ -58,3 +58,8 @@ jobs:
       - run: cargo run --locked -- new target/demo
       - run: cargo run --locked -- test target/demo/main.soro
       - run: cargo run --locked -- build target/demo/main.soro
+      - name: Check isolated build output and default project path
+        working-directory: target/demo
+        run: |
+          ../debug/soro build --out ../demo.wasm --protocol 30
+          cmp main.wasm ../demo.wasm

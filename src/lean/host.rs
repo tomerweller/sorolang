@@ -17,24 +17,7 @@ pub(super) fn inline(ns: &str) -> String {
         out.push('\n');
         out.push_str(source);
     }
-    for (name, bytes) in [
-        (
-            "bls_mds3",
-            include_bytes!("../../stdlib/poseidon-mds.xdr").as_slice(),
-        ),
-        (
-            "bls_rounds3",
-            include_bytes!("../../stdlib/poseidon-rc.xdr").as_slice(),
-        ),
-        (
-            "bn_diag4",
-            include_bytes!("../../stdlib/poseidon2-mat_diag.xdr").as_slice(),
-        ),
-        (
-            "bn_rounds4",
-            include_bytes!("../../stdlib/poseidon2-rc.xdr").as_slice(),
-        ),
-    ] {
+    for &(name, bytes) in crate::poseidon::TABLES {
         write!(out, "\ndef Field.{name} := Field.table \"").unwrap();
         for b in bytes {
             write!(out, "{b:02x}").unwrap();

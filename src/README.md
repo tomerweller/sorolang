@@ -14,16 +14,21 @@ Try `cargo run --locked -- analyze examples/harbor.soro`. The source declares
 two modules. The report shows the effects of the functions after expansion.
 
 1. [main.rs](main.rs) selects the command, defaults to `main.soro` and handles
-   file I/O. [lib.rs](lib.rs) exposes the string-based APIs and turns source
+   file I/O. `soro new` copies the [starter project](template.soro).
+   [lib.rs](lib.rs) exposes the string-based APIs and turns source
    byte positions into line and column diagnostics.
-2. [syntax.rs](syntax.rs) lexes source and parses declarations, expressions,
-   statements and tests. [modules.rs](modules.rs) expands the bundled
+2. [syntax.rs](syntax.rs) defines the syntax tree and parses statements and tests.
+   The [lexer](syntax/lexer.rs), [declaration parser](syntax/declarations.rs)
+   and [expression parser](syntax/expressions.rs) share source offsets.
+   [modules.rs](modules.rs) expands the bundled
    [standard library](../stdlib/), resolves exports and inserts policy guards.
-3. [ir.rs](ir.rs) checks types, validates calls, computes transitive effects
-   and rejects recursion. `analyze` reports this checked representation.
+3. [ir.rs](ir.rs) checks statements, computes transitive effects and rejects
+   recursion. See [type rules](ir/types.rs) and [expression checking](ir/expressions.rs).
+   `analyze` reports this checked representation.
 4. [backend.rs](backend.rs) emits WASM directly. [abi.rs](abi.rs) derives
    host import names, arities and protocol bounds from the pinned host.
-   [Data lowering](backend/data.rs) includes the public contract specification;
+   [Spec encoding](backend/spec.rs) writes the public ABI and documentation;
+   [data lowering](backend/data.rs) handles ledger operations and values;
    [calls](backend/calls.rs) handle cross-contract results and wide arithmetic;
    [built-ins](backend/builtins.rs) lower operations and host calls.
 5. [lean.rs](lean.rs) independently translates the checked representation
@@ -31,15 +36,19 @@ two modules. The report shows the effects of the functions after expansion.
    [built-ins](lean/builtins.rs), [host assembly](lean/host.rs) and the
    [Lean proof guide](../lean/). This path does not consume the emitted WASM.
 
+Both emitters read [the same Poseidon tables](poseidon.rs). The standalone
+[constant emitter](backend/constant.rs) demonstrates the Rust API without the parser.
+
 The [formatter](tooling.rs) compares compiled output before returning new
 source. The [test runner](test_runner.rs) executes compiled contracts on the
-embedded host. Use `run_tests` for strings, `run_test_file` for paths with
+embedded host. Its [expression evaluator](test_runner/eval.rs) implements test
+helpers. Use `run_tests` for strings, `run_test_file` for paths with
 optional test companions and `run_named_tests` for inventory comparisons.
 
 ## Extending the language
 
 For a new built-in, check argument and result types and record effects in
-`ir.rs`. Implement the corresponding WASM and Lean paths. Exercise both
+`ir/expressions.rs`. Implement the corresponding WASM and Lean paths. Exercise both
 valid and rejected calls in the [test suites](../tests/) and document the
 signature and failure behavior in the [reference](../docs/README.md).
 When adding a host dependency, verify the protocol it requires. A successful

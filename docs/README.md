@@ -43,8 +43,10 @@ same proof as the `proofs` CI job. From the repository root, run
 checks Soro examples, not Lean proofs.
 
 `npm run check` also runs the root README's Soro examples.
-`scripts/sources.mjs` reads the module registry in `src/modules.rs`,
-built-in names in `src/ir.rs` and test helpers in `src/test_runner.rs`.
+`scripts/sources.mjs` calls `soro modules` to read the compiler's module
+registry. Rebuild the CLI after changing the registry. It scans the `ir`
+and `test_runner` Rust modules, including submodules, for built-in names
+and test helpers.
 Document each test helper in `testing.md` with an inline code signature.
 Update the extraction patterns if the compiler formats change.
 The API check covers presence, not the semantics of handwritten prose.

@@ -138,3 +138,22 @@ fn ordered_specializations() {
         12
     );
 }
+#[test]
+fn module_registry_covers_the_standard_library() {
+    use std::collections::BTreeSet;
+    let files = std::fs::read_dir("stdlib")
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "soro"))
+        .collect::<BTreeSet<_>>();
+    let mut names = BTreeSet::new();
+    let mut registered = BTreeSet::new();
+    for (name, file) in soro::bundled_modules() {
+        assert!(names.insert(name), "duplicate module: {name}");
+        assert!(
+            registered.insert(std::path::PathBuf::from(file)),
+            "duplicate source: {file}"
+        );
+    }
+    assert_eq!(registered, files);
+}

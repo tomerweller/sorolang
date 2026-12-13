@@ -70,7 +70,8 @@ Run these commands from the directory containing `main.soro`, or pass a `.soro` 
 | --- | --- |
 | `soro check` | Compile without writing a WASM file. |
 | `soro test` | Run the contract’s test blocks locally. |
-| `soro build` | Write a `.wasm` file next to the source. |
+| `soro build` | Write a sibling `.wasm` file, or choose a path with `--out FILE.wasm`. |
+| `soro modules` | List bundled module names and source paths. |
 | `soro fmt` | Reindent in place after verifying that the compiled bytes are identical. |
 | `soro analyze` | List effects such as storage writes, authorization checks, and external calls. |
 | `soro emit-lean` | Print a standalone Lean model. Use `soro emit-lean FILE --shared` to import a common host. |
@@ -119,7 +120,11 @@ Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/
 
 The compiler is written in Rust. Run `cargo test --locked` from the repository root to test it. To inspect a minimal example of direct WASM generation, run `cargo run --locked --example answer` and examine `answer.wasm`.
 
-- [Follow the compiler pipeline and build the Rust API docs](src/) · [Choose a test suite](tests/)
-- [Build the documentation and check its examples](docs/README.md)
-- [Run the comparison suite](conformance/README.md) and review [Stellar](conformance/stellar-tests.txt) and [OpenZeppelin](conformance/oz-tests.txt) test coverage
-- [Review the compiler plan and acceptance criteria](PLAN.md)
+| Area | Where to work |
+| --- | --- |
+| Compiler and CLI | [Pipeline and Rust API](src/) · [Bundled modules](stdlib/) |
+| Contracts | [Examples, native tests and companion proofs](examples/) |
+| Compiler tests | [Rust integration suites and fixtures](tests/) · [Generated correctness checks](correctness/) |
+| SDK comparisons | [Benchmarks and replay](conformance/) · [Stellar](conformance/stellar-tests.txt) and [OpenZeppelin](conformance/oz-tests.txt) inventories |
+| Formal verification | [Lean host and proof runner](lean/) · [Semantics and proof scope](spec/) |
+| Documentation | [Reference site and executable snippets](docs/) · [Design reports](reports/) · [Acceptance criteria](PLAN.md) |
