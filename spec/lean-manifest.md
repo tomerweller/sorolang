@@ -29,8 +29,8 @@ lowering or a second implementation of Soroban.
 | Check | What it establishes |
 |---|---|
 | `python3 lean/check.py` | 101 example models, 1,167 public wrappers including constructors, checked with the shared host on Lean 4.36.0 with warnings as errors. |
-| [TalliesSpec](../lean/TalliesSpec.lean) | Two theorems against a fresh import: unauthorized increments fail under the allow-list policy; a failed increment commits no state. |
-| [OzFungibleSpec](../lean/OzFungibleSpec.lean) | [OpenZeppelin token specification](verification.md#openzeppelin-fungible-token): entry-point postconditions, authorization and event checks, and preservation of the sum-of-balances invariant. |
+| [tallies.spec.lean](../examples/tallies.spec.lean) | Two theorems against a fresh import: unauthorized increments fail under the allow-list policy; a failed increment commits no state. |
+| [fungible_pausable.spec.lean](../examples/openzeppelin/fungible_pausable.spec.lean) | [OpenZeppelin token specification](verification.md#openzeppelin-fungible-token): entry-point postconditions, authorization and event checks, and preservation of the sum-of-balances invariant. |
 | [NetworkSpec](../lean/NetworkSpec.lean) | Executable checks of linked calls, descendant authorization, nonce replay, storage across invocations, rollback and allowance expiry. |
 | `cargo test --locked --test lean -- --ignored` | Five Soroban comparisons (Tallies, Swap, Harbor, arithmetic/iteration, XDR and cryptography) and five model tests covering recursive data, record decoding, child outcomes, signature assumptions and ledger semantics. |
 

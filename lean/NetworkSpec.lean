@@ -1,7 +1,7 @@
-import AuthA
-import AuthB
-import AuthC
-import Tallies
+import examples.deep_contract_auth.a
+import examples.deep_contract_auth.b
+import examples.deep_contract_auth.c
+import examples.tallies
 
 open Soro
 
