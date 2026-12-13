@@ -59,6 +59,55 @@ impl Lower<'_> {
                 self.seq([I::Else, I::LocalGet(sum), I::End]);
             }
             "@log" => self.diagnostic(&a[0].op[1..a[0].op.len() - 1], Some(&a[1]))?,
+            "@leading_zeros" => {
+                self.expr(&a[0])?;
+                self.seq([
+                    I::I64Const(32),
+                    I::I64ShrU,
+                    I::I32WrapI64,
+                    I::I32Clz,
+                    I::I64ExtendI32U,
+                    I::I64Const(32),
+                    I::I64Shl,
+                    I::I64Const(4),
+                    I::I64Or,
+                ]);
+            }
+            "@bit_or" | "@bit_and" => {
+                // Both u32 operands carry the same tag, so it survives AND/OR.
+                self.expr(&a[0])?;
+                self.expr(&a[1])?;
+                self.push(if e.op == "@bit_or" {
+                    I::I64Or
+                } else {
+                    I::I64And
+                });
+            }
+            "@shift_right" => {
+                let count = self.slot();
+                self.expr(&a[0])?;
+                self.expr(&a[1])?;
+                self.seq([
+                    I::I64Const(32),
+                    I::I64ShrU,
+                    I::LocalTee(count),
+                    I::I64Const(32),
+                    I::I64GeU,
+                ]);
+                self.trap_if();
+                self.seq([
+                    I::LocalGet(count),
+                    I::I64ShrU,
+                    I::I64Const(-4294967296),
+                    I::I64And,
+                    I::I64Const(4),
+                    I::I64Or,
+                ]);
+            }
+            "@is_bool" => {
+                self.expr(&a[0])?;
+                self.seq([I::I64Const(1), I::I64LeU, I::I64ExtendI32U]);
+            }
             "@is_i128" => {
                 self.expr(&a[0])?;
                 self.tags(11, 69);
@@ -68,6 +117,10 @@ impl Lower<'_> {
                 self.expr(&a[0])?;
                 self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U]);
             }
+            "@some" => {
+                self.expr(&a[0])?;
+            }
+            n if n.starts_with("@none$") => self.push(I::I64Const(2)),
             "@unwrap" => {
                 let v = self.slot();
                 self.expr(&a[0])?;
@@ -423,6 +476,7 @@ impl Lower<'_> {
                     "@g1_add" => "bls12_381_g1_add",
                     "@len" if a[0].info.as_ref().unwrap().ty == "Bytes" => "bytes_len",
                     "@empty_bytes" => "bytes_new",
+                    "@utf8" => "bytes_to_string",
                     "@delegated_signers" => "get_delegated_signers_for_current_auth_check",
                     "@delegate_auth" => "delegate_account_auth",
                     "@verify_ml_dsa_65" => "verify_sig_ml_dsa_65",

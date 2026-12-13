@@ -29,6 +29,7 @@ pub struct Func {
 
 #[derive(Default)]
 pub struct Contract {
+    pub has_auth_context: bool,
     pub tests: Vec<(String, Vec<Expr>)>,
     pub modules: std::collections::BTreeMap<String, (String, usize, bool)>,
     pub exports: Vec<(String, String, usize)>,

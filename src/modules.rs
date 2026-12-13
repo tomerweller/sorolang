@@ -43,9 +43,12 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             "OzOwnable" => include_str!("../stdlib/oz_ownable.soro"),
             "OzTokenBinder" => include_str!("../stdlib/oz_token_binder.soro"),
             "OzAccountTypes" => include_str!("../stdlib/oz_account_types.soro"),
+            "OzNft" => include_str!("../stdlib/oz_nft.soro"),
             _ => return Err((at, format!("unknown module {lib}"))),
         };
         let m = parse(source).map_err(|(_, msg)| (at, msg))?;
+        // Only the bundled SDK schema may stand in for raw auth contexts.
+        c.has_auth_context |= lib == "OzAccountTypes";
         // A schema-only module has no operations to authorize or initialize.
         let types_only = m.functions.is_empty() && m.storage.is_empty();
         let mut rules = if types_only {
@@ -63,6 +66,20 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
                     .filter(|f| f.public && f.name != "__constructor")
                     .map(|f| f.name.as_str())
                     .collect()
+            } else if item == "NonFungibleToken" && lib == "OzNft" {
+                vec![
+                    "balance",
+                    "owner_of",
+                    "transfer",
+                    "transfer_from",
+                    "approve",
+                    "approve_for_all",
+                    "get_approved",
+                    "is_approved_for_all",
+                    "name",
+                    "symbol",
+                    "token_uri",
+                ]
             } else if item == "SEP41" {
                 SEP41.to_vec()
             } else {
@@ -89,7 +106,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             // Preserve its explicit keys and still reject collisions below.
             if !matches!(
                 lib.as_str(),
-                "OzFungible" | "OzAccess" | "OzCountries" | "OzOwnable" | "OzTokenBinder"
+                "OzFungible" | "OzAccess" | "OzCountries" | "OzOwnable" | "OzTokenBinder" | "OzNft"
             ) {
                 st.key = format!("{alias}_{}", st.key);
             }

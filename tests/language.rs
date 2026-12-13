@@ -220,6 +220,7 @@ fn abi_conflicts_and_reserved_bindings_are_diagnostics() {
     for src in [
         "contract Bad { pub fn memory() -> String { return \"hi\" } }",
         "contract Bad { pub fn __check_auth() {} }",
+        "contract Bad { struct Context { amount: i128 } pub fn __check_auth(p: Bytes32, s: Bytes64, c: Vec<Context>) {} }",
         "contract Bad { pub fn lie(self: Address) { auth self } }",
         "contract Bad { pub fn f() { let ledger_sequence = 0 } }",
     ] {

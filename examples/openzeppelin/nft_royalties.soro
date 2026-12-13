@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/nft-royalties.
+contract NftRoyalties {
+    module roles = OzAccess()
+    policy roles {
+        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
+            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
+    }
+    export AccessControl from roles
+    module nft = OzNft()
+    policy nft {
+        always: balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all,
+            get_approved, mint_with_id, burn, burn_from
+    }
+    export NonFungibleToken from nft
+    struct RoyaltyInfo { receiver: Address, basis_points: u32 }
+    struct Rate { basis_points: u32 }
+    error InvalidRoyaltyAmount = 212
+    instance next: u32 key ['TokenIdCounter']
+    instance standard: RoyaltyInfo key ['DefaultRoyalty']
+    persistent specific[u32]: RoyaltyInfo key 'TokenRoyalty'
+    init(uri: String, name: String, symbol: String, admin: Address, manager: Address) {
+        nft.init(uri, name, symbol)
+        set_default(admin, 1000)
+        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+    }
+    fn authorize(operator: Address) {
+        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        auth operator
+    }
+    pub fn mint(to: Address) -> u32 {
+        let admin = get_admin()
+        check is_some(admin) else AdminNotSet
+        auth unwrap(admin)
+        let id = next ?? 0
+        check id < 4294967295 else TokenIDsAreDepleted
+        next = id + 1
+        nft.mint_with_id(to, id)
+        return id
+    }
+    pub fn mint_with_royalty(to: Address, receiver: Address, basis_points: u32) -> u32 {
+        let id = mint(to)
+        set_specific(id, receiver, basis_points)
+        return id
+    }
+    fn set_default(receiver: Address, rate: u32) {
+        check rate <= 10000 else InvalidRoyaltyAmount
+        standard = RoyaltyInfo(receiver, rate)
+        emit(topics: ['set_default_royalty', receiver], data: Rate(rate))
+    }
+    fn set_specific(id: u32, receiver: Address, rate: u32) {
+        let owner = owner_of(id)
+        check rate <= 10000 else InvalidRoyaltyAmount
+        specific[id] = RoyaltyInfo(receiver, rate)
+        emit(topics: ['set_token_royalty', receiver, id], data: Rate(rate))
+    }
+    pub fn set_default_royalty(receiver: Address, basis_points: u32, operator: Address) {
+        authorize(operator)
+        set_default(receiver, basis_points)
+    }
+    pub fn set_token_royalty(token_id: u32, receiver: Address, basis_points: u32, operator: Address) {
+        authorize(operator)
+        set_specific(token_id, receiver, basis_points)
+    }
+    pub fn remove_token_royalty(token_id: u32, operator: Address) {
+        authorize(operator)
+        let owner = owner_of(token_id)
+        delete specific[token_id]
+        emit(topics: ['remove_token_royalty', token_id], data: empty_map())
+    }
+    fn override_for(id: u32) -> RoyaltyInfo {
+        extend specific[id](threshold: 501120, to: 518400)
+        return require specific[id] else trap
+    }
+    pub fn royalty_info(token_id: u32, sale_price: i128) -> AddressAmount {
+        let owner = owner_of(token_id)
+        let rate = if present(specific[token_id]) { override_for(token_id) } else { standard ?? RoyaltyInfo(self, 0) }
+        return pair(rate.receiver, sale_price * wide(rate.basis_points) / 10000i128)
+    }
+}

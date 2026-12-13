@@ -166,6 +166,40 @@ impl Checker<'_> {
                 (Builtin, "void".into())
             }
             "@empty_bytes" if a.is_empty() => (Builtin, "Bytes".into()),
+            "@leading_zeros" if a.len() == 1 => {
+                self.typed(&mut a[0], "u32")?;
+                (Builtin, "u32".into())
+            }
+            "@bit_or" | "@bit_and" | "@shift_right" if a.len() == 2 => {
+                self.typed(&mut a[0], "u32")?;
+                self.typed(&mut a[1], "u32")?;
+                if op == "@shift_right" {
+                    self.effects.insert("trap:arithmetic".into());
+                }
+                (Builtin, "u32".into())
+            }
+            "@utf8" if a.len() == 1 => {
+                self.typed(&mut a[0], "Bytes")?;
+                self.effects.insert("trap:decode".into());
+                (Builtin, "String".into())
+            }
+            "@some" if a.len() == 1 => {
+                let t = self.expr(&mut a[0])?;
+                if !matches!(
+                    t.as_str(),
+                    "Address" | "u32" | "i128" | "Symbol" | "String" | "bool"
+                ) {
+                    return Err((at, "unsupported option element".into()));
+                }
+                (Builtin, format!("Option<{t}>"))
+            }
+            _ if op.starts_with("@none$") && a.is_empty() => {
+                let t = &op[6..];
+                if !matches!(t, "Address" | "u32" | "i128" | "Symbol" | "String" | "bool") {
+                    return Err((at, "unsupported option element".into()));
+                }
+                (Builtin, format!("Option<{t}>"))
+            }
             "@to_xdr" if a.len() == 1 => {
                 self.expr(&mut a[0])?;
                 (Builtin, "Bytes".into())
@@ -195,7 +229,7 @@ impl Checker<'_> {
                 self.effects.insert("call:dynamic".into());
                 (Builtin, "Val".into())
             }
-            "@is_i128" if a.len() == 1 => {
+            "@is_i128" | "@is_bool" if a.len() == 1 => {
                 self.typed(&mut a[0], "Val")?;
                 (Builtin, "bool".into())
             }
@@ -850,7 +884,8 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             && (!f.public
                 || f.params.len() != 3
                 || f.params[0].1 != "Bytes32"
-                || f.params[2].1 != "Vec<Val>"
+                || !(f.params[2].1 == "Vec<Val>"
+                    || c.has_auth_context && f.params[2].1 == "Vec<Context>")
                 || f.output != "void")
         {
             return Err((

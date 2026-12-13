@@ -64,7 +64,9 @@ The proposal includes future syntax. The examples are the executable reference. 
 
 `Map<K,V>` accepts named key and value types. See the [weighted multisig policy](examples/openzeppelin/weighted_threshold_policy.soro) for `keys`, `lookup`, and `put` with union keys. The [spending limit policy](examples/openzeppelin/spending_limit_policy.soro) uses `is_i128` to check a raw argument before decoding and `slice` to remove an expired vector prefix. Both import the schema-only `OzAccountTypes` module, which needs no initialization or operation policy.
 
-Current limits include `try call` for void receipts and selected scalar results, bundled modules (`Pause`, `Fungible`, `OzFungible`, `OzAccess`, `OzCountries`, `OzOwnable`, `OzTokenBinder`, `OzAccountTypes`), `Ordered` specialization for `u32` and `i128`, and partial validation of nested data at the ABI boundary. Read-only analysis is conservative. The Lean emitter supports a subset and is not a proof of WASM correctness.
+The [NFT module](stdlib/oz_nft.soro) shares transfers, approvals, and metadata across four collections. [Consecutive minting](examples/openzeppelin/nft_consecutive.soro) stores range endpoints in 3,200-token buckets. Its `u32` bitmap operations use `bit_and`, `bit_or`, `leading_zeros`, and `shift_right` (counts of 32 or more trap).
+
+Current limits include `try call` for void receipts and selected scalar results, bundled modules (`Pause`, `Fungible`, `OzFungible`, `OzAccess`, `OzCountries`, `OzOwnable`, `OzTokenBinder`, `OzAccountTypes`, `OzNft`), `Ordered` specialization for `u32` and `i128`, and partial validation of nested data at the ABI boundary. Read-only analysis is conservative. The Lean emitter supports a subset and is not a proof of WASM correctness.
 
 Constructorless upgrades can reuse an initialized module with `module roles = OzAccess(existing)`. The compiler still requires an operation policy. The OpenZeppelin modules preserve SDK storage keys; see [the token migration](examples/openzeppelin/upgradeable_v2.soro) for moving legacy supply without overwriting intervening mints.
 

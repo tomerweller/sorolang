@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/nft-enumerable.
+contract Enumerable {
+    module nft = OzNft()
+    policy nft {
+        always: balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all,
+            get_approved, mint_with_id, burn, burn_from
+    }
+    export balance from nft
+    export owner_of from nft
+    export approve from nft
+    export approve_for_all from nft
+    export get_approved from nft
+    export is_approved_for_all from nft
+    export name from nft
+    export symbol from nft
+    export token_uri from nft
+    error TokenNotFoundInOwnerList = 208
+    error TokenNotFoundInGlobalList = 209
+    struct OwnerTokensKey { owner: Address, index: u32 }
+    instance issuer: Address key ['Owner']
+    instance next: u32 key ['TokenIdCounter']
+    instance supply: u32 key ['TotalSupply']
+    persistent owned[OwnerTokensKey]: u32 key 'OwnerTokens'
+    persistent positions[u32]: u32 key 'OwnerTokensIndex'
+    persistent tokens[u32]: u32 key 'GlobalTokens'
+    persistent indices[u32]: u32 key 'GlobalTokensIndex'
+    init(uri: String, name: String, symbol: String, owner: Address) {
+        issuer = owner
+        nft.init(uri, name, symbol)
+    }
+    pub view fn total_supply() -> u32 { return supply ?? 0 }
+    pub fn get_owner_token_id(owner: Address, index: u32) -> u32 {
+        let key = OwnerTokensKey(owner, index)
+        let id = require owned[key] else TokenNotFoundInOwnerList
+        extend owned[key](threshold: 501120, to: 518400)
+        return id
+    }
+    pub fn get_token_id(index: u32) -> u32 {
+        let id = require tokens[index] else TokenNotFoundInGlobalList
+        extend tokens[index](threshold: 501120, to: 518400)
+        return id
+    }
+    fn link(owner: Address, pos: u32, id: u32) {
+        owned[OwnerTokensKey(owner, pos)] = id
+        positions[id] = pos
+    }
+    fn append(owner: Address, id: u32) {
+        let count = balance(owner)
+        check count > 0 else MathOverflow
+        link(owner, count - 1, id)
+    }
+    pub fn mint(to: Address) -> u32 {
+        auth (require issuer else trap)
+        let id = next ?? 0
+        check id < 4294967295 else TokenIDsAreDepleted
+        next = id + 1
+        nft.mint_with_id(to, id)
+        append(to, id)
+        let index = total_supply()
+        check index < 4294967295 else TokenIDsAreDepleted
+        supply = index + 1
+        tokens[index] = id
+        indices[id] = index
+        return id
+    }
+    fn noop() {}
+    // The base operation has already decremented the balance. Its new value
+    // is the last occupied index before we compact the owner's list.
+    fn detach(owner: Address, id: u32) {
+        let pos = require positions[id] else TokenNotFoundInOwnerList
+        extend positions[id](threshold: 501120, to: 518400)
+        let last = balance(owner)
+        let swapped = if pos == last { noop() } else { link(owner, pos, get_owner_token_id(owner, last)) }
+        delete owned[OwnerTokensKey(owner, last)]
+        delete positions[id]
+    }
+    fn move_index(from: Address, to: Address, id: u32) {
+        detach(from, id)
+        append(to, id)
+    }
+    pub fn transfer(from: Address, to: Address, token_id: u32) {
+        nft.transfer(from, to, token_id)
+        let updated = if from == to { noop() } else { move_index(from, to, token_id) }
+    }
+    pub fn transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
+        nft.transfer_from(spender, from, to, token_id)
+        let updated = if from == to { noop() } else { move_index(from, to, token_id) }
+    }
+    fn erase_index(owner: Address, id: u32) {
+        detach(owner, id)
+        let count = total_supply()
+        check count > 0 else MathOverflow
+        let last = count - 1
+        supply = last
+        let pos = require indices[id] else TokenNotFoundInGlobalList
+        extend indices[id](threshold: 501120, to: 518400)
+        let moved = get_token_id(last)
+        tokens[pos] = moved
+        indices[moved] = pos
+        delete tokens[last]
+        delete indices[id]
+    }
+    pub fn burn(from: Address, token_id: u32) {
+        nft.burn(from, token_id)
+        erase_index(from, token_id)
+    }
+    pub fn burn_from(spender: Address, from: Address, token_id: u32) {
+        nft.burn_from(spender, from, token_id)
+        erase_index(from, token_id)
+    }
+}

@@ -66,6 +66,12 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/nft-consecutive", "openzeppelin/nft_consecutive", "ExampleContract"),
+        ("examples/nft-enumerable", "openzeppelin/nft_enumerable", "ExampleContract"),
+        ("examples/nft-sequential-minting", "openzeppelin/nft_sequential_minting", "ExampleContract"),
+        ("examples/nft-access-control", "openzeppelin/nft_access_control", "ExampleContract"),
+        ("examples/nft-royalties", "openzeppelin/nft_royalties", "ExampleContract"),
+        ("examples/sac-admin-generic", "openzeppelin/sac_admin_generic", "SacAdminExampleContract"),
         ("examples/multisig-smart-account/spending-limit-policy", "openzeppelin/spending_limit_policy", None),
         ("examples/multisig-smart-account/weighted-threshold-policy", "openzeppelin/weighted_threshold_policy", None),
         ("examples/multisig-smart-account/threshold-policy", "openzeppelin/threshold_policy", None),

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/nft-sequential-minting.
+contract SequentialMinting {
+    module nft = OzNft()
+    policy nft {
+        always: balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all,
+            get_approved, mint_with_id, burn, burn_from
+    }
+    export NonFungibleToken from nft
+    export burn from nft
+    export burn_from from nft
+    instance issuer: Address key ['Owner']
+    instance next: u32 key ['TokenIdCounter']
+    init(uri: String, name: String, symbol: String, owner: Address) {
+        issuer = owner
+        nft.init(uri, name, symbol)
+    }
+    pub fn mint(to: Address) -> u32 {
+        auth (require issuer else trap)
+        let id = next ?? 0
+        check id < 4294967295 else TokenIDsAreDepleted
+        next = id + 1
+        nft.mint_with_id(to, id)
+        return id
+    }
+}
