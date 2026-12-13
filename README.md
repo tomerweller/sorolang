@@ -29,6 +29,13 @@ cargo test --locked
 cargo run --locked --example answer
 ```
 
-The example writes `answer.wasm` (125 bytes, protocol 30) directly from a constant, without a source parser. It exports `answer() -> u32`. The tests decode its XDR signature and execute generated contracts returning 42, zero and `u32::MAX` on `soroban-env-host` 30.0.1. Testnet deployment is still pending.
+The example writes `answer.wasm` (125 bytes, protocol 30) directly from a constant, without a source parser. It exports `answer() -> u32`. The tests decode its XDR signature and execute generated contracts returning 42, zero and `u32::MAX` on `soroban-env-host` 30.0.1. The [testnet invocation](https://stellar.expert/explorer/testnet/tx/ac18950c1e887c42145a51d6bb252d5e8845aed2317263208f610c82dc4d55df) returned `42`.
+
+Inspect the artifact with `wasm-tools` 1.264.0 and Stellar CLI 30.0.1:
+
+```sh
+wasm-tools validate answer.wasm
+stellar contract info interface --wasm answer.wasm
+```
 
 Experimental. No production release yet.
