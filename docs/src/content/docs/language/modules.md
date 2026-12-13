@@ -24,4 +24,6 @@ An operation may look like a query but extend TTL. Follow the actual `view` anno
 
 `export paused from control` exposes the method under its original name. Call it locally as `paused()`. A parent can also use `alias.method(...)` as a statement for a public void operation. Both paths use the guarded implementation. Private helpers and constructors cannot be exported.
 
+Group exports from one module with commas: `export balance, allowance from token`. To bring a set of contract members into the enclosing scope, see [OpenZeppelin extensions](/library/extensions/).
+
 `SEP41`, `AccessControl` and `NonFungibleToken` are export groups. Duplicate exports and clashes with parent functions are errors. `Pause` and `Fungible` prefix storage keys with the alias. The OpenZeppelin modules retain SDK keys for upgrades; key, schema and error collisions are rejected.

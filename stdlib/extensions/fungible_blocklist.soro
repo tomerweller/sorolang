@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0
+    error Unauthorized = 1
+    error UserBlocked = 114
+    persistent listed[Address]: Unit key 'Blocked'
+    fn noop() {}
+    fn add(user: Address) {
+        listed[user] = unit
+        emit(topics: ['user_blocked', user], data: empty_map())
+    }
+    fn erase(user: Address) {
+        delete listed[user]
+        emit(topics: ['user_unblocked', user], data: empty_map())
+    }
+    pub fn block_user(user: Address, operator: Address) {
+        authorize(operator)
+        let changed = if present(listed[user]) { noop() } else { add(user) }
+    }
+    pub fn unblock_user(user: Address, operator: Address) {
+        authorize(operator)
+        let changed = if present(listed[user]) { erase(user) } else { noop() }
+    }
+    fn renew(account: Address) -> bool {
+        extend listed[account](threshold: 501120, to: 518400)
+        return true
+    }
+    pub fn blocked(account: Address) -> bool {
+        return if present(listed[account]) { renew(account) } else { false }
+    }
+    pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
+        check !blocked(from) && !blocked(address(to)) else UserBlocked
+        token.transfer(from, to, amount)
+    }
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+        check !blocked(from) && !blocked(to) else UserBlocked
+        token.transfer_from(spender, from, to, amount)
+    }
+    pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+        check !blocked(owner) else UserBlocked
+        token.approve(owner, spender, amount, live_until_ledger)
+    }
+    pub fn burn(from: Address, amount: i128) {
+        check !blocked(from) else UserBlocked
+        token.burn_untracked(from, amount)
+    }
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
+        check !blocked(from) else UserBlocked
+        token.burn_from_untracked(spender, from, amount)
+    }

@@ -1,99 +1,13 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/compliance-supply-limit.
 contract SupplyLimit {
-    module roles = OzAccess()
-    policy roles {
-        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
-            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
-    }
-    export AccessControl from roles
-    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
-    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
-    struct SupplyCountUpdated { supply: i128 }
-    struct SupplyLimitSet { limit: i128 }
-    error InvalidAmount = 390
-    error MathOverflow = 391
-    error MathUnderflow = 392
-    error SupplyLimitExceeded = 394
-    error PresetAlreadyCompleted = 395
-    error ComplianceNotSet = 398
-    persistent controllers[Address]: Address key 'Compliance'
-    persistent limits[Address]: i128 key 'SupplyLimit'
-    persistent counts[Address]: i128 key 'SupplyCount'
-    persistent finalized[Address]: Unit key 'PresetCompleted'
+    use OzComplianceSupplyLimit
+    use OzAccessControl
     init(admin: Address, manager: Address) {
         roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
-    pub view fn name() -> String { return "SupplyLimitModule" }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole
         auth operator
-    }
-    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
-        controllers[token] = compliance
-    }
-    pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require controllers[token] else ComplianceNotSet
-        extend controllers[token](threshold: 501120, to: 518400)
-        return controller
-    }
-    fn noop() {}
-    fn renew_limit(token: Address) { extend limits[token](threshold: 501120, to: 518400) }
-    fn renew_count(token: Address) { extend counts[token](threshold: 501120, to: 518400) }
-    fn renew_preset(token: Address) { extend finalized[token](threshold: 501120, to: 518400) }
-    pub fn get_supply_limit(token: Address) -> i128 {
-        let renewed = if present(limits[token]) { renew_limit(token) } else { noop() }
-        return limits[token] ?? 0i128
-    }
-    pub fn get_supply_count(token: Address) -> i128 {
-        let renewed = if present(counts[token]) { renew_count(token) } else { noop() }
-        return counts[token] ?? 0i128
-    }
-    pub fn is_preset_completed(token: Address) -> bool {
-        let done = present(finalized[token])
-        let renewed = if done { renew_preset(token) } else { noop() }
-        return done
-    }
-    pub fn set_supply_limit(token: Address, limit: i128, operator: Address) {
-        authorize(operator)
-        check limit >= 0i128 else InvalidAmount
-        limits[token] = limit
-        emit(topics: ['supply_limit_set', token], data: SupplyLimitSet(limit))
-    }
-    fn update(token: Address, supply: i128) {
-        counts[token] = supply
-        emit(topics: ['supply_count_updated', token], data: SupplyCountUpdated(supply))
-    }
-    pub fn preset_supply_count(token: Address, supply: i128, operator: Address) {
-        authorize(operator)
-        check supply >= 0i128 else InvalidAmount
-        check !is_preset_completed(token) else PresetAlreadyCompleted
-        update(token, supply)
-    }
-    pub fn mark_preset_completed(token: Address, operator: Address) {
-        authorize(operator)
-        finalized[token] = unit
-        emit(topics: ['preset_completed', token], data: empty_map())
-    }
-    // Transfers conserve supply. Only the configured controller can change it.
-    pub fn on_transfer(_from: AccountSnapshot, _to: AccountSnapshot, _amount: i128, _kind: TransferKind, _token: Address) {}
-    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
-        auth get_compliance_address(token)
-        check amount >= 0i128 else InvalidAmount
-        let before = get_supply_count(token)
-        check amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
-        let next = before + amount
-        check next <= get_supply_limit(token) else SupplyLimitExceeded
-        update(token, next)
-    }
-    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {
-        auth get_compliance_address(token)
-        check amount >= 0i128 else InvalidAmount
-        let before = get_supply_count(token)
-        check amount <= before else MathUnderflow
-        update(token, before - amount)
     }
 }

@@ -320,6 +320,14 @@ def replay(tree, case, name, symbol):
     if a > b:
         raise SystemExit(f"{case}: Soro {a} > Rust {b}")
     print(f"SIZE {case} {a} {b}", flush=True)
+    # Private package tests expose individual helpers by name. Expand only
+    # the disposable fixture source, after measuring the production binary.
+    if name.startswith("openzeppelin/"):
+        registry = dict(line.split("\t") for line in run(
+            ROOT / "target/debug/soro", "modules", capture_output=True).stdout.splitlines())
+        src.write_text(re.sub(r"^    use (\w+)$",
+                              lambda m: (ROOT / registry[m[1]]).read_text(),
+                              src.read_text(), flags=re.M))
     dest = crate / "target/wasm32v1-none/release" / artifact
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(reference, dest)

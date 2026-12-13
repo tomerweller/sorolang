@@ -1,4 +1,5 @@
 import data from '../../../conformance/benchmarks.json';
+import status from '../../../conformance/status.json';
 
 export const labels = {
   modules: 'WASM bytes', lines: 'Source lines', cpu: 'CPU instructions',
@@ -19,7 +20,6 @@ export const percent = (n: number) => !Number.isFinite(n) ? '—'
 
 type Metric = keyof typeof labels;
 type Case = keyof typeof names;
-const pairs = {contract_b: 'Caller + callee', deployer: 'Deployer + child', old_contract: 'Upgrade pair'};
 const last = {
   auth: 'increment', contract_b: 'add_with', custom_types: 'get_state', errors: 'increment (rejected)',
   events: 'increment', hello_world: 'hello', increment: 'increment', ttl: 'final check',
@@ -27,15 +27,17 @@ const last = {
 
 export function rows(metric: Metric) {
   if (metric === 'modules' || metric === 'lines') {
-    return Object.entries(data[metric]).map(([key, values]) => ({
-      name: metric === 'lines' && key in pairs ? pairs[key as keyof typeof pairs] : names[key as Case],
+    return Object.entries(status[metric]).map(([key, values]) => ({
+      name: key.replace(/^examples\//, 'OZ / '),
       values,
     }));
   }
-  return Object.entries(data.operations).flatMap(([key, calls]) =>
+  const stellar = Object.entries(data.operations).flatMap(([key, calls]) =>
     Object.entries(calls).map(([op, stats]) => ({
       name: `${names[key as Case]} · ${op === 'last' ? last[key as keyof typeof last] : op}`,
       values: stats[metric],
     }))
   );
+  const blend = metric === 'cpu' ? status.blendCpu : metric === 'memory' ? status.blendMemory : {};
+  return [...stellar, ...Object.entries<number[]>(blend).map(([name, values]) => ({name, values}))];
 }

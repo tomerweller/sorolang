@@ -7,6 +7,7 @@ mod builtins;
 mod calls;
 mod constant;
 mod data;
+mod fixed;
 mod spec;
 pub use constant::constant_contract;
 use spec::ty;
@@ -26,6 +27,9 @@ enum Conversion {
     NarrowUnsigned,
     ToUnsigned,
     Arithmetic(char),
+    Signed(char),
+    Product,
+    Record(usize),
 }
 
 struct Lower<'a> {
@@ -36,6 +40,10 @@ struct Lower<'a> {
     ops: Vec<Op>,
     literals: &'a mut Vec<u8>,
     arithmetic: &'a BTreeMap<String, usize>,
+    // A record projection is immutable. Cache the already validated value
+    // only where its first evaluation dominates subsequent reads.
+    fields: BTreeMap<(u32, String), (u32, usize)>,
+    depth: usize,
 }
 
 fn expect(actual: &str, want: &str, at: usize) -> Result<()> {
@@ -93,6 +101,16 @@ impl Lower<'_> {
         Ok(())
     }
     fn push(&mut self, i: I<'static>) {
+        match i {
+            I::If(_) | I::Loop(_) | I::Block(_) => self.depth += 1,
+            I::Else | I::End => {
+                self.fields.retain(|_, (_, depth)| *depth < self.depth);
+                if matches!(i, I::End) {
+                    self.depth = self.depth.saturating_sub(1);
+                }
+            }
+            _ => {}
+        }
         self.ops.push(Op::Wasm(i))
     }
     fn seq<const N: usize>(&mut self, is: [I<'static>; N]) {
@@ -526,6 +544,22 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         {
             *counts.entry(e.op.clone()).or_default() += 1;
         }
+        if e.info.as_ref().is_some_and(|i| i.ty == "i128") {
+            let key = match e.op.as_str() {
+                "+" | "-" | "*" | "/" => Some(format!("i128{}", e.op)),
+                "@mul_div" | "@mul_rem" => Some("product".into()),
+                _ => None,
+            };
+            if let Some(key) = key {
+                *counts.entry(key).or_default() += 1;
+            }
+        }
+        if e.info
+            .as_ref()
+            .is_some_and(|i| i.kind == crate::ir::Kind::Construct)
+        {
+            *counts.entry(e.op.clone()).or_default() += 1;
+        }
         for arg in &e.args {
             count_ops(arg, counts);
         }
@@ -566,6 +600,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             specs.extend(spec::function(c, f)?);
         }
         let (slots, ops) = Lower {
+            fields: BTreeMap::new(),
+            depth: 0,
             arithmetic: &arithmetic,
             contract: c,
             func: f,
@@ -577,6 +613,12 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         .lower()?;
         for op in &ops {
             if let Op::Convert(kind) = op {
+                if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
+                    for conversion in [Conversion::Widen, Conversion::Narrow] {
+                        let idx = (c.functions.len() + helpers.len()) as u32;
+                        helpers.entry(conversion).or_insert(idx);
+                    }
+                }
                 let index = c.functions.len() + helpers.len();
                 helpers.entry(*kind).or_insert(index as u32);
             }
@@ -586,12 +628,15 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let mut ordered = helpers.iter().collect::<Vec<_>>();
     ordered.sort_by_key(|(_, index)| **index);
     for (&kind, _) in ordered {
-        let arity = if matches!(kind, Conversion::Arithmetic(_)) {
-            2
-        } else {
-            1
+        let arity = match kind {
+            Conversion::Arithmetic(_) | Conversion::Signed(_) => 2,
+            Conversion::Product => 4,
+            Conversion::Record(index) => c.records.values().nth(index).unwrap().len() as u32,
+            _ => 1,
         };
         let mut lower = Lower {
+            fields: BTreeMap::new(),
+            depth: 0,
             arithmetic: &arithmetic,
             contract: c,
             func: &c.functions[0],
@@ -605,6 +650,10 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 lower.seq([I::LocalGet(index), I::I64Const(32), I::I64ShrU]);
             }
             lower.finish_arithmetic(&op.to_string())?;
+        } else if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
+            lower.fixed(kind);
+        } else if let Conversion::Record(index) = kind {
+            lower.record(c.records.values().nth(index).unwrap());
         } else {
             lower.push(I::LocalGet(0));
             lower.convert(kind);

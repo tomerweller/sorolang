@@ -183,6 +183,14 @@ impl Lower<'_> {
                 }
             }
             "@mul_div" | "@mul_rem" => {
+                if self.arithmetic.get("product").is_some_and(|&n| n >= 12) {
+                    for arg in a {
+                        self.expr(arg)?;
+                    }
+                    self.push(I::I64Const((e.op == "@mul_rem") as i64));
+                    self.ops.push(Op::Convert(Conversion::Product));
+                    return Ok(());
+                }
                 for (i, arg) in a.iter().enumerate() {
                     self.expr(arg)?;
                     self.ops.push(Op::Convert(Conversion::Widen));

@@ -96,6 +96,19 @@ impl Lower<'_> {
     // Sign-extend each i128 to i256. Even the largest product fits, and
     // checking both discarded limbs against the sign catches MIN / -1.
     pub(super) fn wide(&mut self, e: &Expr) -> Result<()> {
+        if self
+            .arithmetic
+            .get(&format!("i128{}", e.op))
+            .is_some_and(|&n| n >= 8)
+        {
+            for arg in &e.args {
+                self.typed(arg, "i128")?;
+            }
+            self.ops.push(Op::Convert(Conversion::Signed(
+                e.op.chars().next().unwrap(),
+            )));
+            return Ok(());
+        }
         for arg in &e.args {
             self.typed(arg, "i128")?;
             self.ops.push(Op::Convert(Conversion::Widen));

@@ -10,46 +10,50 @@ python conformance/report.py
 [Source pins](upstream.py) are shared by the build, timing, reporting and
 replay commands. The build caches SDK artifacts under `target/reference/`.
 The report writes Soro artifacts to `target/benchmarks/` and updates
-[the results](RESULTS.md), [site data](benchmarks.json) and README headlines.
+[the Stellar traces](RESULTS.md) and [site data](benchmarks.json).
 
-## How far do the reductions carry over?
+## Current measurements
 
-The [original comparison](RESULTS.md) covers 19 modules. A broader run on
-the same Soro compiler (`2c7d18a`) compared every port in the SDK replay
-inventories plus the three published Blend contracts. Each row below gives
-the median of individual percentage reductions. A negative reduction means
-Soro used more lines.
+All 99 matched contracts produce smaller WASM and use fewer contract source
+lines than their Rust counterparts. Each row gives the median of the
+individual percentage reductions.
 
 | Suite | Pairs | Smaller WASM | Median byte reduction | Fewer source lines | Median line reduction |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Stellar | 42 | 42 | 55.0% | 41 | 63.1% |
-| OpenZeppelin | 54 | 54 | 58.8% | 23 | −14.1% |
-| Blend | 3 | 3 | 35.8% | 3 | 72.6% |
-| All | 99 | 99 | 57.7% | 67 | 43.8% |
+| Stellar | 42 | 42 | 55.1% | 42 | 62.7% |
+| OpenZeppelin | 54 | 54 | 59.1% | 54 | 60.5% |
+| Blend | 3 | 3 | 40.8% | 3 | 72.5% |
+| All | 99 | 99 | 57.7% | 99 | 62.2% |
 
-The 80 pairs outside the original 19 had a median WASM reduction of 58.4%.
-The 99 comparisons total 602,488 Soro bytes and 1,386,681 Rust bytes.
+The 99 comparisons total 587,648 Soro bytes and 1,386,681 Rust bytes.
 These are upstream cases, not unique binaries: some workspaces reuse the
 same contract. Deep authorization counts three Soro modules together.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
 no matched pair. Sizes include embedded specs; documentation and event
 metadata are not identical across all pairs.
 
-To check sizes, collect `SIZE case soro_bytes rust_bytes` from the
-[replay](#replaying-upstream-tests) and `BLEND_SIZE` from the
-[Blend tests](../examples/blend/README.md). For source counts, compare each
-inventory's `.soro` file with the corresponding crate's `src` Rust files,
-excluding tests, blank lines and `//` comments. Count all three deep
-authorization sources. This measures example code, excluding imported
-libraries on both sides. Many OpenZeppelin Rust examples delegate to
-packages while the Soro port implements more logic locally.
+Source counts cover the inventory's `.soro` file and the corresponding
+crate's Rust `src` files, excluding separate tests, comments, blank lines
+and imported libraries on both sides. OpenZeppelin contracts use
+[bundled extensions](../stdlib/extensions/) for shared implementations.
 
-**CPU is workload-dependent.** Across 134 paired Blend invocations, including
-expected failures, 115 used fewer modeled instructions in Soro. The median
-reduction was 23.1%; summing instructions across the trace gave 9.8% fewer.
-One liquidation `new_auction` call used 3,865,702 instructions in Soro versus
-1,969,353 in Rust. The SDK replay checks behavior and size; it does not meter
-every upstream call in both languages.
+**CPU:** 152 of 153 metered calls used fewer modeled instructions in Soro.
+The TTL check tied. The median reduction was 24.1% across 19 Stellar and
+134 Blend calls, including expected failures. The SDK replay checks behavior
+and size; it does not meter every upstream operation in both languages.
+
+After generating the Stellar traces above, run:
+
+```sh
+git clone --depth=1 --branch v2.0.0 https://github.com/blend-capital/blend-contracts-v2.git target/reference/blend-v2
+python3 conformance/blend.py
+python3 conformance/replay.py | tee target/replay.log
+python3 conformance/status.py target/replay.log
+```
+
+`status.py` checks each pair before writing [contract and Blend data](status.json)
+and the README headlines. Set `STELLAR_SOURCE`, `OZ_SOURCE` and `BLEND_SOURCE`
+to reuse clean local checkouts of the pinned sources.
 
 ## Contract build times
 

@@ -1,6 +1,40 @@
 use super::*;
 
 impl Lower<'_> {
+    // Build large records in one host call instead of copying a growing
+    // immutable map for every field. Callers evaluate arguments in source
+    // order before entering this leaf helper, so nested records cannot
+    // overwrite the pending values. The host requires sorted symbol keys.
+    pub(super) fn record(&mut self, fields: &[(String, String)]) {
+        let mut sorted = fields.iter().enumerate().collect::<Vec<_>>();
+        sorted.sort_by_key(|(_, (name, _))| name);
+        let mut keys = Vec::new();
+        for (_, (name, _)) in &sorted {
+            keys.extend_from_slice(&(self.literals.len() as u32).to_le_bytes());
+            keys.extend_from_slice(&(name.len() as u32).to_le_bytes());
+            self.literals.extend_from_slice(name.as_bytes());
+        }
+        let symbols = self.literals.len();
+        self.literals.extend(keys);
+        let values = self.literals.len().next_multiple_of(8);
+        self.literals.resize(values + fields.len() * 8, 0xff);
+        for (i, (param, _)) in sorted.into_iter().enumerate() {
+            self.seq([
+                I::I32Const((values + i * 8) as i32),
+                I::LocalGet(param as u32),
+                I::I64Store(MemArg {
+                    offset: 0,
+                    align: 3,
+                    target: MemArgTarget::Memory(0),
+                    ordering: None,
+                }),
+            ]);
+        }
+        for n in [symbols, values, fields.len()] {
+            self.push(I::I64Const(((n as i64) << 32) | 4));
+        }
+        self.host("map_new_from_linear_memory");
+    }
     // obj_cmp requires at least one host object. Small values compare inline.
     pub(super) fn compare(&mut self, t: &str, op: &str) {
         let signed = match op {
@@ -366,18 +400,54 @@ impl Lower<'_> {
                     .get(&record)
                     .and_then(|fields| fields.iter().find(|(f, _)| f == field))
                     .ok_or((e.at, "unknown field".into()))?;
+                let source = match self.ops.last() {
+                    Some(Op::Wasm(I::LocalGet(index)))
+                        if self.locals.values().any(|(i, _)| i == index)
+                            || self.fields.values().any(|(i, _)| i == index) =>
+                    {
+                        Some((*index, field.to_owned()))
+                    }
+                    _ => None,
+                };
+                if let Some(key) = &source
+                    && let Some(&(cached, _)) = self.fields.get(key)
+                {
+                    self.ops.pop();
+                    self.push(I::LocalGet(cached));
+                    return Ok(Some(t.clone()));
+                }
                 self.symbol(field, e.at)?;
                 self.host("map_get");
                 let slot = self.slot();
                 self.push(I::LocalTee(slot));
                 self.validate(t);
                 self.push(I::LocalGet(slot));
+                if let Some(key) = source {
+                    self.fields.insert(key, (slot, self.depth));
+                }
                 return Ok(Some(t.clone()));
             }
             _ if op.starts_with('@') && self.contract.records.contains_key(&op[1..]) => {
                 let fields = &self.contract.records[&op[1..]];
                 if fields.len() != a.len() {
                     return Err((e.at, "wrong field count".into()));
+                }
+                if fields.len() >= 4
+                    && fields.len() <= 32
+                    && !op.starts_with("@$event_")
+                    && self.arithmetic.get(op).is_some_and(|&n| n >= 3)
+                {
+                    for arg in a {
+                        self.expr(arg)?;
+                    }
+                    let index = self
+                        .contract
+                        .records
+                        .keys()
+                        .position(|name| name == &op[1..])
+                        .unwrap();
+                    self.ops.push(Op::Convert(Conversion::Record(index)));
+                    return Ok(Some(op[1..].into()));
                 }
                 self.host("map_new");
                 for ((field, t), arg) in fields.iter().zip(a) {

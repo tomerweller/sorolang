@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0
+    persistent listed[Address]: Unit key 'Allowed'
+    fn noop() {}
+    fn add(account: Address) {
+        listed[account] = unit
+        emit(topics: ['user_allowed', account], data: empty_map())
+    }
+    fn erase(account: Address) {
+        delete listed[account]
+        emit(topics: ['user_disallowed', account], data: empty_map())
+    }
+    pub fn allow(account: Address, operator: Address) {
+        authorize(operator)
+        let changed = if present(listed[account]) { noop() } else { add(account) }
+    }
+    pub fn disallow(account: Address, operator: Address) {
+        authorize(operator)
+        let changed = if present(listed[account]) { erase(account) } else { noop() }
+    }
+    fn renew(account: Address) -> bool {
+        extend listed[account](threshold: 501120, to: 518400)
+        return true
+    }
+    pub fn allowed(account: Address) -> bool {
+        return if present(listed[account]) { renew(account) } else { false }
+    }
+    pub fn is_authorized(account: Address, _token: Address) -> bool { return allowed(account) }

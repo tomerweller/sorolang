@@ -1,88 +1,13 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/compliance-transfer-allow.
 contract TransferAllow {
-    module roles = OzAccess()
-    policy roles {
-        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
-            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
-    }
-    export AccessControl from roles
-    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
-    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
-    struct Membership { user: Address }
-    error UserNotAllowed = 388
-    error ComplianceNotSet = 398
-    persistent controllers[Address]: Address key 'Compliance'
-    persistent allowed[Address, Address]: Unit key 'AllowedUser'
+    use OzComplianceTransferAllow
+    use OzAccessControl
     init(admin: Address, manager: Address) {
         roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
-    pub view fn name() -> String { return "TransferAllowModule" }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole
         auth operator
     }
-    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
-        controllers[token] = compliance
-    }
-    pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require controllers[token] else ComplianceNotSet
-        extend controllers[token](threshold: 501120, to: 518400)
-        return controller
-    }
-    fn renew(token: Address, user: Address) -> bool {
-        extend allowed[token, user](threshold: 501120, to: 518400)
-        return true
-    }
-    pub fn is_user_allowed(token: Address, user: Address) -> bool {
-        return if present(allowed[token, user]) { renew(token, user) } else { false }
-    }
-    fn noop() {}
-    fn add(token: Address, user: Address) {
-        allowed[token, user] = unit
-        emit(topics: ['user_allowed', token], data: Membership(user))
-    }
-    fn delist(token: Address, user: Address) {
-        delete allowed[token, user]
-        emit(topics: ['user_disallowed', token], data: Membership(user))
-    }
-    fn allow(token: Address, user: Address, i: u32) -> Address {
-        let changed = if is_user_allowed(token, user) { noop() } else { add(token, user) }
-        return token
-    }
-    fn disallow(token: Address, user: Address, i: u32) -> Address {
-        let changed = if is_user_allowed(token, user) { delist(token, user) } else { noop() }
-        return token
-    }
-    pub fn allow_user(token: Address, user: Address, operator: Address) {
-        authorize(operator)
-        let result = allow(token, user, 0)
-    }
-    pub fn disallow_user(token: Address, user: Address, operator: Address) {
-        authorize(operator)
-        let result = disallow(token, user, 0)
-    }
-    pub fn batch_allow_users(token: Address, users: Vec<Address>, operator: Address) {
-        authorize(operator)
-        let result = fold(users, token, allow)
-    }
-    pub fn batch_disallow_users(token: Address, users: Vec<Address>, operator: Address) {
-        authorize(operator)
-        let result = fold(users, token, disallow)
-    }
-    fn permitted(token: Address, from: Address, to: Address) -> bool {
-        // Both entries need TTL renewal even when the sender qualifies.
-        let sender = is_user_allowed(token, from)
-        let recipient = is_user_allowed(token, to)
-        return sender || recipient
-    }
-    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, _amount: i128, kind: TransferKind, token: Address) {
-        let exempt = match kind { Standard => false, Delegated => false, Forced => true, Recovery => true }
-        check exempt || permitted(token, from.address, to.address) else UserNotAllowed
-    }
-    pub fn on_created(_to: AccountSnapshot, _amount: i128, _token: Address) {}
-    pub fn on_destroyed(_from: AccountSnapshot, _amount: i128, _token: Address) {}
 }

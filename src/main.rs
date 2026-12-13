@@ -7,6 +7,9 @@ fn run() -> Result<(), String> {
         for (name, path) in soro::bundled_modules() {
             println!("{name}\t{path}");
         }
+        for (name, path) in soro::bundled_extensions() {
+            println!("{name}\t{path}");
+        }
         return Ok(());
     }
     if cmd == "lean-host" && args.len() == 0 {

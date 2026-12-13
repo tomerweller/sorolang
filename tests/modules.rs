@@ -156,4 +156,28 @@ fn module_registry_covers_the_standard_library() {
         );
     }
     assert_eq!(registered, files);
+    let files = std::fs::read_dir("stdlib/extensions")
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<BTreeSet<_>>();
+    let mut extensions = BTreeSet::new();
+    for (name, file) in soro::bundled_extensions() {
+        assert!(names.insert(name));
+        assert!(extensions.insert(std::path::PathBuf::from(file)));
+    }
+    assert_eq!(extensions, files);
+}
+
+#[test]
+fn extensions_share_hooks_but_reject_collisions() {
+    let example = include_str!("../examples/openzeppelin/auditor.soro");
+    soro::compile(example).unwrap();
+    for broken in [
+        example.replace("use OzAuditor", "use OzAuditor use OzAuditor"),
+        example.replace("use OzAuditor", "use Unknown"),
+        example.replace("fn authorize", "fn missing"),
+        example.replace("use OzAuditor", "use OzAuditor fn validate() {}"),
+    ] {
+        assert!(soro::compile(&broken).is_err());
+    }
 }

@@ -68,9 +68,11 @@ contract Pool {
         let ob = if buy_a { 0i128 } else { out }
         check factor(ca,a,oa) * factor(cb,b,ob) >= (1000i128 * a) * (1000i128 * b) else trap
         call Asset(if buy_a { left } else { right }).transfer(self, to, out)
-        check ca - oa > 0i128 && cb - ob > 0i128 else trap
-        ra = ca - oa
-        rb = cb - ob
+        let next_a = ca - oa
+        let next_b = cb - ob
+        check next_a > 0i128 && next_b > 0i128 else trap
+        ra = next_a
+        rb = next_b
     }
 
     pub fn withdraw(to: Address, share_amount: i128, min_a: i128, min_b: i128) -> Pair {

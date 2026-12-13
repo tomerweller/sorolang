@@ -29,7 +29,7 @@ export function expand(node) {
     const path = modules.get(meta.slice(4));
     if (!path) throw Error(`Unknown module: ${meta}`);
     const text = source(path);
-    const declarations = text.match(/^    (?:pub (?:view )?fn [^{]+|init\([^{]+|error .+|(?:struct|union|enum) \w+(?:: u32)? \{[^}]*\})/gm);
+    const declarations = text.match(/^    (?:export .+|pub (?:view )?fn [^{]+|init\([^{]+|error .+|(?:struct|union|enum) \w+(?:: u32)? \{[^}]*\})/gm);
     if (!declarations) throw Error(`Empty module: ${path}`);
     return declarations.map(line => line.trim().replace(/\n    /g, '\n')).join('\n');
   }

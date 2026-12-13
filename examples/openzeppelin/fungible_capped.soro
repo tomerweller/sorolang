@@ -6,15 +6,7 @@ contract Capped {
         always: issue_shares, redeem_shares, move_authorized
         always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
     }
-    export balance from token
-    export allowance from token
-    export transfer from token
-    export transfer_from from token
-    export approve from token
-    export decimals from token
-    export name from token
-    export symbol from token
-    export total_supply from token
+    export balance, allowance, transfer, transfer_from, approve, decimals, name, symbol, total_supply from token
     instance ceiling: i128 key ['Cap']
     error ExceededCap = 106
     error InvalidCap = 107

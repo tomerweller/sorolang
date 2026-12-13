@@ -3,6 +3,10 @@
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod extensions;
+pub use extensions::bundled_extensions;
+pub(crate) use extensions::extension;
+
 // Keep lookup and documentation tied to the same embedded sources.
 macro_rules! bundle {
     ($($name:literal => $file:literal),+ $(,)?) => {

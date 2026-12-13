@@ -7,12 +7,7 @@ contract SacAdminWrapper {
         fn mint(to: Address, amount: i128)
         fn clawback(from: Address, amount: i128)
     }
-    module roles = OzAccess()
-    policy roles {
-        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
-            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
-    }
-    export AccessControl from roles
+    use OzAccessControl
     error SACNotSet = 109
     instance asset: Address key ['Sac']
     init(default_admin: Address, manager: Address, sac: Address) {

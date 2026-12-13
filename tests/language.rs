@@ -22,8 +22,66 @@ impl Contract {
 }
 
 #[test]
+fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
+    // Exercise the same shared helpers as arithmetic-heavy contracts.
+    let mut src = String::from("contract Math {");
+    for i in 0..8 {
+        for (name, expr) in [
+            ("div", "mul_div(x,y,d)"),
+            ("rem", "mul_rem(x,y,d)"),
+            ("mul", "x*y"),
+            ("add", "x+y"),
+            ("sub", "x-y"),
+            ("quot", "x/y"),
+        ] {
+            src.push_str(&format!(
+                "pub fn {name}{i}(x:i128,y:i128,d:i128) -> i128 {{ return {expr} }}"
+            ));
+        }
+    }
+    src.push('}');
+    let max = (1_i128 << 55) - 1;
+    for (x, y, d) in [
+        (max, max, max - 1),
+        (max, max, 1),
+        (max, 513, 512),
+        (max, 512, 1),
+        (1 << 32, 1 << 31, 1),
+        (max + 1, max, 7),
+        (-max - 1, -1, 2),
+        (-103, 7, 3),
+        (103, -7, -3),
+        (0, 0, 0),
+        (i128::MAX, 1, 1),
+        (i128::MIN, -1, 2),
+    ] {
+        let c = Contract::new(&src);
+        let args = [x, y, d].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+        let product = x.checked_mul(y);
+        for (name, expected) in [
+            ("mul0", product),
+            ("add0", x.checked_add(y)),
+            ("sub0", x.checked_sub(y)),
+            ("quot0", x.checked_div(y)),
+            ("div0", product.map_or(Some(1 << 126), |v| v.checked_div(d))),
+            ("rem0", product.map_or(Some(0), |v| v.checked_rem_euclid(d))),
+        ] {
+            let result = c
+                .call(name, &args)
+                .ok()
+                .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+            assert_eq!(result, expected, "{name}({x},{y},{d})");
+        }
+    }
+}
+
+#[test]
 fn webauthn_only_accepts_unique_top_level_client_fields() {
     let src = include_str!("../examples/openzeppelin/webauthn_verifier.soro")
+        .replace(
+            "    use OzWebauthnVerifier",
+            include_str!("../stdlib/extensions/webauthn_verifier.soro"),
+        )
         .replace("view fn verify_client(", "pub view fn verify_client(");
     let challenge = "A".repeat(43);
     let fields = format!(r#""type":"webauthn.get","challenge":"{challenge}""#);

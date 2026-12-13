@@ -1,9 +1,10 @@
 ---
-import { summary, modules, lines, operations } from '../../../conformance/benchmarks.json';
+import { operations } from '../../../conformance/benchmarks.json';
+import { summary, modules, lines, blendCpu } from '../../../conformance/status.json';
 const stats = [
-  [summary.modules, 'Smaller WASM', `${Object.keys(modules).length} modules`],
-  [summary.cpu, 'Fewer CPU instructions', `${Object.values(operations).flatMap(Object.keys).length} operations`],
-  [summary.lines, 'Fewer source lines', `${Object.keys(lines).length} scenarios`],
+  [summary.modules, 'Smaller WASM', `${Object.keys(modules).length} contracts`],
+  [summary.cpu, 'Fewer CPU instructions', `${Object.values(operations).flatMap(Object.keys).length + Object.keys(blendCpu).length} calls`],
+  [summary.lines, 'Fewer source lines', `${Object.keys(lines).length} contracts`],
 ];
 ---
 <div class="highlights not-content">

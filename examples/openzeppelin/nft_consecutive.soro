@@ -1,106 +1,13 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/nft-consecutive.
 contract Consecutive {
-    struct Metadata { base_uri: String, name: String, symbol: String }
-    struct ApprovalData { approved: Address, live_until_ledger: u32 }
-    struct OperatorData { operator: Address, live_until_ledger: u32 }
-    struct TokenData { token_id: u32 }
-    struct MintRange { from_token_id: u32, to_token_id: u32 }
-    struct Digits { remaining: u32, text: Bytes, start: u32 }
-    struct Search { first: u32, end: u32 }
-    error NonExistentToken = 200
-    error IncorrectOwner = 201
-    error InsufficientApproval = 202
-    error InvalidApprover = 203
-    error InvalidLiveUntilLedger = 204
-    error MathOverflow = 205
-    error TokenIDsAreDepleted = 206
-    error InvalidAmount = 207
-    error UnsetMetadata = 210
-    error BaseUriMaxLenExceeded = 211
-    error NameMaxLenExceeded = 213
-    error SymbolMaxLenExceeded = 214
-    instance issuer: Address key ['Owner']
-    instance metadata: Metadata key ['Metadata']
-    instance next: u32 key ['TokenIdCounter']
-    persistent owners[u32]: Address key 'Owner'
-    persistent burned[u32]: bool key 'BurnedToken'
-    persistent buckets[u32]: Vec<u32> key 'OwnershipBucket'
-    persistent balances[Address]: u32 key 'Balance'
-    temporary approvals[u32]: ApprovalData key 'Approval'
-    temporary operators[Address, Address]: u32 key 'ApprovalForAll'
+    use OzNftConsecutive
     init(uri: String, name: String, symbol: String, owner: Address) {
         issuer = owner
         check len(bytes(uri)) <= 200 else BaseUriMaxLenExceeded
         check len(bytes(name)) <= 40 else NameMaxLenExceeded
         check len(bytes(symbol)) <= 10 else SymbolMaxLenExceeded
         metadata = Metadata(uri, name, symbol)
-    }
-    fn noop() {}
-    fn renew_balance(owner: Address) { extend balances[owner](threshold: 501120, to: 518400) }
-    pub fn balance(owner: Address) -> u32 {
-        let renewed = if present(balances[owner]) { renew_balance(owner) } else { noop() }
-        return balances[owner] ?? 0
-    }
-    fn credit(to: Address, amount: u32) {
-        let n = balance(to)
-        check n <= 4294967295 - amount else MathOverflow
-        balances[to] = n + amount
-    }
-    fn renew_burn(id: u32) { extend burned[id](threshold: 501120, to: 518400) }
-    fn is_burned(id: u32) -> bool {
-        let renewed = if present(burned[id]) { renew_burn(id) } else { noop() }
-        return burned[id] ?? false
-    }
-    fn exists(id: u32) { check !is_burned(id) && id < (next ?? 0) else NonExistentToken }
-    // Each bit marks the inclusive end of an ownership range, most
-    // significant bit first. A bucket holds 100 words, or 3,200 IDs.
-    view fn zero(words: Vec<u32>, i: u32) -> Vec<u32> { return push(words, 0) }
-    fn load_bucket(index: u32) -> Vec<u32> {
-        extend buckets[index](threshold: 501120, to: 518400)
-        return require buckets[index] else trap
-    }
-    fn store_bucket(index: u32, words: Vec<u32>) { buckets[index] = words }
-    fn mark(id: u32) {
-        let index = id / 3200
-        let words = if present(buckets[index]) { load_bucket(index) } else { repeat(100, empty_vec::<u32>(), zero) }
-        let pos = id - index * 3200
-        let slot = pos / 32
-        let mask = shift_right(2147483648, pos - slot * 32)
-        let old = get(words, slot)
-        let saved = if bit_and(old, mask) == 0 {
-            store_bucket(index, vec_set(words, slot, bit_or(old, mask)))
-        } else { noop() }
-    }
-    view fn scan_word(s: Search, word: u32, i: u32) -> Search {
-        let base = i * 32
-        let skip = if s.first > base { s.first - base } else { 0 }
-        let bits = if skip >= 32 { 0 } else { bit_and(word, shift_right(4294967295, skip)) }
-        return if s.end == 3200 && bits != 0 { Search(s.first, base + leading_zeros(bits)) } else { s }
-    }
-    fn find_end(s: Search, index: u32) -> Search {
-        let base = index * 3200
-        let skip = if s.first > base { s.first - base } else { 0 }
-        let pos = fold(load_bucket(index), Search(skip, 3200), scan_word).end
-        return if pos == 3200 { s } else { Search(s.first, base + pos) }
-    }
-    fn scan_bucket(s: Search, i: u32) -> Search {
-        let index = s.first / 3200 + i
-        return if s.end == 4294967295 && present(buckets[index]) { find_end(s, index) } else { s }
-    }
-    fn read_owner(id: u32) -> Address {
-        let addr = require owners[id] else NonExistentToken
-        extend owners[id](threshold: 501120, to: 518400)
-        return addr
-    }
-    pub fn owner_of(token_id: u32) -> Address {
-        let n = next ?? 0
-        check n > 0 else NonExistentToken
-        exists(token_id)
-        let count = (n - 1) / 3200 - token_id / 3200 + 1
-        let result = repeat(count, Search(token_id, 4294967295), scan_bucket)
-        check result.end != 4294967295 else NonExistentToken
-        return read_owner(result.end)
     }
     pub fn mint_range(to: Address, amount: u32) -> u32 {
         auth (require issuer else trap)
@@ -115,109 +22,10 @@ contract Consecutive {
         emit(topics: ['consecutive_mint', to], data: MintRange(first, last))
         return last
     }
-    pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
-    pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
-    view fn digit(d: Digits, i: u32) -> Digits {
-        let q = d.remaining / 10
-        let ascii = 48 + (d.remaining - q * 10)
-        return if i > 0 && d.remaining == 0 { d } else {
-            Digits(q, set_byte(d.text, d.start - 1, ascii), d.start - 1)
-        }
-    }
-    pub fn token_uri(token_id: u32) -> String {
-        exists(token_id)
-        let prefix = bytes((require metadata else UnsetMetadata).base_uri)
-        let digits = repeat(10, Digits(token_id, bytes("0000000000"), 10), digit)
-        return if len(prefix) == 0 { "" } else { utf8(concat(prefix, slice(digits.text, digits.start, 10))) }
-    }
-    view fn active(entry: ApprovalData) -> Option<Address> {
-        return if entry.live_until_ledger >= ledger_sequence { some(entry.approved) } else { none::<Address>() }
-    }
-    pub fn get_approved(token_id: u32) -> Option<Address> {
-        exists(token_id)
-        return if present(approvals[token_id]) { active(require approvals[token_id] else trap) } else { none::<Address>() }
-    }
-    pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
-        return present(operators[owner, operator]) && (require operators[owner, operator] else trap) >= ledger_sequence
-    }
-    view fn lifetime(expiry: u32) -> u32 {
-        check expiry >= ledger_sequence && expiry <= max_live_until_ledger else InvalidLiveUntilLedger
-        return expiry - ledger_sequence
-    }
-    fn grant(id: u32, entry: ApprovalData) {
-        let ttl = lifetime(entry.live_until_ledger)
-        approvals[id] = entry
-        extend approvals[id](threshold: ttl, to: ttl)
-    }
-    fn clear(id: u32) { delete approvals[id] }
-    pub fn approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
-        auth approver
-        let owner = owner_of(token_id)
-        check approver == owner || is_approved_for_all(owner, approver) else InvalidApprover
-        let entry = ApprovalData(approved, live_until_ledger)
-        let updated = if live_until_ledger == 0 { clear(token_id) } else { grant(token_id, entry) }
-        emit(topics: ['approve', approver, token_id], data: entry)
-    }
-    fn grant_all(owner: Address, operator: Address, expiry: u32) {
-        let ttl = lifetime(expiry)
-        operators[owner, operator] = expiry
-        extend operators[owner, operator](threshold: ttl, to: ttl)
-    }
-    fn clear_all(owner: Address, operator: Address) { delete operators[owner, operator] }
-    pub fn approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
-        auth owner
-        let updated = if live_until_ledger == 0 { clear_all(owner, operator) } else { grant_all(owner, operator, live_until_ledger) }
-        emit(topics: ['approve_for_all', owner], data: OperatorData(operator, live_until_ledger))
-    }
     fn authorize(spender: Address, owner: Address, id: u32) {
         auth spender
         let single = get_approved(id)
         let all = is_approved_for_all(owner, spender)
         check spender == owner || (is_some(single) && unwrap(single) == spender) || all else InsufficientApproval
-    }
-    fn endpoint(owner: Address, id: u32) {
-        owners[id] = owner
-        mark(id)
-    }
-    fn preserve(owner: Address, id: u32) {
-        let saved = if present(owners[id]) { read_owner(id) } else { owner }
-        let split = if !present(owners[id]) && !is_burned(id) { endpoint(owner, id) } else { noop() }
-    }
-    fn debit(from: Address, id: u32) {
-        check owner_of(id) == from else IncorrectOwner
-        let n = balance(from)
-        check n != 0 else MathOverflow
-        balances[from] = n - 1
-        clear(id)
-        // Preserve the preceding range before changing this endpoint.
-        let saved = if id > 0 { preserve(from, id - 1) } else { noop() }
-    }
-    fn move_token(from: Address, to: Address, id: u32) {
-        debit(from, id)
-        credit(to, 1)
-        endpoint(to, id)
-        emit(topics: ['transfer', from, to], data: TokenData(id))
-    }
-    pub fn transfer(from: Address, to: Address, token_id: u32) {
-        auth from
-        move_token(from, to, token_id)
-    }
-    pub fn transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
-        authorize(spender, from, token_id)
-        move_token(from, to, token_id)
-    }
-    fn destroy(from: Address, id: u32) {
-        debit(from, id)
-        delete owners[id]
-        burned[id] = true
-        emit(topics: ['burn', from], data: TokenData(id))
-    }
-    pub fn burn(from: Address, token_id: u32) {
-        auth from
-        destroy(from, token_id)
-    }
-    pub fn burn_from(spender: Address, from: Address, token_id: u32) {
-        authorize(spender, from, token_id)
-        destroy(from, token_id)
     }
 }

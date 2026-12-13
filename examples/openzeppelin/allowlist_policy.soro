@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/confidential/allowlist-policy.
 contract AllowlistPolicy {
-    module roles = OzAccess()
-    policy roles {
-        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
-            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
-    }
-    export AccessControl from roles
-    persistent listed[Address]: Unit key 'Allowed'
+    use OzAllowlistPolicy
+    use OzAccessControl
     init(admin: Address, manager: Address) {
         roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
@@ -15,29 +10,4 @@ contract AllowlistPolicy {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole
         auth operator
     }
-    fn noop() {}
-    fn add(account: Address) {
-        listed[account] = unit
-        emit(topics: ['user_allowed', account], data: empty_map())
-    }
-    fn erase(account: Address) {
-        delete listed[account]
-        emit(topics: ['user_disallowed', account], data: empty_map())
-    }
-    pub fn allow(account: Address, operator: Address) {
-        authorize(operator)
-        let changed = if present(listed[account]) { noop() } else { add(account) }
-    }
-    pub fn disallow(account: Address, operator: Address) {
-        authorize(operator)
-        let changed = if present(listed[account]) { erase(account) } else { noop() }
-    }
-    fn renew(account: Address) -> bool {
-        extend listed[account](threshold: 501120, to: 518400)
-        return true
-    }
-    pub fn allowed(account: Address) -> bool {
-        return if present(listed[account]) { renew(account) } else { false }
-    }
-    pub fn is_authorized(account: Address, _token: Address) -> bool { return allowed(account) }
 }

@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0
+    interface Registry {
+        fn stored_identity(account: Address) -> Address
+        fn get_recovered_to(account: Address) -> Option<Address>
+    }
+    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
+    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
+    struct MaxBalanceSet { max: i128 }
+    struct IdBalancePreset { balance: i128 }
+    struct Batch { token: Address, balances: Vec<i128> }
+    error InvalidAmount = 390
+    error MathOverflow = 391
+    error MathUnderflow = 392
+    error MaxBalanceExceeded = 393
+    error PresetAlreadyCompleted = 395
+    error IdentityRegistryNotSet = 396
+    error BatchSizeMismatch = 397
+    error ComplianceNotSet = 398
+    persistent controllers[Address]: Address key 'Compliance'
+    persistent registries[Address]: Address key 'Registry'
+    persistent limits[Address]: i128 key 'MaxBalance'
+    persistent holdings[Address, Address]: i128 key 'IdBalance'
+    persistent finalized[Address]: Unit key 'PresetCompleted'
+    pub view fn name() -> String { return "MaxBalanceModule" }
+    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
+        let admin = get_admin()
+        check is_some(admin) else AdminNotSet
+        auth unwrap(admin)
+        controllers[token] = compliance
+    }
+    pub fn get_compliance_address(token: Address) -> Address {
+        let controller = require controllers[token] else ComplianceNotSet
+        extend controllers[token](threshold: 501120, to: 518400)
+        return controller
+    }
+    pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
+        authorize(operator)
+        registries[token] = irs
+    }
+    fn registry(token: Address, amount: i128) -> Address {
+        auth get_compliance_address(token)
+        check amount >= 0i128 else InvalidAmount
+        let irs = require registries[token] else IdentityRegistryNotSet
+        extend registries[token](threshold: 501120, to: 518400)
+        return irs
+    }
+    fn noop() {}
+    fn renew_limit(token: Address) { extend limits[token](threshold: 501120, to: 518400) }
+    fn renew_balance(token: Address, id: Address) { extend holdings[token, id](threshold: 501120, to: 518400) }
+    fn renew_preset(token: Address) { extend finalized[token](threshold: 501120, to: 518400) }
+    pub fn get_max_balance(token: Address) -> i128 {
+        let renewed = if present(limits[token]) { renew_limit(token) } else { noop() }
+        return limits[token] ?? 0i128
+    }
+    pub fn get_id_balance(token: Address, identity: Address) -> i128 {
+        let renewed = if present(holdings[token, identity]) { renew_balance(token, identity) } else { noop() }
+        return holdings[token, identity] ?? 0i128
+    }
+    pub fn is_preset_completed(token: Address) -> bool {
+        let done = present(finalized[token])
+        let renewed = if done { renew_preset(token) } else { noop() }
+        return done
+    }
+    pub fn set_max_balance(token: Address, max: i128, operator: Address) {
+        authorize(operator)
+        check max >= 0i128 else InvalidAmount
+        limits[token] = max
+        emit(topics: ['max_balance_set', token], data: MaxBalanceSet(max))
+    }
+    fn preset(token: Address, identity: Address, balance: i128) {
+        check balance >= 0i128 else InvalidAmount
+        check !is_preset_completed(token) else PresetAlreadyCompleted
+        holdings[token, identity] = balance
+        emit(topics: ['id_balance_preset', token, identity], data: IdBalancePreset(balance))
+    }
+    pub fn preset_id_balance(token: Address, identity: Address, balance: i128, operator: Address) {
+        authorize(operator)
+        preset(token, identity, balance)
+    }
+    fn apply_one(batch: Batch, identity: Address, index: u32) -> Batch {
+        preset(batch.token, identity, get(batch.balances, index))
+        return batch
+    }
+    pub fn batch_preset_id_balances(token: Address, identities: Vec<Address>, balances: Vec<i128>, operator: Address) {
+        authorize(operator)
+        check len(identities) == len(balances) else BatchSizeMismatch
+        let applied = fold(identities, Batch(token, balances), apply_one)
+    }
+    pub fn mark_preset_completed(token: Address, operator: Address) {
+        authorize(operator)
+        finalized[token] = unit
+        emit(topics: ['preset_completed', token], data: empty_map())
+    }
+    fn credit(token: Address, id: Address, amount: i128, exempt: bool) {
+        let before = get_id_balance(token, id)
+        check amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
+        let next = before + amount
+        check exempt || next <= get_max_balance(token) else MaxBalanceExceeded
+        holdings[token, id] = next
+    }
+    fn debit(token: Address, id: Address, amount: i128) {
+        let before = get_id_balance(token, id)
+        check amount <= before else MathUnderflow
+        holdings[token, id] = before - amount
+    }
+    fn move_balance(token: Address, source: Address, dest: Address, amount: i128, kind: TransferKind) {
+        debit(token, source, amount)
+        let exempt = match kind { Standard => false, Delegated => false, Forced => true, Recovery => true }
+        credit(token, dest, amount, exempt)
+    }
+    fn recovered(irs: Address, account: Address) -> Address {
+        let wallet = call Registry(irs).get_recovered_to(account)
+        return call Registry(irs).stored_identity(if is_some(wallet) { unwrap(wallet) } else { account })
+    }
+    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+        let irs = registry(token, amount)
+        let dest = call Registry(irs).stored_identity(to.address)
+        let found = try call Registry(irs).stored_identity(from.address)
+        let source = if is_some(found) { unwrap(found) } else { recovered(irs, from.address) }
+        // Moving funds between wallets of one investor leaves the aggregate unchanged.
+        let moved = if source == dest { noop() } else { move_balance(token, source, dest, amount, kind) }
+    }
+    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
+        let id = call Registry(registry(token, amount)).stored_identity(to.address)
+        credit(token, id, amount, false)
+    }
+    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {
+        let id = call Registry(registry(token, amount)).stored_identity(from.address)
+        debit(token, id, amount)
+    }

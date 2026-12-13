@@ -25,7 +25,7 @@ mod syntax;
 mod test_runner;
 mod tooling;
 pub use backend::constant_contract;
-pub use modules::bundled_modules;
+pub use modules::{bundled_extensions, bundled_modules};
 pub use test_runner::{run_named_tests, run_test_file, run_tests};
 pub use tooling::format_source;
 type Result<T> = std::result::Result<T, (usize, String)>;

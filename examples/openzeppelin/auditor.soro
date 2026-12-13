@@ -1,55 +1,13 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, examples/confidential/auditor.
 contract Auditor {
-    module roles = OzAccess()
-    policy roles {
-        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
-            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
-    }
-    export AccessControl from roles
-    error AuditorAlreadyRegistered = 3300
-    error AuditorNotRegistered = 3301
-    error IdentityPoint = 3302
-    error PointNotOnCurve = 3303
-    struct Registered { point: Bytes64 }
-    struct Rotated { old_point: Bytes64, new_point: Bytes64 }
-    persistent entries[u32]: Bytes64 key 'Key'
+    use OzAuditor
+    use OzAccessControl
     init(admin: Address, manager: Address) {
         roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole
         auth operator
-    }
-    view fn validate(point: Bytes64) {
-        /* Grumpkin is defined over BN254's scalar field. Check canonical
-           coordinates before modular arithmetic can reduce them. */
-        let x = from_be(slice(bytes(point), 0, 32))
-        let y = from_be(slice(bytes(point), 32, 64))
-        let zero = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000000")))
-        let r = from_be(bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001")))
-        let b = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000011")))
-        check x != zero || y != zero else IdentityPoint
-        check x < r && y < r else PointNotOnCurve
-        check bn_fr_mul(y, y) == bn_fr_sub(bn_fr_mul(bn_fr_mul(x, x), x), b) else PointNotOnCurve
-    }
-    pub fn register_key(auditor_id: u32, point: Bytes64, operator: Address) {
-        authorize(operator)
-        check !present(entries[auditor_id]) else AuditorAlreadyRegistered
-        validate(point)
-        entries[auditor_id] = point
-        emit(topics: ['auditor_registered', auditor_id], data: Registered(point))
-    }
-    pub fn rotate_key(auditor_id: u32, new_point: Bytes64, operator: Address) {
-        authorize(operator)
-        let old = require entries[auditor_id] else AuditorNotRegistered
-        validate(new_point)
-        entries[auditor_id] = new_point
-        emit(topics: ['auditor_rotated', auditor_id], data: Rotated(old, new_point))
-    }
-    pub fn get_key(auditor_id: u32) -> Bytes64 {
-        let stored = require entries[auditor_id] else AuditorNotRegistered
-        extend entries[auditor_id](threshold: 501120, to: 518400)
-        return stored
     }
 }

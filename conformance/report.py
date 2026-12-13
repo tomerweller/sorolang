@@ -60,6 +60,8 @@ ratios = [[], [], []]
 seen = set()
 for (case, op), langs in sorted(metrics.items()):
     a, b = langs["soro"], langs["rust"]
+    if a[1] > b[1]:
+        raise SystemExit(f"{case}.{op}: {a[1]} instructions exceeds SDK {b[1]}")
     data["operations"].setdefault(case, {})[op] = {
         key: [x, y] for key, x, y in zip(("cpu", "memory", "reads", "writes"), a[1:], b[1:], strict=True)
     }
@@ -130,16 +132,3 @@ data["summary"] = {
 }
 Path("conformance/benchmarks.json").write_text(json.dumps(data, indent=2) + "\n")
 Path("docs/public/soroban-examples-LICENSE.txt").write_bytes((src / "LICENSE").read_bytes())
-
-readme = Path("README.md")
-start, end = "<!-- benchmarks -->", "<!-- /benchmarks -->"
-before, rest = readme.read_text().split(start)
-_, after = rest.split(end)
-readme.write_text(before + start + """
-| Smaller WASM | Fewer CPU instructions | Fewer source lines |
-| ---: | ---: | ---: |
-| **{modules}** | **{cpu}** | **{lines}** |
-""".format(**data["summary"]) + f"""
-Median reductions against optimized Soroban Rust across {len(sizes)} modules, {len(metrics)} metered operations and {len(line_delta)} source comparisons.
-[Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
-""" + end + after)

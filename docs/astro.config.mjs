@@ -34,7 +34,7 @@ export default defineConfig({
       ] },
       { label: 'Standard library', items: [
         'library/builtins', 'library/collections', 'library/crypto',
-        'library/tokens', 'library/access', 'library/accounts',
+        'library/tokens', 'library/access', 'library/accounts', 'library/extensions',
       ] },
       { label: 'Formal verification', items: ['verification', 'verification/host'] },
       'cli',

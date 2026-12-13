@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0
+    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
+    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
+    struct LockedTokens { amount: i128, release_ledger: u32 }
+    struct LockedDetails { total_locked: i128, locks: Vec<LockedTokens> }
+    struct Debit { needed: i128, forced: bool, kept: Vec<LockedTokens>, moved: Vec<LockedTokens> }
+    struct LockupPeriodSet { period: u32 }
+    struct LockupStatePreset { total_locked: i128 }
+    error LockBoundExceeded = 389
+    error InvalidAmount = 390
+    error MathOverflow = 391
+    error PresetAlreadyCompleted = 395
+    error ComplianceNotSet = 398
+    error InsufficientUnlockedBalance = 399
+    persistent controllers[Address]: Address key 'Compliance'
+    persistent periods[Address]: u32 key 'LockupPeriod'
+    persistent schedules[Address, Address]: LockedDetails key 'LockedDetails'
+    persistent finalized[Address]: Unit key 'PresetCompleted'
+    pub view fn name() -> String { return "InitialLockupPeriodModule" }
+    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
+        let admin = get_admin()
+        check is_some(admin) else AdminNotSet
+        auth unwrap(admin)
+        controllers[token] = compliance
+    }
+    pub fn get_compliance_address(token: Address) -> Address {
+        let controller = require controllers[token] else ComplianceNotSet
+        extend controllers[token](threshold: 501120, to: 518400)
+        return controller
+    }
+    fn noop() {}
+    fn renew_period(token: Address) { extend periods[token](threshold: 501120, to: 518400) }
+    fn renew_details(token: Address, wallet: Address) { extend schedules[token, wallet](threshold: 501120, to: 518400) }
+    fn renew_preset(token: Address) { extend finalized[token](threshold: 501120, to: 518400) }
+    pub fn get_lockup_period(token: Address) -> u32 {
+        let renewed = if present(periods[token]) { renew_period(token) } else { noop() }
+        return periods[token] ?? 0
+    }
+    view fn empty_details() -> LockedDetails { return LockedDetails(0i128, empty_vec::<LockedTokens>()) }
+    pub fn get_locked_details(token: Address, wallet: Address) -> LockedDetails {
+        let renewed = if present(schedules[token, wallet]) { renew_details(token, wallet) } else { noop() }
+        return schedules[token, wallet] ?? empty_details()
+    }
+    pub fn is_preset_completed(token: Address) -> bool {
+        let done = present(finalized[token])
+        let renewed = if done { renew_preset(token) } else { noop() }
+        return done
+    }
+    pub fn set_lockup_period(token: Address, period: u32, operator: Address) {
+        authorize(operator)
+        periods[token] = period
+        emit(topics: ['lockup_period_set', token], data: LockupPeriodSet(period))
+    }
+    view fn sum(total: i128, lock: LockedTokens, i: u32) -> i128 {
+        check lock.amount >= 0i128 else InvalidAmount
+        check lock.amount <= 170141183460469231731687303715884105727i128 - total else MathOverflow
+        return total + lock.amount
+    }
+    pub fn preset_locks(token: Address, wallet: Address, locks: Vec<LockedTokens>, operator: Address) {
+        authorize(operator)
+        check !is_preset_completed(token) else PresetAlreadyCompleted
+        check len(locks) <= 512 else LockBoundExceeded
+        let total = fold(locks, 0i128, sum)
+        schedules[token, wallet] = LockedDetails(total, locks)
+        emit(topics: ['lockup_state_preset', token, wallet], data: LockupStatePreset(total))
+    }
+    pub fn mark_preset_completed(token: Address, operator: Address) {
+        authorize(operator)
+        finalized[token] = unit
+        emit(topics: ['preset_completed', token], data: empty_map())
+    }
+    view fn append(details: LockedDetails, lock: LockedTokens, i: u32) -> LockedDetails {
+        return LockedDetails(sum(details.total_locked, lock, i), push(details.locks, lock))
+    }
+    view fn retain_active(details: LockedDetails, lock: LockedTokens, i: u32) -> LockedDetails {
+        return if lock.release_ledger <= ledger_sequence { details } else { append(details, lock, i) }
+    }
+    view fn expired(total: i128, lock: LockedTokens, i: u32) -> i128 {
+        return if lock.release_ledger <= ledger_sequence { sum(total, lock, i) } else { total }
+    }
+    pub fn get_locked_amount(token: Address, wallet: Address) -> i128 {
+        let details = get_locked_details(token, wallet)
+        return details.total_locked - fold(details.locks, 0i128, expired)
+    }
+    fn create(token: Address, wallet: Address, amount: i128, period: u32) {
+        let old = get_locked_details(token, wallet)
+        let active = fold(old.locks, empty_details(), retain_active)
+        check len(active.locks) < 512 else LockBoundExceeded
+        let now = ledger_sequence
+        let release = if period > 4294967295 - now { 4294967295 } else { now + period }
+        schedules[token, wallet] = append(active, LockedTokens(amount, release), 0)
+    }
+    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
+        auth get_compliance_address(token)
+        check amount >= 0i128 else InvalidAmount
+        let period = get_lockup_period(token)
+        let created = if period > 0 && amount > 0i128 { create(token, to.address, amount, period) } else { noop() }
+    }
+    /* Consume in insertion order. Ordinary debits can use expired entries
+       only. Recovery carries each consumed slice's original release ledger. */
+    view fn consume(d: Debit, lock: LockedTokens, i: u32) -> Debit {
+        let take = d.needed > 0i128 && (d.forced || lock.release_ledger <= ledger_sequence)
+        let used = if !take { 0i128 } else { if lock.amount <= d.needed { lock.amount } else { d.needed } }
+        let kept = if !take { push(d.kept, lock) } else {
+            if used == lock.amount { d.kept } else { push(d.kept, LockedTokens(lock.amount - used, lock.release_ledger)) }
+        }
+        let moved = if take && d.forced { push(d.moved, LockedTokens(used, lock.release_ledger)) } else { d.moved }
+        return Debit(d.needed - used, d.forced, kept, moved)
+    }
+    fn restore(token: Address, wallet: Address, moved: Vec<LockedTokens>) {
+        schedules[token, wallet] = fold(moved, get_locked_details(token, wallet), append)
+    }
+    fn spend(token: Address, from: Address, to: Address, details: LockedDetails, amount: i128, mode: u32) {
+        let initial = Debit(amount, mode != 0, empty_vec::<LockedTokens>(), empty_vec::<LockedTokens>())
+        let result = fold(details.locks, initial, consume)
+        check result.forced || result.needed == 0i128 else InsufficientUnlockedBalance
+        schedules[token, from] = LockedDetails(details.total_locked - (amount - result.needed), result.kept)
+        let migrated = if mode == 2 && len(result.moved) > 0 { restore(token, to, result.moved) } else { noop() }
+    }
+    fn debit(token: Address, from: AccountSnapshot, to: Address, amount: i128, mode: u32) {
+        auth get_compliance_address(token)
+        check amount >= 0i128 else InvalidAmount
+        let details = get_locked_details(token, from.address)
+        let free = if from.balance > details.total_locked { from.balance - details.total_locked } else { 0i128 }
+        let changed = if amount > free && (mode == 0 || details.total_locked > 0i128) {
+            spend(token, from.address, to, details, amount - free, mode)
+        } else { noop() }
+    }
+    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+        let mode = match kind { Standard => 0, Delegated => 0, Forced => 1, Recovery => 2 }
+        debit(token, from, to.address, amount, mode)
+    }
+    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {
+        debit(token, from, from.address, amount, 0)
+    }

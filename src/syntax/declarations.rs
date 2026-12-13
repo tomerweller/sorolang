@@ -88,8 +88,24 @@ impl Parser<'_> {
         self.need("contract")?;
         c.name = self.ident()?;
         self.need("{")?;
+        let mut used = std::collections::BTreeSet::new();
         while !self.eat("}") {
             let at = self.at();
+            if self.eat("use") {
+                let name = self.ident()?;
+                if !used.insert(name.clone()) {
+                    return Err((at, format!("duplicate extension {name}")));
+                }
+                let source = crate::modules::extension(&name)
+                    .ok_or_else(|| (at, format!("unknown extension {name}")))?;
+                // Extensions are bundled contract members. Parse them in the
+                // caller's scope, including normal collision and policy checks.
+                let mut tokens = lex(source).map_err(|(_, msg)| (at, msg))?;
+                tokens.pop(); // EOF belongs to the enclosing contract.
+                self.tokens
+                    .splice(self.pos..self.pos, tokens.into_iter().map(|(t, _)| (t, at)));
+                continue;
+            }
             if self.eat("event") {
                 self.event(&mut c, at)?;
                 continue;
@@ -107,9 +123,14 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat("export") {
-                let item = self.ident()?;
+                let mut items = vec![self.ident()?];
+                while self.eat(",") {
+                    items.push(self.ident()?);
+                }
                 self.need("from")?;
-                c.exports.push((self.ident()?, item, at));
+                let alias = self.ident()?;
+                c.exports
+                    .extend(items.into_iter().map(|item| (alias.clone(), item, at)));
                 continue;
             }
             if self.eat("policy") {

@@ -31,6 +31,15 @@ The OpenZeppelin modules retain explicit ledger keys; check for collisions
 when composing modules. See [module syntax](../docs/src/content/docs/language/modules.md)
 and the [OpenZeppelin license](../examples/openzeppelin/LICENSE).
 
+## Contract extensions
+
+The [OpenZeppelin extensions](extensions/) supply contract members in the
+enclosing scope. For example, `use OzAuditor` implements key registration
+and rotation. The [auditor contract](../examples/openzeppelin/auditor.soro)
+provides the authorization hook and initializes `OzAccessControl`.
+See the [extension APIs](../docs/src/content/docs/library/extensions.md)
+and [registry](../src/modules/extensions.rs).
+
 ## Maintaining the bundle
 
 Run `soro modules` to see the registry embedded in the CLI. Register new
