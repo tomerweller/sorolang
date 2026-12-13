@@ -36,12 +36,12 @@ fn run() -> Result<(), String> {
     {
         return Err(usage.into());
     }
-    let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     if cmd == "test" {
-        let count = soro::run_tests(&src)?;
+        let count = soro::run_test_file(&path)?;
         println!("{count} tests passed");
         return Ok(());
     }
+    let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     if cmd == "fmt" {
         let text = soro::format_source(&src)?;
         if text != src {

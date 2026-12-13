@@ -631,20 +631,9 @@ impl<'a> Parser<'a> {
             }
             self.pos += 1;
             self.need("{")?;
-            let mut checks = vec![];
-            while !self.eat("}") {
-                self.need("assert")?;
-                let expr = self.expr(0)?;
-                if expr.op != "==" || !expr.args[0].op.starts_with('@') {
-                    return Err((
-                        expr.at,
-                        "expected assert function(arguments) == value".into(),
-                    ));
-                }
-                checks.push(expr);
-                self.eat(";");
-            }
-            if checks.is_empty() {
+            let mut asserted = false;
+            let checks = self.test_steps(&mut asserted, 0)?;
+            if !asserted {
                 return Err((self.at(), "test needs an assertion".into()));
             }
             c.tests.push((name.to_string(), checks));
@@ -653,6 +642,49 @@ impl<'a> Parser<'a> {
             return Err((self.at(), "unexpected tokens after contract".into()));
         }
         Ok(c)
+    }
+    fn test_steps(&mut self, asserted: &mut bool, depth: u8) -> Result<Vec<Expr>> {
+        let mut checks = vec![];
+        while !self.eat("}") {
+            let at = self.at();
+            if self.eat("for") {
+                if depth > 0 {
+                    return Err((at, "nested test loops are not supported".into()));
+                }
+                let index = self.ident()?;
+                self.need("in")?;
+                let count = self.expr(0)?;
+                self.need("{")?;
+                let mut args = vec![count];
+                args.extend(self.test_steps(asserted, depth + 1)?);
+                checks.push(Expr {
+                    op: format!("for:{index}"),
+                    args,
+                    at,
+                    info: None,
+                });
+                continue;
+            }
+            let op = if self.eat("let") {
+                let name = self.ident()?;
+                self.need("=")?;
+                format!("let:{name}")
+            } else if self.eat("assert") {
+                *asserted = true;
+                "assert".into()
+            } else {
+                "do".into()
+            };
+            let expr = Expr {
+                op,
+                at,
+                args: vec![self.expr(0)?],
+                info: None,
+            };
+            checks.push(expr);
+            self.eat(";");
+        }
+        Ok(checks)
     }
     fn statement(&mut self) -> Result<Stmt> {
         let at = self.at();

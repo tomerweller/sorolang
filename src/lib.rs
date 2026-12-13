@@ -6,8 +6,10 @@ mod ir;
 mod lean;
 mod modules;
 mod syntax;
+mod test_runner;
 mod tooling;
-pub use tooling::{format_source, run_tests};
+pub use test_runner::{run_named_tests, run_test_file, run_tests};
+pub use tooling::format_source;
 type Result<T> = std::result::Result<T, (usize, String)>;
 
 pub fn compile(source: &str) -> std::result::Result<Vec<u8>, String> {
