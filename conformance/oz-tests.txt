@@ -438,7 +438,14 @@ examples/sac-admin-generic	openzeppelin/sac_admin_generic.soro	2
 examples/sac-admin-wrapper	openzeppelin/sac_admin_wrapper.soro	2
   test::test_sac_transfer
   test::test_transfer_admin
-examples/timelock-controller	PENDING
+examples/timelock-controller	openzeppelin/timelock_controller.soro	7
+  test::cancel_operation
+  test::execute_before_ready - should panic
+  test::initialization
+  test::schedule_and_execute_operation
+  test::schedule_and_execute_operation_no_executors
+  test::schedule_and_execute_self_admin_operation
+  test::schedule_with_insufficient_delay - should panic
 examples/upgradeable/lazy-v1	openzeppelin/lazy_v1.soro	1
   test::test_lazy_migration
 examples/upgradeable/lazy-v2	openzeppelin/lazy_v2.soro	dependency

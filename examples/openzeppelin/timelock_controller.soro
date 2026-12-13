@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/timelock-controller.
+contract TimelockController {
+    module types = OzAccountTypes()
+    module roles = OzAccess()
+    policy roles {
+        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
+            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
+    }
+    export AccessControl from roles
+    enum OperationState { Unset, Waiting, Ready, Done }
+    struct OperationMeta { predecessor: Bytes32, salt: Bytes32, executor: Option<Address> }
+    struct DelayChange { old_delay: u32, new_delay: u32 }
+    struct Scheduled { function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, delay: u32 }
+    struct Executed { function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32 }
+    error Mismatch = 0
+    error OperationAlreadyScheduled = 4000
+    error InsufficientDelay = 4001
+    error InvalidOperationState = 4002
+    error UnexecutedPredecessor = 4003
+    error Unauthorized = 4004
+    error MinDelayNotSet = 4005
+    instance minimum: u32 key ['MinDelay']
+    persistent ready[Bytes32]: u32 key 'OperationLedger'
+    init(min_delay: u32, proposers: Vec<Address>, executors: Vec<Address>, admin: Option<Address>) {
+        let chief = if is_some(admin) { unwrap(admin) } else { self }
+        roles.init(chief, proposers, vec('proposer', 'canceller'), executors)
+        set_delay(min_delay)
+    }
+    fn set_delay(delay: u32) {
+        let old = minimum ?? 0
+        minimum = delay
+        emit(topics: ['min_delay_changed'], data: DelayChange(old, delay))
+    }
+    pub view fn get_min_delay() -> u32 { return require minimum else MinDelayNotSet }
+    pub fn update_delay(new_delay: u32, _operator: Address) {
+        let admin = get_admin()
+        check is_some(admin) else AdminNotSet
+        auth unwrap(admin)
+        set_delay(new_delay)
+    }
+    pub view fn hash_operation(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32) -> Bytes32 {
+        let invocation = concat(concat(to_xdr(target), to_xdr(function)), to_xdr(args))
+        return keccak256(concat(invocation, concat(bytes(predecessor), bytes(salt))))
+    }
+    fn noop() {}
+    fn renew(id: Bytes32) { extend ready[id](threshold: 501120, to: 518400) }
+    pub fn get_operation_ledger(operation_id: Bytes32) -> u32 {
+        let renewed = if present(ready[operation_id]) { renew(operation_id) } else { noop() }
+        return ready[operation_id] ?? 0
+    }
+    pub fn get_operation_state(operation_id: Bytes32) -> OperationState {
+        let when = get_operation_ledger(operation_id)
+        return if when == 0 { OperationState.Unset } else {
+            if when == 1 { OperationState.Done } else {
+                if when > ledger_sequence { OperationState.Waiting } else { OperationState.Ready }
+            }
+        }
+    }
+    pub fn schedule(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, delay: u32, proposer: Address) -> Bytes32 {
+        check is_some(has_role(proposer, 'proposer')) else UnauthorizedRole
+        auth proposer
+        let id = hash_operation(target, function, args, predecessor, salt)
+        check get_operation_state(id) == OperationState.Unset else OperationAlreadyScheduled
+        check delay >= get_min_delay() else InsufficientDelay
+        ready[id] = if delay > 4294967295 - ledger_sequence { 4294967295 } else { ledger_sequence + delay }
+        emit(topics: ['operation_scheduled', id, target], data: Scheduled(function, args, predecessor, salt, delay))
+        return id
+    }
+    pub fn cancel(operation_id: Bytes32, canceller: Address) {
+        check is_some(has_role(canceller, 'canceller')) else UnauthorizedRole
+        auth canceller
+        let state = get_operation_state(operation_id)
+        check state == OperationState.Waiting || state == OperationState.Ready else InvalidOperationState
+        delete ready[operation_id]
+        emit(topics: ['operation_cancelled', operation_id], data: empty_map())
+    }
+    fn consume(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32) {
+        let id = hash_operation(target, function, args, predecessor, salt)
+        check get_operation_state(id) == OperationState.Ready else InvalidOperationState
+        let zero = hex("0000000000000000000000000000000000000000000000000000000000000000")
+        check predecessor == zero || get_operation_state(predecessor) == OperationState.Done else UnexecutedPredecessor
+        ready[id] = 1
+        emit(topics: ['operation_executed', id, target], data: Executed(function, args, predecessor, salt))
+    }
+    fn authorize(executor: Address) {
+        check is_some(has_role(executor, 'executor')) else UnauthorizedRole
+        auth executor
+    }
+    pub fn execute(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, executor: Option<Address>) -> Val {
+        let checked = if get_role_member_count('executor') == 0 { noop() } else { authorize(unwrap(executor)) }
+        consume(target, function, args, predecessor, salt)
+        return invoke(target, function, args)
+    }
+    // Self-admin operations run in the host's custom account auth frame.
+    // Bind each executor to the complete scheduled operation.
+    fn scoped(executor: Address, tag: Symbol, target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32) {
+        check is_some(has_role(executor, 'executor')) else UnauthorizedRole
+        auth executor for (tag, target, function, args, predecessor, salt)
+    }
+    fn self_call(ctx: ContractContext, meta: OperationMeta) {
+        check ctx.contract == self else Unauthorized
+        let checked = if get_role_member_count('executor') == 0 { noop() } else {
+            scoped(unwrap(meta.executor), 'execute_op', ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
+        }
+        consume(ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
+    }
+    fn reject() { check false else Unauthorized }
+    fn verify(entries: Vec<OperationMeta>, context: Context, i: u32) -> Vec<OperationMeta> {
+        let checked = match context {
+            Contract(ctx) => self_call(ctx, get(entries, i)),
+            CreateContractHostFn => reject(), CreateContractWithCtorHostFn => reject()
+        }
+        return entries
+    }
+    pub fn __check_auth(_signature_payload: Bytes32, context_meta: Vec<OperationMeta>, auth_contexts: Vec<Context>) {
+        check len(auth_contexts) == len(context_meta) else Mismatch
+        let verified = fold(auth_contexts, context_meta, verify)
+    }
+}

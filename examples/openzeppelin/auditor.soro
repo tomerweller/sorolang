@@ -15,7 +15,7 @@ contract Auditor {
     struct Rotated { old_point: Bytes64, new_point: Bytes64 }
     persistent entries[u32]: Bytes64 key 'Key'
     init(admin: Address, manager: Address) {
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole

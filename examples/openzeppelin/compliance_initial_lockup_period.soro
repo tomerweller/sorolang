@@ -25,7 +25,7 @@ contract InitialLockupPeriod {
     persistent schedules[Address, Address]: LockedDetails key 'LockedDetails'
     persistent finalized[Address]: Unit key 'PresetCompleted'
     init(admin: Address, manager: Address) {
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
     pub view fn name() -> String { return "InitialLockupPeriodModule" }
     fn authorize(operator: Address) {

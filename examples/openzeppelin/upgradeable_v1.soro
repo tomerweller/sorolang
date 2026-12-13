@@ -22,7 +22,7 @@ contract TokenV1 {
     export symbol from token
     instance legacy: i128 key ['TotalSupply']
     init(admin: Address, initial_supply: i128) {
-        roles.init(admin, empty_vec::<Address>(), 'manager', empty_vec::<Address>())
+        roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
         token.init()
         token.set_metadata(7, "My Token", "MTK")
         issue_legacy(admin, initial_supply)

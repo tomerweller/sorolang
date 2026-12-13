@@ -29,7 +29,7 @@ contract FeeForwarder {
     persistent tokens[u32]: Address key 'Token'
     persistent indices[Address]: u32 key 'TokenIndex'
     init(admin: Address, manager: Address, executors: Vec<Address>) {
-        roles.init(admin, vec(manager), 'manager', executors)
+        roles.init(admin, vec(manager), vec('manager'), executors)
     }
     fn authorize(operator: Address, role: Symbol) {
         check is_some(has_role(operator, role)) else UnauthorizedRole

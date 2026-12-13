@@ -16,7 +16,7 @@ contract SacAdminWrapper {
     error SACNotSet = 109
     instance asset: Address key ['Sac']
     init(default_admin: Address, manager: Address, sac: Address) {
-        roles.init(default_admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(default_admin, vec(manager), vec('manager'), empty_vec::<Address>())
         asset = sac
     }
     fn manager_auth(operator: Address) {

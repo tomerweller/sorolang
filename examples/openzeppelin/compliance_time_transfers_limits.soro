@@ -28,7 +28,7 @@ contract TimeTransfersLimits {
     persistent windows[Address]: Vec<TransferLimit> key 'Limits'
     persistent counters[TransferCounterKey]: TransferCounter key 'Counter'
     init(admin: Address, manager: Address) {
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
     pub view fn name() -> String { return "TimeTransfersLimitsModule" }
     fn authorize(operator: Address) {

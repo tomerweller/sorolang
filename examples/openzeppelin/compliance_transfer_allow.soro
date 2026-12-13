@@ -15,7 +15,7 @@ contract TransferAllow {
     persistent controllers[Address]: Address key 'Compliance'
     persistent allowed[Address, Address]: Unit key 'AllowedUser'
     init(admin: Address, manager: Address) {
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
     pub view fn name() -> String { return "TransferAllowModule" }
     fn authorize(operator: Address) {

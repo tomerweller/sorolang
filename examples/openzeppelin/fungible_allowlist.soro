@@ -23,7 +23,7 @@ contract AllowlistToken {
     init(name: String, symbol: String, admin: Address, manager: Address, initial_supply: i128) {
         token.init()
         token.set_metadata(18, name, symbol)
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
         add(admin)
         token.issue(admin, initial_supply)
     }

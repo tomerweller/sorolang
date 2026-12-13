@@ -66,6 +66,7 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/timelock-controller", "openzeppelin/timelock_controller", "TimelockController"),
         ("examples/fungible-votes", "openzeppelin/fungible_votes", "ExampleContract"),
         ("examples/fungible-governor/token", "openzeppelin/governance_token", "TokenContract"),
         ("examples/fungible-governor-timelock/token", "openzeppelin/governance_token", "TokenContract"),

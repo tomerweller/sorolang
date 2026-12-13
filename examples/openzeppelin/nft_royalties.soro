@@ -22,7 +22,7 @@ contract NftRoyalties {
     init(uri: String, name: String, symbol: String, admin: Address, manager: Address) {
         nft.init(uri, name, symbol)
         set_default(admin, 1000)
-        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole
