@@ -22,6 +22,40 @@ impl Contract {
 }
 
 #[test]
+fn webauthn_only_accepts_unique_top_level_client_fields() {
+    let src = include_str!("../examples/openzeppelin/webauthn_verifier.soro")
+        .replace("view fn verify_client(", "pub view fn verify_client(");
+    let challenge = "A".repeat(43);
+    let fields = format!(r#""type":"webauthn.get","challenge":"{challenge}""#);
+    let verify = |json: String| {
+        let c = Contract::new(&src);
+        let data = c.0.bytes_new_from_slice(json.as_bytes()).unwrap();
+        let payload = c.0.bytes_new_from_slice(&[0; 32]).unwrap();
+        c.call("verify_client", &[data.into(), payload.into()])
+    };
+    verify(format!(
+        r#"{{"ext":[{{"type":"nested"}},null,-1.2e+3,true,"a\"b"],{fields}}}"#
+    ))
+    .unwrap();
+    for invalid in [
+        format!(r#"{{"nested":{{{fields}}}}}"#),
+        format!(r#"{{{fields},"challenge":"{challenge}"}}"#),
+        format!(r#"{{{fields},"type":"webauthn.get"}}"#),
+        format!(r#"{{{fields},"ext":[1,]}}"#),
+        format!(r#"{{{fields},"ext":01}}"#),
+        format!(r#"{{{fields}}}{{}}"#),
+        format!(r#"{{{fields}"#),
+    ] {
+        let err = verify(invalid.clone()).unwrap_err();
+        assert_eq!(
+            err.error,
+            soroban_env_host::Error::from_contract_error(3112),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
 fn map_lookups_validate_host_values_and_static_types() {
     let src = "contract C {
         pub fn read(m: Map<bool,u32>) -> u32 { return lookup(m, true, 7) }

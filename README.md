@@ -79,6 +79,8 @@ The [account factory](examples/openzeppelin/account_factory.soro) groups signer 
 
 Construct union values with a qualified variant name and its typed payload, for example `TransferKind.Standard` or `TransferKind.Delegated(spender)` in the [RWA token](examples/openzeppelin/rwa_token.soro).
 
+The [WebAuthn verifier](examples/openzeppelin/webauthn_verifier.soro) deserializes XDR with `from_xdr(bytes)` and checks the resulting `Val` before accessing fields. `verify_secp256r1(key, digest, signature)` verifies a 32-byte digest with an uncompressed 65-byte public key and a 64-byte signature.
+
 `Map<K,V>` accepts named key and value types. See the [weighted multisig policy](examples/openzeppelin/weighted_threshold_policy.soro) for `keys`, `lookup`, and `put` with union keys. The [spending limit policy](examples/openzeppelin/spending_limit_policy.soro) uses `is_i128` to check a raw argument before decoding and `slice` to remove an expired vector prefix. Both import the schema-only `OzAccountTypes` module, which needs no initialization or operation policy.
 
 The [NFT module](stdlib/oz_nft.soro) shares transfers, approvals, and metadata across four collections. [Consecutive minting](examples/openzeppelin/nft_consecutive.soro) stores range endpoints in 3,200-token buckets. Its `u32` bitmap operations use `bit_and`, `bit_or`, `leading_zeros`, and `shift_right` (counts of 32 or more trap).

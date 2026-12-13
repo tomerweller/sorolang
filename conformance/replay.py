@@ -69,6 +69,7 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/multisig-smart-account/webauthn-verifier", "openzeppelin/webauthn_verifier", "WebauthnVerifierContract"),
         ("examples/rwa/token", "openzeppelin/rwa_token", "RWATokenContract"),
         ("examples/multisig-smart-account/factory", "openzeppelin/account_factory", "AccountFactoryContract"),
         ("examples/confidential/allowlist-policy", "openzeppelin/allowlist_policy", "AllowlistPolicyContract"),
@@ -203,6 +204,34 @@ def policy_tests(tree, crate, binary, policy, client):
         lib.write("\n#[cfg(test)] mod test;\n")
 
 
+def webauthn_tests(tree, crate, src):
+    # Internal flag and challenge validators have standalone package tests.
+    # Export them only from a disposable build.
+    helper = crate / "validators.soro"
+    helper.write_text(src.read_text().replace("    view fn validate_", "    pub view fn validate_"))
+    run(ROOT / "target/debug/soro", "build", helper, "--protocol", "28")
+    source = (tree / "packages/accounts/src/verifiers/test/webauthn.rs").read_text()
+    source = source.replace("use crate::verifiers::{", """
+use soroban_sdk::xdr::ToXdr;
+mod validators { soroban_sdk::contractimport!(file = "validators.wasm"); }
+use stellar_accounts::verifiers::{""")
+    source = source.replace("let address = e.register(MockContract, ());", """
+    let address = e.register(MockContract, ());
+    let client = validators::Client::new(&e, &e.register(validators::WASM, ()));""")
+    source = source.replace("validate_expected_type(&e, &client_data_json)",
+        "client.validate_expected_type(&Bytes::from_slice(&e, client_data_json.type_field.as_bytes()))")
+    source = source.replace("validate_challenge(&e, &client_data_json, &signature_payload)",
+        "client.validate_challenge(&Bytes::from_slice(&e, client_data_json.challenge.as_bytes()), &signature_payload)")
+    source = source.replace("validate_backup_eligibility_and_state(&e,", "validate_backup(&e,")
+    source = re.sub(r"(validate_\w+)\(&e, flags\)", r"client.\1(&(flags as u32))", source)
+    source = source.replace("verify(&e, &signature_payload, &key_data, &sig_data)",
+        "client.verify(&signature_payload, &key_data.into(), &sig_data.to_xdr(&e))")
+    source = re.sub(r"\b((?:batch_)?canonicalize_key)\(&e, ", r"client.\1(", source)
+    (crate / "src/package_webauthn.rs").write_text(source)
+    with (crate / "src/lib.rs").open("a") as lib:
+        lib.write("\n#[cfg(test)] mod package_webauthn;\n")
+
+
 def votes_tests(tree, crate):
     # Deploy the module directly to test the package's internal unit-moving
     # API without exposing it in the production voting tokens.
@@ -308,6 +337,8 @@ def replay(tree, case, name, symbol):
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
     test_args = ["--tests"]
+    if name == "openzeppelin/webauthn_verifier":
+        webauthn_tests(tree, crate, src)
     if name == "openzeppelin/rwa_token":
         rwa_tests(tree, crate, src, run, ROOT)
     if name == "openzeppelin/timelock_controller":

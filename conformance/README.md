@@ -43,6 +43,9 @@ The package tests use a separate build without constructor events, with the
 library's muxed-transfer behavior, cap configuration and internal accessors.
 `tests/identity.rs` exercises the production token with the Soro identity
 and compliance contracts, including partial locks and key revocation.
+The WebAuthn row combines the example's verifier tests with the accounts
+package's validator tests. The latter export the private flag, type and
+challenge checks from a disposable build.
 Other package-level
 tests, standalone fuzz targets and doctests are outside these inventories.
 Passing the replay does not establish ABI or

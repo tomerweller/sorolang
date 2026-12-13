@@ -220,7 +220,32 @@ examples/multisig-smart-account/threshold-policy	openzeppelin/threshold_policy.s
   test::smart_account_get_threshold_fails - should panic
   test::uninstall_not_installed_fails - should panic
   test::uninstall_success
-examples/multisig-smart-account/webauthn-verifier	PENDING
+examples/multisig-smart-account/webauthn-verifier	openzeppelin/webauthn_verifier.soro	25
+  package_webauthn::canonicalize_key_short_input_fails - should panic
+  package_webauthn::canonicalize_key_strips_credential_id_suffix
+  package_webauthn::validate_backup_eligibility_and_state_invalid_be0_bs1 - should panic
+  package_webauthn::validate_backup_eligibility_and_state_valid_be0_bs0
+  package_webauthn::validate_backup_eligibility_and_state_valid_be1_bs0
+  package_webauthn::validate_backup_eligibility_and_state_valid_be1_bs1
+  package_webauthn::validate_challenge_invalid - should panic
+  package_webauthn::validate_challenge_invalid_payload_size - should panic
+  package_webauthn::validate_challenge_valid
+  package_webauthn::validate_expected_type_invalid - should panic
+  package_webauthn::validate_expected_type_valid
+  package_webauthn::validate_user_present_bit_set_invalid - should panic
+  package_webauthn::validate_user_present_bit_set_valid
+  package_webauthn::validate_user_verified_bit_set_invalid - should panic
+  package_webauthn::validate_user_verified_bit_set_valid
+  package_webauthn::verify_authenticator_data_too_short - should panic
+  package_webauthn::verify_client_data_too_long - should panic
+  package_webauthn::verify_json_parse_error - should panic
+  package_webauthn::webauthn_batch_canonicalize_key_preserves_order
+  package_webauthn::webauthn_verify_fake_signature_fails - should panic
+  package_webauthn::webauthn_verify_success
+  test::verify_invalid_signature - should panic
+  test::verify_key_data_invalid_fails - should panic
+  test::verify_sig_data_invalid_fails - should panic
+  test::verify_success
 examples/multisig-smart-account/weighted-threshold-policy	openzeppelin/weighted_threshold_policy.soro	22
   test::calculate_weight_not_installed_fails - should panic
   test::calculate_weight_overflow_fails - should panic
