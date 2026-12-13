@@ -71,6 +71,25 @@ pub fn lex(src: &str) -> Result<Vec<(&str, usize)>> {
             i = src[start..].find('\n').map_or(src.len(), |n| start + n);
             continue;
         }
+        if bytes[start..].starts_with(b"/*") {
+            // Count nested comments without recursing. Scan bytes, since a
+            // comment can contain UTF-8 even where identifiers are ASCII.
+            i += 1;
+            let mut depth = 1usize;
+            while depth != 0 {
+                match bytes.get(i..i + 2) {
+                    Some(b"/*") => depth += 1,
+                    Some(b"*/") => depth -= 1,
+                    Some(_) => {
+                        i += 1;
+                        continue;
+                    }
+                    None => return Err((start, "unterminated block comment".into())),
+                }
+                i += 2;
+            }
+            continue;
+        }
         if b.is_ascii_alphanumeric() || b == b'_' {
             while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                 i += 1

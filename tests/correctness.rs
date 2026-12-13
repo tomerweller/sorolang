@@ -419,12 +419,92 @@ mod blend {
         enabled: bool,
     }
 
+    #[contracttype]
+    #[derive(Clone)]
+    struct Request {
+        request_type: u32,
+        address: Address,
+        amount: i128,
+    }
+    #[contracttype]
+    #[derive(Clone)]
+    struct FlashLoan {
+        contract: Address,
+        asset: Address,
+        amount: i128,
+    }
+    #[contracttype]
+    #[derive(Clone)]
+    struct ReserveEmissionMetadata {
+        res_index: u32,
+        res_type: u32,
+        share: u64,
+    }
+    #[contracttype]
+    #[derive(Clone)]
+    pub struct PoolBackstopData {
+        tokens: i128,
+        shares: i128,
+        q4w_pct: i128,
+        blnd: i128,
+        usdc: i128,
+        token_spot_price: i128,
+    }
+    #[contracttype]
+    #[derive(Clone)]
+    pub struct PriceData {
+        price: i128,
+        timestamp: u64,
+    }
+    #[contract]
+    struct Market;
+    #[contractimpl]
+    impl Market {
+        pub fn pool_data(_pool: Address) -> PoolBackstopData {
+            PoolBackstopData {
+                tokens: 1,
+                shares: 1,
+                q4w_pct: 0,
+                blnd: 1_000_000_000_000,
+                usdc: 1_000_000_000_000,
+                token_spot_price: 5,
+            }
+        }
+        pub fn decimals() -> u32 {
+            7
+        }
+        pub fn gulp_emissions(_pool: Address) -> i128 {
+            604_800_000_000
+        }
+        pub fn exec_op(e: Env, caller: Address, token: Address, amount: i128, fee: i128) {
+            assert_eq!(fee, 0);
+            soroban_sdk::token::TokenClient::new(&e, &token).transfer(
+                &e.current_contract_address(),
+                &caller,
+                &amount,
+            );
+        }
+        pub fn lastprice(e: Env, _asset: soroban_sdk::Vec<Val>) -> Option<PriceData> {
+            Some(PriceData {
+                price: 10_000_000,
+                timestamp: e.ledger().timestamp(),
+            })
+        }
+    }
     fn pool(wasm: &[u8]) -> Vec<Trace> {
         let e = env();
         e.mock_all_auths_allowing_non_root_auth();
         e.host().enable_debug().unwrap();
-        let [admin, oracle, bstop, blnd, asset, next] =
-            std::array::from_fn(|_| Address::generate(&e));
+        let [admin, next] = std::array::from_fn(|_| Address::generate(&e));
+        let blnd = e
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        let oracle = e.register(Market, ());
+        let bstop = e.register(Market, ());
+        let asset = e
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        StellarAssetClient::new(&e, &asset).mint(&admin, &2_000_000_000);
         let id = e.register(
             wasm,
             (
@@ -486,6 +566,102 @@ mod blend {
             call("get_reserve", (&asset,).into_val(&e), None);
             call("get_reserve_list", empty(), None);
         }
+        let requests = |steps: &[(u32, i128)]| {
+            let mut list = soroban_sdk::Vec::new(&e);
+            for &(request_type, amount) in steps {
+                list.push_back(Request {
+                    request_type,
+                    address: asset.clone(),
+                    amount,
+                });
+            }
+            (&admin, &admin, &admin, list).into_val(&e)
+        };
+        call("submit", requests(&[(0, 1)]), Some(1206));
+        call("update_status", empty(), Some(1204));
+        call("set_status", (0u32,).into_val(&e), None);
+        call("update_status", empty(), None);
+        call("submit", requests(&[(0, -1)]), Some(8));
+        call("submit", requests(&[(0, 0)]), Some(1216));
+        call("submit", requests(&[(0, 1_000_000_001)]), Some(1220));
+        call(
+            "submit",
+            requests(&[(0, 500_000_000), (2, 300_000_000)]),
+            None,
+        );
+        call("submit", requests(&[(4, 790_000_000)]), Some(1207));
+        call("submit", requests(&[(4, 250_000_000)]), Some(1205));
+        call("submit", requests(&[(4, 100_000_000)]), None);
+        call("get_positions", (&admin,).into_val(&e), None);
+        call("submit", requests(&[(3, 300_000_000)]), Some(1205));
+        e.ledger().set_timestamp(86400);
+        call("get_reserve", (&asset,).into_val(&e), None);
+        call("submit", requests(&[(5, 110_000_000)]), None);
+        call(
+            "submit",
+            requests(&[(1, 1_000_000_000), (3, 1_000_000_000)]),
+            None,
+        );
+        call("get_positions", (&admin,).into_val(&e), None);
+        soroban_sdk::token::TokenClient::new(&e, &asset).approve(&admin, &id, &10_000_000, &100);
+        call(
+            "submit_with_allowance",
+            requests(&[(0, 10_000_000), (1, 1_000_000)]),
+            None,
+        );
+        call("gulp", (&asset,).into_val(&e), None);
+        call("bad_debt", (&admin,).into_val(&e), Some(1200));
+        call("del_auction", (0u32, &admin).into_val(&e), Some(1200));
+        call("submit", requests(&[(9, 0)]), Some(1200));
+        let loan = FlashLoan {
+            contract: oracle.clone(),
+            asset: asset.clone(),
+            amount: 500_000,
+        };
+        let repay = soroban_sdk::vec![
+            &e,
+            Request {
+                request_type: 5,
+                address: asset.clone(),
+                amount: 500_001
+            }
+        ];
+        call("flash_loan", (&admin, loan, repay).into_val(&e), None);
+        let config = |share: u64| {
+            (soroban_sdk::vec![
+                &e,
+                ReserveEmissionMetadata {
+                    res_index: 0,
+                    res_type: 1,
+                    share
+                }
+            ],)
+                .into_val(&e)
+        };
+        let claim = |i: u32| (&admin, soroban_sdk::vec![&e, i], &admin).into_val(&e);
+        call("get_reserve_emissions", (1u32,).into_val(&e), None);
+        call("get_user_emissions", (&admin, 1u32).into_val(&e), None);
+        call("claim", claim(2), Some(1200));
+        call("claim", claim(1), None);
+        call("set_emissions_config", config(0), Some(1200));
+        call("set_emissions_config", config(u64::MAX), None);
+        call("gulp_emissions", empty(), None);
+        call("get_reserve_emissions", (1u32,).into_val(&e), None);
+        e.ledger().set_timestamp(86_500);
+        call("submit", requests(&[(0, 10_000_000)]), None);
+        call("get_user_emissions", (&admin, 1u32).into_val(&e), None);
+        call("gulp_emissions", empty(), None);
+        StellarAssetClient::new(&e, &blnd).mint(&bstop, &2_000_000_000_000);
+        soroban_sdk::token::TokenClient::new(&e, &blnd).approve(
+            &bstop,
+            &id,
+            &2_000_000_000_000,
+            &100,
+        );
+        e.ledger().set_timestamp(800_000);
+        call("claim", claim(1), None);
+        call("claim", claim(1), None);
+        call("get_user_emissions", (&admin, 1u32).into_val(&e), None);
         log
     }
 

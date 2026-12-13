@@ -4,7 +4,111 @@ impl Lower<'_> {
     pub(super) fn builtin(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
         match e.op.as_str() {
-            "@empty_map" | "@empty_indices" => self.host("map_new"),
+            "@wide" => {
+                let t = self.expr(&a[0])?;
+                if t == "u32" {
+                    self.seq([
+                        I::I64Const(32),
+                        I::I64ShrU,
+                        I::I64Const(8),
+                        I::I64Shl,
+                        I::I64Const(11),
+                        I::I64Or,
+                    ]);
+                } else {
+                    let v = self.slot();
+                    self.seq([
+                        I::LocalTee(v),
+                        I::I64Const(255),
+                        I::I64And,
+                        I::I64Const(6),
+                        I::I64Eq,
+                        I::If(BlockType::Result(I64)),
+                        I::LocalGet(v),
+                        I::I64Const(8),
+                        I::I64ShrU,
+                        I::Else,
+                        I::LocalGet(v),
+                    ]);
+                    self.host("obj_to_u64");
+                    self.seq([
+                        I::End,
+                        I::LocalTee(v),
+                        I::I64Const(1 << 55),
+                        I::I64LtU,
+                        I::If(BlockType::Result(I64)),
+                        I::LocalGet(v),
+                        I::I64Const(8),
+                        I::I64Shl,
+                        I::I64Const(11),
+                        I::I64Or,
+                        I::Else,
+                        I::I64Const(0),
+                        I::LocalGet(v),
+                    ]);
+                    self.host("obj_from_i128_pieces");
+                    self.push(I::End);
+                }
+            }
+            "@mul_div" | "@mul_rem" => {
+                for (i, arg) in a.iter().enumerate() {
+                    self.expr(arg)?;
+                    self.ops.push(Op::Convert(Conversion::Widen));
+                    if i == 1 {
+                        self.host("i256_mul");
+                    }
+                }
+                self.host(if e.op == "@mul_div" {
+                    "i256_div"
+                } else {
+                    "i256_rem_euclid"
+                });
+                self.ops.push(Op::Convert(Conversion::Narrow));
+            }
+            "@empty_map" | "@empty_indices" | "@empty_weights" => self.host("map_new"),
+            "@as_u64" => {
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.seq([
+                    I::LocalTee(v),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(11),
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                    I::LocalGet(v),
+                    I::I64Const(0),
+                    I::I64LtS,
+                ]);
+                self.trap_if();
+                self.seq([
+                    I::LocalGet(v),
+                    I::I64Const(5),
+                    I::I64Sub,
+                    I::Else,
+                    I::LocalGet(v),
+                ]);
+                self.host("obj_to_i128_hi64");
+                self.seq([I::I64Const(0), I::I64Ne]);
+                self.trap_if();
+                self.push(I::LocalGet(v));
+                self.host("obj_to_i128_lo64");
+                self.seq([
+                    I::LocalTee(v),
+                    I::I64Const(1 << 56),
+                    I::I64LtU,
+                    I::If(BlockType::Result(I64)),
+                    I::LocalGet(v),
+                    I::I64Const(8),
+                    I::I64Shl,
+                    I::I64Const(6),
+                    I::I64Or,
+                    I::Else,
+                    I::LocalGet(v),
+                ]);
+                self.host("obj_from_u64");
+                self.seq([I::End, I::End]);
+            }
             n if n.starts_with("@empty_vec$") => self.host("vec_new"),
             "@amount" => {
                 let v = self.slot();
@@ -103,7 +207,7 @@ impl Lower<'_> {
             }
             "ledger_timestamp" => self.host("get_ledger_timestamp"),
             "unit" => self.push(I::I64Const(2)),
-            "@vec" | "@pair" => {
+            "@vec" | "@pair" | "@values" => {
                 self.host("vec_new");
                 for arg in a {
                     self.expr(arg)?;
@@ -191,6 +295,8 @@ impl Lower<'_> {
                 }
                 self.host(match op {
                     "@get" => "vec_get",
+                    "@keys" => "map_keys",
+                    "@erase" => "map_del",
                     "@strkey" => "address_to_strkey",
                     "@concat" => "bytes_append",
                     "@keccak256" => "compute_hash_keccak256",

@@ -16,7 +16,8 @@ revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).stri
 lines = run("cargo", "test", "--locked", "--release", "--test", "conformance",
             "--test", "correctness", "--test", "translation", "--", "--include-ignored")
 passed = [line.split()[1] for line in lines if line.startswith("test ") and line.endswith(" ... ok")]
-required = {"blend::factory_parity", "critical", "trace_examples", "signed_swaps", "token_model", "stateful",
+required = {"blend::factory_parity", "blend::pool_setup", "blend::backstop_lifecycle",
+            "critical", "trace_examples", "signed_swaps", "token_model", "stateful",
             "generated_programs", "primitives", "translation"}
 if not required.issubset(passed) or len(passed) < len(required) + 16:
     raise SystemExit("missing expected tests")

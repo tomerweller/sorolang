@@ -11,13 +11,17 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         _ if name.starts_with("Option<") => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
             value_type: Box::new(ty(c, &name[7..name.len() - 1], at)?),
         })),
-        "AmountMap" | "IndexMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
-            key_type: Box::new(if name == "IndexMap" {
+        "AmountMap" | "IndexMap" | "WeightMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
+            key_type: Box::new(if name != "AmountMap" {
                 ScSpecTypeDef::U32
             } else {
                 ScSpecTypeDef::Address
             }),
-            value_type: Box::new(ScSpecTypeDef::I128),
+            value_type: Box::new(if name == "WeightMap" {
+                ScSpecTypeDef::U64
+            } else {
+                ScSpecTypeDef::I128
+            }),
         })),
         "Unit" => ScSpecTypeDef::Void,
         "Val" => ScSpecTypeDef::Val,
@@ -192,7 +196,7 @@ impl Lower<'_> {
                 self.push(I::End);
                 return;
             }
-            "AmountMap" | "IndexMap" => self.tags(76, 76),
+            "AmountMap" | "IndexMap" | "WeightMap" => self.tags(76, 76),
             "Bytes" => self.tags(72, 72),
             "Val" => {
                 self.push(I::Drop);

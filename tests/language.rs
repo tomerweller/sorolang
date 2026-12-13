@@ -22,6 +22,26 @@ impl Contract {
 }
 
 #[test]
+fn block_comments_preserve_literals_division_and_offsets() {
+    let src = r#"/* 文 /* nested */ } */
+contract Demo {
+    pub fn text() -> String { return "/* literal */" }
+    pub fn ratio() -> u32 { return 12/**/ / /* divisor */ 3 }
+}"#;
+    assert_eq!(Contract::new(src).number("ratio", &[]), 4);
+    let plain = r#"contract Demo {
+        pub fn text() -> String { return "/* literal */" }
+        pub fn ratio() -> u32 { return 12 / 3 }
+    }"#;
+    assert_eq!(soro::compile(src), soro::compile(plain));
+    assert!(
+        soro::compile("contract C {} /* /* */")
+            .unwrap_err()
+            .contains("unterminated block comment")
+    );
+}
+
+#[test]
 fn abi_conflicts_and_reserved_bindings_are_diagnostics() {
     for src in [
         "contract Bad { pub fn memory() -> String { return \"hi\" } }",

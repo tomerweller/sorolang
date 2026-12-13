@@ -110,6 +110,44 @@ impl Checker<'_> {
         let (kind, t) = match op {
             "@empty_map" if a.is_empty() => (Builtin, "AmountMap".into()),
             "@empty_indices" if a.is_empty() => (Builtin, "IndexMap".into()),
+            "@empty_weights" if a.is_empty() => (Builtin, "WeightMap".into()),
+            "@as_u64" if a.len() == 1 => {
+                self.typed(&mut a[0], "i128")?;
+                self.effects.insert("trap:arithmetic".into());
+                (Builtin, "u64".into())
+            }
+            "@keys" if a.len() == 1 => {
+                let ty = match self.expr(&mut a[0])?.as_str() {
+                    "AmountMap" => "Vec<Address>",
+                    "IndexMap" | "WeightMap" => "Vec<u32>",
+                    _ => return Err((at, "expected map".into())),
+                };
+                (Builtin, ty.into())
+            }
+            "@erase" if a.len() == 2 => {
+                self.typed(&mut a[0], "IndexMap")?;
+                self.typed(&mut a[1], "u32")?;
+                (Builtin, "IndexMap".into())
+            }
+            "@values" => {
+                for arg in a {
+                    self.expr(arg)?;
+                }
+                (Builtin, "Vec<Val>".into())
+            }
+            "@wide" if a.len() == 1 => {
+                if !matches!(self.expr(&mut a[0])?.as_str(), "u32" | "u64") {
+                    return Err((at, "wide expects u32 or u64".into()));
+                }
+                (Builtin, "i128".into())
+            }
+            "@mul_div" | "@mul_rem" if a.len() == 3 => {
+                for arg in a {
+                    self.typed(arg, "i128")?;
+                }
+                self.effects.insert("trap:arithmetic".into());
+                (Builtin, "i128".into())
+            }
             _ if op.starts_with("@empty_vec$") && a.is_empty() => {
                 let t = &op[11..];
                 if !matches!(t, "Address" | "u32" | "i128" | "Val")
@@ -138,13 +176,16 @@ impl Checker<'_> {
                 (Builtin, "i128".into())
             }
             "@lookup" | "@put" if a.len() == 3 => {
-                self.typed(&mut a[0], "AmountMap")?;
-                self.typed(&mut a[1], "Address")?;
-                self.typed(&mut a[2], "i128")?;
-                (
-                    Builtin,
-                    if op == "@put" { "AmountMap" } else { "i128" }.into(),
-                )
+                let map = self.expr(&mut a[0])?;
+                let key = match map.as_str() {
+                    "IndexMap" | "WeightMap" => "u32",
+                    "AmountMap" => "Address",
+                    _ => return Err((at, "expected map".into())),
+                };
+                self.typed(&mut a[1], key)?;
+                let value = if map == "WeightMap" { "u64" } else { "i128" };
+                self.typed(&mut a[2], value)?;
+                (Builtin, if op == "@put" { map } else { value.into() })
             }
             _ if op.starts_with("@decode$") && a.len() == 1 => {
                 let t = &op[8..];
@@ -550,6 +591,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 | "Pair"
                 | "AmountMap"
                 | "IndexMap"
+                | "WeightMap"
                 | "AddressAmount"
         ) || c.records.contains_key(t)
             || c.enums.contains_key(t)
