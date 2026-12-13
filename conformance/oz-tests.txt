@@ -99,14 +99,112 @@ examples/pausable	openzeppelin/pausable.soro	7
   test::unpause_works
 examples/rwa/claim-issuer	PENDING
 examples/rwa/claim-topics-and-issuers	PENDING
-examples/rwa/compliance	PENDING
-examples/rwa/compliance-country-allow	PENDING
-examples/rwa/compliance-country-restrict	PENDING
-examples/rwa/compliance-initial-lockup-period	PENDING
-examples/rwa/compliance-max-balance	PENDING
-examples/rwa/compliance-supply-limit	PENDING
-examples/rwa/compliance-time-transfers-limits	PENDING
-examples/rwa/compliance-transfer-allow	PENDING
+examples/rwa/compliance	openzeppelin/compliance.soro	13
+  test::add_and_get_module_works
+  test::add_module_already_registered_panics - should panic
+  test::bind_and_unbind_token_works
+  test::bind_tokens_batch_works
+  test::created_hook_executes_modules
+  test::created_panics_when_module_rejects - should panic
+  test::destroyed_hook_executes_modules
+  test::remove_module_works
+  test::remove_unregistered_module_panics - should panic
+  test::transferred_hook_executes_modules
+  test::transferred_no_modules_is_noop
+  test::transferred_panics_when_module_rejects - should panic
+  test::transferred_unbound_token_panics - should panic
+examples/rwa/compliance-country-allow	openzeppelin/compliance_country_allow.soro	13
+  test::add_allowed_country_requires_manager_auth
+  test::add_and_remove_allowed_country_work
+  test::batch_allow_and_disallow_countries_work
+  test::get_compliance_address_panics_when_not_configured - should panic
+  test::hooks_pass_for_allowed_recipient
+  test::name_returns_module_identifier
+  test::on_created_panics_for_disallowed_recipient - should panic
+  test::on_transfer_forced_is_exempt_from_policy
+  test::on_transfer_panics_for_disallowed_recipient - should panic
+  test::on_transfer_panics_when_irs_not_configured - should panic
+  test::set_and_get_compliance_address_round_trip
+  test::set_compliance_address_requires_admin_auth
+  test::set_identity_registry_storage_requires_manager_auth
+examples/rwa/compliance-country-restrict	openzeppelin/compliance_country_restrict.soro	13
+  test::add_and_remove_country_restriction_work
+  test::add_country_restriction_requires_manager_auth
+  test::batch_restrict_and_unrestrict_countries_work
+  test::get_compliance_address_panics_when_not_configured - should panic
+  test::hooks_pass_for_unrestricted_recipient
+  test::name_returns_module_identifier
+  test::on_created_panics_for_restricted_recipient - should panic
+  test::on_transfer_forced_is_exempt_from_policy
+  test::on_transfer_panics_for_restricted_recipient - should panic
+  test::on_transfer_panics_when_irs_not_configured - should panic
+  test::set_and_get_compliance_address_round_trip
+  test::set_compliance_address_requires_admin_auth
+  test::set_identity_registry_storage_requires_manager_auth
+examples/rwa/compliance-initial-lockup-period	openzeppelin/compliance_initial_lockup_period.soro	11
+  test::mark_preset_completed_flips_flag
+  test::name_returns_module_identifier
+  test::on_created_locks_minted_tokens
+  test::on_destroyed_consumes_expired_locks
+  test::on_transfer_panics_when_tokens_still_locked - should panic
+  test::preset_locks_panics_after_completed - should panic
+  test::preset_locks_seeds_wallet
+  test::set_and_get_compliance_address_round_trip
+  test::set_and_get_lockup_period_work
+  test::set_lockup_period_requires_manager_auth
+  test::transfers_are_limited_to_unlocked_tokens
+examples/rwa/compliance-max-balance	openzeppelin/compliance_max_balance.soro	12
+  test::batch_preset_id_balances_rejects_length_mismatch - should panic
+  test::cap_applies_to_identity_aggregate - should panic
+  test::mark_preset_completed_flips_flag
+  test::name_returns_module_identifier
+  test::on_created_and_on_destroyed_track_aggregate_supply
+  test::on_transfer_panics_when_irs_not_configured - should panic
+  test::preset_and_batch_preset_id_balances_work
+  test::preset_id_balance_panics_after_completed - should panic
+  test::set_and_get_compliance_address_round_trip
+  test::set_and_get_max_balance_work
+  test::set_compliance_address_requires_admin_auth
+  test::set_max_balance_requires_manager_auth
+examples/rwa/compliance-supply-limit	openzeppelin/compliance_supply_limit.soro	13
+  test::mark_preset_completed_requires_manager_auth
+  test::name_returns_module_identifier
+  test::on_created_allows_minting_up_to_the_limit
+  test::on_created_and_on_destroyed_track_supply
+  test::on_created_panics_when_exceeding_limit - should panic
+  test::on_transfer_is_a_noop
+  test::preset_flow_seeds_counter_and_finalizes
+  test::preset_supply_count_panics_after_finalize - should panic
+  test::preset_supply_count_requires_manager_auth
+  test::set_and_get_compliance_address_round_trip
+  test::set_and_get_supply_limit_work
+  test::set_compliance_address_requires_admin_auth
+  test::set_supply_limit_requires_manager_auth
+examples/rwa/compliance-time-transfers-limits	openzeppelin/compliance_time_transfers_limits.soro	13
+  test::batch_set_and_remove_time_transfer_limits_work
+  test::name_returns_module_identifier
+  test::on_created_always_allows
+  test::on_transfer_forced_skips_check_and_counters
+  test::on_transfer_panics_when_limit_exceeded - should panic
+  test::on_transfer_skips_when_no_limits_configured
+  test::remove_time_transfer_limit_panics_when_missing - should panic
+  test::set_and_get_compliance_address_round_trip
+  test::set_and_get_time_transfer_limits_work
+  test::set_time_transfer_limit_panics_at_bound - should panic
+  test::set_time_transfer_limit_requires_manager_auth
+  test::transfers_accumulate_against_identity_windows
+  test::window_elapses_and_counting_restarts
+examples/rwa/compliance-transfer-allow	openzeppelin/compliance_transfer_allow.soro	10
+  test::allow_and_disallow_user_round_trip
+  test::allow_user_requires_manager_auth
+  test::batch_allow_and_disallow_users_work
+  test::name_returns_module_identifier
+  test::on_created_always_allows
+  test::on_transfer_checks_sender_then_recipient
+  test::on_transfer_forced_is_exempt_from_policy
+  test::on_transfer_panics_when_neither_party_allowlisted - should panic
+  test::set_and_get_compliance_address_round_trip
+  test::set_compliance_address_requires_admin_auth
 examples/rwa/identity	PENDING
 examples/rwa/identity-registry	PENDING
 examples/rwa/identity-verifier	PENDING

@@ -353,7 +353,7 @@ impl Checker<'_> {
             | "@sqrt" | "@pair" | "@verify_ed25519" | "@strkey" | "@bytes" | "@concat"
             | "@keccak256" | "@bls_hash_g2" | "@bls_pairing" | "@slice" | "@from_be" | "@to_be"
             | "@wrapping_add" | "@g1_add" | "@g1_mul" | "@bn_pairing" | "@reverse" | "@byte_at"
-            | "@set_byte" => {
+            | "@set_byte" | "@vec_set" | "@index_of" => {
                 let types = a
                     .iter_mut()
                     .map(|arg| self.expr(arg))
@@ -369,6 +369,7 @@ impl Checker<'_> {
                     ("@reverse", ["Bytes"]) => "Bytes".into(),
                     ("@byte_at", ["Bytes", "u32"]) => "u32".into(),
                     ("@set_byte", ["Bytes", "u32", "u32"]) => "Bytes".into(),
+                    ("@vec_set", [v, "u32", item]) if element(v) == Some(*item) => (*v).into(),
                     ("@from_be", ["Bytes"]) => "u256".into(),
                     ("@to_be", ["u256"]) => "Bytes".into(),
                     ("@wrapping_add", ["u256", "u256"]) => "u256".into(),
@@ -380,6 +381,7 @@ impl Checker<'_> {
                     }
                     ("@g1_mul", [x @ ("Bytes64" | "Bytes96"), "u256"]) => x.to_string(),
                     ("@contains", [v, t]) if element(v) == Some(*t) => "bool".into(),
+                    ("@index_of", [v, t]) if element(v) == Some(*t) => "Option<u32>".into(),
                     ("@get", [v, "u32"]) if element(v).is_some() => element(v).unwrap().into(),
                     ("@remove", [v, "u32"]) if element(v).is_some() => v.to_string(),
                     ("@upgrade", ["Bytes32"]) => {
@@ -516,10 +518,8 @@ impl Checker<'_> {
                 let t = self.expr(&mut a[0])?;
                 let mut variants = self
                     .c
-                    .enums
-                    .get(&t)
-                    .ok_or((at, "match needs an enum".into()))?
-                    .clone();
+                    .variants(&t)
+                    .ok_or((at, "match needs an enum or union".into()))?;
                 let mut result: Option<String> = None;
                 for arm in &mut a[1..] {
                     let i = variants
@@ -527,7 +527,30 @@ impl Checker<'_> {
                         .position(|n| n == &arm.op)
                         .ok_or((arm.at, "unknown or repeated variant".into()))?;
                     variants.remove(i);
-                    let t = self.expr(&mut arm.args[0])?;
+                    let (body, bindings) = arm.args.split_first_mut().unwrap();
+                    if !bindings.is_empty() {
+                        let Some(Schema::Union(cases)) = self.c.schemas.get(&t) else {
+                            return Err((arm.at, "only union cases have payloads".into()));
+                        };
+                        let (_, fields) = cases.iter().find(|(n, _)| n == &arm.op).unwrap();
+                        if fields.len() != bindings.len() {
+                            return Err((arm.at, "wrong number of payload bindings".into()));
+                        }
+                        for (binding, field) in bindings.iter_mut().zip(fields) {
+                            let n = &binding.op;
+                            if reserved(n)
+                                || self.c.storage.contains_key(n)
+                                || self.locals.insert(n.clone(), field.clone()).is_some()
+                            {
+                                return Err((binding.at, "duplicate binding".into()));
+                            }
+                            mark(binding, Value, field);
+                        }
+                    }
+                    let t = self.expr(body)?;
+                    for binding in bindings {
+                        self.locals.remove(&binding.op);
+                    }
                     if let Some(prev) = &result {
                         expect(&t, prev, arm.at)?
                     }
@@ -692,7 +715,10 @@ fn reserved(n: &str) -> bool {
     )
 }
 pub fn check(mut c: Contract) -> Result<Typed> {
-    if c.enums.contains_key("Outcome") || c.records.contains_key("Outcome") {
+    if c.enums.contains_key("Outcome")
+        || c.records.contains_key("Outcome")
+        || c.schemas.contains_key("Outcome")
+    {
         return Err((0, "reserved type Outcome".into()));
     }
     if !c.interfaces.is_empty() {

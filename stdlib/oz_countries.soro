@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/rwa/compliance/modules.
+// License: examples/openzeppelin/LICENSE.
+contract OzCountries {
+    union IndividualCountryRelation {
+        Residence(u32), Citizenship(u32), SourceOfFunds(u32), TaxResidency(u32), Custom(Symbol, u32)
+    }
+    union OrganizationCountryRelation {
+        Incorporation(u32), OperatingJurisdiction(u32), TaxJurisdiction(u32), SourceOfFunds(u32), Custom(Symbol, u32)
+    }
+    union CountryRelation { Individual(IndividualCountryRelation), Organization(OrganizationCountryRelation) }
+    // The registry exposes Vec<Val>. Only the country relation is used here.
+    struct CountryData { country: CountryRelation, metadata: Val }
+    interface CountryRegistry { fn get_country_data_entries(account: Address) -> Vec<CountryData> }
+    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
+    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
+    struct Lookup { token: Address, restrict: bool, found: bool }
+    struct CountryChange { country: u32 }
+    error CountryNotAllowed = 386
+    error CountryRestricted = 387
+    error IdentityRegistryNotSet = 396
+    error ComplianceNotSet = 398
+    persistent controllers[Address]: Address key 'Compliance'
+    persistent registries[Address]: Address key 'Registry'
+    persistent allowed[Address, u32]: Unit key 'AllowedCountry'
+    persistent restricted[Address, u32]: Unit key 'RestrictedCountry'
+    init() {}
+    pub fn set_controller(token: Address, compliance: Address) { controllers[token] = compliance }
+    pub fn get_compliance_address(token: Address) -> Address {
+        let controller = require controllers[token] else ComplianceNotSet
+        extend controllers[token](threshold: 501120, to: 518400)
+        return controller
+    }
+    pub fn set_registry(token: Address, irs: Address) { registries[token] = irs }
+    fn noop() {}
+    fn renew_allowed(token: Address, country: u32) { extend allowed[token, country](threshold: 501120, to: 518400) }
+    fn renew_restricted(token: Address, country: u32) { extend restricted[token, country](threshold: 501120, to: 518400) }
+    pub fn is_country_allowed(token: Address, country: u32) -> bool {
+        let found = present(allowed[token, country])
+        let renewed = if found { renew_allowed(token, country) } else { noop() }
+        return found
+    }
+    pub fn is_country_restricted(token: Address, country: u32) -> bool {
+        let found = present(restricted[token, country])
+        let renewed = if found { renew_restricted(token, country) } else { noop() }
+        return found
+    }
+    fn add(token: Address, country: u32) {
+        allowed[token, country] = unit
+        emit(topics: ['country_allowed', token], data: CountryChange(country))
+    }
+    fn drop_allowed(token: Address, country: u32) {
+        delete allowed[token, country]
+        emit(topics: ['country_unallowed', token], data: CountryChange(country))
+    }
+    fn block(token: Address, country: u32) {
+        restricted[token, country] = unit
+        emit(topics: ['country_restricted', token], data: CountryChange(country))
+    }
+    fn unblock(token: Address, country: u32) {
+        delete restricted[token, country]
+        emit(topics: ['country_unrestricted', token], data: CountryChange(country))
+    }
+    fn allow_one(token: Address, country: u32, i: u32) -> Address {
+        let changed = if is_country_allowed(token, country) { noop() } else { add(token, country) }
+        return token
+    }
+    fn disallow_one(token: Address, country: u32, i: u32) -> Address {
+        let changed = if is_country_allowed(token, country) { drop_allowed(token, country) } else { noop() }
+        return token
+    }
+    fn restrict_one(token: Address, country: u32, i: u32) -> Address {
+        let changed = if is_country_restricted(token, country) { noop() } else { block(token, country) }
+        return token
+    }
+    fn unrestrict_one(token: Address, country: u32, i: u32) -> Address {
+        let changed = if is_country_restricted(token, country) { unblock(token, country) } else { noop() }
+        return token
+    }
+    pub fn allow(token: Address, countries: Vec<u32>) { let done = fold(countries, token, allow_one) }
+    pub fn disallow(token: Address, countries: Vec<u32>) { let done = fold(countries, token, disallow_one) }
+    pub fn restrict(token: Address, countries: Vec<u32>) { let done = fold(countries, token, restrict_one) }
+    pub fn unrestrict(token: Address, countries: Vec<u32>) { let done = fold(countries, token, unrestrict_one) }
+    view fn code(relation: CountryRelation) -> u32 {
+        return match relation {
+            Individual(person) => match person {
+                Residence(c) => c, Citizenship(c) => c, SourceOfFunds(c) => c,
+                TaxResidency(c) => c, Custom(label, c) => c
+            },
+            Organization(org) => match org {
+                Incorporation(c) => c, OperatingJurisdiction(c) => c, TaxJurisdiction(c) => c,
+                SourceOfFunds(c) => c, Custom(label, c) => c
+            }
+        }
+    }
+    fn lookup(state: Lookup, entry: CountryData, i: u32) -> Lookup {
+        let country = code(entry.country)
+        let found = state.found || if state.restrict {
+            is_country_restricted(state.token, country)
+        } else { is_country_allowed(state.token, country) }
+        return Lookup(state.token, state.restrict, found)
+    }
+    pub fn receive(token: Address, recipient: Address, restrict: bool) {
+        let irs = require registries[token] else IdentityRegistryNotSet
+        extend registries[token](threshold: 501120, to: 518400)
+        let entries = call CountryRegistry(irs).get_country_data_entries(recipient)
+        let result = fold(entries, Lookup(token, restrict, false), lookup)
+        check restrict || result.found else CountryNotAllowed
+        check !restrict || !result.found else CountryRestricted
+    }
+    pub fn transfer(token: Address, recipient: Address, kind: TransferKind, restrict: bool) {
+        let exempt = match kind { Standard => false, Delegated => false, Forced => true, Recovery => true }
+        let checked = if exempt { noop() } else { receive(token, recipient, restrict) }
+    }
+}

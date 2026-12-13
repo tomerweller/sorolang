@@ -408,11 +408,17 @@ impl Lower<'_> {
                 };
                 let variants = self
                     .contract
-                    .enums
-                    .get(&t)
-                    .ok_or((e.at, "match needs an enum".into()))?;
+                    .variants(&t)
+                    .ok_or((e.at, "match needs an enum or union".into()))?;
                 let mut left = variants.clone();
                 let tag = self.slot();
+                let union = if let Some(Schema::Union(cases)) = self.contract.schemas.get(&t) {
+                    let value = self.slot();
+                    self.push(I::LocalTee(value));
+                    Some((value, cases))
+                } else {
+                    None
+                };
                 if !direct {
                     self.push(I::I64Const(4));
                     self.host("vec_get");
@@ -434,7 +440,30 @@ impl Lower<'_> {
                         self.compare("Symbol", "==");
                     }
                     self.push(I::If(BlockType::Result(I64)));
+                    // A matching symbol alone must not select a privileged
+                    // branch if the encoded case has the wrong payload.
+                    if let Some((value, cases)) = union {
+                        let (_, fields) = cases.iter().find(|(n, _)| n == &arm.op).unwrap();
+                        self.push(I::LocalGet(value));
+                        self.host("vec_len");
+                        self.seq([I::I64Const(((1 + fields.len() as i64) << 32) | 4), I::I64Ne]);
+                        self.trap_if();
+                        for (i, field) in fields.iter().enumerate() {
+                            self.seq([I::LocalGet(value), I::I64Const(((1 + i as i64) << 32) | 4)]);
+                            self.host("vec_get");
+                            if let Some(binding) = arm.args.get(i + 1) {
+                                let slot = self.slot();
+                                self.push(I::LocalTee(slot));
+                                self.locals
+                                    .insert(binding.op.clone(), (slot, field.clone()));
+                            }
+                            self.validate(field);
+                        }
+                    }
                     let ty = self.expr(&arm.args[0])?;
+                    for binding in &arm.args[1..] {
+                        self.locals.remove(&binding.op);
+                    }
                     if let Some(ref prev) = result {
                         expect(&ty, prev, arm.at)?
                     }

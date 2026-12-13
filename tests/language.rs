@@ -62,6 +62,39 @@ fn signed_operations_match_checked_rust() {
 }
 
 #[test]
+fn union_match_checks_exhaustiveness_and_payload_shape() {
+    let src = "contract C {
+        union U { Empty, Value(u32) }
+        pub fn classify(x: U) -> u32 { return match x { Empty => 0, Value(n) => n } }
+    }";
+    for invalid in [
+        src.replace(", Value(n) => n", ""),
+        src.replace("Value(n)", "Value(n, m)"),
+        src.replace("Value(n)", "Value(x)"),
+        src.replace("Empty => 0", "Empty => n"),
+        src.replace("Empty => 0", "Empty(n) => n"),
+        src.replace("union U", "union Outcome"),
+    ] {
+        assert!(soro::compile(&invalid).is_err(), "{invalid}");
+    }
+    let c = Contract::new(src);
+    let classify = |name: &str, fields: &[Val]| {
+        let mut data = vec![Symbol::try_from_val(&c.0, &name).unwrap().into()];
+        data.extend_from_slice(fields);
+        c.call("classify", &[c.0.vec_new_from_slice(&data).unwrap().into()])
+    };
+    assert_eq!(
+        u32::try_from_val(&c.0, &classify("Value", &[42u32.into()]).unwrap()).unwrap(),
+        42
+    );
+    assert!(classify("Empty", &[]).is_ok());
+    assert!(classify("Empty", &[0u32.into()]).is_err());
+    assert!(classify("Value", &[]).is_err());
+    assert!(classify("Value", &[42i32.into()]).is_err());
+    assert!(classify("Unknown", &[]).is_err());
+}
+
+#[test]
 fn numeric_variants_reject_unknown_discriminants() {
     let c = Contract::new(include_str!("../examples/other_custom_types.soro"));
     for value in 11..=13u32 {

@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/rwa/compliance.
+contract Compliance {
+    module roles = OzAccess()
+    policy roles {
+        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
+            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
+    }
+    export AccessControl from roles
+    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
+    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
+    enum ComplianceHook { Transferred, Created, Destroyed }
+    struct ModuleChange { module: Address }
+    struct Transfer { from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address }
+    struct Change { account: AccountSnapshot, amount: i128, token: Address }
+    interface Policy {
+        fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address)
+        fn on_created(to: AccountSnapshot, amount: i128, token: Address)
+        fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address)
+    }
+    error TokenNotFound = 330
+    error TokenAlreadyBound = 331
+    error MaxTokensReached = 332
+    error BindBatchDuplicates = 334
+    error ModuleAlreadyRegistered = 360
+    error ModuleNotRegistered = 361
+    error ModuleBoundExceeded = 362
+    error TokenNotBound = 363
+    persistent bound: Vec<Address> key ['Tokens']
+    persistent hooks[ComplianceHook]: Vec<Address> key 'HookModules'
+    init(admin: Address, manager: Address) {
+        roles.init(admin, vec(manager), 'manager', empty_vec::<Address>())
+    }
+    fn authorize(operator: Address) {
+        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        auth operator
+    }
+    fn noop() {}
+    fn renew_tokens() { extend bound(threshold: 501120, to: 518400) }
+    fn renew_hook(hook: ComplianceHook) { extend hooks[hook](threshold: 501120, to: 518400) }
+    pub fn linked_tokens() -> Vec<Address> {
+        let renewed = if present(bound) { renew_tokens() } else { noop() }
+        return bound ?? empty_vec::<Address>()
+    }
+    pub fn bind_token(token: Address, operator: Address) {
+        authorize(operator)
+        let old = linked_tokens()
+        check !contains(old, token) else TokenAlreadyBound
+        check len(old) < 75 else MaxTokensReached
+        bound = push(old, token)
+        emit(topics: ['token_bound', token], data: empty_map())
+    }
+    view fn unique(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
+        check !contains(seen, token) else BindBatchDuplicates
+        return push(seen, token)
+    }
+    fn bind(old: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
+        check !contains(old, token) else TokenAlreadyBound
+        emit(topics: ['token_bound', token], data: empty_map())
+        return push(old, token)
+    }
+    pub fn bind_tokens(tokens: Vec<Address>, operator: Address) {
+        authorize(operator)
+        let old = linked_tokens()
+        check len(old) + len(tokens) <= 75 else MaxTokensReached
+        let checked = fold(tokens, empty_vec::<Address>(), unique)
+        bound = fold(checked, old, bind)
+    }
+    pub fn unbind_token(token: Address, operator: Address) {
+        authorize(operator)
+        let old = linked_tokens()
+        let index = index_of(old, token)
+        check is_some(index) else TokenNotFound
+        let last = len(old) - 1
+        let swapped = if unwrap(index) == last { old } else { vec_set(old, unwrap(index), get(old, last)) }
+        bound = remove(swapped, last)
+        emit(topics: ['token_unbound', token], data: empty_map())
+    }
+    pub fn get_modules_for_hook(hook: ComplianceHook) -> Vec<Address> {
+        let renewed = if present(hooks[hook]) { renew_hook(hook) } else { noop() }
+        return hooks[hook] ?? empty_vec::<Address>()
+    }
+    pub fn is_module_registered(hook: ComplianceHook, module: Address) -> bool {
+        return contains(get_modules_for_hook(hook), module)
+    }
+    pub fn add_module_to(hook: ComplianceHook, module: Address, operator: Address) {
+        authorize(operator)
+        let old = get_modules_for_hook(hook)
+        check !contains(old, module) else ModuleAlreadyRegistered
+        check len(old) < 20 else ModuleBoundExceeded
+        hooks[hook] = push(old, module)
+        emit(topics: ['module_added', hook], data: ModuleChange(module))
+    }
+    pub fn remove_module_from(hook: ComplianceHook, module: Address, operator: Address) {
+        authorize(operator)
+        let old = get_modules_for_hook(hook)
+        let index = index_of(old, module)
+        check is_some(index) else ModuleNotRegistered
+        // Policy execution order matters, so don't swap in the tail here.
+        hooks[hook] = remove(old, unwrap(index))
+        emit(topics: ['module_removed', hook], data: ModuleChange(module))
+    }
+    fn verify(token: Address) {
+        auth token
+        check contains(linked_tokens(), token) else TokenNotBound
+    }
+    fn notify_transfer(t: Transfer, module: Address, i: u32) -> Transfer {
+        call Policy(module).on_transfer(t.from, t.to, t.amount, t.kind, t.token)
+        return t
+    }
+    fn notify_creation(t: Change, module: Address, i: u32) -> Change {
+        call Policy(module).on_created(t.account, t.amount, t.token)
+        return t
+    }
+    fn notify_destruction(t: Change, module: Address, i: u32) -> Change {
+        call Policy(module).on_destroyed(t.account, t.amount, t.token)
+        return t
+    }
+    pub fn transferred(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+        verify(token)
+        let targets = get_modules_for_hook(ComplianceHook.Transferred)
+        let result = fold(targets, Transfer(from, to, amount, kind, token), notify_transfer)
+    }
+    pub fn created(to: AccountSnapshot, amount: i128, token: Address) {
+        verify(token)
+        let targets = get_modules_for_hook(ComplianceHook.Created)
+        let result = fold(targets, Change(to, amount, token), notify_creation)
+    }
+    pub fn destroyed(from: AccountSnapshot, amount: i128, token: Address) {
+        verify(token)
+        let targets = get_modules_for_hook(ComplianceHook.Destroyed)
+        let result = fold(targets, Change(from, amount, token), notify_destruction)
+    }
+}

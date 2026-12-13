@@ -43,7 +43,16 @@ pub struct Contract {
     pub errors: std::collections::BTreeMap<String, u32>,
 }
 
-// ABI-only shapes can be passed through contracts without unpacking them.
+impl Contract {
+    // Matching inspects the leading symbol without binding the payload.
+    pub fn variants(&self, name: &str) -> Option<Vec<String>> {
+        match self.schemas.get(name) {
+            Some(Schema::Union(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
+            _ => self.enums.get(name).cloned(),
+        }
+    }
+}
+
 pub enum Schema {
     Tuple(Vec<String>),
     Union(Vec<(String, Vec<String>)>),
@@ -809,10 +818,26 @@ impl<'a> Parser<'a> {
             loop {
                 let at = self.at();
                 let op = self.ident()?;
+                let mut bindings = vec![];
+                if self.eat("(") {
+                    loop {
+                        bindings.push(Expr {
+                            at: self.at(),
+                            op: self.ident()?,
+                            args: vec![],
+                            info: None,
+                        });
+                        if self.eat(")") {
+                            break;
+                        }
+                        self.need(",")?;
+                    }
+                }
                 self.need("=>")?;
+                bindings.insert(0, self.expr(0)?);
                 args.push(Expr {
                     op,
-                    args: vec![self.expr(0)?],
+                    args: bindings,
                     at,
                     info: None,
                 });

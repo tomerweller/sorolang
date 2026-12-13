@@ -39,6 +39,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             "Pause" => include_str!("../stdlib/pause.soro"),
             "OzFungible" => include_str!("../stdlib/oz_fungible.soro"),
             "OzAccess" => include_str!("../stdlib/oz_access.soro"),
+            "OzCountries" => include_str!("../stdlib/oz_countries.soro"),
             _ => return Err((at, format!("unknown module {lib}"))),
         };
         let m = parse(source).map_err(|(_, msg)| (at, msg))?;
@@ -78,7 +79,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             let id = format!("${alias}_{n}");
             // The OZ ledger must address existing SDK entries after upgrades.
             // Preserve its explicit keys and still reject collisions below.
-            if !matches!(lib.as_str(), "OzFungible" | "OzAccess") {
+            if !matches!(lib.as_str(), "OzFungible" | "OzAccess" | "OzCountries") {
                 st.key = format!("{alias}_{}", st.key);
             }
             st.at = at;
@@ -93,8 +94,24 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             names.insert(format!("#{n}"), format!("#{id}"));
             c.storage.insert(id, st);
         }
+        for (n, interface) in m.interfaces {
+            if c.interfaces.insert(n, interface).is_some() {
+                return Err((at, "module interface collision".into()));
+            }
+        }
+        for (n, schema) in m.schemas {
+            if c.enums.contains_key(&n)
+                || c.records.contains_key(&n)
+                || c.schemas.insert(n, schema).is_some()
+            {
+                return Err((at, "module schema collision".into()));
+            }
+        }
         for (n, fields) in m.records {
-            if c.records.insert(n.clone(), fields).is_some() || c.enums.contains_key(&n) {
+            if c.enums.contains_key(&n)
+                || c.schemas.contains_key(&n)
+                || c.records.insert(n, fields).is_some()
+            {
                 return Err((at, "module schema collision".into()));
             }
         }
