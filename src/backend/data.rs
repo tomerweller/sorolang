@@ -1,10 +1,35 @@
 use super::*;
 
 impl Lower<'_> {
+    // Leaf helpers receive fully evaluated arguments, so nested constructors
+    // cannot overwrite pending values. Records need sorted keys; storage
+    // vectors keep their arguments in source order.
+    pub(super) fn store_args(
+        &mut self,
+        cache: Option<usize>,
+        params: impl ExactSizeIterator<Item = usize>,
+    ) -> usize {
+        let values = cache.map(|pos| pos + 8).unwrap_or_else(|| {
+            let pos = self.literals.len().next_multiple_of(8);
+            self.literals.resize(pos + params.len() * 8, 0xff);
+            pos
+        });
+        for (i, param) in params.enumerate() {
+            self.seq([
+                I::I32Const((values + i * 8) as i32),
+                I::LocalGet(param as u32),
+                I::I64Store(MemArg {
+                    offset: 0,
+                    align: 3,
+                    target: MemArgTarget::Memory(0),
+                    ordering: None,
+                }),
+            ]);
+        }
+        values
+    }
     // Build large records in one host call instead of copying a growing
-    // immutable map for every field. Callers evaluate arguments in source
-    // order before entering this leaf helper, so nested records cannot
-    // overwrite the pending values. The host requires sorted symbol keys.
+    // immutable map for every field.
     pub(super) fn record(&mut self, name: &str, fields: &[(String, String)]) {
         let cache = self.records.get(name).copied();
         let mut sorted = fields.iter().enumerate().collect::<Vec<_>>();
@@ -17,23 +42,7 @@ impl Lower<'_> {
         }
         let symbols = self.literals.len();
         self.literals.extend(keys);
-        let values = cache.map(|pos| pos + 8).unwrap_or_else(|| {
-            let pos = self.literals.len().next_multiple_of(8);
-            self.literals.resize(pos + fields.len() * 8, 0xff);
-            pos
-        });
-        for (i, (param, _)) in sorted.into_iter().enumerate() {
-            self.seq([
-                I::I32Const((values + i * 8) as i32),
-                I::LocalGet(param as u32),
-                I::I64Store(MemArg {
-                    offset: 0,
-                    align: 3,
-                    target: MemArgTarget::Memory(0),
-                    ordering: None,
-                }),
-            ]);
-        }
+        let values = self.store_args(cache, sorted.into_iter().map(|(param, _)| param));
         for n in [symbols, values, fields.len()] {
             self.push(I::I64Const(((n as i64) << 32) | 4));
         }
@@ -86,18 +95,28 @@ impl Lower<'_> {
                 "Val" | "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256" | "OptionalId"
             );
         if mixed {
-            let (r, l) = (self.slot(), self.slot());
+            // An immediate RHS (often 0i128) needs neither a spill nor an
+            // object test. Only one branch executes the re-emitted constant.
+            let l = self.slot();
+            let rhs = if let Some(Op::Wasm(I::I64Const(n))) = self.ops.last()
+                && n & 64 == 0
+            {
+                let value = I::I64Const(*n);
+                self.ops.pop();
+                self.push(I::LocalTee(l));
+                value
+            } else {
+                let r = self.slot();
+                self.seq([I::LocalSet(r), I::LocalTee(l), I::LocalGet(r), I::I64Or]);
+                I::LocalGet(r)
+            };
             self.seq([
-                I::LocalSet(r),
-                I::LocalTee(l),
-                I::LocalGet(r),
-                I::I64Or,
                 I::I64Const(64),
                 I::I64And,
                 I::I64Eqz,
                 I::If(BlockType::Result(ValType::I32)),
                 I::LocalGet(l),
-                I::LocalGet(r),
+                rhs.clone(),
                 match (t, op) {
                     ("u64" | "u128" | "u256", "<") => I::I64LtU,
                     ("u64" | "u128" | "u256", ">") => I::I64GtU,
@@ -107,7 +126,7 @@ impl Lower<'_> {
                 },
                 I::Else,
                 I::LocalGet(l),
-                I::LocalGet(r),
+                rhs,
             ]);
         }
         self.host("obj_cmp");

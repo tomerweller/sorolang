@@ -30,6 +30,7 @@ enum Conversion {
     Signed(char),
     Product,
     Record(usize),
+    Key(u32),
 }
 
 struct Lower<'a> {
@@ -87,17 +88,30 @@ impl Lower<'_> {
         if args.len() != st.indices.len() {
             return Err((at, "storage key arity mismatch".into()));
         }
-        let tagged = st.key.starts_with('#') || !args.is_empty();
-        if tagged {
+        let arity = args.len() + 1;
+        // Each site saves one two-byte push call per element. Amortize
+        // the helper, import and scratch space across frequent key shapes.
+        let bulk = (2..=32).contains(&arity)
+            && self
+                .arithmetic
+                .get(&format!("key:{arity}"))
+                .is_some_and(|&uses| uses >= 12 && uses * arity >= 32);
+        let push_each = !bulk && (st.key.starts_with('#') || !args.is_empty());
+        if push_each {
             self.host("vec_new")
         }
         self.symbol(st.key.trim_start_matches('#'), at)?;
-        if tagged {
+        if push_each {
             self.host("vec_push_back");
-            for (arg, t) in args.iter().zip(&st.indices) {
-                self.typed(arg, t)?;
+        }
+        for (arg, t) in args.iter().zip(&st.indices) {
+            self.typed(arg, t)?;
+            if push_each {
                 self.host("vec_push_back");
             }
+        }
+        if bulk {
+            self.ops.push(Op::Convert(Conversion::Key(arity as u32)));
         }
         Ok(())
     }
@@ -541,6 +555,14 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     fn count_ops(e: &Expr, counts: &mut BTreeMap<String, usize>) {
         if e.info
             .as_ref()
+            .is_some_and(|i| i.kind == crate::ir::Kind::Read)
+        {
+            *counts
+                .entry(format!("key:{}", e.args.len() + 1))
+                .or_default() += 1;
+        }
+        if e.info
+            .as_ref()
             .is_some_and(|i| matches!(i.kind, crate::ir::Kind::Checked) && i.ty == "u32")
         {
             *counts.entry(e.op.clone()).or_default() += 1;
@@ -567,8 +589,17 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     }
     let mut arithmetic = BTreeMap::new();
     for f in &c.functions {
-        for expr in f.body.iter().flat_map(|s| &s.args) {
-            count_ops(expr, &mut arithmetic);
+        for stmt in &f.body {
+            if matches!(stmt.op.as_str(), "write" | "extend" | "delete")
+                && let Some(st) = c.storage.get(&stmt.name)
+            {
+                *arithmetic
+                    .entry(format!("key:{}", st.indices.len() + 1))
+                    .or_default() += 1;
+            }
+            for expr in &stmt.args {
+                count_ops(expr, &mut arithmetic);
+            }
         }
     }
     let mut module = Module::new();
@@ -669,6 +700,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             Conversion::Arithmetic(_) | Conversion::Signed(_) => 2,
             Conversion::Product => 4,
             Conversion::Record(index) => c.records.values().nth(index).unwrap().len() as u32,
+            Conversion::Key(n) => n,
             _ => 1,
         };
         let mut lower = Lower {
@@ -690,6 +722,13 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.finish_arithmetic(&op.to_string())?;
         } else if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
             lower.fixed(kind);
+        } else if let Conversion::Key(n) = kind {
+            let pos = lower.store_args(None, 0..n as usize);
+            lower.seq([
+                I::I64Const(((pos as i64) << 32) | 4),
+                I::I64Const(((n as i64) << 32) | 4),
+            ]);
+            lower.host("vec_new_from_linear_memory");
         } else if let Conversion::Record(index) = kind {
             let (name, fields) = c.records.iter().nth(index).unwrap();
             lower.record(name, fields);
@@ -725,12 +764,32 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         }
         functions.function(signature(arity));
         let mut body = Function::new([(slots, I64)]);
-        for op in ops {
-            body.instruction(&match op {
+        // Fold adjacent stack operations after lowering, so projection caching
+        // can still recognize local.get even immediately after a binding.
+        let mut instructions = ops
+            .into_iter()
+            .map(|op| match op {
                 Op::Wasm(i) => i,
                 Op::LocalCall(i) => I::Call(base + i),
                 Op::Host(n) => I::Call(ids[n]),
                 Op::Convert(kind) => I::Call(base + helpers[&kind]),
+            })
+            .peekable();
+        while let Some(i) = instructions.next() {
+            body.instruction(&match (i, instructions.peek()) {
+                (I::LocalSet(a), Some(I::LocalGet(b))) if a == *b => {
+                    instructions.next();
+                    I::LocalTee(a)
+                }
+                (I::I64ExtendI32U, Some(I::I32WrapI64)) => {
+                    instructions.next();
+                    continue;
+                }
+                (I::I64ExtendI32U, Some(I::I64Eqz)) => {
+                    instructions.next();
+                    I::I32Eqz
+                }
+                (i, _) => i,
             });
         }
         code.function(&body);
