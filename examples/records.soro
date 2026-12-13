@@ -1,0 +1,23 @@
+contract Records {
+    enum Status { Open, Closed }
+    struct Entry { amount: u32, status: Status }
+    error Missing = 1
+    error Empty = 2
+    temporary entries[u32]: Entry
+
+    pub fn save(id: u32, amount: u32) {
+        check amount > 0 else Empty
+        entries[id] = Entry(amount, Status.Open)
+        extend entries[id](threshold: 50, to: 100)
+        emit(topics: ['entry', id], data: amount)
+    }
+
+    pub view fn amount(id: u32) -> u32 {
+        let entry = require entries[id] else Missing
+        return match entry.status { Open => entry.amount, Closed => 0 }
+    }
+
+    pub fn remove(id: u32) {
+        delete entries[id]
+    }
+}

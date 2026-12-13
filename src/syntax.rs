@@ -5,6 +5,7 @@ pub struct Expr {
     pub op: String,
     pub args: Vec<Expr>,
     pub at: usize,
+    pub info: Option<crate::ir::Info>,
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +31,9 @@ pub struct Func {
 pub struct Contract {
     pub functions: Vec<Func>,
     pub storage: std::collections::BTreeMap<String, Storage>,
+    pub records: std::collections::BTreeMap<String, Vec<(String, String)>>,
+    pub enums: std::collections::BTreeMap<String, Vec<String>>,
+    pub errors: std::collections::BTreeMap<String, u32>,
 }
 
 pub struct Storage {
@@ -154,6 +158,69 @@ impl<'a> Parser<'a> {
         self.need("{")?;
         while !self.eat("}") {
             let at = self.at();
+            if self.eat("error") {
+                let name = self.ident()?;
+                self.need("=")?;
+                let code = self
+                    .token()
+                    .parse::<u32>()
+                    .map_err(|_| (self.at(), "expected error number".into()))?;
+                self.pos += 1;
+                if c.errors.values().any(|&v| v == code) || c.errors.insert(name, code).is_some() {
+                    return Err((at, "duplicate error".into()));
+                }
+                self.eat(";");
+                continue;
+            }
+            if self.token() == "struct" || self.token() == "enum" {
+                let record = self.eat("struct");
+                if !record {
+                    self.need("enum")?
+                }
+                let n = self.ident()?;
+                if c.records.contains_key(&n)
+                    || c.enums.contains_key(&n)
+                    || matches!(
+                        n.as_str(),
+                        "bool"
+                            | "u32"
+                            | "i128"
+                            | "Address"
+                            | "Symbol"
+                            | "String"
+                            | "Error"
+                            | "void"
+                    )
+                {
+                    return Err((at, "duplicate or reserved type".into()));
+                }
+                self.need("{")?;
+                let mut fields = vec![];
+                loop {
+                    let field = self.ident()?;
+                    if field.len() > 30 || fields.iter().any(|(f, _)| f == &field) {
+                        return Err((at, "invalid or duplicate field".into()));
+                    }
+                    let t = if record {
+                        self.need(":")?;
+                        self.ident()?
+                    } else {
+                        String::new()
+                    };
+                    fields.push((field, t));
+                    if self.eat("}") {
+                        break;
+                    }
+                    self.need(",")?;
+                }
+                if record {
+                    c.records.insert(n, fields);
+                } else {
+                    c.enums
+                        .insert(n, fields.into_iter().map(|(f, _)| f).collect());
+                }
+                continue;
+            }
             if let Some(class) = ["temporary", "persistent", "instance"]
                 .iter()
                 .position(|&s| self.eat(s))
@@ -201,15 +268,23 @@ impl<'a> Parser<'a> {
                 self.eat(";");
                 continue;
             }
-            let public = self.eat("pub");
+            let init = self.eat("init");
+            let public = init || self.eat("pub");
             let view = self.eat("view");
-            self.need("fn")?;
-            let name = self.ident()?;
-            if name.starts_with("__") || c.functions.iter().any(|f| f.name == name) {
+            let name = if init {
+                "__constructor".into()
+            } else {
+                self.need("fn")?;
+                self.ident()?
+            };
+            if (!init && name.starts_with("__")) || c.functions.iter().any(|f| f.name == name) {
                 return Err((at, "duplicate or reserved function name".into()));
             }
             let params = self.params()?;
             let output = if self.eat("->") {
+                if init {
+                    return Err((at, "constructor must not return a value".into()));
+                }
                 self.ident()?
             } else {
                 "void".into()
@@ -243,6 +318,58 @@ impl<'a> Parser<'a> {
         let op = self.ident()?;
         let mut name = String::new();
         match op.as_str() {
+            "check" => {
+                let args = vec![self.expr(0)?];
+                self.need("else")?;
+                return Ok(Stmt {
+                    op,
+                    name: self.ident()?,
+                    args,
+                    at,
+                });
+            }
+            "emit" => {
+                self.need("(")?;
+                self.need("topics")?;
+                self.need(":")?;
+                let mut args = self.indices()?;
+                self.need(",")?;
+                self.need("data")?;
+                self.need(":")?;
+                args.push(self.expr(0)?);
+                self.need(")")?;
+                return Ok(Stmt { op, name, args, at });
+            }
+            "delete" | "extend" => {
+                name = self.ident()?;
+                let mut args = self.indices()?;
+                if op == "extend" {
+                    self.need("(")?;
+                    self.need("threshold")?;
+                    self.need(":")?;
+                    args.push(self.expr(0)?);
+                    self.need(",")?;
+                    self.need("to")?;
+                    self.need(":")?;
+                    args.push(self.expr(0)?);
+                    self.need(")")?;
+                }
+                return Ok(Stmt { op, name, args, at });
+            }
+            _ if self.token() == "(" => {
+                let call = Expr {
+                    op: format!("@{op}"),
+                    args: self.args()?,
+                    at,
+                    info: None,
+                };
+                return Ok(Stmt {
+                    op: "do".into(),
+                    name,
+                    args: vec![call],
+                    at,
+                });
+            }
             "auth" => {
                 let mut args = vec![self.expr(0)?];
                 if self.eat("for") {
@@ -308,7 +435,62 @@ impl<'a> Parser<'a> {
         if self.depth > 64 {
             return Err((at, "expression too deeply nested".into()));
         }
-        let mut lhs = if self.eat("(") {
+        let mut lhs = if self.eat("require") {
+            let target = self.expr(7)?;
+            self.need("else")?;
+            Expr {
+                op: format!("require:{}", self.ident()?),
+                args: vec![target],
+                at,
+                info: None,
+            }
+        } else if self.eat("if") {
+            let cond = self.expr(0)?;
+            self.need("{")?;
+            let yes = self.expr(0)?;
+            self.need("}")?;
+            self.need("else")?;
+            self.need("{")?;
+            let no = self.expr(0)?;
+            self.need("}")?;
+            Expr {
+                op: "if:".into(),
+                args: vec![cond, yes, no],
+                at,
+                info: None,
+            }
+        } else if self.eat("match") {
+            let mut args = vec![self.expr(0)?];
+            self.need("{")?;
+            loop {
+                let at = self.at();
+                let op = self.ident()?;
+                self.need("=>")?;
+                args.push(Expr {
+                    op,
+                    args: vec![self.expr(0)?],
+                    at,
+                    info: None,
+                });
+                if self.eat("}") {
+                    break;
+                }
+                self.need(",")?;
+            }
+            Expr {
+                op: "match:".into(),
+                args,
+                at,
+                info: None,
+            }
+        } else if self.eat("!") {
+            Expr {
+                op: "!".into(),
+                args: vec![self.expr(7)?],
+                at,
+                info: None,
+            }
+        } else if self.eat("(") {
             let e = self.expr(0)?;
             self.need(")")?;
             e
@@ -329,10 +511,28 @@ impl<'a> Parser<'a> {
                     args = self.indices()?
                 }
             }
-            Expr { op, args, at }
+            Expr {
+                op,
+                args,
+                at,
+                info: None,
+            }
         };
         let mut chain = 0;
         loop {
+            if self.eat(".") {
+                if chain >= 64 {
+                    return Err((at, "too many fields".into()));
+                }
+                chain += 1;
+                lhs = Expr {
+                    op: format!(".{}", self.ident()?),
+                    args: vec![lhs],
+                    at,
+                    info: None,
+                };
+                continue;
+            }
             let op = self.token();
             let prec = match op {
                 "||" => 1,
@@ -353,6 +553,7 @@ impl<'a> Parser<'a> {
             let at = self.at();
             self.pos += 1;
             lhs = Expr {
+                info: None,
                 op: op.into(),
                 args: vec![lhs, self.expr(prec + 1)?],
                 at,

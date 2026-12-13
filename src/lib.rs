@@ -2,12 +2,25 @@
 
 mod abi;
 mod backend;
+mod ir;
 mod syntax;
 type Result<T> = std::result::Result<T, (usize, String)>;
 
 pub fn compile(source: &str) -> std::result::Result<Vec<u8>, String> {
+    process(source, backend::emit)
+}
+
+pub fn analyze(source: &str) -> std::result::Result<String, String> {
+    process(source, |ir| Ok(ir.report()))
+}
+
+fn process<T>(
+    source: &str,
+    f: impl FnOnce(&ir::Typed) -> Result<T>,
+) -> std::result::Result<T, String> {
     syntax::parse(source)
-        .and_then(|c| backend::emit(&c))
+        .and_then(ir::check)
+        .and_then(|c| f(&c))
         .map_err(|(at, msg)| {
             let before = &source[..at];
             let line = before.bytes().filter(|&b| b == b'\n').count() + 1;

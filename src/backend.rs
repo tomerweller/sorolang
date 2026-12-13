@@ -3,16 +3,24 @@ use soroban_env_common::{meta, xdr::*};
 use std::collections::BTreeMap;
 use wasm_encoder::{Instruction as I, ValType::I64, *};
 
-fn ty(name: &str, at: usize) -> Result<ScSpecTypeDef> {
+mod data;
+fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
     Ok(match name {
         "u32" => ScSpecTypeDef::U32,
         "bool" => ScSpecTypeDef::Bool,
         "Address" => ScSpecTypeDef::Address,
+        "Symbol" => ScSpecTypeDef::Symbol,
+        "String" => ScSpecTypeDef::String,
+        _ if c.records.contains_key(name) || c.enums.contains_key(name) => {
+            ScSpecTypeDef::Udt(ScSpecTypeUdt {
+                name: name.try_into().unwrap(),
+            })
+        }
         _ => return Err((at, format!("unknown type `{name}`"))),
     })
 }
 
-fn spec(f: &Func) -> Result<Vec<u8>> {
+fn spec(c: &Contract, f: &Func) -> Result<Vec<u8>> {
     let mut inputs = vec![];
     for (n, t) in &f.params {
         inputs.push(ScSpecFunctionInputV0 {
@@ -21,13 +29,13 @@ fn spec(f: &Func) -> Result<Vec<u8>> {
                 .as_str()
                 .try_into()
                 .map_err(|_| (f.at, "parameter name too long".into()))?,
-            type_: ty(t, f.at)?,
+            type_: ty(c, t, f.at)?,
         });
     }
     let outputs = if f.output == "void" {
         vec![]
     } else {
-        vec![ty(&f.output, f.at)?]
+        vec![ty(c, &f.output, f.at)?]
     };
     ScSpecEntry::FunctionV0(ScSpecFunctionV0 {
         doc: Default::default(),
@@ -51,6 +59,7 @@ struct Lower<'a> {
     locals: BTreeMap<String, (u32, String)>,
     slots: u32,
     ops: Vec<Op>,
+    literals: &'a mut Vec<u8>,
 }
 
 fn expect(actual: &str, want: &str, at: usize) -> Result<()> {
@@ -73,10 +82,15 @@ impl Lower<'_> {
         }
     }
     fn symbol(&mut self, s: &str, at: usize) -> Result<()> {
-        let v: soroban_env_common::Val = soroban_env_common::Symbol::try_from_small_str(s)
-            .map_err(|_| (at, "expected small symbol".into()))?
-            .into();
-        self.push(I::I64Const(v.get_payload() as i64));
+        if let Ok(sym) = soroban_env_common::Symbol::try_from_small_str(s) {
+            let v: soroban_env_common::Val = sym.into();
+            self.push(I::I64Const(v.get_payload() as i64));
+        } else {
+            if s.len() > 32 || !s.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric()) {
+                return Err((at, "invalid symbol".into()));
+            }
+            self.literal(s, "symbol_new_from_linear_memory");
+        }
         Ok(())
     }
     fn key(&mut self, name: &str, args: &[Expr], at: usize) -> Result<()> {
@@ -121,6 +135,10 @@ impl Lower<'_> {
             "u32" => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
             "bool" => self.seq([I::I64Const(1), I::I64GtU]),
             "Address" => self.seq([I::I64Const(255), I::I64And, I::I64Const(77), I::I64Ne]),
+            "Symbol" => self.tags(14, 74),
+            "String" => self.tags(73, 73),
+            _ if self.contract.enums.contains_key(t) => self.tags(75, 75),
+            _ if self.contract.records.contains_key(t) => self.tags(76, 76),
             _ => unreachable!(),
         }
         self.trap_if()
@@ -130,9 +148,18 @@ impl Lower<'_> {
         expect(&got, want, e.at)
     }
     fn expr(&mut self, e: &Expr) -> Result<String> {
+        let info = e.info.as_ref().expect("typed expression");
+        let t = self.emit_expr(e)?;
+        expect(&t, &info.ty, e.at)?;
+        Ok(t)
+    }
+    fn emit_expr(&mut self, e: &Expr) -> Result<String> {
         let op = e.op.as_str();
         let a = &e.args;
-        if op == "??" {
+        if let Some(t) = self.data_expr(e)? {
+            return Ok(t);
+        }
+        if op == "??" || op.starts_with("require:") {
             let target = &a[0];
             let name = target.op.trim_start_matches('#');
             self.key(name, &target.args, target.at)?;
@@ -151,7 +178,11 @@ impl Lower<'_> {
             self.push(I::LocalTee(value));
             self.validate(&st.ty);
             self.seq([I::LocalGet(value), I::Else]);
-            self.typed(&a[1], &st.ty)?;
+            if op == "??" {
+                self.typed(&a[1], &st.ty)?;
+            } else {
+                self.fail(&op[8..], e.at)?;
+            }
             self.push(I::End);
             return Ok(st.ty.clone());
         }
@@ -159,6 +190,9 @@ impl Lower<'_> {
             return Err((e.at, "storage read needs a fallback (`??`)".into()));
         }
         if let Some(name) = op.strip_prefix('@') {
+            if name == "__constructor" {
+                return Err((e.at, "cannot call constructor".into()));
+            }
             let (idx, f) = self
                 .contract
                 .functions
@@ -239,6 +273,8 @@ impl Lower<'_> {
                 return Err((s.at, "unreachable statement".into()));
             }
             match s.op.as_str() {
+                "do" => self.typed(&s.args[0], "void").map(|_| self.push(I::Drop))?,
+                "check" | "extend" | "delete" | "emit" => self.data_stmt(s)?,
                 "auth" => {
                     self.effect(s.at)?;
                     self.typed(&s.args[0], "Address")?;
@@ -298,24 +334,26 @@ impl Lower<'_> {
     }
 }
 
-pub fn emit(c: &Contract) -> Result<Vec<u8>> {
+pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
+    let c = &ir.contract;
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut functions = FunctionSection::new();
     let mut exports = ExportSection::new();
     let mut code = CodeSection::new();
-    let mut specs = vec![];
+    let mut specs = data::definitions(c)?;
+    let mut literals = vec![];
     for st in c.storage.values() {
-        ty(&st.ty, st.at)?;
+        ty(c, &st.ty, st.at)?;
         for t in &st.indices {
-            ty(t, st.at)?;
+            ty(c, t, st.at)?;
         }
     }
     let mut bodies = vec![];
     let mut imports = ImportSection::new();
     let mut ids = BTreeMap::new();
     for f in &c.functions {
-        let spec = spec(f)?;
+        let spec = spec(c, f)?;
         if f.public {
             specs.extend(spec);
         }
@@ -325,6 +363,7 @@ pub fn emit(c: &Contract) -> Result<Vec<u8>> {
             locals: BTreeMap::new(),
             slots: 0,
             ops: vec![],
+            literals: &mut literals,
         }
         .lower()?;
         for op in &ops {
@@ -358,12 +397,23 @@ pub fn emit(c: &Contract) -> Result<Vec<u8>> {
         }
         code.function(&body);
     }
-    module
-        .section(&types)
-        .section(&imports)
-        .section(&functions)
-        .section(&exports)
-        .section(&code);
+    module.section(&types).section(&imports).section(&functions);
+    if !literals.is_empty() {
+        let mut memory = MemorySection::new();
+        memory.memory(MemoryType {
+            minimum: literals.len().div_ceil(65536) as u64,
+            maximum: None,
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        });
+        module.section(&memory);
+        exports.export("memory", ExportKind::Memory, 0);
+    }
+    module.section(&exports).section(&code);
+    if !literals.is_empty() {
+        module.section(DataSection::new().active(0, &ConstExpr::i32_const(0), literals));
+    }
     module.section(&CustomSection {
         name: meta::ENV_META_V0_SECTION_NAME.into(),
         data: meta::XDR.as_slice().into(),

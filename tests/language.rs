@@ -22,6 +22,59 @@ impl Contract {
 }
 
 #[test]
+fn records_errors_and_ttl() {
+    let src = include_str!("../examples/records.soro");
+    let c = Contract::new(src);
+    let id = 1u32.into();
+    let err = c.call("amount", &[id]).unwrap_err();
+    assert_eq!(err.error, soroban_env_host::Error::from_contract_error(1));
+    c.call("save", &[id, 12u32.into()]).unwrap();
+    assert_eq!(c.number("amount", &[id]), 12);
+    let err = c.call("save", &[id, 0u32.into()]).unwrap_err();
+    assert_eq!(err.error, soroban_env_host::Error::from_contract_error(2));
+    assert_eq!(c.number("amount", &[id]), 12);
+    c.call("remove", &[id]).unwrap();
+    assert!(c.call("amount", &[id]).is_err());
+    assert!(
+        soro::compile(&src.replace(", Closed => 0", ""))
+            .unwrap_err()
+            .contains("missing variants")
+    );
+    assert!(soro::analyze(src).unwrap().contains("ttl:entries"));
+}
+
+#[test]
+fn transitive_effects_and_termination() {
+    let src = "contract C { instance x: u32 fn put() { x = 1 } pub fn go() { put() } }";
+    assert!(soro::analyze(src).unwrap().contains("go: write:x"));
+    assert!(soro::compile(&src.replace("pub fn", "pub view fn")).is_err());
+    for call in ["go()", "put()"] {
+        assert!(
+            soro::compile(&src.replace("x = 1", call))
+                .unwrap_err()
+                .contains("recursive")
+        );
+    }
+}
+
+#[test]
+fn left_to_right_failure_and_lazy_branches() {
+    let c = Contract::new(
+        "contract C {
+        error First = 11 error Second = 22
+        fn a() -> u32 { check false else First return 0 }
+        fn b() -> u32 { check false else Second return 0 }
+        pub fn go(skip: bool) -> u32 { return if skip { 1 } else { a() + b() } }
+    }",
+    );
+    assert_eq!(c.number("go", &[true.into()]), 1);
+    assert_eq!(
+        c.call("go", &[false.into()]).unwrap_err().error,
+        soroban_env_host::Error::from_contract_error(11)
+    );
+}
+
+#[test]
 fn authorization_is_scoped_and_state_is_per_address() {
     use soroban_env_host::xdr::{ScVal, SorobanAuthorizedFunction};
     for scoped in [false, true] {

@@ -1,0 +1,367 @@
+//! Source-located, structured contract IR. No WASM or host ABI details.
+use crate::{Result, syntax::*};
+use std::collections::{BTreeMap as Map, BTreeSet as Set};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Value,
+    Read,
+    Default,
+    Require,
+    Checked,
+    LocalCall,
+    Construct,
+    Field,
+    Variant,
+    Match,
+    Branch,
+    Compare,
+    Logic,
+}
+#[derive(Debug, Clone)]
+pub struct Info {
+    pub ty: String,
+    pub kind: Kind,
+}
+pub struct Typed {
+    pub contract: Contract,
+    effects: Map<String, Set<String>>,
+}
+impl Typed {
+    pub fn report(&self) -> String {
+        let mut out = String::new();
+        for (name, effects) in &self.effects {
+            out += &format!(
+                "{name}: {}\n",
+                effects.iter().cloned().collect::<Vec<_>>().join(", ")
+            );
+        }
+        out
+    }
+}
+struct Checker<'a> {
+    c: &'a Contract,
+    locals: Map<String, String>,
+    effects: Set<String>,
+    calls: Set<String>,
+}
+fn expect(t: &str, want: &str, at: usize) -> Result<()> {
+    if t == want {
+        Ok(())
+    } else {
+        Err((at, format!("expected {want}, found {t}")))
+    }
+}
+fn mark(e: &mut Expr, kind: Kind, ty: &str) {
+    e.info = Some(Info {
+        kind,
+        ty: ty.into(),
+    })
+}
+impl Checker<'_> {
+    fn error(&mut self, n: &str, at: usize) -> Result<()> {
+        if !self.c.errors.contains_key(n) {
+            return Err((at, format!("unknown error `{n}`")));
+        }
+        self.effects.insert(format!("fail:{n}"));
+        Ok(())
+    }
+    fn args(&mut self, args: &mut [Expr], params: &[(String, String)], at: usize) -> Result<()> {
+        if args.len() != params.len() {
+            return Err((at, "wrong argument count".into()));
+        }
+        for (arg, (_, t)) in args.iter_mut().zip(params) {
+            self.typed(arg, t)?
+        }
+        Ok(())
+    }
+    fn key(&mut self, name: &str, args: &mut [Expr], at: usize) -> Result<String> {
+        let st = self
+            .c
+            .storage
+            .get(name)
+            .ok_or((at, format!("unknown storage `{name}`")))?;
+        if st.indices.len() != args.len() {
+            return Err((at, "storage key arity mismatch".into()));
+        }
+        for (arg, t) in args.iter_mut().zip(&st.indices) {
+            self.typed(arg, t)?
+        }
+        Ok(st.ty.clone())
+    }
+    fn typed(&mut self, e: &mut Expr, want: &str) -> Result<()> {
+        let t = self.expr(e)?;
+        expect(&t, want, e.at)
+    }
+    fn expr(&mut self, e: &mut Expr) -> Result<String> {
+        use Kind::*;
+        let a = &mut e.args;
+        let at = e.at;
+        let op = e.op.as_str();
+        let (kind, t) = match op {
+            _ if op == "??" || op.starts_with("require:") => {
+                let target = &mut a[0];
+                let name = target.op.trim_start_matches('#').to_string();
+                let t = self.key(&name, &mut target.args, at)?;
+                self.effects.insert(format!("read:{name}"));
+                mark(target, Read, &format!("Option<{t}>"));
+                if op == "??" {
+                    self.typed(&mut a[1], &t)?;
+                    (Default, t)
+                } else {
+                    self.error(&op[8..], at)?;
+                    (Require, t)
+                }
+            }
+            "+" | "-" | "*" | "/" => {
+                for arg in a {
+                    self.typed(arg, "u32")?
+                }
+                self.effects.insert("trap:arithmetic".into());
+                (Checked, "u32".into())
+            }
+            "==" | "!=" | "<" | "<=" | ">" | ">=" => {
+                let t = self.expr(&mut a[0])?;
+                self.typed(&mut a[1], &t)?;
+                (Compare, "bool".into())
+            }
+            "!" | "&&" | "||" => {
+                for arg in a {
+                    self.typed(arg, "bool")?
+                }
+                (Logic, "bool".into())
+            }
+            "if:" => {
+                self.typed(&mut a[0], "bool")?;
+                let t = self.expr(&mut a[1])?;
+                self.typed(&mut a[2], &t)?;
+                (Branch, t)
+            }
+            "match:" => {
+                let t = self.expr(&mut a[0])?;
+                let mut variants = self
+                    .c
+                    .enums
+                    .get(&t)
+                    .ok_or((at, "match needs an enum".into()))?
+                    .clone();
+                let mut result: Option<String> = None;
+                for arm in &mut a[1..] {
+                    let i = variants
+                        .iter()
+                        .position(|n| n == &arm.op)
+                        .ok_or((arm.at, "unknown or repeated variant".into()))?;
+                    variants.remove(i);
+                    let t = self.expr(&mut arm.args[0])?;
+                    if let Some(prev) = &result {
+                        expect(&t, prev, arm.at)?
+                    }
+                    mark(arm, Branch, &t);
+                    result = Some(t);
+                }
+                if !variants.is_empty() {
+                    return Err((at, format!("missing variants: {}", variants.join(", "))));
+                }
+                (Match, result.unwrap())
+            }
+            _ if op.starts_with('.') => {
+                let field = &op[1..];
+                let base = &mut a[0];
+                if let Some(v) = self.c.enums.get(&base.op) {
+                    if !v.iter().any(|n| n == field) {
+                        return Err((at, "unknown variant".into()));
+                    }
+                    let t = base.op.clone();
+                    mark(base, Value, &t);
+                    (Variant, t)
+                } else {
+                    let t = self.expr(base)?;
+                    let (_, field_ty) = self
+                        .c
+                        .records
+                        .get(&t)
+                        .and_then(|fs| fs.iter().find(|(n, _)| n == field))
+                        .ok_or((at, "unknown field".into()))?;
+                    (Field, field_ty.clone())
+                }
+            }
+            _ if op.starts_with('@') => {
+                let n = &op[1..];
+                if let Some(fields) = self.c.records.get(n) {
+                    self.args(a, fields, at)?;
+                    (Construct, n.into())
+                } else {
+                    let f = self
+                        .c
+                        .functions
+                        .iter()
+                        .find(|f| f.name == n && n != "__constructor")
+                        .ok_or((at, format!("unknown function `{n}`")))?;
+                    self.args(a, &f.params, at)?;
+                    self.calls.insert(n.into());
+                    (LocalCall, f.output.clone())
+                }
+            }
+            "true" | "false" => (Value, "bool".into()),
+            _ if op.starts_with('\'') => (Value, "Symbol".into()),
+            _ if op.starts_with('"') => (Value, "String".into()),
+            _ if op.as_bytes()[0].is_ascii_digit() => {
+                op.replace('_', "")
+                    .parse::<u32>()
+                    .map_err(|_| (at, "invalid u32 literal".into()))?;
+                (Value, "u32".into())
+            }
+            _ => (
+                Value,
+                self.locals
+                    .get(op)
+                    .ok_or((at, format!("unknown value `{op}`")))?
+                    .clone(),
+            ),
+        };
+        mark(e, kind, &t);
+        Ok(t)
+    }
+    fn stmt(&mut self, s: &mut Stmt, f: &Func) -> Result<()> {
+        let n = &s.name;
+        let a = &mut s.args;
+        let at = s.at;
+        match s.op.as_str() {
+            "let" => {
+                let t = self.expr(&mut a[0])?;
+                if self.locals.insert(n.clone(), t).is_some() || self.c.storage.contains_key(n) {
+                    return Err((at, "duplicate binding".into()));
+                }
+            }
+            "do" => self.typed(&mut a[0], "void")?,
+            "return" => self.typed(&mut a[0], &f.output)?,
+            "write" => {
+                let (value, key) = a.split_last_mut().unwrap();
+                let t = self.key(n, key, at)?;
+                self.typed(value, &t)?;
+                self.effects.insert(format!("write:{n}"));
+            }
+            "delete" => {
+                self.key(n, a, at)?;
+                self.effects.insert(format!("delete:{n}"));
+            }
+            "extend" => {
+                let count = a.len() - 2;
+                let (key, ttl) = a.split_at_mut(count);
+                if n != "instance" || !key.is_empty() {
+                    self.key(n, key, at)?;
+                }
+                for arg in ttl {
+                    self.typed(arg, "u32")?
+                }
+                self.effects.insert(format!("ttl:{n}"));
+            }
+            "emit" => {
+                for arg in a {
+                    self.expr(arg)?;
+                }
+                self.effects.insert("emit".into());
+            }
+            "check" => {
+                self.typed(&mut a[0], "bool")?;
+                self.error(n, at)?;
+            }
+            "auth" => {
+                self.typed(&mut a[0], "Address")?;
+                for arg in &mut a[1..] {
+                    self.expr(arg)?;
+                    if arg.info.as_ref().unwrap().kind != Kind::Value
+                        || !(f.params.iter().any(|(n, _)| n == &arg.op)
+                            || arg.op.as_bytes()[0].is_ascii_digit())
+                    {
+                        return Err((arg.at, "scope requires parameters or literals".into()));
+                    }
+                }
+                self.effects.insert(
+                    if n == "scoped" {
+                        "auth:scoped"
+                    } else {
+                        "auth:full"
+                    }
+                    .into(),
+                );
+            }
+            _ => return Err((at, "unknown statement".into())),
+        }
+        Ok(())
+    }
+}
+
+pub fn check(mut c: Contract) -> Result<Typed> {
+    let valid = |t: &str| {
+        matches!(t, "u32" | "bool" | "Address" | "Symbol" | "String")
+            || c.records.contains_key(t)
+            || c.enums.contains_key(t)
+    };
+    let mut graph = Map::new();
+    let mut bodies = vec![];
+    for f in &c.functions {
+        if f.params
+            .iter()
+            .any(|(n, t)| !valid(t) || c.storage.contains_key(n))
+            || f.output != "void" && !valid(&f.output)
+        {
+            return Err((f.at, "invalid signature or shadowed storage".into()));
+        }
+        let mut checker = Checker {
+            c: &c,
+            locals: f.params.iter().cloned().collect(),
+            effects: Set::new(),
+            calls: Set::new(),
+        };
+        let mut body = f.body.clone();
+        let mut done = false;
+        for s in &mut body {
+            if done {
+                return Err((s.at, "unreachable statement".into()));
+            }
+            checker.stmt(s, f)?;
+            done = s.op == "return";
+        }
+        if !done && f.output != "void" {
+            return Err((f.at, "missing return".into()));
+        }
+        graph.insert(f.name.clone(), (checker.effects, checker.calls));
+        bodies.push(body);
+    }
+    let mut effects: Map<String, Set<String>> = Map::new();
+    while !graph.is_empty() {
+        let Some(name) = graph
+            .iter()
+            .find(|(_, (_, calls))| calls.iter().all(|n| effects.contains_key(n)))
+            .map(|(n, _)| n.clone())
+        else {
+            return Err((
+                0,
+                format!(
+                    "recursive call cycle involving {}",
+                    graph.keys().cloned().collect::<Vec<_>>().join(", ")
+                ),
+            ));
+        };
+        let (mut all, calls) = graph.remove(&name).unwrap();
+        for n in calls {
+            all.extend(effects[&n].iter().cloned())
+        }
+        effects.insert(name, all);
+    }
+    for (f, body) in c.functions.iter_mut().zip(bodies) {
+        if f.view
+            && effects[&f.name]
+                .iter()
+                .any(|s| !matches!(s.split(':').next(), Some("read" | "fail" | "trap")))
+        {
+            return Err((f.at, "effect forbidden in view".into()));
+        }
+        f.body = body;
+    }
+    Ok(Typed {
+        contract: c,
+        effects,
+    })
+}
