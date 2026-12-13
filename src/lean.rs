@@ -1,138 +1,412 @@
-//! Shallow executable model for a deliberately small, fail-closed IR subset.
+//! Shallow embedding of checked IR. Sequence effects before forming Lean
+//! expressions: even an unused argument may change state or abort the call.
+mod builtins;
+mod codec;
+mod types;
 use crate::{
     Result,
     ir::{Kind, Typed},
     syntax::*,
 };
-use std::fmt::Write;
+use std::{collections::BTreeMap, fmt::Write};
+use types::ty;
 
-fn id(n: &str) -> String {
-    n.replace('$', "_module_")
+// '$' separates specialized module names and is not legal in user identifiers.
+fn id(s: &str) -> String {
+    s.replace('$', "ₘ")
 }
-fn ty(c: &Contract, t: &str) -> Result<String> {
-    Ok(match t {
-        "void" => "Unit",
-        "u32" | "i128" => "Int",
-        "bool" => "Bool",
-        "Address" => "Address",
-        "MuxedAddress" => "Muxed",
-        "String" | "Symbol" => "String",
-        "OptionalId" => "Option Nat",
-        n if c.records.contains_key(n) => return Ok(format!("R_{n}")),
-        _ => return Err((0, format!("unsupported Lean model type {t}"))),
+fn quoted(s: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_ascii_control() => write!(out, "\\x{:02x}", c as u32).unwrap(),
+            c => out.push(c),
+        }
     }
-    .into())
+    out.push('"');
+    out
 }
-fn list(args: &[Expr]) -> Result<String> {
-    let mut values = vec![];
-    for arg in args {
-        values.push(format!("reprStr ({})", expr(arg)?));
-    }
-    Ok(format!("[{}]", values.join(", ")))
+fn typ(e: &Expr) -> &str {
+    &e.info.as_ref().unwrap().ty
 }
-fn args(a: &[Expr]) -> Result<String> {
-    let mut out = String::new();
-    for arg in a {
-        write!(out, " ({})", expr(arg)?).unwrap()
-    }
-    Ok(out)
-}
-fn expr(e: &Expr) -> Result<String> {
-    let info = e.info.as_ref().unwrap();
-    let a = &e.args;
-    let n = &e.op;
-    let unsupported = || (e.at, format!("unsupported Lean operation `{n}`"));
-    Ok(match info.kind {
-        Kind::Value => match n.as_str() {
-            "self" => "(← get).self".into(),
-            "ledger_sequence" => "(← get).sequence".into(),
-            "true" | "false" => n.clone(),
-            _ if n.as_bytes()[0].is_ascii_digit() => {
-                format!("({} : Int)", n.trim_end_matches("i128").replace('_', ""))
-            }
-            _ if n.starts_with(['\'', '"']) => format!("{:?}", &n[1..n.len() - 1]),
-            _ => format!("v_{}", id(n)),
-        },
-        Kind::Checked if n != "/" => format!(
-            "(← checked {} (({}) {n} ({})))",
-            if info.ty == "u32" { 32 } else { 128 },
-            expr(&a[0])?,
-            expr(&a[1])?
+fn observe(c: &Contract, t: &str, v: &str) -> String {
+    match t {
+        "Val" => v.into(),
+        "Unit" | "void" => "Val.unit".into(),
+        "bool" => format!("(Val.boolean {v})"),
+        "Symbol" | "Address" => format!("(Val.text \"{t}\" {v})"),
+        "u32" | "i32" | "u64" | "i64" | "u128" | "i128" | "u256" | "i256" => {
+            format!("(Val.number \"{t}\" {v})")
+        }
+        "String" => format!("(Val.bytes \"String\" {v})"),
+        "Bytes" => format!("(Val.bytes \"Bytes\" {v})"),
+        _ if crate::ir::byte_length(t).is_some() => format!("(Val.bytes \"Bytes\" {v})"),
+        _ if let Some(inner) = crate::ir::element(t) => format!(
+            "(Val.vector ({v}.map (fun item => {})))",
+            observe(c, inner, "item")
         ),
-        Kind::Default | Kind::Require => {
-            let storage = &a[0];
-            let key = id(storage.op.trim_start_matches('#'));
-            let read = format!("(← get).s_{key}{}", args(&storage.args)?);
-            let fallback = if info.kind == Kind::Default {
-                format!("(do pure ({}))", expr(&a[1])?)
-            } else if &n[8..] == "trap" {
-                return Err(unsupported());
-            } else {
-                format!("(throw (.contract .err_{}))", &n[8..])
-            };
-            format!("(← readM ({read}) {fallback})")
-        }
-        Kind::Compare => {
-            let op = match n.as_str() {
-                ">=" => "≥",
-                "<=" => "≤",
-                "==" => "=",
-                "!=" => "≠",
-                op => op,
-            };
-            format!("(decide (({}) {op} ({})))", expr(&a[0])?, expr(&a[1])?)
-        }
-        Kind::Logic if n == "!" => format!("(!({}))", expr(&a[0])?),
-        Kind::Logic | Kind::Branch => {
-            let (yes, no) = match n.as_str() {
-                "||" => ("true".into(), expr(&a[1])?),
-                "&&" => (expr(&a[1])?, "false".into()),
-                _ => (expr(&a[1])?, expr(&a[2])?),
-            };
+        _ if let Some(inner) = t.strip_prefix("Option<").and_then(|s| s.strip_suffix('>')) => {
             format!(
-                "(← chooseM ({}) (do pure ({yes})) (do pure ({no})))",
-                expr(&a[0])?
+                "(match {v} with | none => Val.unit | some item => {})",
+                observe(c, inner, "item")
             )
         }
-        Kind::Field if n == "@address" => format!("({}).1", expr(&a[0])?),
-        Kind::Field if n == "@muxed_id" => format!("({}).2", expr(&a[0])?),
-        Kind::Field => format!("({}).f_{}", expr(&a[0])?, &n[1..]),
-        Kind::Construct if n == "@tuple" => format!(
-            "({})",
-            a.iter().map(expr).collect::<Result<Vec<_>>>()?.join(", ")
+        _ if let Some((k, value)) = crate::ir::map_types(t) => format!(
+            "(Val.dict ({v}.map (fun pair => ({}, {}))))",
+            observe(c, k, "pair.1"),
+            observe(c, value, "pair.2")
         ),
-        Kind::Construct => format!("(R_{}.mk{})", &n[1..], args(a)?),
-        Kind::LocalCall => format!("(← f_{}{})", id(&n[1..]), args(a)?),
-        Kind::Call if n == "call:Token.transfer" && a.len() == 4 && info.ty == "void" => {
-            format!("(← transfer{})", args(a)?)
+        _ if c.records.contains_key(t)
+            || c.schemas.contains_key(t)
+            || (c.enums.contains_key(t) && t != "Outcome") =>
+        {
+            format!("(R_{}.toVal {v})", id(t))
         }
-        _ => return Err(unsupported()),
-    })
+        _ => format!("(observe {} {v})", quoted(t)),
+    }
+}
+fn observations(c: &Contract, args: &[Expr], xs: &[String]) -> String {
+    let vs = args
+        .iter()
+        .zip(xs)
+        .map(|(e, x)| observe(c, typ(e), x))
+        .collect::<Vec<_>>();
+    format!("[{}]", vs.join(", "))
+}
+fn failure(n: &str) -> String {
+    if n == "trap" || n.starts_with('"') {
+        ".trap".into()
+    } else {
+        format!("(.contract .err_{})", id(n))
+    }
+}
+
+struct Emitter<'a> {
+    c: &'a Contract,
+    hooks: BTreeMap<String, String>,
+    lines: Vec<String>,
+    next: usize,
+}
+
+impl Emitter<'_> {
+    fn args(&mut self, args: &[Expr]) -> Result<Vec<String>> {
+        args.iter().map(|e| self.expr(e)).collect()
+    }
+    fn lazy(&mut self, e: &Expr) -> Result<String> {
+        let outer = std::mem::take(&mut self.lines);
+        let x = self.expr(e)?;
+        self.lines.push(format!("pure {x}"));
+        let body = std::mem::replace(&mut self.lines, outer);
+        Ok(format!("(do {{ {} }})", body.join("; ")))
+    }
+    fn location(&self, name: &str, args: &[Expr], xs: &[String]) -> String {
+        let st = &self.c.storage[name];
+        format!(
+            "(Location.mk {} {} {})",
+            st.class,
+            quoted(&st.key),
+            observations(self.c, args, xs)
+        )
+    }
+    fn read(&mut self, e: &Expr, presence: bool) -> Result<String> {
+        let name = e.op.trim_start_matches('#');
+        let xs = self.args(&e.args)?;
+        let loc = self.location(name, &e.args, &xs);
+        Ok(format!(
+            "(← storageRead {loc} (fun s => s.s_{} {}) {presence})",
+            id(name),
+            xs.join(" ")
+        ))
+    }
+    fn expr(&mut self, e: &Expr) -> Result<String> {
+        let t = typ(e);
+        let a = &e.args;
+        let op = e.op.as_str();
+        let kind = e.info.as_ref().unwrap().kind;
+        let lean_ty = ty(self.c, t)?;
+        use Kind::*;
+        let rhs = match kind {
+            Value => match op {
+                "self" => "(← get).self".into(),
+                "ledger_sequence" => "(← get).sequence".into(),
+                "max_live_until_ledger" => "(← get).maxLive".into(),
+                "true" | "false" => return Ok(op.into()),
+                _ if op.as_bytes()[0].is_ascii_digit() => {
+                    return Ok(format!(
+                        "({} : Int)",
+                        op.trim_end_matches(t).replace('_', "")
+                    ));
+                }
+                _ if op.starts_with('"') => {
+                    return Ok(format!(
+                        "(String.toUTF8 {} |>.toList)",
+                        quoted(&op[1..op.len() - 1])
+                    ));
+                }
+                _ if op.starts_with('\'') => return Ok(quoted(&op[1..op.len() - 1])),
+                _ => return Ok(format!("v_{}", id(op))),
+            },
+            Default | Require => {
+                let read = self.read(&a[0], false)?;
+                let fallback = if kind == Default {
+                    self.lazy(&a[1])?
+                } else {
+                    format!("(throw {})", failure(&op[8..]))
+                };
+                format!("(← readM {read} {fallback})")
+            }
+            Builtin if matches!(op, "@present" | "@optional") => {
+                let read = self.read(&a[0], op == "@present")?;
+                if op == "@present" {
+                    format!("{read}.isSome")
+                } else {
+                    read
+                }
+            }
+            Logic if op == "!" => format!("(!{})", self.expr(&a[0])?),
+            Branch | Logic => {
+                let test = self.expr(&a[0])?;
+                let yes = if op == "||" {
+                    "(pure true)".into()
+                } else {
+                    self.lazy(&a[1])?
+                };
+                let no = match op {
+                    "&&" => "(pure false)".into(),
+                    "||" => self.lazy(&a[1])?,
+                    _ => self.lazy(&a[2])?,
+                };
+                format!("(← chooseM {test} {yes} {no})")
+            }
+            Match => {
+                let scrut = self.expr(&a[0])?;
+                let mut cases = String::new();
+                for arm in &a[1..] {
+                    let mut vars = arm.args[1..]
+                        .iter()
+                        .map(|b| format!("v_{}", id(&b.op)))
+                        .collect::<Vec<_>>();
+                    if vars.is_empty()
+                        && let Some(Schema::Union(cs)) = self.c.schemas.get(typ(&a[0]))
+                    {
+                        vars.resize(
+                            cs.iter().find(|p| p.0 == arm.op).unwrap().1.len(),
+                            "_".into(),
+                        );
+                    }
+                    write!(
+                        cases,
+                        " | .c_{} {} => {}",
+                        id(&arm.op),
+                        vars.join(" "),
+                        self.lazy(&arm.args[0])?
+                    )
+                    .unwrap();
+                }
+                format!("(← (match {scrut} with{cases} : SoroM {lean_ty}))")
+            }
+            Variant => format!(
+                "{lean_ty}.c_{} {}",
+                id(&op[1..]),
+                self.args(&a[1..])?.join(" ")
+            ),
+            Fold => {
+                let xs = self.args(&a[..2])?;
+                let f = if op == "@fold" {
+                    "foldM"
+                } else {
+                    "repeatSteps"
+                };
+                format!("(← {f} {} f_{})", xs.join(" "), id(&a[2].op))
+            }
+            Read => return Err((e.at, "bare Lean storage read".into())),
+            Checked | Compare | Field | Construct | LocalCall | Call | TryCall | Builtin => {
+                let xs = self.args(a)?;
+                let args = xs.join(" ");
+                match kind {
+                    LocalCall => format!("(← f_{} {args})", id(&op[1..])),
+                    Field => match op {
+                        "@address" => format!("{args}.1"),
+                        "@muxed_id" => format!("{args}.2"),
+                        _ => format!("{args}.f_{}", id(&op[1..])),
+                    },
+                    Construct if op == "@tuple" => format!("({})", xs.join(", ")),
+                    Construct => format!("{lean_ty}.mk {args}"),
+                    Checked => {
+                        let calc = if op == "/" {
+                            format!("(← quotient {args})")
+                        } else {
+                            format!("({} {op} {})", xs[0], xs[1])
+                        };
+                        format!("(← checked {} {} {calc})", &t[1..], t.starts_with('i'))
+                    }
+                    Compare => self.compare(e, &xs)?,
+                    Builtin => self.builtin(e, &xs)?,
+                    Call | TryCall => self.host(e, &xs)?,
+                    _ => unreachable!(),
+                }
+            }
+        };
+        let var = format!("tmp{}", self.next);
+        self.next += 1;
+        self.lines.push(format!("let {var} : {lean_ty} := {rhs}"));
+        Ok(var)
+    }
+
+    fn statement(&mut self, s: &Stmt) -> Result<()> {
+        let a = &s.args;
+        let n = &s.name;
+        let xs = self.args(a)?;
+        let line = match s.op.as_str() {
+            "let" => format!("let v_{} := {}", id(n), xs[0]),
+            "return" => format!("return {}", xs[0]),
+            "do" => return Ok(()),
+            "check" => format!("if !{} then throw {}", xs[0], failure(n)),
+            "emit" => {
+                let last = a.len() - 1;
+                format!(
+                    "modifyLog {} {}",
+                    observations(self.c, &a[..last], &xs),
+                    observe(self.c, typ(&a[last]), &xs[last])
+                )
+            }
+            "auth" => {
+                let scoped = n == "scoped";
+                let args = if scoped {
+                    observations(self.c, &a[1..], &xs[1..])
+                } else {
+                    "(← get).scope".into()
+                };
+                format!("authorize {} {scoped} {args}", xs[0])
+            }
+            "extend" => {
+                let i = a.len() - 2;
+                let ttl = xs[i..].join(" ");
+                if n == "instance" && i == 0 {
+                    format!("renewInstance {ttl}")
+                } else {
+                    format!("renew {} {ttl}", self.location(n, &a[..i], &xs))
+                }
+            }
+            "write" | "delete" => {
+                let i = self.c.storage[n].indices.len();
+                let loc = self.location(n, &a[..i], &xs);
+                let field = format!("s_{}", id(n));
+                let (value, obs) = if i == a.len() {
+                    ("none".into(), "none".into())
+                } else {
+                    (
+                        format!("some {}", xs[i]),
+                        format!("(some {})", observe(self.c, typ(&a[i]), &xs[i])),
+                    )
+                };
+                self.lines.push(format!("storageWrite {loc} {obs}"));
+                let update = if i == 0 {
+                    value
+                } else {
+                    let vars = (0..i).map(|k| format!("k{k}")).collect::<Vec<_>>();
+                    let test = vars
+                        .iter()
+                        .zip(&xs)
+                        .map(|(k, x)| format!("{k} == {x}"))
+                        .collect::<Vec<_>>()
+                        .join(" && ");
+                    let args = vars.join(" ");
+                    format!("fun {args} => if {test} then {value} else s.{field} {args}")
+                };
+                format!("modify fun s => {{s with {field} := {update}}}")
+            }
+            _ => return Err((s.at, format!("unsupported Lean statement {}", s.op))),
+        };
+        self.lines.push(line);
+        Ok(())
+    }
+
+    fn function(&mut self, f: &Func, out: &mut String) -> Result<()> {
+        self.next = 0;
+        let name = id(&f.name);
+        let ret = ty(self.c, &f.output)?;
+        let mut params = String::new();
+        let mut vars = vec![];
+        let mut scope = vec![];
+        for (n, t) in &f.params {
+            let v = format!("v_{}", id(n));
+            write!(params, " ({v} : {})", ty(self.c, t)?).unwrap();
+            scope.push(observe(self.c, t, &v));
+            vars.push(v);
+        }
+        writeln!(out, "\ndef f_{name}{params} : SoroM {ret} := do").unwrap();
+        for s in &f.body {
+            self.statement(s)?;
+        }
+        if f.output == "void" && f.body.last().is_none_or(|s| s.op != "return") {
+            self.lines.push("pure ()".into());
+        }
+        for line in self.lines.drain(..) {
+            writeln!(out, "  {line}").unwrap();
+        }
+        if f.public {
+            writeln!(out, "\ndef entry_{name}{params} : SoroM {ret} := do").unwrap();
+            for ((_, t), x) in f.params.iter().zip(&vars) {
+                if matches!(
+                    t.as_str(),
+                    "u32" | "i32" | "u64" | "i64" | "u128" | "i128" | "u256" | "i256"
+                ) {
+                    writeln!(
+                        out,
+                        "  if !(inRange {} {} {x}) then throw .decode",
+                        &t[1..],
+                        t.starts_with('i')
+                    )
+                    .unwrap();
+                } else if let Some(len) = crate::ir::byte_length(t) {
+                    writeln!(out, "  if {x}.length != {len} then throw .decode").unwrap();
+                }
+            }
+            writeln!(
+                out,
+                "  modify fun s => {{s with entry := {}, scope := [{}]}}\n  f_{name} {}",
+                quoted(&f.name),
+                scope.join(", "),
+                vars.join(" ")
+            )
+            .unwrap();
+        }
+        Ok(())
+    }
 }
 
 pub fn emit(ir: &Typed) -> Result<String> {
     let c = &ir.contract;
-    let mut out = String::from(include_str!("../lean/SoroHost.lean"));
-    out += "\ninductive ContractError where\n";
-    for (name, code) in &c.errors {
-        writeln!(out, "  | err_{name} -- {code}").unwrap()
+    let mut gen_lean = Emitter {
+        c,
+        hooks: BTreeMap::new(),
+        lines: vec![],
+        next: 0,
+    };
+    let mut body = String::new();
+    for name in &ir.order {
+        let f = c.functions.iter().find(|f| &f.name == name).unwrap();
+        gen_lean.function(f, &mut body)?;
     }
-    if c.errors.is_empty() {
-        out += "  | noDeclaredErrors\n"
+    let ns = format!("Soro_{}", c.name);
+    let mut out = include_str!("../lean/SoroHost.lean").replacen(
+        "import Std",
+        &format!("import Std\n\nnamespace {ns}"),
+        1,
+    );
+    types::declarations(c, &mut out)?;
+    out.push_str("\nstructure Hooks where\n");
+    for (name, sig) in gen_lean.hooks {
+        writeln!(out, "  {name} : {sig}").unwrap();
     }
-    out += "  deriving Repr\n";
-    for (name, fields) in &c.records {
-        writeln!(out, "\nstructure R_{name} where").unwrap();
-        for (n, t) in fields {
-            writeln!(out, "  f_{n} : {}", ty(c, t)?).unwrap()
-        }
-        out += "  deriving Repr, DecidableEq\n";
-    }
-    out += "\nstructure State extends HostState where\n";
+    out.push_str("\nstructure State extends HostState where\n  hooks : Hooks := {}\n");
     for (n, s) in &c.storage {
-        let mut t = String::new();
+        let mut sig = String::new();
         for k in &s.indices {
-            t += &format!("{} → ", ty(c, k)?);
+            write!(sig, "{} → ", ty(c, k)?).unwrap();
         }
         let init = if s.indices.is_empty() {
             String::new()
@@ -141,102 +415,15 @@ pub fn emit(ir: &Typed) -> Result<String> {
         };
         writeln!(
             out,
-            "  s_{} : {t}Option ({}) := {init}none",
+            "  s_{} : {sig}Option {} := {init}none",
             id(n),
             ty(c, &s.ty)?
         )
         .unwrap();
     }
-    out += "\n";
+    out.push('\n');
     out += include_str!("../lean/Operations.lean");
-    for name in &ir.order {
-        let f = c.functions.iter().find(|f| &f.name == name).unwrap();
-        let params = f
-            .params
-            .iter()
-            .map(|(n, t)| Ok(format!(" (v_{n} : {})", ty(c, t)?)))
-            .collect::<Result<Vec<_>>>()?
-            .join("");
-        writeln!(
-            out,
-            "\ndef f_{}{params} : SoroM ({}) := do",
-            id(name),
-            ty(c, &f.output)?
-        )
-        .unwrap();
-        for (i, s) in f.body.iter().enumerate() {
-            let a = &s.args;
-            let n = &s.name;
-            let line = match s.op.as_str() {
-                "let" => format!("let v_{n} := {}", expr(&a[0])?),
-                "return" => format!("return {}", expr(&a[0])?),
-                "do" => format!("let _ := {}", expr(&a[0])?),
-                "check" if n != "trap" => {
-                    format!("if !({}) then throw (.contract .err_{n})", expr(&a[0])?)
-                }
-                "emit" => format!(
-                    "modifyLog {} (reprStr ({}))",
-                    list(&a[..a.len() - 1])?,
-                    expr(a.last().unwrap())?
-                ),
-                "auth" => format!(
-                    "authorize ({}) {}",
-                    expr(&a[0])?,
-                    if n == "scoped" {
-                        list(&a[1..])?
-                    } else {
-                        "(← get).scope".into()
-                    }
-                ),
-                "write" => {
-                    let (value, keys) = a.split_last().unwrap();
-                    let field = format!("s_{}", id(n));
-                    let update = if keys.is_empty() {
-                        format!("some tmp{i}")
-                    } else if keys.len() == 1 {
-                        writeln!(out, "  let key{i} := {}", expr(&keys[0])?).unwrap();
-                        format!("fun k => if k = key{i} then some tmp{i} else s.{field} k")
-                    } else {
-                        writeln!(
-                            out,
-                            "  let key{i} := ({})",
-                            keys.iter()
-                                .map(expr)
-                                .collect::<Result<Vec<_>>>()?
-                                .join(", ")
-                        )
-                        .unwrap();
-                        let v = (0..keys.len()).map(|j| format!("k{j}")).collect::<Vec<_>>();
-                        format!(
-                            "fun {} => if ({}) = key{i} then some tmp{i} else s.{field} {}",
-                            v.join(" "),
-                            v.join(", "),
-                            v.join(" ")
-                        )
-                    };
-                    writeln!(out, "  let tmp{i} := {}", expr(value)?).unwrap();
-                    format!("modify fun s => {{ s with {field} := {update} }}")
-                }
-                _ => return Err((s.at, format!("unsupported Lean statement {}", s.op))),
-            };
-            writeln!(out, "  {line}").unwrap();
-        }
-        if f.output == "void" {
-            out += "  pure ()\n"
-        }
-        if f.public {
-            let vars = f
-                .params
-                .iter()
-                .map(|(n, _)| format!("v_{n}"))
-                .collect::<Vec<_>>();
-            let scope = vars
-                .iter()
-                .map(|v| format!("reprStr {v}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(out,"\ndef entry_{}{params} : SoroM ({}) := do\n  modify fun s => {{ s with scope := [{scope}] }}\n  f_{} {}",id(name),ty(c,&f.output)?,id(name),vars.join(" ")).unwrap();
-        }
-    }
+    out += &body;
+    writeln!(out, "\nend {ns}\nopen {ns}").unwrap();
     Ok(out)
 }

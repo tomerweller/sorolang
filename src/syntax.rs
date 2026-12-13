@@ -29,6 +29,7 @@ pub struct Func {
 
 #[derive(Default)]
 pub struct Contract {
+    pub name: String,
     pub has_auth_context: bool,
     pub tests: Vec<(String, Vec<Expr>)>,
     pub modules: std::collections::BTreeMap<String, (String, usize, bool)>,
@@ -265,7 +266,7 @@ impl<'a> Parser<'a> {
     fn contract(mut self) -> Result<Contract> {
         let mut c = Contract::default();
         self.need("contract")?;
-        self.ident()?;
+        c.name = self.ident()?;
         self.need("{")?;
         while !self.eat("}") {
             let at = self.at();
