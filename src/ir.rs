@@ -177,7 +177,8 @@ impl Checker<'_> {
                 (Fold, acc)
             }
             "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@upgrade" | "@deploy"
-            | "@sqrt" | "@pair" | "@verify_ed25519" => {
+            | "@sqrt" | "@pair" | "@verify_ed25519" | "@strkey" | "@bytes" | "@concat"
+            | "@keccak256" => {
                 let types = a
                     .iter_mut()
                     .map(|arg| self.expr(arg))
@@ -195,7 +196,11 @@ impl Checker<'_> {
                         self.effects.insert("upgrade".into());
                         "void".into()
                     }
-                    ("@deploy", ["Bytes32", "Bytes32", "Vec<Val>"]) => {
+                    ("@strkey", ["Address"]) => "String".into(),
+                    ("@bytes", ["String" | "Bytes32" | "Bytes64"]) => "Bytes".into(),
+                    ("@concat", ["Bytes", "Bytes"]) => "Bytes".into(),
+                    ("@keccak256", ["Bytes"]) => "Bytes32".into(),
+                    ("@deploy", ["Bytes32", "Bytes32", "Vec<Val>" | "tuple"]) => {
                         self.effects.insert("deploy".into());
                         "Address".into()
                     }
@@ -510,6 +515,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 | "Unit"
                 | "i32"
                 | "Bytes32"
+                | "Bytes"
                 | "Bytes64"
                 | "Val"
                 | "Pair"

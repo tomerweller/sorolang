@@ -5,6 +5,11 @@ impl Lower<'_> {
         let a = &e.args;
         match e.op.as_str() {
             "@empty_map" => self.host("map_new"),
+            "@bytes" => {
+                if self.expr(&a[0])? == "String" {
+                    self.host("string_to_bytes")
+                }
+            }
             "@put" => {
                 for arg in a {
                     self.expr(arg)?;
@@ -125,6 +130,9 @@ impl Lower<'_> {
                 }
                 self.host(match op {
                     "@get" => "vec_get",
+                    "@strkey" => "address_to_strkey",
+                    "@concat" => "bytes_append",
+                    "@keccak256" => "compute_hash_keccak256",
                     "@remove" => "vec_del",
                     "@len" => "vec_len",
                     "@contains" => "vec_first_index_of",

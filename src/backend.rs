@@ -17,6 +17,7 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         })),
         "Unit" => ScSpecTypeDef::Void,
         "Val" => ScSpecTypeDef::Val,
+        "Bytes" => ScSpecTypeDef::Bytes,
         "u64" => ScSpecTypeDef::U64,
         "i32" => ScSpecTypeDef::I32,
         "Pair" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
@@ -174,6 +175,7 @@ impl Lower<'_> {
                 return;
             }
             "AmountMap" => self.tags(76, 76),
+            "Bytes" => self.tags(72, 72),
             "Val" => {
                 self.push(I::Drop);
                 return;

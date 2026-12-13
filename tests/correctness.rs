@@ -309,6 +309,92 @@ struct Trace {
     events: Vec<(xdr::ContractEvent, bool)>,
 }
 
+mod blend {
+    use super::*;
+    use soroban_sdk::{String as Text, contracttype};
+
+    #[contracttype]
+    #[derive(Clone)]
+    struct PoolInitMeta {
+        pool_hash: BytesN<32>,
+        backstop: Address,
+        blnd_id: Address,
+    }
+
+    fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Trace> {
+        let e = env();
+        e.host().enable_debug().unwrap();
+        let meta = PoolInitMeta {
+            pool_hash: e.deployer().upload_contract_wasm(pool),
+            backstop: Address::generate(&e),
+            blnd_id: Address::generate(&e),
+        };
+        let id = e.register(wasm, (meta,));
+        let admin = Address::generate(&e);
+        let oracle = Address::generate(&e);
+        let mut log = vec![];
+        let deploy = |rate: u32, positions: u32, min: i128, salt: u8| {
+            trace(
+                &e,
+                &id,
+                "deploy",
+                (
+                    &admin,
+                    Text::from_str(&e, "Lending"),
+                    BytesN::from_array(&e, &[salt; 32]),
+                    &oracle,
+                    rate,
+                    positions,
+                    min,
+                )
+                    .into_val(&e),
+            )
+        };
+        let unknown = trace(&e, &id, "is_pool", (&oracle,).into_val(&e));
+        assert_eq!(unknown.result, Ok(ScVal::Bool(false)));
+        log.push(unknown);
+        e.set_auths(&[]);
+        let denied = deploy(0, 2, 0, 0);
+        assert!(denied.result.is_err());
+        log.push(denied);
+        e.mock_all_auths();
+        for (r, n, m) in [(10_000_000, 2, 0), (0, 1, 0), (0, 61, 0), (0, 2, -1)] {
+            let t = deploy(r, n, m, 0);
+            assert_eq!(t.result, Err(xdr::ScError::Contract(1300)));
+            log.push(t);
+        }
+        for (r, n, m, s) in [(0, 2, 0, 0), (9_999_999, 60, i128::MAX, 1)] {
+            let t = deploy(r, n, m, s);
+            let child = Address::try_from_val(&e, t.result.as_ref().unwrap()).unwrap();
+            log.push(t);
+            let found = trace(&e, &id, "is_pool", (&child,).into_val(&e));
+            assert_eq!(found.result, Ok(ScVal::Bool(true)));
+            log.push(found);
+            let duplicate = deploy(r, n, m, s);
+            assert!(duplicate.result.is_err());
+            log.push(duplicate);
+        }
+        log
+    }
+    #[test]
+    #[ignore = "requires python3 conformance/blend.py"]
+    fn factory_parity() {
+        let pool = std::fs::read("target/reference/blend_pool.wasm").unwrap();
+        let rust = std::fs::read("target/reference/blend_factory.wasm").unwrap();
+        let soro = soro::compile(include_str!("../examples/blend/factory.soro")).unwrap();
+        assert!(soro.len() <= rust.len());
+        let a = factory(&rust, &pool);
+        let b = factory(&soro, &pool);
+        assert_eq!(a.len(), b.len());
+        for (i, (a, b)) in a.iter().zip(&b).enumerate() {
+            assert_eq!(a.result, b.result, "outcome {i}");
+            assert_eq!(a.auth, b.auth, "auth {i}");
+            assert_eq!(a.events, b.events, "events {i}");
+            assert_eq!(a.ledger, b.ledger, "ledger {i}");
+        }
+    }
+}
+
 fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trace {
     let initial = e.to_snapshot();
     let before = initial.auth.0.len();
