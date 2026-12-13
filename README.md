@@ -19,6 +19,8 @@ Median reductions against optimized Soroban Rust across 19 modules, 19 metered o
 
 Both implementations run as WASM on the same Soroban host. CPU instructions measure modeled execution work, not transaction fees or elapsed time. Results vary by operation: the Soro liquidity pool uses fewer instructions for deposits and withdrawals but slightly more for swaps. See the [full results](conformance/RESULTS.md).
 
+**Build time:** After a source edit, median time to produce WASM was **0.41–0.70 ms** with Soro and **162–290 ms** with the Rust SDK across five contracts on one Linux workstation. [See per-contract timings and reproduce the benchmark](conformance/README.md#contract-build-times).
+
 ## Quickstart
 
 Install [stable Rust and Cargo](https://www.rust-lang.org/tools/install). The CLI includes a local Soroban host, so you can build and test contracts without a separate WASM toolchain or a Stellar account.

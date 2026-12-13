@@ -7,6 +7,53 @@ python conformance/build.py
 python conformance/report.py
 ```
 
+## Contract build times
+
+After renaming an exported function, Soro produced a new WASM file about
+**400× faster** than the Rust SDK in this sample. The median of the five
+per-contract speedups was 396×. Each row compares median wall-clock times
+with dependencies already built.
+
+| Contract | `soro build` | `stellar contract build` (Rust SDK) | Rust time / Soro time |
+| --- | ---: | ---: | ---: |
+| Counter | 0.408 ms | 161.751 ms | 396× |
+| Atomic swap | 0.511 ms | 175.793 ms | 344× |
+| Smart account | 0.559 ms | 268.958 ms | 481× |
+| Token | 0.682 ms | 289.633 ms | 425× |
+| Liquidity pool | 0.696 ms | 265.462 ms | 381× |
+
+**Clean build.** The first counter build took 0.64 ms with Soro and 13.98 s
+with Rust. This was one observation with an empty Cargo target directory and
+dependencies already downloaded. The other contracts shared that directory,
+so their first builds are excluded from the clean comparison.
+
+**Unchanged source.** Running the same commands again without editing took
+0.38–0.75 ms for Soro and 77–98 ms for Rust (range of five-run medians).
+
+**Method.** We measured [Soro `288ab24`](https://github.com/tomerweller/sorolang/tree/288ab24)
+on Linux with an AMD Ryzen 9 9950X, Rust 1.95.0 for the SDK contracts,
+Soroban SDK 30.0.0 and Stellar CLI 30.0.1 with default optimization.
+The release Soro CLI emits WASM directly. The Stellar CLI invokes Cargo and
+optimizes the result. Timing starts before launching each CLI and ends when
+it exits, including WASM output. Tool installation, building the Soro CLI,
+editing source and checking output are outside the timer. These figures
+depend on the machine, toolchain and edit; they measure the complete build
+commands, not contract execution or individual compiler stages.
+
+To repeat the benchmark, run `python3 conformance/build.py` once to fetch
+the pinned examples and cache dependencies, then:
+
+```sh
+cargo build --release --locked
+python3 conformance/build_times.py
+```
+
+Both scripts accept a local checkout of the pinned Stellar examples as their
+first argument. [The timing script](build_times.py) works on temporary copies
+with Cargo offline. It makes 31 edits per Soro contract and 7 per Rust
+contract, checking that each edit changes the WASM bytes. Run it on an idle
+machine for more consistent results.
+
 ## Native Soro tests
 
 Run `soro test examples/ttl.soro` to execute the tests in

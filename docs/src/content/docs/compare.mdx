@@ -30,6 +30,12 @@ Choose a metric, then select a column heading to sort. The change is relative to
 
 The counter and liquidity pool show why file size alone cannot predict execution cost. Both have smaller WASM in Soro, but the pool’s swap uses slightly **more** CPU instructions. Deposit and withdrawal use fewer. Compare the operations your users call most often.
 
+## Contract build times
+
+How long does it take to get a new WASM file after editing a contract? On a Linux workstation with an AMD Ryzen 9 9950X, the median counter rebuild took **0.41 ms with Soro** and **162 ms with the Rust SDK**. For the liquidity pool, the medians were **0.70 ms** and **265 ms**.
+
+These wall-clock measurements include CLI startup and writing the WASM file. Cargo reused compiled dependencies. [See all five contracts, the clean build and reproduction instructions](https://github.com/tomerweller/sorolang/blob/main/conformance/README.md#contract-build-times).
+
 ## Methodology
 
 - **Execution.** Both implementations run as WASM on Soroban host 30.0.1 with SDK 30.0.0. The paired scenarios check selected results, ledger state, events and authorization traces where applicable. They do not prove equivalence for all inputs.
