@@ -21,9 +21,17 @@ soro build examples/counter.soro --protocol 28
 | `soro test [FILE]` | Run top-level [tests](/start/#write-a-test) on the embedded host. No blocks is an error. |
 | `soro fmt [FILE]` | Reindent in place using four spaces after verifying identical compiled bytes. |
 | `soro analyze [FILE]` | Print inferred effects, including effects inherited from helpers. |
-| `soro emit-lean [FILE]` | Print a Lean model. Use `soro emit-lean FILE --shared` to import a shared host model. |
-| `soro lean-host` | Print the shared Lean host definitions. |
-| `soro lean-assumptions [FILE]` | List the model’s assumptions. See `spec/verification.md` for how to check a companion proof. |
+
+## Formal verification
+
+These commands write to standard output and do not invoke Lean. Use Lean 4.36.0 to [check a proof](/verification/).
+
+| Command | Output |
+| --- | --- |
+| `soro emit-lean [FILE]` | Standalone model with the host definitions included. |
+| `soro lean-host` | Shared module source. Save as `SoroHost.lean` and compile once per compiler revision. |
+| `soro emit-lean FILE --shared` | Model importing `SoroHost`. Give the filename before `--shared`. Use this for [linked contracts](/verification/host/#external-contracts). |
+| `soro lean-assumptions [FILE]` | Static inventory of assumptions and dependencies across all branches, including external calls and required interpretations. |
 
 ## Read an error
 

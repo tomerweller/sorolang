@@ -39,3 +39,5 @@ contract Watch {
 `Ok` means a successful void return. `ContractError` is a child contract error; `InvokeError` is another recoverable invocation failure. `DecodeError` means the child succeeded but returned a non-void value. The numbers above are chosen by `Watch`, not host error codes.
 
 For a dynamically selected method use [invoke](/library/builtins/#invocations-and-lifecycle). All these calls are effects, even when the remote method is a view.
+
+When [proving rollback in Lean](/verification/host/#calls-and-rollback), distinguish a successful child with a bad receipt from a rejected child. Only the first can leave changes for a successful parent to commit.

@@ -50,6 +50,8 @@ test "fresh instance" {
 
 The runner accepts `assert function(literals) == literal` after the contract. Use `u32`, `i128` or `bool` literals and zero-argument deployment. For signatures, constructor arguments, events or multiple contracts use SDK integration tests, as in `tests/conformance.rs`.
 
+These tests check three calls. To make a claim about **every** starting state or input, see [Formal verification with Lean](/verification/). Lean is optional for building, testing and deploying contracts.
+
 ## Deploy to testnet
 
 With the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) installed, use a funded testnet identity. To create a new one named `soro-demo` and deploy the current file:

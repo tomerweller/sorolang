@@ -2,7 +2,7 @@
 
 Soro is a small, statically typed language for writing smart contracts on Stellar. It compiles directly to Soroban WebAssembly (WASM). The language has built-in syntax for ledger storage, authorization, events, and cross-contract calls.
 
-[Language reference](https://tomerweller.com/sorolang/) · [Quickstart](#quickstart) · [Soro vs. Rust](#soro-vs-rust) · [Examples](#examples)
+[Language reference](https://tomerweller.com/sorolang/) · [Quickstart](#quickstart) · [Soro vs. Rust](#soro-vs-rust) · [Examples](#examples) · [Formal verification](#formal-verification-with-lean)
 
 > **Experimental:** Soro targets Soroban protocol 30 by default. It has not been audited for production use.
 
@@ -71,6 +71,9 @@ Run these commands from the directory containing `main.soro`, or pass a `.soro` 
 | `soro build` | Write a `.wasm` file next to the source. |
 | `soro fmt` | Reindent in place after verifying that the compiled bytes are identical. |
 | `soro analyze` | List effects such as storage writes, authorization checks, and external calls. |
+| `soro emit-lean` | Print a standalone Lean model. Use `soro emit-lean FILE --shared` to import a common host. |
+| `soro lean-host` | Print the shared `SoroHost` module. Takes no file argument. |
+| `soro lean-assumptions` | List model assumptions and dependencies, including calls to external contracts. |
 
 The local test runner supports zero-argument deployment and `u32`, `i128`, and `bool` literals. For constructors with arguments, account authorization, events, and multi-contract tests, see the [SDK integration tests](tests/conformance.rs).
 
@@ -87,11 +90,24 @@ The local test runner supports zero-argument deployment and `u32`, `i128`, and `
 
 Browse [all examples](examples/) and [bundled modules](stdlib/). The [design proposal](reports/Designing%20Soro%20for%20Stellar.md) also describes proposed syntax; use the reference and examples for what works today.
 
-## Limitations and verification
+## Formal verification with Lean
+
+Can an unauthorized caller change a tally? Soro generates an executable model from the checked contract. Write properties in a separate Lean 4 file, without adding annotations to the contract. Lean is optional for ordinary builds.
+
+The [Tallies proof](lean/TalliesSpec.lean) shows that every in-range increment denied by the stated allow-list policy fails with an authorization error, and that any failed increment preserves the committed state. To check it alongside the other examples, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
+
+```sh
+soro lean-assumptions examples/tallies.soro
+python3 lean/check.py
+```
+
+Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/) or the [repository guide](spec/verification.md) to check one contract. For cross-contract proofs, [choose the model for each address](spec/verification.md#interpreting-soroban). A token interface alone gives no guarantee about balances.
+
+## Limitations
 
 - Only bundled modules can be imported. Recoverable calls (`try call`) support void and selected scalar results. Read-only analysis is conservative.
 - Validation of nested values at the contract boundary is partial. See the [correctness evidence](correctness/README.md) for what the tests cover.
-- You can [write specifications in Lean 4](spec/verification.md). The [counter proof](lean/TalliesSpec.lean) checks authorization and rollback under explicit host assumptions. It establishes properties of the model, not of the emitted WASM.
+- Lean proofs establish properties of the typed contract model under explicit assumptions. They do not certify the emitted WASM or the live Soroban host. See [verification evidence](spec/lean-manifest.md).
 
 ## Working on Soro
 
