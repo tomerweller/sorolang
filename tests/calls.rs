@@ -37,7 +37,7 @@ fn swap_settles_and_rolls_back_both_legs() {
     let x = token::StellarAssetClient::new(&env, &ta);
     let y = token::StellarAssetClient::new(&env, &tb);
     x.mint(&a, &1000);
-    let wasm = soro::compile(include_str!("../examples/swap.soro")).unwrap();
+    let wasm = soro::compile(include_str!("../examples/swap/swap.soro")).unwrap();
     let id = env.register(wasm.as_slice(), ());
     let swap = || {
         env.try_invoke_contract::<(), soroban_sdk::Error>(

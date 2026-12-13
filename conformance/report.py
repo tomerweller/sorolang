@@ -20,6 +20,13 @@ test.check_returncode()
 passed = {line.split()[1] for line in test.stdout.splitlines()
           if line.startswith("test ") and line.endswith(" ... ok")}
 modules = {Path(path).name for path in STELLAR_MODULES}
+examples = {}
+for line in Path("conformance/stellar-tests.txt").read_text().splitlines():
+    if line.startswith(" "):
+        continue
+    case, file, _ = line.split("\t")
+    if case in STELLAR_MODULES:
+        examples[Path(case).name] = Path(file)
 scenarios = modules - {"contract", "contract_a", "new_contract"}  # Called by other contracts.
 if passed != scenarios:
     raise SystemExit(f"Unexpected or missing Stellar scenarios: {sorted(passed ^ scenarios)}")
@@ -79,15 +86,14 @@ for case in sorted(scenarios):
         "deployer":["deployer/contract","deployer/deployer"],
         "old_contract":["upgradeable_contract/old_contract","upgradeable_contract/new_contract"],
     }.get(case,[case])
-    names = {"auth":"tallies","increment":"counter","atomic_swap":"swap","token":"reference_token"}
     rust = sorted((p for d in upstream for p in rust_sources(src / d)),
                   key=lambda p: (p.name != "lib.rs", p.name))
-    soro = [project/"examples"/(names.get(Path(d).name,Path(d).name)+".soro") for d in upstream]
+    soro = [project / "examples" / examples[Path(d).name] for d in upstream]
     a,b = source_size(soro),source_size(rust)
     data["lines"][case] = [a[0], b[0]]
     if case in {"increment", "atomic_swap", "token", "liquidity_pool", "timelock"}:
         data["examples"][case] = {
-            "soro": soro[0].name,
+            "soro": str(examples[case]),
             "rust": {path.name: path.read_text() for path in rust},
         }
     line_delta.append(1-a[0]/b[0])
@@ -101,7 +107,7 @@ report += ["", "## All WASM artifacts", "",
 sizes = []
 subprocess.run(["cargo", "build", "--locked", "--bin", "soro"], check=True)
 for case in sorted(modules):
-    path = project / "examples" / (names.get(case, case) + ".soro")
+    path = project / "examples" / examples[case]
     output = project / "target/benchmarks" / f"{case}.wasm"
     output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["target/debug/soro", "build", path, "--out", output], check=True)

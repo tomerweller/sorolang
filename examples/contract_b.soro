@@ -1,6 +1,0 @@
-contract B {
-    interface Adder { fn add(x: u32, y: u32) -> u32 }
-    pub fn add_with(contract: Address, x: u32, y: u32) -> u32 {
-        return call Adder(contract).add(x, y)
-    }
-}

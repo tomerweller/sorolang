@@ -1,0 +1,76 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/liquidity_pool
+test "liquidity_pool::test::deposit_amount_zero_should_panic" {
+    mock_auth()
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert invoke_at(token_1, 'set_admin', address(1)) == unit
+    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    assert token_2 == address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
+    assert invoke_at(token_2, 'set_admin', address(2)) == unit
+    assert init(token_1, token_2) == unit
+    assert invoke_at(token_1, 'mint', address(6), 1000i128) == unit
+    assert events() == vec(vec(token_1, vec('mint', address(6), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V"), 1000i128))
+    assert invoke_at(token_1, 'balance', address(6)) == 1000i128
+    assert invoke_at(token_2, 'mint', address(6), 1000i128) == unit
+    assert events() == vec(vec(token_2, vec('mint', address(6), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 1000i128))
+    assert invoke_at(token_2, 'balance', address(6)) == 1000i128
+    assert fails(deposit(address(6), 1i128, 0i128, 0i128, 0i128)) == xdr("000000020000000100000006")
+}
+
+test "liquidity_pool::test::swap_reserve_one_nonzero_other_zero" {
+    mock_auth()
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert invoke_at(token_1, 'set_admin', address(1)) == unit
+    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    assert token_2 == address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
+    assert invoke_at(token_2, 'set_admin', address(2)) == unit
+    assert init(token_1, token_2) == unit
+    assert invoke_at(token_1, 'mint', address(6), 1000i128) == unit
+    assert events() == vec(vec(token_1, vec('mint', address(6), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V"), 1000i128))
+    assert invoke_at(token_1, 'balance', address(6)) == 1000i128
+    assert invoke_at(token_2, 'mint', address(6), 1000i128) == unit
+    assert events() == vec(vec(token_2, vec('mint', address(6), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 1000i128))
+    assert invoke_at(token_2, 'balance', address(6)) == 1000i128
+    assert invoke_at(token_2, 'transfer', address(6), self, 1i128) == unit
+    assert events() == vec(vec(token_2, vec('transfer', address(6), self, "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 1i128))
+    assert fails(swap(address(6), false, 1i128, 1i128)) == xdr("000000020000000100000006")
+}
+
+test "liquidity_pool::test::test" {
+    mock_auth()
+    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert invoke_at(token_1, 'set_admin', address(1)) == unit
+    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    assert token_2 == address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
+    assert invoke_at(token_2, 'set_admin', address(2)) == unit
+    assert init(token_1, token_2) == unit
+    assert invoke_at(token_1, 'mint', address(5), 1000i128) == unit
+    assert events() == vec(vec(token_1, vec('mint', address(5), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V"), 1000i128))
+    assert invoke_at(token_1, 'balance', address(5)) == 1000i128
+    assert invoke_at(token_2, 'mint', address(5), 1000i128) == unit
+    assert events() == vec(vec(token_2, vec('mint', address(5), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 1000i128))
+    assert invoke_at(token_2, 'balance', address(5)) == 1000i128
+    assert deposit(address(5), 100i128, 100i128, 100i128, 100i128) == unit
+    assert auths() == vec(vec(address(5), vec(self, 'deposit', vec(address(5), 100i128, 100i128, 100i128, 100i128), vec(vec(token_1, 'transfer', vec(address(5), self, 100i128), vec()), vec(token_2, 'transfer', vec(address(5), self, 100i128), vec())))))
+    assert balance_shares(address(5)) == 100i128
+    assert invoke_at(token_1, 'balance', address(5)) == 900i128
+    assert invoke_at(token_1, 'balance', self) == 100i128
+    assert invoke_at(token_2, 'balance', address(5)) == 900i128
+    assert invoke_at(token_2, 'balance', self) == 100i128
+    assert swap(address(5), false, 49i128, 100i128) == unit
+    assert auths() == vec(vec(address(5), vec(self, 'swap', vec(address(5), false, 49i128, 100i128), vec(vec(token_1, 'transfer', vec(address(5), self, 97i128), vec())))))
+    assert invoke_at(token_1, 'balance', address(5)) == 803i128
+    assert invoke_at(token_1, 'balance', self) == 197i128
+    assert invoke_at(token_2, 'balance', address(5)) == 949i128
+    assert invoke_at(token_2, 'balance', self) == 51i128
+    assert withdraw(address(5), 100i128, 197i128, 51i128) == vec(197i128, 51i128)
+    assert auths() == vec(vec(address(5), vec(self, 'withdraw', vec(address(5), 100i128, 197i128, 51i128), vec())))
+    assert invoke_at(token_1, 'balance', address(5)) == 1000i128
+    assert invoke_at(token_2, 'balance', address(5)) == 1000i128
+    assert balance_shares(address(5)) == 0i128
+    assert invoke_at(token_1, 'balance', self) == 0i128
+    assert invoke_at(token_2, 'balance', self) == 0i128
+}

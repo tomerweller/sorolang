@@ -3,7 +3,7 @@
 Each library is a `.soro` file. Copy the files your project uses into `packages/`, or check out a Git submodule there. Commit the source or the submodule revision with your project. Soro reads files during compilation and never fetches dependencies.
 
 - [OpenZeppelin](openzeppelin/): contracts and extensions adapted from OpenZeppelin Stellar Contracts v0.8.0 ([MIT license](../examples/openzeppelin/LICENSE)).
-- [Soro](soro/): a fungible token and pause control, composed in [Harbor](../examples/harbor.soro).
+- [Soro](soro/): a fungible token and pause control, composed in [Harbor](../examples/harbor/harbor.soro).
 - [Stellar](../stdlib/stellar/): standard interfaces and authentication schemas shipped with the compiler.
 
 ## Write a library
@@ -29,4 +29,4 @@ Run `soro build main.soro`. Editing `double.soro` takes effect on the next build
 
 Use `module token = "openzeppelin/fungible"()` to import a file with a `contract` wrapper. The parent chooses the policy and public exports. See [modules and policies](../docs/src/content/docs/language/modules.md). Explicit storage keys keep their wire names; implicit keys are prefixed with the alias. Collisions are errors.
 
-`use "openzeppelin/auditor"` brings declarations into the enclosing scope. See the [auditor example](../examples/openzeppelin/auditor.soro) for its authorization hook. Importing a file this way twice in the same scope contributes its members once.
+`use "openzeppelin/auditor"` brings declarations into the enclosing scope. See the [auditor example](../examples/openzeppelin/confidential/auditor.soro) for its authorization hook. Importing a file this way twice in the same scope contributes its members once.

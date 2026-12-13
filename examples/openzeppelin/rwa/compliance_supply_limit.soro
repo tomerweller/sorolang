@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/compliance-supply-limit
+contract SupplyLimit {
+    use "openzeppelin/compliance_supply_limit"
+    use "openzeppelin/access_control"
+    init(admin: Address, manager: Address) {
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
+    }
+    fn authorize(operator: Address) {
+        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        auth operator
+    }
+}

@@ -2,7 +2,7 @@
 title: Cross-contract calls
 ---
 
-```soro example=contract_b.soro
+```soro example=cross_contract/contract_b.soro
 ```
 
 Declare a local `interface` with the expected method signatures. `call Adder(contract).add(x, y)` supplies an `Address`, then the positional arguments. The compiler checks them against the declaration. It does not look up the deployed contract at build time. An ordinary call propagates failures. For a void method use the call as a statement.

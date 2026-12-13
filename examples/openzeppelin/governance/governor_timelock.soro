@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-governor-timelock/governor
+contract GovernorTimelock {
+    module gov = "openzeppelin/governor"()
+    policy gov {
+        always: has_voted, quorum, proposal_state, proposal_snapshot, proposal_deadline,
+            proposal_proposer, propose, cast_vote, queue, execute, cancel
+    }
+    export Governor from gov
+    export timelock from gov
+    init(token_contract: Address, timelock_contract: Address, voting_delay: u32, voting_period: u32, proposal_threshold: u128, quorum: u128) {
+        gov.init("GovernorTimelock", token_contract, some(timelock_contract), voting_delay, voting_period, proposal_threshold, quorum)
+    }
+}

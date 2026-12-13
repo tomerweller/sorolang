@@ -49,7 +49,7 @@ When verifying a caller, [choose a token model by address](/verification/host/#e
 
 `TokenV2` reuses two initialized modules. Its migration adds the old supply to the current one so intervening mints are retained.
 
-```soro example=openzeppelin/upgradeable_v2.soro
+```soro example=openzeppelin/upgradeable/upgradeable_v2.soro
 ```
 
 ## OzNft
@@ -61,12 +61,12 @@ When verifying a caller, [choose a token model by address](/verification/host/#e
 
 ### Sequential IDs
 
-```soro example=openzeppelin/nft_sequential_minting.soro
+```soro example=openzeppelin/nft_sequential_minting/nft_sequential_minting.soro
 ```
 
 ## OzVotes
 
-`"openzeppelin/votes"()` records voting units, delegation and historical checkpoints. Call `transfer_voting_units` from the parent’s mint, transfer and burn operations. An absent sender means minting and an absent recipient means burning. For a worked integration see `examples/openzeppelin/fungible_votes.soro`.
+`"openzeppelin/votes"()` records voting units, delegation and historical checkpoints. Call `transfer_voting_units` from the parent’s mint, transfer and burn operations. An absent sender means minting and an absent recipient means burning. For a worked integration see `examples/openzeppelin/fungible_votes/fungible_votes.soro`.
 
 ```soro api=openzeppelin/votes
 ```
@@ -75,7 +75,7 @@ When verifying a caller, [choose a token model by address](/verification/host/#e
 
 `"openzeppelin/governor"()` tracks proposals, ballots and quorum against a voting token. Pass the voting delay and duration in ledgers. Supply a controller for queued execution or `none::<Address>()` for direct execution. `export Governor` exposes the public operations except the constructor and `timelock` getter.
 
-```soro example=openzeppelin/governor.soro
+```soro example=openzeppelin/governance/governor.soro
 ```
 
 ```soro api=openzeppelin/governor

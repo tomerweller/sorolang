@@ -11,14 +11,14 @@ Soro generates an executable Lean model from the same checked, typed representat
 
 ## 1. Choose the property
 
-```soro example=tallies.soro
+```soro example=tallies/tallies.soro
 ```
 
 `auth user` comes before the read and addition. With a valid `u32` argument, an unauthorized root call should fail **with an authorization error**, even if the addition would overflow. A claim that the call merely fails could pass for the wrong reason.
 
 The companion test checks specific calls and inspects the recorded authorization tree:
 
-```soro example=tallies.test.soro
+```soro example=tallies/tallies.test.soro
 ```
 
 Recording an authorization request does not show that a missing authorization causes rollback. That is the property we will prove.
@@ -31,31 +31,31 @@ From the repository root, use stable Rust and [Lean 4.36.0](https://github.com/l
 cargo build --locked
 export PATH="$PWD/target/debug:$PATH"
 lean --version
-soro lean-assumptions examples/tallies.soro
-mkdir -p target/proof/examples
+soro lean-assumptions examples/tallies/tallies.soro
+mkdir -p target/proof/examples/tallies
 soro lean-host > target/proof/SoroHost.lean
-soro emit-lean examples/tallies.soro --shared > target/proof/examples/tallies.lean
+soro emit-lean examples/tallies/tallies.soro --shared > target/proof/examples/tallies/tallies.lean
 ```
 
-`SoroHost` provides shared values and host operations. The generated file mirrors the source path: `import examples.tallies`. The contract declaration determines the namespace: `open Soro_Tallies`.
+`SoroHost` provides shared values and host operations. The generated file mirrors the source path: `import examples.tallies.tallies`. The contract declaration determines the namespace: `open Soro_Tallies`.
 
 ## 3. Check the companion proof
 
-The repository contains `examples/tallies.spec.lean` beside `examples/tallies.soro`. Compile the two imports and check the proof:
+The repository contains `examples/tallies/tallies.spec.lean` beside `examples/tallies/tallies.soro`. Compile the two imports and check the proof:
 
 ```sh
 (
   cd target/proof
   export LEAN_PATH="$PWD"
   lean -DwarningAsError=true -o SoroHost.olean SoroHost.lean
-  lean -DwarningAsError=true -o examples/tallies.olean examples/tallies.lean
-  lean -DwarningAsError=true ../../examples/tallies.spec.lean
+  lean -DwarningAsError=true -o examples/tallies/tallies.olean examples/tallies/tallies.lean
+  lean -DwarningAsError=true ../../examples/tallies/tallies.spec.lean
 )
 ```
 
-Expect the names `increment_requires_auth` and `failed_increment_rolls_back` followed by their axiom dependencies. Checking the generated `examples/tallies.lean` alone only checks that the model is well-formed.
+Expect the names `increment_requires_auth` and `failed_increment_rolls_back` followed by their axiom dependencies. Checking the generated `examples/tallies/tallies.lean` alone only checks that the model is well-formed.
 
-```lean4 example=tallies.spec.lean
+```lean4 example=tallies/tallies.spec.lean
 ```
 
 ## 4. Read the assumptions
@@ -66,7 +66,7 @@ The second theorem uses `step`, which pairs the result with the committed state.
 
 ## Try your own contract
 
-1. Keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. Run `python3 lean/check.py` from the repository root to regenerate the example models and discover all companion proofs under `examples/`. For example, [the token proof](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_pausable.spec.lean) imports `examples.openzeppelin.fungible_pausable`.
+1. Keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. Run `python3 lean/check.py` from the repository root to regenerate the example models and discover all companion proofs under `examples/`. For example, [the token proof](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) imports `examples.openzeppelin.fungible_pausable.fungible_pausable`.
 2. Start with a concrete successful call. For example, add this check below the `open` line of the Tallies proof and rerun the last command from `target/proof`:
 
    ```lean4
@@ -78,6 +78,6 @@ The second theorem uses `step`, which pairs the result with the committed state.
 
 ## A larger example: pausable tokens
 
-The [token proof](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_pausable.spec.lean) checks the generated model of `PausableToken` with its expanded `OzFungible` ledger. The parent contract sets the pause and mint policies, so the results depend on that composition. Read the [properties and assumptions](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md#openzeppelin-fungible-token) alongside the implementation.
+The [token proof](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) checks the generated model of `PausableToken` with its expanded `OzFungible` ledger. The parent contract sets the pause and mint policies, so the results depend on that composition. Read the [properties and assumptions](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md#openzeppelin-fungible-token) alongside the implementation.
 
-From the repository root, run `soro test examples/openzeppelin/fungible_pausable.soro` for host examples. With Lean 4.36.0 installed, `python3 lean/check.py` regenerates the models and checks the proof. A passing host example demonstrates one execution; the proof covers all inputs satisfying its hypotheses.
+From the repository root, run `soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro` for host examples. With Lean 4.36.0 installed, `python3 lean/check.py` regenerates the models and checks the proof. A passing host example demonstrates one execution; the proof covers all inputs satisfying its hypotheses.

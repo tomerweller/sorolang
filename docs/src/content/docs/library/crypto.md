@@ -26,7 +26,7 @@ The verification calls return void on success and trap on invalid signatures. Th
 
 In a Lean proof, [state which signature results you assume](/verification/host/#cryptography-and-wire-values). Missing facts and invalid signatures have different outcomes.
 
-```soro example=ml_dsa_account.soro
+```soro example=ml_dsa_account/ml_dsa_account.soro
 ```
 
 ## Curve operations
@@ -50,9 +50,9 @@ In a Lean proof, [state which signature results you assume](/verification/host/#
 
 `builtin:poseidon` applies the host permutation. Pass the state, field, width, exponent, full rounds, partial rounds, MDS matrix and round constants in that order.
 
-`builtin:bls_mds3` and `builtin:bls_rounds3` load the bundled width-three BLS parameters. For a worked use, see `examples/privacy_pools.soro`.
+`builtin:bls_mds3` and `builtin:bls_rounds3` load the bundled width-three BLS parameters. For a worked use, see `examples/privacy_pools/privacy_pools.soro`.
 
-`builtin:poseidon2` takes the internal matrix diagonal instead of the MDS matrix. For the width-four BN254 example in `examples/openzeppelin/compliant_token.soro`, `builtin:bn_diag4` supplies the diagonal and `builtin:bn_rounds4` supplies the round constants.
+`builtin:poseidon2` takes the internal matrix diagonal instead of the MDS matrix. For the width-four BN254 example in `examples/openzeppelin/confidential/compliant_token.soro`, `builtin:bn_diag4` supplies the diagonal and `builtin:bn_rounds4` supplies the round constants.
 
 ```soro
 contract Permutation {

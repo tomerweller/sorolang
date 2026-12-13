@@ -1,0 +1,22 @@
+// Soro original: https://github.com/tomerweller/sorolang/blob/8c57636c7df39298a365bd873134497e91f86862/examples/harbor.soro
+contract Harbor {
+    error Paused = 10
+    module control = "soro/pause"()
+    module token = "soro/fungible"()
+
+    policy control { always: pause, unpause }
+    policy token {
+        when !paused() else Paused: mint, transfer, transfer_from, burn, burn_from
+        always: approve
+    }
+    init(admin: Address, initial: i128) {
+        control.init(admin)
+        token.init(admin, initial)
+    }
+    export paused from control
+    export pause from control
+    export unpause from control
+    export SEP41 from token
+    export total_supply from token
+    export mint from token
+}

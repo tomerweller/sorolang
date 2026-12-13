@@ -1,0 +1,21 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/ownable
+
+test "examples/ownable::test::non_owner_cannot_increment" {
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1)) == unit
+    deploy(address(2), "../../../tests/fixtures/approving_account.soro")
+    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000200000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f00000009696e6372656d656e740000000000000000000000"))
+    assert fails(increment()) == xdr("000000020000000900000006")
+    mock_auth()
+}
+
+test "examples/ownable::test::owner_can_increment" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    deploy(address(1), "../../../tests/fixtures/approving_account.soro")
+    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d271100000009696e6372656d656e740000000000000000000000"))
+    assert increment() == 1i32
+}

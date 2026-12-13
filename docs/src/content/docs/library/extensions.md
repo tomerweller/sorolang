@@ -6,7 +6,7 @@ Use `use` inside a contract to bring in a source implementation. An extension co
 
 For example, this auditor stores and validates Grumpkin keys. The contract decides which operators can register and rotate them. `openzeppelin/auditor` calls `authorize`, and `openzeppelin/access_control` provides the `roles` module and exports the role-management API.
 
-```soro example=openzeppelin/auditor.soro
+```soro example=openzeppelin/confidential/auditor.soro
 ```
 
 Review the public methods and required hooks before composing extensions. A missing hook fails type checking; a hook that omits `auth` can leave an operation unprotected. Copy the [OpenZeppelin source directory](https://github.com/tomerweller/sorolang/tree/main/packages/openzeppelin) into `packages/openzeppelin/`. The examples below use OpenZeppelin Stellar Contracts v0.8.0 storage keys.
@@ -21,9 +21,9 @@ Review the public methods and required hooks before composing extensions. A miss
 
 ## Tokens
 
-`openzeppelin/voting_token` combines ownership, balances and voting checkpoints. The constructor sets metadata and initializes each module. Burns are optional; the [voting token example](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_votes.soro) updates voting units when burning.
+`openzeppelin/voting_token` combines ownership, balances and voting checkpoints. The constructor sets metadata and initializes each module. Burns are optional; the [voting token example](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_votes/fungible_votes.soro) updates voting units when burning.
 
-```soro example=openzeppelin/governance_token.soro
+```soro example=openzeppelin/governance/governance_token.soro
 ```
 
 ```soro api=openzeppelin/voting_token
@@ -51,7 +51,7 @@ Review the public methods and required hooks before composing extensions. A miss
 
 The multisig extension uses the SDK account schemas and signer checks. The constructor creates the default rule. The policy examples supply their own enforcement and removal methods.
 
-```soro example=openzeppelin/multisig_account.soro
+```soro example=openzeppelin/multisig_smart_account/multisig_account.soro
 ```
 
 ```soro api=openzeppelin/multisig_account

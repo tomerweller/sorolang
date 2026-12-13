@@ -2,7 +2,7 @@
 title: Records, enums and unions
 ---
 
-```soro example=records.soro
+```soro example=records/records.soro
 ```
 
 ## Records and tuple structs

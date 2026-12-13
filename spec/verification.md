@@ -8,10 +8,10 @@ From the repository root with Rust, Python 3 and Lean 4.36.0 on `PATH`:
 ```sh
 python3 lean/check.py
 # After editing just the proof, recheck it against the generated model:
-LEAN_PATH=target/lean lean -DwarningAsError=true examples/tallies.spec.lean
+LEAN_PATH=target/lean lean -DwarningAsError=true examples/tallies/tallies.spec.lean
 ```
 
-[tallies.spec.lean](../examples/tallies.spec.lean) imports `examples.tallies` and opens
+[tallies.spec.lean](../examples/tallies/tallies.spec.lean) imports `examples.tallies.tallies` and opens
 `Soro` and `Soro_Tallies`. It proves denial for every in-range increment by a user
 outside the allow-list on a root call with no custom policy or credentials, and rollback for every failed
 increment. Regenerate the model and `.olean` whenever the source changes.
@@ -47,8 +47,8 @@ for other proof rules and how to rerun one companion file.
 
 ## OpenZeppelin fungible token
 
-[fungible_pausable.spec.lean](../examples/openzeppelin/fungible_pausable.spec.lean) verifies the generated
-[PausableToken](../examples/openzeppelin/fungible_pausable.soro) model, including
+[fungible_pausable.spec.lean](../examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) verifies the generated
+[PausableToken](../examples/openzeppelin/fungible_pausable/fungible_pausable.soro) model, including
 the [OzFungible ledger](../packages/openzeppelin/fungible.soro) expanded by the compiler.
 The parent chooses mint authority and pause rules. Those claims do not apply
 to other compositions or to the module's internal untracked operations.
@@ -83,8 +83,8 @@ fails. Signatures and host execution remain subject to the model assumptions
 below. This specification is for Soro's port, not a certification of upstream Rust.
 
 Run `python3 lean/check.py` to regenerate and check the proofs. To iterate
-after generation, run `LEAN_PATH=target/lean lean -DwarningAsError=true examples/openzeppelin/fungible_pausable.spec.lean`.
-For the corresponding host tests use `soro test examples/openzeppelin/fungible_pausable.soro`.
+after generation, run `LEAN_PATH=target/lean lean -DwarningAsError=true examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`.
+For the corresponding host tests use `soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro`.
 
 ## Execution
 
@@ -124,7 +124,7 @@ For an action `a := entry_increment user amount` and a state `s`:
 
 ## Interpreting Soroban
 
-Run `soro lean-assumptions examples/swap.soro` for a static inventory, also
+Run `soro lean-assumptions examples/swap/swap.soro` for a static inventory, also
 included in the emitted source. This lists dependencies across all branches;
 it does not certify which assumptions a particular proof uses. Record your
 bindings and economic hypotheses in Lean and inspect the theorem statement

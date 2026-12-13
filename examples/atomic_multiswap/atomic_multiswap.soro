@@ -1,0 +1,35 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/atomic_multiswap
+contract Matcher {
+    struct SwapSpec { address: Address, amount: i128, min_recv: i128 }
+    struct Book { market: Address, x: Address, y: Address, orders: Vec<SwapSpec> }
+    struct Scan { book: Book, ask: SwapSpec, filled: bool }
+    interface Market {
+        fn swap(a: Address, b: Address, x: Address, y: Address, offer: i128, min_b: i128, bid: i128, min_a: i128)
+    }
+
+    pub fn multi_swap(swap_contract: Address, token_a: Address, token_b: Address,
+                      swaps_a: Vec<SwapSpec>, swaps_b: Vec<SwapSpec>) {
+        let remaining = fold(swaps_a, Book(swap_contract, token_a, token_b, swaps_b), settle)
+    }
+    fn settle(book: Book, ask: SwapSpec, index: u32) -> Book {
+        return fold(book.orders, Scan(book, ask, false), attempt).book
+    }
+    fn attempt(scan: Scan, bid: SwapSpec, index: u32) -> Scan {
+        let ask = scan.ask
+        return if scan.filled || ask.amount < bid.min_recv || ask.min_recv > bid.amount {
+            scan
+        } else { execute(scan, bid, index) }
+    }
+    fn execute(scan: Scan, bid: SwapSpec, index: u32) -> Scan {
+        let book = scan.book
+        let ask = scan.ask
+        return match try call Market(book.market).swap(ask.address, bid.address, book.x, book.y,
+            ask.amount, ask.min_recv, bid.amount, bid.min_recv) {
+            Ok => Scan(Book(book.market, book.x, book.y, remove(book.orders, index)), ask, true),
+            ContractError => scan,
+            InvokeError => scan,
+            DecodeError => abort(scan)
+        }
+    }
+    fn abort(scan: Scan) -> Scan { check false else trap return scan }
+}

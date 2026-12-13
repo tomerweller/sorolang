@@ -2,7 +2,7 @@
 title: Modules and policies
 ---
 
-```soro example=harbor.soro
+```soro example=harbor/harbor.soro
 ```
 
 `module token = "soro/fungible"()` expands a local implementation into this contract. It shares the host invocation and needs no separate deployment. `Harbor` pauses transfers, burns and minting while still allowing approvals.

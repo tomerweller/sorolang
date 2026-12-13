@@ -43,9 +43,9 @@ Put tests after the contract or in `main.test.soro` beside `main.soro`. The CLI 
 From the repository root, try:
 
 ```sh
-soro test examples/tallies.soro
-soro test examples/contract_b.soro
-soro test examples/openzeppelin/fungible_pausable.soro
+soro test examples/tallies/tallies.soro
+soro test examples/cross_contract/contract_b.soro
+soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro
 ```
 
 Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `helper:init` first if the constructor needs arguments. A companion file may start with `protocol 28` on its own first line to compile that suite and its dependencies for the older protocol. Otherwise the target is 30.
@@ -102,7 +102,7 @@ test "counts in order" {
 | `helper:logs` | Read log entries as emitter and log data |
 | `helper:diagnostic` | Check whether any diagnostic contains the text |
 
-Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/logging.test.soro).
+Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/modular_account/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/logging/logging.test.soro).
 
 ## Storage and ledger
 

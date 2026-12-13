@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/pausable
+contract Pausable {
+    instance admin: Address key ['Owner']
+    instance count: i32 key ['Counter']
+    instance stopped: bool key ['Paused']
+    error Unauthorized = 1
+    error EnforcedPause = 1000
+    error ExpectedPause = 1001
+
+    init(owner: Address) {
+        admin = owner
+        count = 0i32
+    }
+    pub view fn paused() -> bool { return stopped ?? false }
+    fn authorize(caller: Address) {
+        auth caller
+        check caller == (require admin else trap) else Unauthorized
+    }
+    pub fn pause(caller: Address) {
+        authorize(caller)
+        check !paused() else EnforcedPause
+        stopped = true
+        emit(topics: ['paused'])
+    }
+    pub fn unpause(caller: Address) {
+        authorize(caller)
+        check paused() else ExpectedPause
+        stopped = false
+        emit(topics: ['unpaused'])
+    }
+    pub fn increment() -> i32 {
+        check !paused() else EnforcedPause
+        let next = (require count else trap) + 1i32
+        count = next
+        return next
+    }
+    pub fn emergency_reset() {
+        check paused() else ExpectedPause
+        count = 0i32
+    }
+}

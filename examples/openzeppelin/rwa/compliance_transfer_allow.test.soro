@@ -1,0 +1,83 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/compliance-transfer-allow
+
+test "examples/rwa/compliance-transfer-allow::test::allow_and_disallow_user_round_trip" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert is_user_allowed(address(3), address(4)) == false
+    assert allow_user(address(3), address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('user_allowed', address(3)), map('user', address(4))))
+    assert is_user_allowed(address(3), address(4)) == true
+    assert disallow_user(address(3), address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('user_disallowed', address(3)), map('user', address(4))))
+    assert is_user_allowed(address(3), address(4)) == false
+}
+
+test "examples/rwa/compliance-transfer-allow::test::allow_user_requires_manager_auth" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert allow_user(address(3), address(4), address(2)) == unit
+    assert auths() == vec(vec(address(2), vec(self, 'allow_user', vec(address(3), address(4), address(2)), vec())))
+    assert events() == vec(vec(self, vec('user_allowed', address(3)), map('user', address(4))))
+}
+
+test "examples/rwa/compliance-transfer-allow::test::batch_allow_and_disallow_users_work" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert batch_allow_users(address(3), vec(address(4), address(5)), address(2)) == unit
+    assert events() == vec(vec(self, vec('user_allowed', address(3)), map('user', address(4))), vec(self, vec('user_allowed', address(3)), map('user', address(5))))
+    assert is_user_allowed(address(3), address(4)) == true
+    assert is_user_allowed(address(3), address(5)) == true
+    assert batch_disallow_users(address(3), vec(address(4), address(5)), address(2)) == unit
+    assert events() == vec(vec(self, vec('user_disallowed', address(3)), map('user', address(4))), vec(self, vec('user_disallowed', address(3)), map('user', address(5))))
+    assert is_user_allowed(address(3), address(4)) == false
+    assert is_user_allowed(address(3), address(5)) == false
+}
+
+test "examples/rwa/compliance-transfer-allow::test::name_returns_module_identifier" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert name() == "TransferAllowModule"
+}
+
+test "examples/rwa/compliance-transfer-allow::test::on_created_always_allows" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert on_created(map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 10i128, address(3)) == unit
+}
+
+test "examples/rwa/compliance-transfer-allow::test::on_transfer_checks_sender_then_recipient" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert allow_user(address(3), address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('user_allowed', address(3)), map('user', address(4))))
+    assert on_transfer(map('address', address(4), 'balance', 0i128, 'frozen', 0i128), map('address', address(5), 'balance', 0i128, 'frozen', 0i128), 10i128, vec('Standard'), address(3)) == unit
+    assert on_transfer(map('address', address(5), 'balance', 0i128, 'frozen', 0i128), map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 10i128, vec('Standard'), address(3)) == unit
+}
+
+test "examples/rwa/compliance-transfer-allow::test::on_transfer_forced_is_exempt_from_policy" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert on_transfer(map('address', address(4), 'balance', 0i128, 'frozen', 0i128), map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 10i128, vec('Forced'), address(3)) == unit
+}
+
+test "examples/rwa/compliance-transfer-allow::test::on_transfer_panics_when_neither_party_allowlisted" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert fails(on_transfer(map('address', address(4), 'balance', 0i128, 'frozen', 0i128), map('address', address(4), 'balance', 0i128, 'frozen', 0i128), 10i128, vec('Standard'), address(3))) == error(388)
+}
+
+test "examples/rwa/compliance-transfer-allow::test::set_and_get_compliance_address_round_trip" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert get_compliance_address(address(3)) == address(4)
+}
+
+test "examples/rwa/compliance-transfer-allow::test::set_compliance_address_requires_admin_auth" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert auths() == vec(vec(address(1), vec(self, 'set_compliance_address', vec(address(3), address(4), address(1)), vec())))
+}

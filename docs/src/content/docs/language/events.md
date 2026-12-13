@@ -2,7 +2,7 @@
 title: Events and errors
 ---
 
-```soro example=events.soro
+```soro example=events/events.soro
 ```
 
 ## Emit an event
@@ -36,13 +36,13 @@ Write `///` lines or a `/** … */` block before a public function, constructor,
 Inspect the embedded `contractspecv0` entries with the Stellar CLI:
 
 ```sh
-soro build examples/events.soro
-stellar contract info interface --wasm examples/events.wasm --output json
+soro build examples/events/events.soro
+stellar contract info interface --wasm examples/events/events.wasm --output json
 ```
 
 ## Reject an invocation
 
-```soro example=errors.soro
+```soro example=errors/errors.soro
 ```
 
 `error LimitReached = 1` assigns a contract error a `u32` code. Names and codes must each be unique across the expanded contract. The sixth increment fails before the write. Failed invocations do not commit their ledger changes.

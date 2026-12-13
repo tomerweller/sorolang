@@ -1,3 +1,4 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/groth16_verifier/contracts/bls12_381_verifier
 contract Groth16Verifier {
     error MalformedVerifyingKey = 0
     struct VerificationKey { alpha: Bytes96, beta: Bytes192, gamma: Bytes192, delta: Bytes192, ic: Vec<Bytes96> }

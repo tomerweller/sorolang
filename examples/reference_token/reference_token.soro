@@ -1,0 +1,124 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/token
+// Mirrors the pinned Stellar token's metadata, TTL and storage choices.
+contract ReferenceToken {
+    struct TokenMetadata { decimal: u32, name: String, symbol: String }
+    struct AllowanceDataKey { from: Address, spender: Address }
+    struct AllowanceValue { amount: i128, live_until_ledger: u32 }
+    event MintWithAmountOnly('mint') single { topic to: Address, amount: i128 }
+    event SetAdmin('set_admin') single { topic admin: Address, new_admin: Address }
+    event Burn('burn') single { topic from: Address, amount: i128 }
+    event Approve('approve') vec {
+        topic from: Address, topic spender: Address, amount: i128, live_until_ledger: u32
+    }
+    event Transfer('transfer') {
+        topic from: Address, topic to: Address, to_muxed_id: Option<u64>, amount: i128
+    }
+    instance owner: Address key ['Admin']
+    instance metadata: TokenMetadata key 'METADATA'
+    persistent balances[Address]: i128 key 'Balance'
+    temporary approvals[AllowanceDataKey]: AllowanceValue key 'Allowance'
+
+    init(admin: Address, decimal: u32, name: String, symbol: String) {
+        check decimal <= 18 else "Decimal must not be greater than 18"
+        owner = admin
+        metadata = TokenMetadata(decimal, name, symbol)
+    }
+    pub view fn decimals() -> u32 { return (require metadata else trap).decimal }
+    pub view fn name() -> String { return (require metadata else trap).name }
+    pub view fn symbol() -> String { return (require metadata else trap).symbol }
+    fn renew() { extend instance(threshold: 103680, to: 120960) }
+    fn renew_balance(id: Address) { extend balances[id](threshold: 501120, to: 518400) }
+    fn read(id: Address) -> i128 {
+        if present(balances[id]) { renew_balance(id) }
+        return balances[id] ?? 0i128
+    }
+    fn credit(to: Address, amount: i128) {
+        balances[to] = read(to) + amount
+        renew_balance(to)
+    }
+    fn debit(from: Address, amount: i128) {
+        let funds = read(from)
+        check funds >= amount else "insufficient balance"
+        balances[from] = funds - amount
+        renew_balance(from)
+    }
+    pub fn balance(id: Address) -> i128 {
+        renew()
+        return read(id)
+    }
+    pub fn mint(to: Address, amount: i128) {
+        check amount >= 0i128 else trap
+        auth require owner else trap
+        renew()
+        credit(to, amount)
+        emit MintWithAmountOnly(to, amount)
+    }
+    pub fn set_admin(new_admin: Address) {
+        let admin = require owner else trap
+        auth admin
+        renew()
+        owner = new_admin
+        emit SetAdmin(admin, new_admin)
+    }
+    pub view fn get_allowance(from: Address, spender: Address) -> Option<AllowanceValue> {
+        return optional(approvals[AllowanceDataKey(from, spender)])
+    }
+    fn extend_grant(key: AllowanceDataKey, expiry: u32) {
+        let live = expiry - ledger_sequence
+        extend approvals[key](threshold: live, to: live)
+    }
+    fn grant(key: AllowanceDataKey, amount: i128, expiry: u32) {
+        check amount == 0i128 || expiry >= ledger_sequence else trap
+        approvals[key] = AllowanceValue(amount, expiry)
+        if amount > 0i128 { extend_grant(key, expiry) }
+    }
+    view fn available(g: AllowanceValue) -> i128 {
+        return if g.live_until_ledger < ledger_sequence { 0i128 } else { g.amount }
+    }
+    pub fn allowance(from: Address, spender: Address) -> i128 {
+        renew()
+        return available(approvals[AllowanceDataKey(from, spender)] ?? AllowanceValue(0i128, 0))
+    }
+    pub fn approve(from: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+        auth from
+        check amount >= 0i128 else trap
+        renew()
+        grant(AllowanceDataKey(from, spender), amount, live_until_ledger)
+        emit Approve(from, spender, amount, live_until_ledger)
+    }
+    fn spend(from: Address, spender: Address, amount: i128) {
+        auth spender
+        check amount >= 0i128 else trap
+        renew()
+        let key = AllowanceDataKey(from, spender)
+        let g = approvals[key] ?? AllowanceValue(0i128, 0)
+        check available(g) >= amount else "insufficient allowance"
+        if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) }
+        debit(from, amount)
+    }
+    fn take(from: Address, amount: i128) {
+        auth from
+        check amount >= 0i128 else trap
+        renew()
+        debit(from, amount)
+    }
+    pub fn transfer(from: Address, to_muxed: MuxedAddress, amount: i128) {
+        take(from, amount)
+        let to = address(to_muxed)
+        credit(to, amount)
+        emit Transfer(from, to, muxed_id(to_muxed), amount)
+    }
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+        spend(from, spender, amount)
+        credit(to, amount)
+        emit Transfer(from, to, none::<u64>(), amount)
+    }
+    pub fn burn(from: Address, amount: i128) {
+        take(from, amount)
+        emit Burn(from, amount)
+    }
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
+        spend(from, spender, amount)
+        emit Burn(from, amount)
+    }
+}

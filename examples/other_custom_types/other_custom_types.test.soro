@@ -1,0 +1,6 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/other_custom_types
+test "other_custom_types::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert u32_fail_on_even(1) == 1
+}

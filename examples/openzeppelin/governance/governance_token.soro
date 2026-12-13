@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-governor/token
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-governor-timelock/token
+// Both v0.8.0 fungible-governor examples use the same token implementation.
+contract GovernanceToken {
+    use "openzeppelin/voting_token"
+    init(owner: Address) {
+        token.init()
+        votes.init()
+        token.set_metadata(7, "Governance Token", "GOV")
+        owner_role.init(owner)
+    }
+}

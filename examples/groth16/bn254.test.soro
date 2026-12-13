@@ -1,5 +1,7 @@
 protocol 28
 
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/groth16_verifier/contracts/bn254_verifier
+
 test "groth16_verifier/contracts/bn254_verifier::rejects_gnark_fixture_with_wrong_public_signal" {
     mock_auth()
     assert init() == unit

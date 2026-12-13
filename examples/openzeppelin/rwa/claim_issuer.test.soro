@@ -1,0 +1,89 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/claim-issuer
+
+test "examples/rwa/claim-issuer::test::allow_key_and_remove_key_works" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    mock(address(3), 'has_claim_topic', vec(self, 1), true)
+    assert allow_key(hex("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"), address(3), 1) == unit
+    assert remove_key(hex("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"), address(3), 1) == unit
+    assert events() == vec(vec(self, vec('key_removed', hex("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c")), map('claim_topic', 1, 'registry', address(3), 'scheme', 101)))
+}
+
+test "examples/rwa/claim-issuer::test::allow_key_duplicate_panics" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    mock(address(3), 'has_claim_topic', vec(self, 1), true)
+    assert allow_key(hex("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"), address(3), 1) == unit
+    mock(address(3), 'has_claim_topic', vec(self, 1), true)
+    assert fails(allow_key(hex("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"), address(3), 1)) == error(352)
+}
+
+test "examples/rwa/claim-issuer::test::allow_key_for_unregistered_topic_panics" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    mock(address(3), 'has_claim_topic', vec(self, 99), false)
+    assert fails(allow_key(hex("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"), address(3), 99)) == error(354)
+}
+
+test "examples/rwa/claim-issuer::test::is_claim_valid_after_remove_key_panics" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    mock(address(3), 'has_claim_topic', vec(self, 1), true)
+    assert allow_key(hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61"), address(3), 1) == unit
+    assert remove_key(hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61"), address(3), 1) == unit
+    assert events() == vec(vec(self, vec('key_removed', hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61")), map('claim_topic', 1, 'registry', address(3), 'scheme', 101)))
+    assert fails(is_claim_valid(address(5), 1, 101, hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d612bd02c74b7aaa0e51c3a1aa9985f34f0f2b6e556425176fe1f667b025738b26ed8690332c70fd9787cbb9d4279b5756722c944899b8bab783083ff9c8b70cf01"), hex("000000000000000000000000000003e80102030405"))) == error(354)
+}
+
+test "examples/rwa/claim-issuer::test::is_claim_valid_expired_claim_panics" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    mock(address(3), 'has_claim_topic', vec(self, 1), true)
+    assert allow_key(hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61"), address(3), 1) == unit
+    ledger(0, 600u64)
+    assert fails(is_claim_valid(address(5), 1, 101, hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61b0dd5bfba547ef1bf1b91e470e3387f81b7cf0f03e66b17fc2d9ff94d6e24b305f89d65845086e15e06d3657d46af14b346b99ff68b20d5b8aac9dbd7fec0e05"), hex("000000000000006400000000000001f4010203"))) == error(354)
+}
+
+test "examples/rwa/claim-issuer::test::is_claim_valid_sig_data_too_short_panics" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    assert fails(is_claim_valid(address(5), 1, 101, hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("000000000000000000000000000003e80102030405"))) == error(350)
+}
+
+test "examples/rwa/claim-issuer::test::is_claim_valid_unauthorized_key_panics" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    assert fails(is_claim_valid(address(5), 1, 101, hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d612bd02c74b7aaa0e51c3a1aa9985f34f0f2b6e556425176fe1f667b025738b26ed8690332c70fd9787cbb9d4279b5756722c944899b8bab783083ff9c8b70cf01"), hex("000000000000000000000000000003e80102030405"))) == error(354)
+}
+
+test "examples/rwa/claim-issuer::test::is_claim_valid_works" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    mock(address(3), 'has_claim_topic', vec(self, 1), true)
+    assert allow_key(hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61"), address(3), 1) == unit
+    assert is_claim_valid(address(5), 1, 101, hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d612bd02c74b7aaa0e51c3a1aa9985f34f0f2b6e556425176fe1f667b025738b26ed8690332c70fd9787cbb9d4279b5756722c944899b8bab783083ff9c8b70cf01"), hex("000000000000000000000000000003e80102030405")) == unit
+}
+
+test "examples/rwa/claim-issuer::test::is_claim_valid_wrong_scheme_panics" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    assert fails(is_claim_valid(address(5), 1, 999, hex("197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d6100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), hex("000000000000000000000000000003e80102030405"))) == error(350)
+}
+
+test "examples/rwa/claim-issuer::test::remove_nonexistent_key_panics" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    assert fails(remove_key(hex("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"), address(3), 1)) == error(353)
+}

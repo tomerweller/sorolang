@@ -1,3 +1,0 @@
-contract Logging {
-    pub fn hello(value: Symbol) { log("Hello {}", value) }
-}

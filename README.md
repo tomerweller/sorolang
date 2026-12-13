@@ -58,7 +58,7 @@ test "increments persist" {
 
 `count ?? 0` reads the stored count or starts at zero if the entry is absent. Each call saves the new count and asks the host to extend the contract’s lifetime. Calls in one test share state; each test starts with a fresh host.
 
-Try the [per-user counter](examples/tallies.soro), which requires each user to authorize changes to their own total, or follow the [testnet deployment guide](https://tomerweller.com/sorolang/start/).
+Try the [per-user counter](examples/tallies/tallies.soro), which requires each user to authorize changes to their own total, or follow the [testnet deployment guide](https://tomerweller.com/sorolang/start/).
 
 You can also inspect a [counter deployment on testnet](https://stellar.expert/explorer/testnet/tx/5b294069b3ee22682767acccbc056bcf8257819bce154369d7c66c3484f7fa4a) and the two calls that returned [1](https://stellar.expert/explorer/testnet/tx/d752424dfe08b572ac9f1b75299c83f8624564a9f491ba79dc5723c0a58fb025) and [2](https://stellar.expert/explorer/testnet/tx/13ea2fad60769e8c095f6b9597ec29817b80034c66f9bb244aaf332d1d7dd7f4).
 
@@ -68,7 +68,7 @@ Run `soro --help` for commands and flags, or read the [CLI reference](https://to
 
 ## Testing contracts
 
-`soro test examples/tallies.soro` runs the [tests beside the contract](examples/tallies.test.soro). Pass the contract path, not the `.test.soro` file. [Native Soro tests](docs/src/content/docs/testing.md) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage, and check events.
+`soro test examples/tallies/tallies.soro` runs the [tests beside the contract](examples/tallies/tallies.test.soro). Pass the contract path, not the `.test.soro` file. [Native Soro tests](docs/src/content/docs/testing.md) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage, and check events.
 
 Run `cargo test --locked --test upstream` to execute the [imported cases](conformance/README.md#native-soro-tests) without downloading upstream projects.
 
@@ -76,12 +76,12 @@ Run `cargo test --locked --test upstream` to execute the [imported cases](confor
 
 | Task | Source |
 | --- | --- |
-| Authorize both sides of a trade | [Atomic swap](examples/swap.soro) |
-| Add a pause policy to a token | [Fungible token](examples/token.soro) · [Pausable token](examples/harbor.soro) |
-| Manage liquidity and lending | [Liquidity pool](examples/liquidity_pool.soro) · [Blend lending contracts](examples/blend/) |
-| Implement account policies | [Weighted multisig](examples/openzeppelin/weighted_threshold_policy.soro) · [Spending limits](examples/openzeppelin/spending_limit_policy.soro) · [WebAuthn](examples/openzeppelin/webauthn_verifier.soro) |
-| Preserve balances across an upgrade | [Token migration](examples/openzeppelin/upgradeable_v2.soro) |
-| Track voting power over time | [Voting checkpoints](packages/openzeppelin/votes.soro) · [Governor](examples/openzeppelin/governor.soro) |
+| Authorize both sides of a trade | [Atomic swap](examples/swap/swap.soro) |
+| Add a pause policy to a token | [Fungible token](examples/token/token.soro) · [Pausable token](examples/harbor/harbor.soro) |
+| Manage liquidity and lending | [Liquidity pool](examples/liquidity_pool/liquidity_pool.soro) · [Blend lending contracts](examples/blend/) |
+| Implement account policies | [Weighted multisig](examples/openzeppelin/multisig_smart_account/weighted_threshold_policy.soro) · [Spending limits](examples/openzeppelin/multisig_smart_account/spending_limit_policy.soro) · [WebAuthn](examples/openzeppelin/multisig_smart_account/webauthn_verifier.soro) |
+| Preserve balances across an upgrade | [Token migration](examples/openzeppelin/upgradeable/upgradeable_v2.soro) |
+| Track voting power over time | [Voting checkpoints](packages/openzeppelin/votes.soro) · [Governor](examples/openzeppelin/governance/governor.soro) |
 
 Browse [all examples](examples/) and [source packages](packages/). Use `use "stellar/token"` to call a token, `module token = "soro/fungible"()` to implement one, or `module token = "openzeppelin/fungible"()` for OpenZeppelin-compatible storage. The [design proposal](reports/Designing%20Soro%20for%20Stellar.md) also describes proposed syntax; use the reference and examples for what works today.
 
@@ -89,10 +89,10 @@ Browse [all examples](examples/) and [source packages](packages/). Use `use "ste
 
 Can an unauthorized caller change a tally? Soro generates an executable model from the checked contract. Write properties in a separate Lean 4 file, without adding annotations to the contract. Lean is optional for ordinary builds.
 
-Keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. The [Tallies proof](examples/tallies.spec.lean) checks authorization and rollback. The [OpenZeppelin token proof](examples/openzeppelin/fungible_pausable.spec.lean) checks that all balances sum to total supply. To discover and check the proofs, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
+Keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. The [Tallies proof](examples/tallies/tallies.spec.lean) checks authorization and rollback. The [OpenZeppelin token proof](examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) checks that all balances sum to total supply. To discover and check the proofs, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
 
 ```sh
-soro lean-assumptions examples/tallies.soro
+soro lean-assumptions examples/tallies/tallies.soro
 python3 lean/check.py
 ```
 

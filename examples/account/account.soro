@@ -1,0 +1,53 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/account
+contract Account {
+    error NotEnoughSigners = 1
+    error NegativeAmount = 2
+    error BadSignatureOrder = 3
+    error UnknownSigner = 4
+    struct AccSignature { public_key: Bytes32, signature: Bytes64 }
+    struct Verification { payload: Bytes32, signatures: Vec<AccSignature> }
+    struct ContractContext { contract: Address, fn_name: Symbol, args: Vec<Val> }
+    instance signers[Bytes32]: Unit key 'Signer'
+    instance count: u32 key ['SignerCnt']
+    instance limits[Address]: i128 key 'SpendLimit'
+
+    init(keys: Vec<Bytes32>) {
+        count = fold(keys, 0, register)
+    }
+    fn register(n: u32, key: Bytes32, index: u32) -> u32 {
+        signers[key] = unit
+        return n + 1
+    }
+    pub fn add_limit(token: Address, limit: i128) {
+        auth self
+        limits[token] = limit
+    }
+    pub fn __check_auth(signature_payload: Bytes32, signatures: Vec<AccSignature>, auth_context: Vec<Val>) {
+        let verified = fold(signatures, Verification(signature_payload, signatures), verify)
+        let all = len(verified.signatures) == (require count else trap)
+        let remaining = if all { empty_map::<Address,i128>() } else { fold(auth_context, empty_map::<Address,i128>(), authorize) }
+    }
+    fn verify(v: Verification, sig: AccSignature, i: u32) -> Verification {
+        check i == 0 || get(v.signatures, i - 1).public_key < sig.public_key else BadSignatureOrder
+        check present(signers[sig.public_key]) else UnknownSigner
+        verify_ed25519(sig.public_key, v.payload, sig.signature)
+        return v
+    }
+    fn authorize(left: Map<Address,i128>, raw: Val, i: u32) -> Map<Address,i128> {
+        let ctx = decode::<Vec<Val>>(raw)
+        check decode::<Symbol>(get(ctx, 0)) == 'Contract' else NotEnoughSigners
+        let call_ctx = decode::<ContractContext>(get(ctx, 1))
+        check call_ctx.contract != self else NotEnoughSigners
+        let method = call_ctx.fn_name
+        let spend = method == 'transfer' || method == 'approve' || method == 'burn'
+        return if spend && present(limits[call_ctx.contract]) {
+            charge(left, call_ctx.contract, decode::<i128>(get(call_ctx.args, 2)))
+        } else { left }
+    }
+    fn charge(left: Map<Address,i128>, token: Address, spent: i128) -> Map<Address,i128> {
+        let available = lookup(left, token, require limits[token] else trap)
+        check spent >= 0i128 else NegativeAmount
+        check spent <= available else NotEnoughSigners
+        return put(left, token, available - spent)
+    }
+}

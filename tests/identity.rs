@@ -35,31 +35,34 @@ fn signed_claim_survives_wallet_recovery_but_not_key_removal() {
     let wasm = |src| soro::compile(src).unwrap();
     let registry = e.register(
         wasm(include_str!(
-            "../examples/openzeppelin/identity_registry.soro"
+            "../examples/openzeppelin/rwa/identity_registry.soro"
         ))
         .as_slice(),
         (&admin, &manager),
     );
     let topics = e.register(
         wasm(include_str!(
-            "../examples/openzeppelin/claim_topics_and_issuers.soro"
+            "../examples/openzeppelin/rwa/claim_topics_and_issuers.soro"
         ))
         .as_slice(),
         (&admin, &manager),
     );
     let verifier = e.register(
         wasm(include_str!(
-            "../examples/openzeppelin/identity_verifier.soro"
+            "../examples/openzeppelin/rwa/identity_verifier.soro"
         ))
         .as_slice(),
         (&admin, &manager, &registry, &topics),
     );
     let identity = e.register(
-        wasm(include_str!("../examples/openzeppelin/identity.soro")).as_slice(),
+        wasm(include_str!("../examples/openzeppelin/rwa/identity.soro")).as_slice(),
         (&wallet,),
     );
     let issuer = e.register(
-        wasm(include_str!("../examples/openzeppelin/claim_issuer.soro")).as_slice(),
+        wasm(include_str!(
+            "../examples/openzeppelin/rwa/claim_issuer.soro"
+        ))
+        .as_slice(),
         (&admin,),
     );
     let invoke = |id, name, args| e.invoke_contract::<()>(id, &Symbol::new(&e, name), args);
@@ -121,11 +124,11 @@ fn signed_claim_survives_wallet_recovery_but_not_key_removal() {
     );
     invoke(&verifier, "verify_identity", (&wallet,).into_val(&e));
     let compliance = e.register(
-        wasm(include_str!("../examples/openzeppelin/compliance.soro")).as_slice(),
+        wasm(include_str!("../examples/openzeppelin/rwa/compliance.soro")).as_slice(),
         (&admin, &manager),
     );
     let token = e.register(
-        wasm(include_str!("../examples/openzeppelin/rwa_token.soro")).as_slice(),
+        wasm(include_str!("../examples/openzeppelin/rwa/rwa_token.soro")).as_slice(),
         (
             String::from_str(&e, "Real asset"),
             String::from_str(&e, "RWA"),

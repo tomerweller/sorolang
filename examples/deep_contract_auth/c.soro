@@ -1,3 +1,4 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/deep_contract_auth
 contract ContractC {
     pub fn authorized_fn_c(authorizer: Address) { auth authorizer }
 }

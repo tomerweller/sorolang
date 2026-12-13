@@ -1,0 +1,11 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/auth
+test "auth::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert increment(address(2), 5) == 5
+    assert auths() == vec(vec(address(2), vec(self, 'increment', vec(address(2), 5), vec())))
+    assert increment(address(2), 2) == 7
+    assert increment(address(3), 1) == 1
+    assert increment(address(2), 3) == 10
+    assert increment(address(3), 4) == 5
+}

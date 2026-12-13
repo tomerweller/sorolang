@@ -1,0 +1,217 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-vault
+
+test "examples/fungible-vault::test::test_conversion_functions" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 6) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert convert_to_shares(1000000000000000000i128) == 1000000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert convert_to_assets(1000000000000000000000000i128) == 1000000000000000000i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert preview_deposit(1000000000000000000i128) == 1000000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert preview_mint(1000000000000000000000000i128) == 1000000000000000000i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert preview_withdraw(1000000000000000000i128) == 1000000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert preview_redeem(1000000000000000000000000i128) == 1000000000000000000i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(2), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(2), address(2), address(2)) == 100000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    assert convert_to_shares(50000000000000000i128) == 50000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    assert convert_to_assets(50000000000000000000000i128) == 50000000000000000i128
+}
+
+test "examples/fungible-vault::test::test_deposit_exceeding_virtual_supply_bound_is_rejected" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 10) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(1), self, 17014118346046923173168730370i128), unit)
+    assert deposit(17014118346046923173168730370i128, address(1), address(1), address(1)) == 170141183460469231731687303700000000000i128
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730370i128)
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730370i128)
+    assert max_deposit(address(2)) == 0i128
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730370i128)
+    assert max_mint(address(2)) == 5884105727i128
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730370i128)
+    assert fails(deposit(1i128, address(2), address(2), address(2))) == error(405)
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730370i128)
+    assert fails(mint(10000000000i128, address(2), address(2), address(2))) == error(406)
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730370i128)
+    assert total_assets() == 17014118346046923173168730370i128
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730370i128)
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730370i128)
+    mock(address(3), 'transfer', vec(self, address(1), 1i128), unit)
+    assert redeem(10000000000i128, address(1), address(1), address(1)) == 1i128
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730369i128)
+    mock(address(3), 'balance', vec(self), 17014118346046923173168730369i128)
+    mock(address(3), 'transfer', vec(self, address(1), 1i128), unit)
+    assert withdraw(1i128, address(1), address(1), address(1)) == 10000000000i128
+}
+
+test "examples/fungible-vault::test::test_deposit_max_validation" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 6) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert max_deposit(address(2)) == 170141183460469231731687303715883i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(2), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(2), address(2), address(2)) == 100000000000000000000000i128
+}
+
+test "examples/fungible-vault::test::test_max_functions" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 6) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert max_mint(address(2)) == 170141183460469231731687303715883105727i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert max_deposit(address(2)) == 170141183460469231731687303715883i128
+    assert max_withdraw(address(2)) == 0i128
+    assert max_redeem(address(2)) == 0i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(2), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(2), address(2), address(2)) == 100000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    assert max_redeem(address(2)) == 100000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    assert max_withdraw(address(2)) == 100000000000000000i128
+}
+
+test "examples/fungible-vault::test::test_multiple_users_deposit_withdraw" {
+    mock_auth()
+    target(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"))
+    mock(address(4), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(4), 6) == unit
+    mock(address(4), 'balance', vec(self), 0i128)
+    mock(address(4), 'transfer', vec(address(2), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(2), address(2), address(2)) == 100000000000000000000000i128
+    mock(address(4), 'balance', vec(self), 100000000000000000i128)
+    mock(address(4), 'transfer', vec(address(3), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(3), address(3), address(3)) == 100000000000000000000000i128
+    assert total_supply() == 200000000000000000000000i128
+    mock(address(4), 'balance', vec(self), 200000000000000000i128)
+    assert total_assets() == 200000000000000000i128
+    mock(address(4), 'balance', vec(self), 200000000000000000i128)
+    mock(address(4), 'balance', vec(self), 200000000000000000i128)
+    mock(address(4), 'transfer', vec(self, address(2), 50000000000000000i128), unit)
+    assert withdraw(50000000000000000i128, address(2), address(2), address(2)) == 50000000000000000000000i128
+    assert balance(address(2)) == 50000000000000000000000i128
+    assert balance(address(3)) == 100000000000000000000000i128
+}
+
+test "examples/fungible-vault::test::test_redeem_exceeds_max" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 6) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(2), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(2), address(2), address(2)) == 100000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    assert fails(redeem(100000000000000000000001i128, address(2), address(2), address(2))) == error(408)
+}
+
+test "examples/fungible-vault::test::test_vault_deposit" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 6) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(2), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(2), address(2), address(2)) == 100000000000000000000000i128
+    assert balance(address(2)) == 100000000000000000000000i128
+    assert total_supply() == 100000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    assert total_assets() == 100000000000000000i128
+}
+
+test "examples/fungible-vault::test::test_vault_initialization" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    mock(address(2), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(2), 6) == unit
+    assert query_asset() == address(2)
+    mock(address(2), 'decimals', vec(), 18)
+    assert decimals() == 24
+    assert total_supply() == 0i128
+    mock(address(2), 'balance', vec(self), 0i128)
+    assert total_assets() == 0i128
+}
+
+test "examples/fungible-vault::test::test_vault_mint" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 6) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    assert preview_mint(100000000000000000i128) == 100000000000i128
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(2), self, 100000000000i128), unit)
+    assert mint(100000000000000000i128, address(2), address(2), address(2)) == 100000000000i128
+    assert balance(address(2)) == 100000000000000000i128
+    assert total_supply() == 100000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000i128)
+    assert total_assets() == 100000000000i128
+}
+
+test "examples/fungible-vault::test::test_vault_redeem" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 6) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(2), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(2), address(2), address(2)) == 100000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    mock(address(3), 'transfer', vec(self, address(2), 50000000000000000i128), unit)
+    assert redeem(50000000000000000000000i128, address(2), address(2), address(2)) == 50000000000000000i128
+    assert balance(address(2)) == 50000000000000000000000i128
+    assert total_supply() == 50000000000000000000000i128
+}
+
+test "examples/fungible-vault::test::test_vault_withdraw" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 6) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(2), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(2), address(2), address(2)) == 100000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    mock(address(3), 'transfer', vec(self, address(2), 50000000000000000i128), unit)
+    assert withdraw(50000000000000000i128, address(2), address(2), address(2)) == 50000000000000000000000i128
+    assert balance(address(2)) == 50000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 50000000000000000i128)
+    assert total_assets() == 50000000000000000i128
+}
+
+test "examples/fungible-vault::test::test_withdraw_exceeds_max" {
+    mock_auth()
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    mock(address(3), 'decimals', vec(), 18)
+    assert init("Vault Token", "VLT", address(3), 6) == unit
+    mock(address(3), 'balance', vec(self), 0i128)
+    mock(address(3), 'transfer', vec(address(2), self, 100000000000000000i128), unit)
+    assert deposit(100000000000000000i128, address(2), address(2), address(2)) == 100000000000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    assert max_withdraw(address(2)) == 100000000000000000i128
+    mock(address(3), 'balance', vec(self), 100000000000000000i128)
+    assert fails(withdraw(100000000000000001i128, address(2), address(2), address(2))) == error(407)
+}
