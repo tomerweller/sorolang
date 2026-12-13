@@ -104,6 +104,16 @@ impl Lower<'_> {
                     I::I64Or,
                 ]);
             }
+            "@is_map" => {
+                self.expr(&a[0])?;
+                self.seq([
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(76),
+                    I::I64Eq,
+                    I::I64ExtendI32U,
+                ]);
+            }
             "@is_bool" => {
                 self.expr(&a[0])?;
                 self.seq([I::I64Const(1), I::I64LeU, I::I64ExtendI32U]);
@@ -494,6 +504,7 @@ impl Lower<'_> {
                     "@keccak256" => "compute_hash_keccak256",
                     "@sha256" => "compute_hash_sha256",
                     "@to_xdr" => "serialize_to_bytes",
+                    "@from_xdr" => "deserialize_from_bytes",
                     "@remove" => "vec_del",
                     "@len" if crate::ir::map_types(&a[0].info.as_ref().unwrap().ty).is_some() => {
                         "map_len"
@@ -506,6 +517,7 @@ impl Lower<'_> {
                     "@deployed_address" => "get_contract_id",
                     "@upgrade" => "update_current_contract_wasm",
                     "@verify_ed25519" => "verify_sig_ed25519",
+                    "@verify_secp256r1" => "verify_sig_ecdsa_secp256r1",
                     _ => unreachable!(),
                 });
                 if op == "@contains" {

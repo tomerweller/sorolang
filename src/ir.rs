@@ -209,6 +209,15 @@ impl Checker<'_> {
                 self.expr(&mut a[0])?;
                 (Builtin, "Bytes".into())
             }
+            "@from_xdr" if a.len() == 1 => {
+                self.typed(&mut a[0], "Bytes")?;
+                self.effects.insert("trap:decode".into());
+                (Builtin, "Val".into())
+            }
+            "@is_map" if a.len() == 1 => {
+                self.typed(&mut a[0], "Val")?;
+                (Builtin, "bool".into())
+            }
             "@sha256" if a.len() == 1 => {
                 self.typed(&mut a[0], "Bytes")?;
                 (Builtin, "Bytes32".into())
@@ -336,12 +345,22 @@ impl Checker<'_> {
             }
             _ if op.starts_with("@decode$") && a.len() == 1 => {
                 let t = &op[8..];
-                if !matches!(t, "Symbol" | "i128" | "Values") && !self.c.records.contains_key(t) {
+                if !matches!(t, "Symbol" | "i128" | "Values" | "Fields" | "Bytes")
+                    && !self.c.records.contains_key(t)
+                {
                     return Err((at, "unsupported decode target".into()));
                 }
                 self.typed(&mut a[0], "Val")?;
                 self.effects.insert("trap:decode".into());
-                (Builtin, if t == "Values" { "Vec<Val>" } else { t }.into())
+                (
+                    Builtin,
+                    match t {
+                        "Values" => "Vec<Val>",
+                        "Fields" => "Map<Symbol,Val>",
+                        _ => t,
+                    }
+                    .into(),
+                )
             }
             "network_id" => {
                 self.effects.insert("read:network".into());
@@ -402,10 +421,10 @@ impl Checker<'_> {
                 (Fold, acc)
             }
             "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@upgrade" | "@deploy"
-            | "@sqrt" | "@pair" | "@verify_ed25519" | "@strkey" | "@bytes" | "@concat"
-            | "@keccak256" | "@bls_hash_g2" | "@bls_pairing" | "@slice" | "@from_be" | "@to_be"
-            | "@wrapping_add" | "@g1_add" | "@g1_mul" | "@bn_pairing" | "@reverse" | "@byte_at"
-            | "@set_byte" | "@vec_set" | "@index_of" => {
+            | "@sqrt" | "@pair" | "@verify_ed25519" | "@verify_secp256r1" | "@strkey"
+            | "@bytes" | "@concat" | "@keccak256" | "@bls_hash_g2" | "@bls_pairing" | "@slice"
+            | "@from_be" | "@to_be" | "@wrapping_add" | "@g1_add" | "@g1_mul" | "@bn_pairing"
+            | "@reverse" | "@byte_at" | "@set_byte" | "@vec_set" | "@index_of" => {
                 let types = a
                     .iter_mut()
                     .map(|arg| self.expr(arg))
@@ -463,7 +482,8 @@ impl Checker<'_> {
                         self.effects.insert("deploy".into());
                         "Address".into()
                     }
-                    ("@verify_ed25519", ["Bytes32", "Bytes32" | "Bytes", "Bytes64"]) => {
+                    ("@verify_ed25519", ["Bytes32", "Bytes32" | "Bytes", "Bytes64"])
+                    | ("@verify_secp256r1", ["Bytes65", "Bytes32", "Bytes64"]) => {
                         self.effects.insert("trap:signature".into());
                         "void".into()
                     }
