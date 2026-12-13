@@ -22,9 +22,8 @@ contract Matcher {
     fn execute(scan: Scan, bid: SwapSpec, index: u32) -> Scan {
         let book = scan.book
         let ask = scan.ask
-        let result = try call Market(book.market).swap(ask.address, bid.address, book.x, book.y,
-            ask.amount, ask.min_recv, bid.amount, bid.min_recv)
-        return match result {
+        return match try call Market(book.market).swap(ask.address, bid.address, book.x, book.y,
+            ask.amount, ask.min_recv, bid.amount, bid.min_recv) {
             Ok => Scan(Book(book.market, book.x, book.y, remove(book.orders, index)), ask, true),
             ContractError => scan,
             InvokeError => scan,

@@ -2,6 +2,9 @@ use super::*;
 
 impl Lower<'_> {
     pub(super) fn external(&mut self, e: &Expr) -> Result<String> {
+        self.invoke(e, false)
+    }
+    pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) -> Result<String> {
         let (mode, name) = e.op.split_once(':').unwrap();
         let f = &self.contract.interfaces[name];
         self.effect(e.at)?;
@@ -23,7 +26,9 @@ impl Lower<'_> {
         // A successful non-void result for a void interface is NOT a failed child.
         self.host("try_call");
         self.push(I::LocalSet(result));
-        self.host("vec_new");
+        if !immediate_match {
+            self.host("vec_new");
+        }
         self.seq([
             I::LocalGet(result),
             I::I64Const(255),
@@ -37,9 +42,21 @@ impl Lower<'_> {
             I::I32Eq,
             I::If(BlockType::Result(I64)),
         ]);
-        self.symbol("ContractError", e.at)?;
+        let variant = |lower: &mut Self, name: &str| -> Result<()> {
+            if immediate_match {
+                let index = lower.contract.enums["Outcome"]
+                    .iter()
+                    .position(|n| n == name)
+                    .unwrap();
+                lower.push(I::I64Const(index as i64));
+                Ok(())
+            } else {
+                lower.symbol(name, e.at)
+            }
+        };
+        variant(self, "ContractError")?;
         self.push(I::Else);
-        self.symbol("InvokeError", e.at)?;
+        variant(self, "InvokeError")?;
         self.seq([
             I::End,
             I::Else,
@@ -48,20 +65,41 @@ impl Lower<'_> {
             I::I64Eq,
             I::If(BlockType::Result(I64)),
         ]);
-        self.symbol("Ok", e.at)?;
+        variant(self, "Ok")?;
         self.push(I::Else);
-        self.symbol("DecodeError", e.at)?;
+        variant(self, "DecodeError")?;
         self.seq([I::End, I::End]);
-        self.host("vec_push_back");
+        if !immediate_match {
+            self.host("vec_push_back");
+        }
         Ok("Outcome".into())
     }
 
     // Sign-extend each i128 to i256. Even the largest product fits, and
     // checking both discarded limbs against the sign catches MIN / -1.
     pub(super) fn wide(&mut self, e: &Expr) -> Result<()> {
-        let (value, high) = (self.slot(), self.slot());
         for arg in &e.args {
             self.typed(arg, "i128")?;
+            self.ops.push(Op::Convert(Conversion::Widen));
+        }
+        if e.op == "@sqrt" {
+            self.sqrt_wide();
+        } else {
+            self.host(match e.op.as_str() {
+                "+" => "i256_add",
+                "-" => "i256_sub",
+                "*" => "i256_mul",
+                "/" => "i256_div",
+                _ => unreachable!(),
+            });
+        }
+        self.ops.push(Op::Convert(Conversion::Narrow));
+        Ok(())
+    }
+
+    pub(super) fn convert(&mut self, kind: Conversion) {
+        let (value, high) = (self.slot(), self.slot());
+        if kind == Conversion::Widen {
             self.seq([
                 I::LocalTee(value),
                 I::I64Const(255),
@@ -89,17 +127,7 @@ impl Lower<'_> {
             self.host("obj_to_i128_lo64");
             self.host("obj_from_i256_pieces");
             self.push(I::End);
-        }
-        if e.op == "@sqrt" {
-            self.sqrt_wide();
-        } else {
-            self.host(match e.op.as_str() {
-                "+" => "i256_add",
-                "-" => "i256_sub",
-                "*" => "i256_mul",
-                "/" => "i256_div",
-                _ => unreachable!(),
-            });
+            return;
         }
         self.seq([
             I::LocalTee(value),
@@ -126,6 +154,5 @@ impl Lower<'_> {
         self.host("obj_to_i256_lo_lo");
         self.host("obj_from_i128_pieces");
         self.push(I::End);
-        Ok(())
     }
 }

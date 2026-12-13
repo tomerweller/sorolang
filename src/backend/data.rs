@@ -1,8 +1,29 @@
 use super::*;
 
 pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
+    // The contract spec describes the public ABI, not compiler temporaries.
+    let mut visible = std::collections::BTreeSet::new();
+    let mut work = Vec::new();
+    for f in c.functions.iter().filter(|f| f.public) {
+        work.push(f.output.as_str());
+        work.extend(f.params.iter().map(|(_, t)| t.as_str()));
+    }
+    while let Some(t) = work.pop() {
+        if !visible.insert(t) {
+            continue;
+        }
+        if let Some(inner) = t.split_once('<').and_then(|(_, s)| s.strip_suffix('>')) {
+            work.push(inner);
+        }
+        if let Some(fields) = c.records.get(t) {
+            work.extend(fields.iter().map(|(_, ty)| ty.as_str()));
+        }
+    }
     let mut entries = vec![];
     for (n, fields) in &c.records {
+        if !visible.contains(n.as_str()) {
+            continue;
+        }
         let mut spec = vec![];
         for (field, t) in fields {
             spec.push(ScSpecUdtStructFieldV0 {
@@ -19,6 +40,9 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         }));
     }
     for (n, variants) in &c.enums {
+        if !visible.contains(n.as_str()) {
+            continue;
+        }
         let cases = variants
             .iter()
             .map(|v| {
@@ -109,13 +133,28 @@ impl Lower<'_> {
         }
     }
     pub(super) fn literal(&mut self, text: &str, host: &'static str) {
-        for n in [self.literals.len(), text.len()] {
+        let offset = if text.is_empty() {
+            0
+        } else {
+            self.literals
+                .windows(text.len())
+                .position(|v| v == text.as_bytes())
+                .unwrap_or_else(|| {
+                    let offset = self.literals.len();
+                    self.literals.extend(text.as_bytes());
+                    offset
+                })
+        };
+        for n in [offset, text.len()] {
             self.push(I::I64Const(((n as i64) << 32) | 4))
         }
-        self.literals.extend(text.as_bytes());
         self.host(host)
     }
     pub(super) fn tags(&mut self, a: i64, b: i64) {
+        if a == b {
+            self.seq([I::I64Const(255), I::I64And, I::I64Const(a), I::I64Ne]);
+            return;
+        }
         let slot = self.slot();
         self.seq([
             I::I64Const(255),
@@ -239,7 +278,13 @@ impl Lower<'_> {
                 "bool"
             }
             "match:" => {
-                let t = self.expr(&a[0])?;
+                // A nonescaping receipt needs neither a host vector nor symbol allocation.
+                let direct = matches!(a[0].info.as_ref().unwrap().kind, crate::ir::Kind::TryCall);
+                let t = if direct {
+                    self.invoke(&a[0], true)?
+                } else {
+                    self.expr(&a[0])?
+                };
                 let variants = self
                     .contract
                     .enums
@@ -247,8 +292,10 @@ impl Lower<'_> {
                     .ok_or((e.at, "match needs an enum".into()))?;
                 let mut left = variants.clone();
                 let tag = self.slot();
-                self.push(I::I64Const(4));
-                self.host("vec_get");
+                if !direct {
+                    self.push(I::I64Const(4));
+                    self.host("vec_get");
+                }
                 self.push(I::LocalSet(tag));
                 let mut result: Option<String> = None;
                 for arm in &a[1..] {
@@ -258,8 +305,13 @@ impl Lower<'_> {
                         .ok_or((arm.at, "unknown or repeated variant".into()))?;
                     left.remove(i);
                     self.push(I::LocalGet(tag));
-                    self.symbol(&arm.op, arm.at)?;
-                    self.compare("Symbol", "==");
+                    if direct {
+                        let index = variants.iter().position(|name| name == &arm.op).unwrap();
+                        self.seq([I::I64Const(index as i64), I::I64Eq]);
+                    } else {
+                        self.symbol(&arm.op, arm.at)?;
+                        self.compare("Symbol", "==");
+                    }
                     self.push(I::If(BlockType::Result(I64)));
                     let ty = self.expr(&arm.args[0])?;
                     if let Some(ref prev) = result {

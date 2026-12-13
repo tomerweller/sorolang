@@ -14,7 +14,7 @@ mutants = [
     ("backend/data.rs", "for topic in topics", "for topic in topics.iter().rev()", "trace_examples", "events events"),
     ("backend/data.rs", 'self.host(host);', 'self.push(I::Drop); self.push(I::I64Const((4000i64<<32)|4)); self.host(host);', "trace_examples", "ttl ledger"),
     ("backend.rs", "self.push(I::I64Const(st.class));", "self.push(I::I64Const(if st.class==1 {0} else {st.class}));", "trace_examples", "ttl ledger"),
-    ("backend/calls.rs", 'self.symbol("DecodeError",', 'self.symbol("Ok",', "recoverable_call_outcomes", "left == right"),
+    ("backend/calls.rs", '"DecodeError"', '"Ok"', "recoverable_call_outcomes", "left == right"),
 ]
 
 

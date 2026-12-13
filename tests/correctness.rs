@@ -156,10 +156,15 @@ fn env() -> Env {
 
 fn paired(name: &str) -> [Vec<u8>; 2] {
     let src = std::fs::read_to_string(format!("target/generated/{name}/pair.soro")).unwrap();
-    [
-        soro::compile(&src).unwrap(),
-        std::fs::read(format!("target/generated/wasm/{name}.wasm")).unwrap(),
-    ]
+    let soro = soro::compile(&src).unwrap();
+    let rust = std::fs::read(format!("target/generated/wasm/{name}.wasm")).unwrap();
+    assert!(
+        soro.len() <= rust.len(),
+        "{name}: {} > {}",
+        soro.len(),
+        rust.len()
+    );
+    [soro, rust]
 }
 
 fn parallel(n: usize, run: impl Fn(usize) + Sync) {
@@ -385,6 +390,9 @@ mod blend {
         assert!(soro.len() <= rust.len());
         let a = factory(&rust, &pool);
         let b = factory(&soro, &pool);
+        compare(a, b);
+    }
+    fn compare(a: Vec<Trace>, b: Vec<Trace>) {
         assert_eq!(a.len(), b.len());
         for (i, (a, b)) in a.iter().zip(&b).enumerate() {
             assert_eq!(a.result, b.result, "outcome {i}");
@@ -392,6 +400,177 @@ mod blend {
             assert_eq!(a.events, b.events, "events {i}");
             assert_eq!(a.ledger, b.ledger, "ledger {i}");
         }
+    }
+    #[contracttype]
+    #[derive(Clone)]
+    struct ReserveConfig {
+        index: u32,
+        decimals: u32,
+        c_factor: u32,
+        l_factor: u32,
+        util: u32,
+        max_util: u32,
+        r_base: u32,
+        r_one: u32,
+        r_two: u32,
+        r_three: u32,
+        reactivity: u32,
+        supply_cap: i128,
+        enabled: bool,
+    }
+
+    fn pool(wasm: &[u8]) -> Vec<Trace> {
+        let e = env();
+        e.mock_all_auths_allowing_non_root_auth();
+        e.host().enable_debug().unwrap();
+        let [admin, oracle, bstop, blnd, asset, next] =
+            std::array::from_fn(|_| Address::generate(&e));
+        let id = e.register(
+            wasm,
+            (
+                &admin,
+                Text::from_str(&e, "Pool"),
+                &oracle,
+                1u32,
+                5u32,
+                0i128,
+                &bstop,
+                &blnd,
+            ),
+        );
+        let mut log = vec![];
+        let mut call = |name: &str, args, err: Option<u32>| {
+            let t = trace(&e, &id, name, args);
+            assert_eq!(
+                t.result.as_ref().err(),
+                err.map(xdr::ScError::Contract).as_ref(),
+                "{name}"
+            );
+            log.push(t);
+        };
+        let empty = || soroban_sdk::vec![&e];
+        call("get_config", empty(), None);
+        call("get_admin", empty(), None);
+        call("accept_admin", empty(), Some(1200));
+        call("propose_admin", (&next,).into_val(&e), None);
+        call("accept_admin", empty(), None);
+        call("get_admin", empty(), None);
+        call("update_pool", (0u32, 1u32, 0i128).into_val(&e), Some(1201));
+        call("update_pool", (100u32, 60u32, 1i128).into_val(&e), None);
+        call("get_config", empty(), None);
+        call("get_positions", (&admin,).into_val(&e), None);
+        call("get_reserve_list", empty(), None);
+        let mut m = ReserveConfig {
+            index: 9,
+            decimals: 19,
+            c_factor: 8_000_000,
+            l_factor: 9_000_000,
+            util: 7_000_000,
+            max_util: 9_000_000,
+            r_base: 1000,
+            r_one: 10_000,
+            r_two: 100_000,
+            r_three: 1_000_000,
+            reactivity: 100,
+            supply_cap: 1_000_000_000,
+            enabled: true,
+        };
+        call("queue_set_reserve", (&asset, &m).into_val(&e), Some(1202));
+        m.decimals = 7;
+        call("queue_set_reserve", (&asset, &m).into_val(&e), None);
+        call("queue_set_reserve", (&asset, &m).into_val(&e), Some(1200));
+        call("cancel_set_reserve", (&asset,).into_val(&e), None);
+        for _ in 0..2 {
+            call("queue_set_reserve", (&asset, &m).into_val(&e), None);
+            call("set_reserve", (&asset,).into_val(&e), None);
+            call("get_reserve", (&asset,).into_val(&e), None);
+            call("get_reserve_list", empty(), None);
+        }
+        log
+    }
+
+    fn backstop(wasm: &[u8]) -> Vec<Trace> {
+        let e = env();
+        e.mock_all_auths();
+        e.host().enable_debug().unwrap();
+        let [admin, oracle, blnd, usdc, user, emitter] =
+            std::array::from_fn(|_| Address::generate(&e));
+        let token = e
+            .register_stellar_asset_contract_v2(admin.clone())
+            .address();
+        StellarAssetClient::new(&e, &token).mint(&user, &10000);
+        let pool_wasm = std::fs::read("target/reference/blend_pool.wasm").unwrap();
+        let factory_wasm = std::fs::read("target/reference/blend_factory.wasm").unwrap();
+        let id = Address::generate(&e);
+        let factory = e.register(
+            factory_wasm.as_slice(),
+            (PoolInitMeta {
+                pool_hash: e.deployer().upload_contract_wasm(pool_wasm.as_slice()),
+                backstop: id.clone(),
+                blnd_id: blnd.clone(),
+            },),
+        );
+        let list = soroban_sdk::vec![&e, (user.clone(), 55i128)];
+        e.register_at(&id, wasm, (&token, &emitter, &blnd, &usdc, &factory, list));
+        let child: Address = e.invoke_contract(
+            &factory,
+            &Symbol::new(&e, "deploy"),
+            (
+                &admin,
+                Text::from_str(&e, "Pool"),
+                BytesN::from_array(&e, &[9; 32]),
+                &oracle,
+                0u32,
+                2u32,
+                0i128,
+            )
+                .into_val(&e),
+        );
+        let mut log = vec![];
+        let mut call = |name: &str, args, err: Option<u32>| {
+            let t = trace(&e, &id, name, args);
+            assert_eq!(
+                t.result.as_ref().err(),
+                err.map(xdr::ScError::Contract).as_ref(),
+                "{name}"
+            );
+            log.push(t);
+        };
+        call("backstop_token", soroban_sdk::vec![&e], None);
+        call("reward_zone", soroban_sdk::vec![&e], None);
+        call("user_balance", (&child, &user).into_val(&e), None);
+        call("deposit", (&user, &admin, 100i128).into_val(&e), Some(1004));
+        let args = |n: i128| (&user, &child, n).into_val(&e);
+        call("deposit", args(-1), Some(8));
+        call("deposit", args(1000), None);
+        call("deposit", args(500), None);
+        call("queue_withdrawal", args(1501), Some(10));
+        call("queue_withdrawal", args(900), None);
+        call("queue_withdrawal", args(100), None);
+        call("dequeue_withdrawal", args(150), None);
+        call("user_balance", (&child, &user).into_val(&e), None);
+        call("withdraw", args(1), Some(1001));
+        e.ledger().set_timestamp(1_468_800);
+        call("withdraw", args(350), None);
+        call("withdraw", args(500), None);
+        call("user_balance", (&child, &user).into_val(&e), None);
+        log
+    }
+    #[test]
+    #[ignore = "requires python3 conformance/blend.py"]
+    fn pool_setup() {
+        let rust = std::fs::read("target/reference/blend_pool.wasm").unwrap();
+        let soro = soro::compile(include_str!("../examples/blend/pool.soro")).unwrap();
+        assert!(soro.len() <= rust.len());
+        compare(pool(&rust), pool(&soro));
+    }
+    #[test]
+    #[ignore = "requires python3 conformance/blend.py"]
+    fn backstop_lifecycle() {
+        let rust = std::fs::read("target/reference/blend_backstop.wasm").unwrap();
+        let soro = soro::compile(include_str!("../examples/blend/backstop.soro")).unwrap();
+        assert!(soro.len() <= rust.len());
+        compare(backstop(&rust), backstop(&soro));
     }
 }
 

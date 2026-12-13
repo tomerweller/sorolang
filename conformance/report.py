@@ -94,6 +94,8 @@ for case in sorted(seen | {"account","deployer","contract","contract_a","old_con
     subprocess.run(["target/debug/soro", "build", path],check=True)
     s = path.with_suffix(".wasm").stat().st_size
     r = (project / "target/reference" / (case+".wasm")).stat().st_size
+    if s > r:
+        raise SystemExit(f"{case}: {s} bytes exceeds optimized SDK reference {r}")
     sizes.append((s,r))
     report.append(f"| {case} | {s:,} | {r:,} | {100*(s/r-1):+.1f}% |")
 s,r = map(sum,zip(*sizes))

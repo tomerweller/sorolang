@@ -64,5 +64,5 @@ overflow-checks = true
 panic = "abort"
 """)
 shutil.copy("Cargo.lock", root / "Cargo.lock")
-subprocess.run(["stellar", "contract", "build", "--optimize=false", "--out-dir", "wasm", "-q"],
+subprocess.run(["stellar", "contract", "build", "--out-dir", "wasm", "-q"],
                cwd=root, check=True)

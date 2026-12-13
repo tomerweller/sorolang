@@ -109,6 +109,34 @@ impl Checker<'_> {
         let op = e.op.as_str();
         let (kind, t) = match op {
             "@empty_map" if a.is_empty() => (Builtin, "AmountMap".into()),
+            "@empty_indices" if a.is_empty() => (Builtin, "IndexMap".into()),
+            _ if op.starts_with("@empty_vec$") && a.is_empty() => {
+                let t = &op[11..];
+                if !matches!(t, "Address" | "u32" | "i128" | "Val")
+                    && !self.c.records.contains_key(t)
+                {
+                    return Err((at, "unsupported vector element".into()));
+                }
+                (Builtin, format!("Vec<{t}>"))
+            }
+            "@push" | "@prepend" if a.len() == 2 => {
+                let vector = self.expr(&mut a[0])?;
+                self.typed(
+                    &mut a[1],
+                    element(&vector).ok_or((at, "expected vector".into()))?,
+                )?;
+                (Builtin, vector)
+            }
+            "@plus_seconds" if a.len() == 2 => {
+                self.typed(&mut a[0], "u64")?;
+                self.typed(&mut a[1], "u32")?;
+                self.effects.insert("trap:arithmetic".into());
+                (Builtin, "u64".into())
+            }
+            "@amount" if a.len() == 1 => {
+                self.typed(&mut a[0], "AddressAmount")?;
+                (Builtin, "i128".into())
+            }
             "@lookup" | "@put" if a.len() == 3 => {
                 self.typed(&mut a[0], "AmountMap")?;
                 self.typed(&mut a[1], "Address")?;
@@ -189,6 +217,7 @@ impl Checker<'_> {
                         format!("Vec<{first}>")
                     }
                     ("@len", [v]) if element(v).is_some() => "u32".into(),
+                    ("@len", ["IndexMap"]) => "u32".into(),
                     ("@contains", [v, t]) if element(v) == Some(*t) => "bool".into(),
                     ("@get", [v, "u32"]) if element(v).is_some() => element(v).unwrap().into(),
                     ("@remove", [v, "u32"]) if element(v).is_some() => v.to_string(),
@@ -520,6 +549,8 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 | "Val"
                 | "Pair"
                 | "AmountMap"
+                | "IndexMap"
+                | "AddressAmount"
         ) || c.records.contains_key(t)
             || c.enums.contains_key(t)
     };

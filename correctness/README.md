@@ -8,6 +8,7 @@ Use Python 3.11+, Rust 1.95.0 with `wasm32v1-none`, Stellar CLI 30.0.1, wasm-too
 
 ```sh
 python3 conformance/build.py
+python3 conformance/blend.py
 python3 correctness/generate.py
 cargo test --locked
 python3 correctness/report.py

@@ -43,7 +43,16 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
         _ => case,
     };
     let src = std::fs::read_to_string(format!("examples/{name}.soro")).unwrap();
-    soro::compile(&src).unwrap()
+    let bytes = soro::compile(&src).unwrap();
+    if std::env::var_os("SORO_DIFFERENTIAL").is_some() {
+        let limit = wasm(case, true).len();
+        assert!(
+            bytes.len() <= limit,
+            "{case}: {} bytes exceeds optimized Rust {limit}",
+            bytes.len()
+        );
+    }
+    bytes
 }
 
 macro_rules! invoke{

@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Blend v2.0.0 backstop for pools outside the emissions reward zone.
+contract Backstop {
+    struct PoolBalance { shares: i128, tokens: i128, q4w: i128 }
+    struct PoolUserKey { pool: Address, user: Address }
+    struct Q4W { amount: i128, exp: u64 }
+    struct UserBalance { shares: i128, q4w: Vec<Q4W> }
+    struct Cursor { remaining: i128, queue: Vec<Q4W>, done: bool }
+    struct Positions { liabilities: IndexMap, collateral: IndexMap, supply: IndexMap }
+    struct PoolBackstopData {
+        tokens: i128, shares: i128, q4w_pct: i128, blnd: i128, usdc: i128, token_spot_price: i128
+    }
+    interface Factory { fn is_pool(pool_address: Address) -> bool }
+    interface Pool { fn get_positions(address: Address) -> Positions }
+    interface Comet {
+        fn transfer(from: Address, to: Address, amount: i128)
+        fn transfer_from(spender: Address, from: Address, to: Address, amount: i128)
+        fn get_total_supply() -> i128
+        fn get_balance(token: Address) -> i128
+    }
+    error NegativeAmountError = 8
+    error BalanceError = 10
+    error BadRequest = 1000
+    error NotExpired = 1001
+    error InsufficientFunds = 1003
+    error NotPool = 1004
+    error InvalidShareMintAmount = 1005
+    error InvalidTokenWithdrawAmount = 1006
+    error TooManyQ4WEntries = 1007
+    error BadDebtExists = 1011
+    instance lp: Address key 'BToken'
+    instance source: Address key 'Emitter'
+    instance blnd: Address key 'BLNDTkn'
+    instance usdc: Address key 'USDCTkn'
+    instance factory: Address key 'PoolFact'
+    persistent drops: Vec<AddressAmount> key 'DropList'
+    persistent zone: Vec<Address> key 'RZ'
+    persistent users[PoolUserKey]: UserBalance key 'UserBalance'
+    persistent pools[Address]: PoolBalance key 'PoolBalance'
+    init(backstop_token: Address, emitter: Address, blnd_token: Address, usdc_token: Address,
+         pool_factory: Address, drop_list: Vec<AddressAmount>) {
+        lp = backstop_token
+        blnd = blnd_token
+        usdc = usdc_token
+        factory = pool_factory
+        let total = fold(drop_list, 0i128, sum_drop)
+        check total + 100000000000000i128 <= 500000000000000i128 else BadRequest
+        drops = drop_list
+        extend drops(threshold: 1728000, to: 2073600)
+        source = emitter
+    }
+    view fn sum_drop(total: i128, item: AddressAmount, i: u32) -> i128 { return total + amount(item) }
+    fn renew() { extend instance(threshold: 518400, to: 535680) }
+    pub view fn backstop_token() -> Address { return require lp else trap }
+    fn read_zone() -> Vec<Address> {
+        extend zone(threshold: 777600, to: 794880)
+        return require zone else trap
+    }
+    pub fn reward_zone() -> Vec<Address> {
+        return if present(zone) { read_zone() } else { empty_vec::<Address>() }
+    }
+    fn load_user(key: PoolUserKey) -> UserBalance {
+        extend users[key](threshold: 1728000, to: 2073600)
+        return require users[key] else trap
+    }
+    pub fn user_balance(pool: Address, user: Address) -> UserBalance {
+        let key = PoolUserKey(pool, user)
+        return if present(users[key]) { load_user(key) } else { UserBalance(0i128, empty_vec::<Q4W>()) }
+    }
+    fn save_user(pool: Address, user: Address, balance: UserBalance) {
+        let key = PoolUserKey(pool, user)
+        users[key] = balance
+        extend users[key](threshold: 1728000, to: 2073600)
+    }
+    fn load_pool(pool: Address) -> PoolBalance {
+        extend pools[pool](threshold: 777600, to: 794880)
+        return require pools[pool] else trap
+    }
+    fn balance(pool: Address) -> PoolBalance {
+        return if present(pools[pool]) { load_pool(pool) } else { PoolBalance(0i128, 0i128, 0i128) }
+    }
+    fn save_pool(pool: Address, value: PoolBalance) {
+        pools[pool] = value
+        extend pools[pool](threshold: 777600, to: 794880)
+    }
+    pub fn pool_data(pool: Address) -> PoolBackstopData {
+        let p = balance(pool)
+        let q = if p.shares > 0i128 { ceil_pct(p.q4w, p.shares) } else { 0i128 }
+        let token = backstop_token()
+        let supply = call Comet(token).get_total_supply()
+        let b = call Comet(token).get_balance(require blnd else trap)
+        let u = call Comet(token).get_balance(require usdc else trap)
+        let x = b * 10000000i128 / supply
+        let y = u * 10000000i128 / supply
+        return PoolBackstopData(p.tokens, p.shares, q, p.tokens * x / 10000000i128,
+            p.tokens * y / 10000000i128, y * 5i128)
+    }
+    view fn ceil_pct(n: i128, d: i128) -> i128 {
+        let scaled = n * 10000000i128
+        let q = scaled / d
+        return if q * d == scaled { q } else { q + 1i128 }
+    }
+    fn start(from: Address, amount: i128) {
+        renew()
+        auth from
+        check amount >= 0i128 else NegativeAmountError
+    }
+    fn checked_pool(from: Address, pool: Address) -> PoolBalance {
+        check from != pool && from != self else BadRequest
+        let p = balance(pool)
+        check p.shares != 0i128 || call Factory(require factory else trap).is_pool(pool) else NotPool
+        return p
+    }
+    pub fn deposit(from: Address, pool_address: Address, amount: i128) -> i128 {
+        start(from, amount)
+        let p = checked_pool(from, pool_address)
+        let u = user_balance(pool_address, from)
+        call Comet(backstop_token()).transfer(from, self, amount)
+        let minted = if p.shares == 0i128 { amount } else {
+            if p.tokens == 0i128 { 0i128 } else { amount * p.shares / p.tokens }
+        }
+        check minted > 0i128 else InvalidShareMintAmount
+        save_pool(pool_address, PoolBalance(p.shares + minted, p.tokens + amount, p.q4w))
+        save_user(pool_address, from, UserBalance(u.shares + minted, u.q4w))
+        emit(topics: ['deposit', pool_address, from], data: tuple(amount, minted))
+        return minted
+    }
+    pub fn queue_withdrawal(from: Address, pool_address: Address, amount: i128) -> Q4W {
+        start(from, amount)
+        let p = balance(pool_address)
+        let u = user_balance(pool_address, from)
+        check u.shares >= amount else BalanceError
+        check len(u.q4w) < 20 else TooManyQ4WEntries
+        let entry = Q4W(amount, plus_seconds(ledger_timestamp, 1468800))
+        save_user(pool_address, from, UserBalance(u.shares - amount, push(u.q4w, entry)))
+        save_pool(pool_address, PoolBalance(p.shares, p.tokens, p.q4w + amount))
+        emit(topics: ['queue_withdrawal', pool_address, from], data: tuple(amount, entry.exp))
+        return entry
+    }
+    fn consume(c: Cursor, newest: bool) -> Cursor {
+        let index = if newest { len(c.queue) - 1 } else { 0 }
+        let item = get(c.queue, index)
+        check newest || item.exp <= ledger_timestamp else NotExpired
+        let rest = remove(c.queue, index)
+        return if item.amount <= c.remaining { Cursor(c.remaining - item.amount, rest, item.amount == c.remaining) }
+            else { partial(rest, Q4W(item.amount - c.remaining, item.exp), newest) }
+    }
+    fn partial(rest: Vec<Q4W>, item: Q4W, newest: bool) -> Cursor {
+        return Cursor(0i128, if newest { push(rest, item) } else { prepend(rest, item) }, true)
+    }
+    fn newest_first(c: Cursor, item: Q4W, i: u32) -> Cursor {
+        return if c.done { c } else { consume(c, true) }
+    }
+    fn oldest_first(c: Cursor, item: Q4W, i: u32) -> Cursor {
+        return if c.done { c } else { consume(c, false) }
+    }
+    pub fn dequeue_withdrawal(from: Address, pool_address: Address, amount: i128) {
+        start(from, amount)
+        let p = balance(pool_address)
+        let u = user_balance(pool_address, from)
+        let c = fold(u.q4w, Cursor(amount, u.q4w, false), newest_first)
+        check c.remaining == 0i128 else BalanceError
+        check p.q4w >= amount else InsufficientFunds
+        save_user(pool_address, from, UserBalance(u.shares + amount, c.queue))
+        save_pool(pool_address, PoolBalance(p.shares, p.tokens, p.q4w - amount))
+        emit(topics: ['dequeue_withdrawal', pool_address, from], data: amount)
+    }
+    pub fn withdraw(from: Address, pool_address: Address, amount: i128) -> i128 {
+        start(from, amount)
+        let pos = call Pool(pool_address).get_positions(self)
+        check len(pos.liabilities) == 0 else BadDebtExists
+        let p = balance(pool_address)
+        let u = user_balance(pool_address, from)
+        let c = fold(u.q4w, Cursor(amount, u.q4w, false), oldest_first)
+        check c.remaining == 0i128 else BalanceError
+        let out = if p.shares == 0i128 { 0i128 } else {
+            if amount == p.shares { p.tokens } else { amount * p.tokens / p.shares }
+        }
+        check out != 0i128 else InvalidTokenWithdrawAmount
+        check out <= p.tokens && amount <= p.shares && amount <= p.q4w else InsufficientFunds
+        save_user(pool_address, from, UserBalance(u.shares, c.queue))
+        save_pool(pool_address, PoolBalance(p.shares - amount, p.tokens - out, p.q4w - amount))
+        call Comet(backstop_token()).transfer(self, from, out)
+        emit(topics: ['withdraw', pool_address, from], data: tuple(amount, out))
+        return out
+    }
+    pub fn draw(pool_address: Address, amount: i128, to: Address) {
+        start(pool_address, amount)
+        let p = balance(pool_address)
+        check amount <= p.tokens else InsufficientFunds
+        save_pool(pool_address, PoolBalance(p.shares, p.tokens - amount, p.q4w))
+        call Comet(backstop_token()).transfer(self, to, amount)
+        emit(topics: ['draw', pool_address], data: tuple(to, amount))
+    }
+    pub fn donate(from: Address, pool_address: Address, amount: i128) {
+        renew()
+        auth from
+        auth pool_address
+        check amount >= 0i128 else NegativeAmountError
+        let p = checked_pool(from, pool_address)
+        call Comet(backstop_token()).transfer_from(self, from, self, amount)
+        save_pool(pool_address, PoolBalance(p.shares, p.tokens + amount, p.q4w))
+        emit(topics: ['donate', pool_address, from], data: amount)
+    }
+}

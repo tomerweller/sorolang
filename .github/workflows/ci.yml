@@ -34,6 +34,7 @@ jobs:
           dirname "$(find "$PWD" -type f -name stellar -print -quit)" >> "$GITHUB_PATH"
           echo "$PWD" >> "$GITHUB_PATH"
       - run: python3 conformance/build.py
+      - run: python3 conformance/blend.py
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
   test:

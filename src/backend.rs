@@ -11,8 +11,12 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         _ if name.starts_with("Option<") => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
             value_type: Box::new(ty(c, &name[7..name.len() - 1], at)?),
         })),
-        "AmountMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
-            key_type: Box::new(ScSpecTypeDef::Address),
+        "AmountMap" | "IndexMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
+            key_type: Box::new(if name == "IndexMap" {
+                ScSpecTypeDef::U32
+            } else {
+                ScSpecTypeDef::Address
+            }),
             value_type: Box::new(ScSpecTypeDef::I128),
         })),
         "Unit" => ScSpecTypeDef::Void,
@@ -22,6 +26,11 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         "i32" => ScSpecTypeDef::I32,
         "Pair" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
             value_types: vec![ScSpecTypeDef::I128; 2].try_into().unwrap(),
+        })),
+        "AddressAmount" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
+            value_types: vec![ScSpecTypeDef::Address, ScSpecTypeDef::I128]
+                .try_into()
+                .unwrap(),
         })),
         "Bytes32" | "Bytes64" => ScSpecTypeDef::BytesN(ScSpecTypeBytesN {
             n: if name == "Bytes32" { 32 } else { 64 },
@@ -79,6 +88,14 @@ enum Op {
     Wasm(I<'static>),
     LocalCall(u32),
     Host(&'static str),
+    Convert(Conversion),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Conversion {
+    Widen,
+    Narrow,
+    Arithmetic(char),
 }
 
 struct Lower<'a> {
@@ -88,6 +105,7 @@ struct Lower<'a> {
     slots: u32,
     ops: Vec<Op>,
     literals: &'a mut Vec<u8>,
+    arithmetic: &'a BTreeMap<String, usize>,
 }
 
 fn expect(actual: &str, want: &str, at: usize) -> Result<()> {
@@ -174,7 +192,7 @@ impl Lower<'_> {
                 self.push(I::End);
                 return;
             }
-            "AmountMap" => self.tags(76, 76),
+            "AmountMap" | "IndexMap" => self.tags(76, 76),
             "Bytes" => self.tags(72, 72),
             "Val" => {
                 self.push(I::Drop);
@@ -183,7 +201,7 @@ impl Lower<'_> {
             "i32" => self.seq([I::I32WrapI64, I::I32Const(5), I::I32Ne]),
             "u64" => self.tags(6, 64),
             "Unit" => self.seq([I::I64Const(2), I::I64Ne]),
-            "Pair" => self.tags(75, 75),
+            "Pair" | "AddressAmount" => self.tags(75, 75),
             _ if crate::ir::element(t).is_some() => self.tags(75, 75),
             "Bytes32" | "Bytes64" => {
                 self.host("bytes_len");
@@ -371,17 +389,30 @@ impl Lower<'_> {
             self.push(I::LocalGet(i));
             return Ok(t);
         }
-        // Widen both operands before arithmetic. Even MAX * MAX fits in u64.
-        for arg in a {
-            self.typed(arg, "u32")?;
-            self.seq([I::I64Const(32), I::I64ShrU]);
+        if self.arithmetic.get(op).is_some_and(|count| *count > 1) {
+            for arg in a {
+                self.typed(arg, "u32")?;
+            }
+            self.ops.push(Op::Convert(Conversion::Arithmetic(
+                op.chars().next().unwrap(),
+            )));
+        } else {
+            for arg in a {
+                self.typed(arg, "u32")?;
+                self.seq([I::I64Const(32), I::I64ShrU]);
+            }
+            self.finish_arithmetic(op)?;
         }
+        Ok("u32".into())
+    }
+    // Both operands are widened before arithmetic. Even MAX * MAX fits in u64.
+    fn finish_arithmetic(&mut self, op: &str) -> Result<()> {
         self.push(match op {
             "+" => I::I64Add,
             "-" => I::I64Sub,
             "*" => I::I64Mul,
             "/" => I::I64DivU,
-            _ => return Err((e.at, format!("unsupported operator `{op}`"))),
+            _ => return Err((self.func.at, format!("unsupported operator `{op}`"))),
         });
         let tmp = self.slot();
         self.seq([I::LocalTee(tmp), I::I64Const(u32::MAX as i64), I::I64GtU]);
@@ -393,7 +424,7 @@ impl Lower<'_> {
             I::I64Const(4),
             I::I64Or,
         ]);
-        Ok("u32".into())
+        Ok(())
     }
     fn lower(mut self) -> Result<(u32, Vec<Op>)> {
         let f = self.func;
@@ -475,6 +506,23 @@ impl Lower<'_> {
 
 pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     let c = &ir.contract;
+    fn count_ops(e: &Expr, counts: &mut BTreeMap<String, usize>) {
+        if e.info
+            .as_ref()
+            .is_some_and(|i| matches!(i.kind, crate::ir::Kind::Checked) && i.ty == "u32")
+        {
+            *counts.entry(e.op.clone()).or_default() += 1;
+        }
+        for arg in &e.args {
+            count_ops(arg, counts);
+        }
+    }
+    let mut arithmetic = BTreeMap::new();
+    for f in &c.functions {
+        for expr in f.body.iter().flat_map(|s| &s.args) {
+            count_ops(expr, &mut arithmetic);
+        }
+    }
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut functions = FunctionSection::new();
@@ -491,11 +539,21 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     let mut bodies = vec![];
     let mut imports = ImportSection::new();
     let mut ids = BTreeMap::new();
+    let mut signatures = BTreeMap::new();
+    let mut signature = |arity| {
+        *signatures.entry(arity).or_insert_with(|| {
+            let index = types.len();
+            types.ty().function(vec![I64; arity], [I64]);
+            index
+        })
+    };
+    let mut helpers = BTreeMap::new();
     for f in &c.functions {
         if f.public {
             specs.extend(spec(c, f)?);
         }
         let (slots, ops) = Lower {
+            arithmetic: &arithmetic,
             contract: c,
             func: f,
             locals: BTreeMap::new(),
@@ -505,32 +563,67 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
         }
         .lower()?;
         for op in &ops {
+            if let Op::Convert(kind) = op {
+                let index = c.functions.len() + helpers.len();
+                helpers.entry(*kind).or_insert(index as u32);
+            }
+        }
+        bodies.push((f.params.len(), slots, ops));
+    }
+    let mut ordered = helpers.iter().collect::<Vec<_>>();
+    ordered.sort_by_key(|(_, index)| **index);
+    for (&kind, _) in ordered {
+        let arity = if matches!(kind, Conversion::Arithmetic(_)) {
+            2
+        } else {
+            1
+        };
+        let mut lower = Lower {
+            arithmetic: &arithmetic,
+            contract: c,
+            func: &c.functions[0],
+            locals: BTreeMap::new(),
+            slots: arity,
+            ops: vec![],
+            literals: &mut literals,
+        };
+        if let Conversion::Arithmetic(op) = kind {
+            for index in 0..2 {
+                lower.seq([I::LocalGet(index), I::I64Const(32), I::I64ShrU]);
+            }
+            lower.finish_arithmetic(&op.to_string())?;
+        } else {
+            lower.push(I::LocalGet(0));
+            lower.convert(kind);
+        }
+        lower.push(I::End);
+        bodies.push((arity as usize, lower.slots - arity, lower.ops));
+    }
+    for (_, _, ops) in &bodies {
+        for op in ops {
             if let Op::Host(n) = op {
+                let index = ids.len() as u32;
                 ids.entry(*n).or_insert_with(|| {
                     let (module, name, arity) = crate::abi::import(n);
-                    let idx = types.len();
-                    types.ty().function(vec![I64; arity], [I64]);
-                    imports.import(module, name, EntityType::Function(idx));
-                    idx
+                    imports.import(module, name, EntityType::Function(signature(arity)));
+                    index
                 });
             }
         }
-        bodies.push((slots, ops));
     }
-    let base = types.len();
-    for (f, (slots, ops)) in c.functions.iter().zip(bodies) {
-        let idx = types.len();
-        if f.public {
-            exports.export(&f.name, ExportKind::Func, idx);
+    let base = ids.len() as u32;
+    for (index, (arity, slots, ops)) in bodies.into_iter().enumerate() {
+        if let Some(f) = c.functions.get(index).filter(|f| f.public) {
+            exports.export(&f.name, ExportKind::Func, base + index as u32);
         }
-        types.ty().function(vec![I64; f.params.len()], [I64]);
-        functions.function(idx);
+        functions.function(signature(arity));
         let mut body = Function::new([(slots, I64)]);
         for op in ops {
             body.instruction(&match op {
                 Op::Wasm(i) => i,
                 Op::LocalCall(i) => I::Call(base + i),
                 Op::Host(n) => I::Call(ids[n]),
+                Op::Convert(kind) => I::Call(base + helpers[&kind]),
             });
         }
         code.function(&body);

@@ -4,7 +4,68 @@ impl Lower<'_> {
     pub(super) fn builtin(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
         match e.op.as_str() {
-            "@empty_map" => self.host("map_new"),
+            "@empty_map" | "@empty_indices" => self.host("map_new"),
+            n if n.starts_with("@empty_vec$") => self.host("vec_new"),
+            "@amount" => {
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.push(I::LocalTee(v));
+                self.host("vec_len");
+                self.seq([I::I64Const((2 << 32) | 4), I::I64Ne]);
+                self.trap_if();
+                self.seq([I::LocalGet(v), I::I64Const(4)]);
+                self.host("vec_get");
+                self.validate("Address");
+                self.seq([I::LocalGet(v), I::I64Const((1 << 32) | 4)]);
+                self.host("vec_get");
+                self.push(I::LocalTee(v));
+                self.validate("i128");
+                self.push(I::LocalGet(v));
+            }
+            "@plus_seconds" => {
+                let (time, sum) = (self.slot(), self.slot());
+                self.expr(&a[0])?;
+                self.seq([
+                    I::LocalTee(time),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(6),
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                    I::LocalGet(time),
+                    I::I64Const(8),
+                    I::I64ShrU,
+                    I::Else,
+                    I::LocalGet(time),
+                ]);
+                self.host("obj_to_u64");
+                self.seq([I::End, I::LocalTee(time)]);
+                self.expr(&a[1])?;
+                self.seq([
+                    I::I64Const(32),
+                    I::I64ShrU,
+                    I::I64Add,
+                    I::LocalTee(sum),
+                    I::LocalGet(time),
+                    I::I64LtU,
+                ]);
+                self.trap_if();
+                self.seq([
+                    I::LocalGet(sum),
+                    I::I64Const(1 << 56),
+                    I::I64LtU,
+                    I::If(BlockType::Result(I64)),
+                    I::LocalGet(sum),
+                    I::I64Const(8),
+                    I::I64Shl,
+                    I::I64Const(6),
+                    I::I64Or,
+                    I::Else,
+                    I::LocalGet(sum),
+                ]);
+                self.host("obj_from_u64");
+                self.push(I::End);
+            }
             "@bytes" => {
                 if self.expr(&a[0])? == "String" {
                     self.host("string_to_bytes")
@@ -134,7 +195,10 @@ impl Lower<'_> {
                     "@concat" => "bytes_append",
                     "@keccak256" => "compute_hash_keccak256",
                     "@remove" => "vec_del",
+                    "@len" if a[0].info.as_ref().unwrap().ty == "IndexMap" => "map_len",
                     "@len" => "vec_len",
+                    "@push" => "vec_push_back",
+                    "@prepend" => "vec_push_front",
                     "@contains" => "vec_first_index_of",
                     "@deploy" => "create_contract_with_constructor",
                     "@upgrade" => "update_current_contract_wasm",

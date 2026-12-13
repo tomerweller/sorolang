@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Blend v2.0.0 pool setup, before opening the lending market.
+contract Pool {
+    struct PoolConfig { oracle: Address, min_collateral: i128, bstop_rate: u32, status: u32, max_positions: u32 }
+    struct Positions { liabilities: IndexMap, collateral: IndexMap, supply: IndexMap }
+    struct ReserveConfig {
+        index: u32, decimals: u32, c_factor: u32, l_factor: u32, util: u32, max_util: u32,
+        r_base: u32, r_one: u32, r_two: u32, r_three: u32, reactivity: u32, supply_cap: i128, enabled: bool
+    }
+    struct QueuedReserveInit { new_config: ReserveConfig, unlock_time: u64 }
+    struct ReserveData {
+        d_rate: i128, b_rate: i128, ir_mod: i128, b_supply: i128, d_supply: i128, backstop_credit: i128, last_time: u64
+    }
+    struct Reserve { asset: Address, config: ReserveConfig, data: ReserveData, scalar: i128 }
+    error BadRequest = 1200
+    error InvalidPoolConfigArgs = 1201
+    error InvalidReserveMetadata = 1202
+    error InitNotUnlocked = 1203
+    instance owner: Address key 'Admin'
+    temporary proposed: Address key 'PropAdmin'
+    instance label: String key 'Name'
+    instance backstop: Address key 'Backstop'
+    instance blnd: Address key 'BLNDTkn'
+    instance config: PoolConfig key 'Config'
+    persistent positions[Address]: Positions key 'Positions'
+    persistent assets: Vec<Address> key 'ResList'
+    temporary queue[Address]: QueuedReserveInit key 'ResInit'
+    persistent settings[Address]: ReserveConfig key 'ResConfig'
+    persistent state[Address]: ReserveData key 'ResData'
+
+    init(admin: Address, name: String, oracle: Address, bstop_rate: u32, max_positions: u32,
+         min_collateral: i128, backstop_id: Address, blnd_id: Address) {
+        auth admin
+        validate(bstop_rate, max_positions, min_collateral)
+        owner = admin
+        label = name
+        backstop = backstop_id
+        config = PoolConfig(oracle, min_collateral, bstop_rate, 6, max_positions)
+        blnd = blnd_id
+    }
+    fn validate(rate: u32, limit: u32, minimum: i128) {
+        check rate < 10000000 && limit >= 2 && limit <= 60 && minimum >= 0i128 else InvalidPoolConfigArgs
+    }
+    fn renew() { extend instance(threshold: 518400, to: 535680) }
+    pub view fn get_admin() -> Address { return require owner else trap }
+    pub view fn get_config() -> PoolConfig { return require config else trap }
+    pub fn propose_admin(new_admin: Address) {
+        renew()
+        auth get_admin()
+        proposed = new_admin
+        extend proposed(threshold: 172800, to: 172800)
+    }
+    pub fn accept_admin() {
+        renew()
+        let next = require proposed else BadRequest
+        auth next
+        let old = get_admin()
+        owner = next
+        emit(topics: ['set_admin', old], data: next)
+    }
+    pub fn update_pool(backstop_take_rate: u32, max_positions: u32, min_collateral: i128) {
+        renew()
+        let admin = get_admin()
+        auth admin
+        let old = get_config()
+        let list = get_reserve_list()
+        let refreshed = if old.bstop_rate != backstop_take_rate { fold(list, 0, refresh) } else { 0 }
+        validate(backstop_take_rate, max_positions, min_collateral)
+        config = PoolConfig(old.oracle, min_collateral, backstop_take_rate, old.status, max_positions)
+        emit(topics: ['update_pool', admin], data: tuple(backstop_take_rate, max_positions, min_collateral))
+    }
+    fn read_positions(user: Address) -> Positions {
+        extend positions[user](threshold: 1728000, to: 2073600)
+        return require positions[user] else trap
+    }
+    pub fn get_positions(address: Address) -> Positions {
+        return if present(positions[address]) { read_positions(address) }
+            else { Positions(empty_indices(), empty_indices(), empty_indices()) }
+    }
+    fn read_list() -> Vec<Address> {
+        extend assets(threshold: 777600, to: 794880)
+        return require assets else trap
+    }
+    pub fn get_reserve_list() -> Vec<Address> {
+        return if present(assets) { read_list() } else { empty_vec::<Address>() }
+    }
+    fn metadata_for(asset: Address) -> ReserveConfig {
+        extend settings[asset](threshold: 777600, to: 794880)
+        return require settings[asset] else trap
+    }
+    fn validate_change(asset: Address, next: ReserveConfig) -> bool {
+        let old = metadata_for(asset)
+        return old.decimals == next.decimals && (old.l_factor == 0 || next.l_factor != 0)
+    }
+    pub fn queue_set_reserve(asset: Address, metadata: ReserveConfig) {
+        renew()
+        let admin = get_admin()
+        auth admin
+        check !present(queue[asset]) else BadRequest
+        check metadata.decimals <= 18 && metadata.c_factor <= 10000000 && metadata.l_factor <= 10000000
+            && metadata.util <= 9000000 && metadata.max_util <= 10000000 && metadata.max_util > metadata.util
+            && metadata.r_base >= 1000 && metadata.r_base < 10000000 && metadata.r_one <= metadata.r_two
+            && metadata.r_two <= metadata.r_three && metadata.reactivity <= 1000 else InvalidReserveMetadata
+        check !present(settings[asset]) || validate_change(asset, metadata) else InvalidReserveMetadata
+        let unlock = if get_config().status == 6 { ledger_timestamp } else { plus_seconds(ledger_timestamp, 604800) }
+        queue[asset] = QueuedReserveInit(metadata, unlock)
+        extend queue[asset](threshold: 1728000, to: 2073600)
+        emit(topics: ['queue_set_reserve', admin], data: tuple(asset, metadata))
+    }
+    pub fn cancel_set_reserve(asset: Address) {
+        renew()
+        let admin = get_admin()
+        auth admin
+        delete queue[asset]
+        emit(topics: ['cancel_set_reserve', admin], data: asset)
+    }
+    fn save(asset: Address, data: ReserveData) {
+        state[asset] = data
+        extend state[asset](threshold: 777600, to: 794880)
+    }
+    fn fresh(asset: Address) -> u32 {
+        let list = get_reserve_list()
+        check len(list) < 30 else BadRequest
+        assets = push(list, asset)
+        extend assets(threshold: 777600, to: 794880)
+        save(asset, ReserveData(1000000000000i128, 1000000000000i128, 10000000i128, 0i128, 0i128, 0i128, ledger_timestamp))
+        return len(list)
+    }
+    fn refresh(count: u32, asset: Address, index: u32) -> u32 {
+        save(asset, get_reserve(asset).data)
+        return count + 1
+    }
+    fn existing(asset: Address, next: ReserveConfig) -> u32 {
+        let old = get_reserve(asset)
+        check validate_change(asset, next) else InvalidReserveMetadata
+        save(asset, old.data)
+        return old.config.index
+    }
+    pub fn set_reserve(asset: Address) -> u32 {
+        renew()
+        let pending = require queue[asset] else trap
+        check pending.unlock_time <= ledger_timestamp else InitNotUnlocked
+        delete queue[asset]
+        let m = pending.new_config
+        let i = if present(settings[asset]) { existing(asset, m) } else { fresh(asset) }
+        settings[asset] = ReserveConfig(i, m.decimals, m.c_factor, m.l_factor, m.util, m.max_util,
+            m.r_base, m.r_one, m.r_two, m.r_three, m.reactivity, m.supply_cap, m.enabled)
+        extend settings[asset](threshold: 777600, to: 794880)
+        emit(topics: ['set_reserve'], data: tuple(asset, i))
+        return i
+    }
+    view fn scale(n: u32) -> i128 {
+        let a = if n >= 16 { 10000000000000000i128 } else { 1i128 }
+        let b = if n / 8 == 1 { a * 100000000i128 } else { a }
+        let c = if n / 4 - n / 8 * 2 == 1 { b * 10000i128 } else { b }
+        let d = if n / 2 - n / 4 * 2 == 1 { c * 100i128 } else { c }
+        return if n - n / 2 * 2 == 1 { d * 10i128 } else { d }
+    }
+    pub fn get_reserve(asset: Address) -> Reserve {
+        let m = metadata_for(asset)
+        extend state[asset](threshold: 777600, to: 794880)
+        let d = require state[asset] else trap
+        check d.d_supply == 0i128 else trap
+        return Reserve(asset, m, ReserveData(d.d_rate, d.b_rate, d.ir_mod, d.b_supply,
+            d.d_supply, d.backstop_credit, ledger_timestamp), scale(m.decimals))
+    }
+}
