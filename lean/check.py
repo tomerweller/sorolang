@@ -1,43 +1,60 @@
-"""Regenerate every example and elaborate it independently, including imports."""
+"""Compile example models, then check adjacent proofs and shared host specs."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import os
 import subprocess
 
 
+ROOT = Path("target/lean").resolve()
+EXAMPLES = Path("examples")
+
+
 def check(source):
-    model = Path("target/lean") / source.relative_to("examples").with_suffix(".lean")
-    model.parent.mkdir(parents=True, exist_ok=True)
+    # Mirror the source path so imports are stable even for repeated filenames
+    # and contracts whose declared name differs from their source filename.
+    model = source.with_suffix(".lean")
+    output = ROOT / model
+    output.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(["target/debug/soro", "emit-lean", source, "--shared"], capture_output=True)
     if result.returncode:
         return f"{source}: {result.stderr.decode()}"
-    model.write_bytes(result.stdout)
-    result = subprocess.run(["lean", "-j2", "-DwarningAsError=true", model],
-                            capture_output=True, text=True)
+    output.write_bytes(result.stdout)
+    result = subprocess.run(["lean", "-j2", "-DwarningAsError=true",
+                             "-o", model.with_suffix(".olean"), model],
+                            cwd=ROOT, capture_output=True, text=True)
     if result.returncode:
         return f"{source}: {result.stdout}{result.stderr}"
 
 
-if __name__ == "__main__":
+def main():
+    sources = sorted(p for p in EXAMPLES.rglob("*.soro") if not p.name.endswith(".test.soro"))
+    if not sources:
+        raise SystemExit("No example contracts found; run from the repository root")
+    specs = sorted(EXAMPLES.rglob("*.spec.lean"))
+    for spec in specs:
+        source = spec.with_suffix("").with_suffix(".soro")
+        if source not in sources:
+            raise SystemExit(f"{spec}: no matching contract {source}")
+
     subprocess.run(["cargo", "build", "--locked"], check=True)
-    root = Path("target/lean").resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    os.environ["LEAN_PATH"] = str(root)
-    (root / "SoroHost.lean").write_bytes(subprocess.check_output(["target/debug/soro", "lean-host"]))
+    ROOT.mkdir(parents=True, exist_ok=True)
+    os.environ["LEAN_PATH"] = str(ROOT)
+    # A deleted or renamed contract must not remain importable by another spec.
+    for compiled in (ROOT / EXAMPLES).rglob("*.olean"):
+        if compiled.relative_to(ROOT).with_suffix(".soro") not in sources:
+            compiled.unlink()
+    (ROOT / "SoroHost.lean").write_bytes(subprocess.check_output(["target/debug/soro", "lean-host"]))
     subprocess.run(["lean", "-DwarningAsError=true", "-o", "SoroHost.olean", "SoroHost.lean"],
-                   cwd=root, check=True)
-    sources = sorted(p for p in Path("examples").rglob("*.soro") if not p.name.endswith(".test.soro"))
-    assert sources
+                   cwd=ROOT, check=True)
     with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 1, 8)) as pool:
         failures = list(filter(None, pool.map(check, sources)))
     print(f"{len(sources) - len(failures)}/{len(sources)} models checked", flush=True)
     if failures:
         raise SystemExit("\n".join(failures))
-    for name, model in [("PausableToken", "openzeppelin/fungible_pausable"),
-                        ("Tallies", "tallies"), ("AuthA", "deep_contract_auth/a"),
-                        ("AuthB", "deep_contract_auth/b"), ("AuthC", "deep_contract_auth/c")]:
-        (root / f"{name}.lean").write_bytes((root / f"{model}.lean").read_bytes())
-        subprocess.run(["lean", "-DwarningAsError=true", "-o", f"{name}.olean", f"{name}.lean"],
-                       cwd=root, check=True)
-    for spec in ["TalliesSpec", "NetworkSpec", "OzFungibleSpec"]:
-        subprocess.run(["lean", "-DwarningAsError=true", f"lean/{spec}.lean"], check=True)
+    for spec in specs + sorted(Path("lean").glob("*Spec.lean")):
+        print(f"Checking {spec}", flush=True)
+        subprocess.run(["lean", "-DwarningAsError=true", spec], check=True)
+
+
+if __name__ == "__main__":
+    main()

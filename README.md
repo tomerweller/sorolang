@@ -56,7 +56,7 @@ The [counter](examples/counter.soro) compiled from source was [deployed to testn
 - [Language proposal and source comparisons](reports/Designing%20Soro%20for%20Stellar.md)
 - [Compiler plan and acceptance criteria](PLAN.md)
 - [Implemented examples](examples): [per-user counter](examples/tallies.soro), [atomic swap](examples/swap.soro), [token](examples/token.soro), [pausable token](examples/harbor.soro), [liquidity pool](examples/liquidity_pool.soro)
-- [Writing specifications in Lean 4](spec/verification.md) and [a checked companion proof](lean/TalliesSpec.lean)
+- [Writing specifications in Lean 4](spec/verification.md): keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. See [Tallies](examples/tallies.spec.lean) and [OpenZeppelin's pausable token](examples/openzeppelin/fungible_pausable.spec.lean). `python3 lean/check.py` discovers and checks the proofs.
 
 The [Blend V2 examples](examples/blend) include a lending pool, factory and backstop with release-WASM differential tests. Soro supports `//` line comments and nested `/* block comments */`.
 

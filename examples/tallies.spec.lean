@@ -1,4 +1,4 @@
-import Tallies
+import examples.tallies
 
 open Soro Soro_Tallies
 

@@ -1,26 +1,39 @@
-# Semantics for verification
+# Formal verification with Lean 4
 
 Write specifications directly in Lean 4. Keep the generated model disposable and
 version the companion proof. No annotations or proof runtime are added to Soro.
-From the repository root, with Lean 4.36.0 on `PATH`:
+Place `NAME.spec.lean` beside `NAME.soro` and its optional `NAME.test.soro`.
+From the repository root with Rust, Python 3 and Lean 4.36.0 on `PATH`:
 
 ```sh
-cargo run --locked -- lean-host > SoroHost.lean
-lean -DwarningAsError=true -o SoroHost.olean SoroHost.lean
-cargo run --locked -- emit-lean examples/tallies.soro --shared > Tallies.lean
-LEAN_PATH=. lean -DwarningAsError=true -o Tallies.olean Tallies.lean
-LEAN_PATH=. lean -DwarningAsError=true lean/TalliesSpec.lean
+python3 lean/check.py
+# After editing just the proof, recheck it against the generated model:
+LEAN_PATH=target/lean lean -DwarningAsError=true examples/tallies.spec.lean
 ```
 
-[TalliesSpec.lean](../lean/TalliesSpec.lean) imports `Tallies` and opens
-`Soro_Tallies`. It proves denial for every in-range increment by a user
+[tallies.spec.lean](../examples/tallies.spec.lean) imports `examples.tallies` and opens
+`Soro` and `Soro_Tallies`. It proves denial for every in-range increment by a user
 outside the allow-list under that policy, and rollback for every failed
 increment. Regenerate the model and `.olean` whenever the source changes.
 `lean Model.lean` alone checks definitions, not properties of your contract.
 
+The checker discovers `examples/**/*.spec.lean` recursively and rejects a
+companion without a matching contract. It emits shared models under
+`target/lean/`, mirroring the source paths. For `examples/payments/vault.soro`
+declaring `contract Vault`, start `examples/payments/vault.spec.lean` with:
+
+```lean
+import examples.payments.vault
+open Soro Soro_Vault
+```
+
+The import follows the file path; the namespace follows the declaration.
+Import additional generated modules the same way for linked calls. Shared
+host checks such as [NetworkSpec](../lean/NetworkSpec.lean) stay in `lean/`.
+
 ## OpenZeppelin fungible token
 
-[OzFungibleSpec.lean](../lean/OzFungibleSpec.lean) verifies the generated
+[fungible_pausable.spec.lean](../examples/openzeppelin/fungible_pausable.spec.lean) verifies the generated
 [PausableToken](../examples/openzeppelin/fungible_pausable.soro) model, including
 the [OzFungible ledger](../stdlib/oz_fungible.soro) expanded by the compiler.
 The parent chooses mint authority and pause rules. Those claims do not apply
@@ -56,7 +69,7 @@ fails. Signatures and host execution remain subject to the model assumptions
 below. This specification is for Soro's port, not a certification of upstream Rust.
 
 Run `python3 lean/check.py` to regenerate and check the proofs. To iterate
-after generation, run `LEAN_PATH=target/lean lean -DwarningAsError=true lean/OzFungibleSpec.lean`.
+after generation, run `LEAN_PATH=target/lean lean -DwarningAsError=true examples/openzeppelin/fungible_pausable.spec.lean`.
 For the corresponding host tests use `soro test examples/openzeppelin/fungible_pausable.soro`.
 
 ## Execution

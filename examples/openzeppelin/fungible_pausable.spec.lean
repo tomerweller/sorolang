@@ -1,4 +1,4 @@
-import PausableToken
+import examples.openzeppelin.fungible_pausable
 
 open Soro Soro_PausableToken
 namespace OzFungible
