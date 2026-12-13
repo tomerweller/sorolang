@@ -2,6 +2,8 @@
 contract SoroswapPair {
     use "stellar/token"
     use "soroswap/balances"
+    fn bump() { renew() }
+    fn keep(id: Address) { extend balances[id](threshold: 2056320, to: 2073600) }
     interface Factory { fn fees_enabled() -> bool; fn fee_to() -> Address }
     error AlreadyInitialized = 101
     error NotInitialized = 102
@@ -19,12 +21,12 @@ contract SoroswapPair {
     error NoLiquidity = 115
     error InsufficientShares = 116
     error InsufficientBurned = 117
-    instance left: Address
-    instance right: Address
-    instance parent: Address
-    instance ra: i128
-    instance rb: i128
-    instance last: i128
+    instance left: Address key 0
+    instance right: Address key 1
+    instance parent: Address key 4
+    instance ra: i128 key 2
+    instance rb: i128 key 3
+    instance last: i128 key 5
     instance supply: i128 key ['TotalSupply']
     struct Liquidity { to: Address, amount_0: i128, amount_1: i128, liquidity: i128, new_reserve_0: i128, new_reserve_1: i128 }
     struct SwapEvent { to: Address, amount_0_in: i128, amount_1_in: i128, amount_0_out: i128, amount_1_out: i128 }
@@ -35,6 +37,7 @@ contract SoroswapPair {
         return slice(text, 0, if len(text) > 6 { 6 } else { len(text) })
     }
     pub fn initialize(factory: Address, token_0: Address, token_1: Address) {
+        renew()
         check !present(left) else AlreadyInitialized
         check token_0 < token_1 else TokenOrderInvalid
         write parent = factory

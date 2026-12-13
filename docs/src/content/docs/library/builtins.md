@@ -32,6 +32,7 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 | --- | --- |
 | `wide(u32)`, `wide(u64) → i128` | Widen an unsigned integer |
 | `builtin:as_u64` | Trap outside the unsigned 64-bit range |
+| `builtin:as_u32` | Convert an `i128` to a `u32`, trapping on negative values or values above 4,294,967,295 |
 | `builtin:as_u128` | Convert a nonnegative amount; negative values trap |
 | `builtin:as_i128` | Convert an unsigned amount to a token amount; values above the signed maximum trap |
 | `builtin:plus_seconds` | Checked timestamp addition |

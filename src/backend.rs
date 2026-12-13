@@ -66,6 +66,11 @@ impl Lower<'_> {
     }
     fn key(&mut self, name: &str, args: &[Expr], at: usize) -> Result<()> {
         let st = &self.contract.storage[name];
+        if let Some(number) = st.key.strip_prefix(':') {
+            let value = number.parse::<u32>().unwrap();
+            self.push(I::I64Const(((value as i64) << 32) | 4));
+            return Ok(());
+        }
         let arity = args.len() + 1;
         // Each site saves one two-byte push call per element. Amortize
         // the helper, import and scratch space across frequent key shapes.

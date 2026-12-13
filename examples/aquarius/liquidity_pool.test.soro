@@ -97,4 +97,11 @@ test "test_simple_ongoing_reward" {
     assert claim(u) == 3000u128
     assert get_total_claimed_reward() == 6000u128
     assert get_user_reward(u) == 0u128
+    // Skip idle blocks, then accrue on both sides of the 100-cell boundary.
+    env::store('Instance',env::vec('PoolRewardData'),env::map('accumulated',6000u128,'block',97u64,'claimed',6000u128,'last_time',160u64))
+    assert set_rewards_config(router,200u64,100u128) == unit
+    env::ledger(4,180u64)
+    assert get_total_accumulated_reward() == 7000u128
+    env::ledger(5,190u64)
+    assert get_user_reward(u) == 2000u128
 }

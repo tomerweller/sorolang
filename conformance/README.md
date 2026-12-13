@@ -139,12 +139,9 @@ same Soro code on both hosts. Set `SORO_METER_CASE=aquarius_pool` to filter
 the paired run. CPU differences are reported, not gated against these
 unoptimized-by-Stellar-CLI builds.
 
-These are selected ports of upstream scenarios. The Soroswap pair and
-Aquarius standard pool, stable pool and router have known storage differences.
-[The baseline](amm-storage-differences.txt) records the case, test, number
-of differing snapshots and SHA-256 of the differing XDR entries on both
-hosts. CI rejects new, changed or removed differences. To inspect the first
-unequal snapshot, run the paired test with `SORO_STRICT_STORAGE=1`.
+These are selected ports of upstream scenarios. Every paired call must match
+the Rust contract-data snapshot, including expiry. The integration trades
+use different dependency binaries and compare observable behavior separately.
 
 ## Native Soro tests
 

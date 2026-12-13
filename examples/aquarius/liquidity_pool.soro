@@ -1,6 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 contract LiquidityPool {
     use "aquarius/pool"
+    instance fee_rate: u32 key ['FeeFraction']
+    instance token_a: Address key ['TokenA']
+    instance token_b: Address key ['TokenB']
+    instance reserve_a: u128 key ['ReserveA']
+    instance reserve_b: u128 key ['ReserveB']
+    fn store_tokens(tokens: Vec<Address>) {
+        write token_a = get(tokens,0)
+        write token_b = get(tokens,1)
+    }
+    fn store_reserves(r: Vec<u128>) {
+        write reserve_a = get(r,0)
+        write reserve_b = get(r,1)
+    }
+    pub view fn get_tokens() -> Vec<Address> {
+        return vec(require token_a else ValueNotInitialized,require token_b else ValueNotInitialized)
+    }
+    pub view fn get_reserves() -> Vec<u128> {
+        return vec(require reserve_a else ValueNotInitialized,require reserve_b else ValueNotInitialized)
+    }
     pub view fn pool_type() -> Symbol { return 'constant_product' }
     pub fn initialize(admin: Address, privileged_addrs: Tuple<Address,Address,Address,Address,Vec<Address>>, router: Address, lp_token_wasm_hash: Bytes32, tokens: Vec<Address>, fee_fraction: u32) {
         check !present(owner) else AlreadyInitialized

@@ -27,19 +27,19 @@ contract LiquidityPoolRouter {
     error DuplicatesNotAllowed = 315
     error TokensNotSorted = 2002
     error InMaxNotSatisfied = 2020
-    instance lp_code: Bytes32
-    instance standard_code: Bytes32
-    instance stable_code: Bytes32
-    instance plane_id: Address
-    instance payment_token: Address
-    instance recipient: Address
-    instance standard_price: u128
-    instance stable_price: u128
-    instance count: u128
-    instance counter: u128
-    persistent sets[u128]: Vec<Address>
-    persistent registry[Bytes32]: Map<Bytes32,Address>
-    persistent stable_ids[Bytes32]: Vec<Bytes32>
+    instance lp_code: Bytes32 key ['TokenHash']
+    instance standard_code: Bytes32 key ['ConstantPoolHash']
+    instance stable_code: Bytes32 key ['StableSwapPoolHash']
+    instance plane_id: Address key ['PoolPlane']
+    instance payment_token: Address key ['InitPoolPaymentToken']
+    instance recipient: Address key ['InitPoolsPaymentsAddress']
+    instance standard_price: u128 key ['InitStandardPoolPaymentAmount']
+    instance stable_price: u128 key ['InitStablePoolPaymentAmount']
+    instance count: u128 key ['TokensSetCounter']
+    instance counter: u128 key ['PoolCounter']
+    persistent sets[u128]: Vec<Address> key 'TokensSet'
+    struct RegisteredPool { address: Address, pool_type: u32 }
+    persistent registry[Bytes32]: Map<Bytes32,RegisteredPool> key 'TokensSetPools'
     pub fn init_admin(account: Address) {
         bump()
         check !present(owner) else AdminAlreadySet
@@ -71,8 +71,17 @@ contract LiquidityPoolRouter {
         _ = fold(tokens,self,ordered)
         return sha256(fold(tokens,bytes(""),append_token))
     }
+    struct Pools { entries: Map<Bytes32,RegisteredPool>, addresses: Map<Bytes32,Address>, stable: u32 }
+    view fn collect_pool(p: Pools, id: Bytes32, i: u32) -> Pools {
+        let row = lookup(p.entries,id,RegisteredPool(address: self,pool_type: 0))
+        return Pools(addresses: put(p.addresses,id,row.address),stable: p.stable+if row.pool_type == 2 { 1 } else { 0 }, ..p)
+    }
+    view fn registered(key: Bytes32) -> Pools {
+        let entries = read_or(registry[key],empty_map::<Bytes32,RegisteredPool>())
+        return fold(keys(entries),Pools(entries: entries,addresses: empty_map::<Bytes32,Address>(),stable: 0),collect_pool)
+    }
     pub view fn get_pools(tokens: Vec<Address>) -> Map<Bytes32,Address> {
-        return read_or(registry[key_for(tokens)],empty_map::<Bytes32,Address>())
+        return registered(key_for(tokens)).addresses
     }
     pub view fn get_pool(tokens: Vec<Address>, pool_index: Bytes32) -> Address {
         let pools = get_pools(tokens)
@@ -91,19 +100,15 @@ contract LiquidityPoolRouter {
         let p = Page(start: start,end: end,rows: empty_vec::<Tuple<Vec<Address>,Map<Bytes32,Address>>>())
         let n = if end <= start { 0u128 } else { end-start }
         check n <= get_tokens_sets_count() else ValueNotInitialized
-        let raw = to_xdr(n)
-        let size = byte_at(raw,16)*16777216+byte_at(raw,17)*65536+byte_at(raw,18)*256+byte_at(raw,19)
-        return repeat(size,p,page).rows
+        return repeat(as_u32(as_i128(n)),p,page).rows
     }
     pub fn remove_pool(user: Address, tokens: Vec<Address>, pool_hash: Bytes32) {
         operate(user)
         let key = key_for(tokens)
-        let pools = get_pools(tokens)
+        let pools = registered(key).entries
         if contains(keys(pools),pool_hash) {
             write registry[key] = erase(pools,pool_hash)
-            let stable = read_or(stable_ids[key],empty_vec::<Bytes32>())
-            let idx = index_of(stable,pool_hash)
-            if is_some(idx) { write stable_ids[key] = remove(stable,unwrap(idx)) }
+            extend registry[key](threshold: 2592000, to: 3110400)
         }
     }
     fn validate(n: u32, token: Address, i: u32) -> u32 {
@@ -119,7 +124,8 @@ contract LiquidityPoolRouter {
     view fn merge(a: Bytes32, b: Bytes32) -> Bytes32 { return sha256(concat(to_xdr(a),to_xdr(b))) }
     fn deploy_pool(user: Address, tokens: Vec<Address>, fee: u32, stable: bool, index: Bytes32) -> Address {
         let key = key_for(tokens)
-        let pools = get_pools(tokens)
+        let rows = registered(key)
+        let pools = rows.entries
         check len(keys(pools)) < 10 else PoolsOverMax
         let price = if stable { get_stable_pool_payment_amount() } else { get_standard_pool_payment_amount() }
         if price > 0u128 { call Token(get_init_pool_payment_token()).transfer(user,get_init_pool_payment_address(),as_i128(price)) }
@@ -132,9 +138,7 @@ contract LiquidityPoolRouter {
         let config = tuple(require reward else ValueNotInitialized,require boost else ValueNotInitialized,require feed else ValueNotInitialized)
         let lp = require lp_code else ValueNotInitialized
         if stable {
-            let ids = read_or(stable_ids[key],empty_vec::<Bytes32>())
-            check len(ids) < 3 else StableswapPoolsOverMax
-            write stable_ids[key] = push(ids,index)
+            check rows.stable < 3 else StableswapPoolsOverMax
             let n = as_u128(wide(len(tokens)))
             let amp = repeat(len(tokens)-1,tuple(750u128,n),power)
             call Stable(pool).initialize_all(a,privileged,self,lp,tokens,get(amp,0),fee,config,get_plane())
@@ -143,12 +147,14 @@ contract LiquidityPoolRouter {
             call Standard(pool).initialize_all(a,privileged,self,lp,tokens,fee,config,get_plane())
             emit(topics: ['add_pool',tokens],data: tuple(pool,'constant',index,values(fee)))
         }
-        if !present(registry[key]) {
+        if len(keys(pools)) == 0 {
             let pos = get_tokens_sets_count()
             write sets[pos] = tokens
+            extend sets[pos](threshold: 2592000, to: 3110400)
             write count = pos+1u128
         }
-        write registry[key] = put(pools,index,pool)
+        write registry[key] = put(pools,index,RegisteredPool(address: pool,pool_type: if stable { 2 } else { 1 }))
+        extend registry[key](threshold: 2592000, to: 3110400)
         return pool
     }
     view fn power(v: Tuple<u128,u128>, i: u32) -> Tuple<u128,u128> { return tuple(get(v,0)*get(v,1),get(v,1)) }

@@ -9,15 +9,15 @@ interface Rewards {
     fn get_total_claimed_reward() -> u128
     fn set_rewards_config(admin: Address, expired_at: u64, tps: u128)
 }
-instance calculator_id: Address
-instance reward: Address
-instance boost: Address
-instance feed: Address
-temporary rate: u128
-temporary end_time: u64
-temporary votes: Map<Vec<Address>,Tuple<u32,bool,u256>>
-temporary liquidity[Bytes32,Bytes32]: u256
-temporary configured[Bytes32,Bytes32]: bool
+instance calculator_id: Address key ['LiquidityCalculator']
+instance reward: Address key ['RewardToken']
+instance boost: Address key ['RewardBoostToken']
+instance feed: Address key ['RewardBoostFeed']
+struct GlobalRewards { tps: u128, expired_at: u64 }
+struct Vote { voting_share: u32, processed: bool, total_liquidity: u256 }
+temporary global: GlobalRewards key ['RewardsConfig']
+temporary votes: Map<Vec<Address>,Vote> key ['RewardTokensList']
+temporary allocations[Bytes32]: Map<Bytes32,Tuple<u256,bool>> key 'RewardTokensPoolsLiquidity'
 pub fn set_liquidity_calculator(admin: Address, calculator: Address) { authorize(admin); write calculator_id = calculator }
 pub view fn get_liquidity_calculator() -> Address { return require calculator_id else ValueNotInitialized }
 pub fn set_reward_token(admin: Address, reward_token: Address) { authorize(admin); write reward = reward_token }
@@ -27,8 +27,9 @@ pub fn set_reward_boost_config(admin: Address, reward_boost_token: Address, rewa
     write feed = reward_boost_feed
 }
 pub view fn get_rewards_config() -> Map<Symbol,i128> {
-    let m = put(empty_map::<Symbol,i128>(),'tps',as_i128(read_or(rate,0u128)))
-    return put(m,'exp_at',wide(read_or(end_time,as_u64(0i128))))
+    let config = read_or(global,GlobalRewards(tps: 0u128,expired_at: 0u64))
+    let m = put(empty_map::<Symbol,i128>(),'tps',as_i128(config.tps))
+    return put(m,'exp_at',wide(config.expired_at))
 }
 pub fn get_rewards_info(user: Address, tokens: Vec<Address>, pool_index: Bytes32) -> Map<Symbol,i128> {
     return call Rewards(get_pool(tokens,pool_index)).get_rewards_info(user)
@@ -88,40 +89,49 @@ fn depths(pools: Map<Bytes32,Address>) -> Vec<u256> {
 }
 view fn add(sum: u256, x: u256, i: u32) -> u256 { return wrapping_add(sum,x) }
 pub fn get_total_liquidity(tokens: Vec<Address>) -> u256 { return fold(depths(get_pools(tokens)),zero(),add) }
-pub view fn get_tokens_for_reward() -> Map<Vec<Address>,Tuple<u32,bool,u256>> {
-    return read_or(votes,empty_map::<Vec<Address>,Tuple<u32,bool,u256>>())
+view fn empty_vote() -> Vote { return Vote(voting_share: 0,processed: false,total_liquidity: zero()) }
+struct VoteList { rows: Map<Vec<Address>,Vote>, result: Map<Vec<Address>,Tuple<u32,bool,u256>> }
+view fn expose_vote(list: VoteList, tokens: Vec<Address>, i: u32) -> VoteList {
+    let v = lookup(list.rows,tokens,empty_vote())
+    return VoteList(result: put(list.result,tokens,tuple(v.voting_share,v.processed,v.total_liquidity)), ..list)
 }
-struct Ballot { total: u32, entries: Map<Vec<Address>,Tuple<u32,bool,u256>> }
+pub view fn get_tokens_for_reward() -> Map<Vec<Address>,Tuple<u32,bool,u256>> {
+    let rows = read_or(votes,empty_map::<Vec<Address>,Vote>())
+    return fold(keys(rows),VoteList(rows: rows,result: empty_map::<Vec<Address>,Tuple<u32,bool,u256>>()),expose_vote).result
+}
+struct Ballot { total: u32, entries: Map<Vec<Address>,Vote> }
 view fn vote(b: Ballot, entry: Tuple<Vec<Address>,u32>, i: u32) -> Ballot {
     let tokens = get(entry,0)
     _ = key_for(tokens)
-    let old = lookup(b.entries,tokens,tuple(0,false,zero()))
+    let old = lookup(b.entries,tokens,empty_vote())
     let share = get(entry,1)
-    return Ballot(total: b.total-get(old,0)+share,entries: put(b.entries,tokens,tuple(share,false,zero())))
+    return Ballot(total: b.total-old.voting_share+share,entries: put(b.entries,tokens,Vote(voting_share: share,processed: false,total_liquidity: zero())))
 }
 pub fn config_global_rewards(user: Address, reward_tps: u128, expired_at: u64, tokens_votes: Vec<Tuple<Vec<Address>,u32>>) {
     reward_access(user)
-    let b = fold(tokens_votes,Ballot(total: 0,entries: empty_map::<Vec<Address>,Tuple<u32,bool,u256>>()),vote)
+    let b = fold(tokens_votes,Ballot(total: 0,entries: empty_map::<Vec<Address>,Vote>()),vote)
     check b.total <= 10000000 else VotingShareExceedsMax
     write votes = b.entries
-    write rate = reward_tps
-    write end_time = expired_at
+    extend votes(threshold: 103680, to: 120960)
+    write global = GlobalRewards(tps: reward_tps,expired_at: expired_at)
+    extend global(threshold: 103680, to: 120960)
 }
-struct Distribution { key: Bytes32, depths: Vec<u256> }
-fn record(d: Distribution, id: Bytes32, i: u32) -> Distribution {
-    write liquidity[d.key,id] = get(d.depths,i)
-    write configured[d.key,id] = false
-    return d
+struct Distribution { rows: Map<Bytes32,Tuple<u256,bool>>, depths: Vec<u256> }
+view fn record(d: Distribution, id: Bytes32, i: u32) -> Distribution {
+    return Distribution(rows: put(d.rows,id,tuple(get(d.depths,i),false)), ..d)
 }
 pub fn fill_liquidity(tokens: Vec<Address>) {
     let pools = get_pools(tokens)
     let v = depths(pools)
-    let m = get_tokens_for_reward()
+    let m = read_or(votes,empty_map::<Vec<Address>,Vote>())
     check contains(keys(m),tokens) else TokensAreNotForReward
-    let info = lookup(m,tokens,tuple(0,false,zero()))
-    check !get(info,1) else LiquidityAlreadyFilled
-    _ = fold(keys(pools),Distribution(key: key_for(tokens),depths: v),record)
-    write votes = put(m,tokens,tuple(get(info,0),true,fold(v,zero(),add)))
+    let info = lookup(m,tokens,empty_vote())
+    check !info.processed else LiquidityAlreadyFilled
+    let key = key_for(tokens)
+    write allocations[key] = fold(keys(pools),Distribution(rows: empty_map::<Bytes32,Tuple<u256,bool>>(),depths: v),record).rows
+    extend allocations[key](threshold: 103680, to: 120960)
+    write votes = put(m,tokens,Vote(processed: true,total_liquidity: fold(v,zero(),add), ..info))
+    extend votes(threshold: 103680, to: 120960)
 }
 view fn amount(n: u256) -> i128 {
     let raw = to_be(n)
@@ -133,15 +143,19 @@ pub fn config_pool_rewards(tokens: Vec<Address>, pool_index: Bytes32) -> u128 {
     let key = key_for(tokens)
     let info = lookup(get_tokens_for_reward(),tokens,tuple(0,true,zero()))
     check get(info,1) else LiquidityNotFilled
-    check !read_or(configured[key,pool_index],false) else RewardsAlreadyConfigured
+    let rows = require allocations[key] else LiquidityNotFilled
+    let row = lookup(rows,pool_index,tuple(zero(),false))
+    check !get(row,1) else RewardsAlreadyConfigured
+    let config = require global else RewardsNotConfigured
     let total = amount(get(info,2))
-    let part = amount(read_or(liquidity[key,pool_index],zero()))
+    let part = amount(get(row,0))
     let tps = if total == 0i128 { 0u128 } else {
-        as_u128(mul_div(as_i128(read_or(rate,0u128))*wide(get(info,0)),part,total)/10000000i128)
+        as_u128(mul_div(as_i128(config.tps)*wide(get(info,0)),part,total)/10000000i128)
     }
-    let end = read_or(end_time,as_u64(0i128))
+    let end = config.expired_at
     call Rewards(pool).set_rewards_config(self,end,tps)
     emit(topics: ['config_rewards',tokens],data: tuple(pool,tps,end))
-    if tps > 0u128 { write configured[key,pool_index] = true }
+    if tps > 0u128 { write allocations[key] = put(rows,pool_index,tuple(get(row,0),true)) }
+    extend allocations[key](threshold: 103680, to: 120960)
     return tps
 }

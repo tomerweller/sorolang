@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 use "./token"
-fn bump() { extend instance(threshold: 103680, to: 120960) }
-fn keep(id: Address) { extend balances[id](threshold: 501120, to: 518400) }
 fn nonnegative(n: i128) { check n >= 0i128 else trap }
 fn valid_expiry(n: i128, end: u32) { check n == 0i128 || end >= ledger_sequence else trap }
 fn allowed(available: i128, amount: i128) { check available >= amount else trap }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 contract Token {
     use "soroswap/balances"
+    fn bump() { extend instance(threshold: 103680, to: 120960) }
+    fn keep(id: Address) { extend balances[id](threshold: 501120, to: 518400) }
     instance owner: Address key ['Admin']
     fn reduce(amount: i128) {}
     pub fn initialize(admin: Address, decimal: u32, name: String, symbol: String) {

@@ -2,13 +2,22 @@
 contract StableSwap {
     use "aquarius/pool"
     use "aquarius/stable_math"
-    instance decimals: Vec<u32>
-    instance initial: u128
-    instance start_time: u64
-    instance target_amp: u128
-    instance end_time: u64
-    instance fee_end: u64
-    instance next_fee: u32
+    instance assets: Vec<Address> key ['Tokens']
+    instance pool_balances: Vec<u128> key ['Reserves']
+    instance fee_rate: u32 key ['Fee']
+    instance decimals: Vec<u32> key ['Decimals']
+    instance initial: u128 key ['InitialA']
+    instance start_time: u64 key ['InitialATime']
+    instance target_amp: u128 key ['FutureA']
+    instance end_time: u64 key ['FutureATime']
+    instance fee_end: u64 key ['AdminActionsDeadline']
+    instance next_fee: u32 key ['FutureFee']
+    instance unit_scale: u128 key ['Precision']
+    instance multipliers: Vec<u128> key ['PrecisionMul']
+    fn store_tokens(tokens: Vec<Address>) { write assets = tokens }
+    fn store_reserves(r: Vec<u128>) { write pool_balances = r }
+    pub view fn get_tokens() -> Vec<Address> { return require assets else ValueNotInitialized }
+    pub view fn get_reserves() -> Vec<u128> { return require pool_balances else ValueNotInitialized }
     error RampTooEarly = 2902
     error RampTooShort = 2903
     error RampOverMax = 2904
@@ -21,7 +30,15 @@ contract StableSwap {
     view fn largest(n: u32, x: u32, i: u32) -> u32 { return if n > x { n } else { x } }
     view fn ten(p: u128, i: u32) -> u128 { return p*10u128 }
     view fn precision() -> u128 { return repeat(fold(get_decimals(),0,largest),1u128,ten) }
-    view fn scale(i: u32) -> u128 { return precision()/repeat(get(get_decimals(),i),1u128,ten) }
+    view fn scale(i: u32) -> u128 {
+        return if present(multipliers) { get(require multipliers else trap,i) } else {
+            precision()/repeat(get(get_decimals(),i),1u128,ten)
+        }
+    }
+    view fn factor_for(v: Vec<u128>, n: u32, i: u32) -> Vec<u128> { return push(v,precision()/repeat(n,1u128,ten)) }
+    fn cache_factors() {
+        if !present(multipliers) { write multipliers = fold(get_decimals(),empty_vec::<u128>(),factor_for) }
+    }
     view fn adjust(v: Vec<u128>, amount: u128, i: u32) -> Vec<u128> { return push(v,amount*scale(i)) }
     view fn xp(v: Vec<u128>) -> Vec<u128> { return fold(v,empty_vec::<u128>(),adjust) }
     fn plan_amp(x: u128, y: u128, end: u64) {
@@ -34,6 +51,7 @@ contract StableSwap {
         check !present(owner) else AlreadyInitialized
         check fee < 10000 else FeeOutOfBounds
         write decimals = fold(tokens,empty_vec::<u32>(),read_precision)
+        write fee_end = 0u64
         plan_amp(amp,amp,ledger_timestamp)
         setup(admin,privileged_addrs,router,token_wasm_hash,tokens,fee)
     }
@@ -76,7 +94,7 @@ contract StableSwap {
     }
     pub fn commit_new_fee(admin: Address, new_fee: u32) {
         operate(admin)
-        check !present(fee_end) else AnotherActionActive
+        check read_or(fee_end,0u64) == 0u64 else AnotherActionActive
         check new_fee < 10000 else FeeOutOfBounds
         write fee_end = plus_seconds(ledger_timestamp,259200)
         write next_fee = new_fee
@@ -85,25 +103,29 @@ contract StableSwap {
     pub fn apply_new_fee(admin: Address) {
         operate(admin)
         let end = require fee_end else NoActionActive
+        check end != 0u64 else NoActionActive
         check ledger_timestamp >= end else ActionNotReadyYet
         write fee_rate = require next_fee else NoActionActive
-        delete fee_end
+        write fee_end = 0u64
         emit(topics: ['apply_new_fee'],data: vec(get_fee_fraction()))
         backfill_plane_data()
     }
-    pub fn revert_new_parameters(admin: Address) { operate(admin); delete fee_end; emit(topics: ['revert_new_parameters'],data: unit) }
-    pub view fn get_virtual_price() -> u128 {
-        return ratio(invariant(xp(get_reserves()),a()),precision(),get_total_shares())
+    pub fn revert_new_parameters(admin: Address) { operate(admin); write fee_end = 0u64; emit(topics: ['revert_new_parameters'],data: unit) }
+    pub fn get_virtual_price() -> u128 {
+        if !present(unit_scale) { write unit_scale = precision() }
+        return ratio(invariant(xp(get_reserves()),a()),require unit_scale else trap,get_total_shares())
     }
-    pub view fn get_dy(i: u32, j: u32, dx: u128) -> u128 {
+    pub fn get_dy(i: u32, j: u32, dx: u128) -> u128 {
         valid(i,j)
+        cache_factors()
         let v = xp(get_reserves())
         let amp = a()
         let y = solve(vec_set(v,i,get(v,i)+dx*scale(i)),j,amp,invariant(v,amp))
         return if y == 0u128 { 0u128 } else { after_fee((get(v,j)-y-1u128)/scale(j)) }
     }
-    pub view fn get_dx(i: u32, j: u32, dy: u128) -> u128 {
+    pub fn get_dx(i: u32, j: u32, dy: u128) -> u128 {
         valid(i,j)
+        cache_factors()
         let v = xp(get_reserves())
         let amp = a()
         let amount = gross(dy)*scale(j)
@@ -111,8 +133,8 @@ contract StableSwap {
         let x = solve(vec_set(v,j,get(v,j)-amount),i,amp,invariant(v,amp))
         return (x-get(v,i)+1u128)/scale(i)
     }
-    pub view fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 { return get_dy(in_idx,out_idx,in_amount) }
-    pub view fn estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 { return get_dx(in_idx,out_idx,out_amount) }
+    pub fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 { return get_dy(in_idx,out_idx,in_amount) }
+    pub fn estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 { return get_dx(in_idx,out_idx,out_amount) }
 
     struct Change { old: Vec<u128>, next: Vec<u128>, add: bool }
     view fn change(c: Change, n: u128, i: u32) -> Change {
@@ -161,7 +183,8 @@ contract StableSwap {
         settle_requested(user,amounts,n+1u128,false,amounts,max_burn_amount)
         return n+1u128
     }
-    pub view fn calc_withdraw_one_coin(share_amount: u128, i: u32) -> u128 {
+    pub fn calc_withdraw_one_coin(share_amount: u128, i: u32) -> u128 {
+        cache_factors()
         let v = xp(get_reserves())
         let amp = a()
         let d0 = invariant(v,amp)

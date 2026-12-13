@@ -22,6 +22,40 @@ impl Contract {
 }
 
 #[test]
+fn numeric_storage_keys_are_bare_u32s() {
+    let c = Contract::new(
+        "contract Keys {
+            persistent number: u32 key 4294967295
+            persistent text: u32 key '4294967295'
+            pub fn save() -> u32 {
+                write number = 7
+                write text = 8
+                return require number else trap
+            }
+        }",
+    );
+    assert_eq!(c.number("save", &[]), 7);
+    use soroban_env_host::xdr::{LedgerKey, ScVal};
+    assert!(
+        c.0.get_stored_entries()
+            .unwrap()
+            .iter()
+            .any(|(key, entry)| {
+                matches!(&**key, LedgerKey::ContractData(k) if k.key == ScVal::U32(u32::MAX))
+                    && entry.is_some()
+            })
+    );
+    for fields in [
+        "instance a: u32 key 4294967296",
+        "instance a: u32 key ':invalid'",
+        "persistent a[u32]: u32 key 1",
+        "instance a: u32 key 1 instance b: u32 key 01",
+    ] {
+        assert!(soro::compile(&format!("contract Keys {{ {fields} pub fn run() {{}} }}")).is_err());
+    }
+}
+
+#[test]
 fn byte_folds_preserve_outer_buffers_and_affine_negation_checks_y() {
     let c = Contract::new(
         r#"contract BytesProbe {
@@ -292,6 +326,7 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
         pub fn div(a:u128,b:u128)->u128 { return a/b }
         pub fn cast(a:i128)->u128 { return as_u128(a) }
         pub fn signed(a:u128)->i128 { return as_i128(a) }
+        pub fn index(a:i128)->u32 { return as_u32(a) }
         pub fn max()->u128 { return 340282366920938463463374607431768211455u128 }
     }";
     let read = |c: &Contract, name, args: &[Val]| {
@@ -346,7 +381,12 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
             i128::try_from(n).ok()
         );
     }
-    for n in [i128::MIN, -1, 0, 1, i128::MAX] {
+    for n in [i128::MIN, -1, 0, 1, (1 << 32) - 1, 1 << 32, i128::MAX] {
+        let result = c.call("index", &[Val::try_from_val(&c.0, &n).unwrap()]);
+        assert_eq!(
+            result.ok().map(|v| u32::try_from_val(&c.0, &v).unwrap()),
+            u32::try_from(n).ok()
+        );
         assert_eq!(
             read(&c, "cast", &[Val::try_from_val(&c.0, &n).unwrap()]),
             u128::try_from(n).ok()

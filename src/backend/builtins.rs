@@ -250,6 +250,32 @@ impl Lower<'_> {
                 self.expr(&a[0])?;
                 self.ops.push(Op::Convert(Conversion::ToUnsigned));
             }
+            B::AsU32 => {
+                // All in-range i128 values have the immediate representation.
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.seq([
+                    I::LocalTee(v),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(11),
+                    I::I64Ne,
+                    I::LocalGet(v),
+                    I::I64Const(1 << 40),
+                    I::I64GeU,
+                    I::I32Or,
+                ]);
+                self.trap_if();
+                self.seq([
+                    I::LocalGet(v),
+                    I::I64Const(8),
+                    I::I64ShrU,
+                    I::I64Const(32),
+                    I::I64Shl,
+                    I::I64Const(4),
+                    I::I64Or,
+                ]);
+            }
             B::AsU64 => {
                 let v = self.slot();
                 self.expr(&a[0])?;

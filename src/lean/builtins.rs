@@ -187,7 +187,7 @@ impl Emitter<'_> {
             B::FromBe => format!("(← fromBE {x})"),
             B::Base64url32 => format!("(base64url32 {x})"),
             B::AsI128 => format!("(← checked 128 true {x})"),
-            B::AsU64 | B::AsU128 => format!("(← checked {} false {x})", &t[1..]),
+            B::AsU32 | B::AsU64 | B::AsU128 => format!("(← checked {} false {x})", &t[1..]),
             B::PlusSeconds => format!("(← checked 64 false ({x} + {y}))"),
             B::Sqrt => format!(
                 "(← chooseM (decide ({x} < 0)) (throw .arithmetic) (pure (Int.ofNat {x}.toNat.sqrt)))"

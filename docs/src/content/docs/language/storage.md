@@ -19,6 +19,10 @@ Storage starts absent. An archived entry needs restoration; it is not equivalent
 
 The name supplies the default key. `key 'Counter'` selects an explicit symbol. On unindexed storage `key ['Counter']` instead uses a one-element vector, useful for matching existing SDK layouts. A symbol and a vector containing that symbol are distinct ledger keys.
 
+Use `instance reserve: i128 key 2` to match a contract that stores a bare
+`u32` key. The decimal number must fit in `u32` and is distinct from the
+symbol `'2'`. Numeric keys are only available for unindexed storage.
+
 ```soro
 contract Grants {
     persistent limits[Address, Address]: i128 key 'Grant'
