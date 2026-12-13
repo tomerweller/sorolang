@@ -50,7 +50,9 @@ groth16_verifier/contracts/bn254_verifier	groth16/bn254.soro	6
   verifies_gnark_fixture_with_supplied_vk
 hello_world	hello_world.soro	1
   test::test
-import_ark_bn254	PENDING
+import_ark_bn254	import_ark_bn254.soro	2
+  test::test_running_contract_as_native
+  test::test_running_contract_as_wasm
 increment	counter.soro	1
   test::test
 increment_with_fuzz	counter.soro	1
@@ -86,10 +88,20 @@ multisig_1_of_n_account/contract	multisig_1_of_n_account.soro	4
   test::test_1of2_invalid_signature_structure
   test::test_1of2_success
   test::test_1of2_unknown_signer
-other_custom_types	PENDING
+other_custom_types	other_custom_types.soro	1
+  test::test
 pause	pause.soro	1
   test::test
-privacy-pools/contract	PENDING
+privacy-pools/contract	privacy_pools.soro	9
+  test::test_contract_initialization
+  test::test_deposit_and_withdraw_correct_proof
+  test::test_deposit_and_withdraw_wrong_proof
+  test::test_reuse_nullifier
+  test::test_set_association_root_non_admin
+  test::test_withdraw_association_root_mismatch
+  test::test_withdraw_insufficient_balance
+  test::test_withdraw_requires_association_root - should panic
+  test::test_withdraw_without_association_set - should panic
 simple_account	simple_account.soro	1
   test::test_account
 single_offer	single_offer.soro	1

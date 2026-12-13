@@ -22,8 +22,11 @@ REPOS = {
 # Empty registration strings denote contracts exercised by a downstream client.
 CASES = {
     "stellar": [
+        ("other_custom_types", "other_custom_types", "CustomTypesContract"),
+        ("import_ark_bn254", "import_ark_bn254", "Bn254Contract"),
         ("groth16_verifier/contracts/bn254_verifier", "groth16/bn254", "Groth16Verifier"),
         ("groth16_verifier/contracts/bls12_381_verifier", "groth16/bls12_381", "Groth16Verifier"),
+        ("privacy-pools/contract", "privacy_pools", "PrivacyPoolsContract"),
         ("eth_abi", "eth_abi", "Contract"),
         ("bls_signature", "bls_signature", "IncrementContract"),
         ("mint-lock", "mint_lock", "Contract"),
@@ -63,6 +66,9 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/fee-forwarder-permissionless", "openzeppelin/fee_forwarder_permissionless", "FeeForwarder"),
+        ("examples/fungible-capped", "openzeppelin/fungible_capped", "ExampleContract"),
+        ("examples/fungible-pausable", "openzeppelin/fungible_pausable", "ExampleContract"),
         ("examples/merkle-voting", "openzeppelin/merkle_voting", "MerkleVoting"),
         ("examples/fungible-merkle-airdrop", "openzeppelin/fungible_merkle_airdrop", "AirdropContract"),
         ("examples/pausable", "openzeppelin/pausable", "ExampleContract"),
@@ -92,7 +98,7 @@ def replay(tree, case, name, symbol):
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
     artifact = package + ".wasm"
     src = ROOT / f"examples/{name}.soro"
-    protocol = "28" if name.startswith(("openzeppelin/", "groth16/")) else "30"
+    protocol = "28" if name.startswith(("openzeppelin/", "groth16/", "privacy_pools")) else "30"
     run(ROOT / "target/debug/soro", "build", src, "--protocol", protocol)
     binary = src.with_suffix(".wasm")
     bindings = {symbol: binary}
@@ -119,6 +125,10 @@ def replay(tree, case, name, symbol):
     dest = crate / "target/wasm32v1-none/release" / artifact
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(reference, dest)
+    if name == "groth16/bls12_381":
+        shared = tree / "groth16_verifier/target/wasm32v1-none/release" / artifact
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(reference, shared)
     if not symbol:
         return []
     # Build the reference against Rust dependencies first. Only switch the
@@ -127,12 +137,19 @@ def replay(tree, case, name, symbol):
     for path in (crate / "src").rglob("*.rs"):
         for relative in re.findall(r'file\s*=\s*"([^"]+\.wasm)"', path.read_text()):
             dependency = (crate / relative).resolve()
-            source = {"atomic_multiswap":"swap", "increment_with_pause":"pause",
+            source = {"import_ark_bn254": "import_ark_bn254",
+                      "privacy-pools/contract": "groth16/bls12_381",
+                      "atomic_multiswap":"swap", "increment_with_pause":"pause",
                       "cross_contract/contract_b":"contract_a", "deployer/deployer":"contract",
                       "upgradeable_contract/old_contract":"new_contract"}[case]
             imports.append(dependency)
+            dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
     replacements = set()
+    if case == "other_custom_types":
+        # Upstream ships src/test.rs without declaring it in lib.rs.
+        with (crate / "src/lib.rs").open("a") as lib:
+            lib.write("\n#[cfg(test)] mod test;\n")
     for path in sorted(p for folder in ("src", "tests") for p in (crate / folder).rglob("*.rs")):
         text = path.read_text()
         if case == "ttl" and path.name == "test.rs":

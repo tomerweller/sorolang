@@ -60,7 +60,7 @@ The [counter](examples/counter.soro) compiled from source was [deployed to testn
 
 The [Blend V2 examples](examples/blend) include a lending pool, factory and backstop with release-WASM differential tests. Soro supports `//` line comments and nested `/* block comments */`.
 
-The proposal includes future syntax. The examples are the executable reference. Current limits include fieldless enums, `try call` for void receipts and selected scalar results, bundled modules (`Pause` and `Fungible`), `Ordered` specialization for `u32` and `i128`, and partial validation of nested data at the ABI boundary. Read-only analysis is conservative. The Lean emitter supports a subset and is not a proof of WASM correctness.
+The proposal includes future syntax. The examples are the executable reference. Pattern matching supports fieldless enums; payload unions, numeric enums and tuple structs are available as pass-through ABI types. Other limits include `try call` for void receipts and selected scalar results, bundled modules (`Pause`, `Fungible`, `OzFungible`), `Ordered` specialization for `u32` and `i128`, and partial validation of nested data at the ABI boundary. Read-only analysis is conservative. The Lean emitter supports a subset and is not a proof of WASM correctness.
 
 ## Try the backend proof (M0)
 

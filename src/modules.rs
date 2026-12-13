@@ -31,6 +31,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
         let source = match lib.as_str() {
             "Fungible" => include_str!("../examples/token.soro"),
             "Pause" => include_str!("../stdlib/pause.soro"),
+            "OzFungible" => include_str!("../stdlib/oz_fungible.soro"),
             _ => return Err((at, format!("unknown module {lib}"))),
         };
         let m = parse(source).map_err(|(_, msg)| (at, msg))?;
@@ -62,7 +63,11 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
         let mut names = BTreeMap::new();
         for (n, mut st) in m.storage {
             let id = format!("${alias}_{n}");
-            st.key = format!("{alias}_{}", st.key);
+            // The OZ ledger must address existing SDK entries after upgrades.
+            // Preserve its explicit keys and still reject collisions below.
+            if lib != "OzFungible" {
+                st.key = format!("{alias}_{}", st.key);
+            }
             st.at = at;
             if st.key.len() > 32
                 || c.storage
@@ -103,6 +108,16 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
                     }
                     s.args[0].op = names["@__constructor"].clone();
                     initialized = true;
+                } else if s.op == "do"
+                    && let Some(method) = s.args[0].op.strip_prefix(&format!("@{alias}."))
+                {
+                    if method == "__constructor"
+                        || !m.functions.iter().any(|g| g.public && g.name == method)
+                    {
+                        return Err((s.at, format!("private or unknown module method `{method}`")));
+                    }
+                    // Resolve to the same guarded body used by an export.
+                    s.args[0].op = names[&format!("@{method}")].clone();
                 }
             }
         }

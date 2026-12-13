@@ -108,6 +108,22 @@ impl Checker<'_> {
         let at = e.at;
         let op = e.op.as_str();
         let (kind, t) = match op {
+            "@bls_mds3" | "@bls_rounds3" if a.is_empty() => (Builtin, "Vec<Val>".into()),
+            "@poseidon" if a.len() == 8 => {
+                for (arg, t) in a.iter_mut().zip([
+                    "Vec<u256>",
+                    "Symbol",
+                    "u32",
+                    "u32",
+                    "u32",
+                    "u32",
+                    "Vec<Val>",
+                    "Vec<Val>",
+                ]) {
+                    self.typed(arg, t)?;
+                }
+                (Builtin, "Vec<u256>".into())
+            }
             "@hex" if a.len() == 1 && a[0].op.starts_with('"') => {
                 self.typed(&mut a[0], "String")?;
                 let digits = a[0].op.trim_matches('"');
@@ -166,6 +182,13 @@ impl Checker<'_> {
                 self.effects.insert("authorize_calls".into());
                 (Builtin, "void".into())
             }
+            "@invoke" if a.len() == 3 => {
+                self.typed(&mut a[0], "Address")?;
+                self.typed(&mut a[1], "Symbol")?;
+                self.typed(&mut a[2], "Vec<Val>")?;
+                self.effects.insert("call:dynamic".into());
+                (Builtin, "Val".into())
+            }
             "@is_some" | "@unwrap" if a.len() == 1 => {
                 let opt = self.expr(&mut a[0])?;
                 let inner = opt
@@ -213,7 +236,10 @@ impl Checker<'_> {
             }
             _ if op.starts_with("@empty_vec$") && a.is_empty() => {
                 let t = &op[11..];
-                if !matches!(t, "Address" | "u32" | "i128" | "Val")
+                if !matches!(
+                    t,
+                    "Address" | "u32" | "i128" | "Val" | "String" | "Symbol" | "u256"
+                ) && byte_length(t).is_none()
                     && !self.c.records.contains_key(t)
                 {
                     return Err((at, "unsupported vector element".into()));
@@ -250,6 +276,11 @@ impl Checker<'_> {
                 self.typed(&mut a[2], value)?;
                 (Builtin, if op == "@put" { map } else { value.into() })
             }
+            _ if op.starts_with("@fixed$") && a.len() == 1 && byte_length(&op[7..]).is_some() => {
+                self.typed(&mut a[0], "Bytes")?;
+                self.effects.insert("trap:decode".into());
+                (Builtin, op[7..].into())
+            }
             _ if op.starts_with("@decode$") && a.len() == 1 => {
                 let t = &op[8..];
                 if !matches!(t, "Symbol" | "i128" | "Values") && !self.c.records.contains_key(t) {
@@ -264,6 +295,7 @@ impl Checker<'_> {
                 (Builtin, "u64".into())
             }
             "unit" => (Builtin, "Unit".into()),
+            "@void_val" if a.is_empty() => (Builtin, "Val".into()),
             "no_id" => (Builtin, "OptionalId".into()),
             "@present" | "@optional" if a.len() == 1 => {
                 let n = a[0].op.trim_start_matches('#').to_owned();
@@ -279,9 +311,14 @@ impl Checker<'_> {
                     },
                 )
             }
-            "@fold" if a.len() == 3 => {
+            "@fold" | "@repeat" if a.len() == 3 => {
                 let vec = self.expr(&mut a[0])?;
-                let elem = element(&vec).ok_or((at, "expected vector".into()))?;
+                let elem = if op == "@repeat" {
+                    expect(&vec, "u32", at)?;
+                    None
+                } else {
+                    Some(element(&vec).ok_or((at, "expected vector".into()))?)
+                };
                 let acc = self.expr(&mut a[1])?;
                 let step = self
                     .c
@@ -295,13 +332,12 @@ impl Checker<'_> {
                     .params
                     .iter()
                     .map(|p| p.1.as_str())
-                    .ne([acc.as_str(), elem, "u32"])
+                    .ne(std::iter::once(acc.as_str()).chain(elem).chain(["u32"]))
                     || step.output != acc
                 {
                     return Err((
                         at,
-                        "fold step must take (accumulator, item, index) and return accumulator"
-                            .into(),
+                        "step must take (accumulator, [item,] index) and return accumulator".into(),
                     ));
                 }
                 self.calls.insert(step.name.clone());
@@ -311,7 +347,8 @@ impl Checker<'_> {
             "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@upgrade" | "@deploy"
             | "@sqrt" | "@pair" | "@verify_ed25519" | "@strkey" | "@bytes" | "@concat"
             | "@keccak256" | "@bls_hash_g2" | "@bls_pairing" | "@slice" | "@from_be" | "@to_be"
-            | "@wrapping_add" | "@g1_add" | "@g1_mul" | "@bn_pairing" => {
+            | "@wrapping_add" | "@g1_add" | "@g1_mul" | "@bn_pairing" | "@reverse" | "@byte_at"
+            | "@set_byte" => {
                 let types = a
                     .iter_mut()
                     .map(|arg| self.expr(arg))
@@ -324,6 +361,9 @@ impl Checker<'_> {
                     ("@len", [v]) if element(v).is_some() => "u32".into(),
                     ("@len", ["IndexMap" | "Bytes"]) => "u32".into(),
                     ("@slice", ["Bytes", "u32", "u32"]) => "Bytes".into(),
+                    ("@reverse", ["Bytes"]) => "Bytes".into(),
+                    ("@byte_at", ["Bytes", "u32"]) => "u32".into(),
+                    ("@set_byte", ["Bytes", "u32", "u32"]) => "Bytes".into(),
                     ("@from_be", ["Bytes"]) => "u256".into(),
                     ("@to_be", ["u256"]) => "Bytes".into(),
                     ("@wrapping_add", ["u256", "u256"]) => "u256".into(),
@@ -676,6 +716,10 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 | "Unit"
                 | "i32"
                 | "u256"
+                | "i256"
+                | "i64"
+                | "u128"
+                | "BoolMap"
                 | "Bytes"
                 | "Val"
                 | "Pair"
@@ -686,11 +730,17 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         ) || byte_length(t).is_some()
             || c.records.contains_key(t)
             || c.enums.contains_key(t)
+            || c.schemas.contains_key(t)
     };
     let valid = |t: &str| match t.strip_prefix("Tuple<").and_then(|s| s.strip_suffix('>')) {
         Some(fields) => fields.split(',').all(valid_element),
         None => valid_element(t),
     };
+    for schema in c.schemas.values() {
+        if schema.types().iter().any(|t| !valid(t)) {
+            return Err((0, "invalid ABI schema field type".into()));
+        }
+    }
     let mut graph = Map::new();
     for (n, st) in &c.storage {
         let key = st.key.strip_prefix('#').unwrap_or(&st.key);

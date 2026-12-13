@@ -39,7 +39,28 @@ pub struct Contract {
     pub storage: std::collections::BTreeMap<String, Storage>,
     pub records: std::collections::BTreeMap<String, Vec<(String, String)>>,
     pub enums: std::collections::BTreeMap<String, Vec<String>>,
+    pub schemas: std::collections::BTreeMap<String, Schema>,
     pub errors: std::collections::BTreeMap<String, u32>,
+}
+
+// ABI-only shapes can be passed through contracts without unpacking them.
+pub enum Schema {
+    Tuple(Vec<String>),
+    Union(Vec<(String, Vec<String>)>),
+    Numeric(Vec<(String, u32)>),
+}
+
+impl Schema {
+    pub fn types(&self) -> Vec<&str> {
+        match self {
+            Self::Tuple(fields) => fields.iter().map(String::as_str).collect(),
+            Self::Union(cases) => cases
+                .iter()
+                .flat_map(|(_, fields)| fields.iter().map(String::as_str))
+                .collect(),
+            Self::Numeric(_) => vec![],
+        }
+    }
 }
 
 pub struct Storage {
@@ -182,6 +203,15 @@ impl<'a> Parser<'a> {
         }
         Ok(n)
     }
+    fn payload(&mut self) -> Result<Vec<String>> {
+        self.need("(")?;
+        let mut types = vec![self.type_name()?];
+        while self.eat(",") {
+            types.push(self.type_name()?);
+        }
+        self.need(")")?;
+        Ok(types)
+    }
     fn params(&mut self) -> Result<Vec<(String, String)>> {
         let mut items = vec![];
         self.need("(")?;
@@ -303,17 +333,38 @@ impl<'a> Parser<'a> {
                 self.eat(";");
                 continue;
             }
-            if self.token() == "struct" || self.token() == "enum" {
+            if matches!(self.token(), "struct" | "enum" | "union") {
                 let record = self.eat("struct");
-                if !record {
+                let union = !record && self.eat("union");
+                if !record && !union {
                     self.need("enum")?
                 }
                 let n = self.ident()?;
                 if c.records.contains_key(&n)
                     || c.enums.contains_key(&n)
+                    || c.schemas.contains_key(&n)
+                    || crate::ir::byte_length(&n).is_some()
                     || matches!(
                         n.as_str(),
                         "bool"
+                            | "i32"
+                            | "i64"
+                            | "u64"
+                            | "u128"
+                            | "i256"
+                            | "u256"
+                            | "Bytes"
+                            | "Val"
+                            | "Unit"
+                            | "BoolMap"
+                            | "Pair"
+                            | "AddressAmount"
+                            | "MuxedAddress"
+                            | "OptionalId"
+                            | "AmountMap"
+                            | "IndexMap"
+                            | "WeightMap"
+                            | "Outcome"
                             | "u32"
                             | "i128"
                             | "Address"
@@ -324,6 +375,57 @@ impl<'a> Parser<'a> {
                     )
                 {
                     return Err((at, "duplicate or reserved type".into()));
+                }
+                if record && self.token() == "(" {
+                    c.schemas.insert(n, Schema::Tuple(self.payload()?));
+                    continue;
+                }
+                if union || (!record && self.eat(":")) {
+                    if !union {
+                        self.need("u32")?;
+                    }
+                    self.need("{")?;
+                    let mut cases = vec![];
+                    let mut numbers = vec![];
+                    let mut seen = std::collections::BTreeSet::new();
+                    loop {
+                        let tag = self.ident()?;
+                        if !seen.insert(tag.clone()) {
+                            return Err((at, "duplicate variant".into()));
+                        }
+                        if union {
+                            let fields = if self.token() == "(" {
+                                self.payload()?
+                            } else {
+                                vec![]
+                            };
+                            cases.push((tag, fields));
+                        } else {
+                            self.need("=")?;
+                            let value = self
+                                .token()
+                                .parse::<u32>()
+                                .map_err(|_| (at, "expected u32 discriminant".to_string()))?;
+                            self.pos += 1;
+                            if numbers.iter().any(|(_, v)| *v == value) {
+                                return Err((at, "duplicate discriminant".into()));
+                            }
+                            numbers.push((tag, value));
+                        }
+                        if self.eat("}") {
+                            break;
+                        }
+                        self.need(",")?;
+                    }
+                    c.schemas.insert(
+                        n,
+                        if union {
+                            Schema::Union(cases)
+                        } else {
+                            Schema::Numeric(numbers)
+                        },
+                    );
+                    continue;
                 }
                 self.need("{")?;
                 let mut fields = vec![];

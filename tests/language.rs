@@ -62,6 +62,31 @@ fn signed_operations_match_checked_rust() {
 }
 
 #[test]
+fn numeric_variants_reject_unknown_discriminants() {
+    let c = Contract::new(include_str!("../examples/other_custom_types.soro"));
+    for value in 11..=13u32 {
+        assert_eq!(c.number("card", &[value.into()]), value);
+    }
+    assert!(c.call("card", &[14u32.into()]).is_err());
+    assert!(c.call("card", &[11i32.into()]).is_err());
+    assert!(soro::compile("contract C { enum E: u32 { A=0, B=0 } pub fn f() {} }").is_err());
+    assert!(soro::compile("contract C { union U { A(Missing) } pub fn f() {} }").is_err());
+}
+
+#[test]
+fn repeat_is_zero_based_and_checked() {
+    let c = Contract::new(
+        "contract Range {
+        view fn step(n:u32,i:u32)->u32 { return n+i }
+        pub view fn sum(n:u32,start:u32)->u32 { return repeat(n,start,step) }
+    }",
+    );
+    assert_eq!(c.number("sum", &[0u32.into(), 7u32.into()]), 7);
+    assert_eq!(c.number("sum", &[4u32.into(), 7u32.into()]), 13);
+    assert!(c.call("sum", &[2u32.into(), u32::MAX.into()]).is_err());
+}
+
+#[test]
 fn eth_words_wrap_and_reject_truncated_input() {
     let c = Contract::new(include_str!("../examples/eth_abi.soro"));
     let mut input = [0xff; 96];

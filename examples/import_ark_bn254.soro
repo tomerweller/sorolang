@@ -1,0 +1,29 @@
+contract Bn254Contract {
+    struct MockProof { g1: Bytes64, g2: Bytes128 }
+    /* Arkworks stores each coordinate little-endian, with Fp2 real part
+       first. Reversing a whole coordinate also swaps its two components.
+       The last byte of Y carries the infinity and sign flags. */
+    view fn canonical(coord: Bytes, width: u32) -> bool {
+        let p = bytes(hex("30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47"))
+        return slice(coord, 0, 32) < p && (width == 32 || slice(coord, 32, 64) < p)
+    }
+    view fn point(raw: Bytes, width: u32) -> Bytes {
+        let x = reverse(slice(raw, 0, width))
+        let y = reverse(slice(raw, width, width + width))
+        let flag = byte_at(y, 0)
+        check flag < 192 else trap
+        let clean = set_byte(y, 0, flag - (flag / 64) * 64)
+        check canonical(x, width) && canonical(clean, width) else trap
+        let zero = bytes(hex("0000000000000000000000000000000000000000000000000000000000000000"))
+        let infinity = if width == 32 { concat(zero, zero) } else { concat(concat(zero, zero), concat(zero, zero)) }
+        let encoded = concat(x, clean)
+        let is_infinity = flag >= 64 && flag < 128
+        check is_infinity || encoded != infinity else trap
+        return if is_infinity { infinity } else { encoded }
+    }
+    pub view fn mock_verify(proof: MockProof) -> bool {
+        let g1 = fixed::<Bytes64>(point(bytes(proof.g1), 32))
+        let g2 = fixed::<Bytes128>(point(bytes(proof.g2), 64))
+        return bn_pairing(vec(g1), vec(g2))
+    }
+}

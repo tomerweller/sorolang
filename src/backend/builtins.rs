@@ -4,6 +4,21 @@ impl Lower<'_> {
     pub(super) fn builtin(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
         match e.op.as_str() {
+            "@bls_mds3" | "@bls_rounds3" => {
+                // Only include the matrices in contracts using this preset.
+                let data: &[u8] = if e.op == "@bls_mds3" {
+                    include_bytes!("../../stdlib/poseidon-mds.xdr")
+                } else {
+                    include_bytes!("../../stdlib/poseidon-rc.xdr")
+                };
+                let offset = self.literals.len();
+                self.literals.extend_from_slice(data);
+                for n in [offset, data.len()] {
+                    self.push(I::I64Const(((n as i64) << 32) | 4));
+                }
+                self.host("bytes_new_from_linear_memory");
+                self.host("deserialize_from_bytes");
+            }
             "@hex" => {
                 let digits = a[0].op.trim_matches('"');
                 let offset = self.literals.len();
@@ -249,7 +264,39 @@ impl Lower<'_> {
                 self.host("map_get");
                 self.seq([I::Else, I::LocalGet(d), I::End]);
             }
-            n if n.starts_with("@decode$") => {
+            "@reverse" => {
+                let (input, output, index) = (self.slot(), self.slot(), self.slot());
+                self.expr(&a[0])?;
+                self.push(I::LocalTee(input));
+                self.host("bytes_len");
+                self.push(I::LocalSet(index));
+                self.host("bytes_new");
+                self.seq([
+                    I::LocalSet(output),
+                    I::Block(BlockType::Empty),
+                    I::Loop(BlockType::Empty),
+                    I::LocalGet(index),
+                    I::I64Const(4),
+                    I::I64Eq,
+                    I::BrIf(1),
+                    I::LocalGet(output),
+                    I::LocalGet(input),
+                    I::LocalGet(index),
+                    I::I64Const(1 << 32),
+                    I::I64Sub,
+                    I::LocalTee(index),
+                ]);
+                self.host("bytes_get");
+                self.host("bytes_push");
+                self.seq([
+                    I::LocalSet(output),
+                    I::Br(0),
+                    I::End,
+                    I::End,
+                    I::LocalGet(output),
+                ]);
+            }
+            n if n.starts_with("@decode$") || n.starts_with("@fixed$") => {
                 let v = self.slot();
                 self.expr(&a[0])?;
                 self.push(I::LocalTee(v));
@@ -257,7 +304,7 @@ impl Lower<'_> {
                 self.push(I::LocalGet(v))
             }
             "ledger_timestamp" => self.host("get_ledger_timestamp"),
-            "unit" => self.push(I::I64Const(2)),
+            "unit" | "@void_val" => self.push(I::I64Const(2)),
             "@vec" | "@pair" | "@values" => {
                 self.host("vec_new");
                 for arg in a {
@@ -287,7 +334,7 @@ impl Lower<'_> {
                 }
             }
             "@sqrt" => self.wide(e)?,
-            "@fold" => {
+            "@fold" | "@repeat" => {
                 let (items, acc, index) = (self.slot(), self.slot(), self.slot());
                 self.expr(&a[0])?;
                 self.push(I::LocalSet(items));
@@ -301,19 +348,19 @@ impl Lower<'_> {
                     I::LocalGet(index),
                     I::LocalGet(items),
                 ]);
-                self.host("vec_len");
-                self.seq([
-                    I::I64GeU,
-                    I::BrIf(1),
-                    I::LocalGet(acc),
-                    I::LocalGet(items),
-                    I::LocalGet(index),
-                ]);
-                self.host("vec_get");
-                let item = self.slot();
-                self.push(I::LocalTee(item));
-                self.validate(crate::ir::element(&a[0].info.as_ref().unwrap().ty).unwrap());
-                self.seq([I::LocalGet(item), I::LocalGet(index)]);
+                if e.op == "@fold" {
+                    self.host("vec_len");
+                }
+                self.seq([I::I64GeU, I::BrIf(1), I::LocalGet(acc)]);
+                if e.op == "@fold" {
+                    self.seq([I::LocalGet(items), I::LocalGet(index)]);
+                    self.host("vec_get");
+                    let item = self.slot();
+                    self.push(I::LocalTee(item));
+                    self.validate(crate::ir::element(&a[0].info.as_ref().unwrap().ty).unwrap());
+                    self.push(I::LocalGet(item));
+                }
+                self.push(I::LocalGet(index));
                 let idx = self
                     .contract
                     .functions
@@ -346,7 +393,10 @@ impl Lower<'_> {
                 }
                 self.host(match op {
                     "@get" => "vec_get",
+                    "@poseidon" => "poseidon_permutation",
                     "@slice" => "bytes_slice",
+                    "@byte_at" => "bytes_get",
+                    "@set_byte" => "bytes_put",
                     "@from_be" => "u256_val_from_be_bytes",
                     "@to_be" => "u256_val_to_be_bytes",
                     "@bls_hash_g2" => "bls12_381_hash_to_g2",
@@ -362,6 +412,7 @@ impl Lower<'_> {
                     "@delegate_auth" => "delegate_account_auth",
                     "@verify_ml_dsa_65" => "verify_sig_ml_dsa_65",
                     "@authorize_calls" => "authorize_as_curr_contract",
+                    "@invoke" => "call",
                     "@keys" => "map_keys",
                     "@erase" => "map_del",
                     "@strkey" => "address_to_strkey",

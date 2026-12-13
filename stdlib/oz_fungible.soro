@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/fungible.
+// License: examples/openzeppelin/LICENSE.
+/* Shared ledger module. The parent chooses which operations to export and
+   supplies the mint policy. The issue method is intentionally internal to
+   the composed contracts; this module alone does not authorize issuance. */
+contract OzFungible {
+    error InsufficientBalance = 100
+    error InsufficientAllowance = 101
+    error InvalidLiveUntilLedger = 102
+    error LessThanZero = 103
+    error MathOverflow = 104
+    error UnsetMetadata = 105
+    struct Metadata { decimals: u32, name: String, symbol: String }
+    struct AllowanceKey { owner: Address, spender: Address }
+    struct AllowanceData { amount: i128, live_until_ledger: u32 }
+    struct Amount { amount: i128 }
+    struct Payment { amount: i128, to_muxed_id: OptionalId }
+    instance metadata: Metadata key ['Meta']
+    persistent supply: i128 key ['TotalSupply']
+    persistent balances[Address]: i128 key 'Balance'
+    temporary grants[AllowanceKey]: AllowanceData key 'Allowance'
+    init() {}
+    pub fn set_metadata(name: String, symbol: String) { metadata = Metadata(18, name, symbol) }
+    pub view fn decimals() -> u32 { return (require metadata else UnsetMetadata).decimals }
+    pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
+    pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
+    fn noop() {}
+    fn renew_supply() { extend supply(threshold: 501120, to: 518400) }
+    fn renew_balance(account: Address) { extend balances[account](threshold: 501120, to: 518400) }
+    pub fn total_supply() -> i128 {
+        let renewed = if present(supply) { renew_supply() } else { noop() }
+        return supply ?? 0i128
+    }
+    pub fn balance(account: Address) -> i128 {
+        let renewed = if present(balances[account]) { renew_balance(account) } else { noop() }
+        return balances[account] ?? 0i128
+    }
+    view fn add(before: i128, amount: i128) -> i128 {
+        check amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
+        return before + amount
+    }
+    fn credit(to: Address, amount: i128) { balances[to] = add(balance(to), amount) }
+    fn debit(from: Address, amount: i128) {
+        check amount >= 0i128 else LessThanZero
+        let funds = balance(from)
+        check funds >= amount else InsufficientBalance
+        balances[from] = funds - amount
+    }
+    pub fn issue(to: Address, amount: i128) {
+        check amount >= 0i128 else LessThanZero
+        supply = add(total_supply(), amount)
+        credit(to, amount)
+        emit(topics: ['mint', to], data: Amount(amount))
+    }
+    view fn read(key: AllowanceKey) -> AllowanceData {
+        let grant = grants[key] ?? AllowanceData(0i128, 0)
+        return if grant.live_until_ledger < ledger_sequence { AllowanceData(0i128, 0) } else { grant }
+    }
+    pub view fn allowance(owner: Address, spender: Address) -> i128 {
+        return read(AllowanceKey(owner, spender)).amount
+    }
+    fn renew(key: AllowanceKey, ttl: u32) { extend grants[key](threshold: ttl, to: ttl) }
+    fn grant(key: AllowanceKey, amount: i128, expiry: u32) {
+        check amount >= 0i128 else LessThanZero
+        check expiry <= max_live_until_ledger && (amount == 0i128 || expiry >= ledger_sequence) else InvalidLiveUntilLedger
+        grants[key] = AllowanceData(amount, expiry)
+        let renewed = if amount > 0i128 { renew(key, expiry - ledger_sequence) } else { noop() }
+    }
+    pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+        auth owner
+        grant(AllowanceKey(owner, spender), amount, live_until_ledger)
+        emit(topics: ['approve', owner, spender], data: AllowanceData(amount, live_until_ledger))
+    }
+    fn spend(spender: Address, from: Address, amount: i128) {
+        auth spender
+        check amount >= 0i128 else LessThanZero
+        let key = AllowanceKey(from, spender)
+        let g = read(key)
+        check amount <= g.amount else InsufficientAllowance
+        let updated = if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) } else { noop() }
+        debit(from, amount)
+    }
+    fn plain(from: Address, to: Address, amount: i128) {
+        emit(topics: ['transfer', from, to], data: amount)
+    }
+    fn muxed(from: Address, to: Address, amount: i128, id: OptionalId) {
+        emit(topics: ['transfer', from, to], data: Payment(amount, id))
+    }
+    pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
+        auth from
+        debit(from, amount)
+        let dest = address(to)
+        credit(dest, amount)
+        let id = muxed_id(to)
+        let sent = if id == no_id { plain(from, dest, amount) } else { muxed(from, dest, amount, id) }
+    }
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+        spend(spender, from, amount)
+        credit(to, amount)
+        plain(from, to, amount)
+    }
+    fn destroy(from: Address, amount: i128) {
+        emit(topics: ['burn', from], data: Amount(amount))
+        let before = total_supply()
+        check amount <= before else MathOverflow
+        supply = before - amount
+    }
+    pub fn burn(from: Address, amount: i128) {
+        auth from
+        debit(from, amount)
+        destroy(from, amount)
+    }
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
+        spend(spender, from, amount)
+        destroy(from, amount)
+    }
+}

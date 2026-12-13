@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/fungible-pausable.
+contract PausableToken {
+    module token = OzFungible()
+    policy token {
+        always: set_metadata, total_supply, balance, approve
+        when !paused() else EnforcedPause: issue, transfer, transfer_from, burn, burn_from
+    }
+    export SEP41 from token
+    export total_supply from token
+    error Unauthorized = 1
+    error EnforcedPause = 1000
+    error ExpectedPause = 1001
+    instance admin: Address key 'OWNER'
+    instance stopped: bool key ['Paused']
+    init(name: String, symbol: String, owner: Address, initial_supply: i128) {
+        token.init()
+        token.set_metadata(name, symbol)
+        token.issue(owner, initial_supply)
+        admin = owner
+    }
+    pub fn mint(to: Address, amount: i128) {
+        check !paused() else EnforcedPause
+        auth require admin else trap
+        token.issue(to, amount)
+    }
+    pub view fn paused() -> bool { return stopped ?? false }
+    fn authorize(caller: Address) {
+        auth caller
+        check caller == (require admin else trap) else Unauthorized
+    }
+    pub fn pause(caller: Address) {
+        authorize(caller)
+        check !paused() else EnforcedPause
+        stopped = true
+        emit(topics: ['paused'], data: empty_map())
+    }
+    pub fn unpause(caller: Address) {
+        authorize(caller)
+        check paused() else ExpectedPause
+        stopped = false
+        emit(topics: ['unpaused'], data: empty_map())
+    }
+}

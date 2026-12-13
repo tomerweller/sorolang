@@ -18,8 +18,74 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         if let Some(fields) = c.records.get(t) {
             work.extend(fields.iter().map(|(_, ty)| ty.as_str()));
         }
+        if let Some(schema) = c.schemas.get(t) {
+            work.extend(schema.types());
+        }
     }
     let mut entries = vec![];
+    for (n, schema) in &c.schemas {
+        if !visible.contains(n.as_str()) {
+            continue;
+        }
+        let name = n.as_str().try_into().unwrap();
+        entries.push(match schema {
+            Schema::Tuple(types) => {
+                let mut fields = vec![];
+                for (i, t) in types.iter().enumerate() {
+                    fields.push(ScSpecUdtStructFieldV0 {
+                        doc: Default::default(),
+                        name: i.to_string().as_str().try_into().unwrap(),
+                        type_: ty(c, t, 0)?,
+                    });
+                }
+                ScSpecEntry::UdtStructV0(ScSpecUdtStructV0 {
+                    name,
+                    fields: fields.try_into().unwrap(),
+                    ..Default::default()
+                })
+            }
+            Schema::Numeric(variants) => {
+                let cases = variants
+                    .iter()
+                    .map(|(tag, value)| ScSpecUdtEnumCaseV0 {
+                        name: tag.as_str().try_into().unwrap(),
+                        value: *value,
+                        doc: Default::default(),
+                    })
+                    .collect::<Vec<_>>();
+                ScSpecEntry::UdtEnumV0(ScSpecUdtEnumV0 {
+                    name,
+                    cases: cases.try_into().unwrap(),
+                    ..Default::default()
+                })
+            }
+            Schema::Union(variants) => {
+                let mut cases = vec![];
+                for (tag, fields) in variants {
+                    let name = tag.as_str().try_into().unwrap();
+                    let doc = Default::default();
+                    cases.push(if fields.is_empty() {
+                        ScSpecUdtUnionCaseV0::VoidV0(ScSpecUdtUnionCaseVoidV0 { name, doc })
+                    } else {
+                        let types = fields
+                            .iter()
+                            .map(|t| ty(c, t, 0))
+                            .collect::<Result<Vec<_>>>()?;
+                        ScSpecUdtUnionCaseV0::TupleV0(ScSpecUdtUnionCaseTupleV0 {
+                            name,
+                            doc,
+                            type_: types.try_into().unwrap(),
+                        })
+                    });
+                }
+                ScSpecEntry::UdtUnionV0(ScSpecUdtUnionV0 {
+                    name,
+                    cases: cases.try_into().unwrap(),
+                    ..Default::default()
+                })
+            }
+        });
+    }
     for (n, fields) in &c.records {
         if !visible.contains(n.as_str()) {
             continue;
@@ -100,7 +166,9 @@ impl Lower<'_> {
             self.push(signed);
             return;
         }
-        if matches!(t, "u32" | "bool") {
+        if matches!(t, "u32" | "bool")
+            || matches!(self.contract.schemas.get(t), Some(Schema::Numeric(_)))
+        {
             self.push(match op {
                 "<" => I::I64LtU,
                 ">" => I::I64GtU,
@@ -110,7 +178,10 @@ impl Lower<'_> {
             });
             return;
         }
-        let mixed = matches!(t, "Symbol" | "i128" | "u64" | "i256" | "OptionalId");
+        let mixed = matches!(
+            t,
+            "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256" | "OptionalId"
+        );
         if mixed {
             let (r, l) = (self.slot(), self.slot());
             self.seq([
@@ -124,7 +195,13 @@ impl Lower<'_> {
                 I::If(BlockType::Result(ValType::I32)),
                 I::LocalGet(l),
                 I::LocalGet(r),
-                signed.clone(),
+                match (t, op) {
+                    ("u64" | "u128" | "u256", "<") => I::I64LtU,
+                    ("u64" | "u128" | "u256", ">") => I::I64GtU,
+                    ("u64" | "u128" | "u256", "<=") => I::I64LeU,
+                    ("u64" | "u128" | "u256", ">=") => I::I64GeU,
+                    _ => signed.clone(),
+                },
                 I::Else,
                 I::LocalGet(l),
                 I::LocalGet(r),

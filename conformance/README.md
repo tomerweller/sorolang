@@ -17,6 +17,8 @@ the original Rust clients and tests with Soro WASM registrations and imports.
 `deep_contract_auth` compares the sum of three modules with one SDK artifact.
 For TTL restoration, a real WASM adds one code entry to the native test's
 write count. The runner checks that expectation against both WASMs.
+The pinned `other_custom_types` crate omits `mod test;`; the runner includes
+its orphaned `src/test.rs` so Cargo actually runs the upstream test.
 
 The [Stellar](stellar-tests.txt) and [OpenZeppelin](oz-tests.txt) inventories
 cover example `cdylib` crates. Dependency rows run through another crate's
@@ -27,8 +29,13 @@ are outside these inventories. Passing the replay does not establish ABI or
 behavioral equivalence for untested inputs.
 
 The default compiler target is protocol 30. Use `soro build FILE.soro --protocol 28`
-for the older SDK hosts used by OpenZeppelin v0.8.0 and Groth16. The compiler
+for the older SDK hosts used by OpenZeppelin v0.8.0, Privacy Pools and Groth16. The compiler
 checks imported host functions against the selected protocol.
+
+Privacy Pools uses the Soro BLS12-381 verifier in the replay. Its Poseidon
+matrices come from `soroban-poseidon` 28.0.0 (Apache-2.0). After fetching the
+locked Privacy Pools dependencies, run `python3 stdlib/poseidon.py` to regenerate
+the two XDR tables from the checksummed crate archive.
 
 The build checks out [stellar/soroban-examples at 53536cf](https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783) under ignored `target/reference`, verifies its tracked files and builds 19 release modules with the CLI optimizer and upstream lockfiles. Both scripts also accept the same existing clean checkout path as an argument. Host 30.0.1, SDK 30.0.0 and XDR 30.0.0 are locked. The differential tests invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side without downloads of reference contracts.
 

@@ -37,6 +37,13 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         "u64" => ScSpecTypeDef::U64,
         "i32" => ScSpecTypeDef::I32,
         "u256" => ScSpecTypeDef::U256,
+        "i256" => ScSpecTypeDef::I256,
+        "i64" => ScSpecTypeDef::I64,
+        "u128" => ScSpecTypeDef::U128,
+        "BoolMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
+            key_type: Box::new(ScSpecTypeDef::U32),
+            value_type: Box::new(ScSpecTypeDef::Bool),
+        })),
         "Pair" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
             value_types: vec![ScSpecTypeDef::I128; 2].try_into().unwrap(),
         })),
@@ -61,7 +68,10 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         "Address" => ScSpecTypeDef::Address,
         "Symbol" => ScSpecTypeDef::Symbol,
         "String" => ScSpecTypeDef::String,
-        _ if c.records.contains_key(name) || c.enums.contains_key(name) => {
+        _ if c.records.contains_key(name)
+            || c.enums.contains_key(name)
+            || c.schemas.contains_key(name) =>
+        {
             ScSpecTypeDef::Udt(ScSpecTypeUdt {
                 name: name.try_into().unwrap(),
             })
@@ -205,7 +215,7 @@ impl Lower<'_> {
                 self.push(I::End);
                 return;
             }
-            "AmountMap" | "IndexMap" | "WeightMap" => self.tags(76, 76),
+            "AmountMap" | "IndexMap" | "WeightMap" | "BoolMap" => self.tags(76, 76),
             "Bytes" => self.tags(72, 72),
             "Val" => {
                 self.push(I::Drop);
@@ -228,6 +238,26 @@ impl Lower<'_> {
             "bool" => self.seq([I::I64Const(1), I::I64GtU]),
             "i128" => self.tags(11, 69),
             "u256" => self.tags(12, 70),
+            "i256" => self.tags(13, 71),
+            "i64" => self.tags(7, 65),
+            "u128" => self.tags(10, 68),
+            _ if self.contract.schemas.contains_key(t) => match &self.contract.schemas[t] {
+                Schema::Numeric(cases) => {
+                    let slot = self.slot();
+                    self.push(I::LocalSet(slot));
+                    for (i, (_, value)) in cases.iter().enumerate() {
+                        self.seq([
+                            I::LocalGet(slot),
+                            I::I64Const(((*value as i64) << 32) | 4),
+                            I::I64Ne,
+                        ]);
+                        if i > 0 {
+                            self.push(I::I32And);
+                        }
+                    }
+                }
+                _ => self.tags(75, 75),
+            },
             "MuxedAddress" => self.tags(77, 78),
             "OptionalId" => {
                 let v = self.slot();

@@ -4,10 +4,17 @@ examples/confidential/compliant-token	PENDING
 examples/confidential/factory	PENDING
 examples/confidential/verifier	PENDING
 examples/fee-forwarder-permissioned	PENDING
-examples/fee-forwarder-permissionless	PENDING
+examples/fee-forwarder-permissionless	openzeppelin/fee_forwarder_permissionless.soro	2
+  test::forward_basic
+  test::forward_two_subinvokes
 examples/fungible-allowlist	PENDING
 examples/fungible-blocklist	PENDING
-examples/fungible-capped	PENDING
+examples/fungible-capped	openzeppelin/fungible_capped.soro	5
+  test::mint_exact_cap
+  test::mint_exceeds_cap - should panic
+  test::mint_multiple_exceeds_cap - should panic
+  test::mint_under_cap
+  test::test_token_interface
 examples/fungible-governor/governor	PENDING
 examples/fungible-governor/token	PENDING
 examples/fungible-governor-timelock/governor	PENDING
@@ -17,7 +24,16 @@ examples/fungible-merkle-airdrop	openzeppelin/fungible_merkle_airdrop.soro	4
   test::test_claimed_not_reset
   test::test_double_claim
   test::test_valid_claim
-examples/fungible-pausable	PENDING
+examples/fungible-pausable	openzeppelin/fungible_pausable.soro	9
+  test::burn_fails_when_paused - should panic
+  test::burn_works
+  test::initial_state
+  test::mint_fails_when_paused - should panic
+  test::mint_works
+  test::transfer_fails_when_paused - should panic
+  test::transfer_from_fails_when_paused - should panic
+  test::transfer_from_works
+  test::transfer_works
 examples/fungible-vault	PENDING
 examples/fungible-votes	PENDING
 examples/merkle-voting	openzeppelin/merkle_voting.soro	1
