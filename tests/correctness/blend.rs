@@ -50,6 +50,9 @@ fn api(
     (functions, structs)
 }
 fn check_pair(rust: &[u8], soro: &[u8]) {
+    if std::env::var_os("SORO_TRACE_METER").is_some() {
+        println!("BLEND_SIZE,{},{}", soro.len(), rust.len());
+    }
     assert!(soro.len() <= rust.len(), "{} > {}", soro.len(), rust.len());
     let (rf, rs) = api(rust);
     let (sf, ss) = api(soro);

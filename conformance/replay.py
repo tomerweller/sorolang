@@ -436,6 +436,27 @@ def replay(tree, case, name, symbol):
     return sorted(tests)
 
 
+def replay_suite(tree, key):
+    # Independent workspaces can reuse a package name and version (for
+    # example, deep_contract_auth and deployer/deployer). A shared Cargo
+    # target can then return the previous crate's release WASM as fresh.
+    shared = os.environ["CARGO_TARGET_DIR"]
+    packages = set()
+    results = {}
+    try:
+        for case, name, symbol in CASES[key]:
+            package = tomllib.loads((tree / case / "Cargo.toml").read_text())["package"]
+            artifact = package["name"].replace("-", "_")
+            os.environ["CARGO_TARGET_DIR"] = (
+                str(OUT / "replay-isolated" / key / case) if artifact in packages else shared
+            )
+            packages.add(artifact)
+            results[case] = (name, replay(tree, case, name, symbol))
+    finally:
+        os.environ["CARGO_TARGET_DIR"] = shared
+    return results
+
+
 def inventory(tree, key, results):
     """Include unported cdylib crates even when their tests cannot run yet."""
     base = tree / "examples" if key == "oz" else tree
@@ -471,8 +492,7 @@ if __name__ == "__main__":
             for folder in ("examples", "stdlib"):
                 shutil.copytree(ROOT / folder, tree / "soro" / folder,
                                 ignore=shutil.ignore_patterns("*.wasm", "target"))
-            results = {case: (name, replay(tree, case, name, symbol))
-                       for case, name, symbol in CASES[key]}
+            results = replay_suite(tree, key)
             report = inventory(tree, key, results)
             path = ROOT / f"conformance/{key}-tests.txt"
             if update:

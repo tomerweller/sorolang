@@ -5,8 +5,8 @@ Soro ports of the three contracts in [Blend v2.0.0](https://github.com/blend-cap
 | Contract | Soro bytes | Published Rust bytes |
 |---|---:|---:|
 | [Pool Factory](factory.soro) | 1,692 | 3,230 |
-| [Pool](pool.soro) | 49,070 | 57,328 |
-| [Backstop](backstop.soro) | 19,702 | 30,772 |
+| [Pool](pool.soro) | 49,719 | 57,328 |
+| [Backstop](backstop.soro) | 19,750 | 30,772 |
 
 From the repository root:
 
@@ -16,6 +16,17 @@ cargo test --locked --test correctness blend:: -- --ignored
 ```
 
 The downloader checks each release digest. Tests compare the callable ABI, emitted public record fields and individual file sizes. The protocol 30 host then compares outcomes, authorizations, calls, events, storage and expiry after each operation, normalizing the implementation hash.
+
+To inspect modeled CPU instructions and memory bytes for each call, run:
+
+```sh
+SORO_TRACE_METER=1 cargo test --locked --test correctness blend:: -- --ignored --nocapture --test-threads=1
+```
+
+`BLEND_SIZE` reports Soro and Rust bytes. `TRACE_METER` records the implementation
+hash, method, success flag, instructions and memory bytes. Within each test,
+group rows by hash (Rust first, then Soro) and pair calls in invocation order.
+Repeated invocations exercise different inputs and ledger states.
 
 * Factory deploys the upstream Pool on both sides to isolate address derivation and constructor behavior.
 * Pool exercises administration, reserve configuration, lending, interest, allowance netting, flash loans, emissions, liquidations, bad debt and interest auctions. It uses Stellar assets and test doubles for price feeds, the receiver and backstop.

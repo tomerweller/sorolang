@@ -342,6 +342,15 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
         Err(Ok(err)) => Err(err.try_into().unwrap()),
         _ => panic!("invalid outcome"),
     };
+    if std::env::var_os("SORO_TRACE_METER").is_some() {
+        let resources = e.cost_estimate().resources();
+        println!(
+            "TRACE_METER,{implementation},{name},{},{},{}",
+            result.is_ok(),
+            resources.instructions,
+            resources.mem_bytes
+        );
+    }
     let snapshot = e.to_snapshot();
     let mut ledger: Vec<_> = snapshot
         .ledger
