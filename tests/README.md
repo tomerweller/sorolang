@@ -16,6 +16,30 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `correctness` | Signed authorization, [Blend comparisons](correctness/blend.rs) and [generated and differential checks](../correctness/README.md), some requiring external artifacts |
 | `lean` | Opt-in comparisons with generated models; see [Lean prerequisites](../lean/README.md#run-the-checks) |
 
+## Choose local checks
+
+Start with `cargo test --locked`. Add the relevant rows below from the repository root.
+
+| Change | Additional checks |
+| --- | --- |
+| Rust | `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` |
+| Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
+| Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
+| Checked IR, Lean semantics or proofs | [Regenerate models and compare with the host](../lean/README.md#run-the-checks) |
+| WASM lowering, host behavior or benchmark inputs | [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
+
+## Where to add a regression
+
+Use the smallest test that reproduces the failure. Add a second check when it
+has an independent oracle, such as a Rust SDK contract or a Lean theorem.
+
+- Contract behavior: `examples/name.test.soro` beside `name.soro`. The `upstream`
+  suite discovers local companions and checks imported names against inventories.
+- Compiler diagnostics, malformed host values and call boundaries: the relevant
+  Rust target above. Use `conformance` for comparisons with Rust SDK WASM.
+- Invariants: `examples/name.spec.lean`. For user-facing examples and expected
+  diagnostics, use [executable documentation](../docs/README.md#authoring).
+
 ## Reproduce a failure
 
 ```sh

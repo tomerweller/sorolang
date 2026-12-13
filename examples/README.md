@@ -37,8 +37,10 @@ and also tracks supply. Edit the package file to change both.
 
 ## Add a contract
 
-Keep relative dependencies beside the contract. Put tests in `name.test.soro`
-and run `soro test examples/name.soro`. `cargo test --locked --test examples`
+Keep relative dependencies beside the contract. Put repository tests in
+`name.test.soro` rather than inline so `cargo test --locked --test upstream`
+discovers them. Run one suite with `soro test examples/name.soro`.
+`cargo test --locked --test examples`
 compiles each non-test source twice, validates the WASM and compares bytes.
 For imported cases, see the [test inventories](../conformance/README.md#native-soro-tests).
 [`answer.rs`](answer.rs) is a Rust example of the low-level emitter; run it

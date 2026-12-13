@@ -7,12 +7,15 @@ description: Compare contract source, optimized WebAssembly size and execution r
 import Highlights from '../../components/Highlights.astro'
 import Samples from '../../components/Samples.astro'
 import Explorer from '../../components/Explorer.astro'
+import { number } from '../../components/benchmarks'
+import { operations } from '../../../../conformance/benchmarks.json'
+import { blendCpu } from '../../../../conformance/status.json'
 
 How much code do you write, how much WebAssembly do you deploy, and how much work does each call do? We ran both languages’ compiled contracts on the same Soroban host.
 
 <Highlights />
 
-These are median reductions relative to Rust. Size and source counts cover 42 Stellar examples, 54 OpenZeppelin examples and three Blend contracts. CPU covers 245 Stellar, 3,169 OpenZeppelin and 134 Blend calls, including expected failures. It measures modeled execution work, not fees or elapsed time.
+These are median reductions relative to Rust across Stellar, OpenZeppelin and Blend. CPU includes expected failures and measures modeled execution work, not fees or elapsed time.
 
 ## Compare contracts
 
@@ -28,13 +31,11 @@ Choose a metric, then select a column heading to sort. The change is relative to
 
 ## How to read the results
 
-The liquidity pool’s swap uses **843,216** instructions in Soro and **935,245** in Rust. A Blend liquidation auction uses **1,856,611** and **1,969,353**, respectively. The numbered Blend calls show how costs vary with inputs and ledger state. For the native test suites, each “worst ratio” row shows the call with the highest Soro-to-Rust CPU ratio for that entry point.
+The liquidity pool’s swap uses **{number(operations.liquidity_pool.swap.cpu[0])}** instructions in Soro and **{number(operations.liquidity_pool.swap.cpu[1])}** in Rust. Blend pool call #76 (`new_auction`) uses **{number(blendCpu['blend/pool #76 new_auction'][0])}** and **{number(blendCpu['blend/pool #76 new_auction'][1])}**, respectively. The numbered Blend calls show how costs vary with inputs and ledger state. For the native test suites, each “worst ratio” row shows the call with the highest Soro-to-Rust CPU ratio for that entry point.
 
 ## Contract build times
 
-How long does it take to get a new WASM file after editing a contract? On a Linux workstation with an AMD Ryzen 9 9950X, the median counter rebuild took **0.41 ms with Soro** and **162 ms with the Rust SDK**. For the liquidity pool, the medians were **0.70 ms** and **265 ms**.
-
-These wall-clock measurements include CLI startup and writing the WASM file. Cargo reused compiled dependencies. [See all five contracts, the clean build and reproduction instructions](https://github.com/tomerweller/sorolang/blob/main/conformance/README.md#contract-build-times).
+Build times are a separate workstation benchmark. They include CLI startup and writing the WASM file. [See the measurements, tested revision and reproduction instructions](https://github.com/tomerweller/sorolang/blob/main/conformance/README.md#contract-build-times).
 
 ## Methodology
 

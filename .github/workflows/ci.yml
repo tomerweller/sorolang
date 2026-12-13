@@ -1,10 +1,19 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   proofs:
     runs-on: ubuntu-latest
+    outputs:
+      models: ${{ steps.check.outputs.models }}
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -13,12 +22,15 @@ jobs:
           tar --zstd -xf lean.tar.zst
           lean-4.36.0-linux/bin/lean -DwarningAsError=true correctness/Primitives.lean
       - name: Elaborate all Soro models and check handwritten specs and traces
+        id: check
         run: |
           export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
           python3 lean/check.py
           cargo test --locked --test lean -- --ignored
   differential:
     runs-on: ubuntu-latest
+    outputs:
+      evidence: ${{ steps.correctness.outputs.evidence }}
     timeout-minutes: 60
     env:
       RUSTUP_TOOLCHAIN: 1.95.0
@@ -39,20 +51,19 @@ jobs:
           dirname "$(find "$PWD" -type f -name stellar -print -quit)" >> "$GITHUB_PATH"
           echo "$PWD" >> "$GITHUB_PATH"
       - run: python3 conformance/build.py
-      - name: Regenerate and verify Stellar measurements
-        run: |
-          python3 conformance/report.py
-          git diff --exit-code -- README.md conformance/RESULTS.md conformance/benchmarks.json docs/public/soroban-examples-LICENSE.txt
+      - run: python3 conformance/report.py
       - run: python3 conformance/blend.py
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
+        id: correctness
       - name: Check matched contract sizes, source lines and metered calls
         shell: bash
         run: |
           git clone --depth=1 --branch v2.0.0 https://github.com/blend-capital/blend-contracts-v2.git target/reference/blend-v2
           python3 conformance/replay.py | tee target/replay.log
           python3 conformance/status.py target/replay.log
-          git diff --exit-code -- README.md conformance/status.json
+      - name: Check benchmark snapshots
+        run: git diff --exit-code -- README.md conformance/RESULTS.md conformance/benchmarks.json conformance/status.json docs/public/soroban-examples-LICENSE.txt
   test:
     runs-on: ubuntu-latest
     steps:
@@ -69,3 +80,14 @@ jobs:
         run: |
           ../debug/soro build --out ../demo.wasm --protocol 30
           cmp main.wasm ../demo.wasm
+  docs:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [test, proofs, differential]
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml
+    with:
+      models: ${{ needs.proofs.outputs.models }}
+      evidence: ${{ needs.differential.outputs.evidence }}

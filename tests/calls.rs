@@ -114,16 +114,23 @@ fn recoverable_call_outcomes() {
         .unwrap(),
     );
     for (code, body) in [
-        "pub fn run() {}",
-        "error Bad = 7 pub fn run() { check false else Bad }",
-        "pub fn run() { let x = 1 / 0 }",
-        "pub fn run() -> u32 { return 123 }",
+        "pub fn run() { value = 1 }",
+        "error Bad = 7 pub fn run() { value = 1 check false else Bad }",
+        "pub fn run() { value = 1 let x = 1 / 0 }",
+        "pub fn run() -> u32 { value = 1 return 123 }",
     ]
     .iter()
     .enumerate()
     {
         let child = h.register_test_contract_wasm(
-            &soro::compile(&format!("contract Child {{ {body} }}")).unwrap(),
+            &soro::compile(&format!(
+                "contract Child {{
+                    instance value: u32 key 'VALUE'
+                    pub view fn read() -> u32 {{ return value ?? 0 }}
+                    {body}
+                }}"
+            ))
+            .unwrap(),
         );
         let result = h
             .call(
@@ -133,5 +140,18 @@ fn recoverable_call_outcomes() {
             )
             .unwrap();
         assert_eq!(u32::try_from_val(&h, &result).unwrap(), code as u32);
+        // A bad receipt is decoded after the child has already committed.
+        let stored = h
+            .call(
+                child,
+                Symbol::try_from_val(&h, &"read").unwrap(),
+                h.vec_new().unwrap(),
+            )
+            .unwrap();
+        assert_eq!(
+            u32::try_from_val(&h, &stored).unwrap(),
+            u32::from(matches!(code, 0 | 3)),
+            "{body}"
+        );
     }
 }

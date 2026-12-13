@@ -6,13 +6,9 @@ import subprocess
 import sys
 import tomllib
 
-from upstream import REFERENCE as ROOT, REPOS, source_tree
+from upstream import REFERENCE as ROOT, REPOS, STELLAR_MODULES, source_tree
 
 SRC = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "upstream"
-CASES = """increment auth hello_world custom_types events errors ttl cross_contract/contract_a
-cross_contract/contract_b atomic_swap token timelock atomic_multiswap liquidity_pool
-deployer/contract deployer/deployer upgradeable_contract/old_contract
-upgradeable_contract/new_contract account""".split()
 
 
 def run(*args):
@@ -26,7 +22,7 @@ if not SRC.exists():
     run("git", "-C", SRC, "checkout", "--detach", revision)
 source_tree("stellar", SRC)
 os.environ["CARGO_TARGET_DIR"] = str(ROOT / "build")
-for case in CASES:
+for case in STELLAR_MODULES:
     manifest = SRC / case / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
     run("stellar", "contract", "build", "--locked", "--manifest-path", manifest, "--out-dir", ROOT, "-q")

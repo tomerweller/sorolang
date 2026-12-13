@@ -1,0 +1,18 @@
+---
+title: Verification status
+description: Checked contracts, Lean specifications, differential tests and gaps in upstream replay.
+---
+
+import Verification from '../../../components/Verification.astro'
+
+<Verification />
+
+## What the checks establish
+
+Compiling a contract and elaborating its Lean model checks that both translations succeed.
+Only the theorems in the linked specifications establish properties, and those depend on
+the [model’s assumptions](/verification/host/). A concrete example checks a single computation.
+
+Differential tests compare selected WASM executions. Mutation tests deliberately change the compiler
+and require the expected regression test to fail. Neither verifies every input or replaces an
+independent audit. See the [correctness evidence and reproduction steps](https://github.com/tomerweller/sorolang/tree/main/correctness).

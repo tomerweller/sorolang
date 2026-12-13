@@ -26,9 +26,10 @@ mod syntax;
 mod test_runner;
 mod tooling;
 pub use backend::constant_contract;
+pub use ir::builtin_signatures;
 use std::path::Path;
 pub use syntax::STANDARD;
-pub use test_runner::{run_named_tests, run_test_file, run_tests};
+pub use test_runner::{TEST_HELPERS, run_named_tests, run_test_file, run_tests};
 pub use tooling::format_source;
 type Result<T> = std::result::Result<T, (usize, String)>;
 

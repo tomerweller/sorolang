@@ -1,9 +1,14 @@
 name: Soro Reference
 on:
-  push:
-    branches: [main]
   pull_request:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      models:
+        type: string
+        required: true
+      evidence:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -11,6 +16,9 @@ permissions:
 jobs:
   reference:
     runs-on: ubuntu-latest
+    concurrency:
+      group: reference-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,6 +36,9 @@ jobs:
         working-directory: docs
       - run: npm run build
         working-directory: docs
+        env:
+          SORO_MODELS: ${{ inputs.models }}
+          SORO_EVIDENCE: ${{ inputs.evidence }}
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

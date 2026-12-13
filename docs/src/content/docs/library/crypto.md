@@ -10,17 +10,17 @@ contract Digest {
 }
 ```
 
-`bytes(text)` hashes the text bytes in this example. `to_xdr(text)` would include the encoded host value instead. Agree on the exact representation with the other party.
+`bytes(text)` converts the text to bytes for `sha256` to hash. `to_xdr(text)` would include the encoded host value instead. Agree on the exact representation with the other party.
 
 ## Hashes and signatures
 
 | Signature | Behavior |
 | --- | --- |
-| `sha256(Bytes) → Bytes32` | SHA-256 digest |
-| `keccak256(Bytes) → Bytes32` | Keccak-256 digest |
+| `builtin:sha256` | SHA-256 digest |
+| `builtin:keccak256` | Keccak-256 digest |
 | `verify_ed25519(Bytes32, Bytes, Bytes64)` | Public key, message, signature. Also accepts a `Bytes32` message. |
 | `verify_secp256r1(Bytes65, Bytes32, Bytes64)` | Uncompressed P-256 public key, message digest, signature |
-| `verify_ml_dsa_65(Bytes1952, Bytes32, Bytes3309, Bytes)` | Public key, payload, signature, context |
+| `builtin:verify_ml_dsa_65` | Public key, payload, signature, context |
 
 The verification calls return void on success and trap on invalid signatures. They do not return a Boolean.
 
@@ -38,21 +38,21 @@ In a Lean proof, [state which signature results you assume](/verification/host/#
 | `g1_add(P, P) → P` | Add G1 points |
 | `g1_mul(P, u256) → P` | Multiply by a scalar |
 | `g1_neg(P) → P` | Negate the affine Y coordinate of an uncompressed G1 encoding. Pairing checks curve and subgroup membership. |
-| `bls_hash_g2(Bytes, Bytes) → Bytes192` | Hash message with domain separation tag |
-| `bls_pairing(Vec<Bytes96>, Vec<Bytes192>) → bool` | BLS12-381 multi-pairing check |
-| `bn_pairing(Vec<Bytes64>, Vec<Bytes128>) → bool` | BN254 multi-pairing check |
-| `bn_fr_mul(u256, u256) → u256` | BN254 scalar field multiplication |
-| `bn_fr_add(u256, u256) → u256` | BN254 scalar field addition |
-| `bn_fr_sub(u256, u256) → u256` | BN254 scalar field subtraction |
-| `bn_fr_inv(u256) → u256` | Multiplicative inverse in the BN254 scalar field |
+| `builtin:bls_hash_g2` | Hash message with domain separation tag |
+| `builtin:bls_pairing` | BLS12-381 multi-pairing check |
+| `builtin:bn_pairing` | BN254 multi-pairing check |
+| `builtin:bn_fr_mul` | BN254 scalar field multiplication |
+| `builtin:bn_fr_add` | BN254 scalar field addition |
+| `builtin:bn_fr_sub` | BN254 scalar field subtraction |
+| `builtin:bn_fr_inv` | Multiplicative inverse in the BN254 scalar field |
 
 ## Poseidon
 
-`poseidon(Vec<u256>, Symbol, u32, u32, u32, u32, Vec<Val>, Vec<Val>) → Vec<u256>` applies the host permutation. Pass the state, field, width, exponent, full rounds, partial rounds, MDS matrix and round constants in that order.
+`builtin:poseidon` applies the host permutation. Pass the state, field, width, exponent, full rounds, partial rounds, MDS matrix and round constants in that order.
 
-`bls_mds3() → Vec<Val>` and `bls_rounds3() → Vec<Val>` load the bundled width-three BLS parameters. For a worked use, see `examples/privacy_pools.soro`.
+`builtin:bls_mds3` and `builtin:bls_rounds3` load the bundled width-three BLS parameters. For a worked use, see `examples/privacy_pools.soro`.
 
-`poseidon2(Vec<u256>, Symbol, u32, u32, u32, u32, Vec<Val>, Vec<Val>) → Vec<u256>` takes the internal matrix diagonal instead of the MDS matrix. For the width-four BN254 example in `examples/openzeppelin/compliant_token.soro`, `bn_diag4() → Vec<Val>` supplies the diagonal and `bn_rounds4() → Vec<Val>` supplies the round constants.
+`builtin:poseidon2` takes the internal matrix diagonal instead of the MDS matrix. For the width-four BN254 example in `examples/openzeppelin/compliant_token.soro`, `builtin:bn_diag4` supplies the diagonal and `builtin:bn_rounds4` supplies the round constants.
 
 ```soro
 contract Permutation {

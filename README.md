@@ -19,7 +19,7 @@ Median reductions against Soroban Rust across 99 matched contracts and 3548 mete
 
 Size, source and CPU measurements cover Stellar, OpenZeppelin and Blend. Source counts exclude imported libraries on both sides. CPU measures modeled work on the same Soroban host, not fees or elapsed time.
 
-**Build time:** After a source edit, median time to produce WASM was **0.41–0.70 ms** with Soro and **162–290 ms** with the Rust SDK across five contracts on one Linux workstation. [See per-contract timings and reproduce the benchmark](conformance/README.md#contract-build-times).
+For CLI performance, see the [build-time measurements and reproduction steps](conformance/README.md#contract-build-times).
 
 ## Quickstart
 
@@ -64,19 +64,7 @@ You can also inspect a [counter deployment on testnet](https://stellar.expert/ex
 
 ## CLI
 
-Run these commands from the directory containing `main.soro`, or pass a `.soro` file explicitly.
-
-| Command | What it does |
-| --- | --- |
-| `soro check` | Compile without writing a WASM file. |
-| `soro test` | Run the contract’s test blocks locally. |
-| `soro build` | Write a sibling `.wasm` file, or choose a path with `--out FILE.wasm`. |
-| `soro modules` | List built-in standard imports. |
-| `soro fmt` | Reindent in place after verifying that the compiled bytes are identical. |
-| `soro analyze` | List effects such as storage writes, authorization checks, and external calls. |
-| `soro emit-lean` | Print a standalone Lean model. Use `soro emit-lean FILE --shared` to import a common host. |
-| `soro lean-host` | Print the shared `SoroHost` module. Takes no file argument. |
-| `soro lean-assumptions` | List model assumptions and dependencies, including calls to external contracts. |
+Run `soro --help` for commands and flags, or read the [CLI reference](https://tomerweller.com/sorolang/cli/). File commands default to `main.soro` in the current directory. Use `soro --help builtins` and `soro --help testing` to look up built-ins and test helpers offline.
 
 ## Testing contracts
 
@@ -114,11 +102,11 @@ Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/
 
 - External imports use local source files under `packages/` or beside the importing file. Recoverable calls (`try call`) support void and selected scalar results. Read-only analysis is conservative.
 - Validation of nested values at the contract boundary is partial. See the [correctness evidence](correctness/README.md) for what the tests cover.
-- Lean proofs establish properties of the typed contract model under explicit assumptions. They do not certify the emitted WASM or the live Soroban host. See [verification evidence](spec/lean-manifest.md).
+- Lean proofs establish properties of the typed contract model under explicit assumptions. They do not certify the emitted WASM or the live Soroban host. See [verification evidence](spec/lean-manifest.md) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
 
 ## Working on Soro
 
-The compiler is written in Rust. Run `cargo test --locked` from the repository root to test it. To inspect a minimal example of direct WASM generation, run `cargo run --locked --example answer` and examine `answer.wasm`.
+The compiler is written in Rust. Run `cargo test --locked` from the repository root, then [choose local checks for your change](tests/README.md#choose-local-checks). To inspect a minimal example of direct WASM generation, run `cargo run --locked --example answer` and examine `answer.wasm`.
 
 | Area | Where to work |
 | --- | --- |

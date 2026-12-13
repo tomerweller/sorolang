@@ -31,16 +31,16 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 | Signature | Behavior |
 | --- | --- |
 | `wide(u32)`, `wide(u64) → i128` | Widen an unsigned integer |
-| `as_u64(i128) → u64` | Trap outside the unsigned 64-bit range |
-| `as_u128(i128) → u128` | Convert a nonnegative amount; negative values trap |
-| `plus_seconds(u64, u32) → u64` | Checked timestamp addition |
-| `mul_div(i128, i128, i128) → i128` | Multiply in `i256`, divide by the third operand and narrow |
-| `mul_rem(i128, i128, i128) → i128` | Euclidean remainder of the wide product |
-| `sqrt(i128) → i128` | Integer square root of a nonnegative value |
-| `wrapping_add(u256, u256) → u256` | Add modulo 2²⁵⁶ |
-| `leading_zeros(u32) → u32` | Count zero bits before the highest set bit |
-| `bit_and(u32, u32)`, `bit_or(u32, u32) → u32` | Bitwise AND or OR |
-| `shift_right(u32, u32) → u32` | Logical right shift; counts ≥ 32 trap |
+| `builtin:as_u64` | Trap outside the unsigned 64-bit range |
+| `builtin:as_u128` | Convert a nonnegative amount; negative values trap |
+| `builtin:plus_seconds` | Checked timestamp addition |
+| `builtin:mul_div` | Multiply in `i256`, divide by the third operand and narrow |
+| `builtin:mul_rem` | Euclidean remainder of the wide product |
+| `builtin:sqrt` | Integer square root of a nonnegative value |
+| `builtin:wrapping_add` | Add modulo 2²⁵⁶ |
+| `builtin:leading_zeros` | Count zero bits before the highest set bit |
+| `builtin:bit_and`, `builtin:bit_or` | Bitwise AND or OR |
+| `builtin:shift_right` | Logical right shift; counts ≥ 32 trap |
 
 Division by zero and out-of-range narrowing trap. Use `mul_div` when the product may exceed `i128` but the quotient fits.
 
@@ -48,13 +48,13 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 
 | Signature | Behavior |
 | --- | --- |
-| `strkey(Address) → String` | Encode an address for display |
+| `builtin:strkey` | Encode an address for display |
 | `address(MuxedAddress) → Address` | Extract the base address |
 | `muxed_id(MuxedAddress) → Option<u64>` | Extract the optional ID |
 | `to_xdr(T) → Bytes` | Serialize a host value as XDR |
-| `from_xdr(Bytes) → Val` | Deserialize an XDR host value; invalid input traps |
-| `void_val() → Val` | Raw void |
-| `is_i128(Val)`, `is_bool(Val)`, `is_map(Val) → bool` | Test the host value type |
+| `builtin:from_xdr` | Deserialize an XDR host value; invalid input traps |
+| `builtin:void_val` | Raw void |
+| `builtin:is_i128`, `builtin:is_bool`, `builtin:is_map` | Test the host value type |
 | `decode::<T>(Val) → T` | Check the host representation of `T`. Container elements are checked on access. |
 | `decode::<Map<Symbol,Val>>(Val) → Map<Symbol,Val>` | Decode a field map for inspection |
 | `decode::<Vec<Val>>(Val) → Vec<Val>` | Decode a raw vector |
@@ -65,31 +65,31 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 
 | Signature | Behavior |
 | --- | --- |
-| `empty_bytes() → Bytes` | Empty byte sequence |
+| `builtin:empty_bytes` | Empty byte sequence |
 | `hex("00ff") → Bytes2` | Nonempty literal of complete hexadecimal pairs; length inferred |
 | `bytes(String)`, `bytes(BytesN) → Bytes` | Text bytes or remove a fixed-length type |
 | `fixed::<Bytes32>(Bytes) → Bytes32` | Require exact length; substitute the desired `BytesN` |
-| `utf8(Bytes) → String` | Convert bytes to text |
-| `concat(Bytes, Bytes) → Bytes` | Append the second sequence |
-| `reverse(Bytes) → Bytes` | Reverse byte order |
-| `byte_at(Bytes, u32) → u32` | Read at a zero-based index |
-| `base64url32(Bytes32) → Bytes` | Encode a 32-byte digest as 43 unpadded URL-safe Base64 characters |
-| `set_byte(Bytes, u32, u32) → Bytes` | Return bytes with one position replaced |
-| `from_be(Bytes) → u256` | Read a 32-byte big-endian integer |
-| `to_be(u256) → Bytes` | Write a 32-byte big-endian integer |
+| `builtin:utf8` | Convert bytes to text |
+| `builtin:concat` | Append the second sequence |
+| `builtin:reverse` | Reverse byte order |
+| `builtin:byte_at` | Read at a zero-based index |
+| `builtin:base64url32` | Encode a 32-byte digest as 43 unpadded URL-safe Base64 characters |
+| `builtin:set_byte` | Return bytes with one position replaced |
+| `builtin:from_be` | Read a 32-byte big-endian integer |
+| `builtin:to_be` | Write a 32-byte big-endian integer |
 | `len(Bytes) → u32`, `slice(Bytes, u32, u32) → Bytes` | Length and half-open subrange |
 
 ## Invocations and lifecycle
 
 | Signature | Behavior |
 | --- | --- |
-| `invoke(Address, Symbol, Vec<Val>) → Val` | Invoke a method by name with raw arguments |
-| `authorize_calls(Vec<Val>)` | Authorize a host invocation tree as this contract |
-| `delegated_signers() → Vec<Address>` | Read delegates during account authentication |
-| `delegate_auth(Address)` | Delegate the current account check |
+| `builtin:invoke` | Invoke a method by name with raw arguments |
+| `builtin:authorize_calls` | Authorize a host invocation tree as this contract |
+| `builtin:delegated_signers` | Read delegates during account authentication |
+| `builtin:delegate_auth` | Delegate the current account check |
 | `deploy(Bytes32, Bytes32, Vec<Val>) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a `Tuple` as the third argument |
-| `deployed_address(Bytes32) → Address` | Predict the address for this deployer and salt without deploying |
-| `upgrade(Bytes32)` | Schedule replacement of this contract's WASM by hash |
+| `builtin:deployed_address` | Predict the address for this deployer and salt without deploying |
+| `builtin:upgrade` | Schedule replacement of this contract's WASM by hash |
 | `log("message", T)` | Log a literal message with one diagnostic value |
 
 These operations depend on the target host. Protect deployment and upgrade entry points with [authorization](/language/auth/). An upgrade retains existing storage and does not run the new constructor.

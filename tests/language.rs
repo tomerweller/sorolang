@@ -170,6 +170,25 @@ fn webauthn_only_accepts_unique_top_level_client_fields() {
 }
 
 #[test]
+fn nested_map_read_rejects_wrong_leaf_type() {
+    let c = Contract::new(
+        "contract Nested {
+            pub fn read(rows: Vec<Map<bool,u32>>) -> u32 {
+                return lookup(get(rows, 0), true, 7)
+            }
+        }",
+    );
+    let rows = |value: Val| {
+        let row =
+            c.0.map_put(c.0.map_new().unwrap(), true.into(), value)
+                .unwrap();
+        c.0.vec_new_from_slice(&[row.into()]).unwrap().into()
+    };
+    assert_eq!(c.number("read", &[rows(42u32.into())]), 42);
+    assert!(c.call("read", &[rows(false.into())]).is_err());
+}
+
+#[test]
 fn map_lookups_validate_host_values_and_static_types() {
     let src = "contract C {
         pub fn read(m: Map<bool,u32>) -> u32 { return lookup(m, true, 7) }

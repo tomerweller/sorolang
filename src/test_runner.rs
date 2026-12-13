@@ -2,6 +2,31 @@
 //! Compare XDR values, not object handles (even two equal strings can have
 //! different handles). Each test has a separate ledger and mock registry.
 mod eval;
+// Generate the dispatch constants and the CLI reference from the same spellings.
+macro_rules! helpers {
+    ($($name:ident($($args:literal),+)),+ $(,)?) => {
+        #[allow(non_upper_case_globals)]
+        mod helper {
+            $(pub const $name: &str = concat!("@", stringify!($name));)+
+        }
+        /// Call forms accepted by the local test runner, including overloads.
+        pub const TEST_HELPERS: &[&str] = &[$($(concat!(stringify!($name), "(", $args, ")"),)+)+];
+    };
+}
+helpers! {
+    address("2", "\"…\""), hex("\"ff\""), xdr("\"…\""), to_xdr("value"),
+    vec("…"), tuple("…"), map("'key', value, …"), get("items, i"), len("items"),
+    unordered("items"), fails("call(…)"), error("n"), try_call("'method', …"),
+    collect("n, i, expression"), sample_i128("seed, index"),
+    mock_auth(""), no_auth(""), auth_entries("hex(…), …"), auths(""), events(""),
+    debug(""), logs(""), diagnostic("\"text\""),
+    store("kind, key, value"), erase("kind, key"), has("kind, key"), read("kind, key"),
+    entry_bytes("key"), ledger("sequence, timestamp"), ttl_limits("persistent, temporary, maximum"),
+    ttl("", "kind, key"), resources("field"), unlimited(""), reset(""),
+    mock("id, 'method', vec(args…), result"), init("args…"), init_at("id, args…"),
+    target("id"), deploy("id, \"other.soro\", args…"), invoke_at("id, 'method', args…"),
+    wasm_hash("\"other.soro\""), asset("bytes", "bytes, flags"), profile("\"name\""),
+}
 #[cfg(test)]
 mod meter;
 use crate::{
@@ -362,7 +387,7 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
     for (name, mut checks) in tests {
         names.push(name.trim_matches('"').to_owned());
         let mut wasm = &wasm;
-        if checks[0].op == "do" && checks[0].args[0].op == "@profile" {
+        if checks[0].op == "do" && checks[0].args[0].op == helper::profile {
             let profile = checks.remove(0);
             let [key] = profile.args[0].args.as_slice() else {
                 return Err("expected fixture name".into());

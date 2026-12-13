@@ -1,32 +1,36 @@
-# Reproducing the Stellar comparison
+# Reproducing Soro vs. Rust
+
+## Refresh the comparison
 
 From the repository root, with Python 3.11+, Git, Stellar CLI 30.0.1, wasm-tools 1.264.0, Rust 1.95.0 and its `wasm32v1-none` target:
 
 ```sh
-python conformance/build.py
-python conformance/report.py
+python3 conformance/build.py
+python3 conformance/report.py
+python3 conformance/blend.py
+git clone --depth=1 --branch v2.0.0 https://github.com/blend-capital/blend-contracts-v2.git target/reference/blend-v2
+python3 conformance/replay.py > target/replay.log
+python3 conformance/status.py target/replay.log
 ```
 
-[Source pins](upstream.py) are shared by the build, timing, reporting and
-replay commands. The build caches SDK artifacts under `target/reference/`.
-The report writes Soro artifacts to `target/benchmarks/` and updates
-[the Stellar traces](RESULTS.md) and [site data](benchmarks.json).
+Run from a fresh checkout, stopping on any error. Skip the clone if the pinned
+Blend checkout already exists. The build caches SDK artifacts under
+`target/reference/`. To reuse local [pinned sources](upstream.py), pass the
+Stellar directory to `build.py` and set `STELLAR_SOURCE`, `OZ_SOURCE` and
+`BLEND_SOURCE` for reporting and replay.
+
+Review and commit the generated files together:
+
+- `report.py` updates [Stellar traces](RESULTS.md), [site data](benchmarks.json)
+  and `docs/public/soroban-examples-LICENSE.txt`.
+- `status.py` checks the matched contracts and calls, writes [combined results](status.json)
+  and updates the [README headlines](../README.md#soro-vs-rust).
 
 ## Current measurements
 
-All 99 matched contracts produce smaller WASM and use fewer contract source
-lines than their Rust counterparts. Each row gives the median of the
-individual percentage reductions.
-
-| Suite | Pairs | Smaller WASM | Median byte reduction | Fewer source lines | Median line reduction |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Stellar | 42 | 42 | 55.2% | 42 | 63.5% |
-| OpenZeppelin | 54 | 54 | 60.3% | 54 | 60.5% |
-| Blend | 3 | 3 | 42.0% | 3 | 72.6% |
-| All | 99 | 99 | 58.3% | 99 | 62.3% |
-
-The 99 comparisons total 575,136 Soro bytes and 1,386,681 Rust bytes.
-These are upstream cases, not unique binaries: some workspaces reuse the
+See the [published comparison](https://tomerweller.com/sorolang/compare/)
+for current measurements. Each headline is the median of the individual
+percentage reductions. These are upstream cases, not unique binaries: some workspaces reuse the
 same contract. Deep authorization counts three Soro modules together.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
 no matched pair. Sizes include embedded specs; documentation and event
@@ -37,10 +41,8 @@ crate's Rust `src` files, excluding separate tests, comments, blank lines
 and imported libraries on both sides. OpenZeppelin contracts use
 [source extensions](../packages/openzeppelin/) for shared implementations.
 
-**CPU:** 3,547 of 3,548 metered calls used fewer modeled instructions in Soro.
-The TTL check tied. The median reduction was 11.9% across 245 Stellar,
-3,169 OpenZeppelin and 134 Blend calls, including expected failures.
-Each invocation counts once, so repeated spending-history calls have a
+**CPU:** Each invocation, including expected failures, counts once.
+Repeated spending-history calls therefore have a
 large influence on the median. The result applies to these inputs.
 
 The [native comparison](../src/test_runner/meter.rs) runs the same test
@@ -51,26 +53,12 @@ Dependencies and mocks are held fixed. The logging assertion and token's
 raw allowance accessor are Soro-only checks. The Arkworks fixture lifts
 resource limits for both sides, as the Rust contract exceeds them.
 
-The native tests contribute 3,395 calls across 387 entry points. The
-[site data](status.json) retains each entry point's highest Soro/Rust CPU
+The [site data](status.json) retains each entry point's highest Soro/Rust CPU
 ratio. To see individual calls after replay, run:
 
 ```sh
 cargo test --locked --lib paired_invocations -- --ignored --nocapture
 ```
-
-After generating the Stellar traces above, run:
-
-```sh
-git clone --depth=1 --branch v2.0.0 https://github.com/blend-capital/blend-contracts-v2.git target/reference/blend-v2
-python3 conformance/blend.py
-python3 conformance/replay.py | tee target/replay.log
-python3 conformance/status.py target/replay.log
-```
-
-`status.py` checks each pair before writing [contract and Blend data](status.json)
-and the README headlines. Set `STELLAR_SOURCE`, `OZ_SOURCE` and `BLEND_SOURCE`
-to reuse clean local checkouts of the pinned sources.
 
 ## Contract build times
 
@@ -233,7 +221,10 @@ matrices come from `soroban-poseidon` 28.0.0 (Apache-2.0). After fetching the
 locked Privacy Pools dependencies, run `python3 stdlib/poseidon.py` to regenerate
 the four Poseidon and Poseidon2 XDR tables from the checksummed crate archive.
 
-The build checks out [stellar/soroban-examples at 53536cf](https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783) under ignored `target/reference`, verifies its tracked files and builds 19 release modules with the CLI optimizer and upstream lockfiles. Both scripts also accept the same existing clean checkout path as an argument. Host 30.0.1, SDK 30.0.0 and XDR 30.0.0 are locked. The differential tests invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side without downloads of reference contracts.
+The build verifies the [pinned Stellar sources](upstream.py) and builds the listed
+modules with the CLI optimizer and upstream lockfiles. The differential tests
+invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side
+without downloading reference contracts.
 
 ## What the vectors compare
 

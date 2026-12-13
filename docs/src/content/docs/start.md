@@ -15,7 +15,7 @@ cd demo
 
 The scaffold writes `main.soro` with this contract and a test. `count` starts absent. The first call reads zero, stores one and asks the host to extend the instance lifetime.
 
-```soro example=counter.soro
+```soro template
 ```
 
 ```sh

@@ -1,4 +1,5 @@
 """Publish only complete, passing host and mutation runs to the CI summary."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -19,11 +20,12 @@ passed = [line.split()[1] for line in lines if line.startswith("test ") and line
 required = {"blend::factory_parity", "blend::pool_setup", "blend::backstop_lifecycle",
             "critical", "trace_examples", "signed_swaps", "token_model", "stateful",
             "generated_programs", "primitives", "translation"}
-if not required.issubset(passed) or len(passed) < len(required) + 16:
-    raise SystemExit("missing expected tests")
+required.update(json.loads(Path("conformance/benchmarks.json").read_text())["lines"])
+if missing := required.difference(passed):
+    raise SystemExit(f"missing expected tests: {sorted(missing)}")
 mutations = run("python3", "correctness/mutate.py")
 detected = [line for line in mutations if line.startswith("detected ")]
-if len(detected) != 9:
+if len(detected) < 9:
     raise SystemExit("missing mutation results")
 report = f"""## Protocol 30 correctness run
 
@@ -38,3 +40,7 @@ Path("target/correctness.md").write_text(report)
 if summary := os.getenv("GITHUB_STEP_SUMMARY"):
     with open(summary, "a") as out:
         out.write(report)
+if output := os.getenv("GITHUB_OUTPUT"):
+    with open(output, "a") as out:
+        print("evidence=" + json.dumps({"revision": revision, "tests": sorted(passed),
+                                       "mutants": len(detected)}), file=out)

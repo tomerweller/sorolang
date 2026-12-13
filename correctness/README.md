@@ -15,20 +15,14 @@ python3 correctness/report.py
 lean -DwarningAsError=true correctness/Primitives.lean
 ```
 
-The report runs release-mode tests including the otherwise ignored large suites, then compiles the mutants. See `target/correctness.md` or the Actions job summary. Proof results appear separately in the `proofs` job. The Rust SDK (30.0.0), host (30.0.1) and XDR (30.0.0) are locked. The [original 16 scenarios](../conformance/README.md) still have their own narrower observation sets.
+The report runs release-mode tests including the otherwise ignored large suites, then compiles the mutants. See `target/correctness.md` or the Actions job summary. Proof results appear separately in the `proofs` job. The [Stellar scenarios](../conformance/README.md#what-the-vectors-compare) have their own narrower observation sets.
 
 ## What Lean checks
 
 The [primitive proofs](Primitives.lean) cover specific integer representations and operations. Contract proofs have a different scope: they reason about the typed program before WASM lowering. For example, the [Tallies theorems](../examples/tallies.spec.lean) establish authorization failure under a stated policy and rollback on failure. Neither set of theorems establishes that every emitted module implements its model.
 
-To reproduce the contract checks independently of the benchmark setup, use Rust, Python 3 and Lean 4.36.0:
-
-```sh
-python3 lean/check.py
-cargo test --locked --test lean -- --ignored
-```
-
-The first command checks generated definitions, handwritten theorems and concrete `#guard` examples. The second executes [model tests and comparisons with Soroban](../tests/lean.rs). A passing comparison is evidence for the tested inputs. See [how to review a theorem's assumptions](../spec/verification.md#interpreting-soroban).
+See the [contract verification evidence](../spec/lean-manifest.md) and
+[run the Lean checks](../lean/README.md#run-the-checks) independently of the benchmark setup.
 
 ## Evidence
 
@@ -40,7 +34,7 @@ The first command checks generated definitions, handwritten theorems and concret
 | C4 | Record both swap trees, sign the other implementation's requirements with a deterministic test key and enforce them through `set_auths` and an Ed25519-checking native account. Check success, replay, missing credentials, swapped principals, reordered scope, missing child, expired credential and bad signature. The two test accounts share a key. |
 | C5 | 10,000 distinct branch/arithmetic entry programs, packed 100 per module per language. Four input pairs per program. The generator uses neither Soro parser nor IR. The primitive and program suites compare typed outcomes, not side effects. |
 | C6 | 9/9 curated mutants detected: overflow, sign extension, comparison boundary, missing auth, reversed scope, reversed topics, TTL target, durability and receipt classification. The runner requires the baseline to pass and checks for the targeted test failure in an isolated copy. |
-| C7 | Push and PR workflow for the only supported protocol, 30. No claims for other protocol versions. |
+| C7 | The differential job runs on PRs and pushes to `main` for protocol 30. These gates do not cover the older protocol 28 target. |
 | C8 | Six Lean theorems: `u32` round-trip and canonical words, checked addition and subtraction, signed integer limb reconstruction and 56-bit immediate retagging. `#print axioms` exposes dependencies including native `bv_decide` evaluation. |
 | C9 | Independent byte-template checker for exactly `ADD` and `SUB` in [translation.rs](../tests/translation.rs). Validates the module, argument checks, operand order, opcodes, overflow trap, result encoding, export and XDR spec. Rejects mismatched source and every single-bit mutation of either artifact. |
 

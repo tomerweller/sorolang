@@ -6,6 +6,10 @@ import os
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "target/reference"
+STELLAR_MODULES = """increment auth hello_world custom_types events errors ttl cross_contract/contract_a
+cross_contract/contract_b atomic_swap token timelock atomic_multiswap liquidity_pool
+deployer/contract deployer/deployer upgradeable_contract/old_contract
+upgradeable_contract/new_contract account""".split()
 REPOS = {
     "stellar": ("stellar/soroban-examples", "53536cff84f45f2a436f00afd3a9e7eb208cc783"),
     "oz": ("OpenZeppelin/stellar-contracts", "ddc327eb92d63709436da3a8455f641c2d5476c5"),

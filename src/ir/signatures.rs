@@ -5,6 +5,7 @@ macro_rules! operations {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum Builtin { $($variant,)* I32(i32), Project(usize) }
         impl Builtin {
+            pub(super) const ALL: &'static [(&'static str, Self)] = &[$(($name, Self::$variant),)*];
             pub fn parse(name: &str) -> Option<Self> {
                 Some(match name {
                     $($name => Self::$variant,)*

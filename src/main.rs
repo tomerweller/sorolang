@@ -1,8 +1,64 @@
 use std::{env, fs, path::PathBuf, process::ExitCode};
+
+const COMMANDS: &[(&str, &str)] = &[
+    ("new DIR", "Create a counter contract and a test."),
+    ("check [FILE.soro]", "Compile without writing WASM."),
+    (
+        "test [FILE.soro]",
+        "Run inline and companion tests on the local host.",
+    ),
+    (
+        "build [FILE.soro] [--protocol 28|30] [--out FILE.wasm]",
+        "Write a WASM module.",
+    ),
+    ("modules", "List built-in standard imports."),
+    (
+        "fmt [FILE.soro]",
+        "Reindent in place after verifying identical compiled bytes.",
+    ),
+    (
+        "analyze [FILE.soro]",
+        "Print inferred effects, including effects inherited from helpers.",
+    ),
+    (
+        "emit-lean [FILE.soro] [--shared]",
+        "Print a Lean model, optionally importing SoroHost.",
+    ),
+    ("lean-host", "Print the shared SoroHost module."),
+    (
+        "lean-assumptions [FILE.soro]",
+        "List model dependencies and assumptions across all branches.",
+    ),
+    (
+        "--help [builtins|testing]",
+        "Show commands, compiler built-ins or test helpers.",
+    ),
+];
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let usage = "usage: soro new DIR | soro modules | soro lean-host | soro build [FILE.soro] [--protocol 28|30] [--out FILE.wasm] | soro <check|test|fmt|analyze|emit-lean|lean-assumptions> [FILE.soro] [--shared (emit-lean only)]";
+    let usage = "usage: soro COMMAND [OPTIONS] (see soro --help)";
     let cmd = args.next().ok_or(usage)?;
+    if cmd == "--help" && args.len() <= 1 {
+        match args.next().as_deref() {
+            None => {
+                for (command, description) in COMMANDS {
+                    println!("soro {command}\t{description}");
+                }
+            }
+            Some("builtins") => {
+                for signature in soro::builtin_signatures() {
+                    println!("{signature}");
+                }
+            }
+            Some("testing") => {
+                for signature in soro::TEST_HELPERS {
+                    println!("{signature}");
+                }
+            }
+            _ => return Err(usage.into()),
+        }
+        return Ok(());
+    }
     if cmd == "modules" && args.len() == 0 {
         for (name, _) in soro::STANDARD {
             println!("{name}");

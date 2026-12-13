@@ -216,6 +216,6 @@ eligibility and one-time initialization are environment responsibilities.
 `python3 lean/check.py` regenerates and elaborates every example independently,
 then checks the companion theorems against the fresh model. Run
 `cargo test --locked --test lean -- --ignored` for executable comparisons
-against Soroban and targeted model tests. See the [manifest](lean-manifest.md).
+against Soroban and targeted model tests. See the [verification evidence](lean-manifest.md).
 These tests cover particular traces. Proofs quantify over the generated IR
 model, not the Rust frontend, lowering to WASM, or the actual Soroban host.

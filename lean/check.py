@@ -1,5 +1,6 @@
 """Compile example models, then check adjacent proofs and shared host specs."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 import os
 import subprocess
@@ -51,9 +52,13 @@ def main():
     print(f"{len(sources) - len(failures)}/{len(sources)} models checked", flush=True)
     if failures:
         raise SystemExit("\n".join(failures))
-    for spec in specs + sorted(Path("lean").glob("*Spec.lean")):
+    checks = specs + sorted(Path("lean").glob("*Spec.lean"))
+    for spec in checks:
         print(f"Checking {spec}", flush=True)
         subprocess.run(["lean", "-DwarningAsError=true", spec], check=True)
+    if output := os.getenv("GITHUB_OUTPUT"):
+        with open(output, "a") as out:
+            print("models=" + json.dumps({"count": len(sources), "specs": list(map(str, checks))}), file=out)
 
 
 if __name__ == "__main__":

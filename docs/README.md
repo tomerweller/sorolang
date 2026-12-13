@@ -31,6 +31,8 @@ Use these fenced-code info strings:
 | --- | --- |
 | `soro` | Compile a contract, or execute it if it contains top-level tests. |
 | `soro example=counter.soro` | Empty fence: include and verify a file relative to `examples/`. |
+| `soro template` | Empty fence: include and run the scaffold used by `soro new`. |
+| `soro example=tallies.test.soro` | Empty fence: run the included companion with the preceding contract. |
 | `soro compile_fail missing return` | Require compilation to fail with the stated diagnostic. |
 | `soro fragment` | Incomplete syntax only. Complete contracts are rejected in fragments. |
 | `soro companion` | Save as `main.test.soro` and run alongside the preceding unannotated Soro contract. |
@@ -43,29 +45,31 @@ same proof as the `proofs` CI job. From the repository root, run
 checks Soro examples, not Lean proofs.
 
 `npm run check` also runs the root README's Soro examples.
-`scripts/sources.mjs` reads APIs from `packages/` and `stdlib/stellar/`. It scans the `ir`
-and `test_runner` Rust modules, including submodules, for built-in names
-and test helpers.
-Document each test helper in `testing.md` with an inline code signature.
-Update the extraction patterns if the compiler formats change.
-The API check covers presence, not the semantics of handwritten prose.
+`scripts/sources.mjs` reads APIs from `packages/` and `stdlib/stellar/`.
+The CLI table comes from `soro --help`. In Markdown, write inline code
+`builtin:sha256` or `helper:ledger` to insert signatures from `soro --help builtins`
+or `soro --help testing`. Document generic and overloaded compiler operations
+by hand when the CLI lists only a name. Checks require coverage of the
+compiler and test runner inventories. They do not check the meaning of prose.
 `src/soro.tmLanguage.json` supplies the TextMate grammar. The site adds
 compiler-derived built-in scopes and Ledger Ink token colors for both themes.
 
 ## Updating Soro vs. Rust
 
-Follow the [benchmark instructions](../conformance/README.md) to rebuild
-the pinned modules and run `python3 conformance/report.py` from the repository
-root. Commit the resulting `conformance/RESULTS.md`, `conformance/benchmarks.json`,
-README table and Rust examples license together. CI regenerates and compares
-these files. The site builds from this snapshot without fetching upstream code.
+Follow the [full comparison refresh](../conformance/README.md#refresh-the-comparison).
+`report.py` updates the Stellar traces; `status.py` uses the replay log to
+update the cross-suite results and root README. Commit the snapshots together.
+The site builds from these files without fetching upstream code.
 The five Rust examples are from Stellar's Apache-2.0-licensed
 [soroban-examples](https://github.com/stellar/soroban-examples); the JSON
 records the revision, and the site links to the corresponding sources.
 
 ## Publishing
 
-The **Soro Reference** workflow compiles the CLI, checks the examples and
-builds the static site on pull requests and pushes to `main`. Only the
-deployment job has Pages write permissions. GitHub Pages uses GitHub Actions
-as its source; the account domain serves this project under `/sorolang/`.
+Pull requests run **Soro Reference** independently for fast feedback.
+On `main`, CI calls the same workflow after tests, proofs and differential
+replay pass. The [verification page](src/content/docs/verification/status.mdx)
+uses results from those jobs and links to their commit and run. Local and PR
+previews show no pass claims. To republish, run **CI** on `main`.
+Only the deployment job uses Pages write permissions. GitHub Pages serves
+this project under `/sorolang/`.
