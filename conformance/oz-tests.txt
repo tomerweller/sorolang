@@ -438,7 +438,25 @@ examples/sac-admin-generic	openzeppelin/sac_admin_generic.soro	2
 examples/sac-admin-wrapper	openzeppelin/sac_admin_wrapper.soro	2
   test::test_sac_transfer
   test::test_transfer_admin
-examples/timelock-controller	openzeppelin/timelock_controller.soro	7
+examples/timelock-controller	openzeppelin/timelock_controller.soro	25
+  package_timelock::cancel_operation_already_done - should panic
+  package_timelock::cancel_operation_not_pending - should panic
+  package_timelock::cancel_operation_success
+  package_timelock::execute_operation_already_done - should panic
+  package_timelock::execute_operation_not_ready - should panic
+  package_timelock::execute_operation_success
+  package_timelock::get_min_delay_not_set - should panic
+  package_timelock::hash_operation_deterministic
+  package_timelock::hash_operation_different_with_salt
+  package_timelock::initial_operation_state
+  package_timelock::operation_state_transitions
+  package_timelock::predecessor_dependency
+  package_timelock::predecessor_dependency_fails_when_not_executed - should panic
+  package_timelock::schedule_operation_already_scheduled - should panic
+  package_timelock::schedule_operation_insufficient_delay - should panic
+  package_timelock::schedule_operation_min_delay_not_set - should panic
+  package_timelock::schedule_operation_success
+  package_timelock::set_and_get_min_delay
   test::cancel_operation
   test::execute_before_ready - should panic
   test::initialization

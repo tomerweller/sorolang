@@ -4,3 +4,4 @@
 .stellar/
 .env
 test_snapshots/
+__pycache__/

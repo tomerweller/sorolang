@@ -12,6 +12,8 @@ import sys
 import tempfile
 import tomllib
 
+from timelock import timelock_tests
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "target/reference"
 REPOS = {
@@ -294,6 +296,8 @@ def replay(tree, case, name, symbol):
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
     test_args = ["--tests"]
+    if name == "openzeppelin/timelock_controller":
+        timelock_tests(tree, crate)
     if name == "openzeppelin/fungible_votes":
         votes_tests(tree, crate)
     if name == "openzeppelin/ed25519_verifier":
