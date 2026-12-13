@@ -34,6 +34,12 @@ Use these fenced-code info strings:
 | `soro compile_fail missing return` | Require compilation to fail with the stated diagnostic. |
 | `soro fragment` | Incomplete syntax only. Complete contracts are rejected in fragments. |
 | `soro api=Pause` | Empty fence: list declarations from a bundled module, not a standalone contract. |
+| `lean4 example=TalliesSpec.lean` | Empty fence: include the companion proof from `lean/` verbatim. |
+
+The [formal verification tutorial](src/content/docs/verification/index.md) uses the
+same proof as the `proofs` CI job. From the repository root, run
+`python3 lean/check.py` with Lean 4.36.0 on `PATH` to check it. `npm run check`
+checks Soro examples, not Lean proofs.
 
 `scripts/sources.mjs` reads the module registry in `src/modules.rs` and
 built-in names in `src/ir.rs`. Update its patterns if those formats change.

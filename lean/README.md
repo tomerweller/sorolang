@@ -1,0 +1,56 @@
+# Formal verification in Soro
+
+Start with the [single-contract walkthrough](../spec/verification.md). The
+compiler emits Lean definitions from checked Soro code. Keep the specification
+and proof in a companion module so regeneration cannot overwrite them.
+
+| If you want to… | Read |
+| --- | --- |
+| Prove a property of a public entry point | [Tallies](../examples/tallies.soro) and [its authorization and rollback theorems](TalliesSpec.lean) |
+| Connect several contracts | [NetworkSpec](NetworkSpec.lean), including credential replay and token allowance checks |
+| Inspect assumptions and failure modes | [Host semantics](../spec/verification.md#interpreting-soroban) |
+| Compare Lean with the official host | [Rust integration tests](../tests/lean.rs) and [coverage notes](../spec/lean-manifest.md) |
+
+## Run the checks
+
+From the repository root with Rust, Python 3 and Lean 4.36.0 on `PATH`:
+
+```sh
+python3 lean/check.py
+cargo test --locked --test lean -- --ignored
+```
+
+The first command builds the CLI and writes generated modules to `target/lean/`.
+It checks the shared host, each example model and the companion files. To
+iterate on a proof after generation:
+
+```sh
+LEAN_PATH=target/lean lean -DwarningAsError=true lean/TalliesSpec.lean
+```
+
+If an import is missing, check `LEAN_PATH` and the case of the module name.
+If a property still passes after the contract changes, regenerate the `.olean`
+files before trusting that result. `#guard` checks one computation; `theorem`
+checks a proposition for all inputs satisfying its hypotheses.
+
+## Where the definitions come from
+
+The `.lean` runtime files here are source fragments. The [emitter](../src/lean/host.rs)
+assembles them and the bundled field tables into `soro lean-host`. Use that
+output as `SoroHost.lean`, rather than compiling the same-named fragment here.
+
+- [Host types](SoroHost.lean) define `Val`, `World`, `Frame` and `Reply`.
+  [Wire](Wire.lean) implements value ordering, StrKeys and XDR.
+- [Network](Network.lean) dispatches calls. [Authorization](Authorization.lean)
+  checks permissions. [Assets](Assets.lean) supplies opt-in token models and
+  lemmas such as `Token.conservation` and `Token.transfer_frame` about `moveFunds`.
+- [Hashes](Hashes.lean) and [Fields](Fields.lean) implement deterministic
+  operations. `HostState.signature_requires_fact` relates the default signature
+  check to the configured fact lookup.
+- [Operations](Operations.lean) is emitted inside each contract namespace
+  because it depends on the contract's typed `State` and `ContractError`.
+  It defines `SoroM.run`, `step`, storage operations and proof rules.
+
+When extending the emitter, add a successful example and exercise failures.
+If an operation needs a developer assumption, expose it in `lean-assumptions`
+and preserve `.unmodeled` when the assumption is missing.

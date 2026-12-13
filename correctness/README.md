@@ -17,6 +17,19 @@ lean -DwarningAsError=true correctness/Primitives.lean
 
 The report runs release-mode tests including the otherwise ignored large suites, then compiles the mutants. See `target/correctness.md` or the Actions job summary. Proof results appear separately in the `proofs` job. The Rust SDK (30.0.0), host (30.0.1) and XDR (30.0.0) are locked. The [original 16 scenarios](../conformance/README.md) still have their own narrower observation sets.
 
+## What Lean checks
+
+The [primitive proofs](Primitives.lean) cover specific integer representations and operations. Contract proofs have a different scope: they reason about the typed program before WASM lowering. For example, the [Tallies theorems](../lean/TalliesSpec.lean) establish authorization failure under a stated policy and rollback on failure. Neither set of theorems establishes that every emitted module implements its model.
+
+To reproduce the contract checks independently of the benchmark setup, use Rust, Python 3 and Lean 4.36.0:
+
+```sh
+python3 lean/check.py
+cargo test --locked --test lean -- --ignored
+```
+
+The first command checks generated definitions, handwritten theorems and concrete `#guard` examples. The second executes [model tests and comparisons with Soroban](../tests/lean.rs). A passing comparison is evidence for the tested inputs. See [how to review a theorem's assumptions](../spec/verification.md#interpreting-soroban).
+
 ## Evidence
 
 | Gate | Executed scope |

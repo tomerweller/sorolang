@@ -1,22 +1,51 @@
-# Semantics for verification
+# Formal verification with Lean 4
 
 Write specifications directly in Lean 4. Keep the generated model disposable and
 version the companion proof. No annotations or proof runtime are added to Soro.
-From the repository root, with Lean 4.36.0 on `PATH`:
+From the repository root, with Rust and Lean 4.36.0 on `PATH`, check the
+[per-user counter](../examples/tallies.soro) without generating files in the source tree:
 
 ```sh
-cargo run --locked -- lean-host > SoroHost.lean
-lean -DwarningAsError=true -o SoroHost.olean SoroHost.lean
-cargo run --locked -- emit-lean examples/tallies.soro --shared > Tallies.lean
-LEAN_PATH=. lean -DwarningAsError=true -o Tallies.olean Tallies.lean
-LEAN_PATH=. lean -DwarningAsError=true lean/TalliesSpec.lean
+cargo build --locked
+export PATH="$PWD/target/debug:$PATH"
+soro lean-assumptions examples/tallies.soro
+mkdir -p target/proof
+soro lean-host > target/proof/SoroHost.lean
+soro emit-lean examples/tallies.soro --shared > target/proof/Tallies.lean
+(
+  cd target/proof
+  export LEAN_PATH="$PWD"
+  lean -DwarningAsError=true -o SoroHost.olean SoroHost.lean
+  lean -DwarningAsError=true -o Tallies.olean Tallies.lean
+  lean -DwarningAsError=true ../../lean/TalliesSpec.lean
+)
 ```
 
 [TalliesSpec.lean](../lean/TalliesSpec.lean) imports `Tallies` and opens
-`Soro_Tallies`. It proves denial for every in-range increment by a user
-outside the allow-list under that policy, and rollback for every failed
+`Soro` and `Soro_Tallies`. It proves denial for every in-range increment by a user
+outside the allow-list on a root call with no custom policy or credentials, and rollback for every failed
 increment. Regenerate the model and `.olean` whenever the source changes.
 `lean Model.lean` alone checks definitions, not properties of your contract.
+
+## Adapt the example
+
+Replace the source path and `Tallies.lean` with your contract and chosen module
+filename. `import` uses the filename without the extension; `open Soro_<contract>`
+uses the contract declaration. Use `open Soro` for shared host names. For a
+single standalone model, omit `--shared`, skip generating `SoroHost`, and open
+only the contract namespace.
+
+Start with a concrete check, then replace the example inputs with theorem
+parameters. For Tallies, this line after the `open` declaration demonstrates a
+successful increment from an empty state:
+
+```lean4
+#guard (step (entry_increment "alice" 3) {allowed := ["alice"]}).1 == .ok 3
+```
+
+For general proofs, use `SoroM.run_bind` to expose intermediate states and
+`failed_step_preserves` to reuse rollback. See the [runtime guide](../lean/README.md)
+for other proof rules and how to rerun one companion file.
 
 ## Execution
 

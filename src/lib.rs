@@ -1,4 +1,4 @@
-//! Direct Soroban WASM emission.
+//! Compile Soro contracts to Soroban WASM or generate Lean models of the checked IR.
 
 mod abi;
 mod backend;
@@ -25,13 +25,19 @@ pub fn analyze(source: &str) -> std::result::Result<String, String> {
     process(source, |ir| Ok(ir.report()))
 }
 
+/// Generate a standalone Lean model with the logical host included.
+/// Checking the generated definitions alone proves no contract property.
 pub fn emit_lean(source: &str) -> std::result::Result<String, String> {
     process(source, lean::emit)
 }
+/// Generate `SoroHost.lean` for use with [`emit_shared_lean`].
 pub use lean::runtime as lean_host;
+/// Generate a contract module importing `SoroHost` for cross-contract proofs.
+/// Compile the output of [`lean_host`] first, using the same compiler revision.
 pub fn emit_shared_lean(source: &str) -> std::result::Result<String, String> {
     process(source, lean::shared)
 }
+/// List static model dependencies across all branches, independently of any proof.
 pub fn lean_assumptions(source: &str) -> std::result::Result<String, String> {
     process(source, lean::assumptions)
 }

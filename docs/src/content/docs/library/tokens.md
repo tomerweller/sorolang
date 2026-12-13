@@ -10,6 +10,8 @@ The listings below come from the bundled source. They show schemas, error codes,
 
 `export SEP41 from token` exposes `allowance`, `approve`, `balance`, `transfer`, `transfer_from`, `burn`, `burn_from`, `decimals`, `name` and `symbol`. Export `mint` or `total_supply` separately. See [Harbor](/language/modules/) for a complete policy.
 
+When verifying a caller, [choose a token model by address](/verification/host/#external-contracts). Use the generated token contract to reason about its actual policy, or assume the standard balance model explicitly.
+
 ```soro api=Fungible
 ```
 
