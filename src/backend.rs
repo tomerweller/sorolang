@@ -3,10 +3,12 @@ use soroban_env_common::{meta, xdr::*};
 use std::collections::BTreeMap;
 use wasm_encoder::{Instruction as I, ValType::I64, *};
 
+mod calls;
 mod data;
 fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
     Ok(match name {
         "u32" => ScSpecTypeDef::U32,
+        "i128" => ScSpecTypeDef::I128,
         "bool" => ScSpecTypeDef::Bool,
         "Address" => ScSpecTypeDef::Address,
         "Symbol" => ScSpecTypeDef::Symbol,
@@ -134,6 +136,8 @@ impl Lower<'_> {
         match t {
             "u32" => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
             "bool" => self.seq([I::I64Const(1), I::I64GtU]),
+            "i128" => self.tags(11, 69),
+            "void" => self.seq([I::I64Const(2), I::I64Ne]),
             "Address" => self.seq([I::I64Const(255), I::I64And, I::I64Const(77), I::I64Ne]),
             "Symbol" => self.tags(14, 74),
             "String" => self.tags(73, 73),
@@ -154,6 +158,41 @@ impl Lower<'_> {
         Ok(t)
     }
     fn emit_expr(&mut self, e: &Expr) -> Result<String> {
+        use crate::ir::Kind;
+        let info = e.info.as_ref().unwrap();
+        match info.kind {
+            Kind::Call | Kind::TryCall => return self.external(e),
+            Kind::Checked if info.ty == "i128" => {
+                self.wide(e)?;
+                return Ok(info.ty.clone());
+            }
+            Kind::Value
+                if info.ty == "i128"
+                    && e.op.ends_with("i128")
+                    && e.op.as_bytes()[0].is_ascii_digit() =>
+            {
+                let n = e.op[..e.op.len() - 4]
+                    .replace('_', "")
+                    .parse::<i128>()
+                    .unwrap();
+                if n < (1 << 55) {
+                    self.push(I::I64Const(((n as i64) << 8) | 11))
+                } else {
+                    self.seq([I::I64Const((n >> 64) as i64), I::I64Const(n as i64)]);
+                    self.host("obj_from_i128_pieces")
+                }
+                return Ok(info.ty.clone());
+            }
+            _ => {}
+        }
+        if e.op == "self" {
+            self.host("get_current_contract_address");
+            return Ok("Address".into());
+        }
+        if e.op == "ledger_sequence" {
+            self.host("get_ledger_sequence");
+            return Ok("u32".into());
+        }
         let op = e.op.as_str();
         let a = &e.args;
         if let Some(t) = self.data_expr(e)? {
@@ -259,8 +298,9 @@ impl Lower<'_> {
     }
     fn lower(mut self) -> Result<(u32, Vec<Op>)> {
         let f = self.func;
-        for (n, t) in &f.params {
-            let i = self.slot();
+        self.slots = f.params.len() as u32;
+        for (idx, (n, t)) in f.params.iter().enumerate() {
+            let i = idx as u32;
             self.locals.insert(n.clone(), (i, t.clone()));
             if f.public {
                 self.push(I::LocalGet(i));

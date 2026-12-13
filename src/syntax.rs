@@ -30,6 +30,7 @@ pub struct Func {
 #[derive(Default)]
 pub struct Contract {
     pub functions: Vec<Func>,
+    pub interfaces: std::collections::BTreeMap<String, Func>,
     pub storage: std::collections::BTreeMap<String, Storage>,
     pub records: std::collections::BTreeMap<String, Vec<(String, String)>>,
     pub enums: std::collections::BTreeMap<String, Vec<String>>,
@@ -158,6 +159,35 @@ impl<'a> Parser<'a> {
         self.need("{")?;
         while !self.eat("}") {
             let at = self.at();
+            if self.eat("interface") {
+                let interface = self.ident()?;
+                self.need("{")?;
+                while !self.eat("}") {
+                    self.need("fn")?;
+                    let name = self.ident()?;
+                    let params = self.params()?;
+                    let output = if self.eat("->") {
+                        self.ident()?
+                    } else {
+                        "void".into()
+                    };
+                    let method = format!("{interface}.{name}");
+                    let f = Func {
+                        name,
+                        params,
+                        output,
+                        view: false,
+                        public: false,
+                        body: vec![],
+                        at,
+                    };
+                    if c.interfaces.insert(method, f).is_some() {
+                        return Err((at, "duplicate method".into()));
+                    }
+                    self.eat(";");
+                }
+                continue;
+            }
             if self.eat("error") {
                 let name = self.ident()?;
                 self.need("=")?;
@@ -315,6 +345,14 @@ impl<'a> Parser<'a> {
     }
     fn statement(&mut self) -> Result<Stmt> {
         let at = self.at();
+        if self.token() == "call" {
+            return Ok(Stmt {
+                op: "do".into(),
+                name: String::new(),
+                args: vec![self.expr(0)?],
+                at,
+            });
+        }
         let op = self.ident()?;
         let mut name = String::new();
         match op.as_str() {
@@ -435,7 +473,23 @@ impl<'a> Parser<'a> {
         if self.depth > 64 {
             return Err((at, "expression too deeply nested".into()));
         }
-        let mut lhs = if self.eat("require") {
+        let mut lhs = if matches!(self.token(), "call" | "try") {
+            let prefix = if self.eat("try") { "try:" } else { "call:" };
+            self.need("call")?;
+            let interface = self.ident()?;
+            self.need("(")?;
+            let mut args = vec![self.expr(0)?];
+            self.need(")")?;
+            self.need(".")?;
+            let method = self.ident()?;
+            args.extend(self.args()?);
+            Expr {
+                op: format!("{prefix}{interface}.{method}"),
+                args,
+                at,
+                info: None,
+            }
+        } else if self.eat("require") {
             let target = self.expr(7)?;
             self.need("else")?;
             Expr {

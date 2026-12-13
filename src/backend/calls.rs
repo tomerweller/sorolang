@@ -1,0 +1,127 @@
+use super::*;
+
+impl Lower<'_> {
+    pub(super) fn external(&mut self, e: &Expr) -> Result<String> {
+        let (mode, name) = e.op.split_once(':').unwrap();
+        let f = &self.contract.interfaces[name];
+        self.effect(e.at)?;
+        self.typed(&e.args[0], "Address")?;
+        self.symbol(&f.name, e.at)?;
+        self.host("vec_new");
+        for arg in &e.args[1..] {
+            self.expr(arg)?;
+            self.host("vec_push_back")
+        }
+        let result = self.slot();
+        if mode == "call" {
+            self.host("call");
+            self.push(I::LocalTee(result));
+            self.validate(&f.output);
+            self.push(I::LocalGet(result));
+            return Ok(f.output.clone());
+        }
+        // A successful non-void result for a void interface is NOT a failed child.
+        self.host("try_call");
+        self.push(I::LocalSet(result));
+        self.host("vec_new");
+        self.seq([
+            I::LocalGet(result),
+            I::I64Const(255),
+            I::I64And,
+            I::I64Const(3),
+            I::I64Eq,
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(result),
+            I::I32WrapI64,
+            I::I32Const(3),
+            I::I32Eq,
+            I::If(BlockType::Result(I64)),
+        ]);
+        self.symbol("ContractError", e.at)?;
+        self.push(I::Else);
+        self.symbol("InvokeError", e.at)?;
+        self.seq([
+            I::End,
+            I::Else,
+            I::LocalGet(result),
+            I::I64Const(2),
+            I::I64Eq,
+            I::If(BlockType::Result(I64)),
+        ]);
+        self.symbol("Ok", e.at)?;
+        self.push(I::Else);
+        self.symbol("DecodeError", e.at)?;
+        self.seq([I::End, I::End]);
+        self.host("vec_push_back");
+        Ok("Outcome".into())
+    }
+
+    // Sign-extend each i128 to i256. Even the largest product fits, and
+    // checking both discarded limbs against the sign catches MIN / -1.
+    pub(super) fn wide(&mut self, e: &Expr) -> Result<()> {
+        let (value, high) = (self.slot(), self.slot());
+        for arg in &e.args {
+            self.typed(arg, "i128")?;
+            self.seq([
+                I::LocalTee(value),
+                I::I64Const(255),
+                I::I64And,
+                I::I64Const(11),
+                I::I64Eq,
+                I::If(BlockType::Result(I64)),
+                I::LocalGet(value),
+                I::I64Const(2),
+                I::I64Add,
+                I::Else,
+                I::LocalGet(value),
+            ]);
+            self.host("obj_to_i128_hi64");
+            self.seq([
+                I::LocalTee(high),
+                I::I64Const(63),
+                I::I64ShrS,
+                I::LocalGet(high),
+                I::I64Const(63),
+                I::I64ShrS,
+                I::LocalGet(high),
+                I::LocalGet(value),
+            ]);
+            self.host("obj_to_i128_lo64");
+            self.host("obj_from_i256_pieces");
+            self.push(I::End);
+        }
+        self.host(match e.op.as_str() {
+            "+" => "i256_add",
+            "-" => "i256_sub",
+            "*" => "i256_mul",
+            "/" => "i256_div",
+            _ => unreachable!(),
+        });
+        self.seq([
+            I::LocalTee(value),
+            I::I64Const(255),
+            I::I64And,
+            I::I64Const(13),
+            I::I64Eq,
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(value),
+            I::I64Const(2),
+            I::I64Sub,
+            I::Else,
+            I::LocalGet(value),
+        ]);
+        self.host("obj_to_i256_lo_hi");
+        self.push(I::LocalSet(high));
+        for limb in ["obj_to_i256_hi_hi", "obj_to_i256_hi_lo"] {
+            self.push(I::LocalGet(value));
+            self.host(limb);
+            self.seq([I::LocalGet(high), I::I64Const(63), I::I64ShrS, I::I64Ne]);
+            self.trap_if();
+        }
+        self.seq([I::LocalGet(high), I::LocalGet(value)]);
+        self.host("obj_to_i256_lo_lo");
+        self.host("obj_from_i128_pieces");
+        self.push(I::End);
+        Ok(())
+    }
+}

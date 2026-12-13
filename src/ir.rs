@@ -4,6 +4,8 @@ use std::collections::{BTreeMap as Map, BTreeSet as Set};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
+    Call,
+    TryCall,
     Value,
     Read,
     Default,
@@ -99,6 +101,37 @@ impl Checker<'_> {
         let at = e.at;
         let op = e.op.as_str();
         let (kind, t) = match op {
+            "self" => (Value, "Address".into()),
+            "ledger_sequence" => (Value, "u32".into()),
+            _ if op.starts_with("call:") || op.starts_with("try:") => {
+                let (mode, name) = op.split_once(':').unwrap();
+                let f = self
+                    .c
+                    .interfaces
+                    .get(name)
+                    .ok_or((at, format!("unknown interface method {name}")))?;
+                self.typed(&mut a[0], "Address")?;
+                self.args(&mut a[1..], &f.params, at)?;
+                self.effects.insert(op.to_string());
+                if mode == "try" {
+                    if f.output != "void" {
+                        return Err((
+                            at,
+                            "recoverable calls currently require a void interface".into(),
+                        ));
+                    }
+                    (TryCall, "Outcome".into())
+                } else {
+                    (Call, f.output.clone())
+                }
+            }
+            _ if op.ends_with("i128") && op.as_bytes()[0].is_ascii_digit() => {
+                op[..op.len() - 4]
+                    .replace('_', "")
+                    .parse::<i128>()
+                    .map_err(|_| (at, "invalid i128 literal".into()))?;
+                (Value, "i128".into())
+            }
             _ if op == "??" || op.starts_with("require:") => {
                 let target = &mut a[0];
                 let name = target.op.trim_start_matches('#').to_string();
@@ -114,11 +147,13 @@ impl Checker<'_> {
                 }
             }
             "+" | "-" | "*" | "/" => {
-                for arg in a {
-                    self.typed(arg, "u32")?
+                let t = self.expr(&mut a[0])?;
+                if !matches!(t.as_str(), "i128" | "u32") {
+                    return Err((at, "expected integer operands".into()));
                 }
+                self.typed(&mut a[1], &t)?;
                 self.effects.insert("trap:arithmetic".into());
-                (Checked, "u32".into())
+                (Checked, t)
             }
             "==" | "!=" | "<" | "<=" | ">" | ">=" => {
                 let t = self.expr(&mut a[0])?;
@@ -293,12 +328,28 @@ impl Checker<'_> {
 }
 
 pub fn check(mut c: Contract) -> Result<Typed> {
+    if c.enums.contains_key("Outcome") || c.records.contains_key("Outcome") {
+        return Err((0, "reserved type Outcome".into()));
+    }
+    if !c.interfaces.is_empty() {
+        c.enums.insert(
+            "Outcome".into(),
+            ["Ok", "ContractError", "InvokeError", "DecodeError"]
+                .map(String::from)
+                .into(),
+        );
+    }
     let valid = |t: &str| {
-        matches!(t, "u32" | "bool" | "Address" | "Symbol" | "String")
+        matches!(t, "u32" | "bool" | "Address" | "Symbol" | "String" | "i128")
             || c.records.contains_key(t)
             || c.enums.contains_key(t)
     };
     let mut graph = Map::new();
+    for f in c.interfaces.values() {
+        if f.params.iter().any(|(_, t)| !valid(t)) || f.output != "void" && !valid(&f.output) {
+            return Err((f.at, "invalid interface signature".into()));
+        }
+    }
     let mut bodies = vec![];
     for f in &c.functions {
         if f.params

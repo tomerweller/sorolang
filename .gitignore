@@ -3,3 +3,4 @@
 *.wasm
 .stellar/
 .env
+test_snapshots/
