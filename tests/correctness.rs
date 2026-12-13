@@ -312,7 +312,7 @@ struct Trace {
 fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trace {
     let initial = e.to_snapshot();
     let before = initial.auth.0.len();
-    let address: xdr::ScAddress = id.try_into().unwrap();
+    let address: xdr::ScAddress = id.into();
     let implementation = initial
         .ledger
         .ledger_entries
