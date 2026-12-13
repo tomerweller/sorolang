@@ -4,6 +4,17 @@ impl Lower<'_> {
     pub(super) fn builtin(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
         match e.op.as_str() {
+            "@is_some" => {
+                self.expr(&a[0])?;
+                self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U]);
+            }
+            "@unwrap" => {
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.seq([I::LocalTee(v), I::I64Const(2), I::I64Eq]);
+                self.trap_if();
+                self.push(I::LocalGet(v));
+            }
             "@wide" => {
                 let t = self.expr(&a[0])?;
                 if t == "u32" {
@@ -295,6 +306,7 @@ impl Lower<'_> {
                 }
                 self.host(match op {
                     "@get" => "vec_get",
+                    "@authorize_calls" => "authorize_as_curr_contract",
                     "@keys" => "map_keys",
                     "@erase" => "map_del",
                     "@strkey" => "address_to_strkey",

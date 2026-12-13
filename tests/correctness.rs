@@ -317,6 +317,68 @@ struct Trace {
 mod blend {
     use super::*;
     use soroban_sdk::{String as Text, contracttype};
+    use std::collections::BTreeMap;
+
+    // Compare every callable signature, including argument names used by
+    // Stellar CLI. Ignore documentation and Rust-only internal structs.
+    fn api(
+        wasm: &[u8],
+    ) -> (
+        BTreeMap<String, xdr::ScSpecFunctionV0>,
+        BTreeMap<String, xdr::ScSpecUdtStructV0>,
+    ) {
+        use xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
+        let mut functions = BTreeMap::new();
+        let mut structs = BTreeMap::new();
+        for section in wasmparser::Parser::new(0).parse_all(wasm) {
+            let wasmparser::Payload::CustomSection(s) = section.unwrap() else {
+                continue;
+            };
+            if s.name() != "contractspecv0" {
+                continue;
+            }
+            let mut bytes = s.data();
+            while !bytes.is_empty() {
+                match ScSpecEntry::read_xdr(&mut Limited::new(&mut bytes, Limits::none())).unwrap()
+                {
+                    ScSpecEntry::FunctionV0(mut f) => {
+                        f.doc = Default::default();
+                        assert!(functions.insert(f.name.to_string(), f).is_none());
+                    }
+                    ScSpecEntry::UdtStructV0(mut s) => {
+                        s.doc = Default::default();
+                        s.fields = s
+                            .fields
+                            .iter()
+                            .cloned()
+                            .map(|mut field| {
+                                field.doc = Default::default();
+                                field
+                            })
+                            .collect::<Vec<_>>()
+                            .try_into()
+                            .unwrap();
+                        structs.insert(s.name.to_string(), s);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(!functions.is_empty());
+        (functions, structs)
+    }
+    fn check_pair(rust: &[u8], soro: &[u8]) {
+        assert!(soro.len() <= rust.len(), "{} > {}", soro.len(), rust.len());
+        let (rf, rs) = api(rust);
+        let (sf, ss) = api(soro);
+        assert_eq!(rf.keys().collect::<Vec<_>>(), sf.keys().collect::<Vec<_>>());
+        for (name, f) in sf {
+            assert_eq!(rf[&name], f, "{name}");
+        }
+        for (name, s) in ss {
+            assert_eq!(rs[&name], s, "{name}");
+        }
+    }
 
     #[contracttype]
     #[derive(Clone)]
@@ -387,7 +449,7 @@ mod blend {
         let pool = std::fs::read("target/reference/blend_pool.wasm").unwrap();
         let rust = std::fs::read("target/reference/blend_factory.wasm").unwrap();
         let soro = soro::compile(include_str!("../examples/blend/factory.soro")).unwrap();
-        assert!(soro.len() <= rust.len());
+        check_pair(&rust, &soro);
         let a = factory(&rust, &pool);
         let b = factory(&soro, &pool);
         compare(a, b);
@@ -460,6 +522,57 @@ mod blend {
     struct Market;
     #[contractimpl]
     impl Market {
+        pub fn is_pool(_pool: Address) -> bool {
+            true
+        }
+        pub fn get_total_supply() -> i128 {
+            10_000_000
+        }
+        pub fn get_balance(_token: Address) -> i128 {
+            10_000_000
+        }
+        pub fn transfer(from: Address, _to: Address, amount: i128) {
+            from.require_auth();
+            assert!(amount > 0);
+        }
+        pub fn get_last_distro(e: Env, _contract: Address) -> u64 {
+            if e.ledger().timestamp() < 200_000 {
+                soroban_sdk::panic_with_error!(&e, Error::from_contract_error(1))
+            }
+            e.ledger().timestamp()
+        }
+        pub fn drop(list: soroban_sdk::Vec<(Address, i128)>) {
+            assert_eq!(list.last().unwrap().1, 1_000_000_000_000);
+        }
+        pub fn dep_tokn_amt_in_get_lp_tokns_out(
+            e: Env,
+            token: Address,
+            amount: i128,
+            minimum: i128,
+            user: Address,
+        ) -> i128 {
+            let expiry = (e.ledger().sequence() / 100000 + 1) * 100000;
+            soroban_sdk::token::TokenClient::new(&e, &token).approve(
+                &user,
+                &e.current_contract_address(),
+                &amount,
+                &expiry,
+            );
+            assert!(amount >= minimum);
+            amount
+        }
+        pub fn backstop_token(e: Env) -> Address {
+            e.current_contract_address()
+        }
+        pub fn donate(from: Address, pool_address: Address, amount: i128) {
+            from.require_auth();
+            pool_address.require_auth();
+            assert!(amount > 0);
+        }
+        pub fn draw(pool_address: Address, amount: i128, _to: Address) {
+            pool_address.require_auth();
+            assert!(amount > 0);
+        }
         pub fn pool_data(_pool: Address) -> PoolBackstopData {
             PoolBackstopData {
                 tokens: 1,
@@ -662,9 +775,163 @@ mod blend {
         call("claim", claim(1), None);
         call("claim", claim(1), None);
         call("get_user_emissions", (&admin, 1u32).into_val(&e), None);
+        let lot = soroban_sdk::vec![&e, asset.clone()];
+        let bid = soroban_sdk::vec![&e, bstop.clone()];
+        let interest = || (2u32, &bstop, &bid, &lot, 100u32).into_val(&e);
+        call(
+            "new_auction",
+            (0u32, &admin, &lot, &lot, 50u32).into_val(&e),
+            Some(1211),
+        );
+        call(
+            "new_auction",
+            (1u32, &bstop, &lot, &bid, 100u32).into_val(&e),
+            Some(1221),
+        );
+        StellarAssetClient::new(&e, &asset).mint(&id, &3_000_000_000);
+        call("gulp", (&asset,).into_val(&e), None);
+        call("new_auction", interest(), None);
+        call("new_auction", interest(), Some(1212));
+        let key = || (2u32, &bstop).into_val(&e);
+        call("get_auction", key(), None);
+        call("del_auction", key(), Some(1200));
+        let block = e.ledger().sequence() + 1;
+        let fill = |amount: i128| {
+            (
+                &admin,
+                &admin,
+                &admin,
+                soroban_sdk::vec![
+                    &e,
+                    Request {
+                        request_type: 8,
+                        address: bstop.clone(),
+                        amount
+                    }
+                ],
+            )
+                .into_val(&e)
+        };
+        e.ledger().set_sequence_number(block + 100);
+        call("submit", fill(101), Some(1200));
+        call("submit", fill(50), None);
+        call("get_auction", key(), None);
+        e.ledger().set_sequence_number(block + 300);
+        call("submit", fill(100), None);
+        call("get_reserve", (&asset,).into_val(&e), None);
+        // Lower the collateral factor after the timelock. A late fill takes
+        // the collateral for zero bid, leaving the debt with the backstop.
+        call(
+            "submit",
+            requests(&[(2, 100_000_000), (4, 60_000_000)]),
+            None,
+        );
+        m.c_factor = 1_000_000;
+        call("queue_set_reserve", (&asset, &m).into_val(&e), None);
+        call("set_reserve", (&asset,).into_val(&e), Some(1203));
+        e.ledger().set_timestamp(1_404_800);
+        call("set_reserve", (&asset,).into_val(&e), None);
+        call(
+            "new_auction",
+            (0u32, &admin, &lot, &lot, 100u32).into_val(&e),
+            None,
+        );
+        call("submit", requests(&[]), Some(1212));
+        let take = |kind: u32, user: &Address| {
+            (
+                &next,
+                &next,
+                &next,
+                soroban_sdk::vec![
+                    &e,
+                    Request {
+                        request_type: kind,
+                        address: user.clone(),
+                        amount: 100
+                    }
+                ],
+            )
+                .into_val(&e)
+        };
+        e.ledger().set_sequence_number(block + 701);
+        call("submit", take(6, &admin), None);
+        call("get_positions", (&bstop,).into_val(&e), None);
+        call(
+            "new_auction",
+            (1u32, &bstop, &lot, &bid, 100u32).into_val(&e),
+            None,
+        );
+        e.ledger().set_sequence_number(block + 1102);
+        call("submit", take(7, &bstop), None);
         log
     }
 
+    fn rewards(wasm: &[u8]) -> Vec<Trace> {
+        let e = env();
+        e.mock_all_auths();
+        e.host().enable_debug().unwrap();
+        let [user, pool, usdc] = std::array::from_fn(|_| Address::generate(&e));
+        let token = e.register(Market, ());
+        let blnd = e.register_stellar_asset_contract_v2(user.clone()).address();
+        let id = e.register(
+            wasm,
+            (
+                &token,
+                &token,
+                &blnd,
+                &usdc,
+                &token,
+                soroban_sdk::Vec::<(Address, i128)>::new(&e),
+            ),
+        );
+        let mut log = vec![];
+        let mut call = |name: &str, args, err: Option<u32>| {
+            let t = trace(&e, &id, name, args);
+            assert_eq!(
+                t.result.as_ref().err(),
+                err.map(xdr::ScError::Contract).as_ref(),
+                "{name}"
+            );
+            log.push(t);
+        };
+        let empty = || soroban_sdk::vec![&e];
+        let add = || (&pool, None::<Address>).into_val(&e);
+        let claim = || (&user, soroban_sdk::vec![&e, pool.clone()], 1i128).into_val(&e);
+        e.ledger().set_timestamp(90_000);
+        call("add_reward", add(), Some(1002));
+        call("claim", claim(), Some(1000));
+        call(
+            "deposit",
+            (&user, &pool, 2_000_000_000_000i128).into_val(&e),
+            None,
+        );
+        call("pool_data", (&pool,).into_val(&e), None);
+        call("add_reward", add(), None);
+        call("add_reward", add(), Some(1000));
+        call("remove_reward", (&pool,).into_val(&e), Some(1000));
+        call("reward_zone", empty(), None);
+        call("distribute", empty(), None);
+        call("distribute", empty(), Some(1000));
+        e.ledger().set_timestamp(190_000);
+        call("distribute", empty(), None);
+        call("drop", empty(), None);
+        call("gulp_emissions", (&pool,).into_val(&e), None);
+        call("gulp_emissions", (&pool,).into_val(&e), Some(1000));
+        e.ledger().set_timestamp(200_000);
+        call("distribute", empty(), None);
+        call(
+            "queue_withdrawal",
+            (&user, &pool, 500_000_000_000i128).into_val(&e),
+            None,
+        );
+        e.ledger().set_timestamp(300_000);
+        call("distribute", empty(), None);
+        call("gulp_emissions", (&pool,).into_val(&e), None);
+        call("claim", claim(), None);
+        call("claim", claim(), None);
+        call("user_balance", (&pool, &user).into_val(&e), None);
+        log
+    }
     fn backstop(wasm: &[u8]) -> Vec<Trace> {
         let e = env();
         e.mock_all_auths();
@@ -730,6 +997,10 @@ mod blend {
         call("withdraw", args(350), None);
         call("withdraw", args(500), None);
         call("user_balance", (&child, &user).into_val(&e), None);
+        soroban_sdk::token::TokenClient::new(&e, &token).approve(&user, &id, &100, &100);
+        call("donate", args(100), None);
+        call("draw", (&child, 751i128, &user).into_val(&e), Some(1003));
+        call("draw", (&child, 100i128, &user).into_val(&e), None);
         log
     }
     #[test]
@@ -737,7 +1008,7 @@ mod blend {
     fn pool_setup() {
         let rust = std::fs::read("target/reference/blend_pool.wasm").unwrap();
         let soro = soro::compile(include_str!("../examples/blend/pool.soro")).unwrap();
-        assert!(soro.len() <= rust.len());
+        check_pair(&rust, &soro);
         compare(pool(&rust), pool(&soro));
     }
     #[test]
@@ -745,8 +1016,9 @@ mod blend {
     fn backstop_lifecycle() {
         let rust = std::fs::read("target/reference/blend_backstop.wasm").unwrap();
         let soro = soro::compile(include_str!("../examples/blend/backstop.soro")).unwrap();
-        assert!(soro.len() <= rust.len());
+        check_pair(&rust, &soro);
         compare(backstop(&rust), backstop(&soro));
+        compare(rewards(&rust), rewards(&soro));
     }
 }
 

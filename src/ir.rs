@@ -116,6 +116,24 @@ impl Checker<'_> {
                 self.effects.insert("trap:arithmetic".into());
                 (Builtin, "u64".into())
             }
+            "@authorize_calls" if a.len() == 1 => {
+                self.typed(&mut a[0], "Vec<Val>")?;
+                self.effects.insert("authorize_calls".into());
+                (Builtin, "void".into())
+            }
+            "@is_some" | "@unwrap" if a.len() == 1 => {
+                let opt = self.expr(&mut a[0])?;
+                let inner = opt
+                    .strip_prefix("Option<")
+                    .and_then(|s| s.strip_suffix('>'))
+                    .ok_or((at, "expected option".into()))?;
+                if op == "@unwrap" {
+                    self.effects.insert("trap:unwrap".into());
+                    (Builtin, inner.into())
+                } else {
+                    (Builtin, "bool".into())
+                }
+            }
             "@keys" if a.len() == 1 => {
                 let ty = match self.expr(&mut a[0])?.as_str() {
                     "AmountMap" => "Vec<Address>",
@@ -279,6 +297,7 @@ impl Checker<'_> {
                         "void".into()
                     }
                     ("@pair", ["i128", "i128"]) => "Pair".into(),
+                    ("@pair", ["Address", "i128"]) => "AddressAmount".into(),
                     ("@sqrt", ["i128"]) => {
                         self.effects.insert("trap:arithmetic".into());
                         "i128".into()
@@ -330,13 +349,13 @@ impl Checker<'_> {
                 self.args(&mut a[1..], &f.params, at)?;
                 self.effects.insert(op.to_string());
                 if mode == "try" {
-                    if f.output != "void" {
-                        return Err((
-                            at,
-                            "recoverable calls currently require a void interface".into(),
-                        ));
+                    match f.output.as_str() {
+                        "void" => (TryCall, "Outcome".into()),
+                        "u64" | "u32" | "i128" | "Address" | "bool" => {
+                            (TryCall, format!("Option<{}>", f.output))
+                        }
+                        _ => return Err((at, "unsupported recoverable result type".into())),
                     }
-                    (TryCall, "Outcome".into())
                 } else {
                     (Call, f.output.clone())
                 }

@@ -26,6 +26,24 @@ impl Lower<'_> {
         // A successful non-void result for a void interface is NOT a failed child.
         self.host("try_call");
         self.push(I::LocalSet(result));
+        if f.output != "void" {
+            // A failed sub-invocation is None. A successful call with the
+            // wrong return type must trap, not silently take the fallback.
+            self.seq([
+                I::LocalGet(result),
+                I::I64Const(255),
+                I::I64And,
+                I::I64Const(3),
+                I::I64Eq,
+                I::If(BlockType::Result(I64)),
+                I::I64Const(2),
+                I::Else,
+                I::LocalGet(result),
+            ]);
+            self.validate(&f.output);
+            self.seq([I::LocalGet(result), I::End]);
+            return Ok(format!("Option<{}>", f.output));
+        }
         if !immediate_match {
             self.host("vec_new");
         }
