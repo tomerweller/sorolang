@@ -29,6 +29,10 @@ pub struct Func {
 
 #[derive(Default)]
 pub struct Contract {
+    pub modules: std::collections::BTreeMap<String, (String, usize)>,
+    pub exports: Vec<(String, String, usize)>,
+    pub policies:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<Stmt>>>,
     pub functions: Vec<Func>,
     pub interfaces: std::collections::BTreeMap<String, Func>,
     pub storage: std::collections::BTreeMap<String, Storage>,
@@ -159,6 +163,57 @@ impl<'a> Parser<'a> {
         self.need("{")?;
         while !self.eat("}") {
             let at = self.at();
+            if self.eat("module") {
+                let alias = self.ident()?;
+                self.need("=")?;
+                let lib = self.ident()?;
+                self.need("(")?;
+                self.need(")")?;
+                if c.modules.insert(alias, (lib, at)).is_some() {
+                    return Err((at, "duplicate module".into()));
+                }
+                continue;
+            }
+            if self.eat("export") {
+                let item = self.ident()?;
+                self.need("from")?;
+                c.exports.push((self.ident()?, item, at));
+                continue;
+            }
+            if self.eat("policy") {
+                let module = self.ident()?;
+                self.need("{")?;
+                let mut rules = std::collections::BTreeMap::new();
+                while !self.eat("}") {
+                    let guard = if self.eat("always") {
+                        None
+                    } else {
+                        self.need("when")?;
+                        let condition = self.expr(0)?;
+                        self.need("else")?;
+                        Some(Stmt {
+                            op: "check".into(),
+                            name: self.ident()?,
+                            args: vec![condition],
+                            at,
+                        })
+                    };
+                    self.need(":")?;
+                    loop {
+                        let method = self.ident()?;
+                        if rules.insert(method, guard.clone()).is_some() {
+                            return Err((at, "overlapping policy".into()));
+                        }
+                        if !self.eat(",") {
+                            break;
+                        }
+                    }
+                }
+                if c.policies.insert(module, rules).is_some() {
+                    return Err((at, "duplicate policy".into()));
+                }
+                continue;
+            }
             if self.eat("interface") {
                 let interface = self.ident()?;
                 self.need("{")?;
@@ -310,6 +365,18 @@ impl<'a> Parser<'a> {
             if (!init && name.starts_with("__")) || c.functions.iter().any(|f| f.name == name) {
                 return Err((at, "duplicate or reserved function name".into()));
             }
+            let generic = if self.eat("<") {
+                if public {
+                    return Err((at, "generic functions must be private".into()));
+                }
+                let t = self.ident()?;
+                self.need(":")?;
+                self.need("Ordered")?;
+                self.need(">")?;
+                Some(t)
+            } else {
+                None
+            };
             let params = self.params()?;
             let output = if self.eat("->") {
                 if init {
@@ -325,7 +392,7 @@ impl<'a> Parser<'a> {
                 body.push(self.statement()?);
                 self.eat(";");
             }
-            c.functions.push(Func {
+            let f = Func {
                 name,
                 public,
                 view,
@@ -333,12 +400,32 @@ impl<'a> Parser<'a> {
                 output,
                 body,
                 at,
-            });
+            };
+            if let Some(param) = generic {
+                for t in ["u32", "i128"] {
+                    let mut specialized = f.clone();
+                    specialized.name = format!("{}${t}", f.name);
+                    for (_, ty) in &mut specialized.params {
+                        if *ty == param {
+                            *ty = t.into()
+                        }
+                    }
+                    if specialized.output == param {
+                        specialized.output = t.into()
+                    }
+                    if c.functions.iter().any(|old| old.name == specialized.name) {
+                        return Err((at, "duplicate specialization".into()));
+                    }
+                    c.functions.push(specialized);
+                }
+            } else {
+                c.functions.push(f)
+            }
         }
         if !self.token().is_empty() {
             return Err((self.at(), "unexpected tokens after contract".into()));
         }
-        if !c.functions.iter().any(|f| f.public) {
+        if c.exports.is_empty() && !c.functions.iter().any(|f| f.public) {
             return Err((0, "expected at least one public function".into()));
         }
         Ok(c)
@@ -354,6 +441,21 @@ impl<'a> Parser<'a> {
             });
         }
         let op = self.ident()?;
+        if self.eat(".") {
+            let method = self.ident()?;
+            let call = Expr {
+                op: format!("@{op}.{method}"),
+                args: self.args()?,
+                at,
+                info: None,
+            };
+            return Ok(Stmt {
+                op: "do".into(),
+                name: String::new(),
+                args: vec![call],
+                at,
+            });
+        }
         let mut name = String::new();
         match op.as_str() {
             "check" => {
@@ -557,6 +659,12 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
             } else {
                 op = self.ident()?;
+                if self.eat(":") {
+                    self.need(":")?;
+                    self.need("<")?;
+                    op = format!("{}${}", op, self.ident()?);
+                    self.need(">")?;
+                }
                 if self.token() == "(" {
                     op.insert(0, '@');
                     args = self.args()?

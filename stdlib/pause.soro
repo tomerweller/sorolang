@@ -1,0 +1,18 @@
+contract Pause {
+    instance admin: Address
+    instance stopped: bool
+    error MissingAdmin = 40
+    error BadTransition = 41
+
+    init(owner: Address) { admin = owner }
+    pub view fn paused() -> bool { return stopped ?? false }
+
+    fn change(next: bool) {
+        let owner = require admin else MissingAdmin
+        auth owner
+        check paused() != next else BadTransition
+        stopped = next
+    }
+    pub fn pause() { change(true) }
+    pub fn unpause() { change(false) }
+}

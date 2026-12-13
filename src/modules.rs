@@ -1,0 +1,156 @@
+//! Expand bundled Soro modules before type checking. `$` cannot begin a source
+//! identifier. Module internals are hygienic even when parents reuse names.
+use crate::{Result, syntax::*};
+use std::collections::{BTreeMap, BTreeSet};
+
+const SEP41: [&str; 10] = [
+    "allowance",
+    "approve",
+    "balance",
+    "transfer",
+    "transfer_from",
+    "burn",
+    "burn_from",
+    "decimals",
+    "name",
+    "symbol",
+];
+
+fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
+    e.at = at;
+    if let Some(n) = names.get(&e.op) {
+        e.op = n.clone()
+    }
+    for child in &mut e.args {
+        rename(child, names, at)
+    }
+}
+
+pub fn expand(mut c: Contract) -> Result<Contract> {
+    for (alias, (lib, at)) in std::mem::take(&mut c.modules) {
+        let source = match lib.as_str() {
+            "Fungible" => include_str!("../examples/token.soro"),
+            "Pause" => include_str!("../stdlib/pause.soro"),
+            _ => return Err((at, format!("unknown module {lib}"))),
+        };
+        let m = parse(source).map_err(|(_, msg)| (at, msg))?;
+        let mut rules = c
+            .policies
+            .remove(&alias)
+            .ok_or((at, format!("missing policy for {alias}")))?;
+        let mut exports = BTreeSet::new();
+        for (_, item, pos) in c.exports.iter().filter(|(n, _, _)| n == &alias) {
+            let list = if item == "SEP41" {
+                SEP41.to_vec()
+            } else {
+                vec![item.as_str()]
+            };
+            for method in list {
+                if !exports.insert(method.to_string())
+                    || method == "__constructor"
+                    || !m.functions.iter().any(|f| f.name == method && f.public)
+                    || c.functions.iter().any(|f| f.name == method)
+                {
+                    return Err((
+                        *pos,
+                        format!("private, missing or conflicting export `{method}`"),
+                    ));
+                }
+            }
+        }
+        c.exports.retain(|(n, _, _)| n != &alias);
+        let mut names = BTreeMap::new();
+        for (n, mut st) in m.storage {
+            let id = format!("${alias}_{n}");
+            st.key = format!("{alias}_{}", st.key);
+            st.at = at;
+            if st.key.len() > 32
+                || c.storage
+                    .values()
+                    .any(|s| s.class == st.class && s.key == st.key)
+            {
+                return Err((at, "aliased or oversized module key".into()));
+            }
+            names.insert(n.clone(), id.clone());
+            names.insert(format!("#{n}"), format!("#{id}"));
+            c.storage.insert(id, st);
+        }
+        for (n, fields) in m.records {
+            if c.records.insert(n.clone(), fields).is_some() || c.enums.contains_key(&n) {
+                return Err((at, "module schema collision".into()));
+            }
+        }
+        for (n, code) in m.errors {
+            if c.errors.values().any(|&v| v == code) || c.errors.insert(n, code).is_some() {
+                return Err((at, "module error collision".into()));
+            }
+        }
+        for f in &m.functions {
+            let n = &f.name;
+            let id = if exports.contains(n) {
+                n.clone()
+            } else {
+                format!("${alias}_{n}")
+            };
+            names.insert(format!("@{n}"), format!("@{id}"));
+        }
+        let mut initialized = false;
+        for f in &mut c.functions {
+            for s in &mut f.body {
+                if s.op == "do" && s.args[0].op == format!("@{alias}.init") {
+                    if f.name != "__constructor" || initialized {
+                        return Err((s.at, "module initialization only once in init".into()));
+                    }
+                    s.args[0].op = names["@__constructor"].clone();
+                    initialized = true;
+                }
+            }
+        }
+        if !initialized {
+            return Err((at, format!("missing {alias}.init in constructor")));
+        }
+        for mut f in m.functions {
+            let original = f.name.clone();
+            f.at = at;
+            f.name = names[&format!("@{original}")][1..].into();
+            for s in &mut f.body {
+                s.at = at;
+                if let Some(n) = names.get(&s.name) {
+                    s.name = n.clone()
+                }
+                for e in &mut s.args {
+                    rename(e, &names, at)
+                }
+            }
+            if f.public && !f.view && original != "__constructor" {
+                let rule = rules
+                    .remove(&original)
+                    .ok_or((at, format!("unclassified operation {original}")))?;
+                if let Some(guard) = rule {
+                    let expr = &guard.args[0];
+                    let predicate = if expr.op == "!" { &expr.args[0] } else { expr };
+                    if !predicate.args.is_empty()
+                        || !c.functions.iter().any(|g| {
+                            g.view && g.params.is_empty() && predicate.op == format!("@{}", g.name)
+                        })
+                    {
+                        return Err((at, "guard needs a zero-argument view predicate".into()));
+                    }
+                    f.body.insert(0, guard);
+                }
+            }
+            f.public = exports.contains(&original);
+            if c.functions.iter().any(|g| g.name == f.name) {
+                return Err((at, "module name collision".into()));
+            }
+            c.functions.push(f);
+        }
+        if !rules.is_empty() {
+            return Err((at, "policy names non-mutating or unknown method".into()));
+        }
+    }
+    if !c.policies.is_empty() || !c.exports.is_empty() {
+        return Err((0, "unknown policy or export module".into()));
+    }
+    Ok(c)
+}

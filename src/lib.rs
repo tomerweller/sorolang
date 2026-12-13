@@ -3,6 +3,7 @@
 mod abi;
 mod backend;
 mod ir;
+mod modules;
 mod syntax;
 type Result<T> = std::result::Result<T, (usize, String)>;
 
@@ -19,6 +20,7 @@ fn process<T>(
     f: impl FnOnce(&ir::Typed) -> Result<T>,
 ) -> std::result::Result<T, String> {
     syntax::parse(source)
+        .and_then(modules::expand)
         .and_then(ir::check)
         .and_then(|c| f(&c))
         .map_err(|(at, msg)| {
