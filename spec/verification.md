@@ -18,6 +18,47 @@ outside the allow-list under that policy, and rollback for every failed
 increment. Regenerate the model and `.olean` whenever the source changes.
 `lean Model.lean` alone checks definitions, not properties of your contract.
 
+## OpenZeppelin fungible token
+
+[OzFungibleSpec.lean](../lean/OzFungibleSpec.lean) verifies the generated
+[PausableToken](../examples/openzeppelin/fungible_pausable.soro) model, including
+the [OzFungible ledger](../stdlib/oz_fungible.soro) expanded by the compiler.
+The parent chooses mint authority and pause rules. Those claims do not apply
+to other compositions or to the module's internal untracked operations.
+
+`Sound s` means every balance is nonnegative and there exists a finite list
+of distinct addresses covering all nonzero balances whose sum equals supply.
+No particular list or number of holders is assumed. `deployment_sound`
+establishes this on successful construction from the empty state.
+`preserves_supply` proves it for the committed result of each of the eight
+mutations below, including failures. Mint and burn **change** supply; they
+preserve its equality to the sum. `Sound.bounds` bounds each account by supply.
+
+| Successful call | Required behavior |
+|---|---|
+| `transfer`, `transfer_from` | Debit and credit the same amount, including self-transfers. Preserve supply. Use the underlying address for muxed recipients and include the ID in the event. |
+| `burn`, `burn_from` | Debit the source and decrease supply by exactly the same amount. Neither may underflow. |
+| `transfer_from`, `burn_from` | Authenticate the spender. Require sufficient live allowance. Positive spends reduce only the owner/spender grant and retain its expiry, even on self-transfer. Zero spends leave grants unchanged. |
+| `approve` | Authenticate the owner. Replace only the selected grant, respecting ledger bounds. Approval is permitted while paused. |
+| `mint` | Authenticate the stored administrator. Increase the recipient balance and supply together. |
+| `pause`, `unpause` | Authenticate the administrator and flip only the pause flag in the business ledger. While paused no mint, burn or transfer can succeed. |
+
+Each mutation theorem checks the authorization arguments and event appended
+to the existing logs. Getter theorems preserve the business ledger, allowing
+TTL renewal. The allowance getter accounts for both temporary storage expiry
+and the grant's inclusive last ledger.
+
+The proofs use standalone typed storage (`linked = false`). `Ensures` states
+what must hold **if** a call succeeds. It does not guarantee that every valid
+request succeeds or specify every failure code. A separate `#guard` trace
+exercises all eight mutations, including rollback after a delegated debit
+fails. Signatures and host execution remain subject to the model assumptions
+below. This specification is for Soro's port, not a certification of upstream Rust.
+
+Run `python3 lean/check.py` to regenerate and check the proofs. To iterate
+after generation, run `LEAN_PATH=target/lean lean -DwarningAsError=true lean/OzFungibleSpec.lean`.
+For the corresponding host tests use `soro test examples/openzeppelin/fungible_pausable.soro`.
+
 ## Execution
 
 1. Validate public arguments in declaration order. Evaluate statements in source order, operands and arguments strictly left to right, exactly once. For writes evaluate the key before the value. For scoped authorization evaluate the principal before the listed arguments. Execute the operation only after its inputs succeed.

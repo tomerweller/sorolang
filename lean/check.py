@@ -33,10 +33,11 @@ if __name__ == "__main__":
     print(f"{len(sources) - len(failures)}/{len(sources)} models checked", flush=True)
     if failures:
         raise SystemExit("\n".join(failures))
-    for name, model in [("Tallies", "tallies"), ("AuthA", "deep_contract_auth/a"),
+    for name, model in [("PausableToken", "openzeppelin/fungible_pausable"),
+                        ("Tallies", "tallies"), ("AuthA", "deep_contract_auth/a"),
                         ("AuthB", "deep_contract_auth/b"), ("AuthC", "deep_contract_auth/c")]:
         (root / f"{name}.lean").write_bytes((root / f"{model}.lean").read_bytes())
         subprocess.run(["lean", "-DwarningAsError=true", "-o", f"{name}.olean", f"{name}.lean"],
                        cwd=root, check=True)
-    for spec in ["TalliesSpec", "NetworkSpec"]:
+    for spec in ["TalliesSpec", "NetworkSpec", "OzFungibleSpec"]:
         subprocess.run(["lean", "-DwarningAsError=true", f"lean/{spec}.lean"], check=True)
