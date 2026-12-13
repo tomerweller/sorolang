@@ -66,6 +66,17 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/upgradeable/lazy-v2", "openzeppelin/lazy_v2", ""),
+        ("examples/upgradeable/lazy-v1", "openzeppelin/lazy_v1", "LeaderboardContract"),
+        ("examples/upgradeable/v1", "openzeppelin/upgradeable_v1", ""),
+        ("examples/upgradeable/v2", "openzeppelin/upgradeable_v2", None),
+        ("examples/upgradeable/upgrader", "openzeppelin/upgrader", "Upgrader"),
+        ("examples/fee-forwarder-permissioned", "openzeppelin/fee_forwarder_permissioned", "FeeForwarder"),
+        ("examples/fungible-allowlist", "openzeppelin/fungible_allowlist", "ExampleContract"),
+        ("examples/fungible-blocklist", "openzeppelin/fungible_blocklist", "ExampleContract"),
+        ("examples/confidential/auditor", "openzeppelin/auditor", "ConfidentialAuditorContract"),
+        ("examples/confidential/allowlist-policy", "openzeppelin/allowlist_policy", "AllowlistPolicyContract"),
+        ("examples/sac-admin-wrapper", "openzeppelin/sac_admin_wrapper", "ExampleContract"),
         ("examples/fee-forwarder-permissionless", "openzeppelin/fee_forwarder_permissionless", "FeeForwarder"),
         ("examples/fungible-capped", "openzeppelin/fungible_capped", "ExampleContract"),
         ("examples/fungible-pausable", "openzeppelin/fungible_pausable", "ExampleContract"),
@@ -101,7 +112,7 @@ def replay(tree, case, name, symbol):
     protocol = "28" if name.startswith(("openzeppelin/", "groth16/", "privacy_pools")) else "30"
     run(ROOT / "target/debug/soro", "build", src, "--protocol", protocol)
     binary = src.with_suffix(".wasm")
-    bindings = {symbol: binary}
+    bindings = {symbol: binary} if symbol else {}
     if case == "workspace/contract_b":
         bindings["ContractA"] = ROOT / "examples/contract_a.wasm"
     if case == "deep_contract_auth":
@@ -113,7 +124,7 @@ def replay(tree, case, name, symbol):
         "--out-dir", OUT, "-q")
     reference = OUT / artifact
     run("wasm-tools", "validate", reference)
-    for wasm in bindings.values():
+    for wasm in {binary, *bindings.values()}:
         run("wasm-tools", "validate", wasm)
     a = binary.stat().st_size
     if case == "deep_contract_auth":
@@ -129,22 +140,34 @@ def replay(tree, case, name, symbol):
         shared = tree / "groth16_verifier/target/wasm32v1-none/release" / artifact
         shared.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(reference, shared)
-    if not symbol:
+    if symbol == "":
         return []
     # Build the reference against Rust dependencies first. Only switch the
     # imported artifacts for test compilation, then restore the Rust copies.
-    imports = []
+    imports = {}
     for path in (crate / "src").rglob("*.rs"):
-        for relative in re.findall(r'file\s*=\s*"([^"]+\.wasm)"', path.read_text()):
-            dependency = (crate / relative).resolve()
-            source = {"import_ark_bn254": "import_ark_bn254",
-                      "privacy-pools/contract": "groth16/bls12_381",
-                      "atomic_multiswap":"swap", "increment_with_pause":"pause",
-                      "cross_contract/contract_b":"contract_a", "deployer/deployer":"contract",
-                      "upgradeable_contract/old_contract":"new_contract"}[case]
-            imports.append(dependency)
+        for prefix, relative in re.findall(r'(file\s*=|include_bytes!\()\s*"([^"]+\.wasm)"', path.read_text()):
+            dependency = ((path.parent if prefix.startswith("include") else crate) / relative).resolve()
+            if not dependency.is_relative_to(tree):
+                raise SystemExit(f"unexpected external WASM path: {relative}")
+            if case.startswith("examples/upgradeable/"):
+                source = "openzeppelin/" + {
+                    "upgradeable_lazy_v2_example": "lazy_v2",
+                    "upgradeable_v1_example": "upgradeable_v1",
+                    "upgradeable_v2_example": "upgradeable_v2",
+                }[dependency.stem]
+            else:
+                source = {"import_ark_bn254": "import_ark_bn254",
+                          "privacy-pools/contract": "groth16/bls12_381",
+                          "atomic_multiswap":"swap", "increment_with_pause":"pause",
+                          "cross_contract/contract_b":"contract_a", "deployer/deployer":"contract",
+                          "upgradeable_contract/old_contract":"new_contract"}[case]
+            if dependency not in imports:
+                imports[dependency] = dependency.read_bytes() if dependency.exists() else None
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
+    if symbol is None and not any(p.read_bytes() == binary.read_bytes() for p in imports):
+        raise SystemExit(f"{case}: no Soro WASM imported")
     replacements = set()
     if case == "other_custom_types":
         # Upstream ships src/test.rs without declaring it in lib.rs.
@@ -177,8 +200,11 @@ def replay(tree, case, name, symbol):
         test.write_text(soro)
     result = subprocess.run(["cargo", "test", "--locked", "--manifest-path", manifest,
                  "--tests", "--", "--include-ignored"], text=True, stdout=subprocess.PIPE)
-    for dependency in imports:
-        shutil.copyfile(OUT / dependency.name, dependency)
+    for dependency, original in imports.items():
+        if original is None:
+            dependency.unlink()
+        else:
+            dependency.write_bytes(original)
     if result.returncode:
         print(result.stdout)
         result.check_returncode()

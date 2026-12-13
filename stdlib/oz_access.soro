@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/access. See examples/openzeppelin/LICENSE.
+contract OzAccess {
+    error UnauthorizedRole = 2000
+    error AdminNotSet = 2001
+    error IndexOutOfBounds = 2002
+    error AdminAlreadySet = 2006
+    error RoleNotHeld = 2007
+    error RoleIsEmpty = 2008
+    error TransferInProgress = 2009
+    error MaxRolesExceeded = 2010
+    error NoPendingTransfer = 2200
+    error InvalidTransferDeadline = 2201
+    error InvalidPendingAccount = 2202
+    error TransferExpired = 2203
+    struct RoleAccountKey { role: Symbol, index: u32 }
+    struct PendingTransfer { address: Address, live_until_ledger: u32 }
+    struct RoleChange { caller: Address }
+    struct AdminChange { previous_admin_role: Symbol, new_admin_role: Symbol }
+    struct Nomination { new_admin: Address, live_until_ledger: u32 }
+    struct Accepted { previous_admin: Address }
+    instance chief: Address key ['Admin']
+    temporary pending: PendingTransfer key ['PendingAdmin']
+    persistent groups: Vec<Symbol> key ['ExistingRoles']
+    persistent ranks[Address, Symbol]: u32 key 'HasRole'
+    persistent members[RoleAccountKey]: Address key 'RoleAccounts'
+    persistent sizes[Symbol]: u32 key 'RoleAccountsCount'
+    persistent managers[Symbol]: Symbol key 'RoleAdmin'
+
+    init(admin: Address, initial: Vec<Address>, role: Symbol, executors: Vec<Address>) {
+        check !present(chief) else AdminAlreadySet
+        chief = admin
+        let seeded = fold(initial, role, seed)
+        let added = fold(executors, 'executor', seed)
+    }
+    fn seed(role: Symbol, account: Address, i: u32) -> Symbol {
+        grant(account, role, require chief else AdminNotSet)
+        return role
+    }
+    fn noop() {}
+    fn renew_rank(account: Address, role: Symbol) { extend ranks[account, role](threshold: 1537920, to: 1555200) }
+    fn renew_size(role: Symbol) { extend sizes[role](threshold: 1537920, to: 1555200) }
+    fn renew_roles() { extend groups(threshold: 1537920, to: 1555200) }
+    fn renew_manager(role: Symbol) { extend managers[role](threshold: 1537920, to: 1555200) }
+    pub fn has_role(account: Address, role: Symbol) -> Option<u32> {
+        let renewed = if present(ranks[account, role]) { renew_rank(account, role) } else { noop() }
+        return optional(ranks[account, role])
+    }
+    pub view fn get_admin() -> Option<Address> { return optional(chief) }
+    pub fn get_existing_roles() -> Vec<Symbol> {
+        let renewed = if present(groups) { renew_roles() } else { noop() }
+        return groups ?? empty_vec::<Symbol>()
+    }
+    pub fn get_role_member_count(role: Symbol) -> u32 {
+        let renewed = if present(sizes[role]) { renew_size(role) } else { noop() }
+        return sizes[role] ?? 0
+    }
+    pub fn get_role_member(role: Symbol, index: u32) -> Address {
+        let key = RoleAccountKey(role, index)
+        let account = require members[key] else IndexOutOfBounds
+        extend members[key](threshold: 1537920, to: 1555200)
+        return account
+    }
+    pub fn get_role_admin(role: Symbol) -> Option<Symbol> {
+        let renewed = if present(managers[role]) { renew_manager(role) } else { noop() }
+        return optional(managers[role])
+    }
+    fn authorize(caller: Address, role: Symbol) {
+        auth caller
+        let manager = get_role_admin(role)
+        let delegated = is_some(manager) && is_some(has_role(caller, unwrap(manager)))
+        check delegated || (present(chief) && caller == (require chief else trap)) else UnauthorizedRole
+    }
+    fn new_group(role: Symbol) {
+        let roles = get_existing_roles()
+        check len(roles) < 256 else MaxRolesExceeded
+        groups = push(roles, role)
+    }
+    fn append(account: Address, role: Symbol, caller: Address) {
+        let n = sizes[role] ?? 0
+        let added = if n == 0 { new_group(role) } else { noop() }
+        members[RoleAccountKey(role, n)] = account
+        ranks[account, role] = n
+        sizes[role] = n + 1
+        emit(topics: ['role_granted', role, account], data: RoleChange(caller))
+    }
+    fn grant(account: Address, role: Symbol, caller: Address) {
+        let granted = if is_some(has_role(account, role)) { noop() } else { append(account, role, caller) }
+    }
+    pub fn grant_role(account: Address, role: Symbol, caller: Address) {
+        authorize(caller, role)
+        grant(account, role, caller)
+    }
+    /* Removing a member fills its slot from the tail. The list of roles,
+       unlike the member list, preserves insertion order on removal. */
+    fn move_last(role: Symbol, index: u32, last: u32) {
+        let moved = require members[RoleAccountKey(role, last)] else trap
+        members[RoleAccountKey(role, index)] = moved
+        ranks[moved, role] = index
+    }
+    fn erase_group(role: Symbol) {
+        let roles = get_existing_roles()
+        let erased = fold(roles, role, erase_if)
+    }
+    fn erase_if(role: Symbol, current: Symbol, i: u32) -> Symbol {
+        let erased = if current == role { erase_at(i) } else { noop() }
+        return role
+    }
+    fn erase_at(i: u32) { groups = remove(require groups else trap, i) }
+    fn revoke(account: Address, role: Symbol, caller: Address) {
+        let index = has_role(account, role)
+        check is_some(index) else RoleNotHeld
+        let n = sizes[role] ?? 0
+        check n > 0 else RoleIsEmpty
+        let last = n - 1
+        let moved = if unwrap(index) != last { move_last(role, unwrap(index), last) } else { noop() }
+        delete members[RoleAccountKey(role, last)]
+        delete ranks[account, role]
+        sizes[role] = last
+        let removed = if last == 0 { erase_group(role) } else { noop() }
+        emit(topics: ['role_revoked', role, account], data: RoleChange(caller))
+    }
+    pub fn revoke_role(account: Address, role: Symbol, caller: Address) {
+        authorize(caller, role)
+        revoke(account, role, caller)
+    }
+    pub fn renounce_role(role: Symbol, caller: Address) {
+        auth caller
+        revoke(caller, role, caller)
+    }
+    fn only_admin() -> Address {
+        let admin = require chief else AdminNotSet
+        auth admin
+        return admin
+    }
+    pub fn set_role_admin(role: Symbol, admin_role: Symbol) {
+        let current = only_admin()
+        let old = managers[role] ?? ''
+        managers[role] = admin_role
+        emit(topics: ['role_admin_changed', role], data: AdminChange(old, admin_role))
+    }
+    fn cancel(new: Address) {
+        let p = require pending else NoPendingTransfer
+        check p.address == new else InvalidPendingAccount
+        delete pending
+    }
+    fn nominate(new: Address, deadline: u32) {
+        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else InvalidTransferDeadline
+        let ttl = deadline - ledger_sequence
+        pending = PendingTransfer(new, deadline)
+        extend pending(threshold: ttl, to: ttl)
+    }
+    pub fn transfer_admin_role(new_admin: Address, live_until_ledger: u32) {
+        let old = only_admin()
+        let changed = if live_until_ledger == 0 { cancel(new_admin) } else { nominate(new_admin, live_until_ledger) }
+        emit(topics: ['admin_transfer_initiated', old], data: Nomination(new_admin, live_until_ledger))
+    }
+    pub fn accept_admin_transfer() {
+        let old = require chief else AdminNotSet
+        let p = require pending else NoPendingTransfer
+        check ledger_sequence <= p.live_until_ledger else TransferExpired
+        auth p.address
+        delete pending
+        chief = p.address
+        emit(topics: ['admin_transfer_completed', p.address], data: Accepted(old))
+    }
+    pub fn renounce_admin() {
+        let old = only_admin()
+        check !present(pending) || ledger_sequence > (require pending else trap).live_until_ledger else TransferInProgress
+        delete pending
+        delete chief
+        emit(topics: ['admin_renounced', old], data: empty_map())
+    }
+}

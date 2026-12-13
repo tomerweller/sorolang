@@ -21,7 +21,7 @@ contract OzFungible {
     persistent balances[Address]: i128 key 'Balance'
     temporary grants[AllowanceKey]: AllowanceData key 'Allowance'
     init() {}
-    pub fn set_metadata(name: String, symbol: String) { metadata = Metadata(18, name, symbol) }
+    pub fn set_metadata(precision: u32, name: String, symbol: String) { metadata = Metadata(precision, name, symbol) }
     pub view fn decimals() -> u32 { return (require metadata else UnsetMetadata).decimals }
     pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
     pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
@@ -48,8 +48,15 @@ contract OzFungible {
         balances[from] = funds - amount
     }
     pub fn issue(to: Address, amount: i128) {
+        increase_supply(amount)
+        issue_untracked(to, amount)
+    }
+    pub fn increase_supply(amount: i128) {
         check amount >= 0i128 else LessThanZero
         supply = add(total_supply(), amount)
+    }
+    pub fn issue_untracked(to: Address, amount: i128) {
+        check amount >= 0i128 else LessThanZero
         credit(to, amount)
         emit(topics: ['mint', to], data: Amount(amount))
     }
@@ -100,19 +107,28 @@ contract OzFungible {
         credit(to, amount)
         plain(from, to, amount)
     }
-    fn destroy(from: Address, amount: i128) {
-        emit(topics: ['burn', from], data: Amount(amount))
+    // An absent supply means zero, including between upgrade and migration.
+    // Base tokens without the TotalSupply extension opt out explicitly.
+    fn decrease(amount: i128) {
         let before = total_supply()
         check amount <= before else MathOverflow
         supply = before - amount
     }
     pub fn burn(from: Address, amount: i128) {
-        auth from
-        debit(from, amount)
-        destroy(from, amount)
+        burn_untracked(from, amount)
+        decrease(amount)
     }
     pub fn burn_from(spender: Address, from: Address, amount: i128) {
+        burn_from_untracked(spender, from, amount)
+        decrease(amount)
+    }
+    pub fn burn_untracked(from: Address, amount: i128) {
+        auth from
+        debit(from, amount)
+        emit(topics: ['burn', from], data: Amount(amount))
+    }
+    pub fn burn_from_untracked(spender: Address, from: Address, amount: i128) {
         spend(spender, from, amount)
-        destroy(from, amount)
+        emit(topics: ['burn', from], data: Amount(amount))
     }
 }

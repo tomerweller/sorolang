@@ -3,7 +3,7 @@
 contract Capped {
     module token = OzFungible()
     policy token {
-        always: set_metadata, issue, total_supply, balance, transfer, transfer_from, approve, burn, burn_from
+        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
     }
     export balance from token
     export allowance from token

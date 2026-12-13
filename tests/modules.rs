@@ -63,6 +63,61 @@ fn reject_incomplete_policies_and_hidden_access() {
 }
 
 #[test]
+fn existing_modules_require_constructorless_contracts() {
+    let upgrade = include_str!("../examples/openzeppelin/lazy_v2.soro");
+    assert!(soro::compile(&upgrade.replace("OzAccess(existing)", "OzAccess()")).is_err());
+    assert!(soro::compile(&upgrade.replace("struct Score", "init() {} struct Score")).is_err());
+}
+
+#[test]
+fn delegated_roles_survive_admin_renunciation_and_reindex_members() {
+    use soroban_sdk::{IntoVal, Vec};
+    let wasm = soro::compile(include_str!(
+        "../examples/openzeppelin/allowlist_policy.soro"
+    ))
+    .unwrap();
+    let e = Env::default();
+    let admin = Address::generate(&e);
+    let manager = Address::generate(&e);
+    let other = Address::generate(&e);
+    let id = e.register(wasm.as_slice(), (&admin, &manager));
+    e.mock_all_auths();
+    let role = Symbol::new(&e, "manager");
+    let delegate = Symbol::new(&e, "delegate");
+    let call = |name, args| e.invoke_contract::<()>(&id, &Symbol::new(&e, name), args);
+    call("grant_role", (&other, &delegate, &admin).into_val(&e));
+    call("set_role_admin", (&role, &delegate).into_val(&e));
+    call("renounce_admin", soroban_sdk::vec![&e]);
+    call("grant_role", (&other, &role, &other).into_val(&e));
+    call("revoke_role", (&manager, &role, &other).into_val(&e));
+    assert_eq!(
+        e.invoke_contract::<Option<u32>>(
+            &id,
+            &Symbol::new(&e, "has_role"),
+            (&other, &role).into_val(&e)
+        ),
+        Some(0)
+    );
+    assert_eq!(
+        e.invoke_contract::<Address>(
+            &id,
+            &Symbol::new(&e, "get_role_member"),
+            (&role, 0u32).into_val(&e)
+        ),
+        other
+    );
+    call("renounce_role", (&role, &other).into_val(&e));
+    assert_eq!(
+        e.invoke_contract::<Vec<Symbol>>(
+            &id,
+            &Symbol::new(&e, "get_existing_roles"),
+            soroban_sdk::vec![&e]
+        ),
+        soroban_sdk::vec![&e, delegate]
+    );
+}
+
+#[test]
 fn ordered_specializations() {
     let wasm = soro::compile(
         "contract Test {

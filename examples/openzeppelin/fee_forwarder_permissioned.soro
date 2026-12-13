@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/fee-forwarder-permissioned.
+contract FeeForwarder {
+    module roles = OzAccess()
+    policy roles {
+        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
+            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
+    }
+    export AccessControl from roles
+    interface Token {
+        fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32)
+        fn allowance(owner: Address, spender: Address) -> i128
+        fn transfer_from(spender: Address, from: Address, to: Address, amount: i128)
+        fn transfer(from: Address, to: Address, amount: i128)
+        fn balance(account: Address) -> i128
+    }
+    error FeeTokenNotAllowed = 5000
+    error FeeTokenAlreadyAllowed = 5001
+    error TokenCountOverflow = 5002
+    error InvalidFeeBounds = 5003
+    error NoTokensToSweep = 5004
+    error InvalidUser = 5005
+    error InvalidExpirationLedger = 5006
+    struct FeeCollected { token: Address, amount: i128 }
+    struct ForwardExecuted { target_fn: Symbol, target_args: Vec<Val> }
+    struct Updated { allowed: bool }
+    struct Swept { amount: i128 }
+    instance count: u32 key ['Count']
+    persistent tokens[u32]: Address key 'Token'
+    persistent indices[Address]: u32 key 'TokenIndex'
+    init(admin: Address, manager: Address, executors: Vec<Address>) {
+        roles.init(admin, vec(manager), 'manager', executors)
+    }
+    fn authorize(operator: Address, role: Symbol) {
+        check is_some(has_role(operator, role)) else UnauthorizedRole
+        auth operator
+    }
+    fn noop() {}
+    fn renew(token: Address, index: u32) {
+        extend indices[token](threshold: 501120, to: 518400)
+        extend tokens[index](threshold: 501120, to: 518400)
+    }
+    pub fn enable_fee_token(token: Address, operator: Address) {
+        authorize(operator, 'manager')
+        let index = count ?? 0
+        check !present(indices[token]) else FeeTokenAlreadyAllowed
+        tokens[index] = token
+        indices[token] = index
+        check index < 4294967295 else TokenCountOverflow
+        count = index + 1
+        emit(topics: ['fee_token_allowlist_updated', token], data: Updated(true))
+    }
+    fn move_last(index: u32, last: u32) {
+        let moved = require tokens[last] else trap
+        tokens[index] = moved
+        indices[moved] = index
+        renew(moved, index)
+    }
+    pub fn disable_fee_token(token: Address, operator: Address) {
+        authorize(operator, 'manager')
+        let index = require indices[token] else FeeTokenNotAllowed
+        let last = (count ?? 0) - 1
+        let moved = if index == last { noop() } else { move_last(index, last) }
+        delete tokens[last]
+        delete indices[token]
+        count = last
+        emit(topics: ['fee_token_allowlist_updated', token], data: Updated(false))
+    }
+    pub fn sweep_tokens(token: Address, recipient: Address, operator: Address) -> i128 {
+        authorize(operator, 'manager')
+        let balance = call Token(token).balance(self)
+        check balance != 0i128 else NoTokensToSweep
+        call Token(token).transfer(self, recipient, balance)
+        emit(topics: ['tokens_swept', token, recipient], data: Swept(balance))
+        return balance
+    }
+    fn approve(token: Address, user: Address, amount: i128, expiry: u32) {
+        call Token(token).approve(user, self, amount, expiry)
+    }
+    fn validate(expiry: u32) { check expiry >= ledger_sequence else InvalidExpirationLedger }
+    pub fn forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
+        expiration_ledger: u32, target_contract: Address, target_fn: Symbol,
+        target_args: Vec<Val>, user: Address, relayer: Address) -> Val {
+        authorize(relayer, 'executor')
+        auth user for (fee_token, max_fee_amount, expiration_ledger, target_contract, target_fn, target_args)
+        let allowed = if (count ?? 0) == 0 { noop() } else {
+            renew(fee_token, require indices[fee_token] else FeeTokenNotAllowed)
+        }
+        check user != self else InvalidUser
+        check fee_amount > 0i128 && fee_amount <= max_fee_amount else InvalidFeeBounds
+        let allowance = call Token(fee_token).allowance(user, self)
+        let approved = if allowance < max_fee_amount { approve(fee_token, user, max_fee_amount, expiration_ledger) }
+            else { validate(expiration_ledger) }
+        call Token(fee_token).transfer_from(self, user, self, fee_amount)
+        emit(topics: ['fee_collected', user, self], data: FeeCollected(fee_token, fee_amount))
+        let result = invoke(target_contract, target_fn, target_args)
+        emit(topics: ['forward_executed', user, target_contract], data: ForwardExecuted(target_fn, target_args))
+        return result
+    }
+}

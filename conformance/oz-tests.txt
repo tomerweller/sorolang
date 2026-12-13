@@ -1,14 +1,50 @@
-examples/confidential/allowlist-policy	PENDING
-examples/confidential/auditor	PENDING
+examples/confidential/allowlist-policy	openzeppelin/allowlist_policy.soro	5
+  test::allow_and_disallow_round_trip
+  test::allow_by_non_manager_panics - should panic
+  test::disallow_by_non_manager_panics - should panic
+  test::is_authorized_follows_membership_for_every_token
+  test::repeated_allow_and_disallow_are_no_ops
+examples/confidential/auditor	openzeppelin/auditor.soro	10
+  test::get_unknown_id_panics - should panic
+  test::register_and_get_key_works
+  test::register_by_non_manager_panics - should panic
+  test::register_duplicate_id_panics - should panic
+  test::register_identity_panics - should panic
+  test::register_n_keys_round_trip
+  test::register_non_canonical_panics - should panic
+  test::register_off_curve_panics - should panic
+  test::rotate_key_works
+  test::rotate_unknown_id_panics - should panic
 examples/confidential/compliant-token	PENDING
 examples/confidential/factory	PENDING
 examples/confidential/verifier	PENDING
-examples/fee-forwarder-permissioned	PENDING
+examples/fee-forwarder-permissioned	openzeppelin/fee_forwarder_permissioned.soro	2
+  test::forward_basic
+  test::forward_two_subinvokes
 examples/fee-forwarder-permissionless	openzeppelin/fee_forwarder_permissionless.soro	2
   test::forward_basic
   test::forward_two_subinvokes
-examples/fungible-allowlist	PENDING
-examples/fungible-blocklist	PENDING
+examples/fungible-allowlist	openzeppelin/fungible_allowlist.soro	9
+  test::allowlist_approve_override_works
+  test::allowlist_transfer_from_override_works
+  test::burn_allowed_account_works
+  test::burn_from_allowed_account_works
+  test::cannot_burn_disallowed_account - should panic
+  test::cannot_burn_from_disallowed_account - should panic
+  test::cannot_transfer_after_disallow - should panic
+  test::cannot_transfer_before_allow - should panic
+  test::transfer_to_allowed_account_works
+examples/fungible-blocklist	openzeppelin/fungible_blocklist.soro	10
+  test::block_unblock_works
+  test::blocked_user_cannot_approve - should panic
+  test::blocked_user_cannot_burn - should panic
+  test::blocklist_approve_override_works
+  test::blocklist_transfer_from_override_works
+  test::burn_from_non_blocked_account_works
+  test::burn_non_blocked_account_works
+  test::cannot_burn_from_blocked_account - should panic
+  test::transfer_from_blocked_user - should panic
+  test::transfer_from_to_blocked_user - should panic
 examples/fungible-capped	openzeppelin/fungible_capped.soro	5
   test::mint_exact_cap
   test::mint_exceeds_cap - should panic
@@ -76,10 +112,16 @@ examples/rwa/identity-registry	PENDING
 examples/rwa/identity-verifier	PENDING
 examples/rwa/token	PENDING
 examples/sac-admin-generic	PENDING
-examples/sac-admin-wrapper	PENDING
+examples/sac-admin-wrapper	openzeppelin/sac_admin_wrapper.soro	2
+  test::test_sac_transfer
+  test::test_transfer_admin
 examples/timelock-controller	PENDING
-examples/upgradeable/lazy-v1	PENDING
-examples/upgradeable/lazy-v2	PENDING
-examples/upgradeable/upgrader	PENDING
-examples/upgradeable/v1	PENDING
-examples/upgradeable/v2	PENDING
+examples/upgradeable/lazy-v1	openzeppelin/lazy_v1.soro	1
+  test::test_lazy_migration
+examples/upgradeable/lazy-v2	openzeppelin/lazy_v2.soro	dependency
+examples/upgradeable/upgrader	openzeppelin/upgrader.soro	1
+  test::test_upgrade_with_upgrader
+examples/upgradeable/v1	openzeppelin/upgradeable_v1.soro	dependency
+examples/upgradeable/v2	openzeppelin/upgradeable_v2.soro	2
+  test::test_mint_between_upgrade_and_migrate
+  test::test_upgrade_and_migrate

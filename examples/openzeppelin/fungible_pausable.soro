@@ -4,7 +4,7 @@ contract PausableToken {
     module token = OzFungible()
     policy token {
         always: set_metadata, total_supply, balance, approve
-        when !paused() else EnforcedPause: issue, transfer, transfer_from, burn, burn_from
+        when !paused() else EnforcedPause: issue, issue_untracked, increase_supply, transfer, transfer_from, burn, burn_from, burn_untracked, burn_from_untracked
     }
     export SEP41 from token
     export total_supply from token
@@ -15,7 +15,7 @@ contract PausableToken {
     instance stopped: bool key ['Paused']
     init(name: String, symbol: String, owner: Address, initial_supply: i128) {
         token.init()
-        token.set_metadata(name, symbol)
+        token.set_metadata(18, name, symbol)
         token.issue(owner, initial_supply)
         admin = owner
     }

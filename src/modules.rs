@@ -18,6 +18,12 @@ const SEP41: [&str; 10] = [
 
 fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
     e.at = at;
+    if matches!(e.op.as_str(), "@fold" | "@repeat")
+        && let Some(callback) = e.args.get_mut(2)
+        && let Some(mapped) = names.get(&format!("@{}", callback.op))
+    {
+        callback.op = mapped[1..].into();
+    }
     if let Some(n) = names.get(&e.op) {
         e.op = n.clone()
     }
@@ -27,11 +33,12 @@ fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
 }
 
 pub fn expand(mut c: Contract) -> Result<Contract> {
-    for (alias, (lib, at)) in std::mem::take(&mut c.modules) {
+    for (alias, (lib, at, existing)) in std::mem::take(&mut c.modules) {
         let source = match lib.as_str() {
             "Fungible" => include_str!("../examples/token.soro"),
             "Pause" => include_str!("../stdlib/pause.soro"),
             "OzFungible" => include_str!("../stdlib/oz_fungible.soro"),
+            "OzAccess" => include_str!("../stdlib/oz_access.soro"),
             _ => return Err((at, format!("unknown module {lib}"))),
         };
         let m = parse(source).map_err(|(_, msg)| (at, msg))?;
@@ -41,7 +48,13 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             .ok_or((at, format!("missing policy for {alias}")))?;
         let mut exports = BTreeSet::new();
         for (_, item, pos) in c.exports.iter().filter(|(n, _, _)| n == &alias) {
-            let list = if item == "SEP41" {
+            let list = if item == "AccessControl" && lib == "OzAccess" {
+                m.functions
+                    .iter()
+                    .filter(|f| f.public && f.name != "__constructor")
+                    .map(|f| f.name.as_str())
+                    .collect()
+            } else if item == "SEP41" {
                 SEP41.to_vec()
             } else {
                 vec![item.as_str()]
@@ -65,7 +78,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             let id = format!("${alias}_{n}");
             // The OZ ledger must address existing SDK entries after upgrades.
             // Preserve its explicit keys and still reject collisions below.
-            if lib != "OzFungible" {
+            if !matches!(lib.as_str(), "OzFungible" | "OzAccess") {
                 st.key = format!("{alias}_{}", st.key);
             }
             st.at = at;
@@ -99,7 +112,13 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             };
             names.insert(format!("@{n}"), format!("@{id}"));
         }
-        let mut initialized = false;
+        if existing && c.functions.iter().any(|f| f.name == "__constructor") {
+            return Err((
+                at,
+                "existing modules require a constructorless upgrade".into(),
+            ));
+        }
+        let mut initialized = existing;
         for f in &mut c.functions {
             for s in &mut f.body {
                 if s.op == "do" && s.args[0].op == format!("@{alias}.init") {

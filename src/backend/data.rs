@@ -180,7 +180,7 @@ impl Lower<'_> {
         }
         let mixed = matches!(
             t,
-            "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256" | "OptionalId"
+            "Val" | "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256" | "OptionalId"
         );
         if mixed {
             let (r, l) = (self.slot(), self.slot());

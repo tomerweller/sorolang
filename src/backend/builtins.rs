@@ -402,6 +402,8 @@ impl Lower<'_> {
                     "@bls_hash_g2" => "bls12_381_hash_to_g2",
                     "@bls_pairing" => "bls12_381_multi_pairing_check",
                     "@bn_pairing" => "bn254_multi_pairing_check",
+                    "@bn_fr_mul" => "bn254_fr_mul",
+                    "@bn_fr_sub" => "bn254_fr_sub",
                     "@g1_mul" if a[0].info.as_ref().unwrap().ty == "Bytes64" => "bn254_g1_mul",
                     "@g1_add" if a[0].info.as_ref().unwrap().ty == "Bytes64" => "bn254_g1_add",
                     "@g1_mul" => "bls12_381_g1_mul",

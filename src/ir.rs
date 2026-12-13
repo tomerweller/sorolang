@@ -108,6 +108,11 @@ impl Checker<'_> {
         let at = e.at;
         let op = e.op.as_str();
         let (kind, t) = match op {
+            "@bn_fr_mul" | "@bn_fr_sub" if a.len() == 2 => {
+                self.typed(&mut a[0], "u256")?;
+                self.typed(&mut a[1], "u256")?;
+                (Builtin, "u256".into())
+            }
             "@bls_mds3" | "@bls_rounds3" if a.is_empty() => (Builtin, "Vec<Val>".into()),
             "@poseidon" if a.len() == 8 => {
                 for (arg, t) in a.iter_mut().zip([

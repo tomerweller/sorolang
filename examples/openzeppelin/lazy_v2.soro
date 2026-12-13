@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/upgradeable/lazy-v2.
+contract Leaderboard {
+    module roles = OzAccess(existing)
+    policy roles {
+        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
+            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
+    }
+    export AccessControl from roles
+    struct Score { points: u32, level: u32 }
+    persistent scores[Address]: Score key 'Score'
+    persistent versions[Address]: u32 key 'ScoreVersion'
+    pub fn set_score(user: Address, points: u32, level: u32) {
+        versions[user] = 2
+        scores[user] = Score(points, level)
+    }
+    fn migrate(user: Address, points: u32) -> Score {
+        set_score(user, points, 0)
+        return Score(points, 0)
+    }
+    pub fn get_score(user: Address) -> Score {
+        // Only the points field exists before the first read after upgrade.
+        let score = require scores[user] else trap
+        return if (versions[user] ?? 1) == 1 { migrate(user, score.points) } else { score }
+    }
+    pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
+        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        auth operator
+        upgrade(new_wasm_hash)
+    }
+}

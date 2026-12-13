@@ -30,7 +30,7 @@ pub struct Func {
 #[derive(Default)]
 pub struct Contract {
     pub tests: Vec<(String, Vec<Expr>)>,
-    pub modules: std::collections::BTreeMap<String, (String, usize)>,
+    pub modules: std::collections::BTreeMap<String, (String, usize, bool)>,
     pub exports: Vec<(String, String, usize)>,
     pub policies:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<Stmt>>>,
@@ -244,8 +244,9 @@ impl<'a> Parser<'a> {
                 self.need("=")?;
                 let lib = self.ident()?;
                 self.need("(")?;
+                let existing = self.eat("existing");
                 self.need(")")?;
-                if c.modules.insert(alias, (lib, at)).is_some() {
+                if c.modules.insert(alias, (lib, at, existing)).is_some() {
                     return Err((at, "duplicate module".into()));
                 }
                 continue;
