@@ -83,4 +83,21 @@ for case in sorted(seen | {"account","deployer","old_contract"}):
     token_delta.append(1-a[1]/b[1])
     report.append(f"| {case} | {pair(a[0],b[0])} | {pair(a[1],b[1])} |")
 report += ["",f"Median reduction: **{ratio(median(line_delta))}** lines and **{ratio(median(token_delta))}** tokens."]
+report += ["", "## All WASM artifacts", "",
+    "One row per deployable module, including both members of caller/callee, deployer/child and upgrade pairs. "
+    "Whole files, including custom sections. The Soro compiler uses no external optimizer; Rust uses the Stellar CLI optimizer.",
+    "", "| Artifact | Soro bytes | Rust bytes | Difference |", "|---|---:|---:|---:|"]
+sizes = []
+subprocess.run(["cargo", "build", "--locked", "--bin", "soro"], check=True)
+for case in sorted(seen | {"account","deployer","contract","contract_a","old_contract","new_contract"}):
+    path = project / "examples" / (names.get(case, case) + ".soro")
+    subprocess.run(["target/debug/soro", "build", path],check=True)
+    s = path.with_suffix(".wasm").stat().st_size
+    r = (project / "target/reference" / (case+".wasm")).stat().st_size
+    sizes.append((s,r))
+    report.append(f"| {case} | {s:,} | {r:,} | {100*(s/r-1):+.1f}% |")
+s,r = map(sum,zip(*sizes))
+report += ["",f"Soro is smaller in **{sum(a<b for a,b in sizes)} of {len(sizes)}** pairs. "
+    f"Median reduction **{ratio(median(1-a/b for a,b in sizes))}**. "
+    f"Summing files: **{s:,} vs {r:,} bytes** ({ratio(1-s/r)} smaller)."]
 Path("conformance/RESULTS.md").write_text("\n".join(report)+"\n")

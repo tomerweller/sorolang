@@ -54,3 +54,31 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 | ttl | 13 / 29 | 98 / 209 |
 
 Median reduction: **57.2%** lines and **54.3%** tokens.
+
+## All WASM artifacts
+
+One row per deployable module, including both members of caller/callee, deployer/child and upgrade pairs. Whole files, including custom sections. The Soro compiler uses no external optimizer; Rust uses the Stellar CLI optimizer.
+
+| Artifact | Soro bytes | Rust bytes | Difference |
+|---|---:|---:|---:|
+| account | 3,245 | 6,957 | -53.4% |
+| atomic_multiswap | 2,528 | 1,801 | +40.4% |
+| atomic_swap | 1,260 | 1,634 | -22.9% |
+| auth | 458 | 932 | -50.9% |
+| contract | 305 | 593 | -48.6% |
+| contract_a | 202 | 477 | -57.7% |
+| contract_b | 401 | 688 | -41.7% |
+| custom_types | 545 | 1,164 | -53.2% |
+| deployer | 517 | 1,043 | -50.4% |
+| errors | 346 | 748 | -53.7% |
+| events | 322 | 916 | -64.8% |
+| hello_world | 246 | 626 | -60.7% |
+| increment | 288 | 613 | -53.0% |
+| liquidity_pool | 9,951 | 8,862 | +12.3% |
+| new_contract | 769 | 1,446 | -46.8% |
+| old_contract | 497 | 980 | -49.3% |
+| timelock | 1,844 | 3,005 | -38.6% |
+| token | 5,294 | 6,788 | -22.0% |
+| ttl | 533 | 1,355 | -60.7% |
+
+Soro is smaller in **17 of 19** pairs. Median reduction **50.4%**. Summing files: **29,551 vs 40,628 bytes** (27.3% smaller).
