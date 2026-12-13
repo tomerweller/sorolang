@@ -19,6 +19,7 @@ contract Digest {
 | `sha256(Bytes) → Bytes32` | SHA-256 digest |
 | `keccak256(Bytes) → Bytes32` | Keccak-256 digest |
 | `verify_ed25519(Bytes32, Bytes, Bytes64)` | Public key, message, signature. Also accepts a `Bytes32` message. |
+| `verify_secp256r1(Bytes65, Bytes32, Bytes64)` | Uncompressed P-256 public key, message digest, signature |
 | `verify_ml_dsa_65(Bytes1952, Bytes32, Bytes3309, Bytes)` | Public key, payload, signature, context |
 
 The verification calls return void on success and trap on invalid signatures. They do not return a Boolean.

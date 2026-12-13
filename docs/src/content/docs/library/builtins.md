@@ -53,9 +53,11 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 | `address(MuxedAddress) → Address` | Extract the base address |
 | `muxed_id(MuxedAddress) → OptionalId` | Extract the optional ID |
 | `to_xdr(T) → Bytes` | Serialize a host value as XDR |
+| `from_xdr(Bytes) → Val` | Deserialize an XDR host value; invalid input traps |
 | `void_val() → Val` | Raw void |
-| `is_i128(Val)`, `is_bool(Val) → bool` | Test the host value type |
-| `decode::<T>(Val) → T` | Decode `Symbol`, `i128` or a named record |
+| `is_i128(Val)`, `is_bool(Val)`, `is_map(Val) → bool` | Test the host value type |
+| `decode::<T>(Val) → T` | Decode `Symbol`, `Bytes`, `i128` or a named record |
+| `decode::<Fields>(Val) → Map<Symbol,Val>` | Decode a field map for inspection |
 | `decode::<Values>(Val) → Vec<Val>` | Decode a raw vector |
 
 A failed type check during decoding traps. Nested shapes are not exhaustively validated. Check raw values before decoding where a predicate exists.
