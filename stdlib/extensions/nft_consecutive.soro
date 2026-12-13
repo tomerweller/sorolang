@@ -64,16 +64,25 @@
             store_bucket(index, vec_set(words, slot, bit_or(old, mask)))
         } else { noop() }
     }
-    view fn scan_word(s: Search, word: u32, i: u32) -> Search {
-        let base = i * 32
-        let skip = if s.first > base { s.first - base } else { 0 }
-        let bits = if skip >= 32 { 0 } else { bit_and(word, shift_right(4294967295, skip)) }
-        return if s.end == 3200 && bits != 0 { Search(s.first, base + leading_zeros(bits)) } else { s }
+    view fn scan_word(end: u32, word: u32, i: u32) -> u32 {
+        return if end == 3200 && word != 0 { i * 32 + leading_zeros(word) } else { end }
+    }
+    view fn scan_tail(words: Vec<u32>, start: u32) -> u32 {
+        // Probe nearby ranges before scanning the rest of a sparse bucket.
+        let stop = if start + 8 < len(words) { start + 8 } else { len(words) }
+        let near = fold(slice(words, start, stop), 3200, scan_word)
+        let end = if near == 3200 && stop < len(words) {
+            fold(slice(words, start, len(words)), 3200, scan_word)
+        } else { near }
+        return if end == 3200 { end } else { start * 32 + end }
     }
     fn find_end(s: Search, index: u32) -> Search {
         let base = index * 3200
         let skip = if s.first > base { s.first - base } else { 0 }
-        let pos = fold(load_bucket(index), Search(skip, 3200), scan_word).end
+        let words = load_bucket(index)
+        let slot = skip / 32
+        let bits = bit_and(get(words, slot), shift_right(4294967295, skip - slot * 32))
+        let pos = if bits != 0 { slot * 32 + leading_zeros(bits) } else { scan_tail(words, slot + 1) }
         return if pos == 3200 { s } else { Search(s.first, base + pos) }
     }
     fn scan_bucket(s: Search, i: u32) -> Search {

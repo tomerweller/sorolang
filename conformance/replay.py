@@ -137,6 +137,7 @@ def checkout(key, source, tree):
     repo, rev = REPOS[key]
     if not source.exists():
         run("git", "clone", "--no-checkout", f"https://github.com/{repo}.git", source)
+        run("git", "-C", source, "checkout", "--detach", rev)
     # Never patch the developer's checkout or bring in untracked test sources.
     with tempfile.TemporaryFile() as archive:
         run("git", "-C", source, "archive", rev, stdout=archive)
@@ -319,6 +320,10 @@ def replay(tree, case, name, symbol):
     b = reference.stat().st_size
     if a > b:
         raise SystemExit(f"{case}: Soro {a} > Rust {b}")
+    # Keep the exact optimized artifact, not Cargo's pre-optimization output.
+    retained = OUT / "matched" / case / "reference.wasm"
+    retained.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(reference, retained)
     print(f"SIZE {case} {a} {b}", flush=True)
     # Private package tests expose individual helpers by name. Expand only
     # the disposable fixture source, after measuring the production binary.

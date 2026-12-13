@@ -259,7 +259,10 @@ impl Emitter<'_> {
                 self.args(&a[1..])?.join(" ")
             ),
             Fold => {
-                let xs = self.args(&a[..2])?;
+                let mut xs = self.args(&a[..2])?;
+                if a[0].info.as_ref().unwrap().ty == "Bytes" {
+                    xs[0] = format!("(({}).map (fun b => Int.ofNat b.toNat))", xs[0]);
+                }
                 let f = if op == "@fold" {
                     "foldM"
                 } else {

@@ -78,9 +78,9 @@ macro "steps" : tactic => `(tactic|
 
 private theorem add_rule {s : State} {a b : Int} {p : Int → State → Prop}
     (h : p (a+b) s) : Ensures s (f_ₘtoken_add a b) p := by
-  unfold f_ₘtoken_add checked
+  unfold f_ₘtoken_add checked chooseM
   steps
-  exact h
+  all_goals exact h
 
 -- Host operations can change bookkeeping without changing the token ledger.
 -- Quantify over that bookkeeping rather than assuming renewal always succeeds.

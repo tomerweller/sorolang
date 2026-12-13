@@ -30,12 +30,20 @@
     }
     pub fn total_assets() -> i128 { return call Asset(query_asset()).balance(self) }
     view fn maximum() -> i128 { return 170141183460469231731687303715884105727i128 }
-    view fn scale(n: i128, i: u32) -> i128 { return n * 10i128 }
-    view fn virtual_shares() -> i128 { return repeat(offset ?? 0, 1i128, scale) }
+    // The constructor caps the offset at ten. These powers fit in the
+    // immediate representation, including 10^10.
+    view fn virtual_shares() -> i128 {
+        let n = offset ?? 0
+        check n <= 10 else VaultMaxDecimalsOffsetExceeded
+        let a = if n >= 8 { 100000000i128 } else { 1i128 }
+        let b = if bit_and(n, 4) != 0 { a * 10000i128 } else { a }
+        let c = if bit_and(n, 2) != 0 { b * 100i128 } else { b }
+        return if bit_and(n, 1) != 0 { c * 10i128 } else { c }
+    }
     fn effective_supply() -> i128 {
         let extra = virtual_shares()
         let issued = total_supply()
-        check issued <= maximum() - extra else VaultOverflow
+        check issued <= 170141183460469231731687303705884105727i128 || issued <= maximum() - extra else VaultOverflow
         return issued + extra
     }
     fn effective_assets() -> i128 {
@@ -50,7 +58,7 @@
         return x <= bound || (!ceil && x == bound + 1i128 && y - mul_rem(maximum(), d, y) < d)
     }
     view fn convert(x: i128, y: i128, d: i128, ceil: bool) -> i128 {
-        check y <= d || fits(x, y, d, ceil) else FixedPointOverflow
+        check y <= d || (x <= 9223372036854775807i128 && y <= 9223372036854775807i128) || fits(x, y, d, ceil) else FixedPointOverflow
         let base = mul_div(x, y, d)
         return if ceil && mul_rem(x, y, d) != 0i128 { base + 1i128 } else { base }
     }
@@ -114,8 +122,10 @@
     }
     pub fn deposit(assets: i128, receiver: Address, from: Address, operator: Address) -> i128 {
         auth operator
-        let shares = preview_deposit(assets)
-        check shares <= available() else VaultExceededMaxDeposit
+        check assets >= 0i128 else VaultInvalidAssetsAmount
+        let supply = effective_supply()
+        let shares = if assets == 0i128 { 0i128 } else { convert(assets, supply, effective_assets(), false) }
+        check shares <= maximum() - supply else VaultExceededMaxDeposit
         check shares > 0i128 || assets == 0i128 else VaultZeroShares
         receive(operator, from, receiver, assets, shares)
         return shares

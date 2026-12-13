@@ -74,6 +74,7 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | `concat(Bytes, Bytes) → Bytes` | Append the second sequence |
 | `reverse(Bytes) → Bytes` | Reverse byte order |
 | `byte_at(Bytes, u32) → u32` | Read at a zero-based index |
+| `base64url32(Bytes32) → Bytes` | Encode a 32-byte digest as 43 unpadded URL-safe Base64 characters |
 | `set_byte(Bytes, u32, u32) → Bytes` | Return bytes with one position replaced |
 | `from_be(Bytes) → u256` | Read a 32-byte big-endian integer |
 | `to_be(u256) → Bytes` | Write a 32-byte big-endian integer |

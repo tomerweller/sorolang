@@ -77,6 +77,33 @@ def reduction(rows):
     return f"{median(100 * (1 - a/b) for a, b in rows.values()):.1f}%"
 
 
+def native_calls():
+    """Check every call, retaining the least favorable ratio per entry point."""
+    run = subprocess.run(
+        ["cargo", "test", "--locked", "--lib", "paired_invocations", "--",
+         "--ignored", "--nocapture", "--test-threads=1"],
+        env={k: v for k, v in os.environ.items() if k != "SORO_METER_CASE"},
+        text=True, stdout=subprocess.PIPE)
+    if run.returncode:
+        print(run.stdout[-4000:])
+        run.check_returncode()
+    calls, worst = {}, {}
+    for line in run.stdout.splitlines():
+        if "PAIRED " not in line:
+            continue
+        case, rest = line.split("PAIRED ", 1)[1].split(" ", 1)
+        test, method, a, b = rest.rsplit(" ", 3)
+        pair = [int(a), int(b)]
+        key = f"{case} · {method}"
+        calls[f"{key} {test}"] = pair
+        if key not in worst or pair[0] * worst[key][1] > worst[key][0] * pair[1]:
+            worst[key] = pair
+    if len(calls) < 3395 or f"Measured {len(calls)} calls, 0 regressions" not in run.stdout:
+        raise SystemExit("Incomplete paired native test measurements")
+    print("Native calls", len(calls), "entry points", len(worst))
+    return calls, worst
+
+
 os.chdir(ROOT)
 modules, counts, cpu, memory = {}, {}, {}, {}
 sizes = {case: [int(a), int(b)] for case, a, b in re.findall(
@@ -99,7 +126,8 @@ operations = {f"{case}.{op}": stats["cpu"] for case, calls in stellar["operation
               for op, stats in calls.items()}
 if len(cpu) < 134 or len(operations) < 19:
     raise SystemExit("Incomplete host measurements")
-metrics = {"modules": modules, "lines": counts, "cpu": cpu | operations}
+native, worst = native_calls()
+metrics = {"modules": modules, "lines": counts, "cpu": cpu | operations | native}
 for metric, rows in metrics.items():
     for prefix in ("examples/", "blend/", ""):
         group = {k: v for k, v in rows.items() if k.startswith(prefix)}
@@ -109,7 +137,8 @@ for metric, rows in metrics.items():
         if soro > rust:
             raise SystemExit(f"{case} {metric}: Soro {soro} exceeds Rust {rust}")
 summary = {key: reduction(rows) for key, rows in metrics.items()}
-data = dict(modules=modules, lines=counts, blendCpu=cpu, blendMemory=memory, summary=summary)
+data = dict(modules=modules, lines=counts, blendCpu=cpu, blendMemory=memory,
+            nativeCpu=worst, nativeCount=len(native), summary=summary)
 Path("conformance/status.json").write_text(json.dumps(data, indent=2) + "\n")
 readme = Path("README.md")
 start, end = "<!-- benchmarks -->", "<!-- /benchmarks -->"

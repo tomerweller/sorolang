@@ -12,7 +12,7 @@ How much code do you write, how much WebAssembly do you deploy, and how much wor
 
 <Highlights />
 
-These are median reductions relative to Rust. Size and source counts cover 42 Stellar examples, 54 OpenZeppelin examples and three Blend contracts. CPU covers 19 Stellar calls and 134 Blend calls, including expected failures. It measures modeled execution work, not fees or elapsed time.
+These are median reductions relative to Rust. Size and source counts cover 42 Stellar examples, 54 OpenZeppelin examples and three Blend contracts. CPU covers 245 Stellar, 3,169 OpenZeppelin and 134 Blend calls, including expected failures. It measures modeled execution work, not fees or elapsed time.
 
 ## Compare contracts
 
@@ -28,7 +28,7 @@ Choose a metric, then select a column heading to sort. The change is relative to
 
 ## How to read the results
 
-The liquidity pool’s swap uses **843,216** instructions in Soro and **935,245** in Rust. A Blend liquidation auction uses **1,865,035** and **1,969,353**, respectively. The numbered Blend calls show how costs vary with inputs and ledger state. OpenZeppelin tests check behavior and size; they do not provide paired CPU measurements.
+The liquidity pool’s swap uses **843,216** instructions in Soro and **935,245** in Rust. A Blend liquidation auction uses **1,856,611** and **1,969,353**, respectively. The numbered Blend calls show how costs vary with inputs and ledger state. For the native test suites, each “worst ratio” row shows the call with the highest Soro-to-Rust CPU ratio for that entry point.
 
 ## Contract build times
 
@@ -41,7 +41,7 @@ These wall-clock measurements include CLI startup and writing the WASM file. Car
 - **Execution.** Both implementations run as WASM on Soroban host 30.0.1 with SDK 30.0.0. The paired scenarios check selected results, ledger state, events and authorization traces where applicable. They do not prove equivalence for all inputs.
 - **Module size.** We count complete files including custom sections. Rust uses the Stellar CLI optimizer or published Blend binaries. Soro emits WASM directly. Each upstream case counts once, including workspaces that share a contract. Deep authorization combines its three Soro files.
 - **Source.** Counts exclude comments, blank lines, separate tests and imported libraries on both sides. The source panels retain comments and blank lines. Formatting affects the counts.
-- **Resources.** CPU and memory are host estimates. Reads and writes are available for Stellar calls only. A final-call measurement covers only the last invocation in that scenario, not the setup. Unmetered operations are omitted.
+- **Resources.** CPU and memory are host estimates. Reads and writes are available for selected Stellar calls. The CPU median counts each invocation, including repeated calls in the spending-limit history tests. Constructors, test-only profiles and calls running identical fixture code are excluded from native test measurements.
 - **Percentages.** Each pair is compared before taking the median. The headline reduction is the median of `(Rust − Soro) / Rust`, not the change in the sum of all measurements. Equal zero counts are shown as unchanged.
 
-[Reproduce the measurements](https://github.com/tomerweller/sorolang/blob/main/conformance/README.md) · [View the full report](https://github.com/tomerweller/sorolang/blob/main/conformance/RESULTS.md) · [Inspect the test inputs](https://github.com/tomerweller/sorolang/blob/main/tests/conformance.rs)
+[Reproduce the measurements](https://github.com/tomerweller/sorolang/blob/main/conformance/README.md) · [View the benchmark data](https://github.com/tomerweller/sorolang/blob/main/conformance/status.json) · [Inspect the paired test runner](https://github.com/tomerweller/sorolang/blob/main/src/test_runner/meter.rs)

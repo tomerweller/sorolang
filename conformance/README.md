@@ -21,11 +21,11 @@ individual percentage reductions.
 | Suite | Pairs | Smaller WASM | Median byte reduction | Fewer source lines | Median line reduction |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Stellar | 42 | 42 | 55.1% | 42 | 62.7% |
-| OpenZeppelin | 54 | 54 | 59.1% | 54 | 60.5% |
-| Blend | 3 | 3 | 40.8% | 3 | 72.5% |
+| OpenZeppelin | 54 | 54 | 59.0% | 54 | 60.5% |
+| Blend | 3 | 3 | 40.7% | 3 | 72.5% |
 | All | 99 | 99 | 57.7% | 99 | 62.2% |
 
-The 99 comparisons total 587,648 Soro bytes and 1,386,681 Rust bytes.
+The 99 comparisons total 593,612 Soro bytes and 1,386,681 Rust bytes.
 These are upstream cases, not unique binaries: some workspaces reuse the
 same contract. Deep authorization counts three Soro modules together.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
@@ -37,10 +37,27 @@ crate's Rust `src` files, excluding separate tests, comments, blank lines
 and imported libraries on both sides. OpenZeppelin contracts use
 [bundled extensions](../stdlib/extensions/) for shared implementations.
 
-**CPU:** 152 of 153 metered calls used fewer modeled instructions in Soro.
-The TTL check tied. The median reduction was 24.1% across 19 Stellar and
-134 Blend calls, including expected failures. The SDK replay checks behavior
-and size; it does not meter every upstream operation in both languages.
+**CPU:** 3,547 of 3,548 metered calls used fewer modeled instructions in Soro.
+The TTL check tied. The median reduction was 11.0% across 245 Stellar,
+3,169 OpenZeppelin and 134 Blend calls, including expected failures.
+Each invocation counts once, so repeated spending-history calls have a
+large influence on the median. The result applies to these inputs.
+
+The [native comparison](../src/test_runner/meter.rs) runs the same test
+steps against the two production binaries on separate hosts. It compares
+method names, arguments and outcomes before checking each CPU pair. It
+excludes constructors, test-only profiles and identical fixture binaries.
+Dependencies and mocks are held fixed. The logging assertion and token's
+raw allowance accessor are Soro-only checks. The Arkworks fixture lifts
+resource limits for both sides, as the Rust contract exceeds them.
+
+The native tests contribute 3,395 calls across 387 entry points. The
+[site data](status.json) retains each entry point's highest Soro/Rust CPU
+ratio. To see individual calls after replay, run:
+
+```sh
+cargo test --locked --lib paired_invocations -- --ignored --nocapture
+```
 
 After generating the Stellar traces above, run:
 

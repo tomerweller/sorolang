@@ -37,6 +37,7 @@ In a Lean proof, [state which signature results you assume](/verification/host/#
 | --- | --- |
 | `g1_add(P, P) → P` | Add G1 points |
 | `g1_mul(P, u256) → P` | Multiply by a scalar |
+| `g1_neg(P) → P` | Negate the affine Y coordinate of an uncompressed G1 encoding. Pairing checks curve and subgroup membership. |
 | `bls_hash_g2(Bytes, Bytes) → Bytes192` | Hash message with domain separation tag |
 | `bls_pairing(Vec<Bytes96>, Vec<Bytes192>) → bool` | BLS12-381 multi-pairing check |
 | `bn_pairing(Vec<Bytes64>, Vec<Bytes128>) → bool` | BN254 multi-pairing check |

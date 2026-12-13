@@ -22,6 +22,41 @@ impl Contract {
 }
 
 #[test]
+fn byte_folds_preserve_outer_buffers_and_affine_negation_checks_y() {
+    let c = Contract::new(
+        r#"contract BytesProbe {
+        view fn sum(n:u32, byte:u32, i:u32) -> u32 { return n + byte }
+        view fn step(n:u32, byte:u32, i:u32) -> u32 {
+            return n + byte + fold(bytes("ab"), 0, sum)
+        }
+        pub view fn nested(data:Bytes) -> u32 { return fold(data, 0, step) }
+        pub view fn negate(point:Bytes64) -> Bytes64 { return g1_neg(point) }
+    }"#,
+    );
+    let input = (0..=255).chain([17]).collect::<Vec<u8>>();
+    let bytes = |data: &[u8]| Val::from(c.0.bytes_new_from_slice(data).unwrap());
+    assert_eq!(
+        c.number("nested", &[bytes(&input)]),
+        input.iter().map(|b| u32::from(*b) + 195).sum::<u32>()
+    );
+    let mut point = [0u8; 64];
+    let neg = |p: &[u8; 64]| {
+        let value = c.call("negate", &[bytes(p)])?;
+        let mut result = [0u8; 64];
+        c.0.bytes_copy_to_slice(value.try_into().unwrap(), 0.into(), &mut result)?;
+        Ok::<_, HostError>(result)
+    };
+    assert_eq!(neg(&point).unwrap(), point);
+    point[63] = 1;
+    let mut inverse = neg(&point).unwrap();
+    assert_eq!(neg(&inverse).unwrap(), point);
+    inverse[63] += 1; // y = p, not a canonical coordinate.
+    assert!(neg(&inverse).is_err());
+    inverse[63] += 1;
+    assert!(neg(&inverse).is_err());
+}
+
+#[test]
 fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
     // Exercise the same shared helpers as arithmetic-heavy contracts.
     let mut src = String::from("contract Math {");
@@ -41,7 +76,7 @@ fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
     }
     src.push('}');
     let max = (1_i128 << 55) - 1;
-    for (x, y, d) in [
+    let edges = [
         (max, max, max - 1),
         (max, max, 1),
         (max, 513, 512),
@@ -54,8 +89,20 @@ fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
         (0, 0, 0),
         (i128::MAX, 1, 1),
         (i128::MIN, -1, 2),
-    ] {
-        let c = Contract::new(&src);
+    ];
+    // Vary chunk widths and include products whose high bits would be
+    // discarded by an unchecked i64 multiply. These all fit the i128 oracle.
+    let mut seed = 17_u64;
+    let mut sample = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        i128::from(seed >> 9)
+    };
+    let generated = (0..128).map(|i| (sample(), sample() >> (i % 48), sample() >> (i % 54)));
+    let mut c = Contract::new(&src);
+    for (i, (x, y, d)) in edges.into_iter().chain(generated).enumerate() {
+        if i != 0 && i % 8 == 0 {
+            c = Contract::new(&src);
+        }
         let args = [x, y, d].map(|n| Val::try_from_val(&c.0, &n).unwrap());
         let product = x.checked_mul(y);
         for (name, expected) in [
@@ -63,7 +110,16 @@ fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
             ("add0", x.checked_add(y)),
             ("sub0", x.checked_sub(y)),
             ("quot0", x.checked_div(y)),
-            ("div0", product.map_or(Some(1 << 126), |v| v.checked_div(d))),
+            (
+                "div0",
+                match product {
+                    Some(v) => v.checked_div(d),
+                    None => {
+                        assert_eq!((x, y, d), (i128::MIN, -1, 2));
+                        Some(1 << 126)
+                    }
+                },
+            ),
             ("rem0", product.map_or(Some(0), |v| v.checked_rem_euclid(d))),
         ] {
             let result = c

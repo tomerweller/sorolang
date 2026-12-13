@@ -5,7 +5,7 @@
 contract OzVotes {
     struct Checkpoint { ledger: u32, votes: u128 }
     struct Search { account: Option<Address>, ledger: u32, low: u32, high: u32 }
-    struct DelegateChange { from_delegate: Option<Address>, to_delegate: Address }
+    event DelegateChanged('delegate_changed') { topic delegator: Address, from_delegate: Option<Address>, to_delegate: Address }
     struct VoteChange { previous_votes: u128, new_votes: u128 }
     error FutureLookup = 4100
     error VotesOverflow = 4101
@@ -24,16 +24,19 @@ contract OzVotes {
     fn renew_units(account: Address) { extend units[account](threshold: 501120, to: 518400) }
     fn renew_count(account: Address) { extend counts[account](threshold: 501120, to: 518400) }
     pub fn get_delegate(account: Address) -> Option<Address> {
-        let renewed = if present(delegates[account]) { renew_delegate(account) } else { noop() }
-        return optional(delegates[account])
+        let delegatee = optional(delegates[account])
+        let renewed = if is_some(delegatee) { renew_delegate(account) } else { noop() }
+        return delegatee
     }
     pub fn get_voting_units(account: Address) -> u128 {
-        let renewed = if present(units[account]) { renew_units(account) } else { noop() }
-        return units[account] ?? 0u128
+        let value = optional(units[account])
+        let renewed = if is_some(value) { renew_units(account) } else { noop() }
+        return if is_some(value) { unwrap(value) } else { 0u128 }
     }
     pub fn num_checkpoints(account: Address) -> u32 {
-        let renewed = if present(counts[account]) { renew_count(account) } else { noop() }
-        return counts[account] ?? 0
+        let count = optional(counts[account])
+        let renewed = if is_some(count) { renew_count(account) } else { noop() }
+        return if is_some(count) { unwrap(count) } else { 0 }
     }
     // None denotes total supply. Delegate and supply histories use separate
     // SDK keys but share the same search and same-ledger replacement rules.
@@ -84,8 +87,10 @@ contract OzVotes {
         return historical(none::<Address>(), ledger)
     }
     view fn add_votes(before: u128, delta: u128) -> u128 {
-        check delta <= 340282366920938463463374607431768211455u128 - before else VotesOverflow
-        return before + delta
+        // Two immediate operands cannot overflow u128.
+        check before == 0u128 || (before < 36028797018963968u128 && delta < 36028797018963968u128) ||
+            delta <= 340282366920938463463374607431768211455u128 - before else VotesOverflow
+        return if before == 0u128 { delta } else { before + delta }
     }
     fn count_account(account: Address, n: u32) { counts[account] = n }
     fn count_supply(n: u32) { supply_count = n }
@@ -121,7 +126,7 @@ contract OzVotes {
         let old = get_delegate(account)
         check !is_some(old) || unwrap(old) != delegatee else SameDelegate
         delegates[account] = delegatee
-        emit(topics: ['delegate_changed', account], data: DelegateChange(old, delegatee))
+        emit DelegateChanged(account, old, delegatee)
         move_votes(old, some(delegatee), get_voting_units(account))
     }
     fn clear(account: Address) { delete units[account] }

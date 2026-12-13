@@ -39,6 +39,7 @@ struct Lower<'a> {
     slots: u32,
     ops: Vec<Op>,
     literals: &'a mut Vec<u8>,
+    records: &'a BTreeMap<String, usize>,
     arithmetic: &'a BTreeMap<String, usize>,
     // A record projection is immutable. Cache the already validated value
     // only where its first evaluation dominates subsequent reads.
@@ -577,6 +578,41 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let mut code = CodeSection::new();
     let mut specs = spec::definitions(c)?;
     let mut literals = vec![];
+    // Byte folds often retain the same parser state for many iterations.
+    // Keep the last constructed accumulator and its fields in WASM memory.
+    let mut records = BTreeMap::new();
+    fn byte_folds(e: &Expr, records: &mut BTreeMap<String, usize>) {
+        if e.info
+            .as_ref()
+            .is_some_and(|i| i.kind == crate::ir::Kind::Fold)
+            && e.args[0].info.as_ref().unwrap().ty == "Bytes"
+        {
+            records.insert(e.info.as_ref().unwrap().ty.clone(), 0);
+        }
+        for arg in &e.args {
+            byte_folds(arg, records);
+        }
+    }
+    for expr in c
+        .functions
+        .iter()
+        .flat_map(|f| &f.body)
+        .flat_map(|s| &s.args)
+    {
+        byte_folds(expr, &mut records);
+    }
+    records.retain(|name, offset| {
+        if let Some(fields) = c.records.get(name)
+            && (4..=32).contains(&fields.len())
+            && arithmetic.get(&format!("@{name}")).is_some_and(|&n| n >= 3)
+        {
+            *offset = literals.len();
+            literals.resize(*offset + (fields.len() + 1) * 8, 0xff);
+            true
+        } else {
+            false
+        }
+    });
     for st in c.storage.values() {
         ty(c, &st.ty, st.at)?;
         for t in &st.indices {
@@ -600,6 +636,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             specs.extend(spec::function(c, f)?);
         }
         let (slots, ops) = Lower {
+            records: &records,
             fields: BTreeMap::new(),
             depth: 0,
             arithmetic: &arithmetic,
@@ -635,6 +672,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             _ => 1,
         };
         let mut lower = Lower {
+            records: &records,
             fields: BTreeMap::new(),
             depth: 0,
             arithmetic: &arithmetic,
@@ -653,7 +691,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         } else if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
             lower.fixed(kind);
         } else if let Conversion::Record(index) = kind {
-            lower.record(c.records.values().nth(index).unwrap());
+            let (name, fields) = c.records.iter().nth(index).unwrap();
+            lower.record(name, fields);
         } else {
             lower.push(I::LocalGet(0));
             lower.convert(kind);

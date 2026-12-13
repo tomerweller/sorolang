@@ -65,7 +65,8 @@
         // then discard the expired prefix with one host slice.
         let start = Window(cutoff, 0, data.cached_total_spent)
         let w = if len(history) > 0 && get(history, 0).ledger_sequence <= cutoff {
-            fold(history, start, expire)
+            // A rolling window often advances by exactly one transaction.
+            expire_prefix(history, start)
         } else { start }
         let total = w.total + amount
         check total <= data.spending_limit else SpendingLimitExceeded
@@ -76,3 +77,10 @@
         emit(topics: ['spending_limit_enforced', account], data: Enforcement(context, id, amount, total))
     }
     fn noop() {}
+    view fn expire_prefix(history: Vec<SpendingEntry>, start: Window) -> Window {
+        let first = expire(start, get(history, 0), 0)
+        let second = if len(history) > 1 { expire(first, get(history, 1), 1) } else { first }
+        return if second.first == 2 && len(history) > 2 && get(history, 2).ledger_sequence <= start.cutoff {
+            fold(history, second, expire)
+        } else { second }
+    }

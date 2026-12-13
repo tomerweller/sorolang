@@ -12,7 +12,9 @@ function rustModule(name) {
   return [`src/${name}.rs`, ...globSync(`src/${name}/**/*.rs`, { cwd: root })].map(source).join('\n');
 }
 export const builtins = new Set([...rustModule('ir').matchAll(/"@(\w+)\$?"/g)].map(match => match[1]));
-export const testHelpers = new Set([...rustModule('test_runner').matchAll(/"@(\w+)"/g)].map(match => match[1]));
+// The test-only meter also mentions contract methods that are not helpers.
+const runner = source('src/test_runner.rs') + source('src/test_runner/eval.rs');
+export const testHelpers = new Set([...runner.matchAll(/"@(\w+)"/g)].map(match => match[1]));
 
 // The expander is authoritative even when a module's contract name differs.
 const registry = execFileSync(process.env.SORO ?? `${root}target/debug/soro`, ['modules'], { encoding: 'utf8' });

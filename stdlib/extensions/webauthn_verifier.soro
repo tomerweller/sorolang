@@ -22,21 +22,9 @@
     pub view fn batch_canonicalize_key(keys_data: Vec<Bytes>) -> Vec<Bytes> {
         return fold(keys_data, empty_vec::<Bytes>(), append)
     }
-    // Each group of three bytes produces four URL-safe sextets. The last
-    // group is padded with zero bits, never an '=' character.
-    struct Encoding { data: Bytes, alphabet: Bytes, encoded: Bytes }
-    view fn encode(s: Encoding, i: u32) -> Encoding {
-        let pos = (i / 4) * 3
-        let input = byte_at(s.data, pos) * 65536 + byte_at(s.data, pos + 1) * 256 + byte_at(s.data, pos + 2)
-        let index = bit_and(shift_right(input, 18 - (i - (i / 4) * 4) * 6), 63)
-        return Encoding(s.data, s.alphabet, set_byte(s.encoded, i, byte_at(s.alphabet, index)))
-    }
     view fn validate_challenge(challenge: Bytes, payload: Bytes) {
         check len(payload) >= 32 else SignaturePayloadInvalid
-        let alphabet = bytes("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
-        let padded = concat(slice(payload, 0, 32), bytes(hex("00")))
-        let result = repeat(43, Encoding(padded, alphabet, slice(alphabet, 0, 43)), encode)
-        check result.encoded == challenge else ChallengeInvalid
+        check base64url32(fixed::<Bytes32>(slice(payload, 0, 32))) == challenge else ChallengeInvalid
     }
     view fn validate_expected_type(kind: Bytes) { check kind == bytes("webauthn.get") else TypeFieldInvalid }
     view fn validate_user_present_bit_set(flags: u32) { check bit_and(flags, 1) != 0 else PresentBitNotSet }
@@ -152,8 +140,7 @@
         check text == bytes("true") || text == bytes("false") || text == bytes("null") || number(text) else JsonParseError
         return punctuation(phase(s, 5), c, i)
     }
-    view fn scan(s: Json, i: u32) -> Json {
-        let c = byte_at(s.data, i)
+    view fn scan(s: Json, c: u32, i: u32) -> Json {
         return if s.mode == 0 { punctuation(s, c, i) } else {
             if s.mode == 1 { quoted(s, c, i) } else {
                 if s.mode == 2 { escaped(s, c) } else {
@@ -167,7 +154,7 @@
     view fn verify_client(data: Bytes, payload: Bytes) {
         check len(data) <= 1024 else ClientDataTooLong
         let start = Json(data, empty_vec::<u32>(), 0, 0, 0, 0, empty_bytes(), empty_bytes())
-        let json = repeat(len(data), start, scan)
+        let json = fold(data, start, scan)
         check json.phase == 6 && len(json.kind) > 0 && len(json.challenge) > 0 else JsonParseError
         validate_expected_type(slice(json.kind, 0, len(json.kind) - 1))
         validate_challenge(slice(json.challenge, 0, len(json.challenge) - 1), payload)

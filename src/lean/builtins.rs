@@ -191,6 +191,7 @@ impl Emitter<'_> {
             ),
             "@to_be" => format!("beBytes {x}"),
             "@from_be" => format!("(← fromBE {x})"),
+            "@base64url32" => format!("(base64url32 {x})"),
             "@as_u64" | "@as_u128" => format!("(← checked {} false {x})", &t[1..]),
             "@plus_seconds" => format!("(← checked 64 false ({x} + {y}))"),
             "@sqrt" => format!(
@@ -254,7 +255,7 @@ impl Emitter<'_> {
             }
             "@verify_secp256r1" | "@verify_ml_dsa_65" | "@invoke" | "@deploy"
             | "@verify_ed25519" | "@bls_hash_g2" | "@bls_pairing" | "@g1_add" | "@g1_mul"
-            | "@bn_pairing" => {
+            | "@g1_neg" | "@bn_pairing" => {
                 return self.host(e, xs);
             }
             n if n.starts_with("@decode$") => {

@@ -24,7 +24,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert invoke_at(token_1, 'mint', self, 1000i128) == unit
@@ -49,7 +49,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert fails(clawback(address(7), 1i128, unit, hex("0000001100000001000000010000000f0000000570726f6f660000000000000d00000000"), address(5))) == error(3604)
 }
 
@@ -63,7 +63,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert fails(clawback(address(7), xdr("0000000affffffffffffffffffffffffffffffff"), unit, hex("0000001100000001000000010000000f0000000570726f6f660000000000000d00000000"), address(5))) == error(3605)
@@ -79,7 +79,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert invoke_at(token_1, 'mint', self, 1000i128) == unit
@@ -101,7 +101,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert invoke_at(token_1, 'mint', self, 1000i128) == unit
@@ -133,7 +133,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert invoke_at(token_1, 'mint', self, 1000i128) == unit
@@ -155,7 +155,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert fails(clawback(address(7), 1i128, self, hex("0000001100000001000000010000000f0000000570726f6f660000000000000d00000000"), address(5))) == error(3606)
@@ -171,7 +171,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert unfreeze(address(7), address(5)) == unit
@@ -189,7 +189,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 7, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     mock(address(4), 'get_key', vec(7), error(3301))
@@ -206,7 +206,7 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert fails(clawback(address(7), 0i128, unit, hex("0000001100000001000000010000000f0000000570726f6f660000000000000d00000000"), address(5))) == error(3605)
@@ -236,7 +236,7 @@ test "examples/confidential/compliant-token::package::compliance::test::complian
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert invoke_at(token_1, 'mint', address(8), 100i128) == unit
@@ -268,7 +268,7 @@ test "examples/confidential/compliant-token::package::compliance::test::force_re
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     store('Persistent', vec('Delegation', address(7), address(8)), map('a_tilde', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'allowance_commitment', hex("2acf8f4b8c6101954f8cd7751c7a93a3b8c53239a8f2d01b1a4e9faa25e734ce0fe7c9123c03b1db5b1dbd4bdce881db0f238e9bb51488a31f105a671e107c46"), 'allowance_salt', hex("0000000000000000000000000000000000000000000000000000000000000000"), 'escrowed_dvk', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'live_until_ledger', 1000))
@@ -286,7 +286,7 @@ test "examples/confidential/compliant-token::package::compliance::test::force_re
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert unfreeze(address(7), address(5)) == unit
@@ -304,7 +304,7 @@ test "examples/confidential/compliant-token::package::compliance::test::force_re
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', vec('Account', address(7)), map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert fails(force_revoke_spender(address(7), address(8), address(5))) == error(3504)
@@ -319,7 +319,7 @@ test "examples/confidential/compliant-token::package::compliance::test::freeze_t
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert is_frozen(address(7)) == false
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
@@ -369,7 +369,7 @@ test "examples/confidential/compliant-token::package::compliance::test::is_froze
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert is_frozen(address(7)) == true
@@ -416,7 +416,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_merge
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert fails(on_owner(address(7))) == error(3601)
@@ -431,7 +431,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_regis
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert on_register(address(7)) == unit
@@ -460,7 +460,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_revok
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert fails(on_owner(address(7))) == error(3601)
@@ -475,7 +475,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_revok
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(8), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(8)), map()))
     assert on_owner(address(7)) == unit
@@ -490,7 +490,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_set_s
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert fails(on_set_spender(address(7), address(8))) == error(3601)
@@ -520,7 +520,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_set_s
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(8), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(8)), map()))
     assert on_set_spender(address(7), address(8)) == unit
@@ -551,7 +551,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_spend
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(9), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(9)), map()))
     assert on_spender_transfer(address(9), address(7), address(8)) == unit
@@ -568,7 +568,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_spend
     assert invoke_at(token_1, 'set_authorized', address(9), false) == unit
     assert events() == vec(vec(token_1, vec('set_authorized', address(9), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF"), false))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', true), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', true)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', true)))
     assert on_spender_transfer(address(9), address(7), address(8)) == unit
 }
 
@@ -581,7 +581,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_trans
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(8), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(8)), map()))
     assert fails(on_move(address(7), address(8))) == error(3601)
@@ -596,7 +596,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_trans
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert fails(on_move(address(7), address(8))) == error(3601)
@@ -611,7 +611,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_withd
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(8), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(8)), map()))
     assert fails(on_move(address(7), address(8))) == error(3601)
@@ -626,7 +626,7 @@ test "examples/confidential/compliant-token::package::compliance::test::on_withd
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
     assert fails(on_move(address(7), address(8))) == error(3601)
@@ -657,7 +657,7 @@ test "examples/confidential/compliant-token::package::compliance::test::panics_w
     assert invoke_at(token_1, 'set_authorized', address(7), false) == unit
     assert events() == vec(vec(token_1, vec('set_authorized', address(7), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF"), false))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', true), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', true)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', true)))
     assert fails(on_owner(address(7))) == error(3603)
 }
 
@@ -670,7 +670,7 @@ test "examples/confidential/compliant-token::package::compliance::test::passes_w
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', true), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', true)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', true)))
     assert on_owner(address(7)) == unit
 }
 
@@ -699,7 +699,7 @@ test "examples/confidential/compliant-token::package::compliance::test::rotating
     assert set_compliance_config(map('policy', address(7), 'sac_passthrough', false), address(5)) == unit
     assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', address(7), 'sac_passthrough', false)))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert on_owner(address(8)) == unit
 }
 
@@ -714,7 +714,7 @@ test "examples/confidential/compliant-token::package::compliance::test::sac_pass
     assert invoke_at(token_1, 'set_authorized', address(7), false) == unit
     assert events() == vec(vec(token_1, vec('set_authorized', address(7), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF"), false))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert on_owner(address(7)) == unit
 }
 
@@ -742,7 +742,7 @@ test "examples/confidential/compliant-token::package::compliance::test::storage_
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
 }
 
 test "examples/confidential/compliant-token::package::compliance::test::trait_freeze_then_unfreeze_via_client" {
@@ -754,7 +754,7 @@ test "examples/confidential/compliant-token::package::compliance::test::trait_fr
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     assert is_frozen(address(7)) == false
     assert freeze(address(7), address(5)) == unit
     assert events() == vec(vec(self, vec('frozen', address(7)), map()))
@@ -796,7 +796,7 @@ test "examples/confidential/compliant-token::package::compliance::test::trait_se
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', true), address(5)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', true)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', true)))
     assert compliance_config() == map('policy', unit, 'sac_passthrough', true)
 }
 
@@ -1887,7 +1887,7 @@ test "examples/confidential/compliant-token::test::policy_none_disables_the_poli
     assert grant_role(address(9), 'clawback', address(6)) == unit
     assert events() == vec(vec(self, vec('role_granted', 'clawback', address(9)), map('caller', address(6))))
     assert set_compliance_config(map('policy', unit, 'sac_passthrough', false), address(8)) == unit
-    assert events() == vec(vec(self, vec('compliance_config_changed'), map('policy', unit, 'sac_passthrough', false)))
+    assert events() == vec(vec(self, vec('compliance_config_changed'), map('sac_passthrough', false)))
     mock(address(4), 'get_key', vec(0), hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
     mock(address(3), 'verify_proof', vec(0, hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d1b5d04e0bf2cb880fec5474ae205d8cf2f45da4da074ac8ba2069fd7e26f1f550fb105b3fa60e9a70e35f615c019c99922830188a8988aed5d3b7dc4504e1f58"), hex("")), true)
     assert register(address(12), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit

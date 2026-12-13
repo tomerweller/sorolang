@@ -9,15 +9,15 @@ test "examples/fungible-governor/token::test::abstain_votes_count_toward_quorum"
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(6), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(6)), map('amount', 200i128)))
     assert delegate(address(6), address(6)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('from_delegate', unit, 'to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(7), 400i128) == unit
     assert events() == vec(vec(self, vec('mint', address(7)), map('amount', 400i128)))
     assert delegate(address(7), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     ledger(211, 0u64)
@@ -38,7 +38,7 @@ test "examples/fungible-governor/token::test::cancel_proposal" {
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'cancel', vec(address(4)), vec('set_value'), vec(vec(42)), hex("58e4df5aab6849eb00312d960890fb1710e028c74e5311c740b2362ff3de5353"), address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
@@ -55,11 +55,11 @@ test "examples/fungible-governor/token::test::cannot_vote_after_voting_ends" {
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(6), 600i128) == unit
     assert events() == vec(vec(self, vec('mint', address(6)), map('amount', 600i128)))
     assert delegate(address(6), address(6)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('from_delegate', unit, 'to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     ledger(311, 0u64)
@@ -75,11 +75,11 @@ test "examples/fungible-governor/token::test::cannot_vote_before_voting_starts" 
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(6), 600i128) == unit
     assert events() == vec(vec(self, vec('mint', address(6)), map('amount', 600i128)))
     assert delegate(address(6), address(6)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('from_delegate', unit, 'to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     assert fails(invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'cast_vote', hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025"), 1, "", address(6))) == error(4205)
@@ -94,11 +94,11 @@ test "examples/fungible-governor/token::test::delegation_to_another_account" {
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(6), 600i128) == unit
     assert events() == vec(vec(self, vec('mint', address(6)), map('amount', 600i128)))
     assert delegate(address(6), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert get_votes(address(7)) == xdr("0000000900000000000000000000000000000258")
     assert get_votes(address(6)) == xdr("0000000900000000000000000000000000000000")
     ledger(200, 0u64)
@@ -120,7 +120,7 @@ test "examples/fungible-governor/token::test::execute_fails_when_defeated" {
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     ledger(311, 0u64)
@@ -136,15 +136,15 @@ test "examples/fungible-governor/token::test::full_governance_lifecycle" {
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(6), 400i128) == unit
     assert events() == vec(vec(self, vec('mint', address(6)), map('amount', 400i128)))
     assert delegate(address(6), address(6)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('from_delegate', unit, 'to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(7), 300i128) == unit
     assert events() == vec(vec(self, vec('mint', address(7)), map('amount', 300i128)))
     assert delegate(address(7), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'proposal_state', hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")) == 0
@@ -185,11 +185,11 @@ test "examples/fungible-governor/token::test::multiple_proposals" {
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(6), 600i128) == unit
     assert events() == vec(vec(self, vec('mint', address(6)), map('amount', 600i128)))
     assert delegate(address(6), address(6)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('from_delegate', unit, 'to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(99)), "Set value to 99", address(5)) == hex("5868dbdb326480598ff08a4f1a4fe88beb33624dc9102c1a5504e53f6bddaa73")
@@ -213,15 +213,15 @@ test "examples/fungible-governor/token::test::proposal_defeated_when_against_vot
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(6), 300i128) == unit
     assert events() == vec(vec(self, vec('mint', address(6)), map('amount', 300i128)))
     assert delegate(address(6), address(6)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('from_delegate', unit, 'to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(7), 600i128) == unit
     assert events() == vec(vec(self, vec('mint', address(7)), map('amount', 600i128)))
     assert delegate(address(7), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     ledger(211, 0u64)
@@ -240,11 +240,11 @@ test "examples/fungible-governor/token::test::proposal_defeated_when_quorum_not_
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(6), 100i128) == unit
     assert events() == vec(vec(self, vec('mint', address(6)), map('amount', 100i128)))
     assert delegate(address(6), address(6)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('from_delegate', unit, 'to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000064"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     ledger(211, 0u64)
@@ -262,7 +262,7 @@ test "examples/fungible-governor/token::test::propose_and_query_state" {
     assert mint(address(5), 1000i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 1000i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'proposal_state', hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")) == 0
@@ -280,7 +280,7 @@ test "examples/fungible-governor/token::test::propose_fails_with_insufficient_vo
     assert mint(address(5), 50i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 50i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("0000000900000000000000000000000000000032"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("0000000900000000000000000000000000000032"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert fails(invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5))) == error(4202)
 }
@@ -295,7 +295,7 @@ test "examples/fungible-governor/token::test::token_minting_and_delegation" {
     assert balance(address(5)) == 1000i128
     assert get_votes(address(5)) == xdr("0000000900000000000000000000000000000000")
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000003e8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert get_votes(address(5)) == xdr("00000009000000000000000000000000000003e8")
 }
 
@@ -308,11 +308,11 @@ test "examples/fungible-governor/token::test::voting_power_snapshot_at_proposal_
     assert mint(address(5), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(5)), map('amount', 200i128)))
     assert delegate(address(5), address(5)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('from_delegate', unit, 'to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(5)), map('to_delegate', address(5))), vec(self, vec('delegate_votes_changed', address(5)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(6), 600i128) == unit
     assert events() == vec(vec(self, vec('mint', address(6)), map('amount', 600i128)))
     assert delegate(address(6), address(6)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('from_delegate', unit, 'to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(6)), map('to_delegate', address(6))), vec(self, vec('delegate_votes_changed', address(6)), map('new_votes', xdr("0000000900000000000000000000000000000258"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), 'propose', vec(address(4)), vec('set_value'), vec(vec(42)), "Set value proposal", address(5)) == hex("592bd287219cc339ca0edaed3e34e78beea93dcc1fc68ce0c1902cff24de0025")
     ledger(211, 0u64)
@@ -335,15 +335,15 @@ test "examples/fungible-governor-timelock/token::test::cancel_queued_proposal" {
     assert mint(address(7), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(7)), map('amount', 200i128)))
     assert delegate(address(7), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(8), 400i128) == unit
     assert events() == vec(vec(self, vec('mint', address(8)), map('amount', 400i128)))
     assert delegate(address(8), address(8)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('from_delegate', unit, 'to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(9), 300i128) == unit
     assert events() == vec(vec(self, vec('mint', address(9)), map('amount', 300i128)))
     assert delegate(address(9), address(9)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('from_delegate', unit, 'to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"), 'propose', vec(address(6)), vec('set_value'), vec(vec(42)), "Set value via timelock", address(7)) == hex("0aaeb454e63553825406ccdc886ecffa02d5d909cb09d54c5be553abdce6e41f")
     ledger(211, 0u64)
@@ -372,15 +372,15 @@ test "examples/fungible-governor-timelock/token::test::execute_fails_before_time
     assert mint(address(7), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(7)), map('amount', 200i128)))
     assert delegate(address(7), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(8), 400i128) == unit
     assert events() == vec(vec(self, vec('mint', address(8)), map('amount', 400i128)))
     assert delegate(address(8), address(8)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('from_delegate', unit, 'to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(9), 300i128) == unit
     assert events() == vec(vec(self, vec('mint', address(9)), map('amount', 300i128)))
     assert delegate(address(9), address(9)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('from_delegate', unit, 'to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"), 'propose', vec(address(6)), vec('set_value'), vec(vec(42)), "Set value via timelock", address(7)) == hex("0aaeb454e63553825406ccdc886ecffa02d5d909cb09d54c5be553abdce6e41f")
     ledger(211, 0u64)
@@ -407,15 +407,15 @@ test "examples/fungible-governor-timelock/token::test::execute_fails_when_caller
     assert mint(address(7), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(7)), map('amount', 200i128)))
     assert delegate(address(7), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(8), 400i128) == unit
     assert events() == vec(vec(self, vec('mint', address(8)), map('amount', 400i128)))
     assert delegate(address(8), address(8)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('from_delegate', unit, 'to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(9), 300i128) == unit
     assert events() == vec(vec(self, vec('mint', address(9)), map('amount', 300i128)))
     assert delegate(address(9), address(9)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('from_delegate', unit, 'to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"), 'propose', vec(address(6)), vec('set_value'), vec(vec(42)), "Set value via timelock", address(7)) == hex("0aaeb454e63553825406ccdc886ecffa02d5d909cb09d54c5be553abdce6e41f")
     ledger(211, 0u64)
@@ -443,15 +443,15 @@ test "examples/fungible-governor-timelock/token::test::execute_fails_without_que
     assert mint(address(7), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(7)), map('amount', 200i128)))
     assert delegate(address(7), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(8), 400i128) == unit
     assert events() == vec(vec(self, vec('mint', address(8)), map('amount', 400i128)))
     assert delegate(address(8), address(8)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('from_delegate', unit, 'to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(9), 300i128) == unit
     assert events() == vec(vec(self, vec('mint', address(9)), map('amount', 300i128)))
     assert delegate(address(9), address(9)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('from_delegate', unit, 'to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"), 'propose', vec(address(6)), vec('set_value'), vec(vec(42)), "Set value via timelock", address(7)) == hex("0aaeb454e63553825406ccdc886ecffa02d5d909cb09d54c5be553abdce6e41f")
     ledger(211, 0u64)
@@ -477,15 +477,15 @@ test "examples/fungible-governor-timelock/token::test::full_governance_lifecycle
     assert mint(address(7), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(7)), map('amount', 200i128)))
     assert delegate(address(7), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(8), 400i128) == unit
     assert events() == vec(vec(self, vec('mint', address(8)), map('amount', 400i128)))
     assert delegate(address(8), address(8)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('from_delegate', unit, 'to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(8)), map('to_delegate', address(8))), vec(self, vec('delegate_votes_changed', address(8)), map('new_votes', xdr("0000000900000000000000000000000000000190"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     assert mint(address(9), 300i128) == unit
     assert events() == vec(vec(self, vec('mint', address(9)), map('amount', 300i128)))
     assert delegate(address(9), address(9)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('from_delegate', unit, 'to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(9)), map('to_delegate', address(9))), vec(self, vec('delegate_votes_changed', address(9)), map('new_votes', xdr("000000090000000000000000000000000000012c"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"), 'propose', vec(address(6)), vec('set_value'), vec(vec(42)), "Set value via timelock", address(7)) == hex("0aaeb454e63553825406ccdc886ecffa02d5d909cb09d54c5be553abdce6e41f")
     ledger(211, 0u64)
@@ -516,7 +516,7 @@ test "examples/fungible-governor-timelock/token::test::queue_fails_when_not_succ
     assert mint(address(7), 200i128) == unit
     assert events() == vec(vec(self, vec('mint', address(7)), map('amount', 200i128)))
     assert delegate(address(7), address(7)) == unit
-    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('from_delegate', unit, 'to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
+    assert events() == vec(vec(self, vec('delegate_changed', address(7)), map('to_delegate', address(7))), vec(self, vec('delegate_votes_changed', address(7)), map('new_votes', xdr("00000009000000000000000000000000000000c8"), 'previous_votes', xdr("0000000900000000000000000000000000000000"))))
     ledger(200, 0u64)
     assert invoke_at(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"), 'propose', vec(address(6)), vec('set_value'), vec(vec(42)), "Set value via timelock", address(7)) == hex("0aaeb454e63553825406ccdc886ecffa02d5d909cb09d54c5be553abdce6e41f")
     assert fails(invoke_at(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"), 'queue', vec(address(6)), vec('set_value'), vec(vec(42)), hex("229a323e3d7d1324c4cf6d18ae6a4386fbf07abc87edbf4c133787bc84b0a875"), 250, address(8))) == error(4206)

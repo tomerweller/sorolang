@@ -5,7 +5,8 @@ impl Lower<'_> {
     // immutable map for every field. Callers evaluate arguments in source
     // order before entering this leaf helper, so nested records cannot
     // overwrite the pending values. The host requires sorted symbol keys.
-    pub(super) fn record(&mut self, fields: &[(String, String)]) {
+    pub(super) fn record(&mut self, name: &str, fields: &[(String, String)]) {
+        let cache = self.records.get(name).copied();
         let mut sorted = fields.iter().enumerate().collect::<Vec<_>>();
         sorted.sort_by_key(|(_, (name, _))| name);
         let mut keys = Vec::new();
@@ -16,8 +17,11 @@ impl Lower<'_> {
         }
         let symbols = self.literals.len();
         self.literals.extend(keys);
-        let values = self.literals.len().next_multiple_of(8);
-        self.literals.resize(values + fields.len() * 8, 0xff);
+        let values = cache.map(|pos| pos + 8).unwrap_or_else(|| {
+            let pos = self.literals.len().next_multiple_of(8);
+            self.literals.resize(pos + fields.len() * 8, 0xff);
+            pos
+        });
         for (i, (param, _)) in sorted.into_iter().enumerate() {
             self.seq([
                 I::I32Const((values + i * 8) as i32),
@@ -34,6 +38,21 @@ impl Lower<'_> {
             self.push(I::I64Const(((n as i64) << 32) | 4));
         }
         self.host("map_new_from_linear_memory");
+        if let Some(pos) = cache {
+            let map = self.slot();
+            self.seq([
+                I::LocalSet(map),
+                I::I32Const(pos as i32),
+                I::LocalGet(map),
+                I::I64Store(MemArg {
+                    offset: 0,
+                    align: 3,
+                    target: MemArgTarget::Memory(0),
+                    ordering: None,
+                }),
+                I::LocalGet(map),
+            ]);
+        }
     }
     // obj_cmp requires at least one host object. Small values compare inline.
     pub(super) fn compare(&mut self, t: &str, op: &str) {
@@ -416,8 +435,36 @@ impl Lower<'_> {
                     self.push(I::LocalGet(cached));
                     return Ok(Some(t.clone()));
                 }
+                let cache = self.records.get(&record).copied();
+                if let Some(pos) = cache {
+                    let map = self.slot();
+                    let index = self.contract.records[&record]
+                        .iter()
+                        .filter(|(f, _)| f.as_str() < field)
+                        .count();
+                    let load = I::I64Load(MemArg {
+                        offset: 0,
+                        align: 3,
+                        target: MemArgTarget::Memory(0),
+                        ordering: None,
+                    });
+                    self.seq([
+                        I::LocalTee(map),
+                        I::I32Const(pos as i32),
+                        load.clone(),
+                        I::I64Eq,
+                        I::If(BlockType::Result(I64)),
+                        I::I32Const((pos + 8 * (index + 1)) as i32),
+                        load,
+                        I::Else,
+                        I::LocalGet(map),
+                    ]);
+                }
                 self.symbol(field, e.at)?;
                 self.host("map_get");
+                if cache.is_some() {
+                    self.push(I::End);
+                }
                 let slot = self.slot();
                 self.push(I::LocalTee(slot));
                 self.validate(t);

@@ -11,9 +11,7 @@ contract Groth16Verifier {
         let vk = verification_key
         check len(public_inputs) + 1 == len(vk.ic) else MalformedVerifyingKey
         let x = fold(public_inputs, Acc(vk.ic, get(vk.ic, 0)), term)
-        // Negate A by multiplying by the scalar field order minus one.
-        let minus_one = from_be(bytes(hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000000")))
-        let lhs = vec(g1_mul(proof.a, minus_one), vk.alpha, x.sum, proof.c)
+        let lhs = vec(g1_neg(proof.a), vk.alpha, x.sum, proof.c)
         return bls_pairing(lhs, vec(proof.b, vk.beta, vk.gamma, vk.delta))
     }
 }

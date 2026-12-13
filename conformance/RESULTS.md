@@ -8,7 +8,7 @@ Each cell is **Soro / optimized Rust**. Bytes are module size, CPU is modeled in
 
 | Contract | Operation | Bytes | CPU | Memory | Reads | Writes |
 |---|---|---:|---:|---:|---:|---:|
-| atomic_multiswap | swap | 1,664 / 1,801 | 2,329,173 / 2,467,535 | 542,729 / 2,682,328 | 20 / 20 | 10 / 10 |
+| atomic_multiswap | swap | 1,672 / 1,801 | 2,327,140 / 2,467,535 | 542,729 / 2,682,328 | 20 / 20 | 10 / 10 |
 | atomic_swap | swap | 1,064 / 1,634 | 1,255,632 / 1,291,906 | 252,566 / 1,293,070 | 16 / 16 | 8 / 8 |
 | auth | last | 435 / 932 | 144,852 / 289,813 | 85,627 / 1,202,973 | 5 / 5 | 2 / 2 |
 | contract_b | last | 273 / 688 | 141,013 / 414,368 | 152,668 / 2,254,194 | 4 / 4 | 0 / 0 |
@@ -61,8 +61,8 @@ One row per deployable module, including both members of caller/callee, deployer
 
 | Artifact | Soro bytes | Rust bytes | Difference |
 |---|---:|---:|---:|
-| account | 2,625 | 6,957 | -62.3% |
-| atomic_multiswap | 1,664 | 1,801 | -7.6% |
+| account | 2,637 | 6,957 | -62.1% |
+| atomic_multiswap | 1,672 | 1,801 | -7.2% |
 | atomic_swap | 1,064 | 1,634 | -34.9% |
 | auth | 435 | 932 | -53.3% |
 | contract | 299 | 593 | -49.6% |
@@ -81,4 +81,4 @@ One row per deployable module, including both members of caller/callee, deployer
 | token | 5,092 | 6,788 | -25.0% |
 | ttl | 511 | 1,355 | -62.3% |
 
-Soro is smaller in **19 of 19** pairs. Median reduction **53.3%**. Summing files: **21,851 vs 40,628 bytes** (46.2% smaller).
+Soro is smaller in **19 of 19** pairs. Median reduction **53.3%**. Summing files: **21,871 vs 40,628 bytes** (46.2% smaller).

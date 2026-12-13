@@ -37,7 +37,9 @@ contract OzFungible {
         return balances[account] ?? 0i128
     }
     view fn add(before: i128, amount: i128) -> i128 {
-        check amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
+        // Nonnegative balances and amounts below 2^54 fit even after addition.
+        check (before < 18014398509481984i128 && amount < 18014398509481984i128) ||
+            amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
         return before + amount
     }
     fn credit(to: Address, amount: i128) { balances[to] = add(balance(to), amount) }

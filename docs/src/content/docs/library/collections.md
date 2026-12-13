@@ -20,6 +20,7 @@ Collection updates return a value. Keep the result, or the update is lost. See [
 | `contains(Vec<T>, T) → bool` | Membership |
 | `index_of(Vec<T>, T) → Option<u32>` | First matching index, absent on a miss |
 | `fold(Vec<T>, A, step) → A` | Apply `step(A, T, u32) → A` in order |
+| `fold(Bytes, A, step) → A` | Apply `step(A, u32, u32) → A` to each byte and its zero-based index |
 | `repeat(u32, A, step) → A` | Apply `step(A, u32) → A` the specified number of times |
 
 Indices are zero-based. Invalid positions or slice bounds can trap. `empty_vec` supports `Address`, `u32`, `i128`, `Val`, `String`, `Symbol`, `u256`, `Bytes`, fixed bytes, records and tuple structs.

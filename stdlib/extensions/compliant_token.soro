@@ -130,9 +130,10 @@
         let g = hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")
         return repeat(127, Product(amount, g, identity()), advance).result
     }
+    event ComplianceConfigChanged('compliance_config_changed') { policy: Option<Address>, sac_passthrough: bool }
     fn configure(config: ComplianceConfig) {
         settings = config
-        emit(topics: ['compliance_config_changed'], data: config)
+        emit ComplianceConfigChanged(config.policy, config.sac_passthrough)
     }
     pub view fn compliance_config() -> Option<ComplianceConfig> {
         return if present(settings) { some(require settings else NotConfigured) } else { none::<ComplianceConfig>() }
@@ -216,8 +217,11 @@
     // Circuit inputs are big-endian field elements; reject noncanonical
     // coordinates before the proof backend can reduce them modulo r.
     view fn append(out: Bytes, block: Bytes, i: u32) -> Bytes {
-        check from_be(slice(block, 0, 32)) < modulus() else NonCanonicalEncoding
-        check len(block) == 32 || from_be(slice(block, 32, 64)) < modulus() else NonCanonicalEncoding
+        // Fixed-width big-endian order is also unsigned numeric order.
+        let prime = bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"))
+        let single = len(block) == 32
+        check (if single { block } else { slice(block, 0, 32) }) < prime else NonCanonicalEncoding
+        check single || slice(block, 32, 64) < prime else NonCanonicalEncoding
         return concat(out, block)
     }
     fn verify(kind: u32, inputs: Vec<Bytes>, proof: Bytes) {
@@ -311,7 +315,8 @@
             bytes(p.r_e_point), bytes(p.v_tilde), bytes(p.b_tilde), bytes(p.sigma), bytes(p.v_tilde_aud_r),
             bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)), d.proof)
         save(from, a, p.c_spend_new, a.receiving_commitment)
-        receive(to, p.c_transfer)
+        let spend = if from == to { p.c_spend_new } else { b.spendable_commitment }
+        save(to, b, spend, add(b.receiving_commitment, p.c_transfer))
         emit(topics: ['transfer', from, to], data: TransferEvent(p.r_e_point, p.v_tilde, p.sigma, p.b_tilde,
             p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.b_tilde_aud_s, p.r_tilde_aud_s))
     }

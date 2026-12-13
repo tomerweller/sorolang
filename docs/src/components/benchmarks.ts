@@ -39,5 +39,8 @@ export function rows(metric: Metric) {
     }))
   );
   const blend = metric === 'cpu' ? status.blendCpu : metric === 'memory' ? status.blendMemory : {};
-  return [...stellar, ...Object.entries<number[]>(blend).map(([name, values]) => ({name, values}))];
+  const native = metric === 'cpu' ? Object.entries(status.nativeCpu).map(([key, values]) => ({
+    name: key.replace(/^examples\//, 'OZ / ') + ' · worst ratio', values,
+  })) : [];
+  return [...stellar, ...Object.entries<number[]>(blend).map(([name, values]) => ({name, values})), ...native];
 }

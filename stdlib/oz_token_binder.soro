@@ -30,11 +30,16 @@ contract OzTokenBinder {
         emit(topics: ['token_bound', token], data: empty_map())
         return push(old, token)
     }
+    fn first_batch(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
+        let next = unique(seen, token, i)
+        emit(topics: ['token_bound', token], data: empty_map())
+        return next
+    }
     pub fn bind_tokens(tokens: Vec<Address>) {
         let old = linked_tokens()
         check len(old) + len(tokens) <= 75 else MaxTokensReached
-        let checked = fold(tokens, empty_vec::<Address>(), unique)
-        bound = fold(checked, old, bind)
+        bound = if len(old) == 0 { fold(tokens, old, first_batch) }
+            else { fold(fold(tokens, empty_vec::<Address>(), unique), old, bind) }
     }
     pub fn unbind_token(token: Address) {
         let old = linked_tokens()

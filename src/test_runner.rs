@@ -2,6 +2,8 @@
 //! Compare XDR values, not object handles (even two equal strings can have
 //! different handles). Each test has a separate ledger and mock registry.
 mod eval;
+#[cfg(test)]
+mod meter;
 use crate::{
     compile_for_protocol,
     syntax::{self, Expr},
@@ -117,6 +119,8 @@ impl ContractFunctionSet for Mock {
 }
 
 struct Test<'a> {
+    #[cfg(test)]
+    calls: Vec<meter::Call>,
     h: Host,
     protocol: u32,
     root: &'a Path,
@@ -192,6 +196,12 @@ impl Test<'_> {
         catch: bool,
     ) -> Result<ScVal> {
         let h = &self.h;
+        #[cfg(test)]
+        let implementation = if id == &self.current && name != "__constructor" {
+            meter::implementation(h, id)?
+        } else {
+            None
+        };
         let result = if name == "__constructor" {
             self.install(id, self.wasm, args)?.map(|_| Val::VOID.into())
         } else {
@@ -203,6 +213,24 @@ impl Test<'_> {
                 h.call(target, Symbol::try_from_val(h, &name).map_err(err)?, args)
             }
         };
+        #[cfg(test)]
+        if let Some(implementation) = implementation {
+            let cpu = h
+                .get_last_invocation_resources()
+                .ok_or("missing meter")?
+                .instructions;
+            self.calls.push(meter::Call {
+                implementation,
+                name: name.to_owned(),
+                args: args.to_vec(),
+                outcome: ScVal::try_from_val(
+                    h,
+                    &result.as_ref().copied().unwrap_or_else(|e| e.error.into()),
+                )
+                .map_err(err)?,
+                cpu,
+            });
+        }
         self.events.clear();
         for e in h.get_contract_events().map_err(err)?.0 {
             if e.failed_call || e.event.type_ != ContractEventType::Contract {
@@ -387,6 +415,8 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
         }
         let h = fresh()?;
         let mut t = Test {
+            #[cfg(test)]
+            calls: vec![],
             h,
             protocol,
             root,

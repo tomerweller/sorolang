@@ -234,6 +234,14 @@ def fromBE (bs : Bytes) : SoroM Int := do
   if bs.length != 32 then throw .host
   return bs.foldl (fun n b => 256*n + Int.ofNat b.toNat) 0
 
+def base64url32 (data : Bytes) : Bytes :=
+  let alphabet := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".toUTF8.data
+  (List.range 43).map fun i =>
+    let bit := i * 6
+    let j := bit / 8
+    let word := (data[j]?.getD 0).toNat * 256 + (data[j+1]?.getD 0).toNat
+    alphabet[(word / 2^(10 - bit % 8)) % 64]!
+
 def foldM (xs : List β) (init : α) (f : α → β → Int → SoroM α) : SoroM α :=
   xs.zipIdx.foldlM (fun a p => f a p.1 p.2) init
 

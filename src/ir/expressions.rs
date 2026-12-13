@@ -293,6 +293,8 @@ impl Checker<'_> {
                 let elem = if op == "@repeat" {
                     expect(&vec, "u32", at)?;
                     None
+                } else if vec == "Bytes" {
+                    Some("u32")
                 } else {
                     Some(element(&vec).ok_or((at, "expected vector".into()))?)
                 };
@@ -324,8 +326,9 @@ impl Checker<'_> {
             "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@upgrade" | "@deploy"
             | "@sqrt" | "@pair" | "@verify_ed25519" | "@verify_secp256r1" | "@strkey"
             | "@bytes" | "@concat" | "@keccak256" | "@bls_hash_g2" | "@bls_pairing" | "@slice"
-            | "@from_be" | "@to_be" | "@wrapping_add" | "@g1_add" | "@g1_mul" | "@bn_pairing"
-            | "@reverse" | "@byte_at" | "@set_byte" | "@vec_set" | "@index_of" => {
+            | "@from_be" | "@to_be" | "@wrapping_add" | "@g1_add" | "@g1_mul" | "@g1_neg"
+            | "@bn_pairing" | "@base64url32" | "@reverse" | "@byte_at" | "@set_byte"
+            | "@vec_set" | "@index_of" => {
                 let types = a
                     .iter_mut()
                     .map(|arg| self.expr(arg))
@@ -340,6 +343,7 @@ impl Checker<'_> {
                     ("@slice", ["Bytes", "u32", "u32"]) => "Bytes".into(),
                     ("@slice", [v, "u32", "u32"]) if element(v).is_some() => v.to_string(),
                     ("@reverse", ["Bytes"]) => "Bytes".into(),
+                    ("@base64url32", ["Bytes32"]) => "Bytes".into(),
                     ("@byte_at", ["Bytes", "u32"]) => "u32".into(),
                     ("@set_byte", ["Bytes", "u32", "u32"]) => "Bytes".into(),
                     ("@vec_set", [v, "u32", item]) if element(v) == Some(*item) => (*v).into(),
@@ -353,6 +357,7 @@ impl Checker<'_> {
                         x.to_string()
                     }
                     ("@g1_mul", [x @ ("Bytes64" | "Bytes96"), "u256"]) => x.to_string(),
+                    ("@g1_neg", [x @ ("Bytes64" | "Bytes96")]) => x.to_string(),
                     ("@contains", [v, t]) if element(v) == Some(*t) => "bool".into(),
                     ("@index_of", [v, t]) if element(v) == Some(*t) => "Option<u32>".into(),
                     ("@get", [v, "u32"]) if element(v).is_some() => element(v).unwrap().into(),
