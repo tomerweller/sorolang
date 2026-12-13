@@ -79,9 +79,13 @@ fn measure(
 #[test]
 #[ignore = "requires optimized WASMs from conformance/replay.py"]
 fn paired_invocations() {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
-    let mut regressions = vec![];
-    let mut total = 0;
+    let mut prepared = vec![];
+    let mut work = vec![];
     for inventory in ["oz", "stellar"] {
         let text = std::fs::read_to_string(format!("conformance/{inventory}-tests.txt")).unwrap();
         for line in text.lines().filter(|l| !l.starts_with(' ')) {
@@ -99,46 +103,80 @@ fn paired_invocations() {
             let soro = compile_contract(contract, protocol).unwrap();
             let rust = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
                 .unwrap_or_else(|e| panic!("{case}: run conformance/replay.py first: {e}"));
+            let case_idx = prepared.len();
+            let prefix = format!("{case}::");
+            prepared.push((
+                (*case).to_string(),
+                path.parent().unwrap().to_path_buf(),
+                protocol,
+                soro,
+                rust,
+            ));
             for (name, fixture, checks) in tests {
-                if !name.trim_matches('"').starts_with(&format!("{case}::")) {
+                if !name.trim_matches('"').starts_with(&prefix) || fixture.is_some() {
                     continue;
                 }
-                if fixture.is_some() {
-                    continue;
-                }
-                let run = |wasm: &[u8]| {
-                    measure(
-                        wasm,
-                        path.parent().unwrap(),
-                        protocol,
-                        case,
-                        &soro.schema,
-                        &checks,
-                    )
-                };
-                let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
-                let b = run(&rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
-                assert_eq!(a.len(), b.len());
-                for (i, (x, y)) in a.iter().zip(&b).enumerate() {
-                    assert_eq!(
-                        (&x.name, &x.args, &x.outcome),
-                        (&y.name, &y.args, &y.outcome),
-                        "{case} {name} #{i}"
-                    );
-                    // After an upgrade both sides can be running the same
-                    // fixture. That is not a Rust/Soro comparison.
-                    if x.implementation == y.implementation {
-                        continue;
-                    }
-                    let row = format!("{case} {name} #{i} {} {} {}", x.name, x.cpu, y.cpu);
-                    println!("PAIRED {row}");
-                    total += 1;
-                    if x.cpu > y.cpu {
-                        regressions.push(row);
-                    }
-                }
+                work.push((case_idx, name, checks));
             }
         }
+    }
+    let workers = std::thread::available_parallelism()
+        .map_or(4, usize::from)
+        .min(16)
+        .min(work.len().max(1));
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(vec![None; work.len()]);
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            let prepared = &prepared;
+            let work = &work;
+            let next = &next;
+            let results = &results;
+            s.spawn(move || {
+                loop {
+                    let idx = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((case_idx, name, checks)) = work.get(idx) else {
+                        break;
+                    };
+                    let (case, root, protocol, soro, rust) = &prepared[*case_idx];
+                    let run =
+                        |wasm: &[u8]| measure(wasm, root, *protocol, case, &soro.schema, checks);
+                    let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
+                    let b = run(rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
+                    assert_eq!(a.len(), b.len());
+                    let mut rows = vec![];
+                    let mut regressions = vec![];
+                    for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                        assert_eq!(
+                            (&x.name, &x.args, &x.outcome),
+                            (&y.name, &y.args, &y.outcome),
+                            "{case} {name} #{i}"
+                        );
+                        // After an upgrade both sides can be running the same
+                        // fixture. That is not a Rust/Soro comparison.
+                        if x.implementation == y.implementation {
+                            continue;
+                        }
+                        let row = format!("{case} {name} #{i} {} {} {}", x.name, x.cpu, y.cpu);
+                        if x.cpu > y.cpu {
+                            regressions.push(row.clone());
+                        }
+                        rows.push(row);
+                    }
+                    results.lock().unwrap()[idx] = Some((rows, regressions));
+                }
+            });
+        }
+    });
+    let mut regressions = vec![];
+    let mut total = 0;
+    for slot in results.into_inner().unwrap() {
+        let (rows, bad) = slot.unwrap();
+        for row in rows {
+            println!("PAIRED {row}");
+            total += 1;
+        }
+        regressions.extend(bad);
     }
     println!("Measured {total} calls, {} regressions", regressions.len());
     assert!(total > 0, "no matching calls");

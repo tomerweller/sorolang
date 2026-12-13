@@ -165,7 +165,8 @@ SDK-only checks and newly generated property-test inputs.
 ## Replaying upstream tests
 
 Run `python3 conformance/replay.py` with the same tools, or pass `stellar` or
-`oz` for just one suite. `STELLAR_SOURCE` and `OZ_SOURCE` can point to local
+`oz` for just one suite. Pass `--rebuild-reference` to force rebuilding cached
+upstream reference WASMs (`build.py` and `correctness/generate.py` accept `--force`). `STELLAR_SOURCE` and `OZ_SOURCE` can point to local
 Git clones containing the pinned revisions. The runner extracts clean archives,
 builds each optimized Rust reference, checks the Soro size ceiling, then runs
 the original Rust clients and tests with Soro WASM registrations and imports.

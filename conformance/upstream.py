@@ -17,6 +17,25 @@ REPOS = {
 PINS = {**REPOS, "blend": ("blend-capital/blend-contracts-v2", "c19abee5b9be4f49e0cda9057e87d343e5dcc095")}
 
 
+def ensure_source(key, source=None):
+    default = {"stellar": "upstream", "blend": "blend-v2"}.get(key, key)
+    source = Path(source) if source else Path(os.getenv(key.upper() + "_SOURCE", REFERENCE / default))
+    repo, revision = PINS[key]
+    if not source.exists():
+        source.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+        subprocess.run(["git", "remote", "add", "origin", f"https://github.com/{repo}.git"], cwd=source, check=True)
+        subprocess.run(["git", "fetch", "--depth=1", "origin", revision], cwd=source, check=True)
+        subprocess.run(["git", "checkout", "--detach", "-q", "FETCH_HEAD"], cwd=source, check=True)
+    return source_tree(key, source)
+
+
+def tool_stamp(*parts):
+    rustc = subprocess.check_output(["rustc", "--version"], text=True).strip()
+    stellar = subprocess.check_output(["stellar", "--version"], text=True).strip()
+    return "\n".join([rustc, stellar, *map(str, parts)]) + "\n"
+
+
 def source_tree(key, source=None):
     default = {"stellar": "upstream", "blend": "blend-v2"}.get(key, key)
     source = source or Path(os.getenv(key.upper() + "_SOURCE", REFERENCE / default))

@@ -6,9 +6,11 @@ import subprocess
 import sys
 import tomllib
 
-from upstream import REFERENCE as ROOT, REPOS, STELLAR_MODULES, source_tree
+from upstream import REFERENCE as ROOT, REPOS, STELLAR_MODULES, ensure_source, tool_stamp
 
-SRC = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "upstream"
+force = "--force" in sys.argv[1:]
+args = [a for a in sys.argv[1:] if a != "--force"]
+SRC = ensure_source("stellar", Path(args[0]).resolve() if args else None)
 
 
 def run(*args):
@@ -16,11 +18,11 @@ def run(*args):
 
 
 ROOT.mkdir(parents=True, exist_ok=True)
-if not SRC.exists():
-    repo, revision = REPOS["stellar"]
-    run("git", "clone", f"https://github.com/{repo}.git", SRC)
-    run("git", "-C", SRC, "checkout", "--detach", revision)
-source_tree("stellar", SRC)
+stamp_path = ROOT / ".stellar-build-stamp"
+stamp = tool_stamp(REPOS["stellar"][1], *STELLAR_MODULES)
+outputs = [ROOT / (case.split("/")[-1] + ".wasm") for case in STELLAR_MODULES]
+if not force and stamp_path.exists() and stamp_path.read_text() == stamp and all(p.exists() for p in outputs):
+    sys.exit(0)
 os.environ["CARGO_TARGET_DIR"] = str(ROOT / "build")
 for case in STELLAR_MODULES:
     manifest = SRC / case / "Cargo.toml"
@@ -34,3 +36,4 @@ for case in STELLAR_MODULES:
         dest = manifest.parent / "target/wasm32v1-none/release"
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wasm, dest / wasm.name)
+stamp_path.write_text(stamp)

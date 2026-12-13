@@ -16,7 +16,7 @@ from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
-from upstream import ROOT, REFERENCE as OUT, REPOS
+from upstream import ROOT, REFERENCE as OUT, REPOS, ensure_source, tool_stamp
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
@@ -134,10 +134,10 @@ def run(*cmd, **kw):
 
 
 def checkout(key, source, tree):
-    repo, rev = REPOS[key]
-    if not source.exists():
-        run("git", "clone", "--no-checkout", f"https://github.com/{repo}.git", source)
-        run("git", "-C", source, "checkout", "--detach", rev)
+    _, rev = REPOS[key]
+    source = ensure_source(key, source)
+    shutil.rmtree(tree, ignore_errors=True)
+    tree.mkdir(parents=True)
     # Never patch the developer's checkout or bring in untracked test sources.
     with tempfile.TemporaryFile() as archive:
         run("git", "-C", source, "archive", rev, stdout=archive)
@@ -284,7 +284,7 @@ def votes_tests(tree, crate):
         lib.write("\n#[cfg(test)] mod package_votes;\n")
 
 
-def replay(tree, case, name, symbol):
+def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
     crate = tree / case
     manifest = crate / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
@@ -309,8 +309,14 @@ def replay(tree, case, name, symbol):
             bindings["Contract"+letter.upper()] = child.with_suffix(".wasm")
     reference = tree / "soro/reference" / artifact
     reference.parent.mkdir(exist_ok=True)
-    run("stellar", "contract", "build", "--locked", "--manifest-path", manifest,
-        "--out-dir", reference.parent, "-q")
+    retained = OUT / "matched" / case / "reference.wasm"
+    if cached_reference and retained.exists():
+        shutil.copyfile(retained, reference)
+    else:
+        run("stellar", "contract", "build", "--locked", "--manifest-path", manifest,
+            "--out-dir", reference.parent, "-q", env=build_env)
+        retained.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(reference, retained)
     run("wasm-tools", "validate", reference)
     for wasm in {binary, *bindings.values()}:
         run("wasm-tools", "validate", wasm)
@@ -320,10 +326,6 @@ def replay(tree, case, name, symbol):
     b = reference.stat().st_size
     if a > b:
         raise SystemExit(f"{case}: Soro {a} > Rust {b}")
-    # Keep the exact optimized artifact, not Cargo's pre-optimization output.
-    retained = OUT / "matched" / case / "reference.wasm"
-    retained.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(reference, retained)
     print(f"SIZE {case} {a} {b}", flush=True)
     # Private package tests expose individual helpers by name. Expand only
     # the disposable fixture source, after measuring the production binary.
@@ -450,24 +452,41 @@ def replay(tree, case, name, symbol):
     return sorted(tests)
 
 
-def replay_suite(tree, key):
+def replay_suite(tree, key, rebuild_reference=False):
     # Independent workspaces can reuse a package name and version (for
-    # example, deep_contract_auth and deployer/deployer). A shared Cargo
-    # target can then return the previous crate's release WASM as fresh.
-    shared = os.environ["CARGO_TARGET_DIR"]
+    # example, deep_contract_auth and deployer/deployer). Isolate only the
+    # release WASM build so cargo test still reuses compiled host dependencies.
+    saved = {k: os.environ.get(k) for k in (
+        "CARGO_TARGET_DIR", "CARGO_PROFILE_DEV_DEBUG",
+        "CARGO_PROFILE_TEST_DEBUG", "CARGO_INCREMENTAL",
+    )}
+    shared = str(OUT / f"replay-build-{key}")
+    os.environ["CARGO_TARGET_DIR"] = shared
+    os.environ.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
+    os.environ.setdefault("CARGO_PROFILE_TEST_DEBUG", "0")
+    os.environ.setdefault("CARGO_INCREMENTAL", "0")
+    stamp_path = OUT / "matched" / f".stamp-{key}"
+    stamp = tool_stamp(REPOS[key][1])
+    cached = not rebuild_reference and stamp_path.exists() and stamp_path.read_text() == stamp
     packages = set()
     results = {}
     try:
         for case, name, symbol in CASES[key]:
             package = tomllib.loads((tree / case / "Cargo.toml").read_text())["package"]
             artifact = package["name"].replace("-", "_")
-            os.environ["CARGO_TARGET_DIR"] = (
-                str(OUT / "replay-isolated" / key / case) if artifact in packages else shared
-            )
+            build_env = None
+            if artifact in packages:
+                build_env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / "replay-isolated" / key / case))
             packages.add(artifact)
-            results[case] = (name, replay(tree, case, name, symbol))
+            results[case] = (name, replay(tree, case, name, symbol, cached_reference=cached, build_env=build_env))
+        stamp_path.parent.mkdir(parents=True, exist_ok=True)
+        stamp_path.write_text(stamp)
     finally:
-        os.environ["CARGO_TARGET_DIR"] = shared
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     return results
 
 
@@ -495,13 +514,14 @@ if __name__ == "__main__":
     os.chdir(ROOT)
     OUT.mkdir(parents=True, exist_ok=True)
     run("cargo", "build", "--locked")
-    os.environ["CARGO_TARGET_DIR"] = str(OUT / "replay-build")
+    flags = {"--update", "--rebuild-reference"}
     update = "--update" in sys.argv[1:]
-    for key in [arg for arg in sys.argv[1:] if arg != "--update"] or REPOS:
+    rebuild_reference = "--rebuild-reference" in sys.argv[1:]
+    for key in [arg for arg in sys.argv[1:] if arg not in flags] or REPOS:
         source = Path(os.getenv(key.upper() + "_SOURCE", OUT / ("upstream" if key == "stellar" else key)))
-        with tempfile.TemporaryDirectory(dir=OUT) as tmp:
-            checkout(key, source, tmp)
-            tree = Path(tmp)
+        tree = OUT / "replay-tree" / key
+        try:
+            checkout(key, source, tree)
             # Never read stale local WASMs or overwrite a developer's build.
             for folder in ("examples", "packages"):
                 shutil.copytree(ROOT / folder, tree / "soro" / folder,
@@ -509,10 +529,12 @@ if __name__ == "__main__":
             # Package-level helper contracts are built inside the SDK workspace.
             if key == "oz":
                 (tree / "packages/openzeppelin").symlink_to(tree / "soro/packages/openzeppelin")
-            results = replay_suite(tree, key)
+            results = replay_suite(tree, key, rebuild_reference=rebuild_reference)
             report = inventory(tree, key, results)
             path = ROOT / f"conformance/{key}-tests.txt"
             if update:
                 path.write_text(report)
             elif report != path.read_text():
                 raise SystemExit(f"{key}: upstream coverage changed; review before --update")
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)

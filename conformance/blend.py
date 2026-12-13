@@ -11,9 +11,12 @@ for name, digest in {
     "pool": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
     "backstop": "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2",
 }.items():
+    dest = out / f"blend_{name.removeprefix('pool-')}.wasm"
+    if dest.exists() and sha256(dest.read_bytes()).hexdigest() == digest:
+        continue
     url = f"{base}/v2.0.0_{name}_cli22.0.1/{name}_v2.0.0.wasm"
     with urlopen(url, timeout=60) as response:
         data = response.read()
     if sha256(data).hexdigest() != digest:
         raise SystemExit(f"unexpected digest: {name}")
-    (out / f"blend_{name.removeprefix('pool-')}.wasm").write_bytes(data)
+    dest.write_bytes(data)
