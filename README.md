@@ -19,7 +19,7 @@ Median reductions against Soroban Rust across 99 matched contracts and 3548 mete
 
 Size, source and CPU measurements cover Stellar, OpenZeppelin and Blend. Source counts exclude imported libraries on both sides. CPU measures modeled work on the same Soroban host, not fees or elapsed time.
 
-**Build time:** After a source edit, median time to produce WASM was **0.41–0.70 ms** with Soro and **162–290 ms** with the Rust SDK across five contracts on one Linux workstation. [See per-contract timings and reproduce the benchmark](conformance/README.md#contract-build-times).
+For CLI performance, see the [build-time measurements and reproduction steps](conformance/README.md#contract-build-times).
 
 ## Quickstart
 
@@ -118,7 +118,7 @@ Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/
 
 ## Working on Soro
 
-The compiler is written in Rust. Run `cargo test --locked` from the repository root to test it. To inspect a minimal example of direct WASM generation, run `cargo run --locked --example answer` and examine `answer.wasm`.
+The compiler is written in Rust. Run `cargo test --locked` from the repository root, then [choose local checks for your change](tests/README.md#choose-local-checks). To inspect a minimal example of direct WASM generation, run `cargo run --locked --example answer` and examine `answer.wasm`.
 
 | Area | Where to work |
 | --- | --- |

@@ -4,6 +4,9 @@ Soro is experimental. Backward compatibility is not a priority. Prefer a
 smaller, clearer design over compatibility aliases or shims. When changing
 an API or syntax, update affected libraries, examples, tests and documentation.
 
+Use the [change-specific checks](tests/README.md#choose-local-checks) before
+pushing. Put example tests in adjacent `.test.soro` files so CI discovers them.
+
 # Merging changes
 
 Agents may merge their completed changes automatically, including into `main`,

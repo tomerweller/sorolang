@@ -54,11 +54,10 @@ compiler-derived built-in scopes and Ledger Ink token colors for both themes.
 
 ## Updating Soro vs. Rust
 
-Follow the [benchmark instructions](../conformance/README.md) to rebuild
-the pinned modules and run `python3 conformance/report.py` from the repository
-root. Commit the resulting `conformance/RESULTS.md`, `conformance/benchmarks.json`,
-README table and Rust examples license together. CI regenerates and compares
-these files. The site builds from this snapshot without fetching upstream code.
+Follow the [full comparison refresh](../conformance/README.md#refresh-the-comparison).
+`report.py` updates the Stellar traces; `status.py` uses the replay log to
+update the cross-suite results and root README. Commit the snapshots together.
+The site builds from these files without fetching upstream code.
 The five Rust examples are from Stellar's Apache-2.0-licensed
 [soroban-examples](https://github.com/stellar/soroban-examples); the JSON
 records the revision, and the site links to the corresponding sources.

@@ -17,8 +17,20 @@ fn check_dir(dir: &std::path::Path) {
             continue;
         }
         let src = std::fs::read_to_string(&path).unwrap();
-        let wasm = soro::compile(&src).unwrap_or_else(|err| panic!("{}:{err}", path.display()));
+        assert!(
+            !src.lines().any(|line| line
+                .trim_start()
+                .strip_prefix("test")
+                .is_some_and(|rest| rest.trim_start().starts_with('"'))),
+            "{}: move inline tests to {} for discovery",
+            path.display(),
+            path.with_extension("test.soro").display()
+        );
+        let source = soro::Source::new(&src, dir);
+        let wasm = source
+            .compile(30)
+            .unwrap_or_else(|err| panic!("{}:{err}", path.display()));
         wasmparser::validate(&wasm).unwrap();
-        assert_eq!(wasm, soro::compile(&src).unwrap());
+        assert_eq!(wasm, source.compile(30).unwrap());
     }
 }
