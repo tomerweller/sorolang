@@ -196,20 +196,14 @@ impl Checker<'_> {
             }
             "@some" if a.len() == 1 => {
                 let t = self.expr(&mut a[0])?;
-                if !matches!(
-                    t.as_str(),
-                    "Address" | "u32" | "i128" | "Symbol" | "String" | "bool"
-                ) && !self.c.records.contains_key(&t)
-                {
+                if !option_element(self.c, &t) {
                     return Err((at, "unsupported option element".into()));
                 }
                 (Builtin, format!("Option<{t}>"))
             }
             _ if op.starts_with("@none$") && a.is_empty() => {
                 let t = &op[6..];
-                if !matches!(t, "Address" | "u32" | "i128" | "Symbol" | "String" | "bool")
-                    && !self.c.records.contains_key(t)
-                {
+                if !option_element(self.c, t) {
                     return Err((at, "unsupported option element".into()));
                 }
                 (Builtin, format!("Option<{t}>"))
@@ -861,11 +855,20 @@ fn reserved(n: &str) -> bool {
             | "max_live_until_ledger"
     )
 }
+fn option_element(c: &Contract, t: &str) -> bool {
+    matches!(t, "Address" | "u32" | "i128" | "Symbol" | "String" | "bool")
+        || c.records.contains_key(t)
+        || byte_length(t).is_some()
+        || element(t).is_some_and(|item| element(item).is_none() && valid_type(c, item))
+}
 fn valid_type(c: &Contract, t: &str) -> bool {
     let valid_element = |t: &str| {
         let t = element(t)
             .map(|inner| element(inner).unwrap_or(inner))
-            .or_else(|| t.strip_prefix("Option<")?.strip_suffix('>'))
+            .or_else(|| {
+                let inner = t.strip_prefix("Option<")?.strip_suffix('>')?;
+                Some(element(inner).unwrap_or(inner))
+            })
             .unwrap_or(t);
         matches!(
             t,

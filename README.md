@@ -75,7 +75,7 @@ Run these commands from the directory containing `main.soro`, or pass a `.soro` 
 | `soro lean-host` | Print the shared `SoroHost` module. Takes no file argument. |
 | `soro lean-assumptions` | List model assumptions and dependencies, including calls to external contracts. |
 
-The local test runner supports zero-argument deployment and `u32`, `i128`, and `bool` literals. For constructors with arguments, account authorization, events, and multi-contract tests, see the [SDK integration tests](tests/conformance.rs).
+`soro test examples/tallies.soro` runs the [tests beside the contract](examples/tallies.test.soro). Pass the contract path, not the `.test.soro` file. [Native Soro tests](conformance/README.md#native-soro-tests) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage, and check events. Run `cargo test --locked --test upstream` to execute the imported cases without downloading upstream projects.
 
 ## Examples
 

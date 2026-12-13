@@ -1,0 +1,42 @@
+protocol 28
+
+test "examples/fungible-capped::test::mint_exact_cap" {
+    mock_auth()
+    assert init(1000i128) == unit
+    assert mint(address(2), 1000i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 1000i128)))
+    assert balance(address(2)) == 1000i128
+    assert total_supply() == 1000i128
+}
+
+test "examples/fungible-capped::test::mint_exceeds_cap" {
+    mock_auth()
+    assert init(1000i128) == unit
+    assert fails(mint(address(2), 1001i128)) == error(106)
+}
+
+test "examples/fungible-capped::test::mint_multiple_exceeds_cap" {
+    mock_auth()
+    assert init(1000i128) == unit
+    assert mint(address(2), 600i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 600i128)))
+    assert balance(address(2)) == 600i128
+    assert total_supply() == 600i128
+    assert fails(mint(address(2), 500i128)) == error(106)
+}
+
+test "examples/fungible-capped::test::mint_under_cap" {
+    mock_auth()
+    assert init(1000i128) == unit
+    assert mint(address(2), 500i128) == unit
+    assert events() == vec(vec(self, vec('mint', address(2)), map('amount', 500i128)))
+    assert balance(address(2)) == 500i128
+    assert total_supply() == 500i128
+    assert cap() == 1000i128
+}
+
+test "examples/fungible-capped::test::test_token_interface" {
+    mock_auth()
+    assert init(1000i128) == unit
+    assert balance(address(2)) == 0i128
+}

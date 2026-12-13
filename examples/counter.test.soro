@@ -1,0 +1,15 @@
+test "increment::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert increment() == 1
+    assert increment() == 2
+    assert increment() == 3
+}
+
+test "increment_with_fuzz::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert increment() == 1
+    assert increment() == 2
+    assert increment() == 3
+}
