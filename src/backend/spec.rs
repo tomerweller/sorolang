@@ -2,19 +2,21 @@
 use super::*;
 pub(super) fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
     Ok(match name {
-        _ if name.starts_with("Tuple<") => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
-            value_types: name[6..name.len() - 1]
-                .split(',')
-                .map(|field| ty(c, field, at))
-                .collect::<Result<Vec<_>>>()?
-                .try_into()
-                .map_err(|_| (at, "tuple too large".into()))?,
-        })),
-        _ if name.starts_with("Option<") => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
-            value_type: Box::new(ty(c, &name[7..name.len() - 1], at)?),
-        })),
-        _ if crate::ir::map_types(name).is_some() => {
-            let (key, value) = crate::ir::map_types(name).unwrap();
+        _ if let Some(fields) = crate::ir::tuple_fields(name) => {
+            ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
+                value_types: fields
+                    .map(|field| ty(c, field, at))
+                    .collect::<Result<Vec<_>>>()?
+                    .try_into()
+                    .map_err(|_| (at, "tuple too large".into()))?,
+            }))
+        }
+        _ if let Some(inner) = crate::ir::option_inner(name) => {
+            ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
+                value_type: Box::new(ty(c, inner, at)?),
+            }))
+        }
+        _ if let Some((key, value)) = crate::ir::map_types(name) => {
             ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
                 key_type: Box::new(ty(c, key, at)?),
                 value_type: Box::new(ty(c, value, at)?),

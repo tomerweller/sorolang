@@ -1,6 +1,26 @@
 use super::*;
 
+fn val(x: usize) -> I<'static> {
+    I::I64Const(((x as i64) << 32) | 4)
+}
+
+fn mem(offset: usize) -> MemArg {
+    MemArg {
+        offset: offset as u64,
+        align: 0,
+        target: MemArgTarget::Memory(0),
+        ordering: None,
+    }
+}
+
 impl Lower<'_> {
+    fn byte_literal(&mut self, data: impl IntoIterator<Item = u8>) {
+        let offset = self.literals.len();
+        self.literals.extend(data);
+        self.seq([val(offset), val(self.literals.len() - offset)]);
+        self.host("bytes_new_from_linear_memory");
+    }
+
     pub(super) fn builtin(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
         match e.op.as_str() {
@@ -14,26 +34,16 @@ impl Lower<'_> {
                 .find(|(name, _)| op.strip_prefix('@') == Some(*name)) =>
             {
                 // Only include the matrices in contracts using this preset.
-                let offset = self.literals.len();
-                self.literals.extend_from_slice(data);
-                for n in [offset, data.len()] {
-                    self.push(I::I64Const(((n as i64) << 32) | 4));
-                }
-                self.host("bytes_new_from_linear_memory");
+                self.byte_literal(data.iter().copied());
                 self.host("deserialize_from_bytes");
             }
             "@hex" => {
                 let digits = a[0].op.trim_matches('"');
-                let offset = self.literals.len();
-                self.literals.extend(
+                self.byte_literal(
                     (0..digits.len())
                         .step_by(2)
                         .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap()),
                 );
-                for n in [offset, digits.len() / 2] {
-                    self.push(I::I64Const(((n as i64) << 32) | 4));
-                }
-                self.host("bytes_new_from_linear_memory");
             }
             "@wrapping_add" => {
                 let (x, y, sum) = (self.slot(), self.slot(), self.slot());
@@ -568,13 +578,6 @@ impl Lower<'_> {
         let output = input + 33;
         self.literals.resize(output + 43, 0xff);
         self.literals[input + 32] = 0;
-        let val = |x: usize| I::I64Const(((x as i64) << 32) | 4);
-        let mem = |offset: usize| MemArg {
-            offset: offset as u64,
-            align: 0,
-            target: MemArgTarget::Memory(0),
-            ordering: None,
-        };
         let (i, bit, j) = (self.slot(), self.slot(), self.slot());
         self.seq([val(0), val(input), val(32)]);
         self.host("bytes_copy_to_linear_memory");
@@ -644,7 +647,7 @@ impl Lower<'_> {
             I::If(BlockType::Empty),
             I::LocalGet(items),
             I::LocalGet(index),
-            I::I64Const(((pos as i64) << 32) | 4),
+            val(pos),
             I::LocalGet(limit),
             I::LocalGet(index),
             I::I64Sub,
@@ -663,12 +666,7 @@ impl Lower<'_> {
             I::End,
             I::LocalGet(offset),
             I::I32WrapI64,
-            I::I64Load8U(MemArg {
-                offset: pos as u64,
-                align: 0,
-                target: MemArgTarget::Memory(0),
-                ordering: None,
-            }),
+            I::I64Load8U(mem(pos)),
             I::I64Const(32),
             I::I64Shl,
             I::I64Const(4),
@@ -691,13 +689,6 @@ impl Lower<'_> {
             .extend((0..n).map(|i| u8::from_str_radix(&modulus[2 * i..2 * i + 2], 16).unwrap()));
         let buf = p + n;
         self.literals.resize(buf + 2 * n, 0xff);
-        let val = |x: usize| I::I64Const(((x as i64) << 32) | 4);
-        let mem = |offset: usize| MemArg {
-            offset: offset as u64,
-            align: 0,
-            target: MemArgTarget::Memory(0),
-            ordering: None,
-        };
         let (original, i, diff, any, nonzero) = (
             self.slot(),
             self.slot(),

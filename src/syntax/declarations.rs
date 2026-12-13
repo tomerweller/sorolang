@@ -251,39 +251,8 @@ impl Parser<'_> {
                 if c.records.contains_key(&n)
                     || c.enums.contains_key(&n)
                     || c.schemas.contains_key(&n)
-                    || crate::ir::byte_length(&n).is_some()
-                    || matches!(
-                        n.as_str(),
-                        "bool"
-                            | "i32"
-                            | "i64"
-                            | "u64"
-                            | "u128"
-                            | "i256"
-                            | "u256"
-                            | "Bytes"
-                            | "Val"
-                            | "Unit"
-                            | "BoolMap"
-                            | "Pair"
-                            | "AddressAmount"
-                            | "MuxedAddress"
-                            | "OptionalId"
-                            | "AmountMap"
-                            | "IndexMap"
-                            | "WeightMap"
-                            | "AddressListMap"
-                            | "StringMap"
-                            | "Map"
-                            | "Outcome"
-                            | "u32"
-                            | "i128"
-                            | "Address"
-                            | "Symbol"
-                            | "String"
-                            | "Error"
-                            | "void"
-                    )
+                    || crate::ir::builtin_type(&n)
+                    || matches!(n.as_str(), "Map" | "Outcome" | "Error" | "void")
                 {
                     return Err((at, "duplicate or reserved type".into()));
                 }

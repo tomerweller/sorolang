@@ -2,8 +2,9 @@
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
 mod expressions;
+mod signatures;
 mod types;
-pub use types::{byte_length, element, map_types};
+pub use types::{builtin_type, byte_length, element, map_types, option_inner, tuple_fields};
 use types::{option_element, reserved, valid_type};
 
 #[derive(Debug, Clone, Copy, PartialEq)]

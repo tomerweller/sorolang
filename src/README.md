@@ -51,8 +51,9 @@ directory, use `soro::Source::new(&text, directory).compile(30)` or call
 
 ## Extending the language
 
-For a new built-in, check argument and result types and record effects in
-`ir/expressions.rs`. Implement the corresponding WASM and Lean paths. Exercise both
+Add fixed argument types, results and effects to [the signature table](ir/signatures.rs).
+Use [the expression checker](ir/expressions.rs) for polymorphic operations or
+literal constraints. Implement the corresponding WASM and Lean paths. Exercise both
 valid and rejected calls in the [test suites](../tests/) and document the
 signature and failure behavior in the [reference](../docs/README.md).
 When adding a host dependency, verify the protocol it requires. A successful

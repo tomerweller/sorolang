@@ -137,16 +137,9 @@ impl Parser<'_> {
                     self.need(":")?;
                     self.need("<")?;
                     if op == "empty_map" {
-                        let key = self.ident()?;
-                        self.need(",")?;
-                        let value = if self.token() == "Vec" {
-                            self.type_name()?
-                        } else {
-                            self.ident()?
-                        };
-                        op = format!("empty_map$Map<{key},{value}>");
-                    } else if op == "none" && self.token() == "Vec" {
-                        op = format!("none${}", self.type_name()?);
+                        op = format!("empty_map${}", self.map_type()?);
+                    } else if op == "none" {
+                        op = format!("none${}", self.item_type()?);
                     } else {
                         op = format!("{}${}", op, self.ident()?);
                     }

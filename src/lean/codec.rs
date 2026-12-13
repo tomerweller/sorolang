@@ -86,10 +86,10 @@ fn decode_inner(c: &Contract, t: &str, x: &str, path: &mut Vec<String>) -> Optio
     let pattern = |pat: &str| format!("(match {x} with | {pat} a => some a | _ => none)");
     Some(match t {
         "Val" => format!("some {x}"),
-        _ if let Some(fields) = t.strip_prefix("Tuple<").and_then(|s| s.strip_suffix('>')) => {
+        _ if let Some(fields) = tuple_fields(t) => {
             let mut patterns = vec![];
             let mut values = vec![];
-            for (i, field) in fields.split(',').enumerate() {
+            for (i, field) in fields.enumerate() {
                 let v = format!("{var}_{i}");
                 values.push(format!("(← {})", decoder(c, field, &v, path)?));
                 patterns.push(v);
@@ -130,7 +130,7 @@ fn decode_inner(c: &Contract, t: &str, x: &str, path: &mut Vec<String>) -> Optio
             let body = decoder(c, inner, &var, path)?;
             format!("({x}.elements.bind (fun xs => xs.mapM (fun {var} => {body})))")
         }
-        _ if let Some(inner) = t.strip_prefix("Option<").and_then(|s| s.strip_suffix('>')) => {
+        _ if let Some(inner) = option_inner(t) => {
             let body = decoder(c, inner, &var, path)?;
             format!("({x}.option (fun {var} => {body}))")
         }

@@ -6,7 +6,7 @@ mod host;
 mod types;
 use crate::{
     Result,
-    ir::{Kind, Typed},
+    ir::{Kind, Typed, option_inner, tuple_fields},
     syntax::*,
 };
 use std::{collections::BTreeMap, fmt::Write};
@@ -48,8 +48,8 @@ fn observe(c: &Contract, t: &str, v: &str) -> String {
                 &format!("{v}.1")
             )
         ),
-        _ if let Some(parts) = t.strip_prefix("Tuple<").and_then(|s| s.strip_suffix('>')) => {
-            let fields = parts.split(',').collect::<Vec<_>>();
+        _ if let Some(parts) = tuple_fields(t) => {
+            let fields = parts.collect::<Vec<_>>();
             let xs = fields
                 .iter()
                 .enumerate()
@@ -76,7 +76,7 @@ fn observe(c: &Contract, t: &str, v: &str) -> String {
             "(Val.vector ({v}.map (fun item => {})))",
             observe(c, inner, "item")
         ),
-        _ if let Some(inner) = t.strip_prefix("Option<").and_then(|s| s.strip_suffix('>')) => {
+        _ if let Some(inner) = option_inner(t) => {
             format!(
                 "(match {v} with | none => Val.unit | some item => {})",
                 observe(c, inner, "item")

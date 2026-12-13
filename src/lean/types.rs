@@ -17,29 +17,12 @@ pub(super) fn ty(c: &Contract, t: &str) -> Result<String> {
         "Outcome" if c.enums.contains_key(t) => "Receipt".into(),
         _ if byte_length(t).is_some() => "Bytes".into(),
         _ if let Some(inner) = element(t) => format!("(List {})", ty(c, inner)?),
-        _ if let Some(inner) = t.strip_prefix("Option<").and_then(|s| s.strip_suffix('>')) => {
+        _ if let Some(inner) = option_inner(t) => {
             format!("(Option {})", ty(c, inner)?)
         }
         _ if let Some((k, v)) = map_types(t) => format!("(List ({} × {}))", ty(c, k)?, ty(c, v)?),
-        _ if let Some(parts) = t.strip_prefix("Tuple<").and_then(|s| s.strip_suffix('>')) => {
-            // Inferred tuples may themselves hold tuples or typed maps.
-            let mut depth = 0;
-            let fields = parts
-                .split(|ch| match ch {
-                    '<' => {
-                        depth += 1;
-                        false
-                    }
-                    '>' => {
-                        depth -= 1;
-                        false
-                    }
-                    ',' => depth == 0,
-                    _ => false,
-                })
-                .filter(|p| !p.is_empty())
-                .map(|p| ty(c, p))
-                .collect::<Result<Vec<_>>>()?;
+        _ if let Some(parts) = tuple_fields(t) => {
+            let fields = parts.map(|p| ty(c, p)).collect::<Result<Vec<_>>>()?;
             format!(
                 "({})",
                 if fields.is_empty() {

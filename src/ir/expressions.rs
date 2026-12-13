@@ -6,32 +6,16 @@ impl Checker<'_> {
         let at = e.at;
         let op = e.op.as_str();
         let (kind, t) = match op {
-            "@bn_fr_inv" if a.len() == 1 => {
-                self.typed(&mut a[0], "u256")?;
-                (Builtin, "u256".into())
-            }
-            "@bn_fr_mul" | "@bn_fr_sub" | "@bn_fr_add" if a.len() == 2 => {
-                self.typed(&mut a[0], "u256")?;
-                self.typed(&mut a[1], "u256")?;
-                (Builtin, "u256".into())
-            }
-            "@bls_mds3" | "@bls_rounds3" | "@bn_diag4" | "@bn_rounds4" if a.is_empty() => {
-                (Builtin, "Vec<Val>".into())
-            }
-            "@poseidon" | "@poseidon2" if a.len() == 8 => {
-                for (arg, t) in a.iter_mut().zip([
-                    "Vec<u256>",
-                    "Symbol",
-                    "u32",
-                    "u32",
-                    "u32",
-                    "u32",
-                    "Vec<Val>",
-                    "Vec<Val>",
-                ]) {
-                    self.typed(arg, t)?;
+            _ if let Some((params, result, effect)) =
+                signatures::signature(op).filter(|(params, _, _)| params.len() == a.len()) =>
+            {
+                for (arg, ty) in a.iter_mut().zip(params) {
+                    self.typed(arg, ty)?;
                 }
-                (Builtin, "Vec<u256>".into())
+                if let Some(effect) = effect {
+                    self.effects.insert(effect.into());
+                }
+                (Builtin, result.into())
             }
             "@hex" if a.len() == 1 && a[0].op.starts_with('"') => {
                 self.typed(&mut a[0], "String")?;
@@ -44,53 +28,11 @@ impl Checker<'_> {
                 }
                 (Builtin, format!("Bytes{}", digits.len() / 2))
             }
-            "@delegated_signers" if a.is_empty() => {
-                self.effects.insert("read:delegates".into());
-                (Builtin, "Vec<Address>".into())
-            }
-            "@delegate_auth" if a.len() == 1 => {
-                self.typed(&mut a[0], "Address")?;
-                self.effects.insert("delegate_auth".into());
-                (Builtin, "void".into())
-            }
             "@log" if a.len() == 2 && a[0].op.starts_with('"') => {
                 self.typed(&mut a[0], "String")?;
                 self.expr(&mut a[1])?;
                 self.effects.insert("log".into());
                 (Builtin, "void".into())
-            }
-            "@verify_ml_dsa_65" if a.len() == 4 => {
-                for (arg, ty) in a
-                    .iter_mut()
-                    .zip(["Bytes1952", "Bytes32", "Bytes3309", "Bytes"])
-                {
-                    self.typed(arg, ty)?;
-                }
-                self.effects.insert("trap:signature".into());
-                (Builtin, "void".into())
-            }
-            "@empty_bytes" if a.is_empty() => (Builtin, "Bytes".into()),
-            "@as_u128" if a.len() == 1 => {
-                self.typed(&mut a[0], "i128")?;
-                self.effects.insert("trap:arithmetic".into());
-                (Builtin, "u128".into())
-            }
-            "@leading_zeros" if a.len() == 1 => {
-                self.typed(&mut a[0], "u32")?;
-                (Builtin, "u32".into())
-            }
-            "@bit_or" | "@bit_and" | "@shift_right" if a.len() == 2 => {
-                self.typed(&mut a[0], "u32")?;
-                self.typed(&mut a[1], "u32")?;
-                if op == "@shift_right" {
-                    self.effects.insert("trap:arithmetic".into());
-                }
-                (Builtin, "u32".into())
-            }
-            "@utf8" if a.len() == 1 => {
-                self.typed(&mut a[0], "Bytes")?;
-                self.effects.insert("trap:decode".into());
-                (Builtin, "String".into())
             }
             "@some" if a.len() == 1 => {
                 let t = self.expr(&mut a[0])?;
@@ -110,20 +52,6 @@ impl Checker<'_> {
                 self.expr(&mut a[0])?;
                 (Builtin, "Bytes".into())
             }
-            "@from_xdr" if a.len() == 1 => {
-                self.typed(&mut a[0], "Bytes")?;
-                self.effects.insert("trap:decode".into());
-                (Builtin, "Val".into())
-            }
-            "@is_map" if a.len() == 1 => {
-                self.typed(&mut a[0], "Val")?;
-                (Builtin, "bool".into())
-            }
-            "@sha256" if a.len() == 1 => {
-                self.typed(&mut a[0], "Bytes")?;
-                (Builtin, "Bytes32".into())
-            }
-            "@empty_map" if a.is_empty() => (Builtin, "AmountMap".into()),
             _ if op.starts_with("@empty_map$") && a.is_empty() => {
                 let ty = &op[11..];
                 if !valid_type(self.c, ty) {
@@ -131,40 +59,9 @@ impl Checker<'_> {
                 }
                 (Builtin, ty.into())
             }
-            "@deployed_address" if a.len() == 1 => {
-                self.typed(&mut a[0], "Bytes32")?;
-                (Builtin, "Address".into())
-            }
-            "@empty_indices" if a.is_empty() => (Builtin, "IndexMap".into()),
-            "@empty_weights" if a.is_empty() => (Builtin, "WeightMap".into()),
-            "@empty_address_lists" if a.is_empty() => (Builtin, "AddressListMap".into()),
-            "@as_u64" if a.len() == 1 => {
-                self.typed(&mut a[0], "i128")?;
-                self.effects.insert("trap:arithmetic".into());
-                (Builtin, "u64".into())
-            }
-            "@authorize_calls" if a.len() == 1 => {
-                self.typed(&mut a[0], "Vec<Val>")?;
-                self.effects.insert("authorize_calls".into());
-                (Builtin, "void".into())
-            }
-            "@invoke" if a.len() == 3 => {
-                self.typed(&mut a[0], "Address")?;
-                self.typed(&mut a[1], "Symbol")?;
-                self.typed(&mut a[2], "Vec<Val>")?;
-                self.effects.insert("call:dynamic".into());
-                (Builtin, "Val".into())
-            }
-            "@is_i128" | "@is_bool" if a.len() == 1 => {
-                self.typed(&mut a[0], "Val")?;
-                (Builtin, "bool".into())
-            }
             "@is_some" | "@unwrap" if a.len() == 1 => {
                 let opt = self.expr(&mut a[0])?;
-                let inner = opt
-                    .strip_prefix("Option<")
-                    .and_then(|s| s.strip_suffix('>'))
-                    .ok_or((at, "expected option".into()))?;
+                let inner = option_inner(&opt).ok_or((at, "expected option".into()))?;
                 if op == "@unwrap" {
                     self.effects.insert("trap:unwrap".into());
                     (Builtin, inner.into())
@@ -177,11 +74,6 @@ impl Checker<'_> {
                 let (key, _) = map_types(&map).ok_or((at, "expected map".into()))?;
                 (Builtin, format!("Vec<{key}>"))
             }
-            "@erase" if a.len() == 2 => {
-                self.typed(&mut a[0], "IndexMap")?;
-                self.typed(&mut a[1], "u32")?;
-                (Builtin, "IndexMap".into())
-            }
             "@values" => {
                 for arg in a {
                     self.expr(arg)?;
@@ -192,13 +84,6 @@ impl Checker<'_> {
                 if !matches!(self.expr(&mut a[0])?.as_str(), "u32" | "u64") {
                     return Err((at, "wide expects u32 or u64".into()));
                 }
-                (Builtin, "i128".into())
-            }
-            "@mul_div" | "@mul_rem" if a.len() == 3 => {
-                for arg in a {
-                    self.typed(arg, "i128")?;
-                }
-                self.effects.insert("trap:arithmetic".into());
                 (Builtin, "i128".into())
             }
             _ if op.starts_with("@empty_vec$") && a.is_empty() => {
@@ -222,22 +107,14 @@ impl Checker<'_> {
                 )?;
                 (Builtin, vector)
             }
-            "@plus_seconds" if a.len() == 2 => {
-                self.typed(&mut a[0], "u64")?;
-                self.typed(&mut a[1], "u32")?;
-                self.effects.insert("trap:arithmetic".into());
-                (Builtin, "u64".into())
-            }
-            "@amount" if a.len() == 1 => {
-                self.typed(&mut a[0], "AddressAmount")?;
-                (Builtin, "i128".into())
-            }
-            "@lookup" | "@put" if a.len() == 3 => {
+            _ if matches!((op, a.len()), ("@lookup" | "@put", 3) | ("@erase", 2)) => {
                 let map = self.expr(&mut a[0])?;
                 let (key, value) = map_types(&map).ok_or((at, "expected map".into()))?;
                 self.typed(&mut a[1], key)?;
-                self.typed(&mut a[2], value)?;
-                (Builtin, if op == "@put" { map } else { value.into() })
+                if let Some(arg) = a.get_mut(2) {
+                    self.typed(arg, value)?;
+                }
+                (Builtin, if op == "@lookup" { value.into() } else { map })
             }
             _ if op.starts_with("@fixed$") && a.len() == 1 && byte_length(&op[7..]).is_some() => {
                 self.typed(&mut a[0], "Bytes")?;
@@ -272,7 +149,6 @@ impl Checker<'_> {
                 (Builtin, "u64".into())
             }
             "unit" => (Builtin, "Unit".into()),
-            "@void_val" if a.is_empty() => (Builtin, "Val".into()),
             "no_id" => (Builtin, "OptionalId".into()),
             "@present" | "@optional" if a.len() == 1 => {
                 let n = a[0].op.trim_start_matches('#').to_owned();
@@ -323,12 +199,9 @@ impl Checker<'_> {
                 mark(&mut a[2], LocalCall, &acc);
                 (Fold, acc)
             }
-            "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@upgrade" | "@deploy"
-            | "@sqrt" | "@pair" | "@verify_ed25519" | "@verify_secp256r1" | "@strkey"
-            | "@bytes" | "@concat" | "@keccak256" | "@bls_hash_g2" | "@bls_pairing" | "@slice"
-            | "@from_be" | "@to_be" | "@wrapping_add" | "@g1_add" | "@g1_mul" | "@g1_neg"
-            | "@bn_pairing" | "@base64url32" | "@reverse" | "@byte_at" | "@set_byte"
-            | "@vec_set" | "@index_of" => {
+            "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@deploy" | "@pair"
+            | "@verify_ed25519" | "@verify_secp256r1" | "@bytes" | "@slice" | "@g1_add"
+            | "@g1_mul" | "@g1_neg" | "@vec_set" | "@index_of" => {
                 let types = a
                     .iter_mut()
                     .map(|arg| self.expr(arg))
@@ -342,17 +215,7 @@ impl Checker<'_> {
                     ("@len", [t]) if *t == "Bytes" || map_types(t).is_some() => "u32".into(),
                     ("@slice", ["Bytes", "u32", "u32"]) => "Bytes".into(),
                     ("@slice", [v, "u32", "u32"]) if element(v).is_some() => v.to_string(),
-                    ("@reverse", ["Bytes"]) => "Bytes".into(),
-                    ("@base64url32", ["Bytes32"]) => "Bytes".into(),
-                    ("@byte_at", ["Bytes", "u32"]) => "u32".into(),
-                    ("@set_byte", ["Bytes", "u32", "u32"]) => "Bytes".into(),
                     ("@vec_set", [v, "u32", item]) if element(v) == Some(*item) => (*v).into(),
-                    ("@from_be", ["Bytes"]) => "u256".into(),
-                    ("@to_be", ["u256"]) => "Bytes".into(),
-                    ("@wrapping_add", ["u256", "u256"]) => "u256".into(),
-                    ("@bls_hash_g2", ["Bytes", "Bytes"]) => "Bytes192".into(),
-                    ("@bls_pairing", ["Vec<Bytes96>", "Vec<Bytes192>"]) => "bool".into(),
-                    ("@bn_pairing", ["Vec<Bytes64>", "Vec<Bytes128>"]) => "bool".into(),
                     ("@g1_add", [x, y]) if x == y && matches!(*x, "Bytes64" | "Bytes96") => {
                         x.to_string()
                     }
@@ -374,14 +237,7 @@ impl Checker<'_> {
                             .ok_or((at, "tuple field requires an in-range literal index".into()))?
                     }
                     ("@remove", [v, "u32"]) if element(v).is_some() => v.to_string(),
-                    ("@upgrade", ["Bytes32"]) => {
-                        self.effects.insert("upgrade".into());
-                        "void".into()
-                    }
-                    ("@strkey", ["Address"]) => "String".into(),
                     ("@bytes", [t]) if *t == "String" || byte_length(t).is_some() => "Bytes".into(),
-                    ("@concat", ["Bytes", "Bytes"]) => "Bytes".into(),
-                    ("@keccak256", ["Bytes"]) => "Bytes32".into(),
                     ("@deploy", ["Bytes32", "Bytes32", args])
                         if *args == "Vec<Val>" || args.starts_with("Tuple<") =>
                     {
@@ -395,10 +251,6 @@ impl Checker<'_> {
                     }
                     ("@pair", ["i128", "i128"]) => "Pair".into(),
                     ("@pair", ["Address", "i128"]) => "AddressAmount".into(),
-                    ("@sqrt", ["i128"]) => {
-                        self.effects.insert("trap:arithmetic".into());
-                        "i128".into()
-                    }
                     _ => return Err((at, format!("invalid arguments for {op}"))),
                 };
                 (Builtin, t)

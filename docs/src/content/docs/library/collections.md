@@ -47,7 +47,7 @@ test "lookup" {
 | `put(M, K, V) → M` | Insert or replace a key in the same map type |
 | `keys(M) → Vec<K>` | Keys in host map order |
 | `len(M) → u32` | Entry count |
-| `erase(IndexMap, u32) → IndexMap` | Remove a key from an index map |
+| `erase(Map<K,V>, K) → Map<K,V>` | Remove a key, trapping if absent |
 
 `M` stands for `Map<K,V>` or one of these concrete types. Use the declared type consistently.
 

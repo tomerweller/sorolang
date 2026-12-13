@@ -192,29 +192,32 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         Ok(s.into())
     }
+    fn map_type(&mut self) -> Result<String> {
+        let key = self.ident()?;
+        self.need(",")?;
+        let value = self.item_type()?;
+        Ok(format!("Map<{key},{value}>"))
+    }
+    fn item_type(&mut self) -> Result<String> {
+        if self.token() == "Vec" {
+            self.type_name()
+        } else {
+            self.ident()
+        }
+    }
     fn type_name(&mut self) -> Result<String> {
         let n = self.ident()?;
         if n == "Map" {
             self.need("<")?;
-            let key = self.ident()?;
-            self.need(",")?;
-            let value = if self.token() == "Vec" {
-                self.type_name()?
-            } else {
-                self.ident()?
-            };
+            let map = self.map_type()?;
             self.need(">")?;
-            return Ok(format!("Map<{key},{value}>"));
+            return Ok(map);
         }
         if n == "Tuple" {
             self.need("<")?;
             let mut parts = Vec::new();
             loop {
-                parts.push(if self.token() == "Vec" {
-                    self.type_name()?
-                } else {
-                    self.ident()?
-                });
+                parts.push(self.item_type()?);
                 if !self.eat(",") {
                     break;
                 }
