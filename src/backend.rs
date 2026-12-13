@@ -9,6 +9,10 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
     Ok(match name {
         "u32" => ScSpecTypeDef::U32,
         "i128" => ScSpecTypeDef::I128,
+        "MuxedAddress" => ScSpecTypeDef::MuxedAddress,
+        "OptionalId" => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
+            value_type: Box::new(ScSpecTypeDef::U64),
+        })),
         "bool" => ScSpecTypeDef::Bool,
         "Address" => ScSpecTypeDef::Address,
         "Symbol" => ScSpecTypeDef::Symbol,
@@ -137,6 +141,13 @@ impl Lower<'_> {
             "u32" => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
             "bool" => self.seq([I::I64Const(1), I::I64GtU]),
             "i128" => self.tags(11, 69),
+            "MuxedAddress" => self.tags(77, 78),
+            "OptionalId" => {
+                let v = self.slot();
+                self.seq([I::LocalTee(v), I::I64Const(2), I::I64Ne, I::LocalGet(v)]);
+                self.tags(6, 64);
+                self.push(I::I32And);
+            }
             "void" => self.seq([I::I64Const(2), I::I64Ne]),
             "Address" => self.seq([I::I64Const(255), I::I64And, I::I64Const(77), I::I64Ne]),
             "Symbol" => self.tags(14, 74),
@@ -188,6 +199,36 @@ impl Lower<'_> {
         if e.op == "self" {
             self.host("get_current_contract_address");
             return Ok("Address".into());
+        }
+        if e.op == "@tuple" {
+            self.host("vec_new");
+            for arg in &e.args {
+                self.expr(arg)?;
+                self.host("vec_push_back")
+            }
+            return Ok("tuple".into());
+        }
+        if matches!(e.op.as_str(), "@address" | "@muxed_id") {
+            self.expr(&e.args[0])?;
+            let v = self.slot();
+            self.seq([
+                I::LocalTee(v),
+                I::I64Const(255),
+                I::I64And,
+                I::I64Const(78),
+                I::I64Eq,
+                I::If(BlockType::Result(I64)),
+                I::LocalGet(v),
+            ]);
+            if e.op == "@address" {
+                self.host("get_address_from_muxed_address");
+                self.seq([I::Else, I::LocalGet(v)]);
+            } else {
+                self.host("get_id_from_muxed_address");
+                self.seq([I::Else, I::I64Const(2)]);
+            }
+            self.push(I::End);
+            return Ok(info.ty.clone());
         }
         if e.op == "ledger_sequence" {
             self.host("get_ledger_sequence");

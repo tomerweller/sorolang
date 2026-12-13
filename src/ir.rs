@@ -103,6 +103,27 @@ impl Checker<'_> {
         let (kind, t) = match op {
             "self" => (Value, "Address".into()),
             "ledger_sequence" => (Value, "u32".into()),
+            "@tuple" => {
+                for arg in a {
+                    self.expr(arg)?;
+                }
+                (Construct, "tuple".into())
+            }
+            "@address" | "@muxed_id" => {
+                if a.len() != 1 {
+                    return Err((at, "expected one muxed address".into()));
+                }
+                self.typed(&mut a[0], "MuxedAddress")?;
+                (
+                    Field,
+                    if op == "@address" {
+                        "Address"
+                    } else {
+                        "OptionalId"
+                    }
+                    .into(),
+                )
+            }
             _ if op.starts_with("call:") || op.starts_with("try:") => {
                 let (mode, name) = op.split_once(':').unwrap();
                 let f = self
@@ -340,8 +361,17 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         );
     }
     let valid = |t: &str| {
-        matches!(t, "u32" | "bool" | "Address" | "Symbol" | "String" | "i128")
-            || c.records.contains_key(t)
+        matches!(
+            t,
+            "u32"
+                | "bool"
+                | "Address"
+                | "Symbol"
+                | "String"
+                | "i128"
+                | "MuxedAddress"
+                | "OptionalId"
+        ) || c.records.contains_key(t)
             || c.enums.contains_key(t)
     };
     let mut graph = Map::new();
