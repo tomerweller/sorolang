@@ -1,0 +1,91 @@
+# Soro implementation and acceptance plan
+
+Success means a developer can write, test and deploy a Stellar contract without learning Rust or WebAssembly, while existing Stellar clients can use it unchanged. All thresholds below are targets, not measured results. Correctness and security are release gates, not tradeoffs.
+
+## Architecture
+
+Build a standalone compiler in Rust. Parse Soro into a source-located AST, resolve names, check types and effects, expand modules and policies, then lower into typed contract-aware IR. Keep authorization, host calls, ledger operations, events and checked arithmetic distinct until WASM lowering. Encode directly with `wasm-encoder`. No generated Rust, Cargo subprocess, LLVM backend or custom on-chain runtime.
+
+Use native WASM locals internally when appropriate. Validate and encode Soroban values at boundaries. Use host-managed collections, object handles and the versioned environment definitions. Emit XDR specifications, environment metadata and optional contract metadata. Pin the target environment; reject unsupported features and validate binaries against the official host. Use the Rust SDK as an independent behavioral reference.
+
+## Vertical milestones
+
+| Step | Deliverable | Demonstration |
+|---|---|---|
+| M0 | Direct WASM backend spike | A spec-bearing `answer() -> u32` executes as 42 on the official host without a parser |
+| M1 | Lexer, parser, diagnostics and typed arithmetic | Compile source functions; check arguments, results and overflow |
+| M2 | Counter | Read, default, update and persist a ledger value across invocations |
+| M3 | Addresses and authorization | Per-user persistent state, full and scoped auth, negative tests |
+| M4 | Data and effects | Structs, enums, matching, optionals, numbered errors, events, TTL and view checking |
+| M5 | Cross-contract calls | Checked i128, token transfers, swaps, rollback and distinct recoverable failure paths |
+| M6 | Fungible token | Complete SEP-41 contract, Rust client interoperability |
+| M7 | Reuse | Modules, exhaustive policies, generic specialization and standard library |
+| M8 | Conformance | Pinned example suite, differential testing and benchmark reports |
+
+Push reviewed increments to `main`. Record test commands and evidence for each gate. A passing local host test is not evidence of testnet deployment.
+
+## Release gates
+
+### 1. Technical proof
+
+- [ ] Emit a valid WASM function returning 42, with contract specification and environment metadata, directly.
+- [ ] Register and execute it on the official Soroban host.
+- [ ] Deploy the same artifact to Stellar testnet and invoke via Stellar CLI. Record network, artifact hash, contract ID and transaction evidence.
+
+### 2. Minimum viable language
+
+- [ ] Public/private functions, constructors, static typing, local inference, checked arithmetic, structs, enums, pattern matching, optionals and contract errors.
+- [ ] Instance, persistent and temporary storage with explicit TTL operations. Distinguish missing, archived and incorrectly encoded values. Preserve key encodings across upgrades.
+- [ ] Full and scoped authorization, events, external calls and recoverable invocation errors. Distinguish a failed invocation from a successful call with an undecodable result.
+- [ ] Ship a standalone `soro` executable with `new`, `check`, `build`, `test` and `fmt`. No separate Rust, Cargo, LLVM, WASM, Node or Docker installation for users.
+- [ ] Compile and execute the MVP example suite, including SEP-41 and atomic swap. Achieve the source reduction targets below.
+
+### 3. Production candidate
+
+- [ ] Complete all agreed conformance suites, contract deployment/upgrades, custom accounts, advanced cryptography, generics, modules and access policies.
+- [ ] Reproducible binaries from identical pinned inputs, explicit protocol targeting, stable ABI and storage layout, upgrade and migration tests.
+- [ ] Meet efficiency targets. Publish benchmarks and differential results.
+- [ ] Add `deploy`, `invoke`, `inspect`, `analyze`, locked packages, language server, VS Code and Neovim support.
+- [ ] Specify grammar, evaluation order, types, functions, arithmetic, storage, authorization, effects, errors, events, modules, ABI and compatibility independently of compiler code. Compile and test all normative documentation examples in CI.
+
+### 4. Version 1.0
+
+- [ ] Independent security reviews of compiler and financial libraries. Zero unresolved critical or high-severity correctness bugs, differential mismatches or crash regressions.
+- [ ] Continuous fuzzing, permanent regression tests, at least 90% core compiler test coverage and a documented protocol compatibility matrix and update process.
+- [ ] Stable language versioning policy, external usability validation and multiple independently developed contracts.
+
+## Conformance and assurance
+
+Pin upstream revisions, host, SDK and protocol in test fixtures. Require **100%** of agreed cases; document and justify any exclusions. For each example, validate the WASM, specification and testnet deployability. Run equivalent Rust and Soro WASM with the same inputs and initial state. Compare values, keys and state changes, authorization trees, events, errors and rollback. Turn every discrepancy into a regression case.
+
+| Suite | Coverage |
+|---|---|
+| [Stellar examples](https://github.com/stellar/soroban-examples), MVP | Hello world, increment, authentication, custom types, events, errors, TTL, cross-contract calls, timelock, atomic swap, token |
+| Stellar examples, full | Add atomic multiswap, liquidity pool, deployer, upgrades and custom account |
+| [OpenZeppelin Stellar](https://github.com/OpenZeppelin/stellar-contracts) patterns | Fungible, burnable, capped, pausable and mintable tokens; NFT; ownership, roles, pause, Merkle proofs, timelock, governor and upgrades |
+
+Composition must reject conflicting exports, invalid extension combinations, incomplete mutation policies and exposure of private write primitives. Test approvals while paused, allowance spending, mint/burn supply accounting and privileged paths through helpers.
+
+Round-trip `bool`, signed/unsigned 32/64/128/256-bit integers, addresses including multiplexed destinations, symbols, strings, bytes and fixed bytes, timepoints, durations, vectors, maps, optionals, results, structs, enums and tuples through applicable XDR and Rust client boundaries. Verify Rust ↔ Soro, Soro → Soro, Soro → Stellar Asset Contract, TypeScript → Soro and Stellar CLI → Soro. Require ordinary network limits and no protocol changes.
+
+Property-test arithmetic boundaries, zero division, signed operations, narrowing conversions and optimized/unoptimized equivalence. Reject unsafe conversions, uninitialized reads, non-exhaustive matches, missing returns and transitive writes in views. Preserve auth scope, failures and call order across optimizations.
+
+Tests must run compiled WASM on the host. Support account creation, deployment, explicit principal authorization, auth-tree, event and error assertions, ledger time/sequence changes, storage inspection, cross-contract testing, resource reporting and generated inputs. Invalid source should yield actionable Soro locations and multiple independent diagnostics, never compiler internals or crashes.
+
+## Measurements
+
+Compare paired, behaviorally equivalent contracts with identical checks, TTL, events and errors. Publish per-contract measurements and medians, both with and without library abstractions. Pin toolchains, optimization settings, protocol and reference hardware.
+
+| Metric | Required target | Stretch |
+|---|---:|---:|
+| Median non-comment source line reduction | ≥50% | |
+| Median source token reduction | ≥40% | |
+| Median WASM size vs optimized Rust | ≤120% | ≤80% |
+| Median CPU and memory cost vs optimized Rust, each | ≤120% | ≤90% |
+| Ledger reads and writes for equivalent operations | No increase | Fewer |
+| Small incremental compilation | <200 ms | <50 ms |
+| Ordinary clean compilation | <1 s | <200 ms |
+
+Investigate any individual resource regression over 50% and unnecessary host calls. Benchmark increment, token balance/transfer/approval/mint/burn, swap, liquidity pool deposit/withdrawal, NFT transfer and Merkle verification.
+
+No user-visible borrowing, manual memory management, environment passing, standard-type serialization or required macros. Make auth, storage class and external calls visible. Run counterbalanced tasks with Rust Soroban developers, other chain developers and newcomers. Target counter deployment under 15 minutes, authenticated registry under 30 and library token under 45. Require ≥90% comprehension and missing-auth detection, ≥40% median task-time reduction and ≥75% preference for Soro.
