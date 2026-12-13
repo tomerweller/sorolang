@@ -7,10 +7,8 @@
     error ClaimNotFound = 340
     persistent claims[Bytes32]: Claim key 'Claim'
     persistent indices[u32]: Vec<Bytes32> key 'ClaimsByTopic'
-    fn noop() {}
-    fn renew(topic: u32) { extend indices[topic](threshold: 501120, to: 518400) }
     pub fn get_claim_ids_by_topic(topic: u32) -> Vec<Bytes32> {
-        let renewed = if present(indices[topic]) { renew(topic) } else { noop() }
+        if present(indices[topic]) { extend indices[topic](threshold: 501120, to: 518400) }
         return indices[topic] ?? empty_vec::<Bytes32>()
     }
     pub fn get_claim(claim_id: Bytes32) -> Claim {
@@ -46,6 +44,6 @@
         delete claims[claim_id]
         let ids = indices[claim.topic] ?? empty_vec::<Bytes32>()
         let index = index_of(ids, claim_id)
-        let result = if is_some(index) { unlink(claim.topic, ids, unwrap(index)) } else { noop() }
+        if is_some(index) { unlink(claim.topic, ids, unwrap(index)) }
         emit(topics: ['claim_removed', claim], data: empty_map::<Symbol,Val>())
     }

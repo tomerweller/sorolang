@@ -144,9 +144,15 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
         }
         let mut initialized = existing || !m.functions.iter().any(|f| f.name == "__constructor");
         for f in &mut c.functions {
+            let mut depth = 0;
             for s in &mut f.body {
+                match s.op.as_str() {
+                    "$if" => depth += 1,
+                    "$end" => depth -= 1,
+                    _ => {}
+                }
                 if s.op == "do" && s.args[0].op == format!("@{alias}.init") {
-                    if f.name != "__constructor" || initialized {
+                    if f.name != "__constructor" || initialized || depth != 0 {
                         return Err((s.at, "module initialization only once in init".into()));
                     }
                     s.args[0].op = names["@__constructor"].clone();

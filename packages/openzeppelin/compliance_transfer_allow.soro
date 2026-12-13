@@ -26,7 +26,6 @@
     pub fn is_user_allowed(token: Address, user: Address) -> bool {
         return if present(allowed[token, user]) { renew(token, user) } else { false }
     }
-    fn noop() {}
     fn add(token: Address, user: Address) {
         allowed[token, user] = unit
         emit(topics: ['user_allowed', token], data: Membership(user))
@@ -36,11 +35,11 @@
         emit(topics: ['user_disallowed', token], data: Membership(user))
     }
     fn allow(token: Address, user: Address, i: u32) -> Address {
-        let changed = if is_user_allowed(token, user) { noop() } else { add(token, user) }
+        if !(is_user_allowed(token, user)) { add(token, user) }
         return token
     }
     fn disallow(token: Address, user: Address, i: u32) -> Address {
-        let changed = if is_user_allowed(token, user) { delist(token, user) } else { noop() }
+        if is_user_allowed(token, user) { delist(token, user) }
         return token
     }
     pub fn allow_user(token: Address, user: Address, operator: Address) {

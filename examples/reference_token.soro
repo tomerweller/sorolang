@@ -27,9 +27,8 @@ contract ReferenceToken {
     pub view fn symbol() -> String { return (require metadata else trap).symbol }
     fn renew() { extend instance(threshold: 103680, to: 120960) }
     fn renew_balance(id: Address) { extend balances[id](threshold: 501120, to: 518400) }
-    fn noop() {}
     fn read(id: Address) -> i128 {
-        let renewed = if present(balances[id]) { renew_balance(id) } else { noop() }
+        if present(balances[id]) { renew_balance(id) }
         return balances[id] ?? 0i128
     }
     fn credit(to: Address, amount: i128) {
@@ -70,7 +69,7 @@ contract ReferenceToken {
     fn grant(key: AllowanceDataKey, amount: i128, expiry: u32) {
         check amount == 0i128 || expiry >= ledger_sequence else trap
         approvals[key] = AllowanceValue(amount, expiry)
-        let renewed = if amount > 0i128 { extend_grant(key, expiry) } else { noop() }
+        if amount > 0i128 { extend_grant(key, expiry) }
     }
     view fn available(g: AllowanceValue) -> i128 {
         return if g.live_until_ledger < ledger_sequence { 0i128 } else { g.amount }
@@ -93,7 +92,7 @@ contract ReferenceToken {
         let key = AllowanceDataKey(from, spender)
         let g = approvals[key] ?? AllowanceValue(0i128, 0)
         check available(g) >= amount else "insufficient allowance"
-        let updated = if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) } else { noop() }
+        if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) }
         debit(from, amount)
     }
     fn take(from: Address, amount: i128) {

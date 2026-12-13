@@ -434,12 +434,8 @@ impl Parser<'_> {
             } else {
                 "void".into()
             };
-            self.need("{")?;
             let mut body = vec![];
-            while !self.eat("}") {
-                body.push(self.statement()?);
-                self.eat(";");
-            }
+            self.block(&mut body, 0)?;
             let f = Func {
                 name,
                 public,

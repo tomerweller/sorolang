@@ -170,19 +170,18 @@
     }
     // Registration skips the freeze check. Delegates need policy approval
     // only; revoking an allowance must remain possible after a policy change.
-    fn noop() {}
     fn on_register(account: Address) {
-        let ok = if present(settings) { eligibility(account, require settings else NotConfigured) } else { noop() }
+        if present(settings) { eligibility(account, require settings else NotConfigured) }
     }
     fn on_owner(account: Address) {
-        let ok = if present(settings) { gate(account, require settings else NotConfigured) } else { noop() }
+        if present(settings) { gate(account, require settings else NotConfigured) }
     }
     fn on_move(from: Address, to: Address) {
         on_owner(from)
         on_owner(to)
     }
     fn on_delegate(spender: Address) {
-        let ok = if present(settings) { policy_check(spender, require settings else NotConfigured) } else { noop() }
+        if present(settings) { policy_check(spender, require settings else NotConfigured) }
     }
     fn on_set_spender(account: Address, spender: Address) {
         on_owner(account)

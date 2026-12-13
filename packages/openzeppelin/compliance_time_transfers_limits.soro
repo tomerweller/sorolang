@@ -36,16 +36,13 @@
         authorize(operator)
         registries[token] = irs
     }
-    fn noop() {}
-    fn renew_limits(token: Address) { extend windows[token](threshold: 501120, to: 518400) }
-    fn renew_counter(key: TransferCounterKey) { extend counters[key](threshold: 501120, to: 518400) }
     pub fn get_time_transfer_limits(token: Address) -> Vec<TransferLimit> {
-        let renewed = if present(windows[token]) { renew_limits(token) } else { noop() }
+        if present(windows[token]) { extend windows[token](threshold: 501120, to: 518400) }
         return windows[token] ?? empty_vec::<TransferLimit>()
     }
     pub fn get_transfer_counter(token: Address, identity: Address, limit_duration: u32) -> TransferCounter {
         let key = TransferCounterKey(token, identity, limit_duration)
-        let renewed = if present(counters[key]) { renew_counter(key) } else { noop() }
+        if present(counters[key]) { extend counters[key](threshold: 501120, to: 518400) }
         return counters[key] ?? TransferCounter(0i128, 0)
     }
     view fn find(s: Search, limit: TransferLimit, i: u32) -> Search {
@@ -107,13 +104,13 @@
     }
     fn enforce(token: Address, sender: Address, amount: i128) {
         let limits = get_time_transfer_limits(token)
-        let result = if len(limits) == 0 { noop() } else { track(token, sender, amount, limits) }
+        if len(limits) != 0 { track(token, sender, amount, limits) }
     }
     pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         auth get_compliance_address(token)
         check amount >= 0i128 else InvalidAmount
         let exempt = match kind { Standard => false, Delegated => false, Forced => true, Recovery => true }
-        let result = if exempt { noop() } else { enforce(token, from.address, amount) }
+        if !(exempt) { enforce(token, from.address, amount) }
     }
     pub fn on_created(_to: AccountSnapshot, _amount: i128, _token: Address) {}
     pub fn on_destroyed(_from: AccountSnapshot, _amount: i128, _token: Address) {}

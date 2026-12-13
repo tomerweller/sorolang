@@ -25,15 +25,12 @@ contract OzFungible {
     pub view fn decimals() -> u32 { return (require metadata else UnsetMetadata).decimals }
     pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
     pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
-    fn noop() {}
-    fn renew_supply() { extend supply(threshold: 501120, to: 518400) }
-    fn renew_balance(account: Address) { extend balances[account](threshold: 501120, to: 518400) }
     pub fn total_supply() -> i128 {
-        let renewed = if present(supply) { renew_supply() } else { noop() }
+        if present(supply) { extend supply(threshold: 501120, to: 518400) }
         return supply ?? 0i128
     }
     pub fn balance(account: Address) -> i128 {
-        let renewed = if present(balances[account]) { renew_balance(account) } else { noop() }
+        if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
         return balances[account] ?? 0i128
     }
     view fn add(before: i128, amount: i128) -> i128 {
@@ -74,7 +71,7 @@ contract OzFungible {
         check amount >= 0i128 else LessThanZero
         check expiry <= max_live_until_ledger && (amount == 0i128 || expiry >= ledger_sequence) else InvalidLiveUntilLedger
         grants[key] = AllowanceData(amount, expiry)
-        let renewed = if amount > 0i128 { renew(key, expiry - ledger_sequence) } else { noop() }
+        if amount > 0i128 { renew(key, expiry - ledger_sequence) }
     }
     pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         auth owner
@@ -90,7 +87,7 @@ contract OzFungible {
         let key = AllowanceKey(from, spender)
         let g = read(key)
         check amount <= g.amount else InsufficientAllowance
-        let updated = if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) } else { noop() }
+        if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) }
         debit(from, amount)
     }
     // Vault entry points authenticate the operator and emit Deposit/Withdraw

@@ -64,15 +64,12 @@
         manager(operator)
         bind_verifier(identity_verifier)
     }
-    fn noop() {}
-    fn renew_block(a: Address) { extend blocked[a](threshold: 501120, to: 518400) }
-    fn renew_lock(a: Address) { extend locked[a](threshold: 501120, to: 518400) }
     pub fn is_frozen(user_address: Address) -> bool {
-        let renewed = if present(blocked[user_address]) { renew_block(user_address) } else { noop() }
+        if present(blocked[user_address]) { extend blocked[user_address](threshold: 501120, to: 518400) }
         return blocked[user_address] ?? false
     }
     pub fn get_frozen_tokens(user_address: Address) -> i128 {
-        let renewed = if present(locked[user_address]) { renew_lock(user_address) } else { noop() }
+        if present(locked[user_address]) { extend locked[user_address](threshold: 501120, to: 518400) }
         return locked[user_address] ?? 0i128
     }
     fn snapshot(a: Address) -> AccountSnapshot { return AccountSnapshot(a, balance(a), get_frozen_tokens(a)) }
@@ -126,7 +123,7 @@
     fn release(before: AccountSnapshot, amount: i128) {
         check amount <= before.balance else InsufficientFunds
         let free = before.balance - before.frozen
-        let released = if amount > free { thaw(before.address, amount - free) } else { noop() }
+        if amount > free { thaw(before.address, amount - free) }
     }
     fn destroy(a: Address, amount: i128) {
         let before = snapshot(a)
@@ -156,7 +153,7 @@
         check !paused() else EnforcedPause
         check !is_frozen(from) && !is_frozen(to) else AddressFrozen
         check amount <= src.balance - src.frozen else InsufficientFreeTokens
-        let checked = if batch { noop() } else { verify(from) }
+        if !(batch) { verify(from) }
         verify(to)
         let kind = if is_some(spender) { TransferKind.Delegated(unwrap(spender)) } else { TransferKind.Standard }
         move(src, dst, amount, kind, spender, id)
@@ -187,7 +184,7 @@
     fn recover(old: Address, new: Address, amount: i128) -> bool {
         let frozen = get_frozen_tokens(old)
         privileged(old, new, amount, TransferKind.Recovery)
-        let restored = if frozen > 0i128 { freeze_tokens(new, frozen) } else { noop() }
+        if frozen > 0i128 { freeze_tokens(new, frozen) }
         emit(topics: ['recovery_success', old, new], data: empty_map::<Symbol,Val>())
         return true
     }
@@ -196,7 +193,7 @@
         verify(new_account)
         let target = call Verifier(identity_verifier()).recovery_target(old_account)
         check is_some(target) && unwrap(target) == new_account else IdentityMismatch
-        let restored = if is_frozen(old_account) { block_account(new_account, true) } else { noop() }
+        if is_frozen(old_account) { block_account(new_account, true) }
         let amount = balance(old_account)
         return if amount == 0i128 { false } else { recover(old_account, new_account, amount) }
     }

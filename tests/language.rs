@@ -195,6 +195,23 @@ fn map_lookups_validate_host_values_and_static_types() {
 }
 
 #[test]
+fn conditional_statements_scope_bindings_and_check_both_branches() {
+    let src = "contract C {
+        instance x: u32
+        pub fn choose(b: bool) -> u32 {
+            if b { let n = 7 x = n } else { let n = 3 if !b { x = n } }
+            return x ?? 0
+        }
+    }";
+    let c = Contract::new(src);
+    assert_eq!(c.number("choose", &[true.into()]), 7);
+    assert_eq!(c.number("choose", &[false.into()]), 3);
+    assert!(soro::compile(&src.replace("x ?? 0", "n")).is_err());
+    assert!(soro::compile(&src.replace("pub fn", "pub view fn")).is_err());
+    assert!(soro::compile(&src.replace("let n = 3", "let n = false")).is_err());
+}
+
+#[test]
 fn nested_maps_check_inner_types() {
     let src = "contract C {
         pub view fn names(m: Option<Map<Symbol,String>>) -> Option<Map<Symbol,String>> { return m }

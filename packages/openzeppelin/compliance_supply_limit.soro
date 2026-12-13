@@ -26,21 +26,17 @@
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
-    fn noop() {}
-    fn renew_limit(token: Address) { extend limits[token](threshold: 501120, to: 518400) }
-    fn renew_count(token: Address) { extend counts[token](threshold: 501120, to: 518400) }
-    fn renew_preset(token: Address) { extend finalized[token](threshold: 501120, to: 518400) }
     pub fn get_supply_limit(token: Address) -> i128 {
-        let renewed = if present(limits[token]) { renew_limit(token) } else { noop() }
+        if present(limits[token]) { extend limits[token](threshold: 501120, to: 518400) }
         return limits[token] ?? 0i128
     }
     pub fn get_supply_count(token: Address) -> i128 {
-        let renewed = if present(counts[token]) { renew_count(token) } else { noop() }
+        if present(counts[token]) { extend counts[token](threshold: 501120, to: 518400) }
         return counts[token] ?? 0i128
     }
     pub fn is_preset_completed(token: Address) -> bool {
         let done = present(finalized[token])
-        let renewed = if done { renew_preset(token) } else { noop() }
+        if done { extend finalized[token](threshold: 501120, to: 518400) }
         return done
     }
     pub fn set_supply_limit(token: Address, limit: i128, operator: Address) {

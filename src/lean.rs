@@ -373,6 +373,30 @@ impl Emitter<'_> {
         Ok(())
     }
 
+    fn statements(&mut self, body: &mut std::slice::Iter<'_, Stmt>) -> Result<bool> {
+        while let Some(s) = body.next() {
+            match s.op.as_str() {
+                "$else" | "$end" => return Ok(s.op == "$else"),
+                "$if" => {
+                    let test = self.expr(&s.args[0])?;
+                    let outer = std::mem::take(&mut self.lines);
+                    let has_else = self.statements(body)?;
+                    self.lines.push("pure ()".into());
+                    let yes = std::mem::take(&mut self.lines).join("; ");
+                    if has_else {
+                        self.statements(body)?;
+                    }
+                    self.lines.push("pure ()".into());
+                    let no = std::mem::replace(&mut self.lines, outer).join("; ");
+                    self.lines
+                        .push(format!("chooseM {test} (do {{ {yes} }}) (do {{ {no} }})"));
+                }
+                _ => self.statement(s)?,
+            }
+        }
+        Ok(false)
+    }
+
     fn function(&mut self, f: &Func, out: &mut String) -> Result<()> {
         self.next = 0;
         let name = id(&f.name);
@@ -387,14 +411,12 @@ impl Emitter<'_> {
             vars.push(v);
         }
         writeln!(out, "\ndef f_{name}{params} : SoroM {ret} := do").unwrap();
-        for s in &f.body {
-            self.statement(s)?;
-        }
-        if f.output == "void" && f.body.last().is_none_or(|s| s.op != "return") {
-            self.lines.push("pure ()".into());
-        }
+        self.statements(&mut f.body.iter())?;
         for line in self.lines.drain(..) {
             writeln!(out, "  {line}").unwrap();
+        }
+        if f.output == "void" && f.body.last().is_none_or(|s| s.op != "return") {
+            writeln!(out, "  pure ()").unwrap();
         }
         if f.public {
             writeln!(out, "\ndef entry_{name}{params} : SoroM {ret} := do").unwrap();

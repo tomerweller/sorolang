@@ -3,7 +3,6 @@
     error Unauthorized = 1
     error UserBlocked = 114
     persistent listed[Address]: Unit key 'Blocked'
-    fn noop() {}
     fn add(user: Address) {
         listed[user] = unit
         emit(topics: ['user_blocked', user], data: empty_map::<Symbol,Val>())
@@ -14,11 +13,11 @@
     }
     pub fn block_user(user: Address, operator: Address) {
         authorize(operator)
-        let changed = if present(listed[user]) { noop() } else { add(user) }
+        if !(present(listed[user])) { add(user) }
     }
     pub fn unblock_user(user: Address, operator: Address) {
         authorize(operator)
-        let changed = if present(listed[user]) { erase(user) } else { noop() }
+        if present(listed[user]) { erase(user) }
     }
     fn renew(account: Address) -> bool {
         extend listed[account](threshold: 501120, to: 518400)

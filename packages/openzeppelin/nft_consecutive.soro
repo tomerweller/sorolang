@@ -28,10 +28,8 @@
     persistent balances[Address]: u32 key 'Balance'
     temporary approvals[u32]: ApprovalData key 'Approval'
     temporary operators[Address, Address]: u32 key 'ApprovalForAll'
-    fn noop() {}
-    fn renew_balance(owner: Address) { extend balances[owner](threshold: 501120, to: 518400) }
     pub fn balance(owner: Address) -> u32 {
-        let renewed = if present(balances[owner]) { renew_balance(owner) } else { noop() }
+        if present(balances[owner]) { extend balances[owner](threshold: 501120, to: 518400) }
         return balances[owner] ?? 0
     }
     fn credit(to: Address, amount: u32) {
@@ -39,9 +37,8 @@
         check n <= 4294967295 - amount else MathOverflow
         balances[to] = n + amount
     }
-    fn renew_burn(id: u32) { extend burned[id](threshold: 501120, to: 518400) }
     fn is_burned(id: u32) -> bool {
-        let renewed = if present(burned[id]) { renew_burn(id) } else { noop() }
+        if present(burned[id]) { extend burned[id](threshold: 501120, to: 518400) }
         return burned[id] ?? false
     }
     fn exists(id: u32) { check !is_burned(id) && id < (next ?? 0) else NonExistentToken }
@@ -60,9 +57,9 @@
         let slot = pos / 32
         let mask = shift_right(2147483648, pos - slot * 32)
         let old = get(words, slot)
-        let saved = if bit_and(old, mask) == 0 {
+        if bit_and(old, mask) == 0 {
             store_bucket(index, vec_set(words, slot, bit_or(old, mask)))
-        } else { noop() }
+        }
     }
     view fn scan_word(end: u32, word: u32, i: u32) -> u32 {
         return if end == 3200 && word != 0 { i * 32 + leading_zeros(word) } else { end }
@@ -163,7 +160,7 @@
     }
     fn preserve(owner: Address, id: u32) {
         let saved = if present(owners[id]) { read_owner(id) } else { owner }
-        let split = if !present(owners[id]) && !is_burned(id) { endpoint(owner, id) } else { noop() }
+        if !present(owners[id]) && !is_burned(id) { endpoint(owner, id) }
     }
     fn debit(from: Address, id: u32) {
         check owner_of(id) == from else IncorrectOwner
@@ -172,7 +169,7 @@
         balances[from] = n - 1
         clear(id)
         // Preserve the preceding range before changing this endpoint.
-        let saved = if id > 0 { preserve(from, id - 1) } else { noop() }
+        if id > 0 { preserve(from, id - 1) }
     }
     fn move_token(from: Address, to: Address, id: u32) {
         debit(from, id)

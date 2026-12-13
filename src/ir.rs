@@ -349,12 +349,21 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             calls: Set::new(),
         };
         let mut body = f.body.clone();
+        let mut scopes = Vec::new();
         let mut done = false;
         for s in &mut body {
             if done {
                 return Err((s.at, "unreachable statement".into()));
             }
-            checker.stmt(s, f)?;
+            match s.op.as_str() {
+                "$if" => {
+                    checker.typed(&mut s.args[0], "bool")?;
+                    scopes.push(checker.locals.clone());
+                }
+                "$else" => checker.locals = scopes.last().unwrap().clone(),
+                "$end" => checker.locals = scopes.pop().unwrap(),
+                _ => checker.stmt(s, f)?,
+            }
             done = s.op == "return";
         }
         if !done && f.output != "void" {

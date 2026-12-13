@@ -45,7 +45,6 @@ contract SacAdminGeneric {
         check next <= get(limit, 0) else MintingLimitExceeded
         limits[caller] = Limit(get(limit, 0), next)
     }
-    fn noop() {}
     fn operator_call(caller: Bytes32, ctx: ContractContext) {
         // SAC mint, clawback and set_authorized all carry their value at
         // index one. Only mint consumes the operator's allowance.
@@ -54,7 +53,7 @@ contract SacAdminGeneric {
         let valid = if ctx.fn_name == 'set_authorized' { is_bool(arg) } else { is_i128(arg) }
         check valid else SACInvalidFnParam
         check operators[caller] ?? false else Unauthorized
-        let charged = if ctx.fn_name == 'mint' { charge(caller, decode::<i128>(arg)) } else { noop() }
+        if ctx.fn_name == 'mint' { charge(caller, decode::<i128>(arg)) }
     }
     fn chief_call(caller: Bytes32) {
         check caller == (require controller else trap) else Unauthorized

@@ -43,10 +43,8 @@ contract TimelockController {
         let invocation = concat(concat(to_xdr(target), to_xdr(function)), to_xdr(args))
         return keccak256(concat(invocation, concat(bytes(predecessor), bytes(salt))))
     }
-    fn noop() {}
-    fn renew(id: Bytes32) { extend ready[id](threshold: 501120, to: 518400) }
     pub fn get_operation_ledger(operation_id: Bytes32) -> u32 {
-        let renewed = if present(ready[operation_id]) { renew(operation_id) } else { noop() }
+        if present(ready[operation_id]) { extend ready[operation_id](threshold: 501120, to: 518400) }
         return ready[operation_id] ?? 0
     }
     pub fn get_operation_state(operation_id: Bytes32) -> OperationState {
@@ -88,7 +86,7 @@ contract TimelockController {
         auth executor
     }
     pub fn execute(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, executor: Option<Address>) -> Val {
-        let checked = if get_role_member_count('executor') == 0 { noop() } else { authorize(unwrap(executor)) }
+        if get_role_member_count('executor') != 0 { authorize(unwrap(executor)) }
         consume(target, function, args, predecessor, salt)
         return invoke(target, function, args)
     }
@@ -100,7 +98,7 @@ contract TimelockController {
     }
     fn self_call(ctx: ContractContext, meta: OperationMeta) {
         check ctx.contract == self else Unauthorized
-        let checked = if get_role_member_count('executor') == 0 { noop() } else {
+        if get_role_member_count('executor') != 0 {
             scoped(unwrap(meta.executor), 'execute_op', ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
         }
         consume(ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)

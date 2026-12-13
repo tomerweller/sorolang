@@ -8,10 +8,8 @@ contract OzTokenBinder {
     error BindBatchDuplicates = 334
     persistent bound: Vec<Address> key ['Tokens']
     init() {}
-    fn noop() {}
-    fn renew_tokens() { extend bound(threshold: 501120, to: 518400) }
     pub fn linked_tokens() -> Vec<Address> {
-        let renewed = if present(bound) { renew_tokens() } else { noop() }
+        if present(bound) { extend bound(threshold: 501120, to: 518400) }
         return bound ?? empty_vec::<Address>()
     }
     pub fn bind_token(token: Address) {

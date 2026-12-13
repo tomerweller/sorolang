@@ -29,22 +29,18 @@
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
-    fn noop() {}
-    fn renew_period(token: Address) { extend periods[token](threshold: 501120, to: 518400) }
-    fn renew_details(token: Address, wallet: Address) { extend schedules[token, wallet](threshold: 501120, to: 518400) }
-    fn renew_preset(token: Address) { extend finalized[token](threshold: 501120, to: 518400) }
     pub fn get_lockup_period(token: Address) -> u32 {
-        let renewed = if present(periods[token]) { renew_period(token) } else { noop() }
+        if present(periods[token]) { extend periods[token](threshold: 501120, to: 518400) }
         return periods[token] ?? 0
     }
     view fn empty_details() -> LockedDetails { return LockedDetails(0i128, empty_vec::<LockedTokens>()) }
     pub fn get_locked_details(token: Address, wallet: Address) -> LockedDetails {
-        let renewed = if present(schedules[token, wallet]) { renew_details(token, wallet) } else { noop() }
+        if present(schedules[token, wallet]) { extend schedules[token, wallet](threshold: 501120, to: 518400) }
         return schedules[token, wallet] ?? empty_details()
     }
     pub fn is_preset_completed(token: Address) -> bool {
         let done = present(finalized[token])
-        let renewed = if done { renew_preset(token) } else { noop() }
+        if done { extend finalized[token](threshold: 501120, to: 518400) }
         return done
     }
     pub fn set_lockup_period(token: Address, period: u32, operator: Address) {
@@ -95,7 +91,7 @@
         auth get_compliance_address(token)
         check amount >= 0i128 else InvalidAmount
         let period = get_lockup_period(token)
-        let created = if period > 0 && amount > 0i128 { create(token, to.address, amount, period) } else { noop() }
+        if period > 0 && amount > 0i128 { create(token, to.address, amount, period) }
     }
     /* Consume in insertion order. Ordinary debits can use expired entries
        only. Recovery carries each consumed slice's original release ledger. */
@@ -116,16 +112,16 @@
         let result = fold(details.locks, initial, consume)
         check result.forced || result.needed == 0i128 else InsufficientUnlockedBalance
         schedules[token, from] = LockedDetails(details.total_locked - (amount - result.needed), result.kept)
-        let migrated = if mode == 2 && len(result.moved) > 0 { restore(token, to, result.moved) } else { noop() }
+        if mode == 2 && len(result.moved) > 0 { restore(token, to, result.moved) }
     }
     fn debit(token: Address, from: AccountSnapshot, to: Address, amount: i128, mode: u32) {
         auth get_compliance_address(token)
         check amount >= 0i128 else InvalidAmount
         let details = get_locked_details(token, from.address)
         let free = if from.balance > details.total_locked { from.balance - details.total_locked } else { 0i128 }
-        let changed = if amount > free && (mode == 0 || details.total_locked > 0i128) {
+        if amount > free && (mode == 0 || details.total_locked > 0i128) {
             spend(token, from.address, to, details, amount - free, mode)
-        } else { noop() }
+        }
     }
     pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         let mode = match kind { Standard => 0, Delegated => 0, Forced => 1, Recovery => 2 }

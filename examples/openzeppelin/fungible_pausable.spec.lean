@@ -155,7 +155,7 @@ macro "token_steps" : tactic => `(tactic|
 
 theorem balance_spec (s : State) (a : Address) (hs : s.linked = false) :
     Ensures s (entry_balance a) fun x t => x = (ledger s).balance a ∧ ledger t = ledger s := by
-  unfold entry_balance f_balance f_ₘtoken_renew_balance f_ₘtoken_noop chooseM
+  unfold entry_balance f_balance chooseM
   token_steps
   all_goals simp [ledger]
 
@@ -164,7 +164,7 @@ private theorem balance_rule {s : State} {a : Address} {p : Int → State → Pr
     (h : ∀ tr w ttl, p ((s.s_ₘtoken_balances a).getD 0)
       {s with trace := tr, toWorld := w, liveUntil := ttl}) :
     Ensures s (f_balance a) p := by
-  unfold f_balance f_ₘtoken_renew_balance f_ₘtoken_noop chooseM
+  unfold f_balance chooseM
   token_steps
   all_goals exact h _ _ _
 
@@ -173,7 +173,7 @@ private theorem supply_rule {s : State} {p : Int → State → Prop}
     (h : ∀ tr w ttl, p (s.s_ₘtoken_supply.getD 0)
       {s with trace := tr, toWorld := w, liveUntil := ttl}) :
     Ensures s f_total_supply p := by
-  unfold f_total_supply f_ₘtoken_renew_supply f_ₘtoken_noop chooseM
+  unfold f_total_supply chooseM
   token_steps
   all_goals exact h _ _ _
 
@@ -209,7 +209,7 @@ private theorem grant_rule {s : State} {k : R_AllowanceKey} {n expiry : Int} {p 
         trace := tr, toWorld := w, liveUntil := ttl, access := ac
         s_ₘtoken_grants := fun x => if x == k then some ⟨n,expiry⟩ else s.s_ₘtoken_grants x}) :
     Ensures s (f_ₘtoken_grant k n expiry) p := by
-  unfold f_ₘtoken_grant f_ₘtoken_renew f_ₘtoken_noop chooseM checked
+  unfold f_ₘtoken_grant f_ₘtoken_renew chooseM checked
   token_steps
   all_goals simp_all
   all_goals first | exact h _ _ _ _ | (exfalso; omega)
@@ -300,7 +300,7 @@ theorem transfer_from_spec (s : State) (spender src dst : Address) (n : Int) (hs
       Observed s t spender [addr spender,addr src,addr dst,amount n]
         [topic "transfer",addr src,addr dst] (amount n) := by
   unfold entry_transfer_from f_transfer_from f_ₘtoken_spend f_ₘtoken_spend_authorized
-    f_ₘtoken_credit f_ₘtoken_debit f_ₘtoken_plain modifyLog recordObs checked chooseM f_ₘtoken_noop
+    f_ₘtoken_credit f_ₘtoken_debit f_ₘtoken_plain modifyLog recordObs checked chooseM
   execute_token
   all_goals simp_all [Observed, spend, ledger, Ledger.move, Ledger.change, Ledger.approve,
     Int.sub_eq_add_neg, getD_ite, allowanceData, expired]
@@ -315,7 +315,7 @@ theorem burn_from_spec (s : State) (spender src : Address) (n : Int) (hs : s.lin
         [topic "burn",addr src] (R_Amount.toVal ⟨n⟩) := by
   unfold entry_burn_from f_burn_from f_ₘtoken_burn_from_untracked f_ₘtoken_spend
     f_ₘtoken_spend_authorized f_ₘtoken_debit f_ₘtoken_decrease modifyLog recordObs
-    checked chooseM f_ₘtoken_noop
+    checked chooseM
   execute_token
   all_goals simp_all [Observed, spend, ledger, Ledger.burn, Ledger.change, Ledger.approve,
     Int.sub_eq_add_neg, getD_ite, allowanceData, expired]

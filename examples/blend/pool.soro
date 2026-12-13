@@ -103,12 +103,12 @@ contract Pool {
         extend earnings[key](threshold: 1728000, to: 2073600)
     }
     pub fn get_reserve_emissions(reserve_token_index: u32) -> Option<ReserveEmissionData> {
-        let touched = if present(emissions[reserve_token_index]) { touch_res(reserve_token_index) } else { noop() }
+        if present(emissions[reserve_token_index]) { touch_res(reserve_token_index) }
         return optional(emissions[reserve_token_index])
     }
     pub fn get_user_emissions(user: Address, reserve_token_index: u32) -> Option<UserEmissionData> {
         let key = UserReserveKey(user, reserve_token_index)
-        let touched = if present(earnings[key]) { touch_user(key) } else { noop() }
+        if present(earnings[key]) { touch_user(key) }
         return optional(earnings[key])
     }
     fn record_index(id: u32, data: ReserveEmissionData) -> ReserveEmissionData {
@@ -160,9 +160,9 @@ contract Pool {
         renew()
         auth from
         let total = fold(reserve_token_ids, Claim(from, get_positions(from), get_reserve_list(), 0i128), collect).total
-        let sent = if total > 0i128 {
+        if total > 0i128 {
             call Token(require blnd else trap).transfer_from(self, require backstop else trap, to, total)
-        } else { noop() }
+        }
         emit(topics: ['claim', from], data: tuple(reserve_token_ids, total))
         return total
     }
@@ -188,7 +188,7 @@ contract Pool {
     }
     fn distribute(d: Distribution, id: u32, i: u32) -> Distribution {
         let asset = get(d.list, id / 2)
-        let done = if metadata_for(asset).enabled { schedule(d, id, stored(asset)) } else { noop() }
+        if metadata_for(asset).enabled { schedule(d, id, stored(asset)) }
         return d
     }
     fn read_weights() -> Map<u32,u64> {
@@ -601,10 +601,9 @@ contract Pool {
         }
         return p
     }
-    fn noop() {}
     fn net_transfer(p: Payment, asset: Address, n: i128) {
-        let sent = if n < 0i128 { call Token(asset).transfer_from(self, p.spender, self, 0i128 - n) }
-            else { if n > 0i128 { call Token(asset).transfer(self, p.to, n) } else { noop() } }
+        if n < 0i128 { call Token(asset).transfer_from(self, p.spender, self, 0i128 - n) }
+        else { if n > 0i128 { call Token(asset).transfer(self, p.to, n) } }
     }
     struct Netting { incoming: Map<Address,i128>, amounts: Map<Address,i128> }
     fn deduct(n: Netting, asset: Address, i: u32) -> Netting {
@@ -626,7 +625,7 @@ contract Pool {
     fn process(from: Address, spender: Address, to: Address, requests: Vec<Request>, allowance: bool) -> Positions {
         renew()
         auth spender
-        let approved = if from != spender { authorize(from) } else { noop() }
+        if from != spender { authorize(from) }
         check from != self && spender != self && to != self else BadRequest
         let old = get_positions(from)
         let a = execute(Actions(from, old, empty_map::<Address,i128>(), empty_map::<Address,i128>(), false, empty_vec::<Address>(), none::<Reserve>()), requests, old)
@@ -789,9 +788,9 @@ contract Pool {
         let pos = if x.debt { Positions(next, p.collateral, p.supply) } else { Positions(p.liabilities, next, p.supply) }
         // A shift changes user positions only. The reserve accrual was
         // already persisted on the first leg for the same asset.
-        let done = if x.persist && (!is_some(x.last) || unwrap(x.last).asset != r.asset) {
+        if x.persist && (!is_some(x.last) || unwrap(x.last).asset != r.asset) {
             save(r.asset, r.data)
-        } else { noop() }
+        }
         return Shift(x.user, pos, x.amounts, x.debt, x.adding, x.persist, some(r))
     }
     fn shift(user: Address, p: Positions, data: AuctionData, adding: bool, persist: bool, last: Option<Reserve>) -> Shift {
@@ -837,13 +836,13 @@ contract Pool {
     }
     fn buy_interest(a: Actions, insurer: Address, data: AuctionData) -> Actions {
         let n = lookup(data.bid, call Backstop(insurer).backstop_token(), 0i128)
-        let paid = if n > 0i128 { call Backstop(insurer).donate(a.user, self, n) } else { noop() }
+        if n > 0i128 { call Backstop(insurer).donate(a.user, self, n) }
         let done = fold(keys(data.lot), Purchase(a.user, data.lot), pay_interest)
         return Actions(a.user, a.pos, a.incoming, a.outgoing, a.health, a.borrowed, none::<Reserve>())
     }
     fn draw(insurer: Address, buyer: Address, lot: Map<Address,i128>) {
         let n = lookup(lot, call Backstop(insurer).backstop_token(), 0i128)
-        let paid = if n > 0i128 { call Backstop(insurer).draw(self, n, buyer) } else { noop() }
+        if n > 0i128 { call Backstop(insurer).draw(self, n, buyer) }
     }
     fn take_debt(a: Actions, key: AuctionKey, data: AuctionData, full: bool) -> Actions {
         let insured = key.auct_type == 1
@@ -851,7 +850,7 @@ contract Pool {
         let seller = shift(key.user, get_positions(key.user), moved, false, true, none::<Reserve>())
         let old = seller.pos
         let next = shift(a.user, a.pos, moved, true, true, seller.last)
-        let paid = if insured { draw(key.user, a.user, data.lot) } else { noop() }
+        if insured { draw(key.user, a.user, data.lot) }
         let loss = full && len(old.liabilities) > 0 && (if insured { underwater(key.user) } else { len(old.collateral) == 0 })
         let done = if loss { resolve(key.user, old, require backstop else trap, insured, next.last) } else { store_positions(key.user, old) }
         // Resolving a loss may change the reserve after the shift.
@@ -891,7 +890,7 @@ contract Pool {
         let n = lookup(l.pos.liabilities, i, 0i128)
         let accrued = reward(l.user, l.pos, r, i * 2, false)
         let p = if l.user == l.insurer { l.insured } else { insure(l, r, i, n) }
-        let done = if l.user == l.insurer { default_loss(r, n) } else { noop() }
+        if l.user == l.insurer { default_loss(r, n) }
         return Loss(l.user, l.pos, l.insurer, p, l.list, l.last)
     }
     fn underwater(insurer: Address) -> bool {
@@ -911,7 +910,7 @@ contract Pool {
     }
     fn resolve(user: Address, p: Positions, insurer: Address, defaulting: bool, last: Option<Reserve>) {
         let loss = fold(keys(p.liabilities), Loss(user, p, insurer, get_positions(insurer), get_reserve_list(), last), absorb)
-        let moved = if defaulting { noop() } else { store_positions(insurer, loss.insured) }
+        if !(defaulting) { store_positions(insurer, loss.insured) }
         store_positions(user, Positions(empty_map::<u32,i128>(), p.collateral, p.supply))
     }
     pub fn submit(from: Address, spender: Address, to: Address, requests: Vec<Request>) -> Positions {

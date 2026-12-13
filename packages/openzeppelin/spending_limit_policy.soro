@@ -76,7 +76,6 @@
         limits[account, id] = SpendingLimitData(data.spending_limit, data.period_ledgers, next, total)
         emit(topics: ['spending_limit_enforced', account], data: Enforcement(context, id, amount, total))
     }
-    fn noop() {}
     view fn expire_prefix(history: Vec<SpendingEntry>, start: Window) -> Window {
         let first = expire(start, get(history, 0), 0)
         let second = if len(history) > 1 { expire(first, get(history, 1), 1) } else { first }

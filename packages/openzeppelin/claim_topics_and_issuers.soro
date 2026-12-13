@@ -13,15 +13,12 @@
     persistent trusted: Vec<Address> key ['TrustedIssuers']
     persistent by_issuer[Address]: Vec<u32> key 'IssuerClaimTopics'
     persistent by_topic[u32]: Vec<Address> key 'ClaimTopicIssuers'
-    fn noop() {}
-    fn renew_topics() { extend topics(threshold: 501120, to: 518400) }
-    fn renew_trusted() { extend trusted(threshold: 501120, to: 518400) }
     pub fn get_claim_topics() -> Vec<u32> {
-        let renewed = if present(topics) { renew_topics() } else { noop() }
+        if present(topics) { extend topics(threshold: 501120, to: 518400) }
         return topics ?? empty_vec::<u32>()
     }
     pub fn get_trusted_issuers() -> Vec<Address> {
-        let renewed = if present(trusted) { renew_trusted() } else { noop() }
+        if present(trusted) { extend trusted(threshold: 501120, to: 518400) }
         return trusted ?? empty_vec::<Address>()
     }
     pub fn get_claim_topic_issuers(claim_topic: u32) -> Vec<Address> {
@@ -57,7 +54,7 @@
     fn forget(topic: u32, issuer: Address, i: u32) -> u32 {
         let old = by_issuer[issuer] ?? empty_vec::<u32>()
         let index = index_of(old, topic)
-        let changed = if is_some(index) { drop_topic(issuer, old, unwrap(index)) } else { noop() }
+        if is_some(index) { drop_topic(issuer, old, unwrap(index)) }
         return topic
     }
     pub fn remove_claim_topic(claim_topic: u32, operator: Address) {
@@ -89,17 +86,17 @@
         by_topic[topic] = push(get_claim_topic_issuers(topic), issuer)
     }
     fn link(d: Diff, topic: u32, i: u32) -> Diff {
-        let changed = if contains(d.exclude, topic) { noop() } else { append(topic, d.issuer) }
+        if !(contains(d.exclude, topic)) { append(topic, d.issuer) }
         return d
     }
     fn drop_issuer(topic: u32, old: Vec<Address>, index: u32) { by_topic[topic] = remove(old, index) }
     fn detach(topic: u32, issuer: Address) {
         let old = get_claim_topic_issuers(topic)
         let index = index_of(old, issuer)
-        let changed = if is_some(index) { drop_issuer(topic, old, unwrap(index)) } else { noop() }
+        if is_some(index) { drop_issuer(topic, old, unwrap(index)) }
     }
     fn unlink(d: Diff, topic: u32, i: u32) -> Diff {
-        let changed = if contains(d.exclude, topic) { noop() } else { detach(topic, d.issuer) }
+        if !(contains(d.exclude, topic)) { detach(topic, d.issuer) }
         return d
     }
     pub fn add_trusted_issuer(trusted_issuer: Address, claim_topics: Vec<u32>, operator: Address) {

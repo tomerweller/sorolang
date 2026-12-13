@@ -14,6 +14,26 @@ title: Contracts and functions
 - `-> T` requires a final `return expression` of type `T`. Statements after a return are rejected. A standalone function call must return void.
 - Use at most 32 parameters. `memory` and names starting with `__` are reserved, except for the [account hook](/language/auth/#custom-accounts).
 
+## Conditional statements
+
+Use `if` to run statements conditionally. The `else` block is optional. Bindings
+stay inside their branch. Keep the final `return` outside the branches; an
+`if` expression that produces a value still needs both alternatives.
+
+```soro
+contract Score {
+    instance best: u32
+    pub fn submit(n: u32) -> u32 {
+        if n > (best ?? 0) { best = n }
+        return best ?? 0
+    }
+}
+test "record only improvements" {
+    assert submit(4) == 4
+    assert submit(3) == 4
+}
+```
+
 ## Views
 
 `view` permits reads, failures and traps. The compiler checks effects through local helpers, including iteration callbacks. Writes, deletions, TTL extensions, events, logs, authorization and external calls are forbidden even when a remote method only reads state. Inspect effects with `soro analyze`.

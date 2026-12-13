@@ -484,11 +484,25 @@ impl Lower<'_> {
             }
         }
         let mut done = false;
+        let mut scopes = Vec::new();
         for s in &f.body {
             if done {
                 return Err((s.at, "unreachable statement".into()));
             }
             match s.op.as_str() {
+                "$if" => {
+                    self.expr(&s.args[0])?;
+                    self.seq([I::I32WrapI64, I::If(BlockType::Empty)]);
+                    scopes.push(self.locals.clone());
+                }
+                "$else" => {
+                    self.locals = scopes.last().unwrap().clone();
+                    self.push(I::Else);
+                }
+                "$end" => {
+                    self.locals = scopes.pop().unwrap();
+                    self.push(I::End);
+                }
                 "do" => self.typed(&s.args[0], "void").map(|_| self.push(I::Drop))?,
                 "check" | "extend" | "delete" | "emit" => self.data_stmt(s)?,
                 "auth" => {

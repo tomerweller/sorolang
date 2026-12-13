@@ -26,12 +26,11 @@ contract TokenV2 {
         token.increase_supply(require legacy else trap)
         delete legacy
     }
-    fn noop() {}
     pub fn migrate(operator: Address) {
         check is_some(has_role(operator, 'migrator')) else UnauthorizedRole
         auth operator
         check (version ?? 0) < 2 else "already migrated"
-        let moved = if present(legacy) { move_supply() } else { noop() }
+        if present(legacy) { move_supply() }
         version = 2
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {

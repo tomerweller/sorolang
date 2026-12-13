@@ -15,7 +15,6 @@
     instance count: u32 key ['Count']
     persistent tokens[u32]: Address key 'Token'
     persistent indices[Address]: u32 key 'TokenIndex'
-    fn noop() {}
     fn renew(token: Address, index: u32) {
         extend indices[token](threshold: 501120, to: 518400)
         extend tokens[index](threshold: 501120, to: 518400)
@@ -40,7 +39,7 @@
         authorize(operator, 'manager')
         let index = require indices[token] else FeeTokenNotAllowed
         let last = (count ?? 0) - 1
-        let moved = if index == last { noop() } else { move_last(index, last) }
+        if index != last { move_last(index, last) }
         delete tokens[last]
         delete indices[token]
         count = last
@@ -63,7 +62,7 @@
         target_args: Vec<Val>, user: Address, relayer: Address) -> Val {
         authorize(relayer, 'executor')
         auth user for (fee_token, max_fee_amount, expiration_ledger, target_contract, target_fn, target_args)
-        let allowed = if (count ?? 0) == 0 { noop() } else {
+        if (count ?? 0) != 0 {
             renew(fee_token, require indices[fee_token] else FeeTokenNotAllowed)
         }
         check user != self else InvalidUser

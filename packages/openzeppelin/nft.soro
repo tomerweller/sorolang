@@ -30,10 +30,8 @@ contract OzNft {
         check len(bytes(symbol)) <= 10 else SymbolMaxLenExceeded
         metadata = Metadata(uri, name, symbol)
     }
-    fn noop() {}
-    fn renew(account: Address) { extend balances[account](threshold: 501120, to: 518400) }
     pub fn balance(account: Address) -> u32 {
-        let renewed = if present(balances[account]) { renew(account) } else { noop() }
+        if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
         return balances[account] ?? 0
     }
     pub fn owner_of(token_id: u32) -> Address {

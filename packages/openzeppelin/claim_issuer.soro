@@ -17,13 +17,8 @@
     persistent pairs[SigningKey]: Vec<Registration> key 'Pairs'
     persistent nonces[Address, u32]: u32 key 'ClaimNonce'
     persistent revoked[Bytes32]: bool key 'RevokedClaim'
-    fn noop() {}
-    fn renew_topic(topic: u32) { extend topics[topic](threshold: 501120, to: 518400) }
-    fn renew_pairs(key: SigningKey) { extend pairs[key](threshold: 501120, to: 518400) }
-    fn renew_revoked(id: Bytes32) { extend revoked[id](threshold: 501120, to: 518400) }
-    fn renew_nonce(identity: Address, topic: u32) { extend nonces[identity, topic](threshold: 501120, to: 518400) }
     fn has_key(key: SigningKey, topic: u32) -> bool {
-        let renewed = if present(topics[topic]) { renew_topic(topic) } else { noop() }
+        if present(topics[topic]) { extend topics[topic](threshold: 501120, to: 518400) }
         return contains(topics[topic] ?? empty_vec::<SigningKey>(), key)
     }
     view fn by_registry(s: RegistrySearch, pair: Registration, i: u32) -> RegistrySearch {
@@ -33,7 +28,7 @@
         return TopicSearch(s.topic, s.found || get(pair, 0) == s.topic)
     }
     fn has_registry(key: SigningKey, registry: Address) -> bool {
-        let renewed = if present(pairs[key]) { renew_pairs(key) } else { noop() }
+        if present(pairs[key]) { extend pairs[key](threshold: 501120, to: 518400) }
         let entries = pairs[key] ?? empty_vec::<Registration>()
         return fold(entries, RegistrySearch(registry, false), by_registry).found
     }
@@ -51,7 +46,7 @@
         check len(public_key) > 0 else KeyIsEmpty
         check call Registry(registry).has_claim_topic(self, claim_topic) else NotAllowed
         let key = SigningKey(public_key, 101)
-        let added = if has_key(key, claim_topic) { noop() } else { add_topic(key, claim_topic) }
+        if !(has_key(key, claim_topic)) { add_topic(key, claim_topic) }
         let old = pairs[key] ?? empty_vec::<Registration>()
         let entry = Registration(claim_topic, registry)
         check !contains(old, entry) else KeyAlreadyAllowed
@@ -77,7 +72,7 @@
         let updated = remove(old, unwrap(index))
         let done = if len(updated) == 0 { drop_pairs(key) } else { store_pairs(key, updated) }
         let linked = fold(updated, TopicSearch(claim_topic, false), by_topic)
-        let removed = if linked.found { noop() } else { remove_topic(key, claim_topic) }
+        if !(linked.found) { remove_topic(key, claim_topic) }
         emit(topics: ['key_removed', public_key], data: KeyChange(registry, 101, claim_topic))
     }
     // Strip the four-byte XDR discriminant to obtain a big-endian integer.
@@ -92,9 +87,9 @@
         // separate domain and bind the nonce, network and issuer address.
         let prefix = concat(concat(bytes(network_id), to_xdr(self)), concat(to_xdr(identity), word(claim_topic)))
         let id = keccak256(concat(bytes(hex("02")), concat(prefix, claim_data)))
-        let renewed = if present(revoked[id]) { renew_revoked(id) } else { noop() }
+        if present(revoked[id]) { extend revoked[id](threshold: 501120, to: 518400) }
         check !(revoked[id] ?? false) else NotAllowed
-        let kept = if present(nonces[identity, claim_topic]) { renew_nonce(identity, claim_topic) } else { noop() }
+        if present(nonces[identity, claim_topic]) { extend nonces[identity, claim_topic](threshold: 501120, to: 518400) }
         let nonce = nonces[identity, claim_topic] ?? 0
         let message = concat(concat(bytes(hex("01")), prefix), concat(word(nonce), claim_data))
         verify_ed25519(fixed::<Bytes32>(key), message, fixed::<Bytes64>(slice(sig_data, 32, 96)))

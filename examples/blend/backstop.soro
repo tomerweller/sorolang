@@ -229,7 +229,6 @@ contract Backstop {
         let eps = as_u64((amount + left) * 10000000i128 / 604800i128)
         let saved = save_stream(pool, BackstopEmissionData(plus_seconds(ledger_timestamp, 604800), eps, data.index, ledger_timestamp))
     }
-    fn noop() {}
     pub fn gulp_emissions(pool: Address) -> i128 {
         renew()
         auth pool
@@ -239,7 +238,7 @@ contract Backstop {
         check wide(data.last_time) <= wide(ledger_timestamp) - 86400i128 else BadRequest
         let amount = data.accrued * 7000000i128 / 10000000i128
         let portion = data.accrued * 3000000i128 / 10000000i128
-        let done = if data.accrued > 0i128 { schedule(pool, p, amount, portion) } else { noop() }
+        if data.accrued > 0i128 { schedule(pool, p, amount, portion) }
         emit(topics: ['gulp_emissions', pool], data: tuple(amount, portion))
         return portion
     }
@@ -271,7 +270,7 @@ contract Backstop {
     }
     fn reinvest(c: Claims, pool: Address, i: u32) -> Claims {
         let amount = c.output * lookup(c.amounts, pool, 0i128) / c.total
-        let done = if amount > 0i128 { compound(pool, c.user, amount) } else { noop() }
+        if amount > 0i128 { compound(pool, c.user, amount) }
         return c
     }
     struct ContractContext { contract: Address, fn_name: Symbol, args: Vec<Val> }

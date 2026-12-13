@@ -53,7 +53,6 @@ contract OzGovernor {
     persistent votes[Bytes32]: Counts key 'ProposalVote'
     persistent voted[Bytes32, Address]: bool key 'HasVoted'
     persistent operations[Bytes32]: Bytes32 key 'OperationID'
-    fn noop() {}
     fn bind(address: Address) { lock = address }
     init(label: String, voting_token: Address, controller: Option<Address>, wait: u32, duration: u32, minimum: u128, participation: u128) {
         title = label
@@ -66,7 +65,7 @@ contract OzGovernor {
         required[0] = QuorumCheckpoint(ledger_sequence, participation)
         checkpoints = 1
         emit(topics: ['quorum_changed'], data: Changed(0u128, participation))
-        let bound = if is_some(controller) { bind(unwrap(controller)) } else { noop() }
+        if is_some(controller) { bind(unwrap(controller)) }
     }
     pub view fn name() -> String { return require title else NameNotSet }
     pub view fn version() -> String { return require release else VersionNotSet }
@@ -91,15 +90,13 @@ contract OzGovernor {
     pub fn proposal_snapshot(proposal_id: Bytes32) -> u32 { return core(proposal_id).vote_snapshot }
     pub fn proposal_deadline(proposal_id: Bytes32) -> u32 { return core(proposal_id).vote_end }
     pub fn proposal_proposer(proposal_id: Bytes32) -> Address { return core(proposal_id).proposer }
-    fn renew_vote(id: Bytes32, account: Address) { extend voted[id, account](threshold: 501120, to: 518400) }
     pub fn has_voted(proposal_id: Bytes32, account: Address) -> bool {
         let found = present(voted[proposal_id, account])
-        let renewed = if found { renew_vote(proposal_id, account) } else { noop() }
+        if found { extend voted[proposal_id, account](threshold: 501120, to: 518400) }
         return found
     }
-    fn renew_counts(id: Bytes32) { extend votes[id](threshold: 501120, to: 518400) }
     fn counts(id: Bytes32) -> Counts {
-        let renewed = if present(votes[id]) { renew_counts(id) } else { noop() }
+        if present(votes[id]) { extend votes[id](threshold: 501120, to: 518400) }
         return votes[id] ?? Counts(0u128, 0u128, 0u128)
     }
     view fn add(a: u128, b: u128) -> u128 {
@@ -199,7 +196,7 @@ contract OzGovernor {
         let p = core(id)
         check operator == p.proposer else trap
         auth operator
-        let removed = if proposals_need_queuing() && present(operations[id]) { unschedule(id) } else { noop() }
+        if proposals_need_queuing() && present(operations[id]) { unschedule(id) }
         check p.state != ProposalState.Canceled && p.state != ProposalState.Expired && p.state != ProposalState.Executed else ProposalNotCancellable
         transition(id, ProposalState.Canceled)
         emit(topics: ['proposal_cancelled', id], data: empty_map::<Symbol,Val>())

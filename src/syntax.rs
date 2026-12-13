@@ -310,6 +310,39 @@ impl<'a> Parser<'a> {
         }
         Ok(checks)
     }
+    // Balanced markers keep every branch visible to module expansion and
+    // effect analysis, including branches never taken at runtime.
+    fn block(&mut self, body: &mut Vec<Stmt>, depth: usize) -> Result<()> {
+        if depth > 32 {
+            return Err((self.at(), "statement nesting too deep".into()));
+        }
+        self.need("{")?;
+        while !self.eat("}") {
+            let at = self.at();
+            if self.eat("if") {
+                let marker = |op: &str, args| Stmt {
+                    op: op.into(),
+                    args,
+                    at,
+                    name: String::new(),
+                };
+                body.push(marker("$if", vec![self.expr(0)?]));
+                self.block(body, depth + 1)?;
+                if self.eat("else") {
+                    body.push(marker("$else", vec![]));
+                    self.block(body, depth + 1)?;
+                }
+                body.push(marker("$end", vec![]));
+            } else {
+                if depth > 0 && self.token() == "return" {
+                    return Err((at, "return must be the final function statement".into()));
+                }
+                body.push(self.statement()?);
+            }
+            self.eat(";");
+        }
+        Ok(())
+    }
     fn statement(&mut self) -> Result<Stmt> {
         let at = self.at();
         if self.token() == "call" {

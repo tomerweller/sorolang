@@ -49,10 +49,8 @@
         extend records[account](threshold: 501120, to: 518400)
         return record
     }
-    fn noop() {}
-    fn renew(old: Address) { extend targets[old](threshold: 501120, to: 518400) }
     pub fn get_recovered_to(old: Address) -> Option<Address> {
-        let renewed = if present(targets[old]) { renew(old) } else { noop() }
+        if present(targets[old]) { extend targets[old](threshold: 501120, to: 518400) }
         return optional(targets[old])
     }
     pub fn get_country_data_entries(account: Address) -> Vec<Val> {
@@ -136,7 +134,7 @@
         authorize(operator)
         let id = require owners[account] else IdentityNotFound
         let checked = fold(linked_tokens(), account, check_balance)
-        let cleared = if present(sources[account]) { clear_source(account) } else { noop() }
+        if present(sources[account]) { clear_source(account) }
         delete owners[account]
         emit(topics: ['identity_unstored', account, id], data: empty_map::<Symbol,Val>())
         let old = require records[account] else trap
@@ -150,7 +148,7 @@
         check !is_some(get_recovered_to(new_account)) else AccountRecovered
         let id = stored_identity(old_account)
         check !present(owners[new_account]) else IdentityOverwrite
-        let cleared = if present(sources[old_account]) { clear_source(old_account) } else { noop() }
+        if present(sources[old_account]) { clear_source(old_account) }
         owners[new_account] = id
         delete owners[old_account]
         records[new_account] = require records[old_account] else trap

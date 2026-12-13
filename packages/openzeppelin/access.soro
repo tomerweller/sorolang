@@ -46,22 +46,17 @@ contract OzAccess {
         grant(account, role, require chief else AdminNotSet)
         return role
     }
-    fn noop() {}
-    fn renew_rank(account: Address, role: Symbol) { extend ranks[account, role](threshold: 1537920, to: 1555200) }
-    fn renew_size(role: Symbol) { extend sizes[role](threshold: 1537920, to: 1555200) }
-    fn renew_roles() { extend groups(threshold: 1537920, to: 1555200) }
-    fn renew_manager(role: Symbol) { extend managers[role](threshold: 1537920, to: 1555200) }
     pub fn has_role(account: Address, role: Symbol) -> Option<u32> {
-        let renewed = if present(ranks[account, role]) { renew_rank(account, role) } else { noop() }
+        if present(ranks[account, role]) { extend ranks[account, role](threshold: 1537920, to: 1555200) }
         return optional(ranks[account, role])
     }
     pub view fn get_admin() -> Option<Address> { return optional(chief) }
     pub fn get_existing_roles() -> Vec<Symbol> {
-        let renewed = if present(groups) { renew_roles() } else { noop() }
+        if present(groups) { extend groups(threshold: 1537920, to: 1555200) }
         return groups ?? empty_vec::<Symbol>()
     }
     pub fn get_role_member_count(role: Symbol) -> u32 {
-        let renewed = if present(sizes[role]) { renew_size(role) } else { noop() }
+        if present(sizes[role]) { extend sizes[role](threshold: 1537920, to: 1555200) }
         return sizes[role] ?? 0
     }
     pub fn get_role_member(role: Symbol, index: u32) -> Address {
@@ -71,7 +66,7 @@ contract OzAccess {
         return account
     }
     pub fn get_role_admin(role: Symbol) -> Option<Symbol> {
-        let renewed = if present(managers[role]) { renew_manager(role) } else { noop() }
+        if present(managers[role]) { extend managers[role](threshold: 1537920, to: 1555200) }
         return optional(managers[role])
     }
     fn authorize(caller: Address, role: Symbol) {
@@ -87,14 +82,14 @@ contract OzAccess {
     }
     fn append(account: Address, role: Symbol, caller: Address) {
         let n = sizes[role] ?? 0
-        let added = if n == 0 { new_group(role) } else { noop() }
+        if n == 0 { new_group(role) }
         members[RoleAccountKey(role, n)] = account
         ranks[account, role] = n
         sizes[role] = n + 1
         emit(topics: ['role_granted', role, account], data: RoleChange(caller))
     }
     fn grant(account: Address, role: Symbol, caller: Address) {
-        let granted = if is_some(has_role(account, role)) { noop() } else { append(account, role, caller) }
+        if !(is_some(has_role(account, role))) { append(account, role, caller) }
     }
     pub fn grant_role(account: Address, role: Symbol, caller: Address) {
         authorize(caller, role)
@@ -112,7 +107,7 @@ contract OzAccess {
         let erased = fold(roles, role, erase_if)
     }
     fn erase_if(role: Symbol, current: Symbol, i: u32) -> Symbol {
-        let erased = if current == role { erase_at(i) } else { noop() }
+        if current == role { erase_at(i) }
         return role
     }
     fn erase_at(i: u32) { groups = remove(require groups else trap, i) }
@@ -122,11 +117,11 @@ contract OzAccess {
         let n = sizes[role] ?? 0
         check n > 0 else RoleIsEmpty
         let last = n - 1
-        let moved = if unwrap(index) != last { move_last(role, unwrap(index), last) } else { noop() }
+        if unwrap(index) != last { move_last(role, unwrap(index), last) }
         delete members[RoleAccountKey(role, last)]
         delete ranks[account, role]
         sizes[role] = last
-        let removed = if last == 0 { erase_group(role) } else { noop() }
+        if last == 0 { erase_group(role) }
         emit(topics: ['role_revoked', role, account], data: RoleChange(caller))
     }
     pub fn revoke_role(account: Address, role: Symbol, caller: Address) {

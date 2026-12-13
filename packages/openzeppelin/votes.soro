@@ -19,23 +19,19 @@ contract OzVotes {
     instance supply_count: u32 key ['NumTotalSupplyCheckpoints']
     persistent supply_history[u32]: Checkpoint key 'TotalSupplyCheckpoint'
     init() {}
-    fn noop() {}
-    fn renew_delegate(account: Address) { extend delegates[account](threshold: 501120, to: 518400) }
-    fn renew_units(account: Address) { extend units[account](threshold: 501120, to: 518400) }
-    fn renew_count(account: Address) { extend counts[account](threshold: 501120, to: 518400) }
     pub fn get_delegate(account: Address) -> Option<Address> {
         let delegatee = optional(delegates[account])
-        let renewed = if is_some(delegatee) { renew_delegate(account) } else { noop() }
+        if is_some(delegatee) { extend delegates[account](threshold: 501120, to: 518400) }
         return delegatee
     }
     pub fn get_voting_units(account: Address) -> u128 {
         let value = optional(units[account])
-        let renewed = if is_some(value) { renew_units(account) } else { noop() }
+        if is_some(value) { extend units[account](threshold: 501120, to: 518400) }
         return if is_some(value) { unwrap(value) } else { 0u128 }
     }
     pub fn num_checkpoints(account: Address) -> u32 {
         let count = optional(counts[account])
-        let renewed = if is_some(count) { renew_count(account) } else { noop() }
+        if is_some(count) { extend counts[account](threshold: 501120, to: 518400) }
         return if is_some(count) { unwrap(count) } else { 0 }
     }
     // None denotes total supply. Delegate and supply histories use separate
@@ -96,11 +92,11 @@ contract OzVotes {
     fn count_supply(n: u32) { supply_count = n }
     fn save_account(account: Address, index: u32, cp: Checkpoint, append: bool) {
         history[account, index] = cp
-        let updated = if append { count_account(account, index + 1) } else { noop() }
+        if append { count_account(account, index + 1) }
     }
     fn save_supply(index: u32, cp: Checkpoint, append: bool) {
         supply_history[index] = cp
-        let updated = if append { count_supply(index + 1) } else { noop() }
+        if append { count_supply(index + 1) }
     }
     fn publish(account: Address, before: u128, after: u128) {
         emit(topics: ['delegate_votes_changed', account], data: VoteChange(before, after))
@@ -114,12 +110,12 @@ contract OzVotes {
         let votes = if increase { add_votes(old.votes, amount) } else { old.votes - amount }
         let cp = Checkpoint(ledger_sequence, votes)
         let saved = if is_some(account) { save_account(unwrap(account), index, cp, append) } else { save_supply(index, cp, append) }
-        let event = if is_some(account) { publish(unwrap(account), old.votes, votes) } else { noop() }
+        if is_some(account) { publish(unwrap(account), old.votes, votes) }
     }
     fn move_votes(from: Option<Address>, to: Option<Address>, amount: u128) {
         let changed = amount != 0u128 && from != to
-        let removed = if changed && is_some(from) { record(from, false, amount) } else { noop() }
-        let added = if changed && is_some(to) { record(to, true, amount) } else { noop() }
+        if changed && is_some(from) { record(from, false, amount) }
+        if changed && is_some(to) { record(to, true, amount) }
     }
     pub fn delegate(account: Address, delegatee: Address) {
         auth account
@@ -146,6 +142,6 @@ contract OzVotes {
         move_votes(src, dst, amount)
     }
     pub fn transfer_voting_units(from: Option<Address>, to: Option<Address>, amount: u128) {
-        let moved = if amount == 0u128 { noop() } else { update(from, to, amount) }
+        if amount != 0u128 { update(from, to, amount) }
     }
 }

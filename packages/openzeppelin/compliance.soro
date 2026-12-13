@@ -16,8 +16,6 @@
     error ModuleBoundExceeded = 362
     error TokenNotBound = 363
     persistent hooks[ComplianceHook]: Vec<Address> key 'HookModules'
-    fn noop() {}
-    fn renew_hook(hook: ComplianceHook) { extend hooks[hook](threshold: 501120, to: 518400) }
     pub fn bind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.bind_token(token)
@@ -31,7 +29,7 @@
         binder.unbind_token(token)
     }
     pub fn get_modules_for_hook(hook: ComplianceHook) -> Vec<Address> {
-        let renewed = if present(hooks[hook]) { renew_hook(hook) } else { noop() }
+        if present(hooks[hook]) { extend hooks[hook](threshold: 501120, to: 518400) }
         return hooks[hook] ?? empty_vec::<Address>()
     }
     pub fn is_module_registered(hook: ComplianceHook, module: Address) -> bool {

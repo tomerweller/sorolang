@@ -11,7 +11,7 @@ contract SpendingLimitPolicy {
             Contract(ctx) => amount_of(ctx), CreateContractHostFn => reject(), CreateContractWithCtorHostFn => reject()
         }
         check amount >= 0i128 else LessThanZero
-        let done = if amount == 0i128 { noop() } else { charge(smart_account, context_rule.id, context, data, amount) }
+        if amount != 0i128 { charge(smart_account, context_rule.id, context, data, amount) }
     }
     pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
         auth smart_account
