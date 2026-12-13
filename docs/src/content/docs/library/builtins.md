@@ -87,9 +87,9 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | `builtin:authorize_calls` | Authorize a host invocation tree as this contract |
 | `builtin:delegated_signers` | Read delegates during account authentication |
 | `builtin:delegate_auth` | Delegate the current account check |
-| `deploy(Bytes32, Bytes32, Vec<Val>) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a `Tuple` as the third argument |
+| `host::deploy(Bytes32, Bytes32, Vec<Val>) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a `Tuple` as the third argument |
 | `builtin:deployed_address` | Predict the address for this deployer and salt without deploying |
-| `builtin:upgrade` | Schedule replacement of this contract's WASM by hash |
+| `builtin:host::upgrade` | Schedule replacement of this contract's WASM by hash |
 | `log("message", T)` | Log a literal message with one diagnostic value |
 
 These operations depend on the target host. Protect deployment and upgrade entry points with [authorization](/language/auth/). An upgrade retains existing storage and does not run the new constructor.

@@ -21,11 +21,11 @@
     instance registry: Address key ['IdentityRegistryStorage']
     instance topics: Address key ['ClaimTopicsAndIssuers']
     fn set_registry(addr: Address) {
-        registry = addr
+        write registry = addr
         emit(topics: ['identity_registry_storage_set', addr])
     }
     fn set_topics(addr: Address) {
-        topics = addr
+        write topics = addr
         emit(topics: ['claim_topics_and_issuers_set', addr])
     }
     pub fn set_identity_registry_storage(identity_registry_storage: Address, _operator: Address) {
@@ -51,7 +51,7 @@
     fn candidate(s: Candidates, issuer: Address) -> Candidates {
         let id = keccak256(concat(to_xdr(issuer), slice(to_xdr(s.topic), 4, 8)))
         let valid = contains(s.ids, id) && validate(s.identity, s.topic, issuer, id)
-        return Candidates(s.identity, s.topic, s.ids, valid)
+        return Candidates(identity: s.identity, topic: s.topic, ids: s.ids, valid: valid)
     }
     fn check_issuer(s: Candidates, issuer: Address, i: u32) -> Candidates {
         return if s.valid { s } else { candidate(s, issuer) }
@@ -61,12 +61,12 @@
         let ids = call Claims(r.identity).get_claim_ids_by_topic(topic)
         // The upstream verifier fails on the last rejected issuer. An empty
         // issuer list has no such rejection, and a later issuer may succeed.
-        let result = fold(issuers, Candidates(r.identity, topic, ids, false), check_issuer)
+        let result = fold(issuers, Candidates(identity: r.identity, topic: topic, ids: ids, valid: false), check_issuer)
         check len(issuers) == 0 || result.valid else IdentityVerificationFailed
         return r
     }
     pub fn verify_identity(account: Address) {
         let identity = call Registry(identity_registry_storage()).stored_identity(account)
         let requirements = call Topics(claim_topics_and_issuers()).get_claim_topics_and_issuers()
-        let result = fold(keys(requirements), Requirements(identity, requirements), check_topic)
+        _ = fold(keys(requirements), Requirements(identity: identity, issuers: requirements), check_topic)
     }

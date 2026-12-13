@@ -5,14 +5,14 @@ contract IncrementContract {
     instance dst: Bytes key ['Dst']
     instance count: u32 key ['Counter']
     init(agg_pk: Bytes96) {
-        owners = agg_pk
-        dst = bytes("BLSSIG-V01-CS01-with-BLS12381G2_XMD:SHA-256_SSWU_RO_")
-        count = 0
+        write owners = agg_pk
+        write dst = bytes("BLSSIG-V01-CS01-with-BLS12381G2_XMD:SHA-256_SSWU_RO_")
+        write count = 0
     }
     pub fn increment() -> u32 {
         auth self
-        let next = (count ?? 0) + 1
-        count = next
+        let next = (read_or(count, 0)) + 1
+        write count = next
         return next
     }
     pub fn __check_auth(signature_payload: Bytes32, agg_sig: Bytes192, _auth_contexts: Vec<Val>) {

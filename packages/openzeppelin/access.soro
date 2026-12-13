@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, packages/access. See examples/openzeppelin/LICENSE.
 contract OzAccess {
+    group RoleOperations { has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin, grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin }
     group AccessControl { has_role, get_admin, get_existing_roles, get_role_member_count, get_role_member, get_role_admin, grant_role, revoke_role, renounce_role, set_role_admin, transfer_admin_role, accept_admin_transfer, renounce_admin }
     error UnauthorizedRole = 2000
     error AdminNotSet = 2001
@@ -30,12 +31,12 @@ contract OzAccess {
 
     init(admin: Address, initial: Vec<Address>, roles: Vec<Symbol>, executors: Vec<Address>) {
         check !present(chief) else AdminAlreadySet
-        chief = admin
-        let seeded = fold(initial, roles, seed_account)
-        let added = fold(executors, 'executor', seed)
+        write chief = admin
+        _ = fold(initial, roles, seed_account)
+        _ = fold(executors, 'executor', seed)
     }
     fn seed_account(roles: Vec<Symbol>, account: Address, i: u32) -> Vec<Symbol> {
-        let granted = fold(roles, account, seed_role)
+        _ = fold(roles, account, seed_role)
         return roles
     }
     fn seed_role(account: Address, role: Symbol, i: u32) -> Address {
@@ -53,14 +54,14 @@ contract OzAccess {
     pub view fn get_admin() -> Option<Address> { return optional(chief) }
     pub fn get_existing_roles() -> Vec<Symbol> {
         if present(groups) { extend groups(threshold: 1537920, to: 1555200) }
-        return groups ?? empty_vec::<Symbol>()
+        return read_or(groups, empty_vec::<Symbol>())
     }
     pub fn get_role_member_count(role: Symbol) -> u32 {
         if present(sizes[role]) { extend sizes[role](threshold: 1537920, to: 1555200) }
-        return sizes[role] ?? 0
+        return read_or(sizes[role], 0)
     }
     pub fn get_role_member(role: Symbol, index: u32) -> Address {
-        let key = RoleAccountKey(role, index)
+        let key = RoleAccountKey(role: role, index: index)
         let account = require members[key] else IndexOutOfBounds
         extend members[key](threshold: 1537920, to: 1555200)
         return account
@@ -78,15 +79,15 @@ contract OzAccess {
     fn new_group(role: Symbol) {
         let roles = get_existing_roles()
         check len(roles) < 256 else MaxRolesExceeded
-        groups = push(roles, role)
+        write groups = push(roles, role)
     }
     fn append(account: Address, role: Symbol, caller: Address) {
-        let n = sizes[role] ?? 0
+        let n = read_or(sizes[role], 0)
         if n == 0 { new_group(role) }
-        members[RoleAccountKey(role, n)] = account
-        ranks[account, role] = n
-        sizes[role] = n + 1
-        emit(topics: ['role_granted', role, account], data: RoleChange(caller))
+        write members[RoleAccountKey(role: role, index: n)] = account
+        write ranks[account, role] = n
+        write sizes[role] = n + 1
+        emit(topics: ['role_granted', role, account], data: RoleChange(caller: caller))
     }
     fn grant(account: Address, role: Symbol, caller: Address) {
         if !(is_some(has_role(account, role))) { append(account, role, caller) }
@@ -98,31 +99,31 @@ contract OzAccess {
     /* Removing a member fills its slot from the tail. The list of roles,
        unlike the member list, preserves insertion order on removal. */
     fn move_last(role: Symbol, index: u32, last: u32) {
-        let moved = require members[RoleAccountKey(role, last)] else trap
-        members[RoleAccountKey(role, index)] = moved
-        ranks[moved, role] = index
+        let moved = require members[RoleAccountKey(role: role, index: last)] else trap
+        write members[RoleAccountKey(role: role, index: index)] = moved
+        write ranks[moved, role] = index
     }
     fn erase_group(role: Symbol) {
         let roles = get_existing_roles()
-        let erased = fold(roles, role, erase_if)
+        _ = fold(roles, role, erase_if)
     }
     fn erase_if(role: Symbol, current: Symbol, i: u32) -> Symbol {
         if current == role { erase_at(i) }
         return role
     }
-    fn erase_at(i: u32) { groups = remove(require groups else trap, i) }
+    fn erase_at(i: u32) { write groups = remove(require groups else trap, i) }
     fn revoke(account: Address, role: Symbol, caller: Address) {
         let index = has_role(account, role)
         check is_some(index) else RoleNotHeld
-        let n = sizes[role] ?? 0
+        let n = read_or(sizes[role], 0)
         check n > 0 else RoleIsEmpty
         let last = n - 1
         if unwrap(index) != last { move_last(role, unwrap(index), last) }
-        delete members[RoleAccountKey(role, last)]
+        delete members[RoleAccountKey(role: role, index: last)]
         delete ranks[account, role]
-        sizes[role] = last
+        write sizes[role] = last
         if last == 0 { erase_group(role) }
-        emit(topics: ['role_revoked', role, account], data: RoleChange(caller))
+        emit(topics: ['role_revoked', role, account], data: RoleChange(caller: caller))
     }
     pub fn revoke_role(account: Address, role: Symbol, caller: Address) {
         authorize(caller, role)
@@ -139,9 +140,9 @@ contract OzAccess {
     }
     pub fn set_role_admin(role: Symbol, admin_role: Symbol) {
         let current = only_admin()
-        let old = managers[role] ?? ''
-        managers[role] = admin_role
-        emit(topics: ['role_admin_changed', role], data: AdminChange(old, admin_role))
+        let old = read_or(managers[role], '')
+        write managers[role] = admin_role
+        emit(topics: ['role_admin_changed', role], data: AdminChange(previous_admin_role: old, new_admin_role: admin_role))
     }
     fn cancel(new: Address) {
         let p = require pending else NoPendingTransfer
@@ -151,13 +152,13 @@ contract OzAccess {
     fn nominate(new: Address, deadline: u32) {
         check deadline <= max_live_until_ledger && deadline >= ledger_sequence else InvalidTransferDeadline
         let ttl = deadline - ledger_sequence
-        pending = PendingTransfer(new, deadline)
+        write pending = PendingTransfer(address: new, live_until_ledger: deadline)
         extend pending(threshold: ttl, to: ttl)
     }
     pub fn transfer_admin_role(new_admin: Address, live_until_ledger: u32) {
         let old = only_admin()
-        let changed = if live_until_ledger == 0 { cancel(new_admin) } else { nominate(new_admin, live_until_ledger) }
-        emit(topics: ['admin_transfer_initiated', old], data: Nomination(new_admin, live_until_ledger))
+        _ = if live_until_ledger == 0 { cancel(new_admin) } else { nominate(new_admin, live_until_ledger) }
+        emit(topics: ['admin_transfer_initiated', old], data: Nomination(new_admin: new_admin, live_until_ledger: live_until_ledger))
     }
     pub fn accept_admin_transfer() {
         let old = require chief else AdminNotSet
@@ -165,8 +166,8 @@ contract OzAccess {
         check ledger_sequence <= p.live_until_ledger else TransferExpired
         auth p.address
         delete pending
-        chief = p.address
-        emit(topics: ['admin_transfer_completed', p.address], data: Accepted(old))
+        write chief = p.address
+        emit(topics: ['admin_transfer_completed', p.address], data: Accepted(previous_admin: old))
     }
     pub fn renounce_admin() {
         let old = only_admin()

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/factory
 contract AccountFactory {
-    module types = "openzeppelin/account_types"()
     module checks = "openzeppelin/signers"()
     policy checks { always: validate_unique }
     instance pinned: Bytes32 key ['AccountWasmHash']
     init(account_wasm_hash: Bytes32) {
         checks.init()
-        pinned = account_wasm_hash
+        write pinned = account_wasm_hash
     }
     pub view fn pinned_account_wasm_hash() -> Bytes32 { return require pinned else trap }
     view fn insert(signers: Map<Signer,bool>, signer: Signer, i: u32) -> Map<Signer,bool> {
@@ -26,6 +25,6 @@ contract AccountFactory {
     pub fn deploy(signers: Vec<Signer>, policies: Map<Address,Val>, salt: u32) -> Address {
         let hash = pinned_account_wasm_hash()
         let sorted = ordered(signers)
-        return deploy(hash, chain_salt(sorted, policies, salt), values(sorted, policies))
+        return host::deploy(hash, chain_salt(sorted, policies, salt), values(sorted, policies))
     }
 }

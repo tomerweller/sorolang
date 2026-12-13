@@ -68,18 +68,24 @@ pub(super) fn scan<'a>(
             }
         } else if matches!(b, b'\'' | b'"') {
             while i < bytes.len() && bytes[i] != b && bytes[i] != b'\n' {
+                if b == b'"' && bytes[i] == b'\\' {
+                    i += 1;
+                    if !matches!(bytes.get(i), Some(b'"' | b'\\' | b'n' | b'r' | b't')) {
+                        return Err((i - 1, "invalid escape".into()));
+                    }
+                }
                 i += 1
             }
             if bytes.get(i) != Some(&b) {
                 return Err((start, "unterminated literal".into()));
             }
             i += 1;
-        } else if ["->", "==", "!=", ">=", "<=", "??", "=>", "&&", "||"]
+        } else if ["->", "==", "!=", ">=", "<=", "=>", "&&", "||"]
             .iter()
             .any(|s| src[start..].starts_with(s))
         {
             i += 1;
-        } else if !b"{}()[]:;,.=+-*/<>!".contains(&b) {
+        } else if !b"{}()[]:;,.=+-*/%<>!".contains(&b) {
             return Err((start, "unexpected character".into()));
         }
         tokens.push((&src[start..i], start));

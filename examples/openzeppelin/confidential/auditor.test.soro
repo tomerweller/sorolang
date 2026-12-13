@@ -3,108 +3,108 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/confidential/auditor
 
 test "examples/confidential/auditor::test::get_unknown_id_panics" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert fails(get_key(42)) == error(3301)
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert env::fails(get_key(42)) == env::error(3301)
 }
 
 test "examples/confidential/auditor::test::register_and_get_key_works" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert register_key(1, hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 1), map('point', hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
-    assert get_key(1) == hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c")
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert register_key(1, env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 1), env::map('point', env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
+    assert get_key(1) == env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c")
 }
 
 test "examples/confidential/auditor::test::register_by_non_manager_panics" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert fails(register_key(1, hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), address(3))) == error(2000)
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert env::fails(register_key(1, env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), env::address(3))) == env::error(2000)
 }
 
 test "examples/confidential/auditor::test::register_duplicate_id_panics" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert register_key(1, hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 1), map('point', hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
-    assert fails(register_key(1, hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"), address(2))) == error(3300)
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert register_key(1, env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 1), env::map('point', env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
+    assert env::fails(register_key(1, env::hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"), env::address(2))) == env::error(3300)
 }
 
 test "examples/confidential/auditor::test::register_identity_panics" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert fails(register_key(1, hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), address(2))) == error(3302)
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert env::fails(register_key(1, env::hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), env::address(2))) == env::error(3302)
 }
 
 test "examples/confidential/auditor::test::register_n_keys_round_trip" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert register_key(0, hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 0), map('point', hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
-    assert get_key(0) == hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c")
-    assert register_key(1, hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 1), map('point', hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"))))
-    assert get_key(1) == hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac")
-    assert register_key(2, hex("2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 2), map('point', hex("2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c"))))
-    assert get_key(2) == hex("2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c")
-    assert register_key(3, hex("01b06105d7dc31e315550bc6bf0e4e5e7148034f7b957a514537d8c21b2db26a02c095b9dcadf22a6f64bbcb78a223b6e04014a8c8697eccbcf6b35d44452003"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 3), map('point', hex("01b06105d7dc31e315550bc6bf0e4e5e7148034f7b957a514537d8c21b2db26a02c095b9dcadf22a6f64bbcb78a223b6e04014a8c8697eccbcf6b35d44452003"))))
-    assert get_key(3) == hex("01b06105d7dc31e315550bc6bf0e4e5e7148034f7b957a514537d8c21b2db26a02c095b9dcadf22a6f64bbcb78a223b6e04014a8c8697eccbcf6b35d44452003")
-    assert register_key(4, hex("1b0986d603033be6321c1804f6f8b4b14aef014e65a64d9544a64305826943871abea81d71f73426f65a8c459264a01ac86750c6d8f6f4eae608fe0c8e2d982d"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 4), map('point', hex("1b0986d603033be6321c1804f6f8b4b14aef014e65a64d9544a64305826943871abea81d71f73426f65a8c459264a01ac86750c6d8f6f4eae608fe0c8e2d982d"))))
-    assert get_key(4) == hex("1b0986d603033be6321c1804f6f8b4b14aef014e65a64d9544a64305826943871abea81d71f73426f65a8c459264a01ac86750c6d8f6f4eae608fe0c8e2d982d")
-    assert register_key(5, hex("1136be4fd725da12b061e315eaadf48e38656fb0f6aa00ae3984454ca590471a27e08c4b441fb4e4e03c96c677893a680c8bddfe0fbd218e8cbba9ab91c15278"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 5), map('point', hex("1136be4fd725da12b061e315eaadf48e38656fb0f6aa00ae3984454ca590471a27e08c4b441fb4e4e03c96c677893a680c8bddfe0fbd218e8cbba9ab91c15278"))))
-    assert get_key(5) == hex("1136be4fd725da12b061e315eaadf48e38656fb0f6aa00ae3984454ca590471a27e08c4b441fb4e4e03c96c677893a680c8bddfe0fbd218e8cbba9ab91c15278")
-    assert register_key(6, hex("0e602b9dd6a3e8d039a17f069add3f9c2a187a8f629a1de60a33a8067b9b284214cc8e83df1b5cbb163bd2c94005cb0707fe570def5a165242b1c1419cb014cb"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 6), map('point', hex("0e602b9dd6a3e8d039a17f069add3f9c2a187a8f629a1de60a33a8067b9b284214cc8e83df1b5cbb163bd2c94005cb0707fe570def5a165242b1c1419cb014cb"))))
-    assert get_key(6) == hex("0e602b9dd6a3e8d039a17f069add3f9c2a187a8f629a1de60a33a8067b9b284214cc8e83df1b5cbb163bd2c94005cb0707fe570def5a165242b1c1419cb014cb")
-    assert register_key(7, hex("259a6ddd9348fb5332b09c7bc0b9b840d7f6669f143c2f6c1ee17278f3e2a1392e9519702bc81432441f53c82cf1dc3971cbdab9e0734ac87e7470dfbd03acb4"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 7), map('point', hex("259a6ddd9348fb5332b09c7bc0b9b840d7f6669f143c2f6c1ee17278f3e2a1392e9519702bc81432441f53c82cf1dc3971cbdab9e0734ac87e7470dfbd03acb4"))))
-    assert get_key(7) == hex("259a6ddd9348fb5332b09c7bc0b9b840d7f6669f143c2f6c1ee17278f3e2a1392e9519702bc81432441f53c82cf1dc3971cbdab9e0734ac87e7470dfbd03acb4")
-    assert register_key(8, hex("106b27932b7d637115e8f09215670d88f462562e5048e6acfd2bb43b94cfbf76108be5f355a1e9751052593151f1e306ccb0eac5926379ee2b1344a121a882ed"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 8), map('point', hex("106b27932b7d637115e8f09215670d88f462562e5048e6acfd2bb43b94cfbf76108be5f355a1e9751052593151f1e306ccb0eac5926379ee2b1344a121a882ed"))))
-    assert get_key(8) == hex("106b27932b7d637115e8f09215670d88f462562e5048e6acfd2bb43b94cfbf76108be5f355a1e9751052593151f1e306ccb0eac5926379ee2b1344a121a882ed")
-    assert register_key(9, hex("0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d02067116411ef8119daf367f44d67370d294964a7f8913057e0dc86b4564ecd6ac02b5"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 9), map('point', hex("0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d02067116411ef8119daf367f44d67370d294964a7f8913057e0dc86b4564ecd6ac02b5"))))
-    assert get_key(9) == hex("0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d02067116411ef8119daf367f44d67370d294964a7f8913057e0dc86b4564ecd6ac02b5")
-    assert get_key(0) == hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c")
-    assert get_key(1) == hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac")
-    assert get_key(2) == hex("2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c")
-    assert get_key(3) == hex("01b06105d7dc31e315550bc6bf0e4e5e7148034f7b957a514537d8c21b2db26a02c095b9dcadf22a6f64bbcb78a223b6e04014a8c8697eccbcf6b35d44452003")
-    assert get_key(4) == hex("1b0986d603033be6321c1804f6f8b4b14aef014e65a64d9544a64305826943871abea81d71f73426f65a8c459264a01ac86750c6d8f6f4eae608fe0c8e2d982d")
-    assert get_key(5) == hex("1136be4fd725da12b061e315eaadf48e38656fb0f6aa00ae3984454ca590471a27e08c4b441fb4e4e03c96c677893a680c8bddfe0fbd218e8cbba9ab91c15278")
-    assert get_key(6) == hex("0e602b9dd6a3e8d039a17f069add3f9c2a187a8f629a1de60a33a8067b9b284214cc8e83df1b5cbb163bd2c94005cb0707fe570def5a165242b1c1419cb014cb")
-    assert get_key(7) == hex("259a6ddd9348fb5332b09c7bc0b9b840d7f6669f143c2f6c1ee17278f3e2a1392e9519702bc81432441f53c82cf1dc3971cbdab9e0734ac87e7470dfbd03acb4")
-    assert get_key(8) == hex("106b27932b7d637115e8f09215670d88f462562e5048e6acfd2bb43b94cfbf76108be5f355a1e9751052593151f1e306ccb0eac5926379ee2b1344a121a882ed")
-    assert get_key(9) == hex("0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d02067116411ef8119daf367f44d67370d294964a7f8913057e0dc86b4564ecd6ac02b5")
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert register_key(0, env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 0), env::map('point', env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
+    assert get_key(0) == env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c")
+    assert register_key(1, env::hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 1), env::map('point', env::hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"))))
+    assert get_key(1) == env::hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac")
+    assert register_key(2, env::hex("2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 2), env::map('point', env::hex("2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c"))))
+    assert get_key(2) == env::hex("2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c")
+    assert register_key(3, env::hex("01b06105d7dc31e315550bc6bf0e4e5e7148034f7b957a514537d8c21b2db26a02c095b9dcadf22a6f64bbcb78a223b6e04014a8c8697eccbcf6b35d44452003"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 3), env::map('point', env::hex("01b06105d7dc31e315550bc6bf0e4e5e7148034f7b957a514537d8c21b2db26a02c095b9dcadf22a6f64bbcb78a223b6e04014a8c8697eccbcf6b35d44452003"))))
+    assert get_key(3) == env::hex("01b06105d7dc31e315550bc6bf0e4e5e7148034f7b957a514537d8c21b2db26a02c095b9dcadf22a6f64bbcb78a223b6e04014a8c8697eccbcf6b35d44452003")
+    assert register_key(4, env::hex("1b0986d603033be6321c1804f6f8b4b14aef014e65a64d9544a64305826943871abea81d71f73426f65a8c459264a01ac86750c6d8f6f4eae608fe0c8e2d982d"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 4), env::map('point', env::hex("1b0986d603033be6321c1804f6f8b4b14aef014e65a64d9544a64305826943871abea81d71f73426f65a8c459264a01ac86750c6d8f6f4eae608fe0c8e2d982d"))))
+    assert get_key(4) == env::hex("1b0986d603033be6321c1804f6f8b4b14aef014e65a64d9544a64305826943871abea81d71f73426f65a8c459264a01ac86750c6d8f6f4eae608fe0c8e2d982d")
+    assert register_key(5, env::hex("1136be4fd725da12b061e315eaadf48e38656fb0f6aa00ae3984454ca590471a27e08c4b441fb4e4e03c96c677893a680c8bddfe0fbd218e8cbba9ab91c15278"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 5), env::map('point', env::hex("1136be4fd725da12b061e315eaadf48e38656fb0f6aa00ae3984454ca590471a27e08c4b441fb4e4e03c96c677893a680c8bddfe0fbd218e8cbba9ab91c15278"))))
+    assert get_key(5) == env::hex("1136be4fd725da12b061e315eaadf48e38656fb0f6aa00ae3984454ca590471a27e08c4b441fb4e4e03c96c677893a680c8bddfe0fbd218e8cbba9ab91c15278")
+    assert register_key(6, env::hex("0e602b9dd6a3e8d039a17f069add3f9c2a187a8f629a1de60a33a8067b9b284214cc8e83df1b5cbb163bd2c94005cb0707fe570def5a165242b1c1419cb014cb"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 6), env::map('point', env::hex("0e602b9dd6a3e8d039a17f069add3f9c2a187a8f629a1de60a33a8067b9b284214cc8e83df1b5cbb163bd2c94005cb0707fe570def5a165242b1c1419cb014cb"))))
+    assert get_key(6) == env::hex("0e602b9dd6a3e8d039a17f069add3f9c2a187a8f629a1de60a33a8067b9b284214cc8e83df1b5cbb163bd2c94005cb0707fe570def5a165242b1c1419cb014cb")
+    assert register_key(7, env::hex("259a6ddd9348fb5332b09c7bc0b9b840d7f6669f143c2f6c1ee17278f3e2a1392e9519702bc81432441f53c82cf1dc3971cbdab9e0734ac87e7470dfbd03acb4"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 7), env::map('point', env::hex("259a6ddd9348fb5332b09c7bc0b9b840d7f6669f143c2f6c1ee17278f3e2a1392e9519702bc81432441f53c82cf1dc3971cbdab9e0734ac87e7470dfbd03acb4"))))
+    assert get_key(7) == env::hex("259a6ddd9348fb5332b09c7bc0b9b840d7f6669f143c2f6c1ee17278f3e2a1392e9519702bc81432441f53c82cf1dc3971cbdab9e0734ac87e7470dfbd03acb4")
+    assert register_key(8, env::hex("106b27932b7d637115e8f09215670d88f462562e5048e6acfd2bb43b94cfbf76108be5f355a1e9751052593151f1e306ccb0eac5926379ee2b1344a121a882ed"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 8), env::map('point', env::hex("106b27932b7d637115e8f09215670d88f462562e5048e6acfd2bb43b94cfbf76108be5f355a1e9751052593151f1e306ccb0eac5926379ee2b1344a121a882ed"))))
+    assert get_key(8) == env::hex("106b27932b7d637115e8f09215670d88f462562e5048e6acfd2bb43b94cfbf76108be5f355a1e9751052593151f1e306ccb0eac5926379ee2b1344a121a882ed")
+    assert register_key(9, env::hex("0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d02067116411ef8119daf367f44d67370d294964a7f8913057e0dc86b4564ecd6ac02b5"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 9), env::map('point', env::hex("0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d02067116411ef8119daf367f44d67370d294964a7f8913057e0dc86b4564ecd6ac02b5"))))
+    assert get_key(9) == env::hex("0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d02067116411ef8119daf367f44d67370d294964a7f8913057e0dc86b4564ecd6ac02b5")
+    assert get_key(0) == env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c")
+    assert get_key(1) == env::hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac")
+    assert get_key(2) == env::hex("2941b0928df1b9480273773b36397da3e495430a2a7a3857661bc7a446c94f4d13ae7e938c892308bef0f45ee7386daa2d3b447349a7d0a11b5aa4cfbe69072c")
+    assert get_key(3) == env::hex("01b06105d7dc31e315550bc6bf0e4e5e7148034f7b957a514537d8c21b2db26a02c095b9dcadf22a6f64bbcb78a223b6e04014a8c8697eccbcf6b35d44452003")
+    assert get_key(4) == env::hex("1b0986d603033be6321c1804f6f8b4b14aef014e65a64d9544a64305826943871abea81d71f73426f65a8c459264a01ac86750c6d8f6f4eae608fe0c8e2d982d")
+    assert get_key(5) == env::hex("1136be4fd725da12b061e315eaadf48e38656fb0f6aa00ae3984454ca590471a27e08c4b441fb4e4e03c96c677893a680c8bddfe0fbd218e8cbba9ab91c15278")
+    assert get_key(6) == env::hex("0e602b9dd6a3e8d039a17f069add3f9c2a187a8f629a1de60a33a8067b9b284214cc8e83df1b5cbb163bd2c94005cb0707fe570def5a165242b1c1419cb014cb")
+    assert get_key(7) == env::hex("259a6ddd9348fb5332b09c7bc0b9b840d7f6669f143c2f6c1ee17278f3e2a1392e9519702bc81432441f53c82cf1dc3971cbdab9e0734ac87e7470dfbd03acb4")
+    assert get_key(8) == env::hex("106b27932b7d637115e8f09215670d88f462562e5048e6acfd2bb43b94cfbf76108be5f355a1e9751052593151f1e306ccb0eac5926379ee2b1344a121a882ed")
+    assert get_key(9) == env::hex("0763b9280ea548fd4c51aa177f5575494b4c54966e3c7c12cbbdd5206d02067116411ef8119daf367f44d67370d294964a7f8913057e0dc86b4564ecd6ac02b5")
 }
 
 test "examples/confidential/auditor::test::register_non_canonical_panics" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert fails(register_key(1, hex("0000000000000000000000000000000000000000000000000000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"), address(2))) == error(3303)
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert env::fails(register_key(1, env::hex("0000000000000000000000000000000000000000000000000000000000000001ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"), env::address(2))) == env::error(3303)
 }
 
 test "examples/confidential/auditor::test::register_off_curve_panics" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert fails(register_key(1, hex("00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"), address(2))) == error(3303)
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert env::fails(register_key(1, env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"), env::address(2))) == env::error(3303)
 }
 
 test "examples/confidential/auditor::test::rotate_key_works" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert register_key(1, hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_registered', 1), map('point', hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
-    assert rotate_key(1, hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"), address(2)) == unit
-    assert events() == vec(vec(self, vec('auditor_rotated', 1), map('new_point', hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"), 'old_point', hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
-    assert get_key(1) == hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac")
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert register_key(1, env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_registered', 1), env::map('point', env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
+    assert rotate_key(1, env::hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"), env::address(2)) == unit
+    assert env::events() == env::vec(env::vec(self, env::vec('auditor_rotated', 1), env::map('new_point', env::hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac"), 'old_point', env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))))
+    assert get_key(1) == env::hex("06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac")
 }
 
 test "examples/confidential/auditor::test::rotate_unknown_id_panics" {
-    mock_auth()
-    assert init(address(1), address(2)) == unit
-    assert fails(rotate_key(7, hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), address(2))) == error(3301)
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert env::fails(rotate_key(7, env::hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"), env::address(2))) == env::error(3301)
 }

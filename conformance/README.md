@@ -145,9 +145,8 @@ the [delegation tests](../examples/modular_account/modular_account.test.soro). C
   [`fuzzing.test.soro`](../examples/fuzzing/fuzzing.test.soro) uses reproducible
   `sample_i128(seed, index)` inputs and checks invariants after each attempt.
 - A sidecar can begin with `protocol 28` to target older WASM imports.
-  A `fixture` after the tests can expose private functions with `expose name`
-  or replace functions for package-level tests. Select it with `profile("name")`
-  as the first step. See the [weighted policy](../examples/openzeppelin/multisig_smart_account/weighted_threshold_policy.test.soro).
+  A `fixture` can expose private functions with `expose name`
+  or replace functions for package-level tests. Select it with `test "title" with name { ... }`. See the [weighted policy](../examples/openzeppelin/multisig_smart_account/weighted_threshold_policy.test.soro).
 
 `cargo test --locked --test upstream` compares the names that actually ran
 with the two SDK replay inventories below and the [Stellar library inventory](stellar-library-tests.txt).

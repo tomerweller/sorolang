@@ -3,106 +3,106 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/confidential/factory
 
 test "examples/confidential/factory::test::a_different_salt_yields_a_new_address" {
-    mock_auth()
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    assert init(wasm_hash("compliant_token.soro"), wasm_hash("allowlist_policy.soro")) == unit
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
-    assert invoke_at(token_1, 'set_admin', address(2)) == unit
-    assert deploy_token(address(7), token_1, address(4), address(5), map('policy', unit, 'sac_passthrough', false), 0) == address("216e43b2d3b362cf10245fb72ab8f5d872b78b82006bc098a3ed7b1d6985e085")
-    assert deploy_token(address(7), token_1, address(4), address(5), map('policy', unit, 'sac_passthrough', false), 1) == address("8fccdcd12f68254ccd13a1b009654e7c56765ad17efcc04037565cf5652fd1cb")
-    assert deploy_allowlist(address(7), address(8), 0) == address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
-    assert deploy_allowlist(address(7), address(8), 1) == address("d17054209633d9c4e1aa19858f04151fcaf8d6d6529c69e7c3c4062b7c8459eb")
+    env::mock_auth()
+    env::target(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert env::init(env::wasm_hash("compliant_token.soro"), env::wasm_hash("allowlist_policy.soro")) == unit
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == env::address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert env::invoke_at(token_1, 'set_admin', env::address(2)) == unit
+    assert deploy_token(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', unit, 'sac_passthrough', false), 0) == env::address("216e43b2d3b362cf10245fb72ab8f5d872b78b82006bc098a3ed7b1d6985e085")
+    assert deploy_token(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', unit, 'sac_passthrough', false), 1) == env::address("8fccdcd12f68254ccd13a1b009654e7c56765ad17efcc04037565cf5652fd1cb")
+    assert deploy_allowlist(env::address(7), env::address(8), 0) == env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
+    assert deploy_allowlist(env::address(7), env::address(8), 1) == env::address("d17054209633d9c4e1aa19858f04151fcaf8d6d6529c69e7c3c4062b7c8459eb")
 }
 
 test "examples/confidential/factory::test::deploy_allowlist_and_token_returns_the_predicted_addresses" {
-    mock_auth()
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    assert init(wasm_hash("compliant_token.soro"), wasm_hash("allowlist_policy.soro")) == unit
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
-    assert invoke_at(token_1, 'set_admin', address(2)) == unit
-    assert deploy_allowlist_and_token(address(7), address(8), address(9), token_1, address(4), address(5), true, 7) == vec(address("079b61b1691adedb50f00d0812b256064a3eb87c8d58e88d7e86de1da5203bab"), address("7e38b1c79ca62d1eb404440c0c21a1787b453664221918ba0b7347fedabbee7a"))
-    assert predict_allowlist_address(address(7), address(8), 7) == address("079b61b1691adedb50f00d0812b256064a3eb87c8d58e88d7e86de1da5203bab")
-    assert predict_token_address(address(9), token_1, address(4), address(5), map('policy', address("079b61b1691adedb50f00d0812b256064a3eb87c8d58e88d7e86de1da5203bab"), 'sac_passthrough', true), 7) == address("7e38b1c79ca62d1eb404440c0c21a1787b453664221918ba0b7347fedabbee7a")
-    assert invoke_at(address("7e38b1c79ca62d1eb404440c0c21a1787b453664221918ba0b7347fedabbee7a"), 'compliance_config') == map('policy', address("079b61b1691adedb50f00d0812b256064a3eb87c8d58e88d7e86de1da5203bab"), 'sac_passthrough', true)
+    env::mock_auth()
+    env::target(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert env::init(env::wasm_hash("compliant_token.soro"), env::wasm_hash("allowlist_policy.soro")) == unit
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == env::address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert env::invoke_at(token_1, 'set_admin', env::address(2)) == unit
+    assert deploy_allowlist_and_token(env::address(7), env::address(8), env::address(9), token_1, env::address(4), env::address(5), true, 7) == env::vec(env::address("079b61b1691adedb50f00d0812b256064a3eb87c8d58e88d7e86de1da5203bab"), env::address("7e38b1c79ca62d1eb404440c0c21a1787b453664221918ba0b7347fedabbee7a"))
+    assert predict_allowlist_address(env::address(7), env::address(8), 7) == env::address("079b61b1691adedb50f00d0812b256064a3eb87c8d58e88d7e86de1da5203bab")
+    assert predict_token_address(env::address(9), token_1, env::address(4), env::address(5), env::map('policy', env::address("079b61b1691adedb50f00d0812b256064a3eb87c8d58e88d7e86de1da5203bab"), 'sac_passthrough', true), 7) == env::address("7e38b1c79ca62d1eb404440c0c21a1787b453664221918ba0b7347fedabbee7a")
+    assert env::invoke_at(env::address("7e38b1c79ca62d1eb404440c0c21a1787b453664221918ba0b7347fedabbee7a"), 'compliance_config') == env::map('policy', env::address("079b61b1691adedb50f00d0812b256064a3eb87c8d58e88d7e86de1da5203bab"), 'sac_passthrough', true)
 }
 
 test "examples/confidential/factory::test::deploy_allowlist_returns_the_predicted_address" {
-    mock_auth()
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    assert init(wasm_hash("compliant_token.soro"), wasm_hash("allowlist_policy.soro")) == unit
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
-    assert invoke_at(token_1, 'set_admin', address(2)) == unit
-    assert predict_allowlist_address(address(7), address(8), 0) == address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
-    assert deploy_allowlist(address(7), address(8), 0) == address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
-    assert invoke_at(address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), 'get_admin') == address(7)
-    assert invoke_at(address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), 'has_role', address(8), 'manager') == 0
+    env::mock_auth()
+    env::target(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert env::init(env::wasm_hash("compliant_token.soro"), env::wasm_hash("allowlist_policy.soro")) == unit
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == env::address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert env::invoke_at(token_1, 'set_admin', env::address(2)) == unit
+    assert predict_allowlist_address(env::address(7), env::address(8), 0) == env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
+    assert deploy_allowlist(env::address(7), env::address(8), 0) == env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
+    assert env::invoke_at(env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), 'get_admin') == env::address(7)
+    assert env::invoke_at(env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), 'has_role', env::address(8), 'manager') == 0
 }
 
 test "examples/confidential/factory::test::deploy_token_returns_the_predicted_address" {
-    mock_auth()
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    assert init(wasm_hash("compliant_token.soro"), wasm_hash("allowlist_policy.soro")) == unit
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
-    assert invoke_at(token_1, 'set_admin', address(2)) == unit
-    assert predict_token_address(address(7), token_1, address(4), address(5), map('policy', address(8), 'sac_passthrough', true), 0) == address("e0d9f3631968d8913513025ac6bcb93f210c0ec48738009ecc25c76b9eab384a")
-    assert deploy_token(address(7), token_1, address(4), address(5), map('policy', address(8), 'sac_passthrough', true), 0) == address("e0d9f3631968d8913513025ac6bcb93f210c0ec48738009ecc25c76b9eab384a")
-    assert invoke_at(address("e0d9f3631968d8913513025ac6bcb93f210c0ec48738009ecc25c76b9eab384a"), 'get_admin') == address(7)
-    assert invoke_at(address("e0d9f3631968d8913513025ac6bcb93f210c0ec48738009ecc25c76b9eab384a"), 'compliance_config') == map('policy', address(8), 'sac_passthrough', true)
+    env::mock_auth()
+    env::target(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert env::init(env::wasm_hash("compliant_token.soro"), env::wasm_hash("allowlist_policy.soro")) == unit
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == env::address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert env::invoke_at(token_1, 'set_admin', env::address(2)) == unit
+    assert predict_token_address(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', env::address(8), 'sac_passthrough', true), 0) == env::address("e0d9f3631968d8913513025ac6bcb93f210c0ec48738009ecc25c76b9eab384a")
+    assert deploy_token(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', env::address(8), 'sac_passthrough', true), 0) == env::address("e0d9f3631968d8913513025ac6bcb93f210c0ec48738009ecc25c76b9eab384a")
+    assert env::invoke_at(env::address("e0d9f3631968d8913513025ac6bcb93f210c0ec48738009ecc25c76b9eab384a"), 'get_admin') == env::address(7)
+    assert env::invoke_at(env::address("e0d9f3631968d8913513025ac6bcb93f210c0ec48738009ecc25c76b9eab384a"), 'compliance_config') == env::map('policy', env::address(8), 'sac_passthrough', true)
 }
 
 test "examples/confidential/factory::test::every_argument_changes_the_address" {
-    mock_auth()
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    assert init(wasm_hash("compliant_token.soro"), wasm_hash("allowlist_policy.soro")) == unit
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
-    assert invoke_at(token_1, 'set_admin', address(2)) == unit
-    assert predict_token_address(address(7), token_1, address(4), address(5), map('policy', unit, 'sac_passthrough', false), 0) == address("216e43b2d3b362cf10245fb72ab8f5d872b78b82006bc098a3ed7b1d6985e085")
-    assert predict_token_address(address(8), token_1, address(4), address(5), map('policy', unit, 'sac_passthrough', false), 0) == address("41909f3180f22ca5d0ec2d907aa9f71ebe98a274d55b442af42a3ed2a91f6943")
-    assert predict_token_address(address(7), address(8), address(4), address(5), map('policy', unit, 'sac_passthrough', false), 0) == address("e899f7a6f3a54282e9735cca39a218f76bdf33a2cb18ce358a84b83c305ed8b5")
-    assert predict_token_address(address(7), token_1, address(8), address(5), map('policy', unit, 'sac_passthrough', false), 0) == address("39abce9019c04615f72512ac646c27ae65f2602190d00147fc9ed6f61f5f1f45")
-    assert predict_token_address(address(7), token_1, address(4), address(8), map('policy', unit, 'sac_passthrough', false), 0) == address("ffb8f93e22a67eb78420612725b5c33f65800a85e3b4add1553181c3487da5aa")
-    assert predict_token_address(address(7), token_1, address(4), address(5), map('policy', address(7), 'sac_passthrough', false), 0) == address("dcddf1190728f4438bb7b584776951110d1ec7cc8a335b138f5fd2b0feb700c9")
-    assert predict_token_address(address(7), token_1, address(4), address(5), map('policy', unit, 'sac_passthrough', true), 0) == address("5ec32f28789ce9bf292a5f55b2ed2230e52daa2924f513d1454c7a4a09e9c415")
-    assert predict_token_address(address(7), token_1, address(4), address(5), map('policy', unit, 'sac_passthrough', false), 1) == address("8fccdcd12f68254ccd13a1b009654e7c56765ad17efcc04037565cf5652fd1cb")
-    assert predict_allowlist_address(address(7), address(8), 0) == address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
-    assert predict_allowlist_address(address(8), address(7), 0) == address("2823dad3d0acb05e9e11fdad6faa68ffec5306db2e23b9808c7736156d3d7ac1")
-    assert predict_allowlist_address(address(7), address(7), 0) == address("0233f9f25bf3751c392ff4f585c5fc24b92dd3d6956274c39ccd219c1d31aab9")
-    assert predict_allowlist_address(address(7), address(8), 1) == address("d17054209633d9c4e1aa19858f04151fcaf8d6d6529c69e7c3c4062b7c8459eb")
+    env::mock_auth()
+    env::target(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert env::init(env::wasm_hash("compliant_token.soro"), env::wasm_hash("allowlist_policy.soro")) == unit
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == env::address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert env::invoke_at(token_1, 'set_admin', env::address(2)) == unit
+    assert predict_token_address(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', unit, 'sac_passthrough', false), 0) == env::address("216e43b2d3b362cf10245fb72ab8f5d872b78b82006bc098a3ed7b1d6985e085")
+    assert predict_token_address(env::address(8), token_1, env::address(4), env::address(5), env::map('policy', unit, 'sac_passthrough', false), 0) == env::address("41909f3180f22ca5d0ec2d907aa9f71ebe98a274d55b442af42a3ed2a91f6943")
+    assert predict_token_address(env::address(7), env::address(8), env::address(4), env::address(5), env::map('policy', unit, 'sac_passthrough', false), 0) == env::address("e899f7a6f3a54282e9735cca39a218f76bdf33a2cb18ce358a84b83c305ed8b5")
+    assert predict_token_address(env::address(7), token_1, env::address(8), env::address(5), env::map('policy', unit, 'sac_passthrough', false), 0) == env::address("39abce9019c04615f72512ac646c27ae65f2602190d00147fc9ed6f61f5f1f45")
+    assert predict_token_address(env::address(7), token_1, env::address(4), env::address(8), env::map('policy', unit, 'sac_passthrough', false), 0) == env::address("ffb8f93e22a67eb78420612725b5c33f65800a85e3b4add1553181c3487da5aa")
+    assert predict_token_address(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', env::address(7), 'sac_passthrough', false), 0) == env::address("dcddf1190728f4438bb7b584776951110d1ec7cc8a335b138f5fd2b0feb700c9")
+    assert predict_token_address(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', unit, 'sac_passthrough', true), 0) == env::address("5ec32f28789ce9bf292a5f55b2ed2230e52daa2924f513d1454c7a4a09e9c415")
+    assert predict_token_address(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', unit, 'sac_passthrough', false), 1) == env::address("8fccdcd12f68254ccd13a1b009654e7c56765ad17efcc04037565cf5652fd1cb")
+    assert predict_allowlist_address(env::address(7), env::address(8), 0) == env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
+    assert predict_allowlist_address(env::address(8), env::address(7), 0) == env::address("2823dad3d0acb05e9e11fdad6faa68ffec5306db2e23b9808c7736156d3d7ac1")
+    assert predict_allowlist_address(env::address(7), env::address(7), 0) == env::address("0233f9f25bf3751c392ff4f585c5fc24b92dd3d6956274c39ccd219c1d31aab9")
+    assert predict_allowlist_address(env::address(7), env::address(8), 1) == env::address("d17054209633d9c4e1aa19858f04151fcaf8d6d6529c69e7c3c4062b7c8459eb")
 }
 
 test "examples/confidential/factory::test::repeating_a_deploy_fails" {
-    mock_auth()
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    assert init(wasm_hash("compliant_token.soro"), wasm_hash("allowlist_policy.soro")) == unit
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
-    assert invoke_at(token_1, 'set_admin', address(2)) == unit
-    assert deploy_token(address(7), token_1, address(4), address(5), map('policy', unit, 'sac_passthrough', false), 0) == address("216e43b2d3b362cf10245fb72ab8f5d872b78b82006bc098a3ed7b1d6985e085")
-    assert fails(deploy_token(address(7), token_1, address(4), address(5), map('policy', unit, 'sac_passthrough', false), 0)) == xdr("000000020000000300000004")
-    assert deploy_allowlist(address(7), address(8), 0) == address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
-    assert fails(deploy_allowlist(address(7), address(8), 0)) == xdr("000000020000000300000004")
-    assert deploy_allowlist_and_token(address(7), address(8), address(7), token_1, address(4), address(5), false, 1) == vec(address("d17054209633d9c4e1aa19858f04151fcaf8d6d6529c69e7c3c4062b7c8459eb"), address("8d9449018ff48ef1ec872927044bb67d635b93a946d244ac43834de2370e43a7"))
-    assert fails(deploy_allowlist_and_token(address(7), address(8), address(7), token_1, address(4), address(5), false, 1)) == xdr("000000020000000300000004")
+    env::mock_auth()
+    env::target(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert env::init(env::wasm_hash("compliant_token.soro"), env::wasm_hash("allowlist_policy.soro")) == unit
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == env::address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert env::invoke_at(token_1, 'set_admin', env::address(2)) == unit
+    assert deploy_token(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', unit, 'sac_passthrough', false), 0) == env::address("216e43b2d3b362cf10245fb72ab8f5d872b78b82006bc098a3ed7b1d6985e085")
+    assert env::fails(deploy_token(env::address(7), token_1, env::address(4), env::address(5), env::map('policy', unit, 'sac_passthrough', false), 0)) == env::xdr("000000020000000300000004")
+    assert deploy_allowlist(env::address(7), env::address(8), 0) == env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764")
+    assert env::fails(deploy_allowlist(env::address(7), env::address(8), 0)) == env::xdr("000000020000000300000004")
+    assert deploy_allowlist_and_token(env::address(7), env::address(8), env::address(7), token_1, env::address(4), env::address(5), false, 1) == env::vec(env::address("d17054209633d9c4e1aa19858f04151fcaf8d6d6529c69e7c3c4062b7c8459eb"), env::address("8d9449018ff48ef1ec872927044bb67d635b93a946d244ac43834de2370e43a7"))
+    assert env::fails(deploy_allowlist_and_token(env::address(7), env::address(8), env::address(7), token_1, env::address(4), env::address(5), false, 1)) == env::xdr("000000020000000300000004")
 }
 
 test "examples/confidential/factory::test::token_is_gated_by_the_allowlist_deployed_alongside_it" {
-    mock_auth()
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    assert init(wasm_hash("compliant_token.soro"), wasm_hash("allowlist_policy.soro")) == unit
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
-    assert invoke_at(token_1, 'set_admin', address(2)) == unit
-    assert deploy_allowlist_and_token(address(7), address(8), address(9), token_1, address(4), address(5), false, 0) == vec(address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"))
-    assert fails(invoke_at(address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"), 'register', address(10), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000"))) == error(3602)
-    assert invoke_at(address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), 'allow', address(10), address(8)) == unit
-    assert events() == vec(vec(address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), vec('user_allowed', address(10)), map()))
-    mock(address(5), 'get_key', vec(0), hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
-    mock(address(4), 'verify_proof', vec(0, hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d27891dc072f95b3d8e7fb44b9d641572977faf18463dff3230bbf940d948e4481310de86ce6b66f7af1b53753e197720cc74f7fff2a1bebe3e0db3fe4dcbeb60"), hex("")), true)
-    assert invoke_at(address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"), 'register', address(10), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
-    assert invoke_at(address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"), 'confidential_balance', address(10)) == map('auditor_id', 0, 'receiving_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key', hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"), 'viewing_public_key', hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
+    env::mock_auth()
+    env::target(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert env::init(env::wasm_hash("compliant_token.soro"), env::wasm_hash("allowlist_policy.soro")) == unit
+    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == env::address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert env::invoke_at(token_1, 'set_admin', env::address(2)) == unit
+    assert deploy_allowlist_and_token(env::address(7), env::address(8), env::address(9), token_1, env::address(4), env::address(5), false, 0) == env::vec(env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), env::address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"))
+    assert env::fails(env::invoke_at(env::address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"), 'register', env::address(10), 0, env::hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000"))) == env::error(3602)
+    assert env::invoke_at(env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), 'allow', env::address(10), env::address(8)) == unit
+    assert env::events() == env::vec(env::vec(env::address("e2760ddb71c5b3f76f20b3f9887eba1cfe4e2138a6adca841b5cc8b49cd46764"), env::vec('user_allowed', env::address(10)), env::map()))
+    env::mock(env::address(5), 'get_key', env::vec(0), env::hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
+    env::mock(env::address(4), 'verify_proof', env::vec(0, env::hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d27891dc072f95b3d8e7fb44b9d641572977faf18463dff3230bbf940d948e4481310de86ce6b66f7af1b53753e197720cc74f7fff2a1bebe3e0db3fe4dcbeb60"), env::hex("")), true)
+    assert env::invoke_at(env::address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"), 'register', env::address(10), 0, env::hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
+    assert env::invoke_at(env::address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"), 'confidential_balance', env::address(10)) == env::map('auditor_id', 0, 'receiving_commitment', env::hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment', env::hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key', env::hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"), 'viewing_public_key', env::hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
 }

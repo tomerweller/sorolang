@@ -1,7 +1,7 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/alloc
 test "alloc::test::test" {
-    mock_auth()
-    assert init() == unit
+    env::mock_auth()
+    assert env::init() == unit
     assert sum(1) == 0
     assert sum(2) == 1
     assert sum(5) == 10

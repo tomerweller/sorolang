@@ -8,7 +8,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | Target | What it checks |
 | --- | --- |
 | `contract`, `translation` | Host execution and exported signatures; independent translation check for a small arithmetic subset |
-| `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
+| `syntax`, `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
 | `tools`, `examples` | Formatter and runner behavior; deterministic compilation and WASM validation for every example contract |
 | `token`, `nft`, `identity`, `compliance` | Contract behavior and interactions on the host |
 | `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for [imported suites](../conformance/README.md#native-soro-tests) |

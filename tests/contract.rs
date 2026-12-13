@@ -31,12 +31,12 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
             /// Next count.
             n: u32
         ) {
-            emit Changed(n, Snapshot(n))
+            emit Changed(n, Snapshot(count: n))
         }
     }
     test "published map" {
         assert publish(7) == unit
-        assert events() == vec(vec(self, vec('change', 7), map('state', map('count', 7))))
+        assert env::events() == env::vec(env::vec(self, env::vec('change', 7), env::map('state', env::map('count', 7))))
     }"#;
     let wasm = soro::compile(source).unwrap();
     assert_eq!(soro::run_tests(source).unwrap(), 1);
@@ -97,10 +97,10 @@ fn only_map_events_omit_absent_fields() {
     }
     test "wire formats" {
         assert publish() == unit
-        assert events() == vec(
-            vec(self, vec('map'), map('next', 1)),
-            vec(self, vec('map'), map('previous', 1, 'next', 2)),
-            vec(self, vec('vec'), vec(unit, 1)))
+        assert env::events() == env::vec(
+            env::vec(self, env::vec('map'), env::map('next', 1)),
+            env::vec(self, env::vec('map'), env::map('previous', 1, 'next', 2)),
+            env::vec(self, env::vec('vec'), env::vec(unit, 1)))
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
 }

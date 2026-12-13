@@ -4,12 +4,12 @@ contract Custom {
     instance state: State key 'STATE'
 
     pub view fn get_state() -> State {
-        return state ?? State(0, 0)
+        return read_or(state, State(count: 0, last_incr: 0))
     }
 
     pub fn increment(incr: u32) -> u32 {
         let next = get_state().count + incr
-        state = State(next, incr)
+        write state = State(count: next, last_incr: incr)
         return next
     }
 }

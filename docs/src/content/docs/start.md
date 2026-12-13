@@ -34,8 +34,8 @@ Try replacing the whole file with this version. Run `soro test` again. The secon
 contract Counter {
     instance count: u32
     pub fn add(n: u32) -> u32 {
-        let next = (count ?? 0) + n
-        count = next
+        let next = (read_or(count, 0)) + n
+        write count = next
         return next
     }
 }

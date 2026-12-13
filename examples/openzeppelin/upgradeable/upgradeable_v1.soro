@@ -27,12 +27,12 @@ contract TokenV1 {
         token.set_metadata(7, "My Token", "MTK")
         issue_legacy(admin, initial_supply)
     }
-    pub view fn total_supply() -> i128 { return legacy ?? 0i128 }
+    pub view fn total_supply() -> i128 { return read_or(legacy, 0i128) }
     fn issue_legacy(to: Address, amount: i128) {
         check amount >= 0i128 else LessThanZero
         let before = total_supply()
         check amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
-        legacy = before + amount
+        write legacy = before + amount
         token.issue_untracked(to, amount)
     }
     pub fn mint(to: Address, amount: i128, caller: Address) {
@@ -42,15 +42,15 @@ contract TokenV1 {
     }
     pub fn burn(from: Address, amount: i128) {
         token.burn_untracked(from, amount)
-        legacy = total_supply() - amount
+        write legacy = total_supply() - amount
     }
     pub fn burn_from(spender: Address, from: Address, amount: i128) {
         token.burn_from_untracked(spender, from, amount)
-        legacy = total_supply() - amount
+        write legacy = total_supply() - amount
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole
         auth operator
-        upgrade(new_wasm_hash)
+        host::upgrade(new_wasm_hash)
     }
 }

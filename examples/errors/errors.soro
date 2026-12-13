@@ -4,9 +4,9 @@ contract Limited {
     instance count: u32 key 'COUNTER'
 
     pub fn increment() -> u32 {
-        let next = (count ?? 0) + 1
+        let next = (read_or(count, 0)) + 1
         check next <= 5 else LimitReached
-        count = next
+        write count = next
         return next
     }
 }

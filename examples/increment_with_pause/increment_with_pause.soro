@@ -5,11 +5,11 @@ contract IncrementWithPause {
     instance guard: Address key 'PAUSE'
     instance count: u32 key 'COUNTER'
 
-    init(pause: Address) { guard = pause }
+    init(pause: Address) { write guard = pause }
     pub fn increment() -> u32 {
         check !call Pause(require guard else trap).paused() else Paused
-        let next = (count ?? 0) + 1
-        count = next
+        let next = (read_or(count, 0)) + 1
+        write count = next
         extend instance(threshold: 50, to: 100)
         return next
     }

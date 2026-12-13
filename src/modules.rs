@@ -5,6 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
     e.at = at;
+    // Case labels and payload binders are not references to storage or constants.
+    if e.op == "match:" {
+        rename(&mut e.args[0], names, at);
+        for arm in &mut e.args[1..] {
+            rename(&mut arm.args[0], names, at);
+        }
+        return;
+    }
     if matches!(e.op.as_str(), "@fold" | "@repeat")
         && let Some(callback) = e.args.get_mut(2)
         && let Some(mapped) = names.get(&format!("@{}", callback.op))
@@ -56,32 +64,43 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
 }
 
 fn expand_scope(c: &mut Contract) -> Result<()> {
+    if c.functions.iter().any(|f| c.groups.contains_key(&f.name)) {
+        return Err((0, "group and function share a name".into()));
+    }
     let mut methods = Methods::new();
+    let mut predicates = Vec::new();
     let parent_count = c.functions.len();
     for (alias, (mut m, at, existing)) in std::mem::take(&mut c.modules) {
         expand_scope(&mut m).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
+        // Check in the defining scope before merging names. Parent declarations
+        // must never supply an undeclared dependency or mask a bad binding.
+        crate::ir::check(m.clone()).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
         c.has_auth_context |= m.has_auth_context;
         // Pure libraries need no empty policy block. Every mutating method
         // is still checked individually below, even when it isn't exported.
         let mut rules = c.policies.remove(&alias).unwrap_or_default();
+        for (group, methods) in &m.groups {
+            if let Some(rule) = rules.remove(group) {
+                for method in methods {
+                    if !m
+                        .functions
+                        .iter()
+                        .any(|f| f.name == *method && f.public && !f.view)
+                    {
+                        return Err((at, "policy group must contain only public mutations".into()));
+                    }
+                    if rules.insert(method.clone(), rule.clone()).is_some() {
+                        return Err((at, "overlapping policy".into()));
+                    }
+                }
+            }
+        }
         let mut exports = BTreeSet::new();
         for (_, item, pos) in c.exports.iter().filter(|(n, _, _)| n == &alias) {
-            let sep41;
-            let list = if item == "SEP41" {
-                sep41 = parse(
-                    "contract Client { use \"stellar/token\" }",
-                    std::path::Path::new("."),
-                )?
-                .interfaces
-                .into_values()
-                .map(|f| f.name)
-                .collect::<Vec<_>>();
-                &sep41[..]
-            } else {
-                m.groups
-                    .get(item)
-                    .map_or(std::slice::from_ref(item), Vec::as_slice)
-            };
+            let list = m
+                .groups
+                .get(item)
+                .map_or(std::slice::from_ref(item), Vec::as_slice);
             for method in list.iter().map(String::as_str) {
                 if !exports.insert(method.to_string())
                     || method == "__constructor"
@@ -97,6 +116,13 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
         c.exports.retain(|(n, _, _)| n != &alias);
         let mut names = BTreeMap::new();
+        for (name, value) in m.constants {
+            let id = format!("${alias}_{name}");
+            names.insert(name, id.clone());
+            if c.constants.insert(id, value).is_some() {
+                return Err((at, "module constant collision".into()));
+            }
+        }
         for (n, mut st) in m.storage {
             let id = format!("${alias}_{n}");
             // Packages implementing an existing ledger schema can retain its keys.
@@ -113,7 +139,9 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             }
             names.insert(n.clone(), id.clone());
             names.insert(format!("#{n}"), format!("#{id}"));
-            c.storage.insert(id, st);
+            if c.storage.insert(id, st).is_some() {
+                return Err((at, "module storage collision".into()));
+            }
         }
         for (n, interface) in m.interfaces {
             if c.interfaces.insert(n, interface).is_some() {
@@ -209,7 +237,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             }
             for s in &mut f.body {
                 s.at = at;
-                if s.op != "emit"
+                if matches!(s.op.as_str(), "write" | "delete" | "extend")
                     && let Some(n) = names.get(&s.name)
                 {
                     s.name = n.clone()
@@ -225,13 +253,10 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 if let Some(guard) = rule {
                     let expr = &guard.args[0];
                     let predicate = if expr.op == "!" { &expr.args[0] } else { expr };
-                    if !predicate.args.is_empty()
-                        || !c.functions.iter().any(|g| {
-                            g.view && g.params.is_empty() && predicate.op == format!("@{}", g.name)
-                        })
-                    {
+                    if !predicate.args.is_empty() {
                         return Err((at, "guard needs a zero-argument view predicate".into()));
                     }
+                    predicates.push((at, predicate.op.clone()));
                     f.body.insert(0, guard);
                 }
             }
@@ -243,6 +268,15 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
         if !rules.is_empty() {
             return Err((at, "policy names non-mutating or unknown method".into()));
+        }
+    }
+    for (at, predicate) in predicates {
+        if !c
+            .functions
+            .iter()
+            .any(|g| g.view && g.params.is_empty() && predicate == format!("@{}", g.name))
+        {
+            return Err((at, "guard needs a zero-argument view predicate".into()));
         }
     }
     if !c.policies.is_empty() || !c.exports.is_empty() {

@@ -12,11 +12,11 @@ contract Leaderboard {
     init(admin: Address) {
         roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
     }
-    pub fn set_score(user: Address, points: u32) { scores[user] = Score(points) }
-    pub view fn get_score(user: Address) -> u32 { return (scores[user] ?? Score(0)).points }
+    pub fn set_score(user: Address, points: u32) { write scores[user] = Score(points: points) }
+    pub view fn get_score(user: Address) -> u32 { return (read_or(scores[user], Score(points: 0))).points }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole
         auth operator
-        upgrade(new_wasm_hash)
+        host::upgrade(new_wasm_hash)
     }
 }

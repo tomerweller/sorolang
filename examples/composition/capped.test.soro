@@ -1,19 +1,19 @@
 test "only current minters can issue within the circulating supply cap" {
-    let admin = address(1)
-    let minter = address(2)
-    init(admin, minter, 100i128)
-    mock_auth()
-    assert fails(mint(admin, admin, 1i128)) == error(2000)
+    let admin = env::address(1)
+    let minter = env::address(2)
+    env::init(admin, minter, 100i128)
+    env::mock_auth()
+    assert env::fails(mint(admin, admin, 1i128)) == env::error(UnauthorizedRole)
     assert mint(minter, admin, 100i128) == unit
-    assert auths() == vec(vec(minter, vec(self, 'mint', vec(minter, admin, 100i128), vec())))
-    assert fails(mint(minter, admin, 1i128)) == error(2)
+    assert env::auths() == env::vec(env::vec(minter, env::vec(self, 'mint', env::vec(minter, admin, 100i128), env::vec())))
+    assert env::fails(mint(minter, admin, 1i128)) == env::error(CapExceeded)
     assert burn(admin, 10i128) == unit
     assert pause() == unit
-    assert fails(mint(minter, admin, 10i128)) == error(1)
-    assert fails(transfer(admin, minter, 1i128)) == error(1)
+    assert env::fails(mint(minter, admin, 10i128)) == env::error(Paused)
+    assert env::fails(transfer(admin, minter, 1i128)) == env::error(Paused)
     assert unpause() == unit
     assert revoke_role(minter, 'minter', admin) == unit
-    assert fails(mint(minter, admin, 10i128)) == error(2000)
+    assert env::fails(mint(minter, admin, 10i128)) == env::error(UnauthorizedRole)
     assert grant_role(admin, 'minter', admin) == unit
     assert mint(admin, minter, 10i128) == unit
     assert total_supply() == 100i128

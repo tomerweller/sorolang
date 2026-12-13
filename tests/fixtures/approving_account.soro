@@ -1,7 +1,7 @@
 contract ApprovingAccount {
     instance approved: Vec<Val> key ['ApprovedContexts']
     pub fn __check_auth(payload: Bytes32, signature: Val, contexts: Vec<Val>) {
-        approved = contexts
+        write approved = contexts
     }
     pub view fn contexts() -> Vec<Val> { return require approved else trap }
 }

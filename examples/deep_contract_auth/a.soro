@@ -6,8 +6,8 @@ contract ContractA {
     pub fn call_b(contract_b_address: Address, contract_c_address: Address) {
         /* The immediate caller already authorizes B. Scope the additional
            authorization to C's exact method, arguments and empty subtree. */
-        let ctx = ContractContext(contract_c_address, 'authorized_fn_c', values(self))
-        authorize_calls(values(values('Contract', SubContractInvocation(ctx, values()))))
+        let ctx = ContractContext(contract: contract_c_address, fn_name: 'authorized_fn_c', args: values(self))
+        authorize_calls(values(values('Contract', SubContractInvocation(context: ctx, sub_invocations: values()))))
         call B(contract_b_address).authorized_fn_b(self, contract_c_address)
     }
 }

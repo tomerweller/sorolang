@@ -10,31 +10,31 @@ contract Register {
     error Empty = 1
     instance owner: Address
     instance count: u32 key 'Count'
-    init(admin: Address) { owner = admin }
+    init(admin: Address) { write owner = admin }
 
     pub fn add(n: u32) -> u32 {
         auth (require owner else trap)
         check n > 0 else Empty
-        let next = (count ?? 0) + n
-        count = next
+        let next = (read_or(count, 0)) + n
+        write count = next
         emit(topics: ['added'], data: next)
         return next
     }
 }
 
 test "records the signer and the new count" {
-    let admin = address(1)
-    init(admin)
-    mock_auth()
+    let admin = env::address(1)
+    env::init(admin)
+    env::mock_auth()
     assert add(3) == 3
-    assert auths() == vec(vec(admin, vec(self, 'add', vec(3), vec())))
-    assert events() == vec(vec(self, vec('added'), 3))
-    assert fails(add(0)) == error(1)
-    assert read('Instance', 'Count') == 3
+    assert env::auths() == env::vec(env::vec(admin, env::vec(self, 'add', env::vec(3), env::vec())))
+    assert env::events() == env::vec(env::vec(self, env::vec('added'), 3))
+    assert env::fails(add(0)) == env::error(1)
+    assert env::read('Instance', 'Count') == 3
 }
 ```
 
-The test checks **who** was asked to authorize, **what** was published and **which value** survived the rejected call. Recording requests with `mock_auth()` does not verify a signature.
+The test checks **who** was asked to authorize, **what** was published and **which value** survived the rejected call. Recording requests with `env::mock_auth()` does not verify a signature.
 
 ## Test discovery
 
@@ -48,25 +48,25 @@ soro test examples/cross_contract/contract_b.soro
 soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro
 ```
 
-Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `helper:init` first if the constructor needs arguments. A companion file may start with `protocol 28` on its own first line to compile that suite and its dependencies for the older protocol. Otherwise the target is 30.
+Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `helper:env::init` first if the constructor needs arguments. A companion file may start with `protocol 28` before any tests or fixtures to compile that suite and its dependencies for the older protocol. Otherwise the target is 30.
 
 ## Values and assertions
 
-The runner evaluates test expressions separately from contract code. A helper name in a test can have a different meaning from the same name in a contract. Use `invoke_at(self, 'method', …)` after initialization to call a contract method whose name collides with a helper.
+Test helpers use the `env::` namespace. An unqualified call such as `len()` invokes the contract, while `env::len(values)` counts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `env::error(Paused)` or by code with `env::error(1)`.
 
 | Expression | Meaning inside a test |
 | --- | --- |
-| `helper:address` | Deterministic contract address from a `u32` or a 32-byte hex string |
+| `helper:env::address` | Deterministic contract address from a `u32` or a 32-byte hex string |
 | `self`, `unit`, `true`, `false` | Current contract, void and Boolean values |
 | `5`, `5u32`, `5u64`, `5i32`, `5i128` | Integer literals; use the exact argument type |
-| `'topic'`, `"text"`, `helper:hex` | Symbol, string and raw bytes |
-| `helper:xdr`, `helper:to_xdr` | Decode a hex-encoded Soroban value or serialize a value to bytes |
-| `helper:vec`, `helper:tuple`, `helper:map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
-| `helper:get`, `helper:len`, `helper:unordered` | Index, count or sort a vector for order-insensitive comparison |
-| `helper:fails`, `helper:error` | Require a failure and inspect the error, or construct an expected contract error |
-| `helper:try_call` | Return the host result or recoverable error for an already deployed target |
+| `'topic'`, `"text"`, `helper:env::hex` | Symbol, string and raw bytes |
+| `helper:env::xdr`, `helper:env::to_xdr` | Decode a hex-encoded Soroban value or serialize a value to bytes |
+| `helper:env::vec`, `helper:env::tuple`, `helper:env::map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
+| `helper:env::get`, `helper:env::len`, `helper:env::unordered` | Index, count or sort a vector for order-insensitive comparison |
+| `helper:env::fails`, `helper:env::error` | Require a failure and inspect the error, or construct an expected contract error |
+| `helper:env::try_call` | Return the host result or recoverable error for an already deployed target |
 
-Use `let` for a local binding and `assert` for a Boolean condition. Compare values with `==` or `!=`. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `||`, map field access and checked `u32` addition.
+Use `let` for a local binding and `assert` for a Boolean condition. Compare values with `==` or `!=`. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching `u32`, `i32`, `u128` and `i128` operands.
 
 ## Repeated inputs
 
@@ -74,33 +74,33 @@ Use `let` for a local binding and `assert` for a Boolean condition. Compare valu
 contract Counter {
     instance n: u32
     pub fn next() -> u32 {
-        let value = (n ?? 0) + 1
-        n = value
+        let value = (read_or(n, 0)) + 1
+        write n = value
         return value
     }
 }
 test "counts in order" {
-    let expected = collect(4, i, i + 1)
+    let expected = env::collect(4, i, i + 1)
     for i in 4 {
-        assert next() == get(expected, i)
+        assert next() == env::get(expected, i)
     }
 }
 ```
 
-`for i in n` uses zero-based indices and accepts 1–10,000 iterations. Each iteration starts with the outer bindings and retains host changes. Loops cannot nest. `helper:collect` builds a vector of up to 10,000 values, including an empty one for zero. `helper:sample_i128` generates a repeatable signed input from two `u32` values.
+`for i in n` uses zero-based indices and accepts 1–10,000 iterations. Each iteration starts with the outer bindings and retains host changes. Loops cannot nest. `helper:env::collect` builds a vector of up to 10,000 values, including an empty one for zero. `helper:env::sample_i128` generates a repeatable signed input from two `u32` values.
 
 ## Authorization and diagnostics
 
 | Helper | Behavior |
 | --- | --- |
-| `helper:mock_auth` | Record requested authorizations without requiring credentials |
-| `helper:no_auth` | Enforce an empty authorization list |
-| `helper:auth_entries` | Install encoded Soroban authorization entries for enforcement |
-| `helper:auths` | Inspect authenticated address and invocation-tree pairs |
-| `helper:events` | Read successful contract events as emitter, topic vector and data |
-| `helper:debug` | Enable diagnostics before the call |
-| `helper:logs` | Read log entries as emitter and log data |
-| `helper:diagnostic` | Check whether any diagnostic contains the text |
+| `helper:env::mock_auth` | Record requested authorizations without requiring credentials |
+| `helper:env::no_auth` | Enforce an empty authorization list |
+| `helper:env::auth_entries` | Install encoded Soroban authorization entries for enforcement |
+| `helper:env::auths` | Inspect authenticated address and invocation-tree pairs |
+| `helper:env::events` | Read successful contract events as emitter, topic vector and data |
+| `helper:env::debug` | Enable diagnostics before the call |
+| `helper:env::logs` | Read log entries as emitter and log data |
+| `helper:env::diagnostic` | Check whether any diagnostic contains the text |
 
 Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/modular_account/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/logging/logging.test.soro).
 
@@ -110,15 +110,15 @@ Use `'Instance'`, `'Persistent'` or `'Temporary'` for `kind`. Supply the actual 
 
 | Helper | Behavior |
 | --- | --- |
-| `helper:store`, `helper:erase` | Seed or remove an entry directly, bypassing contract logic |
-| `helper:has`, `helper:read` | Check presence or read a value. A missing value reads as `unit`. |
-| `helper:entry_bytes` | Encoded size of an existing persistent ledger entry |
-| `helper:ledger` | Set ledger number (`u32`) and Unix time (`u64`) |
-| `helper:ttl_limits` | Set minimum lifetimes and the host maximum in ledgers |
-| `helper:ttl` | Inspect remaining lifetime for the instance or a ledger entry |
-| `helper:resources` | Last metered invocation’s `'write_entries'`, `'write_bytes'` or `'disk_read_bytes'` |
-| `helper:unlimited` | Disable invocation resource limits on this host |
-| `helper:reset` | Check pending mocks, replace the host and clear deployment state. Local bindings survive. |
+| `helper:env::store`, `helper:env::erase` | Seed or remove an entry directly, bypassing contract logic |
+| `helper:env::has`, `helper:env::read` | Check presence or read a value. A missing value reads as `unit`. |
+| `helper:env::entry_bytes` | Encoded size of an existing persistent ledger entry |
+| `helper:env::ledger` | Set ledger number (`u32`) and Unix time (`u64`) |
+| `helper:env::ttl_limits` | Set minimum lifetimes and the host maximum in ledgers |
+| `helper:env::ttl` | Inspect remaining lifetime for the instance or a ledger entry |
+| `helper:env::resources` | Last metered invocation’s `'write_entries'`, `'write_bytes'` or `'disk_read_bytes'` |
+| `helper:env::unlimited` | Disable invocation resource limits on this host |
+| `helper:env::reset` | Check pending mocks, replace the host and clear deployment state. Local bindings survive. |
 
 ## Multiple contracts and mocks
 
@@ -128,21 +128,21 @@ contract Reader {
     pub fn quote(feed: Address) -> u32 { return call Feed(feed).price(7) }
 }
 test "uses the requested feed" {
-    let feed = address(2)
-    mock(feed, 'price', vec(7), 15)
+    let feed = env::address(2)
+    env::mock(feed, 'price', env::vec(7), 15)
     assert quote(feed) == 15
 }
 ```
 
-`helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments. A mock tests the caller, not the implementation of the other contract.
+`helper:env::mock` queues an expected call. Calls to a given mock must match the queued order and arguments. A mock tests the caller, not the implementation of the other contract.
 
-- `helper:init_at` selects an address and installs the contract under test there. `helper:target` changes the current target without installing code.
-- `helper:deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. `helper:invoke_at` calls a deployed contract without switching targets.
-- `helper:wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:asset` to create a Stellar asset contract from an XDR-encoded asset, optionally with issuer flags.
+- `helper:env::init_at` selects an address and installs the contract under test there. `helper:env::target` changes the current target without installing code.
+- `helper:env::deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. `helper:env::invoke_at` calls a deployed contract without switching targets.
+- `helper:env::wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:env::asset` to create a Stellar asset contract from an XDR-encoded asset, optionally with issuer flags.
 
 ## Test-only fixtures
 
-Use a companion file to expose private helpers or replace selected definitions. Put `fixture` declarations **after** all tests. Select the fixture with `helper:profile` as the first step of a test. Other tests still run against the original contract.
+Use a companion file to expose private helpers or replace selected definitions. Put `fixture` declarations before or after tests. Select one with `test "name" with fixture_name { ... }`. Other tests still run against the original contract.
 
 For example, put this in `main.soro`:
 
@@ -156,8 +156,7 @@ contract Prices {
 Put this in `main.test.soro`:
 
 ```soro companion
-test "fee rounds down" {
-    profile("internal")
+test "fee rounds down" with internal {
     assert fee(19) == 1
 }
 fixture internal {

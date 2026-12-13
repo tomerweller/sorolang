@@ -1,9 +1,9 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/deployer/deployer
 test "deployer/deployer::test::test" {
-    mock_auth()
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    assert init(address(1)) == unit
-    assert deploy(wasm_hash("contract.soro"), hex("0000000000000000000000000000000000000000000000000000000000000000"), vec(5)) == address("49b86c516bc57af0ddb5d2d225ef58aea2e9a948e51fe02342656246cc3d4bcb")
-    assert auths() == vec(vec(address(1), vec(self, 'deploy', vec(wasm_hash("contract.soro"), hex("0000000000000000000000000000000000000000000000000000000000000000"), vec(5)), vec())))
-    assert invoke_at(address("49b86c516bc57af0ddb5d2d225ef58aea2e9a948e51fe02342656246cc3d4bcb"), 'value') == 5
+    env::mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert env::init(env::address(1)) == unit
+    assert deploy(env::wasm_hash("contract.soro"), env::hex("0000000000000000000000000000000000000000000000000000000000000000"), env::vec(5)) == env::address("49b86c516bc57af0ddb5d2d225ef58aea2e9a948e51fe02342656246cc3d4bcb")
+    assert env::auths() == env::vec(env::vec(env::address(1), env::vec(self, 'deploy', env::vec(env::wasm_hash("contract.soro"), env::hex("0000000000000000000000000000000000000000000000000000000000000000"), env::vec(5)), env::vec())))
+    assert env::invoke_at(env::address("49b86c516bc57af0ddb5d2d225ef58aea2e9a948e51fe02342656246cc3d4bcb"), 'value') == 5
 }

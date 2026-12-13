@@ -1,11 +1,11 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/upgradeable_contract/old_contract
 contract Old {
     instance owner: Address key ['Admin']
-    init(admin: Address) { owner = admin }
+    init(admin: Address) { write owner = admin }
     pub view fn version() -> u32 { return 1 }
     pub fn upgrade(new_wasm_hash: Bytes32) {
         let admin = require owner else trap
         auth admin
-        upgrade(new_wasm_hash)
+        host::upgrade(new_wasm_hash)
     }
 }

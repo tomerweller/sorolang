@@ -51,7 +51,7 @@ fn qualified_expressions_keep_module_visibility_guards_and_effects() {
         view fn enabled() -> bool { return false }
         pub fn empty(account: Address) -> bool { return token.balance(account) == 0i128 }
     }
-    test "guarded" { assert fails(empty(address(1))) == error(1) }"#;
+    test "guarded" { assert env::fails(empty(env::address(1))) == env::error(1) }"#;
     assert_eq!(soro::run_tests(src).unwrap(), 1);
     for invalid in [
         src.replace("pub fn empty", "pub view fn empty"),
@@ -145,26 +145,10 @@ fn delegated_roles_survive_admin_renunciation_and_reindex_members() {
 }
 
 #[test]
-fn ordered_specializations() {
-    let wasm = soro::compile(
-        "contract Test {
-        view fn larger<T: Ordered>(a: T, b: T) -> T { return if a > b { a } else { b } }
-        pub fn narrow() -> u32 { return larger::<u32>(11, 10) }
-        pub fn wide() -> i128 { return larger::<i128>(11i128, 12i128) }
-    }",
-    )
-    .unwrap();
-    let e = Env::default();
-    let id = e.register(wasm.as_slice(), ());
-    assert_eq!(
-        e.invoke_contract::<u32>(&id, &Symbol::new(&e, "narrow"), soroban_sdk::vec![&e]),
-        11
-    );
-    assert_eq!(
-        e.invoke_contract::<i128>(&id, &Symbol::new(&e, "wide"), soroban_sdk::vec![&e]),
-        12
-    );
+fn reject_specialization() {
+    assert!(soro::compile("contract C { fn f<T: Ordered>(a: T) -> T { return a } }").is_err());
 }
+
 #[test]
 fn client_import_has_no_wasm_overhead() {
     let swap = include_str!("../examples/swap/swap.soro");
@@ -274,6 +258,32 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
     let path = app.join("nested.soro");
     fs::write(&path, nested).unwrap();
     assert_eq!(soro::run_test_file(&path).unwrap(), 1);
+    let sidecar = path.with_extension("test.soro");
+    fs::write(
+        &sidecar,
+        "// old target\r\nprotocol 28\r\ntest \"extra\" { assert number() == 7 }\r\n",
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&path).unwrap(), 2);
+    fs::write(&sidecar, "protocol 29\n").unwrap();
+    assert!(soro::run_test_file(&path).unwrap_err().contains("protocol"));
+    fs::remove_file(sidecar).unwrap();
+    // The parent must not supply a missing dependency of a vendored module.
+    fs::write(
+        lib.join("inner.soro"),
+        "contract Inner { pub view fn number() -> u32 { return accidental() } }",
+    )
+    .unwrap();
+    let capture = nested.replace(
+        "module outer",
+        "view fn accidental() -> u32 { return 7 } module outer",
+    );
+    assert!(
+        soro::Source::new(&capture, &app)
+            .compile(30)
+            .unwrap_err()
+            .contains("accidental")
+    );
     fs::write(
         lib.join("inner.soro"),
         r#"contract Inner { module looped = "./outer"() }"#,

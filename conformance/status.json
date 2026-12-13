@@ -1,7 +1,7 @@
 {
   "modules": {
     "account": [
-      2608,
+      2607,
       6957
     ],
     "alloc": [
@@ -9,7 +9,7 @@
       2197
     ],
     "atomic_multiswap": [
-      1668,
+      1649,
       1801
     ],
     "atomic_swap": [
@@ -61,7 +61,7 @@
       916
     ],
     "fuzzing": [
-      2328,
+      2327,
       3300
     ],
     "groth16_verifier/contracts/bls12_381_verifier": [
@@ -105,7 +105,7 @@
       3668
     ],
     "mint-lock": [
-      2462,
+      2461,
       4565
     ],
     "ml_dsa_account": [
@@ -113,11 +113,11 @@
       3455
     ],
     "modular_account": [
-      876,
+      874,
       3812
     ],
     "multisig_1_of_n_account/contract": [
-      864,
+      863,
       3798
     ],
     "other_custom_types": [
@@ -169,15 +169,15 @@
       688
     ],
     "examples/confidential/allowlist-policy": [
-      6833,
+      6828,
       17057
     ],
     "examples/confidential/auditor": [
-      7506,
+      7501,
       19440
     ],
     "examples/confidential/compliant-token": [
-      32535,
+      32530,
       65999
     ],
     "examples/confidential/factory": [
@@ -185,7 +185,7 @@
       7092
     ],
     "examples/fee-forwarder-permissioned": [
-      8832,
+      8826,
       20728
     ],
     "examples/fee-forwarder-permissionless": [
@@ -193,11 +193,11 @@
       4428
     ],
     "examples/fungible-allowlist": [
-      11097,
+      11092,
       29162
     ],
     "examples/fungible-blocklist": [
-      10673,
+      10668,
       28508
     ],
     "examples/fungible-capped": [
@@ -205,19 +205,19 @@
       12008
     ],
     "examples/fungible-governor/governor": [
-      9217,
+      9216,
       26159
     ],
     "examples/fungible-governor/token": [
-      10157,
+      10151,
       23623
     ],
     "examples/fungible-governor-timelock/governor": [
-      9307,
+      9306,
       27003
     ],
     "examples/fungible-governor-timelock/token": [
-      10157,
+      10151,
       23623
     ],
     "examples/fungible-merkle-airdrop": [
@@ -229,19 +229,19 @@
       10940
     ],
     "examples/fungible-vault": [
-      9271,
+      9269,
       34372
     ],
     "examples/fungible-votes": [
-      10555,
+      10549,
       25796
     ],
     "examples/merkle-voting": [
-      2032,
+      2031,
       4577
     ],
     "examples/multisig-smart-account/account": [
-      17009,
+      16994,
       47601
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -249,7 +249,7 @@
       1823
     ],
     "examples/multisig-smart-account/factory": [
-      2233,
+      2231,
       7159
     ],
     "examples/multisig-smart-account/spending-limit-policy": [
@@ -269,27 +269,27 @@
       16289
     ],
     "examples/nft-access-control": [
-      11173,
+      11166,
       28773
     ],
     "examples/nft-consecutive": [
-      7035,
+      7032,
       12835
     ],
     "examples/nft-enumerable": [
-      6710,
+      6708,
       18983
     ],
     "examples/nft-royalties": [
-      12249,
+      12242,
       31580
     ],
     "examples/nft-sequential-minting": [
-      5091,
+      5089,
       15870
     ],
     "examples/ownable": [
-      2120,
+      2118,
       5715
     ],
     "examples/pausable": [
@@ -297,79 +297,79 @@
       2619
     ],
     "examples/rwa/claim-issuer": [
-      5441,
+      5437,
       13439
     ],
     "examples/rwa/claim-topics-and-issuers": [
-      10523,
+      10512,
       24042
     ],
     "examples/rwa/compliance": [
-      10722,
+      10714,
       30223
     ],
     "examples/rwa/compliance-country-allow": [
-      11751,
+      11746,
       28228
     ],
     "examples/rwa/compliance-country-restrict": [
-      11791,
+      11785,
       28296
     ],
     "examples/rwa/compliance-initial-lockup-period": [
-      13094,
+      13089,
       30248
     ],
     "examples/rwa/compliance-max-balance": [
-      11539,
+      11533,
       27585
     ],
     "examples/rwa/compliance-supply-limit": [
-      9760,
+      9755,
       25561
     ],
     "examples/rwa/compliance-time-transfers-limits": [
-      11962,
+      11954,
       28582
     ],
     "examples/rwa/compliance-transfer-allow": [
-      9351,
+      9344,
       24575
     ],
     "examples/rwa/identity": [
-      3825,
+      3821,
       10589
     ],
     "examples/rwa/identity-registry": [
-      14463,
+      14448,
       18575
     ],
     "examples/rwa/identity-verifier": [
-      8746,
+      8740,
       19621
     ],
     "examples/rwa/token": [
-      18041,
+      18027,
       41575
     ],
     "examples/sac-admin-generic": [
-      4363,
+      4348,
       10155
     ],
     "examples/sac-admin-wrapper": [
-      7204,
+      7199,
       18005
     ],
     "examples/timelock-controller": [
-      11499,
+      11492,
       29162
     ],
     "examples/upgradeable/lazy-v1": [
-      6489,
+      6484,
       15884
     ],
     "examples/upgradeable/lazy-v2": [
-      6219,
+      6217,
       16409
     ],
     "examples/upgradeable/upgrader": [
@@ -377,15 +377,15 @@
       1819
     ],
     "examples/upgradeable/v1": [
-      10458,
+      10453,
       23425
     ],
     "examples/upgradeable/v2": [
-      10107,
+      10105,
       28429
     ],
     "blend/backstop": [
-      17845,
+      17843,
       30772
     ],
     "blend/factory": [
@@ -393,7 +393,7 @@
       3230
     ],
     "blend/pool": [
-      45439,
+      45429,
       57328
     ]
   },
@@ -407,7 +407,7 @@
       17
     ],
     "atomic_multiswap": [
-      33,
+      32,
       53
     ],
     "atomic_swap": [
@@ -639,7 +639,7 @@
       59
     ],
     "examples/multisig-smart-account/account": [
-      10,
+      9,
       57
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -647,7 +647,7 @@
       26
     ],
     "examples/multisig-smart-account/factory": [
-      29,
+      28,
       66
     ],
     "examples/multisig-smart-account/spending-limit-policy": [
@@ -751,7 +751,7 @@
       151
     ],
     "examples/sac-admin-generic": [
-      75,
+      74,
       147
     ],
     "examples/sac-admin-wrapper": [
@@ -791,7 +791,7 @@
       168
     ],
     "blend/pool": [
-      895,
+      894,
       3269
     ]
   },
@@ -945,7 +945,7 @@
       1053228
     ],
     "blend/backstop #37 claim": [
-      1171885,
+      1171881,
       1292065
     ],
     "blend/backstop #38 claim": [
@@ -1029,35 +1029,35 @@
       618837
     ],
     "blend/pool #6 update_pool (rejected)": [
-      483754,
+      483750,
       676965
     ],
     "blend/pool #7 update_pool": [
-      525443,
+      525775,
       715143
     ],
     "blend/pool #8 get_config": [
-      433587,
+      433731,
       631989
     ],
     "blend/pool #9 get_positions": [
-      452280,
+      452424,
       636608
     ],
     "blend/pool #10 get_reserve_list": [
-      428196,
+      428340,
       613734
     ],
     "blend/pool #11 queue_set_reserve (rejected)": [
-      483342,
+      483678,
       682768
     ],
     "blend/pool #12 queue_set_reserve": [
-      562013,
+      562349,
       786529
     ],
     "blend/pool #13 queue_set_reserve (rejected)": [
-      481361,
+      481697,
       680352
     ],
     "blend/pool #14 cancel_set_reserve": [
@@ -1125,7 +1125,7 @@
       921354
     ],
     "blend/pool #30 submit": [
-      1258840,
+      1258836,
       1516970
     ],
     "blend/pool #31 submit (rejected)": [
@@ -1137,79 +1137,79 @@
       1316818
     ],
     "blend/pool #33 submit": [
-      1353417,
+      1353749,
       1690116
     ],
     "blend/pool #34 get_positions": [
-      463104,
+      463248,
       665455
     ],
     "blend/pool #35 submit (rejected)": [
-      1020334,
+      1020670,
       1229384
     ],
     "blend/pool #36 get_reserve": [
-      653355,
+      653499,
       869680
     ],
     "blend/pool #37 submit": [
-      1434090,
+      1434418,
       1678156
     ],
     "blend/pool #38 submit": [
-      1272225,
+      1272557,
       1583194
     ],
     "blend/pool #39 get_positions": [
-      463127,
+      463271,
       665478
     ],
     "blend/pool #40 submit_with_allowance": [
-      1354039,
+      1354371,
       1654218
     ],
     "blend/pool #41 gulp": [
-      647267,
+      647603,
       899536
     ],
     "blend/pool #42 bad_debt (rejected)": [
-      508928,
+      509264,
       729647
     ],
     "blend/pool #43 del_auction (rejected)": [
-      455357,
+      455693,
       644304
     ],
     "blend/pool #44 submit (rejected)": [
-      563189,
+      563525,
       800072
     ],
     "blend/pool #45 flash_loan": [
-      1775091,
+      1775423,
       2066997
     ],
     "blend/pool #46 get_reserve_emissions": [
-      440936,
+      441080,
       623791
     ],
     "blend/pool #47 get_user_emissions": [
-      460420,
+      460564,
       637844
     ],
     "blend/pool #48 claim (rejected)": [
-      542315,
+      542651,
       726333
     ],
     "blend/pool #49 claim": [
-      644922,
+      645258,
       878864
     ],
     "blend/pool #50 set_emissions_config (rejected)": [
-      511775,
+      512111,
       691040
     ],
     "blend/pool #51 set_emissions_config": [
-      563609,
+      563945,
       738444
     ],
     "blend/pool #52 gulp_emissions": [
@@ -1221,7 +1221,7 @@
       660369
     ],
     "blend/pool #54 submit": [
-      1304209,
+      1304205,
       1636686
     ],
     "blend/pool #55 get_user_emissions": [
@@ -1273,11 +1273,11 @@
       685329
     ],
     "blend/pool #67 submit (rejected)": [
-      618033,
+      618029,
       831684
     ],
     "blend/pool #68 submit": [
-      1328786,
+      1328782,
       1630828
     ],
     "blend/pool #69 get_auction": [
@@ -1285,7 +1285,7 @@
       650900
     ],
     "blend/pool #70 submit": [
-      1283153,
+      1283149,
       1578458
     ],
     "blend/pool #71 get_reserve": [
@@ -1293,7 +1293,7 @@
       775198
     ],
     "blend/pool #72 submit": [
-      1944870,
+      1944862,
       2188934
     ],
     "blend/pool #73 queue_set_reserve": [
@@ -1317,7 +1317,7 @@
       777472
     ],
     "blend/pool #78 submit": [
-      1961448,
+      1961444,
       2135569
     ],
     "blend/pool #79 get_positions": [
@@ -1329,7 +1329,7 @@
       1125240
     ],
     "blend/pool #81 submit": [
-      1118086,
+      1118082,
       1270151
     ]
   },
@@ -1917,7 +1917,7 @@
       752276
     ],
     "examples/confidential/compliant-token \u00b7 clawback": [
-      532872,
+      533016,
       640629
     ],
     "examples/confidential/compliant-token \u00b7 force_revoke_spender": [
@@ -1925,47 +1925,47 @@
       621085
     ],
     "examples/confidential/compliant-token \u00b7 register": [
-      606736,
+      607024,
       714711
     ],
     "examples/confidential/compliant-token \u00b7 deposit": [
-      3160521,
+      3160665,
       3650504
     ],
     "examples/confidential/compliant-token \u00b7 merge": [
-      852357,
+      852213,
       942597
     ],
     "examples/confidential/compliant-token \u00b7 clawback_nonce": [
-      537642,
+      537786,
       639289
     ],
     "examples/confidential/compliant-token \u00b7 confidential_balance": [
-      529951,
+      529807,
       673256
     ],
     "examples/confidential/compliant-token \u00b7 confidential_transfer": [
-      1466163,
+      1466307,
       1521914
     ],
     "examples/confidential/compliant-token \u00b7 set_spender": [
-      700551,
+      700407,
       811673
     ],
     "examples/confidential/compliant-token \u00b7 get_spender_delegation": [
-      505022,
+      505166,
       616854
     ],
     "examples/confidential/compliant-token \u00b7 withdraw": [
-      1218811,
+      1218955,
       1304187
     ],
     "examples/confidential/compliant-token \u00b7 revoke_spender": [
-      1136031,
+      1135887,
       1410277
     ],
     "examples/confidential/compliant-token \u00b7 is_spender": [
-      503473,
+      503329,
       614917
     ],
     "examples/confidential/compliant-token \u00b7 compliance_config": [
@@ -1973,20 +1973,20 @@
       631714
     ],
     "examples/confidential/compliant-token \u00b7 is_frozen": [
-      519204,
+      519348,
       639829
     ],
     "examples/confidential/factory \u00b7 deploy_token": [
-      3008488,
-      3138667
+      3008724,
+      3138231
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist": [
-      961490,
-      1089629
+      961246,
+      1090057
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist_and_token": [
-      3800937,
-      3911101
+      3816881,
+      3926757
     ],
     "examples/confidential/factory \u00b7 predict_allowlist_address": [
       221992,
@@ -2101,28 +2101,28 @@
       384888
     ],
     "examples/fungible-governor/token \u00b7 mint": [
-      894225,
+      894081,
       991198
     ],
     "examples/fungible-governor/token \u00b7 delegate": [
-      614957,
+      614813,
       681495
     ],
     "examples/fungible-governor/token \u00b7 get_votes": [
-      420839,
+      420695,
       464307
     ],
     "examples/fungible-governor/token \u00b7 balance": [
-      424912,
+      424768,
       475097
     ],
     "examples/fungible-governor-timelock/token \u00b7 mint": [
-      613081,
-      681506
+      612937,
+      681362
     ],
     "examples/fungible-governor-timelock/token \u00b7 delegate": [
-      635350,
-      701888
+      635206,
+      701744
     ],
     "examples/fungible-merkle-airdrop \u00b7 claim": [
       361124,
@@ -2281,7 +2281,7 @@
       497625
     ],
     "examples/fungible-votes \u00b7 transfer": [
-      1050091,
+      1050087,
       1154939
     ],
     "examples/merkle-voting \u00b7 vote": [
@@ -2297,7 +2297,7 @@
       389413
     ],
     "examples/multisig-smart-account/account \u00b7 batch_add_signer": [
-      970369,
+      970365,
       1298794
     ],
     "examples/multisig-smart-account/account \u00b7 get_context_rule": [
@@ -2317,11 +2317,11 @@
       1011373
     ],
     "examples/multisig-smart-account/factory \u00b7 deploy": [
-      1743449,
-      1912883
+      1743441,
+      1912879
     ],
     "examples/multisig-smart-account/factory \u00b7 predict_address": [
-      359442,
+      359438,
       497148
     ],
     "examples/multisig-smart-account/factory \u00b7 pinned_account_wasm_hash": [
@@ -2573,7 +2573,7 @@
       658612
     ],
     "examples/rwa/claim-issuer \u00b7 remove_key": [
-      435388,
+      435384,
       627073
     ],
     "examples/rwa/claim-issuer \u00b7 is_claim_valid": [
@@ -2625,7 +2625,7 @@
       706603
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 update_issuer_claim_topics": [
-      648328,
+      648324,
       833669
     ],
     "examples/rwa/compliance \u00b7 is_module_registered": [
@@ -2657,11 +2657,11 @@
       658591
     ],
     "examples/rwa/compliance \u00b7 created": [
-      418642,
+      418498,
       620050
     ],
     "examples/rwa/compliance \u00b7 destroyed": [
-      419287,
+      419143,
       622894
     ],
     "examples/rwa/compliance \u00b7 remove_module_from": [
@@ -2669,7 +2669,7 @@
       579345
     ],
     "examples/rwa/compliance \u00b7 transferred": [
-      437751,
+      437607,
       649262
     ],
     "examples/rwa/compliance-country-allow \u00b7 add_allowed_country": [
@@ -2701,11 +2701,11 @@
       523009
     ],
     "examples/rwa/compliance-country-allow \u00b7 on_transfer": [
-      382548,
+      382404,
       607210
     ],
     "examples/rwa/compliance-country-allow \u00b7 on_created": [
-      379797,
+      379653,
       596296
     ],
     "examples/rwa/compliance-country-allow \u00b7 name": [
@@ -2725,7 +2725,7 @@
       548702
     ],
     "examples/rwa/compliance-country-restrict \u00b7 remove_country_restriction": [
-      378057,
+      378053,
       549434
     ],
     "examples/rwa/compliance-country-restrict \u00b7 batch_restrict_countries": [
@@ -2733,7 +2733,7 @@
       599889
     ],
     "examples/rwa/compliance-country-restrict \u00b7 batch_unrestrict_countries": [
-      377983,
+      377979,
       555628
     ],
     "examples/rwa/compliance-country-restrict \u00b7 get_compliance_address": [
@@ -3053,19 +3053,19 @@
       662917
     ],
     "examples/rwa/token \u00b7 mint": [
-      742720,
+      742576,
       827232
     ],
     "examples/rwa/token \u00b7 transfer": [
-      829539,
+      829395,
       918232
     ],
     "examples/rwa/token \u00b7 balance": [
-      440600,
+      440456,
       550559
     ],
     "examples/sac-admin-generic \u00b7 __check_auth": [
-      1114890,
+      1114831,
       1242187
     ],
     "examples/sac-admin-wrapper \u00b7 mint": [
@@ -3133,12 +3133,12 @@
       632265
     ],
     "examples/upgradeable/lazy-v1 \u00b7 upgrade": [
-      347791,
+      347743,
       485705
     ],
     "examples/upgradeable/upgrader \u00b7 upgrade_and_migrate": [
-      1225394,
-      1369384
+      1225250,
+      1369240
     ],
     "account \u00b7 __check_auth": [
       1845266,
@@ -3153,7 +3153,7 @@
       222486
     ],
     "atomic_multiswap \u00b7 multi_swap": [
-      3061695,
+      3061636,
       3084440
     ],
     "atomic_swap \u00b7 swap": [
@@ -3253,7 +3253,7 @@
       610556
     ],
     "mint-lock \u00b7 mint": [
-      505904,
+      505900,
       547003
     ],
     "mint-lock \u00b7 set_minter": [
@@ -3423,7 +3423,7 @@
   },
   "nativeCount": 3395,
   "summary": {
-    "modules": "58.3%",
+    "modules": "58.4%",
     "lines": "62.5%",
     "cpu": "11.9%"
   }

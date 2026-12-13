@@ -23,16 +23,15 @@ From tightest to loosest. Binary operators within a row associate to the left. P
 | Operators | Result |
 | --- | --- |
 | `.` | Named field or enum case |
-| `!` | Boolean negation |
-| `*` `/` | Checked product or integer quotient |
+| `!` `-` | Boolean negation or checked signed negation |
+| `*` `/` `%` | Checked product, truncating integer quotient or remainder |
 | `+` `-` | Checked sum or difference |
-| `??` | Storage value or fallback |
 | `==` `!=` `<` `<=` `>` `>=` | Compare operands of the same type; return `bool` |
 | `&&` | Evaluate the right operand only if the left is true |
 | `\|\|` | Evaluate the right operand only if the left is false |
 
-Arithmetic requires matching `u32`, `i32`, `u128` or `i128` operands. Overflow, unsigned underflow and division by zero trap. Options support only `==` and `!=`. `??` applies to a storage location, not an arbitrary option. Write `(count ?? 0) + 1`: `count ?? 0 + 1` adds only in the fallback.
+Arithmetic requires matching `u32`, `i32`, `u128` or `i128` operands. Overflow, unsigned underflow and division by zero trap. The remainder has the sign of the dividend. A zero divisor traps; the minimum signed integer modulo `-1` is zero. Options support only `==` and `!=`. `read_or(count, 0) + 1` adds one whether the entry exists or not. The fallback runs only on absence.
 
 ## Branching and repetition
 
-Use [match](/language/data/#matching) to select by variant, `check` to reject an invalid input and `require` for a mandatory storage read. Extract a helper when a branch needs several statements. Use [fold or repeat](/language/collections/#iteration) instead of loops or recursion.
+Use [match](/language/data/#matching) to select by variant, `check` to reject an invalid input and `require` for a mandatory storage read. Use `fail Missing` or `fail trap` in place of a value in a branch. For several statements, use a conditional statement and return early. Use [fold or repeat](/language/collections/#iteration) instead of loops or recursion.

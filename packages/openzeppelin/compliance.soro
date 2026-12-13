@@ -30,7 +30,7 @@
     }
     pub fn get_modules_for_hook(hook: ComplianceHook) -> Vec<Address> {
         if present(hooks[hook]) { extend hooks[hook](threshold: 501120, to: 518400) }
-        return hooks[hook] ?? empty_vec::<Address>()
+        return read_or(hooks[hook], empty_vec::<Address>())
     }
     pub fn is_module_registered(hook: ComplianceHook, module: Address) -> bool {
         return contains(get_modules_for_hook(hook), module)
@@ -40,8 +40,8 @@
         let old = get_modules_for_hook(hook)
         check !contains(old, module) else ModuleAlreadyRegistered
         check len(old) < 20 else ModuleBoundExceeded
-        hooks[hook] = push(old, module)
-        emit(topics: ['module_added', hook], data: ModuleChange(module))
+        write hooks[hook] = push(old, module)
+        emit(topics: ['module_added', hook], data: ModuleChange(module: module))
     }
     pub fn remove_module_from(hook: ComplianceHook, module: Address, operator: Address) {
         authorize(operator)
@@ -49,8 +49,8 @@
         let index = index_of(old, module)
         check is_some(index) else ModuleNotRegistered
         // Policy execution order matters, so don't swap in the tail here.
-        hooks[hook] = remove(old, unwrap(index))
-        emit(topics: ['module_removed', hook], data: ModuleChange(module))
+        write hooks[hook] = remove(old, unwrap(index))
+        emit(topics: ['module_removed', hook], data: ModuleChange(module: module))
     }
     fn verify(token: Address) {
         auth token
@@ -71,15 +71,15 @@
     pub fn transferred(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         verify(token)
         let targets = get_modules_for_hook(ComplianceHook.Transferred)
-        let result = fold(targets, Transfer(from, to, amount, kind, token), notify_transfer)
+        _ = fold(targets, Transfer(from: from, to: to, amount: amount, kind: kind, token: token), notify_transfer)
     }
     pub fn created(to: AccountSnapshot, amount: i128, token: Address) {
         verify(token)
         let targets = get_modules_for_hook(ComplianceHook.Created)
-        let result = fold(targets, Change(to, amount, token), notify_creation)
+        _ = fold(targets, Change(account: to, amount: amount, token: token), notify_creation)
     }
     pub fn destroyed(from: AccountSnapshot, amount: i128, token: Address) {
         verify(token)
         let targets = get_modules_for_hook(ComplianceHook.Destroyed)
-        let result = fold(targets, Change(from, amount, token), notify_destruction)
+        _ = fold(targets, Change(account: from, amount: amount, token: token), notify_destruction)
     }

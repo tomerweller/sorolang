@@ -1,17 +1,17 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/cross_contract/contract_b
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/workspace/contract_b
 test "cross_contract/contract_b::test::test" {
-    mock_auth()
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    assert deploy(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), "contract_a.soro") == unit
-    assert init() == unit
-    assert add_with(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 5, 7) == 12
+    env::mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert env::deploy(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), "contract_a.soro") == unit
+    assert env::init() == unit
+    assert add_with(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 5, 7) == 12
 }
 
 test "workspace/contract_b::test::test" {
-    mock_auth()
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    assert deploy(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), "contract_a.soro") == unit
-    assert init() == unit
-    assert add_with(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 5, 7) == 12
+    env::mock_auth()
+    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert env::deploy(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), "contract_a.soro") == unit
+    assert env::init() == unit
+    assert add_with(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"), 5, 7) == 12
 }

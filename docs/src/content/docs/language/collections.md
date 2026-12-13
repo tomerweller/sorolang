@@ -19,7 +19,7 @@ test "sum" { assert sum(4) == 7 }
 
 `Vec<T>` stores a sequence of like-typed elements. Indices start at zero. `vec(1, 2)` infers `Vec<u32>`; use `empty_vec::<u32>()` for an empty vector. A second vector level such as `Vec<Vec<u32>>` is allowed in type declarations.
 
-`Map<K,V>` holds typed keys and values. Both can be named types, including a union key. `Unit` is not a valid map key or value. `put(m, k, v)` returns an updated map; it does not mutate `m`. To persist changes, assign the returned map back to storage. For per-key ledger lifetimes use [indexed storage](/language/storage/) instead.
+`Map<K,V>` holds typed keys and values. Both can be named types, including a union key. `Unit` is not a valid map key or value. `put(m, k, v)` returns an updated map; it does not mutate `m`. To persist changes, use `write slot = put(m, k, v)`. For per-key ledger lifetimes use [indexed storage](/language/storage/) instead.
 
 ## Options and tuples
 
@@ -51,3 +51,5 @@ test "powers" {
 ```
 
 Iteration consumes host budget. Bound caller-selected counts and input lengths. For side effects use `unit` as the initial accumulator and return `unit` after each step. See the [collection API](/library/collections/).
+
+Use `get(bytes, i)` for a byte index. Invalid sequence indices trap; `lookup(map, key, fallback)` instead supplies a value for an absent key. When a declared return type or parameter fixes the type, `none()`, `empty_vec()` and `empty_map()` can omit their type arguments.

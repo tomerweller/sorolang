@@ -27,7 +27,7 @@ try {
     visit(tree, 'inlineCode', ({value}) => {
       if (path.includes('/library/')) {
         if (value.startsWith('builtin:')) missingSignatures.delete(value);
-        if (value.includes('(')) reference.add(value.split(/::|\(/)[0]);
+        if (value.includes('(')) reference.add(value.split(/::<|\(/)[0]);
       }
       if (path.endsWith('/testing.md') && value.startsWith('helper:')) missingSignatures.delete(value);
     });

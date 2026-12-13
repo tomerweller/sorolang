@@ -18,14 +18,14 @@ contract PausableToken {
         token.init()
         token.set_metadata(18, name, symbol)
         token.issue(owner, initial_supply)
-        admin = owner
+        write admin = owner
     }
     pub fn mint(to: Address, amount: i128) {
         check !paused() else EnforcedPause
         auth require admin else trap
         token.issue(to, amount)
     }
-    pub view fn paused() -> bool { return stopped ?? false }
+    pub view fn paused() -> bool { return read_or(stopped, false) }
     fn authorize(caller: Address) {
         auth caller
         check caller == (require admin else trap) else Unauthorized
@@ -33,13 +33,13 @@ contract PausableToken {
     pub fn pause(caller: Address) {
         authorize(caller)
         check !paused() else EnforcedPause
-        stopped = true
+        write stopped = true
         emit(topics: ['paused'])
     }
     pub fn unpause(caller: Address) {
         authorize(caller)
         check paused() else ExpectedPause
-        stopped = false
+        write stopped = false
         emit(topics: ['unpaused'])
     }
 }

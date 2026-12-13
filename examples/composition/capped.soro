@@ -7,11 +7,7 @@ contract CappedToken {
     module token = "openzeppelin/fungible"()
 
     policy control { always: pause, unpause }
-    policy roles {
-        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
-            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer,
-            set_role_admin, renounce_admin
-    }
+    policy roles { always: RoleOperations }
     policy token {
         always: set_metadata, total_supply, balance, approve
         when !paused() else Paused: issue, issue_untracked, increase_supply, transfer, transfer_from,
@@ -23,7 +19,7 @@ contract CappedToken {
 
     init(admin: Address, minter: Address, limit: i128) {
         check limit >= 0i128 else LessThanZero
-        cap = limit
+        write cap = limit
         control.init(admin)
         roles.init(admin, vec(minter), vec('minter'), empty_vec::<Address>())
         token.init()

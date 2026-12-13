@@ -16,15 +16,15 @@ contract SacAdminGeneric {
     instance operators[Bytes32]: bool key 'Operator'
     instance limits[Bytes32]: Limit key 'MintingLimit'
     init(sac: Address, chief: Bytes32, operator: Bytes32, max: i128, curr: i128) {
-        asset = sac
-        controller = chief
-        operators[operator] = true
-        limits[operator] = Limit(max, curr)
+        write asset = sac
+        write controller = chief
+        write operators[operator] = true
+        write limits[operator] = Limit(max, curr)
     }
     pub view fn get_sac_address() -> Address { return require asset else SACNotSet }
     pub fn assign_operator(operator: Bytes32) {
         auth self
-        operators[operator] = true
+        write operators[operator] = true
     }
     pub fn remove_operator(operator: Bytes32) {
         auth self
@@ -32,18 +32,18 @@ contract SacAdminGeneric {
     }
     pub fn set_minting_limit(operator: Bytes32, limit: i128) {
         auth self
-        limits[operator] = Limit(limit, 0i128)
+        write limits[operator] = Limit(limit, 0i128)
     }
     pub fn update_minting_limit(operator: Bytes32, new_limit: i128) {
         auth self
         let old = require limits[operator] else trap
-        limits[operator] = Limit(new_limit, get(old, 1))
+        write limits[operator] = Limit(new_limit, get(old, 1))
     }
     fn charge(caller: Bytes32, amount: i128) {
         let limit = require limits[caller] else trap
         let next = get(limit, 1) + amount
         check next <= get(limit, 0) else MintingLimitExceeded
-        limits[caller] = Limit(get(limit, 0), next)
+        write limits[caller] = Limit(get(limit, 0), next)
     }
     fn operator_call(caller: Bytes32, ctx: ContractContext) {
         // SAC mint, clawback and set_authorized all carry their value at
@@ -52,7 +52,7 @@ contract SacAdminGeneric {
         let arg = get(ctx.args, 1)
         let valid = if ctx.fn_name == 'set_authorized' { is_bool(arg) } else { is_i128(arg) }
         check valid else SACInvalidFnParam
-        check operators[caller] ?? false else Unauthorized
+        check read_or(operators[caller], false) else Unauthorized
         if ctx.fn_name == 'mint' { charge(caller, decode::<i128>(arg)) }
     }
     fn chief_call(caller: Bytes32) {
@@ -62,18 +62,17 @@ contract SacAdminGeneric {
         check ctx.contract == get_sac_address() else SACAddressMismatch
         let method = ctx.fn_name
         let delegated = method == 'mint' || method == 'clawback' || method == 'set_authorized'
-        let checked = if delegated { operator_call(caller, ctx) } else { chief_call(caller) }
+        _ = if delegated { operator_call(caller, ctx) } else { chief_call(caller) }
         return caller
     }
-    fn reject(caller: Bytes32) -> Bytes32 { check false else InvalidContext return caller }
     fn verify_context(caller: Bytes32, context: Context, i: u32) -> Bytes32 {
         return match context {
             Contract(ctx) => authorize(caller, ctx),
-            CreateContractHostFn => reject(caller), CreateContractWithCtorHostFn => reject(caller)
+            CreateContractHostFn(..) => fail InvalidContext, CreateContractWithCtorHostFn(..) => fail InvalidContext
         }
     }
     pub fn __check_auth(payload: Bytes32, signature: Signature, auth_context: Vec<Context>) {
         verify_ed25519(signature.public_key, payload, signature.signature)
-        let verified = fold(auth_context, signature.public_key, verify_context)
+        _ = fold(auth_context, signature.public_key, verify_context)
     }
 }

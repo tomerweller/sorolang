@@ -28,11 +28,11 @@ contract OzNft {
         check len(bytes(uri)) <= 200 else BaseUriMaxLenExceeded
         check len(bytes(name)) <= 40 else NameMaxLenExceeded
         check len(bytes(symbol)) <= 10 else SymbolMaxLenExceeded
-        metadata = Metadata(uri, name, symbol)
+        write metadata = Metadata(base_uri: uri, name: name, symbol: symbol)
     }
     pub fn balance(account: Address) -> u32 {
         if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
-        return balances[account] ?? 0
+        return read_or(balances[account], 0)
     }
     pub fn owner_of(token_id: u32) -> Address {
         let owner = require owners[token_id] else NonExistentToken
@@ -46,11 +46,11 @@ contract OzNft {
         let q = d.remaining / 10
         let ascii = 48 + (d.remaining - q * 10)
         return if i > 0 && d.remaining == 0 { d } else {
-            Digits(q, set_byte(d.text, d.start - 1, ascii), d.start - 1)
+            Digits(remaining: q, text: set_byte(d.text, d.start - 1, ascii), start: d.start - 1)
         }
     }
     view fn compose(prefix: Bytes, id: u32) -> String {
-        let digits = repeat(10, Digits(id, bytes("0000000000"), 10), digit)
+        let digits = repeat(10, Digits(remaining: id, text: bytes("0000000000"), start: 10), digit)
         return utf8(concat(prefix, slice(digits.text, digits.start, 10)))
     }
     pub fn token_uri(token_id: u32) -> String {
@@ -74,7 +74,7 @@ contract OzNft {
     }
     fn grant(id: u32, entry: ApprovalData) {
         let ttl = lifetime(entry.live_until_ledger)
-        approvals[id] = entry
+        write approvals[id] = entry
         extend approvals[id](threshold: ttl, to: ttl)
     }
     fn clear(id: u32) { delete approvals[id] }
@@ -82,20 +82,20 @@ contract OzNft {
         auth approver
         let owner = owner_of(token_id)
         check approver == owner || is_approved_for_all(owner, approver) else InvalidApprover
-        let entry = ApprovalData(approved, live_until_ledger)
-        let updated = if live_until_ledger == 0 { clear(token_id) } else { grant(token_id, entry) }
+        let entry = ApprovalData(approved: approved, live_until_ledger: live_until_ledger)
+        _ = if live_until_ledger == 0 { clear(token_id) } else { grant(token_id, entry) }
         emit(topics: ['approve', approver, token_id], data: entry)
     }
     fn grant_all(owner: Address, operator: Address, expiry: u32) {
         let ttl = lifetime(expiry)
-        operators[owner, operator] = expiry
+        write operators[owner, operator] = expiry
         extend operators[owner, operator](threshold: ttl, to: ttl)
     }
     fn clear_all(owner: Address, operator: Address) { delete operators[owner, operator] }
     pub fn approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
         auth owner
-        let updated = if live_until_ledger == 0 { clear_all(owner, operator) } else { grant_all(owner, operator, live_until_ledger) }
-        emit(topics: ['approve_for_all', owner], data: OperatorData(operator, live_until_ledger))
+        _ = if live_until_ledger == 0 { clear_all(owner, operator) } else { grant_all(owner, operator, live_until_ledger) }
+        emit(topics: ['approve_for_all', owner], data: OperatorData(operator: operator, live_until_ledger: live_until_ledger))
     }
     fn authorize(spender: Address, owner: Address, id: u32) {
         auth spender
@@ -107,23 +107,23 @@ contract OzNft {
         check owner_of(id) == from else IncorrectOwner
         let n = balance(from)
         check n != 0 else MathOverflow
-        balances[from] = n - 1
+        write balances[from] = n - 1
         clear(id)
     }
     fn credit(to: Address, id: u32) {
         let n = balance(to)
         check n < 4294967295 else MathOverflow
-        balances[to] = n + 1
-        owners[id] = to
+        write balances[to] = n + 1
+        write owners[id] = to
     }
     pub fn mint_with_id(to: Address, token_id: u32) {
         credit(to, token_id)
-        emit(topics: ['mint', to], data: TokenData(token_id))
+        emit(topics: ['mint', to], data: TokenData(token_id: token_id))
     }
     fn move_token(from: Address, to: Address, id: u32) {
         debit(from, id)
         credit(to, id)
-        emit(topics: ['transfer', from, to], data: TokenData(id))
+        emit(topics: ['transfer', from, to], data: TokenData(token_id: id))
     }
     pub fn transfer(from: Address, to: Address, token_id: u32) {
         auth from
@@ -136,7 +136,7 @@ contract OzNft {
     fn destroy(from: Address, id: u32) {
         debit(from, id)
         delete owners[id]
-        emit(topics: ['burn', from], data: TokenData(id))
+        emit(topics: ['burn', from], data: TokenData(token_id: id))
     }
     pub fn burn(from: Address, token_id: u32) {
         auth from

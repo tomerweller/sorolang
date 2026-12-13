@@ -44,7 +44,7 @@
     persistent signer_lookup[Bytes32]: u32 key 'SignerLookup'
     persistent policy_data[u32]: PolicyEntry key 'PolicyData'
     persistent policy_lookup[Address]: u32 key 'PolicyLookup'
-    pub view fn get_context_rules_count() -> u32 { return count ?? 0 }
+    pub view fn get_context_rules_count() -> u32 { return read_or(count, 0) }
     pub view fn auth_digest(preimage: AuthDigestPreimage) -> Bytes32 { return sha256(to_xdr(preimage)) }
     fn lookup_signer(hash: Bytes32) -> u32 {
         let id = require signer_lookup[hash] else SignerNotFound
@@ -75,7 +75,7 @@
     fn expand(id: u32, data: ContextRuleEntry) -> ContextRule {
         let signers = fold(data.signer_ids, empty_vec::<Signer>(), load_signer)
         let policies = fold(data.policy_ids, empty_vec::<Address>(), load_policy)
-        return ContextRule(id, data.context_type, data.name, signers, data.signer_ids, policies, data.policy_ids, data.valid_until)
+        return ContextRule(id: id, context_type: data.context_type, name: data.name, signers: signers, signer_ids: data.signer_ids, policies: policies, policy_ids: data.policy_ids, valid_until: data.valid_until)
     }
     pub fn get_context_rule(context_rule_id: u32) -> ContextRule {
         return expand(context_rule_id, entry(context_rule_id))
@@ -87,16 +87,16 @@
         return id + 1
     }
     fn new_signer(signer: Signer, hash: Bytes32) -> u32 {
-        let id = next_signer ?? 0
-        signer_data[id] = SignerEntry(signer, 1)
-        signer_lookup[hash] = id
-        next_signer = increment(id)
-        emit(topics: ['signer_registered', id], data: RegisteredSigner(signer))
+        let id = read_or(next_signer, 0)
+        write signer_data[id] = SignerEntry(signer: signer, count: 1)
+        write signer_lookup[hash] = id
+        write next_signer = increment(id)
+        emit(topics: ['signer_registered', id], data: RegisteredSigner(signer: signer))
         return id
     }
     fn retain_signer(id: u32) -> u32 {
         let item = require signer_data[id] else trap
-        signer_data[id] = SignerEntry(item.signer, item.count + 1)
+        write signer_data[id] = SignerEntry(signer: item.signer, count: item.count + 1)
         return id
     }
     fn register_signer(signer: Signer) -> u32 {
@@ -109,23 +109,23 @@
         delete signer_lookup[sha256(to_xdr(signer))]
         emit(topics: ['signer_deregistered', id])
     }
-    fn reduce_signer(id: u32, item: SignerEntry) { signer_data[id] = SignerEntry(item.signer, item.count - 1) }
+    fn reduce_signer(id: u32, item: SignerEntry) { write signer_data[id] = SignerEntry(signer: item.signer, count: item.count - 1) }
     fn release_signer(n: u32, id: u32, i: u32) -> u32 {
         let item = require signer_data[id] else trap
-        let released = if item.count <= 1 { delete_signer(id, item.signer) } else { reduce_signer(id, item) }
+        _ = if item.count <= 1 { delete_signer(id, item.signer) } else { reduce_signer(id, item) }
         return n
     }
     fn new_policy(policy: Address) -> u32 {
-        let id = next_policy ?? 0
-        policy_data[id] = PolicyEntry(policy, 1)
-        policy_lookup[policy] = id
-        next_policy = increment(id)
-        emit(topics: ['policy_registered', id], data: RegisteredPolicy(policy))
+        let id = read_or(next_policy, 0)
+        write policy_data[id] = PolicyEntry(policy: policy, count: 1)
+        write policy_lookup[policy] = id
+        write next_policy = increment(id)
+        emit(topics: ['policy_registered', id], data: RegisteredPolicy(policy: policy))
         return id
     }
     fn retain_policy(id: u32) -> u32 {
         let item = require policy_data[id] else trap
-        policy_data[id] = PolicyEntry(item.policy, item.count + 1)
+        write policy_data[id] = PolicyEntry(policy: item.policy, count: item.count + 1)
         return id
     }
     fn register_policy(policy: Address) -> u32 {
@@ -137,13 +137,13 @@
         delete policy_lookup[policy]
         emit(topics: ['policy_deregistered', id])
     }
-    fn reduce_policy(id: u32, item: PolicyEntry) { policy_data[id] = PolicyEntry(item.policy, item.count - 1) }
+    fn reduce_policy(id: u32, item: PolicyEntry) { write policy_data[id] = PolicyEntry(policy: item.policy, count: item.count - 1) }
     fn release_policy(id: u32) {
         let item = require policy_data[id] else trap
-        let released = if item.count <= 1 { delete_policy(id, item.policy) } else { reduce_policy(id, item) }
+        _ = if item.count <= 1 { delete_policy(id, item.policy) } else { reduce_policy(id, item) }
     }
     view fn check_signer(signer: Signer) {
-        let valid = match signer {
+        _ = match signer {
             Delegated(account) => check_delegate(account),
             External(verifier, key) => check_key(key)
         }
@@ -169,7 +169,7 @@
     }
     fn create(kind: ContextRuleType, name: String, expiry: Option<u32>, signers: Vec<Signer>, policies: Map<Address,Val>) -> ContextRule {
         check len(bytes(name)) <= 20 else NameTooLong
-        let id = next_rule ?? 0
+        let id = read_or(next_rule, 0)
         let checked = fold(signers, empty_vec::<Signer>(), append_checked)
         checks.validate_unique(checked)
         validate_expiry(expiry)
@@ -177,13 +177,13 @@
         let sids = fold(signers, empty_vec::<u32>(), collect_signer)
         let pids = fold(addresses, empty_vec::<u32>(), collect_policy)
         validate_ids(sids, pids)
-        let data = ContextRuleEntry(name, kind, expiry, sids, pids)
-        rules[id] = data
-        let rule = ContextRule(id, kind, name, signers, sids, addresses, pids, expiry)
-        let installed = fold(addresses, Installation(policies, rule), install)
+        let data = ContextRuleEntry(name: name, context_type: kind, valid_until: expiry, signer_ids: sids, policy_ids: pids)
+        write rules[id] = data
+        let rule = ContextRule(id: id, context_type: kind, name: name, signers: signers, signer_ids: sids, policies: addresses, policy_ids: pids, valid_until: expiry)
+        _ = fold(addresses, Installation(params: policies, rule: rule), install)
         emit(topics: ['context_rule_added', id], data: data)
-        next_rule = increment(id)
-        count = get_context_rules_count() + 1
+        write next_rule = increment(id)
+        write count = get_context_rules_count() + 1
         return rule
     }
     pub fn add_context_rule(context_type: ContextRuleType, name: String, valid_until: Option<u32>, signers: Vec<Signer>, policies: Map<Address,Val>) -> ContextRule {
@@ -191,9 +191,9 @@
         return create(context_type, name, valid_until, signers, policies)
     }
     fn update_meta(id: u32, data: ContextRuleEntry, name: String, expiry: Option<u32>) -> ContextRule {
-        let updated = ContextRuleEntry(name, data.context_type, expiry, data.signer_ids, data.policy_ids)
-        rules[id] = updated
-        emit(topics: ['context_rule_meta_updated', id], data: Meta(name, expiry))
+        let updated = ContextRuleEntry(name: name, context_type: data.context_type, valid_until: expiry, signer_ids: data.signer_ids, policy_ids: data.policy_ids)
+        write rules[id] = updated
+        emit(topics: ['context_rule_meta_updated', id], data: Meta(name: name, valid_until: expiry))
         return expand(id, updated)
     }
     pub fn update_context_rule_name(context_rule_id: u32, name: String) -> ContextRule {
@@ -209,23 +209,23 @@
         return update_meta(context_rule_id, data, data.name, valid_until)
     }
     fn uninstall(rule: ContextRule, policy: Address, i: u32) -> ContextRule {
-        let ignored = try call Policy(policy).uninstall(rule, self)
+        _ = try call Policy(policy).uninstall(rule, self)
         release_policy(get(rule.policy_ids, i))
         return rule
     }
     pub fn remove_context_rule(context_rule_id: u32) {
         auth self
         let rule = expand(context_rule_id, require rules[context_rule_id] else ContextRuleNotFound)
-        let removed = fold(rule.policies, rule, uninstall)
-        let released = fold(rule.signer_ids, 0, release_signer)
+        _ = fold(rule.policies, rule, uninstall)
+        _ = fold(rule.signer_ids, 0, release_signer)
         delete rules[context_rule_id]
-        count = get_context_rules_count() - 1
+        write count = get_context_rules_count() - 1
         emit(topics: ['context_rule_removed', context_rule_id])
     }
     fn save(id: u32, data: ContextRuleEntry, sids: Vec<u32>, pids: Vec<u32>) -> ContextRuleEntry {
         validate_ids(sids, pids)
-        let updated = ContextRuleEntry(data.name, data.context_type, data.valid_until, sids, pids)
-        rules[id] = updated
+        let updated = ContextRuleEntry(name: data.name, context_type: data.context_type, valid_until: data.valid_until, signer_ids: sids, policy_ids: pids)
+        write rules[id] = updated
         return updated
     }
     pub fn add_signer(context_rule_id: u32, signer: Signer) -> u32 {
@@ -236,21 +236,21 @@
         checks.validate_unique(push(current, signer))
         let id = register_signer(signer)
         let saved = save(context_rule_id, data, push(data.signer_ids, id), data.policy_ids)
-        emit(topics: ['signer_added', context_rule_id], data: SignerChange(id))
+        emit(topics: ['signer_added', context_rule_id], data: SignerChange(signer_id: id))
         return id
     }
     struct Batch { id: u32, ids: Vec<u32> }
     fn add_one(batch: Batch, signer: Signer, i: u32) -> Batch {
         let id = register_signer(signer)
-        emit(topics: ['signer_added', batch.id], data: SignerChange(id))
-        return Batch(batch.id, push(batch.ids, id))
+        emit(topics: ['signer_added', batch.id], data: SignerChange(signer_id: id))
+        return Batch(id: batch.id, ids: push(batch.ids, id))
     }
     pub fn batch_add_signer(context_rule_id: u32, signers: Vec<Signer>) {
         auth self
         let data = entry(context_rule_id)
         let current = fold(data.signer_ids, empty_vec::<Signer>(), load_signer)
         checks.validate_unique(fold(signers, current, append_checked))
-        let added = fold(signers, Batch(context_rule_id, data.signer_ids), add_one)
+        let added = fold(signers, Batch(id: context_rule_id, ids: data.signer_ids), add_one)
         let saved = save(context_rule_id, data, added.ids, data.policy_ids)
     }
     pub fn remove_signer(context_rule_id: u32, signer_id: u32) {
@@ -260,7 +260,7 @@
         check is_some(pos) else SignerNotFound
         let saved = save(context_rule_id, data, remove(data.signer_ids, unwrap(pos)), data.policy_ids)
         let released = release_signer(0, signer_id, 0)
-        emit(topics: ['signer_removed', context_rule_id], data: SignerChange(signer_id))
+        emit(topics: ['signer_removed', context_rule_id], data: SignerChange(signer_id: signer_id))
     }
     pub fn add_policy(context_rule_id: u32, policy: Address, install_param: Val) -> u32 {
         auth self
@@ -269,7 +269,7 @@
         check !contains(data.policy_ids, id) else DuplicatePolicy
         let saved = save(context_rule_id, data, data.signer_ids, push(data.policy_ids, id))
         call Policy(policy).install(install_param, expand(context_rule_id, saved), self)
-        emit(topics: ['policy_added', context_rule_id], data: PolicyChange(id))
+        emit(topics: ['policy_added', context_rule_id], data: PolicyChange(policy_id: id))
         return id
     }
     pub fn remove_policy(context_rule_id: u32, policy_id: u32) {
@@ -278,10 +278,10 @@
         let pos = index_of(data.policy_ids, policy_id)
         check is_some(pos) else PolicyNotFound
         let rule = expand(context_rule_id, data)
-        let ignored = try call Policy(get(rule.policies, unwrap(pos))).uninstall(rule, self)
+        _ = try call Policy(get(rule.policies, unwrap(pos))).uninstall(rule, self)
         let saved = save(context_rule_id, data, data.signer_ids, remove(data.policy_ids, unwrap(pos)))
         release_policy(policy_id)
-        emit(topics: ['policy_removed', context_rule_id], data: PolicyChange(policy_id))
+        emit(topics: ['policy_removed', context_rule_id], data: PolicyChange(policy_id: policy_id))
     }
     // First resolve every context and its matched signers. Authenticate the
     // submitted signatures once, then enforce each policy on that snapshot.
@@ -303,7 +303,7 @@
         }
     }
     view fn filter(s: MatchSet, signer: Signer, i: u32) -> MatchSet {
-        return if contains(s.supplied, signer) { MatchSet(s.supplied, push(s.matched, signer)) } else { s }
+        return if contains(s.supplied, signer) { MatchSet(supplied: s.supplied, matched: push(s.matched, signer)) } else { s }
     }
     view fn allow(all: Vec<Signer>, signer: Signer, i: u32) -> Vec<Signer> { return push(all, signer) }
     fn resolve(p: Plan, context: Context, i: u32) -> Plan {
@@ -311,21 +311,21 @@
         check !is_some(rule.valid_until) || unwrap(rule.valid_until) >= ledger_sequence else UnvalidatedContext
         let required = required_type(context)
         check rule.context_type == ContextRuleType.Default || rule.context_type == required else UnvalidatedContext
-        let matched = fold(rule.signers, MatchSet(p.supplied, empty_vec::<Signer>()), filter).matched
+        let matched = fold(rule.signers, MatchSet(supplied: p.supplied, matched: empty_vec::<Signer>()), filter).matched
         check len(rule.policies) > 0 || len(rule.signers) == len(matched) else UnvalidatedContext
-        return Plan(p.ids, p.supplied, fold(rule.signers, p.allowed, allow), push(p.contexts, Validated(rule, context, matched)))
+        return Plan(ids: p.ids, supplied: p.supplied, allowed: fold(rule.signers, p.allowed, allow), contexts: push(p.contexts, Validated(rule: rule, context: context, matched: matched)))
     }
     view fn exclude(account: Address, context: Context, i: u32) -> Address {
         let conflict = match context {
             Contract(c) => c.contract == account,
-            CreateContractHostFn => false,
-            CreateContractWithCtorHostFn => false
+            CreateContractHostFn(..) => false,
+            CreateContractWithCtorHostFn(..) => false
         }
         check !conflict else DelegatedSignerIsContextContract
         return account
     }
     fn delegated_auth(account: Address, preimage: AuthDigestPreimage, contexts: Vec<Context>) {
-        let checked = fold(contexts, account, exclude)
+        _ = fold(contexts, account, exclude)
         auth account for (preimage)
     }
     fn external_auth(verifier: Address, key: Bytes, preimage: AuthDigestPreimage, sig: Bytes) {
@@ -335,7 +335,7 @@
     fn authenticate(a: Authentication, signer: Signer, i: u32) -> Authentication {
         check contains(a.allowed, signer) else UnauthorizedSigner
         let sig = lookup(a.signatures, signer, empty_bytes())
-        let checked = match signer {
+        _ = match signer {
             Delegated(account) => delegated_auth(account, a.preimage, a.contexts),
             External(verifier, key) => external_auth(verifier, key, a.preimage, sig)
         }
@@ -346,18 +346,18 @@
         return v
     }
     fn enforce(n: u32, v: Validated, i: u32) -> u32 {
-        let checked = fold(v.rule.policies, v, enforce_one)
+        _ = fold(v.rule.policies, v, enforce_one)
         return n
     }
     pub fn __check_auth(signature_payload: Bytes32, signatures: AuthPayload, auth_contexts: Vec<Context>) {
         let ids = signatures.context_rule_ids
         check len(ids) == len(auth_contexts) else ContextRuleIdsLengthMismatch
         let signers = keys(signatures.signers)
-        let start = Plan(ids, signers, empty_vec::<Signer>(), empty_vec::<Validated>())
+        let start = Plan(ids: ids, supplied: signers, allowed: empty_vec::<Signer>(), contexts: empty_vec::<Validated>())
         let plan = fold(auth_contexts, start, resolve)
-        let preimage = AuthDigestPreimage(self, signature_payload, ids)
-        let checked = fold(signers, Authentication(preimage, signatures.signers, plan.allowed, auth_contexts), authenticate)
-        let enforced = fold(plan.contexts, 0, enforce)
+        let preimage = AuthDigestPreimage(account: self, signature_payload: signature_payload, context_rule_ids: ids)
+        _ = fold(signers, Authentication(preimage: preimage, signatures: signatures.signers, allowed: plan.allowed, contexts: auth_contexts), authenticate)
+        _ = fold(plan.contexts, 0, enforce)
     }
     pub fn execute(target: Address, target_fn: Symbol, target_args: Vec<Val>) {
         auth self
@@ -365,5 +365,5 @@
     }
     pub fn upgrade(new_wasm_hash: Bytes32, _operator: Address) {
         auth self
-        upgrade(new_wasm_hash)
+        host::upgrade(new_wasm_hash)
     }

@@ -240,14 +240,14 @@ fn conditional_statements_scope_bindings_and_check_both_branches() {
     let src = "contract C {
         instance x: u32
         pub fn choose(b: bool) -> u32 {
-            if b { let n = 7 x = n } else { let n = 3 if !b { x = n } }
-            return x ?? 0
+            if b { let n = 7; write x = n } else { let n = 3; if !b { write x = n } }
+            return read_or(x, 0)
         }
     }";
     let c = Contract::new(src);
     assert_eq!(c.number("choose", &[true.into()]), 7);
     assert_eq!(c.number("choose", &[false.into()]), 3);
-    assert!(soro::compile(&src.replace("x ?? 0", "n")).is_err());
+    assert!(soro::compile(&src.replace("read_or(x, 0)", "n")).is_err());
     assert!(soro::compile(&src.replace("pub fn", "pub view fn")).is_err());
     assert!(soro::compile(&src.replace("let n = 3", "let n = false")).is_err());
 }
@@ -557,12 +557,12 @@ fn records_errors_and_ttl() {
 
 #[test]
 fn transitive_effects_and_termination() {
-    let src = "contract C { instance x: u32 fn put() { x = 1 } pub fn go() { put() } }";
+    let src = "contract C { instance x: u32 fn put() { write x = 1 } pub fn go() { put() } }";
     assert!(soro::analyze(src).unwrap().contains("go: write:x"));
     assert!(soro::compile(&src.replace("pub fn", "pub view fn")).is_err());
     for call in ["go()", "put()"] {
         assert!(
-            soro::compile(&src.replace("x = 1", call))
+            soro::compile(&src.replace("write x = 1", call))
                 .unwrap_err()
                 .contains("recursive")
         );
@@ -574,8 +574,8 @@ fn left_to_right_failure_and_lazy_branches() {
     let c = Contract::new(
         "contract C {
         error First = 11 error Second = 22
-        fn a() -> u32 { check false else First return 0 }
-        fn b() -> u32 { check false else Second return 0 }
+        fn a() -> u32 { check false else First; return 0 }
+        fn b() -> u32 { check false else Second; return 0 }
         pub fn go(skip: bool) -> u32 { return if skip { 1 } else { a() + b() } }
     }",
     );

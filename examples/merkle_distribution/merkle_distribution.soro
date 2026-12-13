@@ -9,8 +9,8 @@ contract MerkleDistribution {
     instance claimed[u32]: Unit key 'Claimed'
 
     init(root_hash: Bytes32, token: Address, funding_amount: i128, funding_source: Address) {
-        root = root_hash
-        asset = token
+        write root = root_hash
+        write asset = token
         call Token(token).transfer(funding_source, self, funding_amount)
     }
     /* Leaves hash a canonical XDR map. Internal nodes hash the two raw
@@ -21,9 +21,9 @@ contract MerkleDistribution {
     }
     pub fn claim(index: u32, receiver: Address, amount: i128, proof: Vec<Bytes32>) {
         check !present(claimed[index]) else AlreadyClaimed
-        let leaf = sha256(to_xdr(Receiver(index, receiver, amount)))
+        let leaf = sha256(to_xdr(Receiver(index: index, address: receiver, amount: amount)))
         check fold(proof, leaf, branch) == (require root else trap) else InvalidProof
         call Token(require asset else trap).transfer(self, receiver, amount)
-        claimed[index] = unit
+        write claimed[index] = unit
     }
 }

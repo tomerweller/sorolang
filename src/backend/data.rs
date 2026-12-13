@@ -312,7 +312,8 @@ impl Lower<'_> {
             }
             "match:" => {
                 // A nonescaping receipt needs neither a host vector nor symbol allocation.
-                let direct = matches!(a[0].info.as_ref().unwrap().kind, crate::ir::Kind::TryCall);
+                let direct =
+                    a[0].kind() == crate::ir::Kind::TryCall && a[0].ty().as_str() == "Outcome";
                 let t = a[0].ty().as_str();
                 if direct {
                     self.invoke(&a[0], true)?
@@ -328,14 +329,31 @@ impl Lower<'_> {
                 } else {
                     None
                 };
-                if !direct {
+                let optional = crate::ir::option_inner(t).is_some();
+                let numeric = if let Some(Schema::Numeric(cases)) = self.contract.schemas.get(t) {
+                    Some(cases)
+                } else {
+                    None
+                };
+                if !direct && !optional && numeric.is_none() {
                     self.push(I::I64Const(4));
                     self.host("vec_get");
                 }
                 self.push(I::LocalSet(tag));
                 for arm in &a[1..] {
                     self.push(I::LocalGet(tag));
-                    if direct {
+                    if optional {
+                        self.seq([
+                            I::I64Const(2),
+                            if arm.op == "Some" { I::I64Ne } else { I::I64Eq },
+                        ]);
+                        if let Some(binding) = arm.args.get(1) {
+                            self.locals.insert(binding.op.clone(), tag);
+                        }
+                    } else if let Some(cases) = numeric {
+                        let number = cases.iter().find(|(name, _)| *name == arm.op).unwrap().1;
+                        self.seq([I::I64Const(((number as i64) << 32) | 4), I::I64Eq]);
+                    } else if direct {
                         let index = variants.iter().position(|name| name == &arm.op).unwrap();
                         self.seq([I::I64Const(index as i64), I::I64Eq]);
                     } else {

@@ -7,7 +7,7 @@ contract SacAdminWrapper {
     instance asset: Address key ['Sac']
     init(default_admin: Address, manager: Address, sac: Address) {
         roles.init(default_admin, vec(manager), vec('manager'), empty_vec::<Address>())
-        asset = sac
+        write asset = sac
     }
     fn manager_auth(operator: Address) {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole

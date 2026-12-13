@@ -29,13 +29,13 @@ contract TokenV2 {
     pub fn migrate(operator: Address) {
         check is_some(has_role(operator, 'migrator')) else UnauthorizedRole
         auth operator
-        check (version ?? 0) < 2 else "already migrated"
+        check (read_or(version, 0)) < 2 else "already migrated"
         if present(legacy) { move_supply() }
-        version = 2
+        write version = 2
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
         check is_some(has_role(operator, 'manager')) else UnauthorizedRole
         auth operator
-        upgrade(new_wasm_hash)
+        host::upgrade(new_wasm_hash)
     }
 }

@@ -19,28 +19,28 @@ contract ThresholdPolicy {
     }
     fn store(account: Address, rule: ContextRule, value: u32) {
         check value > 0 && value <= len(rule.signers) else InvalidThreshold
-        thresholds[account, rule.id] = value
+        write thresholds[account, rule.id] = value
     }
     pub fn install(install_params: SimpleThresholdAccountParams, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check !present(thresholds[smart_account, context_rule.id]) else AlreadyInstalled
         store(smart_account, context_rule, install_params.threshold)
-        emit(topics: ['simple_installed', smart_account], data: Change(context_rule.id, install_params.threshold))
+        emit(topics: ['simple_installed', smart_account], data: Change(context_rule_id: context_rule.id, threshold: install_params.threshold))
     }
     pub fn set_threshold(threshold: u32, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         store(smart_account, context_rule, threshold)
-        emit(topics: ['simple_threshold_changed', smart_account], data: Change(context_rule.id, threshold))
+        emit(topics: ['simple_threshold_changed', smart_account], data: Change(context_rule_id: context_rule.id, threshold: threshold))
     }
     pub fn enforce(context: Context, authenticated_signers: Vec<Signer>, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check len(authenticated_signers) >= get_threshold(context_rule.id, smart_account) else NotAllowed
-        emit(topics: ['simple_enforced', smart_account], data: Enforcement(context, context_rule.id, authenticated_signers))
+        emit(topics: ['simple_enforced', smart_account], data: Enforcement(context: context, context_rule_id: context_rule.id, authenticated_signers: authenticated_signers))
     }
     pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check present(thresholds[smart_account, context_rule.id]) else SmartAccountNotInstalled
         delete thresholds[smart_account, context_rule.id]
-        emit(topics: ['simple_uninstalled', smart_account], data: Removal(context_rule.id))
+        emit(topics: ['simple_uninstalled', smart_account], data: Removal(context_rule_id: context_rule.id))
     }
 }

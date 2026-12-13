@@ -23,26 +23,26 @@ contract PrivacyPools {
     instance root: Bytes32 key 'root'
 
     init(vk_bytes: Bytes, token_address: Address, admin: Address, groth16_verifier: Address) {
-        owner = admin
-        key_bytes = vk_bytes
-        asset = token_address
-        verifier = groth16_verifier
-        leaves = empty_vec::<Bytes32>()
-        depth = 20
-        root = tree(get_commitments())
+        write owner = admin
+        write key_bytes = vk_bytes
+        write asset = token_address
+        write verifier = groth16_verifier
+        write leaves = empty_vec::<Bytes32>()
+        write depth = 20
+        write root = tree(get_commitments())
     }
     pub view fn get_admin() -> Address { return require owner else trap }
     pub view fn get_merkle_root() -> Bytes32 { return require root else trap }
-    pub view fn get_merkle_depth() -> u32 { return depth ?? 0 }
-    pub view fn get_commitments() -> Vec<Bytes32> { return leaves ?? empty_vec::<Bytes32>() }
+    pub view fn get_merkle_depth() -> u32 { return read_or(depth, 0) }
+    pub view fn get_commitments() -> Vec<Bytes32> { return read_or(leaves, empty_vec::<Bytes32>()) }
     pub view fn get_commitment_count() -> u32 { return len(get_commitments()) }
-    pub view fn get_nullifiers() -> Vec<Bytes32> { return spent ?? empty_vec::<Bytes32>() }
+    pub view fn get_nullifiers() -> Vec<Bytes32> { return read_or(spent, empty_vec::<Bytes32>()) }
     pub fn get_balance() -> i128 { return call Token(require asset else trap).balance(self) }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
-    pub view fn get_association_root() -> Bytes32 { return association ?? zero() }
+    pub view fn get_association_root() -> Bytes32 { return read_or(association, zero()) }
     pub view fn has_association_set() -> bool { return get_association_root() != zero() }
     fn set(value: Bytes32) -> Vec<String> {
-        association = value
+        write association = value
         return vec("Association root set successfully")
     }
     pub fn set_association_root(caller: Address, association_root: Bytes32) -> Vec<String> {
@@ -67,16 +67,16 @@ contract PrivacyPools {
         let r = i * 2 + 1
         let right = if r < len(level.nodes) { get(level.nodes, r) } else { level.pad }
         let digest = hash(level.params, get(level.nodes, i * 2), right)
-        return Parents(level, push(acc.nodes, digest))
+        return Parents(level: level, nodes: push(acc.nodes, digest))
     }
     view fn reduce(level: Level, i: u32) -> Level {
-        let start = Parents(level, empty_vec::<Bytes32>())
+        let start = Parents(level: level, nodes: empty_vec::<Bytes32>())
         let next = repeat((len(level.nodes) + 1) / 2, start, parent)
-        return Level(next.nodes, hash(level.params, level.pad, level.pad), level.params)
+        return Level(nodes: next.nodes, pad: hash(level.params, level.pad, level.pad), params: level.params)
     }
     view fn tree(nodes: Vec<Bytes32>) -> Bytes32 {
-        let params = Params(bls_mds3(), bls_rounds3())
-        let last = repeat(20, Level(nodes, zero(), params), reduce)
+        let params = Params(mds: bls_mds3(), rounds: bls_rounds3())
+        let last = repeat(20, Level(nodes: nodes, pad: zero(), params: params), reduce)
         return if len(nodes) == 0 { last.pad } else { get(last.nodes, 0) }
     }
     pub fn deposit(from: Address, commitment: Bytes32) -> u32 {
@@ -85,8 +85,8 @@ contract PrivacyPools {
         let index = get_commitment_count()
         check index < 1048576 else TreeAtCapacity
         let next = push(get_commitments(), commitment)
-        leaves = next
-        root = tree(next)
+        write leaves = next
+        write root = tree(next)
         return index
     }
 
@@ -100,30 +100,30 @@ contract PrivacyPools {
     }
     view fn point(acc: Points, i: u32) -> Points {
         let start = 676 + i * 96
-        return Points(acc.data, push(acc.points, fixed::<Bytes96>(slice(acc.data, start, start + 96))))
+        return Points(data: acc.data, points: push(acc.points, fixed::<Bytes96>(slice(acc.data, start, start + 96))))
     }
     view fn key(data: Bytes) -> VerificationKey {
-        let ic = repeat(count(data, 672), Points(data, empty_vec::<Bytes96>()), point)
-        return VerificationKey(fixed::<Bytes96>(slice(data, 0, 96)), fixed::<Bytes192>(slice(data, 96, 288)),
-            fixed::<Bytes192>(slice(data, 288, 480)), fixed::<Bytes192>(slice(data, 480, 672)), ic.points)
+        let ic = repeat(count(data, 672), Points(data: data, points: empty_vec::<Bytes96>()), point)
+        return VerificationKey(alpha: fixed::<Bytes96>(slice(data, 0, 96)), beta: fixed::<Bytes192>(slice(data, 96, 288)),
+            gamma: fixed::<Bytes192>(slice(data, 288, 480)), delta: fixed::<Bytes192>(slice(data, 480, 672)), ic: ic.points)
     }
     view fn proof(data: Bytes) -> Proof {
-        return Proof(fixed::<Bytes96>(slice(data, 0, 96)), fixed::<Bytes192>(slice(data, 96, 288)),
-            fixed::<Bytes96>(slice(data, 288, 384)))
+        return Proof(a: fixed::<Bytes96>(slice(data, 0, 96)), b: fixed::<Bytes192>(slice(data, 96, 288)),
+            c: fixed::<Bytes96>(slice(data, 288, 384)))
     }
     view fn signal(acc: Signals, i: u32) -> Signals {
         let start = 4 + i * 32
-        return Signals(acc.data, push(acc.inputs, from_be(slice(acc.data, start, start + 32))))
+        return Signals(data: acc.data, inputs: push(acc.inputs, from_be(slice(acc.data, start, start + 32))))
     }
     fn release(to: Address, nullifier: Bytes32) -> Vec<String> {
-        spent = push(get_nullifiers(), nullifier)
+        write spent = push(get_nullifiers(), nullifier)
         call Token(require asset else trap).transfer(self, to, 1000000000i128)
         return empty_vec::<String>()
     }
     fn verify(to: Address, data: Bytes, signals: Bytes) -> Vec<String> {
         let vk = key(require key_bytes else trap)
         let pi = proof(data)
-        let decoded = repeat(count(signals, 0), Signals(signals, empty_vec::<u256>()), signal)
+        let decoded = repeat(count(signals, 0), Signals(data: signals, inputs: empty_vec::<u256>()), signal)
         let inputs = decoded.inputs
         let nullifier = fixed::<Bytes32>(to_be(get(inputs, 0)))
         let state = fixed::<Bytes32>(to_be(get(inputs, 2)))

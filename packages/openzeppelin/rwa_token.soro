@@ -31,17 +31,17 @@
     instance revision: String key ['Version']
     persistent blocked[Address]: bool key 'AddressFrozen'
     persistent locked[Address]: i128 key 'FrozenTokens'
-    pub view fn paused() -> bool { return stopped ?? false }
+    pub view fn paused() -> bool { return read_or(stopped, false) }
     pub fn pause(_caller: Address) {
         admin_auth()
         check !paused() else EnforcedPause
-        stopped = true
+        write stopped = true
         emit(topics: ['paused'])
     }
     pub fn unpause(_caller: Address) {
         admin_auth()
         check paused() else ExpectedPause
-        stopped = false
+        write stopped = false
         emit(topics: ['unpaused'])
     }
     pub view fn version() -> String { return require revision else VersionNotSet }
@@ -49,11 +49,11 @@
     pub view fn compliance() -> Address { return require policy_address else ComplianceNotSet }
     pub view fn identity_verifier() -> Address { return require verifier else IdentityVerifierNotSet }
     fn bind_policy(account: Address) {
-        policy_address = account
+        write policy_address = account
         emit(topics: ['compliance_set', account])
     }
     fn bind_verifier(account: Address) {
-        verifier = account
+        write verifier = account
         emit(topics: ['identity_verifier_set', account])
     }
     pub fn set_compliance(compliance: Address, operator: Address) {
@@ -66,15 +66,15 @@
     }
     pub fn is_frozen(user_address: Address) -> bool {
         if present(blocked[user_address]) { extend blocked[user_address](threshold: 501120, to: 518400) }
-        return blocked[user_address] ?? false
+        return read_or(blocked[user_address], false)
     }
     pub fn get_frozen_tokens(user_address: Address) -> i128 {
         if present(locked[user_address]) { extend locked[user_address](threshold: 501120, to: 518400) }
-        return locked[user_address] ?? 0i128
+        return read_or(locked[user_address], 0i128)
     }
-    fn snapshot(a: Address) -> AccountSnapshot { return AccountSnapshot(a, balance(a), get_frozen_tokens(a)) }
+    fn snapshot(a: Address) -> AccountSnapshot { return AccountSnapshot(address: a, balance: balance(a), frozen: get_frozen_tokens(a)) }
     fn block_account(a: Address, freeze: bool) {
-        blocked[a] = freeze
+        write blocked[a] = freeze
         emit(topics: ['address_frozen', a, freeze])
     }
     fn freeze_tokens(a: Address, amount: i128) {
@@ -82,15 +82,15 @@
         let funds = balance(a)
         let frozen = get_frozen_tokens(a) + amount
         check frozen <= funds else InsufficientFunds
-        locked[a] = frozen
-        emit(topics: ['tokens_frozen', a], data: Amount(amount))
+        write locked[a] = frozen
+        emit(topics: ['tokens_frozen', a], data: Amount(amount: amount))
     }
     fn thaw(a: Address, amount: i128) {
         check amount >= 0i128 else NegativeFreeze
         let frozen = get_frozen_tokens(a)
         check frozen >= amount else InsufficientFreeTokens
-        locked[a] = frozen - amount
-        emit(topics: ['tokens_unfrozen', a], data: Amount(amount))
+        write locked[a] = frozen - amount
+        emit(topics: ['tokens_unfrozen', a], data: Amount(amount: amount))
     }
     pub fn set_address_frozen(user_address: Address, freeze: bool, operator: Address) {
         manager(operator)
@@ -114,7 +114,7 @@
         let before = snapshot(to)
         token.issue_shares(to, amount)
         call Compliance(compliance()).created(before, amount, self)
-        emit(topics: ['mint', to], data: Amount(amount))
+        emit(topics: ['mint', to], data: Amount(amount: amount))
     }
     pub fn mint(to: Address, amount: i128, operator: Address) {
         manager(operator)
@@ -130,7 +130,7 @@
         release(before, amount)
         token.redeem_shares(a, a, amount)
         call Compliance(compliance()).destroyed(before, amount, self)
-        emit(topics: ['burn', a], data: Amount(amount))
+        emit(topics: ['burn', a], data: Amount(amount: amount))
     }
     pub fn burn(user_address: Address, amount: i128, operator: Address) {
         manager(operator)
@@ -140,7 +140,7 @@
         emit(topics: ['transfer', from, to], data: amount)
     }
     fn muxed(from: Address, to: Address, amount: i128, id: Option<u64>) {
-        emit(topics: ['transfer', from, to], data: Payment(amount, id))
+        emit(topics: ['transfer', from, to], data: Payment(amount: amount, to_muxed_id: id))
     }
     fn move(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, spender: Option<Address>, id: Option<u64>) {
         token.move_authorized(from.address, to.address, amount, spender)
@@ -214,12 +214,12 @@
         check len(recipients) == len(amounts) else BatchSizeMismatch
         check !paused() else EnforcedPause
         verify(from)
-        let done = fold(recipients, Batch(from, amounts), send_one)
+        _ = fold(recipients, Batch(from: from, amounts: amounts), send_one)
     }
     pub fn batch_forced_transfer(from_list: Vec<Address>, to_list: Vec<Address>, amounts: Vec<i128>, operator: Address) {
         manager(operator)
         check len(from_list) == len(to_list) && len(from_list) == len(amounts) else BatchSizeMismatch
-        let done = fold(from_list, ForcedBatch(to_list, amounts), force_one)
+        _ = fold(from_list, ForcedBatch(to: to_list, amounts: amounts), force_one)
     }
     fn mint_one(amounts: Vec<i128>, a: Address, i: u32) -> Vec<i128> {
         create(a, get(amounts, i))
@@ -244,25 +244,25 @@
     pub fn batch_mint(to_list: Vec<Address>, amounts: Vec<i128>, operator: Address) {
         manager(operator)
         check len(to_list) == len(amounts) else BatchSizeMismatch
-        let done = fold(to_list, amounts, mint_one)
+        _ = fold(to_list, amounts, mint_one)
     }
     pub fn batch_burn(user_addresses: Vec<Address>, amounts: Vec<i128>, operator: Address) {
         manager(operator)
         check len(user_addresses) == len(amounts) else BatchSizeMismatch
-        let done = fold(user_addresses, amounts, burn_one)
+        _ = fold(user_addresses, amounts, burn_one)
     }
     pub fn batch_set_address_frozen(user_addresses: Vec<Address>, freeze_list: Vec<bool>, operator: Address) {
         manager(operator)
         check len(user_addresses) == len(freeze_list) else BatchSizeMismatch
-        let done = fold(user_addresses, freeze_list, block_one)
+        _ = fold(user_addresses, freeze_list, block_one)
     }
     pub fn batch_freeze_partial_tokens(user_addresses: Vec<Address>, amounts: Vec<i128>, operator: Address) {
         manager(operator)
         check len(user_addresses) == len(amounts) else BatchSizeMismatch
-        let done = fold(user_addresses, amounts, freeze_one)
+        _ = fold(user_addresses, amounts, freeze_one)
     }
     pub fn batch_unfreeze_partial_tokens(user_addresses: Vec<Address>, amounts: Vec<i128>, operator: Address) {
         manager(operator)
         check len(user_addresses) == len(amounts) else BatchSizeMismatch
-        let done = fold(user_addresses, amounts, thaw_one)
+        _ = fold(user_addresses, amounts, thaw_one)
     }

@@ -2,10 +2,10 @@
 // OpenZeppelin Stellar Contracts v0.8.0
     persistent listed[Address]: Unit key 'Allowed'
     fn add(account: Address) {
-        listed[account] = unit
+        write listed[account] = unit
         emit(topics: ['user_allowed', account])
     }
-    fn erase(account: Address) {
+    fn erase_listing(account: Address) {
         delete listed[account]
         emit(topics: ['user_disallowed', account])
     }
@@ -15,7 +15,7 @@
     }
     pub fn disallow(account: Address, operator: Address) {
         authorize(operator)
-        if present(listed[account]) { erase(account) }
+        if present(listed[account]) { erase_listing(account) }
     }
     fn renew(account: Address) -> bool {
         extend listed[account](threshold: 501120, to: 518400)

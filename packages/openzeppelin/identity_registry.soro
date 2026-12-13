@@ -68,7 +68,7 @@
     view fn validate_map(metadata: Map<Symbol,String>) -> bool {
         let names = keys(metadata)
         check len(names) <= 10 else MetadataTooManyEntries
-        let validated = fold(names, metadata, validate_entry)
+        _ = fold(names, metadata, validate_entry)
         return true
     }
     view fn individual(rel: IndividualCountryRelation) -> u32 {
@@ -85,28 +85,28 @@
     }
     view fn validate(ok: bool, raw: Val, i: u32) -> bool {
         let data = decode::<CountryData>(raw)
-        let code = match data.country { Individual(p) => individual(p), Organization(o) => organization(o) }
+        _ = match data.country { Individual(p) => individual(p), Organization(o) => organization(o) }
         let metadata = data.metadata
         return !is_some(metadata) || validate_map(unwrap(metadata))
     }
     fn added(account: Address, raw: Val, i: u32) -> Address {
-        emit(topics: ['country_data_added', account], data: CountryChange(raw))
+        emit(topics: ['country_data_added', account], data: CountryChange(country_data: raw))
         return account
     }
     fn removed(account: Address, raw: Val, i: u32) -> Address {
-        emit(topics: ['country_data_removed', account], data: CountryChange(raw))
+        emit(topics: ['country_data_removed', account], data: CountryChange(country_data: raw))
         return account
     }
     fn insert(account: Address, identity: Address, entries: Vec<Val>) {
         check !is_some(get_recovered_to(account)) else AccountRecovered
         check len(entries) > 0 else EmptyCountryList
         check len(entries) <= 15 else MaxCountryEntriesReached
-        let checked = fold(entries, true, validate)
+        _ = fold(entries, true, validate)
         check !present(owners[account]) else IdentityOverwrite
-        owners[account] = identity
+        write owners[account] = identity
         emit(topics: ['identity_stored', account, identity])
-        records[account] = IdentityProfile(IdentityType.Individual, entries)
-        let events = fold(entries, account, added)
+        write records[account] = IdentityProfile(identity_type: IdentityType.Individual, countries: entries)
+        _ = fold(entries, account, added)
     }
     pub fn add_identity(account: Address, identity: Address, initial_profiles: Vec<Val>, operator: Address) {
         authorize(operator)
@@ -119,7 +119,7 @@
     pub fn batch_add_identity(accounts: Vec<Address>, identities: Vec<Address>, initial_profiles: Vec<Vec<Val>>, operator: Address) {
         authorize(operator)
         check len(accounts) == len(identities) && len(accounts) == len(initial_profiles) else BatchSizeMismatch
-        let inserted = fold(accounts, Batch(identities, initial_profiles), insert_one)
+        _ = fold(accounts, Batch(identities: identities, profiles: initial_profiles), insert_one)
     }
     fn check_balance(account: Address, token: Address, i: u32) -> Address {
         check call Token(token).balance(account) == 0i128 else AccountHasBalance
@@ -127,19 +127,19 @@
     }
     fn clear_source(account: Address) {
         let old = require sources[account] else trap
-        let checked = fold(linked_tokens(), old, check_balance)
+        _ = fold(linked_tokens(), old, check_balance)
         delete sources[account]
     }
     pub fn remove_identity(account: Address, operator: Address) {
         authorize(operator)
         let id = require owners[account] else IdentityNotFound
-        let checked = fold(linked_tokens(), account, check_balance)
+        _ = fold(linked_tokens(), account, check_balance)
         if present(sources[account]) { clear_source(account) }
         delete owners[account]
         emit(topics: ['identity_unstored', account, id])
         let old = require records[account] else trap
         delete records[account]
-        let events = fold(old.countries, account, removed)
+        _ = fold(old.countries, account, removed)
     }
     // A second recovery must wait until every bound token has moved the
     // balance out of the previous wallet.
@@ -149,31 +149,31 @@
         let id = stored_identity(old_account)
         check !present(owners[new_account]) else IdentityOverwrite
         if present(sources[old_account]) { clear_source(old_account) }
-        owners[new_account] = id
+        write owners[new_account] = id
         delete owners[old_account]
-        records[new_account] = require records[old_account] else trap
+        write records[new_account] = require records[old_account] else trap
         delete records[old_account]
-        targets[old_account] = new_account
-        sources[new_account] = old_account
+        write targets[old_account] = new_account
+        write sources[new_account] = old_account
         emit(topics: ['identity_recovered', old_account, new_account])
     }
     view fn append(entries: Vec<Val>, raw: Val, i: u32) -> Vec<Val> { return push(entries, raw) }
     pub fn add_country_data_entries(account: Address, profiles: Vec<Val>, operator: Address) {
         authorize(operator)
         check len(profiles) > 0 else EmptyCountryList
-        let checked = fold(profiles, true, validate)
+        _ = fold(profiles, true, validate)
         let old = profile_for(account)
         check len(old.countries) + len(profiles) <= 15 else MaxCountryEntriesReached
-        records[account] = IdentityProfile(old.identity_type, fold(profiles, old.countries, append))
-        let events = fold(profiles, account, added)
+        write records[account] = IdentityProfile(identity_type: old.identity_type, countries: fold(profiles, old.countries, append))
+        _ = fold(profiles, account, added)
     }
     pub fn modify_country_data(account: Address, index: u32, profile: Val, operator: Address) {
         authorize(operator)
         let checked = validate(true, profile, index)
         let old = profile_for(account)
         check index < len(old.countries) else CountryDataNotFound
-        records[account] = IdentityProfile(old.identity_type, vec_set(old.countries, index, profile))
-        emit(topics: ['country_data_modified', account], data: CountryChange(profile))
+        write records[account] = IdentityProfile(identity_type: old.identity_type, countries: vec_set(old.countries, index, profile))
+        emit(topics: ['country_data_modified', account], data: CountryChange(country_data: profile))
     }
     pub fn delete_country_data(account: Address, index: u32, operator: Address) {
         authorize(operator)
@@ -181,6 +181,6 @@
         check len(old.countries) != 1 else EmptyCountryList
         check index < len(old.countries) else CountryDataNotFound
         let raw = get(old.countries, index)
-        records[account] = IdentityProfile(old.identity_type, remove(old.countries, index))
+        write records[account] = IdentityProfile(identity_type: old.identity_type, countries: remove(old.countries, index))
         let event = removed(account, raw, index)
     }

@@ -9,30 +9,30 @@ contract MintLock {
     instance owner: Address key ['Admin']
     persistent quotas[Address, Address]: MinterConfig key 'Minter'
     temporary usage[Address, Address, u32, u32]: MinterStats key 'MinterStats'
-    init(admin: Address) { owner = admin }
+    init(admin: Address) { write owner = admin }
     pub view fn admin() -> Address { return require owner else trap }
     pub fn set_admin(new_admin: Address) {
         auth admin()
-        owner = new_admin
+        write owner = new_admin
     }
     pub fn set_minter(contract: Address, minter: Address, config: MinterConfig) {
         auth admin()
-        quotas[contract, minter] = config
+        write quotas[contract, minter] = config
     }
     pub view fn minter(contract: Address, minter: Address) -> Tuple<MinterConfig, u32, MinterStats> {
         let config = require quotas[contract, minter] else NotAuthorizedMinter
         let epoch = ledger_sequence / config.epoch_length
-        let stats = usage[contract, minter, config.epoch_length, epoch] ?? MinterStats(0i128)
+        let stats = read_or(usage[contract, minter, config.epoch_length, epoch], MinterStats(consumed_limit: 0i128))
         return tuple(config, epoch, stats)
     }
     fn charge(contract: Address, minter: Address, amount: i128) {
         let config = require quotas[contract, minter] else NotAuthorizedMinter
         let length = config.epoch_length
         let epoch = ledger_sequence / length
-        let stats = usage[contract, minter, length, epoch] ?? MinterStats(0i128)
+        let stats = read_or(usage[contract, minter, length, epoch], MinterStats(consumed_limit: 0i128))
         let spent = stats.consumed_limit + amount
         check spent <= config.limit else DailyLimitInsufficient
-        usage[contract, minter, length, epoch] = MinterStats(spent)
+        write usage[contract, minter, length, epoch] = MinterStats(consumed_limit: spent)
         let end = length * (epoch + 1) - 1
         extend usage[contract, minter, length, epoch](threshold: end, to: end)
     }
@@ -40,7 +40,7 @@ contract MintLock {
     pub fn mint(contract: Address, minter: Address, to: Address, amount: i128) {
         auth minter for (contract, to, amount)
         check amount >= 0i128 else NegativeAmount
-        let charged = if admin() == minter { exempt() } else { charge(contract, minter, amount) }
+        _ = if admin() == minter { exempt() } else { charge(contract, minter, amount) }
         call Token(contract).mint(to, amount)
     }
 }

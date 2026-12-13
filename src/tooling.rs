@@ -9,7 +9,25 @@ impl Source<'_> {
     pub fn format(&self) -> Result<String, String> {
         let src = self.text;
         let tokens = syntax::lex(src).map_err(|(_, e)| e)?;
-        let mut iter = tokens.into_iter().peekable();
+        // Split statement separators only at lexer token boundaries. Preserve
+        // comments and semicolons inside literals, including escaped quotes.
+        let mut lines = String::new();
+        let mut start = 0;
+        for pair in tokens.windows(2) {
+            let (tok, i) = pair[0];
+            let (next, j) = pair[1];
+            if tok == ";"
+                && !matches!(next, "}" | "")
+                && src[i + 1..j].bytes().all(|b| matches!(b, b' ' | b'\t'))
+            {
+                lines.push_str(&src[start..=i]);
+                lines.push('\n');
+                start = j;
+            }
+        }
+        lines.push_str(&src[start..]);
+        let src = &lines;
+        let mut iter = syntax::lex(src).map_err(|(_, e)| e)?.into_iter().peekable();
         let mut formatted = String::new();
         let (mut pos, mut depth) = (0usize, 0usize);
         for line in src.split_inclusive('\n') {

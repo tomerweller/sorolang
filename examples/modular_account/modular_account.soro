@@ -4,10 +4,10 @@ contract ModularAccount {
     error UnknownDelegate = 1
     error InsufficientDelegates = 2
     init(signers: Vec<Address>) {
-        let registered = fold(signers, unit, register)
+        _ = fold(signers, unit, register)
     }
     fn register(acc: Unit, signer: Address, i: u32) -> Unit {
-        members[signer] = unit
+        write members[signer] = unit
         return unit
     }
     view fn verify(acc: Unit, signer: Address, i: u32) -> Unit {
@@ -23,6 +23,6 @@ contract ModularAccount {
         check len(signers) > 0 else InsufficientDelegates
         // Validate the entire list before delegating the first authorization.
         let verified = fold(signers, unit, verify)
-        let delegated = fold(signers, verified, delegate)
+        _ = fold(signers, verified, delegate)
     }
 }

@@ -89,12 +89,12 @@ contract Pool {
     fn assign(a: Allocation, m: ReserveEmissionMetadata, i: u32) -> Allocation {
         let id = m.res_index * 2 + m.res_type
         check m.res_type <= 1 && m.res_index < a.count && wide(m.share) > 0i128 else BadRequest
-        return Allocation(a.count, put(a.shares, id, m.share))
+        return Allocation(count: a.count, shares: put(a.shares, id, m.share))
     }
     pub fn set_emissions_config(res_emission_metadata: Vec<ReserveEmissionMetadata>) {
         renew()
         auth get_admin()
-        weights = fold(res_emission_metadata, Allocation(len(get_reserve_list()), empty_map::<u32,u64>()), assign).shares
+        write weights = fold(res_emission_metadata, Allocation(count: len(get_reserve_list()), shares: empty_map::<u32,u64>()), assign).shares
         extend weights(threshold: 777600, to: 794880)
     }
     fn touch_res(id: u32) {
@@ -108,12 +108,12 @@ contract Pool {
         return optional(emissions[reserve_token_index])
     }
     pub fn get_user_emissions(user: Address, reserve_token_index: u32) -> Option<UserEmissionData> {
-        let key = UserReserveKey(user, reserve_token_index)
+        let key = UserReserveKey(user: user, reserve_id: reserve_token_index)
         if present(earnings[key]) { touch_user(key) }
         return optional(earnings[key])
     }
     fn record_index(id: u32, data: ReserveEmissionData) -> ReserveEmissionData {
-        emissions[id] = data
+        write emissions[id] = data
         touch_res(id)
         return data
     }
@@ -124,8 +124,8 @@ contract Pool {
         return if old.last_time >= old.expiration || ledger_timestamp == old.last_time || wide(old.eps) == 0i128 || supply == 0i128 {
             old
         } else {
-            record_index(id, ReserveEmissionData(old.expiration, old.eps,
-                old.index + mul_div((wide(end) - wide(old.last_time)) * wide(old.eps), scalar, supply), end))
+            record_index(id, ReserveEmissionData(expiration: old.expiration, eps: old.eps,
+                index: old.index + mul_div((wide(end) - wide(old.last_time)) * wide(old.eps), scalar, supply), last_time: end))
         }
     }
     fn account(user: Address, pos: Positions, r: Reserve, id: u32, claiming: bool) -> i128 {
@@ -135,11 +135,11 @@ contract Pool {
             lookup(pos.supply, i, 0i128) + lookup(pos.collateral, i, 0i128)
         }
         let current = advance(id, if debt { r.data.d_supply } else { r.data.b_supply }, r.scalar)
-        let key = UserReserveKey(user, id)
-        let old = if present(earnings[key]) { require earnings[key] else trap } else { UserEmissionData(0i128, 0i128) }
+        let key = UserReserveKey(user: user, reserve_id: id)
+        let old = if present(earnings[key]) { require earnings[key] else trap } else { UserEmissionData(index: 0i128, accrued: 0i128) }
         check balance == 0i128 || current.index >= old.index else NegativeAmountError
         let due = old.accrued + mul_div(balance, current.index - old.index, r.scalar * 10000000i128)
-        earnings[key] = UserEmissionData(current.index, if claiming { 0i128 } else { due })
+        write earnings[key] = UserEmissionData(index: current.index, accrued: if claiming { 0i128 } else { due })
         touch_user(key)
         return if claiming { due } else { 0i128 }
     }
@@ -149,18 +149,18 @@ contract Pool {
     fn stored(asset: Address) -> Reserve {
         let m = metadata_for(asset)
         extend state[asset](threshold: 777600, to: 794880)
-        return Reserve(asset, m, require state[asset] else trap, scale(m.decimals))
+        return Reserve(asset: asset, config: m, data: require state[asset] else trap, scalar: scale(m.decimals))
     }
     struct Claim { user: Address, pos: Positions, list: Vec<Address>, total: i128 }
     fn collect(c: Claim, id: u32, i: u32) -> Claim {
         check id / 2 < len(c.list) else BadRequest
         let r = stored(get(c.list, id / 2))
-        return Claim(c.user, c.pos, c.list, c.total + reward(c.user, c.pos, r, id, true))
+        return Claim(user: c.user, pos: c.pos, list: c.list, total: c.total + reward(c.user, c.pos, r, id, true))
     }
     pub fn claim(from: Address, reserve_token_ids: Vec<u32>, to: Address) -> i128 {
         renew()
         auth from
-        let total = fold(reserve_token_ids, Claim(from, get_positions(from), get_reserve_list(), 0i128), collect).total
+        let total = fold(reserve_token_ids, Claim(user: from, pos: get_positions(from), list: get_reserve_list(), total: 0i128), collect).total
         if total > 0i128 {
             call Token(require blnd else trap).transfer_from(self, require backstop else trap, to, total)
         }
@@ -171,20 +171,20 @@ contract Pool {
     fn sum_enabled(d: Distribution, id: u32, i: u32) -> Distribution {
         let m = metadata_for(get(d.list, id / 2))
         let n = if m.enabled { wide(lookup(d.shares, id, as_u64(0i128))) } else { 0i128 }
-        return Distribution(d.shares, d.list, d.total + n, d.amount)
+        return Distribution(shares: d.shares, list: d.list, total: d.total + n, amount: d.amount)
     }
     fn schedule(d: Distribution, id: u32, r: Reserve) {
         let share = mul_div(wide(lookup(d.shares, id, as_u64(0i128))), 10000000i128, d.total)
         let amount = mul_div(share, d.amount, 10000000i128)
         let supply = if id / 2 * 2 == id { r.data.d_supply } else { r.data.b_supply }
         let old = if present(emissions[id]) { advance(id, supply, r.scalar) }
-            else { ReserveEmissionData(ledger_timestamp, as_u64(0i128), 0i128, ledger_timestamp) }
+            else { ReserveEmissionData(expiration: ledger_timestamp, eps: as_u64(0i128), index: 0i128, last_time: ledger_timestamp) }
         let left = if old.expiration > ledger_timestamp {
             mul_div(wide(old.eps), wide(old.expiration) - wide(ledger_timestamp), 10000000i128)
         } else { 0i128 }
         let eps = as_u64((amount + left) * 10000000i128 / 604800i128)
         let end = plus_seconds(ledger_timestamp, 604800)
-        let saved = record_index(id, ReserveEmissionData(end, eps, old.index, ledger_timestamp))
+        let saved = record_index(id, ReserveEmissionData(expiration: end, eps: eps, index: old.index, last_time: ledger_timestamp))
         emit(topics: ['reserve_emission_update'], data: tuple(id, eps, end))
     }
     fn distribute(d: Distribution, id: u32, i: u32) -> Distribution {
@@ -202,8 +202,8 @@ contract Pool {
         check amount >= 10000000i128 else BadRequest
         let shares = if present(weights) { read_weights() } else { empty_map::<u32,u64>() }
         let ids = keys(shares)
-        let d = fold(ids, Distribution(shares, get_reserve_list(), 0i128, amount), sum_enabled)
-        let done = fold(ids, d, distribute)
+        let d = fold(ids, Distribution(shares: shares, list: get_reserve_list(), total: 0i128, amount: amount), sum_enabled)
+        _ = fold(ids, d, distribute)
         emit(topics: ['gulp_emissions'], data: amount)
         return amount
     }
@@ -212,11 +212,11 @@ contract Pool {
          min_collateral: i128, backstop_id: Address, blnd_id: Address) {
         auth admin
         validate(bstop_rate, max_positions, min_collateral)
-        owner = admin
-        label = name
-        backstop = backstop_id
-        config = PoolConfig(oracle, min_collateral, bstop_rate, 6, max_positions)
-        blnd = blnd_id
+        write owner = admin
+        write label = name
+        write backstop = backstop_id
+        write config = PoolConfig(oracle: oracle, min_collateral: min_collateral, bstop_rate: bstop_rate, status: 6, max_positions: max_positions)
+        write blnd = blnd_id
     }
     fn validate(rate: u32, limit: u32, minimum: i128) {
         check rate < 10000000 && limit >= 2 && limit <= 60 && minimum >= 0i128 else InvalidPoolConfigArgs
@@ -227,7 +227,7 @@ contract Pool {
     pub fn propose_admin(new_admin: Address) {
         renew()
         auth get_admin()
-        proposed = new_admin
+        write proposed = new_admin
         extend proposed(threshold: 172800, to: 172800)
     }
     pub fn accept_admin() {
@@ -235,7 +235,7 @@ contract Pool {
         let next = require proposed else BadRequest
         auth next
         let old = get_admin()
-        owner = next
+        write owner = next
         emit(topics: ['set_admin', old], data: next)
     }
     pub fn update_pool(backstop_take_rate: u32, max_positions: u32, min_collateral: i128) {
@@ -244,9 +244,9 @@ contract Pool {
         auth admin
         let old = get_config()
         let list = get_reserve_list()
-        let refreshed = if old.bstop_rate != backstop_take_rate { fold(list, 0, refresh) } else { 0 }
+        _ = if old.bstop_rate != backstop_take_rate { fold(list, 0, refresh) } else { 0 }
         validate(backstop_take_rate, max_positions, min_collateral)
-        config = PoolConfig(old.oracle, min_collateral, backstop_take_rate, old.status, max_positions)
+        write config = PoolConfig(oracle: old.oracle, min_collateral: min_collateral, bstop_rate: backstop_take_rate, status: old.status, max_positions: max_positions)
         emit(topics: ['update_pool', admin], data: tuple(backstop_take_rate, max_positions, min_collateral))
     }
     fn read_positions(user: Address) -> Positions {
@@ -255,7 +255,7 @@ contract Pool {
     }
     pub fn get_positions(address: Address) -> Positions {
         return if present(positions[address]) { read_positions(address) }
-            else { Positions(empty_map::<u32,i128>(), empty_map::<u32,i128>(), empty_map::<u32,i128>()) }
+            else { Positions(liabilities: empty_map::<u32,i128>(), collateral: empty_map::<u32,i128>(), supply: empty_map::<u32,i128>()) }
     }
     fn read_list() -> Vec<Address> {
         extend assets(threshold: 777600, to: 794880)
@@ -283,7 +283,7 @@ contract Pool {
             && metadata.r_two <= metadata.r_three && metadata.reactivity <= 1000 else InvalidReserveMetadata
         check !present(settings[asset]) || validate_change(asset, metadata) else InvalidReserveMetadata
         let unlock = if get_config().status == 6 { ledger_timestamp } else { plus_seconds(ledger_timestamp, 604800) }
-        queue[asset] = QueuedReserveInit(metadata, unlock)
+        write queue[asset] = QueuedReserveInit(new_config: metadata, unlock_time: unlock)
         extend queue[asset](threshold: 1728000, to: 2073600)
         emit(topics: ['queue_set_reserve', admin], data: tuple(asset, metadata))
     }
@@ -295,15 +295,15 @@ contract Pool {
         emit(topics: ['cancel_set_reserve', admin], data: asset)
     }
     fn save(asset: Address, data: ReserveData) {
-        state[asset] = data
+        write state[asset] = data
         extend state[asset](threshold: 777600, to: 794880)
     }
     fn fresh(asset: Address) -> u32 {
         let list = get_reserve_list()
         check len(list) < 30 else BadRequest
-        assets = push(list, asset)
+        write assets = push(list, asset)
         extend assets(threshold: 777600, to: 794880)
-        save(asset, ReserveData(1000000000000i128, 1000000000000i128, 10000000i128, 0i128, 0i128, 0i128, ledger_timestamp))
+        save(asset, ReserveData(d_rate: 1000000000000i128, b_rate: 1000000000000i128, ir_mod: 10000000i128, b_supply: 0i128, d_supply: 0i128, backstop_credit: 0i128, last_time: ledger_timestamp))
         return len(list)
     }
     fn refresh(count: u32, asset: Address, index: u32) -> u32 {
@@ -317,8 +317,7 @@ contract Pool {
         let d = old.data
         let reset = m.r_base != next.r_base || m.r_one != next.r_one || m.r_two != next.r_two
             || m.r_three != next.r_three || m.util != next.util
-        save(asset, ReserveData(d.d_rate, d.b_rate, if reset { 10000000i128 } else { d.ir_mod },
-            d.b_supply, d.d_supply, d.backstop_credit, d.last_time))
+        save(asset, ReserveData(ir_mod: if reset { 10000000i128 } else { d.ir_mod }, ..d))
         return old.config.index
     }
     pub fn set_reserve(asset: Address) -> u32 {
@@ -328,8 +327,8 @@ contract Pool {
         delete queue[asset]
         let m = pending.new_config
         let i = if present(settings[asset]) { existing(asset, m) } else { fresh(asset) }
-        settings[asset] = ReserveConfig(i, m.decimals, m.c_factor, m.l_factor, m.util, m.max_util,
-            m.r_base, m.r_one, m.r_two, m.r_three, m.reactivity, m.supply_cap, m.enabled)
+        write settings[asset] = ReserveConfig(index: i, decimals: m.decimals, c_factor: m.c_factor, l_factor: m.l_factor, util: m.util, max_util: m.max_util,
+            r_base: m.r_base, r_one: m.r_one, r_two: m.r_two, r_three: m.r_three, reactivity: m.reactivity, supply_cap: m.supply_cap, enabled: m.enabled)
         extend settings[asset](threshold: 777600, to: 794880)
         emit(topics: ['set_reserve'], data: tuple(asset, i))
         return i
@@ -346,9 +345,9 @@ contract Pool {
         extend state[asset](threshold: 777600, to: 794880)
         let d = require state[asset] else trap
         let data = if d.last_time == ledger_timestamp { d } else { if d.b_supply == 0i128 || d.d_supply == 0i128 {
-            ReserveData(d.d_rate, d.b_rate, d.ir_mod, d.b_supply, d.d_supply, d.backstop_credit, ledger_timestamp)
+            ReserveData(last_time: ledger_timestamp, ..d)
         } else { accrue(m, d) } }
-        return Reserve(asset, m, data, scale(m.decimals))
+        return Reserve(asset: asset, config: m, data: data, scalar: scale(m.decimals))
     }
     // Nonnegative fixed-point conversions. Multiply in 256 bits before dividing.
     view fn up(a: i128, b: i128, d: i128) -> i128 {
@@ -393,7 +392,7 @@ contract Pool {
         let accrued = up(d.d_supply, dr, unit12) - owed(d)
         let credit = mul_div(accrued, wide(get_config().bstop_rate), 10000000i128)
         let br = if accrued > 0i128 { mul_div(supplied(d) + accrued - credit, unit12, d.b_supply) } else { d.b_rate }
-        return ReserveData(dr, br, modifier, d.b_supply, d.d_supply, d.backstop_credit + credit, ledger_timestamp)
+        return ReserveData(d_rate: dr, b_rate: br, ir_mod: modifier, b_supply: d.b_supply, d_supply: d.d_supply, backstop_credit: d.backstop_credit + credit, last_time: ledger_timestamp)
     }
     // Compare the product to 10^25 without overflowing above the threshold.
     view fn funded(data: PoolBackstopData) -> bool {
@@ -405,7 +404,7 @@ contract Pool {
     }
     fn status(n: u32) {
         let c = get_config()
-        config = PoolConfig(c.oracle, c.min_collateral, c.bstop_rate, n, c.max_positions)
+        write config = PoolConfig(oracle: c.oracle, min_collateral: c.min_collateral, bstop_rate: c.bstop_rate, status: n, max_positions: c.max_positions)
     }
     pub fn set_status(pool_status: u32) {
         renew()
@@ -434,7 +433,7 @@ contract Pool {
         return next
     }
     fn receive_credit(asset: Address, d: ReserveData, delta: i128) -> i128 {
-        save(asset, ReserveData(d.d_rate, d.b_rate, d.ir_mod, d.b_supply, d.d_supply, d.backstop_credit + delta, d.last_time))
+        save(asset, ReserveData(backstop_credit: d.backstop_credit + delta, ..d))
         return delta
     }
     pub fn gulp(asset: Address) -> i128 {
@@ -453,7 +452,7 @@ contract Pool {
         return if value == 0i128 { erase(m, i) } else { put(m, i, value) }
     }
     view fn with_supply(d: ReserveData, b: i128, debt: i128) -> ReserveData {
-        return ReserveData(d.d_rate, d.b_rate, d.ir_mod, b, debt, d.backstop_credit, d.last_time)
+        return ReserveData(b_supply: b, d_supply: debt, ..d)
     }
     // Carry the just-saved reserve through a request batch. Only reuse it
     // for the same asset, and discard it across auction state transitions.
@@ -461,7 +460,7 @@ contract Pool {
         return if is_some(last) && unwrap(last).asset == asset { unwrap(last) } else { get_reserve(asset) }
     }
     view fn saved(r: Reserve, d: ReserveData) -> Option<Reserve> {
-        return some(Reserve(r.asset, r.config, d, r.scalar))
+        return some(Reserve(asset: r.asset, config: r.config, data: d, scalar: r.scalar))
     }
     fn supply(a: Actions, r: Reserve, n: i128, collateral: bool) -> Actions {
         check r.config.enabled else ReserveDisabled
@@ -476,8 +475,8 @@ contract Pool {
         save(r.asset, d)
         let topic = if collateral { 'supply_collateral' } else { 'supply' }
         emit(topics: [topic, r.asset, a.user], data: tuple(n, minted))
-        let next = if collateral { Positions(pos.liabilities, value, pos.supply) } else { Positions(pos.liabilities, pos.collateral, value) }
-        return Actions(a.user, next, add(a.incoming, r.asset, n), a.outgoing, a.health, a.borrowed, saved(r, d))
+        let next = if collateral { Positions(liabilities: pos.liabilities, collateral: value, supply: pos.supply) } else { Positions(liabilities: pos.liabilities, collateral: pos.collateral, supply: value) }
+        return Actions(user: a.user, pos: next, incoming: add(a.incoming, r.asset, n), outgoing: a.outgoing, health: a.health, borrowed: a.borrowed, last: saved(r, d))
     }
     fn withdraw(a: Actions, r: Reserve, n: i128, collateral: bool) -> Actions {
         let i = r.config.index
@@ -494,8 +493,8 @@ contract Pool {
         save(r.asset, d)
         let topic = if collateral { 'withdraw_collateral' } else { 'withdraw' }
         emit(topics: [topic, r.asset, a.user], data: tuple(out, burn))
-        let next = if collateral { Positions(pos.liabilities, value, pos.supply) } else { Positions(pos.liabilities, pos.collateral, value) }
-        return Actions(a.user, next, a.incoming, add(a.outgoing, r.asset, out), a.health || collateral, a.borrowed, saved(r, d))
+        let next = if collateral { Positions(liabilities: pos.liabilities, collateral: value, supply: pos.supply) } else { Positions(liabilities: pos.liabilities, collateral: pos.collateral, supply: value) }
+        return Actions(user: a.user, pos: next, incoming: a.incoming, outgoing: add(a.outgoing, r.asset, out), health: a.health || collateral, borrowed: a.borrowed, last: saved(r, d))
     }
     fn borrow(a: Actions, r: Reserve, n: i128, flash: bool, receiver: Address) -> Actions {
         check flash || r.config.enabled else ReserveDisabled
@@ -509,9 +508,9 @@ contract Pool {
         let d = with_supply(r.data, r.data.b_supply, r.data.d_supply + minted)
         check utilization(d) < 10000000i128 else InvalidUtilRate
         save(r.asset, d)
-        let sent = if flash { flash_event(r.asset, a.user, receiver, n, minted) } else { borrow_event(r.asset, a.user, n, minted) }
-        return Actions(a.user, Positions(debt, pos.collateral, pos.supply), a.incoming,
-            if flash { a.outgoing } else { add(a.outgoing, r.asset, n) }, true, push(a.borrowed, r.asset), saved(r, d))
+        _ = if flash { flash_event(r.asset, a.user, receiver, n, minted) } else { borrow_event(r.asset, a.user, n, minted) }
+        return Actions(user: a.user, pos: Positions(liabilities: debt, collateral: pos.collateral, supply: pos.supply), incoming: a.incoming,
+            outgoing: if flash { a.outgoing } else { add(a.outgoing, r.asset, n) }, health: true, borrowed: push(a.borrowed, r.asset), last: saved(r, d))
     }
     fn borrow_event(asset: Address, user: Address, n: i128, minted: i128) {
         emit(topics: ['borrow', asset, user], data: tuple(n, minted))
@@ -532,7 +531,7 @@ contract Pool {
         let d = with_supply(r.data, r.data.b_supply, r.data.d_supply - burn)
         save(r.asset, d)
         emit(topics: ['repay', r.asset, a.user], data: tuple(used, burn))
-        return Actions(a.user, Positions(debt, pos.collateral, pos.supply), add(a.incoming, r.asset, n), out, a.health, a.borrowed, saved(r, d))
+        return Actions(user: a.user, pos: Positions(liabilities: debt, collateral: pos.collateral, supply: pos.supply), incoming: add(a.incoming, r.asset, n), outgoing: out, health: a.health, borrowed: a.borrowed, last: saved(r, d))
     }
     fn apply(a: Actions, request: Request, i: u32) -> Actions {
         let k = request.request_type
@@ -574,9 +573,9 @@ contract Pool {
         let liability = if d == 0i128 { 0i128 } else {
             up(borrowed, 10000000i128, wide(r.config.l_factor))
         }
-        return Health(h.pos, h.collateral + mul_div(p, effective, r.scalar), h.debt + up(p, liability, r.scalar),
-            h.raw_c + mul_div(p, supplied_amount, r.scalar), h.raw_d + up(p, borrowed, r.scalar),
-            put(h.prices, r.asset, p), some(r))
+        return Health(pos: h.pos, collateral: h.collateral + mul_div(p, effective, r.scalar), debt: h.debt + up(p, liability, r.scalar),
+            raw_c: h.raw_c + mul_div(p, supplied_amount, r.scalar), raw_d: h.raw_d + up(p, borrowed, r.scalar),
+            prices: put(h.prices, r.asset, p), last: some(r))
     }
     fn score(h: Health, asset: Address, i: u32) -> Health {
         let b = lookup(h.pos.collateral, i, 0i128)
@@ -584,7 +583,7 @@ contract Pool {
         return if b == 0i128 && d == 0i128 { h } else { value_asset(h, load(asset, h.last), b, d) }
     }
     fn evaluate(pos: Positions, prices: Map<Address,i128>, last: Option<Reserve>) -> Health {
-        return fold(get_reserve_list(), Health(pos, 0i128, 0i128, 0i128, 0i128, prices, last), score)
+        return fold(get_reserve_list(), Health(pos: pos, collateral: 0i128, debt: 0i128, raw_c: 0i128, raw_d: 0i128, prices: prices, last: last), score)
     }
     fn healthy(pos: Positions, last: Option<Reserve>) -> bool {
         let c = get_config()
@@ -596,7 +595,7 @@ contract Pool {
     }
     fn send(p: Payment, asset: Address, i: u32) -> Payment {
         let n = lookup(p.amounts, asset, 0i128)
-        let sent = if p.allowance { net_transfer(p, asset, n) } else {
+        _ = if p.allowance { net_transfer(p, asset, n) } else {
             if p.incoming { call Token(asset).transfer(p.spender, self, n) }
             else { call Token(asset).transfer(self, p.to, n) }
         }
@@ -608,7 +607,7 @@ contract Pool {
     }
     struct Netting { incoming: Map<Address,i128>, amounts: Map<Address,i128> }
     fn deduct(n: Netting, asset: Address, i: u32) -> Netting {
-        return Netting(n.incoming, add(n.amounts, asset, 0i128 - lookup(n.incoming, asset, 0i128)))
+        return Netting(incoming: n.incoming, amounts: add(n.amounts, asset, 0i128 - lookup(n.incoming, asset, 0i128)))
     }
     /*
      * Direct submissions transfer gross amounts in two ordered passes.
@@ -616,10 +615,10 @@ contract Pool {
      * consume only the difference from the spender's allowance.
      */
     fn settle(a: Actions, spender: Address, to: Address, allowance: bool) {
-        let amounts = if allowance { fold(keys(a.incoming), Netting(a.incoming, a.outgoing), deduct).amounts }
-            else { fold(keys(a.incoming), Payment(spender, to, a.incoming, false, true), send).amounts }
+        let amounts = if allowance { fold(keys(a.incoming), Netting(incoming: a.incoming, amounts: a.outgoing), deduct).amounts }
+            else { fold(keys(a.incoming), Payment(spender: spender, to: to, amounts: a.incoming, allowance: false, incoming: true), send).amounts }
         let out = if allowance { amounts } else { a.outgoing }
-        let sent = fold(keys(out), Payment(spender, to, out, allowance, false), send)
+        _ = fold(keys(out), Payment(spender: spender, to: to, amounts: out, allowance: allowance, incoming: false), send)
     }
     fn authorize(user: Address) { auth user }
     view fn count(pos: Positions) -> u32 { return len(pos.liabilities) + len(pos.collateral) }
@@ -629,19 +628,19 @@ contract Pool {
         if from != spender { authorize(from) }
         check from != self && spender != self && to != self else BadRequest
         let old = get_positions(from)
-        let a = execute(Actions(from, old, empty_map::<Address,i128>(), empty_map::<Address,i128>(), false, empty_vec::<Address>(), none::<Reserve>()), requests, old)
+        let a = execute(Actions(user: from, pos: old, incoming: empty_map::<Address,i128>(), outgoing: empty_map::<Address,i128>(), health: false, borrowed: empty_vec::<Address>(), last: none::<Reserve>()), requests, old)
         return finish(a, spender, to, allowance)
     }
     fn execute(initial: Actions, requests: Vec<Request>, old: Positions) -> Actions {
         let a = fold(requests, initial, apply)
         check count(a.pos) <= count(old) || count(a.pos) <= get_config().max_positions else MaxPositionsExceeded
-        check !present(auctions[AuctionKey(a.user, 0)]) else AuctionInProgress
+        check !present(auctions[AuctionKey(user: a.user, auct_type: 0)]) else AuctionInProgress
         let checked = fold(a.borrowed, a.last, check_util)
         check !a.health || len(a.pos.liabilities) == 0 || healthy(a.pos, checked) else InvalidHf
         return a
     }
     fn store_positions(from: Address, pos: Positions) {
-        positions[from] = pos
+        write positions[from] = pos
         extend positions[from](threshold: 1728000, to: 2073600)
     }
     fn finish(a: Actions, spender: Address, to: Address, allowance: bool) -> Positions {
@@ -657,14 +656,14 @@ contract Pool {
         check get_config().status <= 1 else InvalidPoolStatus
         let r = get_reserve(flash_loan.asset)
         let accrued = reward(from, old, r, r.config.index * 2, false)
-        let initial = Actions(from, old, empty_map::<Address,i128>(), empty_map::<Address,i128>(), true, empty_vec::<Address>(), none::<Reserve>())
+        let initial = Actions(user: from, pos: old, incoming: empty_map::<Address,i128>(), outgoing: empty_map::<Address,i128>(), health: true, borrowed: empty_vec::<Address>(), last: none::<Reserve>())
         let a = execute(borrow(initial, r, flash_loan.amount, true, flash_loan.contract), requests, old)
         call Token(r.asset).transfer(self, flash_loan.contract, flash_loan.amount)
         call Receiver(flash_loan.contract).exec_op(from, r.asset, flash_loan.amount, 0i128)
         return finish(a, from, from, true)
     }
     pub view fn get_auction(auction_type: u32, user: Address) -> AuctionData {
-        return require auctions[AuctionKey(user, auction_type)] else trap
+        return require auctions[AuctionKey(user: user, auct_type: auction_type)] else trap
     }
     fn remove_auction(key: AuctionKey) {
         delete auctions[key]
@@ -679,15 +678,15 @@ contract Pool {
         return put(seen, asset, 1i128)
     }
     fn post(key: AuctionKey, data: AuctionData) {
-        auctions[key] = data
+        write auctions[key] = data
         extend auctions[key](threshold: 777600, to: 794880)
     }
     pub fn new_auction(auction_type: u32, user: Address, bid: Vec<Address>, lot: Vec<Address>, percent: u32) -> AuctionData {
         renew()
-        let bids = fold(bid, empty_map::<Address,i128>(), unique)
-        let lots = fold(lot, empty_map::<Address,i128>(), unique)
+        _ = fold(bid, empty_map::<Address,i128>(), unique)
+        _ = fold(lot, empty_map::<Address,i128>(), unique)
         check auction_type <= 2 else BadRequest
-        let key = AuctionKey(user, auction_type)
+        let key = AuctionKey(user: user, auct_type: auction_type)
         let data = if auction_type == 0 { liquidation(key, bid, lot, percent) }
             else { backstop_quote(key, bid, lot, percent) }
         post(key, data)
@@ -700,8 +699,8 @@ contract Pool {
         let n = if q.debt { lookup(q.balances, r.config.index, 0i128) } else { r.data.backstop_credit }
         check !q.debt || n > 0i128 else InvalidBid
         let underlying = if q.debt { up(n, r.data.d_rate, 1000000000000i128) } else { n }
-        return if n <= 0i128 { q } else { Quote(q.debt, q.balances, put(q.items, asset, n),
-            q.total + mul_div(price(asset), underlying, r.scalar)) }
+        return if n <= 0i128 { q } else { Quote(debt: q.debt, balances: q.balances, items: put(q.items, asset, n),
+            total: q.total + mul_div(price(asset), underlying, r.scalar)) }
     }
     fn backstop_quote(key: AuctionKey, bid: Vec<Address>, lot: Vec<Address>, percent: u32) -> AuctionData {
         let insurer = require backstop else trap
@@ -712,7 +711,7 @@ contract Pool {
         check len(list) < get_config().max_positions else MaxPositionsExceeded
         let scalar = scale(call Oracle(get_config().oracle).decimals())
         let balances = if debt { get_positions(insurer).liabilities } else { empty_map::<u32,i128>() }
-        let q = fold(list, Quote(debt, balances, empty_map::<Address,i128>(), 0i128), quote_asset)
+        let q = fold(list, Quote(debt: debt, balances: balances, items: empty_map::<Address,i128>(), total: 0i128), quote_asset)
         check !debt || q.total > 0i128 else InvalidBid
         check len(keys(q.items)) > 0 else InvalidLot
         check debt || q.total >= 200i128 * scalar else InterestTooSmall
@@ -723,7 +722,7 @@ contract Pool {
         check !debt || data.tokens > 0i128 else InvalidLot
         let cost = mul_div(mul_div(q.total, 12000000i128, scalar), 10000000i128, data.token_spot_price)
         let side = put(empty_map::<Address,i128>(), lp, if debt && cost > data.tokens { data.tokens } else { cost })
-        return if debt { AuctionData(q.items, side, ledger_sequence + 1) } else { AuctionData(side, q.items, ledger_sequence + 1) }
+        return if debt { AuctionData(bid: q.items, lot: side, block: ledger_sequence + 1) } else { AuctionData(bid: side, lot: q.items, block: ledger_sequence + 1) }
     }
     struct Selection { debt: bool, balances: Map<u32,i128>, selected: Map<u32,i128> }
     fn select_asset(s: Selection, asset: Address, index: u32) -> Selection {
@@ -731,15 +730,15 @@ contract Pool {
         let n = lookup(s.balances, i, 0i128)
         check !s.debt || n > 0i128 else InvalidBid
         check n > 0i128 else InvalidLot
-        return Selection(s.debt, s.balances, put(s.selected, i, n))
+        return Selection(debt: s.debt, balances: s.balances, selected: put(s.selected, i, n))
     }
     struct Portion { list: Vec<Address>, amounts: Map<u32,i128>, fraction: i128, scalar: i128, selected: Map<Address,i128> }
     fn portion(p: Portion, i: u32, index: u32) -> Portion {
         let n = up(lookup(p.amounts, i, 0i128), p.fraction, p.scalar)
-        return Portion(p.list, p.amounts, p.fraction, p.scalar, put(p.selected, get(p.list, i), n))
+        return Portion(list: p.list, amounts: p.amounts, fraction: p.fraction, scalar: p.scalar, selected: put(p.selected, get(p.list, i), n))
     }
     fn part(m: Map<u32,i128>, fraction: i128, scalar: i128) -> Map<Address,i128> {
-        return fold(keys(m), Portion(get_reserve_list(), m, fraction, scalar, empty_map::<Address,i128>()), portion).selected
+        return fold(keys(m), Portion(list: get_reserve_list(), amounts: m, fraction: fraction, scalar: scalar, selected: empty_map::<Address,i128>()), portion).selected
     }
     fn liquidation(key: AuctionKey, bid: Vec<Address>, lot: Vec<Address>, percent: u32) -> AuctionData {
         check key.user != self && key.user != (require backstop else trap) else InvalidLiquidation
@@ -750,12 +749,12 @@ contract Pool {
         let s = scale(call Oracle(get_config().oracle).decimals())
         let h = evaluate(pos, empty_map::<Address,i128>(), none::<Reserve>())
         check h.debt > h.collateral else InvalidLiquidation
-        let debts = fold(bid, Selection(true, pos.liabilities, empty_map::<u32,i128>()), select_asset).selected
+        let debts = fold(bid, Selection(debt: true, balances: pos.liabilities, selected: empty_map::<u32,i128>()), select_asset).selected
         check len(debts) > 0 else InvalidBid
-        let collateral = fold(lot, Selection(false, pos.collateral, empty_map::<u32,i128>()), select_asset).selected
+        let collateral = fold(lot, Selection(debt: false, balances: pos.collateral, selected: empty_map::<u32,i128>()), select_asset).selected
         check len(collateral) > 0 else InvalidLot
         let inc = if debts == pos.liabilities && collateral == pos.collateral { h }
-            else { evaluate(Positions(debts, collateral, empty_map::<u32,i128>()), h.prices, h.last) }
+            else { evaluate(Positions(liabilities: debts, collateral: collateral, supply: empty_map::<u32,i128>()), h.prices, h.last) }
         let all = inc.raw_c == h.raw_c
         let full = all && inc.raw_d == h.raw_d && percent > 95
         let fraction = (if full { 95i128 } else { wide(percent) }) * s / 100i128
@@ -765,13 +764,13 @@ contract Pool {
         let estimate = mul_div(mul_div(inc.raw_d, fraction, s), incentive, s)
         let share = up(estimate, s, inc.raw_c)
         check share <= s || all else InvalidLiquidation
-        let data = AuctionData(part(debts, fraction, s), part(collateral, if share > s { s } else { share }, s), ledger_sequence + 1)
+        let data = AuctionData(bid: part(debts, fraction, s), lot: part(collateral, if share > s { s } else { share }, s), block: ledger_sequence + 1)
         let reduced = shift(key.user, pos, data, false, false, inc.last)
         let remaining = evaluate(reduced.pos, h.prices, reduced.last)
         let over = remaining.debt == 0i128 || mul_div(remaining.collateral, s, remaining.debt) > up(s, 11500000i128, 10000000i128)
         check !over || (full && estimate >= h.raw_c) else InvalidLiqTooLarge
         check full || remaining.debt == 0i128 || mul_div(remaining.collateral, s, remaining.debt) >= mul_div(s, 10300000i128, 10000000i128) else InvalidLiqTooSmall
-        return if full { AuctionData(part(debts, s, s), part(collateral, s, s), data.block) } else { data }
+        return if full { AuctionData(bid: part(debts, s, s), lot: part(collateral, s, s), block: data.block) } else { data }
     }
     struct Shift { user: Address, pos: Positions, amounts: Map<Address,i128>, debt: bool, adding: bool, persist: bool, last: Option<Reserve> }
     fn shift_asset(x: Shift, asset: Address, index: u32) -> Shift {
@@ -786,17 +785,17 @@ contract Pool {
         let value = lookup(m, i, 0i128) + (if x.adding { n } else { 0i128 - n })
         check value >= 0i128 else NegativeAmountError
         let next = updated(m, i, value)
-        let pos = if x.debt { Positions(next, p.collateral, p.supply) } else { Positions(p.liabilities, next, p.supply) }
+        let pos = if x.debt { Positions(liabilities: next, collateral: p.collateral, supply: p.supply) } else { Positions(liabilities: p.liabilities, collateral: next, supply: p.supply) }
         // A shift changes user positions only. The reserve accrual was
         // already persisted on the first leg for the same asset.
         if x.persist && (!is_some(x.last) || unwrap(x.last).asset != r.asset) {
             save(r.asset, r.data)
         }
-        return Shift(x.user, pos, x.amounts, x.debt, x.adding, x.persist, some(r))
+        return Shift(user: x.user, pos: pos, amounts: x.amounts, debt: x.debt, adding: x.adding, persist: x.persist, last: some(r))
     }
     fn shift(user: Address, p: Positions, data: AuctionData, adding: bool, persist: bool, last: Option<Reserve>) -> Shift {
-        let c = fold(keys(data.lot), Shift(user, p, data.lot, false, adding, persist, last), shift_asset)
-        return fold(keys(data.bid), Shift(user, c.pos, data.bid, true, adding, persist, c.last), shift_asset)
+        let c = fold(keys(data.lot), Shift(user: user, pos: p, amounts: data.lot, debt: false, adding: adding, persist: persist, last: last), shift_asset)
+        return fold(keys(data.bid), Shift(user: user, pos: c.pos, amounts: data.bid, debt: true, adding: adding, persist: persist, last: c.last), shift_asset)
     }
     /* Discount the lot for 200 ledgers, then discount the bid for 200.
        The unfilled remainder is computed before either discount. */
@@ -807,7 +806,7 @@ contract Pool {
         let scaled = if s.bid { up(base, s.modifier, 200i128) } else { mul_div(base, s.modifier, 200i128) }
         let filled = if scaled > 0i128 { put(s.filled, asset, scaled) } else { s.filled }
         let rest = if base < n { put(s.rest, asset, n - base) } else { s.rest }
-        return Side(s.bid, s.pct, s.modifier, s.items, filled, rest)
+        return Side(bid: s.bid, pct: s.pct, modifier: s.modifier, items: s.items, filled: filled, rest: rest)
     }
     fn clear(key: AuctionKey) { delete auctions[key] }
     fn fill(a: Actions, user: Address, kind: u32, amount: i128) -> Actions {
@@ -818,13 +817,13 @@ contract Pool {
         let elapsed = wide(ledger_sequence - data.block)
         let b = if elapsed <= 200i128 { 200i128 } else { if elapsed >= 400i128 { 0i128 } else { 400i128 - elapsed } }
         let l = if elapsed >= 200i128 { 200i128 } else { elapsed }
-        let bid = fold(keys(data.bid), Side(true, pct, b, data.bid, empty_map::<Address,i128>(), empty_map::<Address,i128>()), split_side)
-        let lot = fold(keys(data.lot), Side(false, pct, l, data.lot, empty_map::<Address,i128>(), empty_map::<Address,i128>()), split_side)
-        let filled = AuctionData(bid.filled, lot.filled, data.block)
+        let bid = fold(keys(data.bid), Side(bid: true, pct: pct, modifier: b, items: data.bid, filled: empty_map::<Address,i128>(), rest: empty_map::<Address,i128>()), split_side)
+        let lot = fold(keys(data.lot), Side(bid: false, pct: pct, modifier: l, items: data.lot, filled: empty_map::<Address,i128>(), rest: empty_map::<Address,i128>()), split_side)
+        let filled = AuctionData(bid: bid.filled, lot: lot.filled, block: data.block)
         let full = len(bid.rest) == 0 && len(lot.rest) == 0
-        let key = AuctionKey(user, kind)
+        let key = AuctionKey(user: user, auct_type: kind)
         let next = if kind == 2 { buy_interest(a, user, filled) } else { take_debt(a, key, filled, full) }
-        let done = if full { clear(key) } else { post(key, AuctionData(bid.rest, lot.rest, data.block)) }
+        _ = if full { clear(key) } else { post(key, AuctionData(bid: bid.rest, lot: lot.rest, block: data.block)) }
         emit(topics: ['fill_auction', kind, user], data: tuple(a.user, amount, filled))
         return next
     }
@@ -838,8 +837,8 @@ contract Pool {
     fn buy_interest(a: Actions, insurer: Address, data: AuctionData) -> Actions {
         let n = lookup(data.bid, call Backstop(insurer).backstop_token(), 0i128)
         if n > 0i128 { call Backstop(insurer).donate(a.user, self, n) }
-        let done = fold(keys(data.lot), Purchase(a.user, data.lot), pay_interest)
-        return Actions(a.user, a.pos, a.incoming, a.outgoing, a.health, a.borrowed, none::<Reserve>())
+        _ = fold(keys(data.lot), Purchase(buyer: a.user, lot: data.lot), pay_interest)
+        return Actions(user: a.user, pos: a.pos, incoming: a.incoming, outgoing: a.outgoing, health: a.health, borrowed: a.borrowed, last: none::<Reserve>())
     }
     fn draw(insurer: Address, buyer: Address, lot: Map<Address,i128>) {
         let n = lookup(lot, call Backstop(insurer).backstop_token(), 0i128)
@@ -847,36 +846,36 @@ contract Pool {
     }
     fn take_debt(a: Actions, key: AuctionKey, data: AuctionData, full: bool) -> Actions {
         let insured = key.auct_type == 1
-        let moved = if insured { AuctionData(data.bid, empty_map::<Address,i128>(), data.block) } else { data }
+        let moved = if insured { AuctionData(bid: data.bid, lot: empty_map::<Address,i128>(), block: data.block) } else { data }
         let seller = shift(key.user, get_positions(key.user), moved, false, true, none::<Reserve>())
         let old = seller.pos
         let next = shift(a.user, a.pos, moved, true, true, seller.last)
         if insured { draw(key.user, a.user, data.lot) }
         let loss = full && len(old.liabilities) > 0 && (if insured { underwater(key.user) } else { len(old.collateral) == 0 })
-        let done = if loss { resolve(key.user, old, require backstop else trap, insured, next.last) } else { store_positions(key.user, old) }
+        _ = if loss { resolve(key.user, old, require backstop else trap, insured, next.last) } else { store_positions(key.user, old) }
         // Resolving a loss may change the reserve after the shift.
-        return Actions(a.user, next.pos, a.incoming, a.outgoing, true, a.borrowed,
-            if loss { none::<Reserve>() } else { next.last })
+        return Actions(user: a.user, pos: next.pos, incoming: a.incoming, outgoing: a.outgoing, health: true, borrowed: a.borrowed,
+            last: if loss { none::<Reserve>() } else { next.last })
     }
     pub fn del_auction(auction_type: u32, user: Address) {
         renew()
-        let key = AuctionKey(user, auction_type)
+        let key = AuctionKey(user: user, auct_type: auction_type)
         let auction = require auctions[key] else BadRequest
         check auction.block + 500 <= ledger_sequence else BadRequest
         remove_auction(key)
     }
     fn cancel_liquidation(a: Actions) -> Actions {
-        let key = AuctionKey(a.user, 0)
+        let key = AuctionKey(user: a.user, auct_type: 0)
         check present(auctions[key]) else BadRequest
         remove_auction(key)
-        return Actions(a.user, a.pos, a.incoming, a.outgoing, true, a.borrowed, none::<Reserve>())
+        return Actions(user: a.user, pos: a.pos, incoming: a.incoming, outgoing: a.outgoing, health: true, borrowed: a.borrowed, last: none::<Reserve>())
     }
     struct Loss { user: Address, pos: Positions, insurer: Address, insured: Positions, list: Vec<Address>, last: Option<Reserve> }
     fn default_loss(r: Reserve, n: i128) {
         let d = r.data
         let loss = up(up(n, d.d_rate, 1000000000000i128), 1000000000000i128, d.b_supply)
         let rate = if loss >= d.b_rate { 0i128 } else { d.b_rate - loss }
-        save(r.asset, ReserveData(d.d_rate, rate, d.ir_mod, d.b_supply, d.d_supply - n, d.backstop_credit, d.last_time))
+        save(r.asset, ReserveData(b_rate: rate, d_supply: d.d_supply - n, ..d))
         emit(topics: ['defaulted_debt', r.asset], data: n)
     }
     fn insure(l: Loss, r: Reserve, i: u32, n: i128) -> Positions {
@@ -884,7 +883,7 @@ contract Pool {
         let accrued = reward(l.insurer, p, r, i * 2, false)
         save(r.asset, r.data)
         emit(topics: ['bad_debt', l.user, r.asset], data: n)
-        return Positions(put(p.liabilities, i, lookup(p.liabilities, i, 0i128) + n), p.collateral, p.supply)
+        return Positions(liabilities: put(p.liabilities, i, lookup(p.liabilities, i, 0i128) + n), collateral: p.collateral, supply: p.supply)
     }
     fn absorb(l: Loss, i: u32, index: u32) -> Loss {
         let r = load(get(l.list, i), l.last)
@@ -892,7 +891,7 @@ contract Pool {
         let accrued = reward(l.user, l.pos, r, i * 2, false)
         let p = if l.user == l.insurer { l.insured } else { insure(l, r, i, n) }
         if l.user == l.insurer { default_loss(r, n) }
-        return Loss(l.user, l.pos, l.insurer, p, l.list, l.last)
+        return Loss(user: l.user, pos: l.pos, insurer: l.insurer, insured: p, list: l.list, last: l.last)
     }
     fn underwater(insurer: Address) -> bool {
         let data = call Backstop(insurer).pool_data(self)
@@ -905,14 +904,14 @@ contract Pool {
         let p = get_positions(user)
         let insurer = require backstop else trap
         let defaulting = user == insurer
-        check !present(auctions[AuctionKey(user, if defaulting { 1 } else { 0 })]) else AuctionInProgress
+        check !present(auctions[AuctionKey(user: user, auct_type: if defaulting { 1 } else { 0 })]) else AuctionInProgress
         check len(p.liabilities) > 0 && (if defaulting { underwater(insurer) } else { len(p.collateral) == 0 }) else BadRequest
         resolve(user, p, insurer, defaulting, none::<Reserve>())
     }
     fn resolve(user: Address, p: Positions, insurer: Address, defaulting: bool, last: Option<Reserve>) {
-        let loss = fold(keys(p.liabilities), Loss(user, p, insurer, get_positions(insurer), get_reserve_list(), last), absorb)
+        let loss = fold(keys(p.liabilities), Loss(user: user, pos: p, insurer: insurer, insured: get_positions(insurer), list: get_reserve_list(), last: last), absorb)
         if !(defaulting) { store_positions(insurer, loss.insured) }
-        store_positions(user, Positions(empty_map::<u32,i128>(), p.collateral, p.supply))
+        store_positions(user, Positions(liabilities: empty_map::<u32,i128>(), collateral: p.collateral, supply: p.supply))
     }
     pub fn submit(from: Address, spender: Address, to: Address, requests: Vec<Request>) -> Positions {
         return process(from, spender, to, requests, false)

@@ -164,12 +164,13 @@ impl Emitter<'_> {
         let lean_ty = ty(self.c, t)?;
         use Kind::*;
         let rhs = match kind {
+            Fail => format!("(← throw {})", failure(&op[5..])),
             Value => match op {
                 "self" => "(← get).self".into(),
                 "ledger_sequence" => "(← get).sequence".into(),
                 "max_live_until_ledger" => "(← get).maxLive".into(),
                 "true" | "false" => return Ok(op.into()),
-                _ if op.as_bytes()[0].is_ascii_digit() => {
+                _ if op.starts_with('-') || op.as_bytes()[0].is_ascii_digit() => {
                     return Ok(format!(
                         "({} : Int)",
                         op.trim_end_matches(t).replace('_', "")
@@ -232,10 +233,17 @@ impl Emitter<'_> {
                             "_".into(),
                         );
                     }
+                    let tag = if crate::ir::option_inner(typ(&a[0])).is_some() {
+                        if arm.op == "Some" && vars.is_empty() {
+                            vars.push("_".into());
+                        }
+                        arm.op.to_lowercase()
+                    } else {
+                        format!("c_{}", id(&arm.op))
+                    };
                     write!(
                         cases,
-                        " | .c_{} {} => {}",
-                        id(&arm.op),
+                        " | .{tag} {} => {}",
                         vars.join(" "),
                         self.lazy(&arm.args[0])?
                     )
@@ -274,7 +282,9 @@ impl Emitter<'_> {
                     Construct if op == "@tuple" => format!("({})", xs.join(", ")),
                     Construct => format!("{lean_ty}.mk {args}"),
                     Checked => {
-                        let calc = if op == "/" {
+                        let calc = if op == "%" {
+                            format!("({} - (← quotient {args}) * {})", xs[0], xs[1])
+                        } else if op == "/" {
                             format!("(← quotient {args})")
                         } else {
                             format!("({} {op} {})", xs[0], xs[1])
@@ -301,7 +311,7 @@ impl Emitter<'_> {
         let line = match s.op.as_str() {
             "let" => format!("let v_{} := {}", id(n), xs[0]),
             "return" => format!("return {}", xs[0]),
-            "do" => return Ok(()),
+            "do" | "discard" => return Ok(()),
             "check" => format!("if !{} then throw {}", xs[0], failure(n)),
             "emit" => {
                 let last = a.len() - 1;
@@ -370,6 +380,7 @@ impl Emitter<'_> {
                 "$if" => {
                     let test = self.expr(&s.args[0])?;
                     let outer = std::mem::take(&mut self.lines);
+                    let start = body.as_slice();
                     let has_else = self.statements(body)?;
                     self.lines.push("pure ()".into());
                     let yes = std::mem::take(&mut self.lines).join("; ");
@@ -378,8 +389,16 @@ impl Emitter<'_> {
                     }
                     self.lines.push("pure ()".into());
                     let no = std::mem::replace(&mut self.lines, outer).join("; ");
-                    self.lines
-                        .push(format!("chooseM {test} (do {{ {yes} }}) (do {{ {no} }})"));
+                    if start[..start.len() - body.len()]
+                        .iter()
+                        .any(|s| s.op == "return")
+                    {
+                        self.lines
+                            .push(format!("if {test} then {{ {yes} }} else {{ {no} }}"));
+                    } else {
+                        self.lines
+                            .push(format!("chooseM {test} (do {{ {yes} }}) (do {{ {no} }})"));
+                    }
                 }
                 _ => self.statement(s)?,
             }
