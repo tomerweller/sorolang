@@ -1,6 +1,6 @@
 # Semantics for verification
 
-These rules constrain the compiler from M1 onward. The Lean and specification sections describe planned work, not claims of verified code.
+These rules constrain the compiler from M1 onward. The Lean prototype checks selected executable traces, not proofs. The specification language is planned work.
 
 ## Execution
 
@@ -17,6 +17,10 @@ Keep typed expression trees and ordered statements with source sites. Preserve b
 Storage is private to its declaring module. Resolve module identities before inlining. Parent and sibling modules must not reference private state, alias its physical keys, export private primitives, or reach mutation implementations except through guarded operations. Apply guards on internal and forwarded paths. Reject missing/overlapping classifications. For example `approve` may update allowances but must not modify balances or owner. Reuse a module invariant only if all construction and mutation paths satisfy its assumptions.
 
 ## Lean prototype (after M6)
+
+`soro emit-lean examples/tallies.soro > Tallies.lean` emits a standalone file. `lean Tallies.lean` checks it; `cargo test --locked --test lean -- --ignored` runs all three executable comparisons with Lean 4.36 on PATH. The emitter walks the typed IR before WASM lowering. It models indexed storage as optional functions and writes as functional updates. It assumes decoded, in-range inputs, an explicit allow-list for authorization, and trusted transfers for the `Token.transfer` interface. It does not model the host budget, TTL, signature verification, XDR or malicious callees. Unsupported operations such as `try call` fail generation.
+
+The [parity tests](../tests/lean.rs) compare Tallies results, authorization counts and overflow; Swap balances, authorization-root and transfer counts; and Harbor's pause rejection, balances and remaining allowance. Logs in the model are abstract, not byte-for-byte event or authorization trees. These checks do not establish equivalence on other traces.
 
 Emit `State` with optional values and indexed functions such as `Address → Option UInt32`, an inductive `ContractError`, and shallow `SoroM State α` functions with ledger environment and ordered authorization/event logs. Model success with value, new state and effects; model failure with its category and rollback boundary. Separate functional state from TTL. Use explicit checked operators, not wrapping `UInt32` arithmetic. Run Tallies, Swap and Harbor with shared initial states and vectors on Lean and Soroban. Compare results, failures, state and logs; report assumptions and mismatches. Executable agreement is not a proof of compiler correctness.
 

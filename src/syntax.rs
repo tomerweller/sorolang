@@ -518,7 +518,7 @@ impl<'a> Parser<'a> {
                 }
                 return Ok(Stmt { op, name, args, at });
             }
-            _ if self.token() == "(" && !matches!(op.as_str(),"return"|"auth"|"let") => {
+            _ if self.token() == "(" && !matches!(op.as_str(), "return" | "auth" | "let") => {
                 let call = Expr {
                     op: format!("@{op}"),
                     args: self.args()?,

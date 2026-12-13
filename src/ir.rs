@@ -29,6 +29,7 @@ pub struct Info {
 }
 pub struct Typed {
     pub contract: Contract,
+    pub order: Vec<String>,
     effects: Map<String, Set<String>>,
 }
 impl Typed {
@@ -544,6 +545,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         bodies.push(body);
     }
     let mut effects: Map<String, Set<String>> = Map::new();
+    let mut order = vec![];
     while !graph.is_empty() {
         let Some(name) = graph
             .iter()
@@ -562,6 +564,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         for n in calls {
             all.extend(effects[&n].iter().cloned())
         }
+        order.push(name.clone());
         effects.insert(name, all);
     }
     for (f, body) in c.functions.iter_mut().zip(bodies) {
@@ -576,6 +579,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     Ok(Typed {
         contract: c,
+        order,
         effects,
     })
 }

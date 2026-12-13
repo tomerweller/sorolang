@@ -3,6 +3,7 @@
 mod abi;
 mod backend;
 mod ir;
+mod lean;
 mod modules;
 mod syntax;
 type Result<T> = std::result::Result<T, (usize, String)>;
@@ -13,6 +14,10 @@ pub fn compile(source: &str) -> std::result::Result<Vec<u8>, String> {
 
 pub fn analyze(source: &str) -> std::result::Result<String, String> {
     process(source, |ir| Ok(ir.report()))
+}
+
+pub fn emit_lean(source: &str) -> std::result::Result<String, String> {
+    process(source, lean::emit)
 }
 
 fn process<T>(

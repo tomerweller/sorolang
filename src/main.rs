@@ -1,20 +1,25 @@
 use std::{env, fs, path::PathBuf, process::ExitCode};
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let usage = "usage: soro <build|check|analyze> FILE.soro";
+    let usage = "usage: soro <build|check|analyze|emit-lean> FILE.soro";
     let cmd = args.next().ok_or(usage)?;
     let path = PathBuf::from(args.next().ok_or(usage)?);
     if args.next().is_some()
-        || !matches!(cmd.as_str(), "build" | "check" | "analyze")
+        || !matches!(cmd.as_str(), "build" | "check" | "analyze" | "emit-lean")
         || path.extension().is_none_or(|e| e != "soro")
     {
         return Err(usage.into());
     }
     let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    if cmd == "analyze" {
+    if cmd == "analyze" || cmd == "emit-lean" {
+        let text = if cmd == "analyze" {
+            soro::analyze(&src)
+        } else {
+            soro::emit_lean(&src)
+        };
         print!(
             "{}",
-            soro::analyze(&src).map_err(|msg| format!("{}:{msg}", path.display()))?
+            text.map_err(|msg| format!("{}:{msg}", path.display()))?
         );
         return Ok(());
     }
