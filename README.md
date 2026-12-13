@@ -17,6 +17,8 @@ contract Tallies {
 
 This compiles today. The **M8 prototype** targets protocol 30 and is experimental. It has not been audited for production use.
 
+See [correctness evidence and review scope](correctness/README.md) for the generated differential suites, signed authorization tests, mutation results and Lean proof boundaries.
+
 ## Try it
 
 Build the CLI with stable Rust. The resulting executable embeds the host for local tests; compiling contracts requires no separate WASM toolchain.
