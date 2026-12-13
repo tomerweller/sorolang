@@ -1,4 +1,4 @@
-//! End-to-end RWA identity verification with five separately deployed Soro WASMs.
+//! End-to-end RWA verification, compliance and token recovery across Soro WASMs.
 use ed25519_dalek::{Signer, SigningKey};
 use soroban_sdk::{
     Address, Bytes, BytesN, Env, Error, IntoVal, Map, String, Symbol, Val, contracttype,
@@ -120,12 +120,46 @@ fn signed_claim_survives_wallet_recovery_but_not_key_removal() {
             .into_val(&e),
     );
     invoke(&verifier, "verify_identity", (&wallet,).into_val(&e));
+    let compliance = e.register(
+        wasm(include_str!("../examples/openzeppelin/compliance.soro")).as_slice(),
+        (&admin, &manager),
+    );
+    let token = e.register(
+        wasm(include_str!("../examples/openzeppelin/rwa_token.soro")).as_slice(),
+        (
+            String::from_str(&e, "Real asset"),
+            String::from_str(&e, "RWA"),
+            &admin,
+            &manager,
+            &compliance,
+            &verifier,
+        ),
+    );
+    invoke(&compliance, "bind_token", (&token, &manager).into_val(&e));
+    invoke(&token, "mint", (&wallet, 100i128, &manager).into_val(&e));
+    invoke(
+        &token,
+        "freeze_partial_tokens",
+        (&wallet, 40i128, &manager).into_val(&e),
+    );
     invoke(
         &registry,
         "recover_identity",
         (&wallet, &recovered, &manager).into_val(&e),
     );
     invoke(&verifier, "verify_identity", (&recovered,).into_val(&e));
+    assert!(e.invoke_contract::<bool>(
+        &token,
+        &Symbol::new(&e, "recover_balance"),
+        (&wallet, &recovered, &manager).into_val(&e),
+    ));
+    let read = |method, account: &Address| {
+        e.invoke_contract::<i128>(&token, &Symbol::new(&e, method), (account,).into_val(&e))
+    };
+    assert_eq!(read("balance", &wallet), 0);
+    assert_eq!(read("get_frozen_tokens", &wallet), 0);
+    assert_eq!(read("balance", &recovered), 100);
+    assert_eq!(read("get_frozen_tokens", &recovered), 40);
     invoke(
         &issuer,
         "remove_key",
@@ -139,4 +173,13 @@ fn signed_claim_survives_wallet_recovery_but_not_key_removal() {
         ),
         Err(Ok(Error::from_contract_error(304)))
     );
+    assert_eq!(
+        e.try_invoke_contract::<(), Error>(
+            &token,
+            &Symbol::new(&e, "mint"),
+            (&recovered, 1i128, &manager).into_val(&e)
+        ),
+        Err(Ok(Error::from_contract_error(304)))
+    );
+    assert_eq!(read("balance", &recovered), 100);
 }

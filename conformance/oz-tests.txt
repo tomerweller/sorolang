@@ -450,7 +450,91 @@ examples/rwa/identity-verifier	openzeppelin/identity_verifier.soro	7
   test::verify_identity_fails_with_invalid_claim - should panic
   test::verify_identity_succeeds_with_second_valid_issuer
   test::verify_identity_succeeds_with_valid_claim
-examples/rwa/token	PENDING
+examples/rwa/token	openzeppelin/rwa_token.soro	84
+  package_rwa::address_freezing
+  package_rwa::batch_burn_debits_every_account
+  package_rwa::batch_burn_rejects_length_mismatch - should panic
+  package_rwa::batch_forced_transfer_moves_every_pair
+  package_rwa::batch_forced_transfer_rejects_mismatched_amounts - should panic
+  package_rwa::batch_forced_transfer_rejects_mismatched_endpoints - should panic
+  package_rwa::batch_freeze_and_unfreeze_partial_tokens
+  package_rwa::batch_freeze_partial_tokens_rejects_length_mismatch - should panic
+  package_rwa::batch_mint_credits_every_recipient
+  package_rwa::batch_mint_rejects_length_mismatch - should panic
+  package_rwa::batch_mint_stops_at_a_frozen_recipient - should panic
+  package_rwa::batch_set_address_frozen_applies_each_status
+  package_rwa::batch_set_address_frozen_rejects_length_mismatch - should panic
+  package_rwa::batch_transfer_credits_every_recipient
+  package_rwa::batch_transfer_fails_on_the_item_that_overspends - should panic
+  package_rwa::batch_transfer_rejects_an_empty_batch_when_paused - should panic
+  package_rwa::batch_transfer_rejects_length_mismatch - should panic
+  package_rwa::batch_transfer_reports_pause_ahead_of_identity - should panic
+  package_rwa::batch_transfer_verifies_sender_independently_of_size
+  package_rwa::batch_unfreeze_partial_tokens_rejects_length_mismatch - should panic
+  package_rwa::burn_insufficient_balance_fails - should panic
+  package_rwa::burn_tokens
+  package_rwa::burn_with_token_unfreezing
+  package_rwa::capped_rwa_batch_mint_rejects_exceeding_cap - should panic
+  package_rwa::capped_rwa_batch_mint_rejects_length_mismatch - should panic
+  package_rwa::capped_rwa_batch_mint_up_to_the_cap
+  package_rwa::capped_rwa_contract_enforces_the_cap_through_the_trait
+  package_rwa::capped_rwa_mint_keeps_rwa_checks - should panic
+  package_rwa::capped_rwa_mint_rejects_exceeding_cap - should panic
+  package_rwa::capped_rwa_mint_runs_the_rwa_mint_path
+  package_rwa::capped_rwa_transfer_from_moves_tokens_through_rwa
+  package_rwa::capped_rwa_transfer_keeps_rwa_checks - should panic
+  package_rwa::contract_overrides_transfer
+  package_rwa::contract_overrides_transfer_from
+  package_rwa::contract_overrides_transfer_preserves_muxed_id
+  package_rwa::forced_transfer
+  package_rwa::forced_transfer_exact_unfreezing
+  package_rwa::forced_transfer_fails_when_to_identity_unverified - should panic
+  package_rwa::forced_transfer_insufficient_balance_fails - should panic
+  package_rwa::forced_transfer_reports_forced_kind
+  package_rwa::forced_transfer_succeeds_when_from_identity_unverified
+  package_rwa::forced_transfer_with_token_unfreezing
+  package_rwa::forced_transfer_without_unfreezing_needed
+  package_rwa::freeze_more_than_balance_fails - should panic
+  package_rwa::freeze_partial_tokens_negative_amount_fails - should panic
+  package_rwa::get_unset_compliance_fails - should panic
+  package_rwa::get_unset_identity_verifier_fails - should panic
+  package_rwa::get_unset_onchain_id_fails - should panic
+  package_rwa::get_unset_version_fails - should panic
+  package_rwa::get_version
+  package_rwa::issuer_can_refuse_muxed_destinations
+  package_rwa::mint_fails_when_contract_paused - should panic
+  package_rwa::mint_fails_when_identity_verification_fails - should panic
+  package_rwa::mint_fails_when_not_compliant - should panic
+  package_rwa::mint_fails_when_recipient_address_frozen - should panic
+  package_rwa::mint_through_mint_overrides_keeps_rwa_checks - should panic
+  package_rwa::mint_through_mint_overrides_runs_the_rwa_mint
+  package_rwa::mint_tokens
+  package_rwa::mint_without_compliance_fails - should panic
+  package_rwa::muxed_destination_cannot_bypass_freeze - should panic
+  package_rwa::muxed_destination_cannot_bypass_identity_verification - should panic
+  package_rwa::muxed_ids_do_not_fragment_balance
+  package_rwa::negative_amount_mint_fails - should panic
+  package_rwa::partial_token_freezing
+  package_rwa::recover_balance
+  package_rwa::recover_balance_reports_recovery_kind
+  package_rwa::recover_balance_with_both_frozen_tokens_and_address
+  package_rwa::recover_balance_with_frozen_address
+  package_rwa::recover_balance_with_frozen_tokens
+  package_rwa::recover_balance_with_wrong_recovery_target_fails - should panic
+  package_rwa::recover_balance_with_zero_balance_preserves_frozen_address
+  package_rwa::recover_balance_without_recovery_target_fails - should panic
+  package_rwa::recovery_with_zero_balance_returns_false
+  package_rwa::set_and_get_compliance
+  package_rwa::set_and_get_identity_verifier
+  package_rwa::set_and_get_onchain_id
+  package_rwa::transfer_fails_when_contract_paused - should panic
+  package_rwa::transfer_fails_when_from_address_frozen - should panic
+  package_rwa::transfer_fails_when_insufficient_free_tokens - should panic
+  package_rwa::transfer_fails_when_not_compliant - should panic
+  package_rwa::transfer_fails_when_to_address_frozen - should panic
+  package_rwa::transfer_with_compliance_and_identity_checks
+  package_rwa::unfreeze_more_than_frozen_fails - should panic
+  package_rwa::unfreeze_partial_tokens_negative_amount_fails - should panic
 examples/sac-admin-generic	openzeppelin/sac_admin_generic.soro	2
   test::test_sac_generic
   test::test_sac_generic_e2e_mint_and_clawback

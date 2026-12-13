@@ -13,6 +13,7 @@ import tempfile
 import tomllib
 
 from timelock import timelock_tests
+from rwa import rwa_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "target/reference"
@@ -68,6 +69,7 @@ CASES = {
         ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        ("examples/rwa/token", "openzeppelin/rwa_token", "RWATokenContract"),
         ("examples/multisig-smart-account/factory", "openzeppelin/account_factory", "AccountFactoryContract"),
         ("examples/confidential/allowlist-policy", "openzeppelin/allowlist_policy", "AllowlistPolicyContract"),
         ("examples/confidential/factory", "openzeppelin/confidential_factory", "ConfidentialFactoryContract"),
@@ -306,6 +308,8 @@ def replay(tree, case, name, symbol):
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
     test_args = ["--tests"]
+    if name == "openzeppelin/rwa_token":
+        rwa_tests(tree, crate, src, run, ROOT)
     if name == "openzeppelin/timelock_controller":
         timelock_tests(tree, crate)
     if name == "openzeppelin/fungible_votes":

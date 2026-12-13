@@ -66,6 +66,8 @@ The proposal includes future syntax. The examples are the executable reference. 
 
 The [account factory](examples/openzeppelin/account_factory.soro) groups signer keys with `empty_map::<Address,Vec<Bytes>>()`. `keys(map)` returns keys in host order. `deployed_address(salt)` predicts the address for a `Bytes32` salt and the current contract as deployer.
 
+Construct union values with a qualified variant name and its typed payload, for example `TransferKind.Standard` or `TransferKind.Delegated(spender)` in the [RWA token](examples/openzeppelin/rwa_token.soro).
+
 `Map<K,V>` accepts named key and value types. See the [weighted multisig policy](examples/openzeppelin/weighted_threshold_policy.soro) for `keys`, `lookup`, and `put` with union keys. The [spending limit policy](examples/openzeppelin/spending_limit_policy.soro) uses `is_i128` to check a raw argument before decoding and `slice` to remove an expired vector prefix. Both import the schema-only `OzAccountTypes` module, which needs no initialization or operation policy.
 
 The [NFT module](stdlib/oz_nft.soro) shares transfers, approvals, and metadata across four collections. [Consecutive minting](examples/openzeppelin/nft_consecutive.soro) stores range endpoints in 3,200-token buckets. Its `u32` bitmap operations use `bit_and`, `bit_or`, `leading_zeros`, and `shift_right` (counts of 32 or more trap).

@@ -156,6 +156,7 @@ fn union_match_checks_exhaustiveness_and_payload_shape() {
     let src = "contract C {
         union U { Empty, Value(u32) }
         pub fn classify(x: U) -> u32 { return match x { Empty => 0, Value(n) => n } }
+        pub fn roundtrip(n: u32) -> u32 { return classify(if n == 0 { U.Empty } else { U.Value(n) }) }
     }";
     for invalid in [
         src.replace(", Value(n) => n", ""),
@@ -164,10 +165,16 @@ fn union_match_checks_exhaustiveness_and_payload_shape() {
         src.replace("Empty => 0", "Empty => n"),
         src.replace("Empty => 0", "Empty(n) => n"),
         src.replace("union U", "union Outcome"),
+        src.replace("U.Value(n)", "U.Value(false)"),
+        src.replace("U.Value(n)", "U.Value"),
+        src.replace("U.Empty", "U.Empty(n)"),
     ] {
         assert!(soro::compile(&invalid).is_err(), "{invalid}");
     }
     let c = Contract::new(src);
+    for n in [0u32, 42] {
+        assert_eq!(c.number("roundtrip", &[n.into()]), n);
+    }
     let classify = |name: &str, fields: &[Val]| {
         let mut data = vec![Symbol::try_from_val(&c.0, &name).unwrap().into()];
         data.extend_from_slice(fields);

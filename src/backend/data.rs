@@ -483,6 +483,16 @@ impl Lower<'_> {
             _ if op.starts_with('.') => {
                 let field = &op[1..];
                 let base = &a[0];
+                if let Some(Schema::Union(_)) = self.contract.schemas.get(&base.op) {
+                    self.host("vec_new");
+                    self.symbol(field, e.at)?;
+                    self.host("vec_push_back");
+                    for value in &a[1..] {
+                        self.expr(value)?;
+                        self.host("vec_push_back");
+                    }
+                    return Ok(Some(base.op.clone()));
+                }
                 if let Some(Schema::Numeric(variants)) = self.contract.schemas.get(&base.op) {
                     let (_, value) = variants
                         .iter()

@@ -639,8 +639,24 @@ impl Checker<'_> {
             }
             _ if op.starts_with('.') => {
                 let field = &op[1..];
-                let base = &mut a[0];
-                if let Some(Schema::Numeric(v)) = self.c.schemas.get(&base.op) {
+                let (base, payload) = a.split_first_mut().unwrap();
+                if let Some(Schema::Union(cases)) = self.c.schemas.get(&base.op) {
+                    let (_, types) = cases
+                        .iter()
+                        .find(|(name, _)| name == field)
+                        .ok_or((at, "unknown union variant".into()))?;
+                    if payload.len() != types.len() {
+                        return Err((at, "wrong union payload length".into()));
+                    }
+                    for (arg, ty) in payload.iter_mut().zip(types) {
+                        self.typed(arg, ty)?;
+                    }
+                    let t = base.op.clone();
+                    mark(base, Value, &t);
+                    (Variant, t)
+                } else if !payload.is_empty() {
+                    return Err((at, "only union variants take payloads".into()));
+                } else if let Some(Schema::Numeric(v)) = self.c.schemas.get(&base.op) {
                     if !v.iter().any(|(n, _)| n == field) {
                         return Err((at, "unknown numeric variant".into()));
                     }

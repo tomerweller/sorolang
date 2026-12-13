@@ -9,7 +9,7 @@ contract AllowlistToken {
     export AccessControl from roles
     module token = OzFungible()
     policy token {
-        always: issue_shares, redeem_shares
+        always: issue_shares, redeem_shares, move_authorized
         always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
     }
     export total_supply from token

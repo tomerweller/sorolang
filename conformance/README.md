@@ -37,6 +37,12 @@ WASMs for both governors and tokens, plus the controller for delayed execution.
 The multisig and confidential factory suites use the pinned upstream account
 and compliant-token deployment fixtures. The confidential factory deploys the
 Soro allowlist alongside that token.
+The RWA token example has no test module. Its row runs all 84 tests from
+`packages/tokens/src/rwa/test.rs`. The issuer test uses the production WASM.
+The package tests use a separate build without constructor events, with the
+library's muxed-transfer behavior, cap configuration and internal accessors.
+`tests/identity.rs` exercises the production token with the Soro identity
+and compliance contracts, including partial locks and key revocation.
 Other package-level
 tests, standalone fuzz targets and doctests are outside these inventories.
 Passing the replay does not establish ABI or

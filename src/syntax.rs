@@ -932,9 +932,17 @@ impl<'a> Parser<'a> {
                     return Err((at, "too many fields".into()));
                 }
                 chain += 1;
+                let field = self.ident()?;
+                let mut args = vec![lhs];
+                if self.token() == "(" {
+                    args.extend(self.args()?);
+                    if args.len() == 1 {
+                        return Err((at, "omit parentheses for a fieldless variant".into()));
+                    }
+                }
                 lhs = Expr {
-                    op: format!(".{}", self.ident()?),
-                    args: vec![lhs],
+                    op: format!(".{field}"),
+                    args,
                     at,
                     info: None,
                 };

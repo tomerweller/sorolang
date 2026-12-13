@@ -101,6 +101,12 @@ contract OzFungible {
         let spent = if owner == operator { debit(owner, shares) } else { spend_authorized(operator, owner, shares) }
         decrease(shares)
     }
+    // The composing contract authenticates first, then runs its compliance
+    // hook between the ledger update and the transfer event.
+    pub fn move_authorized(from: Address, to: Address, amount: i128, spender: Option<Address>) {
+        let spent = if is_some(spender) { spend_authorized(unwrap(spender), from, amount) } else { debit(from, amount) }
+        credit(to, amount)
+    }
     fn plain(from: Address, to: Address, amount: i128) {
         emit(topics: ['transfer', from, to], data: amount)
     }
