@@ -6,6 +6,8 @@ mod ir;
 mod lean;
 mod modules;
 mod syntax;
+mod tooling;
+pub use tooling::{format_source, run_tests};
 type Result<T> = std::result::Result<T, (usize, String)>;
 
 pub fn compile(source: &str) -> std::result::Result<Vec<u8>, String> {

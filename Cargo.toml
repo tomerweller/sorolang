@@ -7,9 +7,9 @@ publish = false
 [dependencies]
 soroban-env-common = { version = "=30.0.1", features = ["std"] }
 wasm-encoder = "0.264"
+soroban-env-host = { version = "=30.0.1", features = ["testutils"] }
 
 [dev-dependencies]
 ed25519-dalek = "2.2"
 soroban-sdk = {version = "=30.0.0", features = ["testutils"]}
-soroban-env-host = { version = "=30.0.1", features = ["testutils"] }
 wasmparser = "0.264"

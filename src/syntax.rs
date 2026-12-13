@@ -29,6 +29,7 @@ pub struct Func {
 
 #[derive(Default)]
 pub struct Contract {
+    pub tests: Vec<(String, Vec<Expr>)>,
     pub modules: std::collections::BTreeMap<String, (String, usize)>,
     pub exports: Vec<(String, String, usize)>,
     pub policies:
@@ -55,7 +56,7 @@ struct Parser<'a> {
     depth: usize,
 }
 
-pub fn parse(src: &str) -> Result<Contract> {
+pub fn lex(src: &str) -> Result<Vec<(&str, usize)>> {
     let mut tokens = vec![];
     let mut i = 0;
     let bytes = src.as_bytes();
@@ -93,6 +94,10 @@ pub fn parse(src: &str) -> Result<Contract> {
         tokens.push((&src[start..i], start));
     }
     tokens.push(("", src.len()));
+    Ok(tokens)
+}
+pub fn parse(src: &str) -> Result<Contract> {
+    let tokens = lex(src)?;
     Parser {
         tokens,
         pos: 0,
@@ -443,6 +448,31 @@ impl<'a> Parser<'a> {
             } else {
                 c.functions.push(f)
             }
+        }
+        while self.eat("test") {
+            let name = self.token();
+            if !name.starts_with('"') {
+                return Err((self.at(), "expected test title".into()));
+            }
+            self.pos += 1;
+            self.need("{")?;
+            let mut checks = vec![];
+            while !self.eat("}") {
+                self.need("assert")?;
+                let expr = self.expr(0)?;
+                if expr.op != "==" || !expr.args[0].op.starts_with('@') {
+                    return Err((
+                        expr.at,
+                        "expected assert function(arguments) == value".into(),
+                    ));
+                }
+                checks.push(expr);
+                self.eat(";");
+            }
+            if checks.is_empty() {
+                return Err((self.at(), "test needs an assertion".into()));
+            }
+            c.tests.push((name.to_string(), checks));
         }
         if !self.token().is_empty() {
             return Err((self.at(), "unexpected tokens after contract".into()));
