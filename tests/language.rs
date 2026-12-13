@@ -22,6 +22,36 @@ impl Contract {
 }
 
 #[test]
+fn authorization_is_scoped_and_state_is_per_address() {
+    use soroban_env_host::xdr::{ScVal, SorobanAuthorizedFunction};
+    for scoped in [false, true] {
+        let mut src = include_str!("../examples/tallies.soro").to_owned();
+        if scoped {
+            src = src.replace("auth user", "auth user for (value)")
+        }
+        let c = Contract::new(&src);
+        let other =
+            c.0.register_test_contract_wasm(&soro::constant_contract("other", 1).unwrap());
+        let user: Val = other.into();
+        let args = [user, 7u32.into()];
+        c.0.set_authorization_entries(vec![]).unwrap();
+        assert!(c.call("increment", &args).is_err());
+        assert_eq!(c.number("total", &[user]), 0);
+        c.0.switch_to_recording_auth(false).unwrap();
+        assert_eq!(c.number("increment", &args), 7);
+        let auth = c.0.get_recorded_auth_payloads().unwrap();
+        assert_eq!(auth.len(), 1);
+        let SorobanAuthorizedFunction::ContractFn(f) = &auth[0].invocation.function else {
+            panic!()
+        };
+        assert_eq!(f.args.len(), if scoped { 1 } else { 2 });
+        assert_eq!(f.args.last(), Some(&ScVal::U32(7)));
+        assert_eq!(c.number("total", &[user]), 7);
+        assert_eq!(c.number("total", &[c.1.into()]), 0);
+    }
+}
+
+#[test]
 fn counter_persists_across_invocations() {
     let c = Contract::new(include_str!("../examples/counter.soro"));
     for i in 1..=5 {

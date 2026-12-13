@@ -243,6 +243,14 @@ impl<'a> Parser<'a> {
         let op = self.ident()?;
         let mut name = String::new();
         match op.as_str() {
+            "auth" => {
+                let mut args = vec![self.expr(0)?];
+                if self.eat("for") {
+                    name = "scoped".into();
+                    args.extend(self.args()?);
+                }
+                return Ok(Stmt { op, name, args, at });
+            }
             "let" => {
                 name = self.ident()?;
                 self.need("=")?;

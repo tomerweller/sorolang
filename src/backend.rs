@@ -7,6 +7,7 @@ fn ty(name: &str, at: usize) -> Result<ScSpecTypeDef> {
     Ok(match name {
         "u32" => ScSpecTypeDef::U32,
         "bool" => ScSpecTypeDef::Bool,
+        "Address" => ScSpecTypeDef::Address,
         _ => return Err((at, format!("unknown type `{name}`"))),
     })
 }
@@ -119,6 +120,7 @@ impl Lower<'_> {
         match t {
             "u32" => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
             "bool" => self.seq([I::I64Const(1), I::I64GtU]),
+            "Address" => self.seq([I::I64Const(255), I::I64And, I::I64Const(77), I::I64Ne]),
             _ => unreachable!(),
         }
         self.trap_if()
@@ -237,6 +239,29 @@ impl Lower<'_> {
                 return Err((s.at, "unreachable statement".into()));
             }
             match s.op.as_str() {
+                "auth" => {
+                    self.effect(s.at)?;
+                    self.typed(&s.args[0], "Address")?;
+                    if s.name == "scoped" {
+                        self.host("vec_new");
+                        for a in &s.args[1..] {
+                            if !self.func.params.iter().any(|(n, _)| n == &a.op)
+                                && !a.op.as_bytes()[0].is_ascii_digit()
+                            {
+                                return Err((
+                                    a.at,
+                                    "authorization scope requires inputs or literal numbers".into(),
+                                ));
+                            }
+                            self.expr(a)?;
+                            self.host("vec_push_back");
+                        }
+                        self.host("require_auth_for_args");
+                    } else {
+                        self.host("require_auth")
+                    }
+                    self.push(I::Drop);
+                }
                 "write" => {
                     self.effect(s.at)?;
                     let (value, args) = s.args.split_last().unwrap();
