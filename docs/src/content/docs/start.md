@@ -48,7 +48,7 @@ test "fresh instance" {
 }
 ```
 
-The runner accepts `assert function(literals) == literal` after the contract. Use `u32`, `i128` or `bool` literals and zero-argument deployment. For signatures, constructor arguments, events or multiple contracts use SDK integration tests, as in `tests/conformance.rs`.
+For a larger suite, move the `test` blocks to `main.test.soro` beside `main.soro`. Continue to run `soro test main.soro`. See [Testing contracts](/testing/) for constructors, signed authorization, events and multiple contracts.
 
 These tests check three calls. To make a claim about **every** starting state or input, see [Formal verification with Lean](/verification/). Lean is optional for building, testing and deploying contracts.
 

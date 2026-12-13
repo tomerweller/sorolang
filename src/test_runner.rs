@@ -711,13 +711,23 @@ impl Test<'_> {
         Ok(())
     }
 }
+/// Execute inline tests on fresh local hosts using protocol 30.
+/// Dependency paths are relative to the working directory. Returns the number
+/// of tests on success, or an error if none were supplied or any failed.
 pub fn run_tests(src: &str) -> Result<usize> {
     run(src, Path::new("."), 30).map(|tests| tests.len())
 }
+/// Run a contract's tests as `soro test` does and return the passing count.
+/// Pass the contract path, not its optional `.test.soro` companion. See
+/// [`run_named_tests`] for file discovery and protocol selection.
 pub fn run_test_file(path: &Path) -> Result<usize> {
     run_named_tests(path).map(|tests| tests.len())
 }
-/// Return the names actually executed, for comparison with upstream inventories.
+/// Run inline tests followed by tests in the sibling `name.test.soro` file.
+/// A first line of `protocol 28` in the companion selects that target for
+/// the suite; otherwise the target is 30. Dependencies resolve relative to
+/// the contract file. Returns test names in execution order on success.
+/// Missing tests, compilation errors and failed cases return an error.
 pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
     let mut src = std::fs::read_to_string(path).map_err(err)?;
     let tests = path.with_extension("test.soro");

@@ -68,3 +68,9 @@ The second theorem uses `step`, which pairs the result with the committed state.
 
 3. State the general result with a `theorem`. Use `SoroM.run_bind` to reason through successive operations and `failed_step_preserves` for rollback. A success implication alone can be true when no call ever succeeds.
 4. Read the [host assumptions](/verification/host/) before reasoning about tokens, signatures or other contracts. For execution order and storage details, see the [model semantics](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md).
+
+## A larger example: pausable tokens
+
+The [token proof](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_pausable.spec.lean) checks the generated model of `PausableToken` with its expanded `OzFungible` ledger. The parent contract sets the pause and mint policies, so the results depend on that composition. Read the [properties and assumptions](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md#openzeppelin-fungible-token) alongside the implementation.
+
+From the repository root, run `soro test examples/openzeppelin/fungible_pausable.soro` for host examples. With Lean 4.36.0 installed, `python3 lean/check.py` regenerates the models and checks the proof. A passing host example demonstrates one execution; the proof covers all inputs satisfying its hypotheses.

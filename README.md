@@ -2,7 +2,7 @@
 
 Soro is a small, statically typed language for writing smart contracts on Stellar. It compiles directly to Soroban WebAssembly (WASM). The language has built-in syntax for ledger storage, authorization, events, and cross-contract calls.
 
-[Language reference](https://tomerweller.com/sorolang/) · [Quickstart](#quickstart) · [Soro vs. Rust](#soro-vs-rust) · [Examples](#examples) · [Formal verification](#formal-verification-with-lean)
+[Language reference](https://tomerweller.com/sorolang/) · [Quickstart](#quickstart) · [Soro vs. Rust](#soro-vs-rust) · [Testing](#testing-contracts) · [Examples](#examples) · [Formal verification](#formal-verification-with-lean)
 
 > **Experimental:** Soro targets Soroban protocol 30 by default. It has not been audited for production use.
 
@@ -75,7 +75,9 @@ Run these commands from the directory containing `main.soro`, or pass a `.soro` 
 | `soro lean-host` | Print the shared `SoroHost` module. Takes no file argument. |
 | `soro lean-assumptions` | List model assumptions and dependencies, including calls to external contracts. |
 
-`soro test examples/tallies.soro` runs the [tests beside the contract](examples/tallies.test.soro). Pass the contract path, not the `.test.soro` file. [Native Soro tests](conformance/README.md#native-soro-tests) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage, and check events. Run `cargo test --locked --test upstream` to execute the imported cases without downloading upstream projects.
+## Testing contracts
+
+`soro test examples/tallies.soro` runs the [tests beside the contract](examples/tallies.test.soro). Pass the contract path, not the `.test.soro` file. [Native Soro tests](docs/src/content/docs/testing.md) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage, and check events. Run `cargo test --locked --test upstream` to execute the [imported cases](conformance/README.md#native-soro-tests) without downloading upstream projects.
 
 ## Examples
 
@@ -101,7 +103,7 @@ soro lean-assumptions examples/tallies.soro
 python3 lean/check.py
 ```
 
-Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/) or the [repository guide](spec/verification.md) to check one contract. For cross-contract proofs, [choose the model for each address](spec/verification.md#interpreting-soroban). A token interface alone gives no guarantee about balances.
+Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/) or the [repository guide](spec/) to check one contract. For a larger example, see the [pausable token specification](spec/verification.md#openzeppelin-fungible-token). For cross-contract proofs, [choose the model for each address](spec/verification.md#interpreting-soroban). A token interface alone gives no guarantee about balances.
 
 ## Limitations
 
@@ -113,6 +115,7 @@ Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/
 
 The compiler is written in Rust. Run `cargo test --locked` from the repository root to test it. To inspect a minimal example of direct WASM generation, run `cargo run --locked --example answer` and examine `answer.wasm`.
 
+- [Follow the compiler pipeline and build the Rust API docs](src/) · [Choose a test suite](tests/)
 - [Build the documentation and check its examples](docs/README.md)
 - [Run the comparison suite](conformance/README.md) and review [Stellar](conformance/stellar-tests.txt) and [OpenZeppelin](conformance/oz-tests.txt) test coverage
 - [Review the compiler plan and acceptance criteria](PLAN.md)

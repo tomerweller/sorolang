@@ -22,7 +22,7 @@ Median reductions compared with optimized Soroban Rust. [Explore the benchmarks 
 ```soro example=tallies.soro
 ```
 
-`total` reads a balance without changing it. `increment` requires the user's authorization, adds the requested value and saves the result. Each address has its own entry.
+`total` reads a count without changing it. `increment` requires the user's authorization, adds the requested value and saves the result. Each address has its own entry.
 
 **[Build your first contract →](/start/)** · [Prove who can increment this counter in Lean →](/verification/)
 
@@ -34,6 +34,7 @@ Median reductions compared with optimized Soroban Rust. [Explore the benchmarks 
 | Compute a value | [Expressions](/language/expressions/), [pattern matching](/language/data/), [collections](/language/collections/) |
 | Change ledger state | [Storage and TTL](/language/storage/), [authorization](/language/auth/), [events and errors](/language/events/) |
 | Reuse a contract | [Cross-contract calls](/language/calls/), [modules](/language/modules/) |
+| Test a contract locally | [Test files, authorization, fixtures and assertions](/testing/) |
 | Look up a signature | [Built-ins](/library/builtins/), [collection APIs](/library/collections/), [cryptography](/library/crypto/) |
 | Add a token or administrator | [Tokens](/library/tokens/), [access control](/library/access/), [accounts and compliance](/library/accounts/) |
 | Verify a contract property | [First Lean proof](/verification/), [host assumptions and linked contracts](/verification/host/) |

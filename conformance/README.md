@@ -116,7 +116,7 @@ checks imported host functions against the selected protocol.
 Privacy Pools uses the Soro BLS12-381 verifier in the replay. Its Poseidon
 matrices come from `soroban-poseidon` 28.0.0 (Apache-2.0). After fetching the
 locked Privacy Pools dependencies, run `python3 stdlib/poseidon.py` to regenerate
-the two XDR tables from the checksummed crate archive.
+the four Poseidon and Poseidon2 XDR tables from the checksummed crate archive.
 
 The build checks out [stellar/soroban-examples at 53536cf](https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783) under ignored `target/reference`, verifies its tracked files and builds 19 release modules with the CLI optimizer and upstream lockfiles. Both scripts also accept the same existing clean checkout path as an argument. Host 30.0.1, SDK 30.0.0 and XDR 30.0.0 are locked. The differential tests invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side without downloads of reference contracts.
 

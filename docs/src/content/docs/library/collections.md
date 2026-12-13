@@ -70,7 +70,7 @@ test "lookup" {
 | `present(location) → bool` | Existence of a ledger entry |
 | `optional(location) → Option<T>` | Optional storage read |
 
-The explicit `some` and `none` constructors support `Address`, `u32`, `i128`, `Symbol`, `String` and `bool`. Other operations can produce additional option types.
+The explicit `some` and `none` constructors support `Address`, `u32`, `i128`, `Symbol`, `String`, `bool`, named records, fixed bytes and single-level vectors of valid elements. For example, `none::<Vec<Bytes32>>()` represents an absent vector, distinct from `some(empty_vec::<Bytes32>())`. Other operations can produce additional option types.
 
 ## Tuples
 

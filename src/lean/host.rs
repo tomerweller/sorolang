@@ -44,6 +44,7 @@ pub(super) fn inline(ns: &str) -> String {
     out
 }
 
+/// Assemble the shared Lean host module imported by generated contract models.
 pub fn runtime() -> String {
     inline("Soro") + "\nend Soro\n"
 }

@@ -6,6 +6,7 @@ export function source(path) {
 }
 
 export const builtins = new Set([...source('src/ir.rs').matchAll(/"@(\w+)\$?"/g)].map(match => match[1]));
+export const testHelpers = new Set([...source('src/test_runner.rs').matchAll(/"@(\w+)"/g)].map(match => match[1]));
 
 // The expander is authoritative even when a module's contract name differs.
 export const modules = new Map([...source('src/modules.rs').matchAll(

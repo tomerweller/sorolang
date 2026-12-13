@@ -33,6 +33,7 @@ Use these fenced-code info strings:
 | `soro example=counter.soro` | Empty fence: include and verify a file relative to `examples/`. |
 | `soro compile_fail missing return` | Require compilation to fail with the stated diagnostic. |
 | `soro fragment` | Incomplete syntax only. Complete contracts are rejected in fragments. |
+| `soro companion` | Save as `main.test.soro` and run alongside the preceding unannotated Soro contract. |
 | `soro api=Pause` | Empty fence: list declarations from a bundled module, not a standalone contract. |
 | `lean4 example=TalliesSpec.lean` | Empty fence: include the companion proof from `lean/` verbatim. |
 
@@ -41,8 +42,11 @@ same proof as the `proofs` CI job. From the repository root, run
 `python3 lean/check.py` with Lean 4.36.0 on `PATH` to check it. `npm run check`
 checks Soro examples, not Lean proofs.
 
-`scripts/sources.mjs` reads the module registry in `src/modules.rs` and
-built-in names in `src/ir.rs`. Update its patterns if those formats change.
+`npm run check` also runs the root README's Soro examples.
+`scripts/sources.mjs` reads the module registry in `src/modules.rs`,
+built-in names in `src/ir.rs` and test helpers in `src/test_runner.rs`.
+Document each test helper in `testing.md` with an inline code signature.
+Update the extraction patterns if the compiler formats change.
 The API check covers presence, not the semantics of handwritten prose.
 `src/soro.tmLanguage.json` supplies the TextMate grammar. The site adds
 compiler-derived built-in scopes and Ledger Ink token colors for both themes.

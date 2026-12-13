@@ -18,7 +18,7 @@ soro build examples/counter.soro --protocol 28
 
 | Command | Behavior |
 | --- | --- |
-| `soro test [FILE]` | Run top-level [tests](/start/#write-a-test) on the embedded host. No blocks is an error. |
+| `soro test [FILE]` | Run inline tests and the optional sibling `.test.soro` suite on the embedded host. Pass the contract file. [No test blocks](/testing/#test-discovery) is an error. |
 | `soro fmt [FILE]` | Reindent in place using four spaces after verifying identical compiled bytes. |
 | `soro analyze [FILE]` | Print inferred effects, including effects inherited from helpers. |
 

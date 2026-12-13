@@ -2,12 +2,12 @@ import { defineConfig } from 'astro/config';
 import { unified } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 import soro from './src/soro.tmLanguage.json' with { type: 'json' };
-import { builtins, includeSoro } from './scripts/sources.mjs';
+import { builtins, includeSoro, testHelpers } from './scripts/sources.mjs';
 
 // Insert before the general call rule. Function declarations retain their own scope.
 soro.patterns.unshift({
   name: 'support.function.soro',
-  match: `\\b(${[...builtins].join('|')})\\b(?=\\s*(?:\\(|::<))`,
+  match: `\\b(${[...new Set([...builtins, ...testHelpers])].join('|')})\\b(?=\\s*(?:\\(|::<))`,
 });
 
 export default defineConfig({
@@ -25,7 +25,7 @@ export default defineConfig({
       themes: ['github-dark', 'github-light'],
     },
     sidebar: [
-      'index', 'compare', 'start',
+      'index', 'compare', 'start', 'testing',
       { label: 'Language reference', items: [
         'language/syntax', 'language/types', 'language/expressions',
         'language/functions', 'language/data', 'language/collections',
