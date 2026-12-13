@@ -42,6 +42,7 @@ test "lookup" {
 | Signature | Result |
 | --- | --- |
 | `lookup(M, K, V) → V` | Read the key or use the supplied default; arguments, including the default, are evaluated first |
+| `empty_map::<K,V>() → Map<K,V>` | Construct an empty typed map, for example `empty_map::<Address,Vec<Bytes>>()` |
 | `put(M, K, V) → M` | Insert or replace a key in the same map type |
 | `keys(M) → Vec<K>` | Keys in host map order |
 | `len(M) → u32` | Entry count |

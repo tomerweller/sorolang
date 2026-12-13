@@ -19,7 +19,8 @@ test "two items" { assert fee(2) == 50i128 }
 | --- | --- | --- |
 | `u32` | `42`, `1_000` | Unsigned integer, 0 through 4,294,967,295 |
 | `i32`, `i128` | `42i32`, `42i128` | Signed integers; write `0i128 - 1i128` for minus one |
-| `u64`, `i64`, `u128`, `u256`, `i256` | ABI values or conversions | Other fixed widths; no general arithmetic operators |
+| `u128` | `42u128` | Unsigned 128-bit integer with checked arithmetic |
+| `u64`, `i64`, `u256`, `i256` | ABI values or conversions | Other fixed widths; no general arithmetic operators |
 | `bool` | `true`, `false` | Condition or comparison result |
 | `Symbol` | `'Transfer'` | Soroban symbol, at most 32 ASCII letters, digits or underscores |
 | `String` | `"Soro Dollar"` | Text |
@@ -33,7 +34,7 @@ test "two items" { assert fee(2) == 50i128 }
 
 ## Composite types
 
-Use [records, tuple structs, enums and unions](/language/data/) for named types. [Collections](/language/collections/) include `Vec<T>`, `Map<K,V>`, `Tuple<A,B>` and `Option<T>`. Generic type syntax is restricted: map keys and values and tuple elements are single type names, not arbitrary nested expressions. Named records let you group more complex fields.
+Use [records, tuple structs, enums and unions](/language/data/) for named types. [Collections](/language/collections/) include `Vec<T>`, `Map<K,V>`, `Tuple<A,B>` and `Option<T>`. Map keys and tuple elements are single type names. Map values can also be vectors. Named records let you group more complex fields.
 
 ## ABI boundary
 

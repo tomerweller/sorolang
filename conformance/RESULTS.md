@@ -61,7 +61,7 @@ One row per deployable module, including both members of caller/callee, deployer
 
 | Artifact | Soro bytes | Rust bytes | Difference |
 |---|---:|---:|---:|
-| account | 2,693 | 6,957 | -61.3% |
+| account | 2,717 | 6,957 | -60.9% |
 | atomic_multiswap | 1,734 | 1,801 | -3.7% |
 | atomic_swap | 1,064 | 1,634 | -34.9% |
 | auth | 435 | 932 | -53.3% |
@@ -81,4 +81,4 @@ One row per deployable module, including both members of caller/callee, deployer
 | token | 4,542 | 6,788 | -33.1% |
 | ttl | 511 | 1,355 | -62.3% |
 
-Soro is smaller in **19 of 19** pairs. Median reduction **53.5%**. Summing files: **21,261 vs 40,628 bytes** (47.7% smaller).
+Soro is smaller in **19 of 19** pairs. Median reduction **53.5%**. Summing files: **21,285 vs 40,628 bytes** (47.6% smaller).

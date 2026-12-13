@@ -38,3 +38,20 @@ The listings below come from the bundled source. They show schemas, error codes,
 
 ```soro example=openzeppelin/nft_sequential_minting.soro
 ```
+
+## OzVotes
+
+`OzVotes()` records voting units, delegation and historical checkpoints. Call `transfer_voting_units` from the parent’s mint, transfer and burn operations. An absent sender means minting and an absent recipient means burning. For a worked integration see `examples/openzeppelin/fungible_votes.soro`.
+
+```soro api=OzVotes
+```
+
+## OzGovernor
+
+`OzGovernor()` tracks proposals, ballots and quorum against a voting token. Pass the voting delay and duration in ledgers. Supply a controller for queued execution or `none::<Address>()` for direct execution. `export Governor` exposes the public operations except the constructor and `timelock` getter.
+
+```soro example=openzeppelin/governor.soro
+```
+
+```soro api=OzGovernor
+```

@@ -1,0 +1,32 @@
+---
+import { summary, modules, lines, operations } from '../../../conformance/benchmarks.json';
+const stats = [
+  [summary.modules, 'Smaller WASM', `${Object.keys(modules).length} modules`],
+  [summary.cpu, 'Fewer CPU instructions', `${Object.values(operations).flatMap(Object.keys).length} operations`],
+  [summary.lines, 'Fewer source lines', `${Object.keys(lines).length} scenarios`],
+];
+---
+<div class="highlights not-content">
+  {stats.map(([value, label, scope]) => (
+    <div><strong>{value}</strong><b>{label}</b><small>{scope}</small></div>
+  ))}
+</div>
+<style>
+  .highlights {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    margin-block: 1.25rem;
+    border-block: 1px solid var(--sl-color-hairline);
+    padding-block: 1.15rem;
+    gap: 1rem;
+  }
+  strong, b, small { display: block; }
+  strong { font-size: clamp(1.7rem, 4vw, 2.6rem); line-height: 1.25; color: var(--sl-color-text-accent); letter-spacing: -.05em; }
+  b { font-size: .94rem; color: var(--sl-color-white); }
+  small { color: var(--sl-color-gray-3); }
+  @media (max-width: 34rem) {
+    .highlights { grid-template-columns: 1fr; }
+    .highlights div { display: grid; grid-template-columns: 6.7rem auto; }
+    strong { grid-row: span 2; align-self: center; }
+  }
+</style>

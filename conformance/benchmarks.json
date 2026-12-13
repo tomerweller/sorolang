@@ -1,0 +1,560 @@
+{
+  "modules": {
+    "account": [
+      2717,
+      6957
+    ],
+    "atomic_multiswap": [
+      1734,
+      1801
+    ],
+    "atomic_swap": [
+      1064,
+      1634
+    ],
+    "auth": [
+      435,
+      932
+    ],
+    "contract": [
+      299,
+      593
+    ],
+    "contract_a": [
+      202,
+      477
+    ],
+    "contract_b": [
+      273,
+      688
+    ],
+    "custom_types": [
+      513,
+      1164
+    ],
+    "deployer": [
+      485,
+      1043
+    ],
+    "errors": [
+      340,
+      748
+    ],
+    "events": [
+      300,
+      916
+    ],
+    "hello_world": [
+      231,
+      626
+    ],
+    "increment": [
+      276,
+      613
+    ],
+    "liquidity_pool": [
+      4554,
+      8862
+    ],
+    "new_contract": [
+      725,
+      1446
+    ],
+    "old_contract": [
+      461,
+      980
+    ],
+    "timelock": [
+      1623,
+      3005
+    ],
+    "token": [
+      4542,
+      6788
+    ],
+    "ttl": [
+      511,
+      1355
+    ]
+  },
+  "lines": {
+    "account": [
+      51,
+      167
+    ],
+    "atomic_multiswap": [
+      33,
+      53
+    ],
+    "atomic_swap": [
+      21,
+      51
+    ],
+    "auth": [
+      12,
+      19
+    ],
+    "contract_b": [
+      9,
+      26
+    ],
+    "custom_types": [
+      12,
+      27
+    ],
+    "deployer": [
+      14,
+      42
+    ],
+    "errors": [
+      10,
+      26
+    ],
+    "events": [
+      9,
+      19
+    ],
+    "hello_world": [
+      5,
+      10
+    ],
+    "increment": [
+      9,
+      16
+    ],
+    "liquidity_pool": [
+      92,
+      254
+    ],
+    "old_contract": [
+      27,
+      60
+    ],
+    "timelock": [
+      28,
+      88
+    ],
+    "token": [
+      122,
+      308
+    ],
+    "ttl": [
+      13,
+      29
+    ]
+  },
+  "operations": {
+    "atomic_multiswap": {
+      "swap": {
+        "cpu": [
+          2333108,
+          2467535
+        ],
+        "memory": [
+          542801,
+          2682328
+        ],
+        "reads": [
+          20,
+          20
+        ],
+        "writes": [
+          10,
+          10
+        ]
+      }
+    },
+    "atomic_swap": {
+      "swap": {
+        "cpu": [
+          1255632,
+          1291906
+        ],
+        "memory": [
+          252566,
+          1293070
+        ],
+        "reads": [
+          16,
+          16
+        ],
+        "writes": [
+          8,
+          8
+        ]
+      }
+    },
+    "auth": {
+      "last": {
+        "cpu": [
+          144852,
+          289813
+        ],
+        "memory": [
+          85627,
+          1202973
+        ],
+        "reads": [
+          5,
+          5
+        ],
+        "writes": [
+          2,
+          2
+        ]
+      }
+    },
+    "contract_b": {
+      "last": {
+        "cpu": [
+          141013,
+          414368
+        ],
+        "memory": [
+          152668,
+          2254194
+        ],
+        "reads": [
+          4,
+          4
+        ],
+        "writes": [
+          0,
+          0
+        ]
+      }
+    },
+    "custom_types": {
+      "last": {
+        "cpu": [
+          104017,
+          253512
+        ],
+        "memory": [
+          80531,
+          1198194
+        ],
+        "reads": [
+          2,
+          2
+        ],
+        "writes": [
+          0,
+          0
+        ]
+      }
+    },
+    "errors": {
+      "last": {
+        "cpu": [
+          86558,
+          220935
+        ],
+        "memory": [
+          78045,
+          1128638
+        ],
+        "reads": [
+          2,
+          2
+        ],
+        "writes": [
+          0,
+          0
+        ]
+      }
+    },
+    "events": {
+      "last": {
+        "cpu": [
+          115154,
+          255420
+        ],
+        "memory": [
+          81513,
+          1198522
+        ],
+        "reads": [
+          2,
+          2
+        ],
+        "writes": [
+          1,
+          1
+        ]
+      }
+    },
+    "hello_world": {
+      "last": {
+        "cpu": [
+          95657,
+          224763
+        ],
+        "memory": [
+          144111,
+          1194294
+        ],
+        "reads": [
+          2,
+          2
+        ],
+        "writes": [
+          0,
+          0
+        ]
+      }
+    },
+    "increment": {
+      "last": {
+        "cpu": [
+          100055,
+          241472
+        ],
+        "memory": [
+          79914,
+          1131231
+        ],
+        "reads": [
+          2,
+          2
+        ],
+        "writes": [
+          1,
+          1
+        ]
+      }
+    },
+    "liquidity_pool": {
+      "deposit": {
+        "cpu": [
+          842920,
+          981511
+        ],
+        "memory": [
+          255302,
+          1300383
+        ],
+        "reads": [
+          13,
+          13
+        ],
+        "writes": [
+          7,
+          7
+        ]
+      },
+      "swap": {
+        "cpu": [
+          941125,
+          935245
+        ],
+        "memory": [
+          248566,
+          1291981
+        ],
+        "reads": [
+          10,
+          10
+        ],
+        "writes": [
+          6,
+          6
+        ]
+      },
+      "withdraw": {
+        "cpu": [
+          878749,
+          997522
+        ],
+        "memory": [
+          252710,
+          1298160
+        ],
+        "reads": [
+          11,
+          11
+        ],
+        "writes": [
+          7,
+          7
+        ]
+      }
+    },
+    "timelock": {
+      "claim": {
+        "cpu": [
+          441920,
+          601542
+        ],
+        "memory": [
+          197587,
+          1251281
+        ],
+        "reads": [
+          8,
+          8
+        ],
+        "writes": [
+          4,
+          4
+        ]
+      }
+    },
+    "token": {
+      "approve": {
+        "cpu": [
+          388843,
+          480046
+        ],
+        "memory": [
+          187512,
+          1233064
+        ],
+        "reads": [
+          5,
+          5
+        ],
+        "writes": [
+          2,
+          2
+        ]
+      },
+      "balance": {
+        "cpu": [
+          334864,
+          422943
+        ],
+        "memory": [
+          175981,
+          1221549
+        ],
+        "reads": [
+          3,
+          3
+        ],
+        "writes": [
+          0,
+          0
+        ]
+      },
+      "burn": {
+        "cpu": [
+          402172,
+          494321
+        ],
+        "memory": [
+          184476,
+          1229249
+        ],
+        "reads": [
+          5,
+          5
+        ],
+        "writes": [
+          2,
+          2
+        ]
+      },
+      "mint": {
+        "cpu": [
+          395580,
+          487557
+        ],
+        "memory": [
+          186959,
+          1231860
+        ],
+        "reads": [
+          5,
+          5
+        ],
+        "writes": [
+          2,
+          2
+        ]
+      },
+      "transfer": {
+        "cpu": [
+          464876,
+          557823
+        ],
+        "memory": [
+          192814,
+          1236003
+        ],
+        "reads": [
+          6,
+          6
+        ],
+        "writes": [
+          3,
+          3
+        ]
+      }
+    },
+    "ttl": {
+      "last": {
+        "cpu": [
+          18639,
+          18639
+        ],
+        "memory": [
+          2843,
+          2843
+        ],
+        "reads": [
+          3,
+          3
+        ],
+        "writes": [
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "examples": {
+    "atomic_swap": {
+      "soro": "swap.soro",
+      "rust": {
+        "lib.rs": "//! This contract performs an atomic token swap between two parties.\n//! Parties don't need to know each other and their signatures may be matched\n//! off-chain.\n//! This example demonstrates how multi-party authorization can be implemented.\n#![no_std]\n\nuse soroban_sdk::{contract, contractimpl, token, Address, Env, IntoVal};\n\n#[contract]\npub struct AtomicSwapContract;\n\n#[contractimpl]\nimpl AtomicSwapContract {\n    // Swap token A for token B atomically. Settle for the minimum requested price\n    // for each party (this is an arbitrary choice; both parties could have\n    // received the full amount as well).\n    pub fn swap(\n        env: Env,\n        a: Address,\n        b: Address,\n        token_a: Address,\n        token_b: Address,\n        amount_a: i128,\n        min_b_for_a: i128,\n        amount_b: i128,\n        min_a_for_b: i128,\n    ) {\n        // Verify preconditions on the minimum price for both parties.\n        if amount_b < min_b_for_a {\n            panic!(\"not enough token B for token A\");\n        }\n        if amount_a < min_a_for_b {\n            panic!(\"not enough token A for token B\");\n        }\n        // Require authorization for a subset of arguments specific to a party.\n        // Notice, that arguments are symmetric - there is no difference between\n        // `a` and `b` in the call and hence their signatures can be used\n        // either for `a` or for `b` role.\n        a.require_auth_for_args(\n            (token_a.clone(), token_b.clone(), amount_a, min_b_for_a).into_val(&env),\n        );\n        b.require_auth_for_args(\n            (token_b.clone(), token_a.clone(), amount_b, min_a_for_b).into_val(&env),\n        );\n\n        // Perform the swap by moving tokens from a to b and from b to a.\n        move_token(&env, &token_a, &a, &b, amount_a, min_a_for_b);\n        move_token(&env, &token_b, &b, &a, amount_b, min_b_for_a);\n    }\n}\n\nfn move_token(\n    env: &Env,\n    token: &Address,\n    from: &Address,\n    to: &Address,\n    max_spend_amount: i128,\n    transfer_amount: i128,\n) {\n    let token = token::Client::new(env, token);\n    let contract_address = env.current_contract_address();\n    // This call needs to be authorized by `from` address. It transfers the\n    // maximum spend amount to the swap contract's address in order to decouple\n    // the signature from `to` address (so that parties don't need to know each\n    // other).\n    token.transfer(from, &contract_address, &max_spend_amount);\n    // Transfer the necessary amount to `to`.\n    token.transfer(&contract_address, to, &transfer_amount);\n    // Refund the remaining balance to `from`.\n    token.transfer(\n        &contract_address,\n        from,\n        &(max_spend_amount - transfer_amount),\n    );\n}\n\nmod test;\n"
+      }
+    },
+    "increment": {
+      "soro": "counter.soro",
+      "rust": {
+        "lib.rs": "#![no_std]\nuse soroban_sdk::{contract, contractimpl, log, symbol_short, Env, Symbol};\n\nconst COUNTER: Symbol = symbol_short!(\"COUNTER\");\n\n#[contract]\npub struct IncrementContract;\n\n#[contractimpl]\nimpl IncrementContract {\n    /// Increment increments an internal counter, and returns the value.\n    pub fn increment(env: Env) -> u32 {\n        // Get the current count.\n        let mut count: u32 = env.storage().instance().get(&COUNTER).unwrap_or(0); // If no value set, assume 0.\n        log!(&env, \"count: {}\", count);\n\n        // Increment the count.\n        count += 1;\n\n        // Save the count.\n        env.storage().instance().set(&COUNTER, &count);\n\n        // The contract instance will be bumped to have a lifetime of at least 100 ledgers if the current expiration lifetime at most 50.\n        // If the lifetime is already more than 100 ledgers, this is a no-op. Otherwise,\n        // the lifetime is extended to 100 ledgers. This lifetime bump includes the contract\n        // instance itself and all entries in storage().instance(), i.e, COUNTER.\n        env.storage().instance().extend_ttl(50, 100);\n\n        // Return the count to the caller.\n        count\n    }\n}\n\nmod test;\n"
+      }
+    },
+    "liquidity_pool": {
+      "soro": "liquidity_pool.soro",
+      "rust": {
+        "lib.rs": "#![no_std]\n\nmod test;\n\nuse num_integer::Roots;\nuse soroban_sdk::{contract, contractimpl, contractmeta, contracttype, token, Address, Env};\n\n#[derive(Clone)]\n#[contracttype]\npub enum DataKey {\n    TokenA,\n    TokenB,\n    TotalShares,\n    ReserveA,\n    ReserveB,\n    Shares(Address),\n}\n\nfn get_token_a(e: &Env) -> Address {\n    e.storage().instance().get(&DataKey::TokenA).unwrap()\n}\n\nfn get_token_b(e: &Env) -> Address {\n    e.storage().instance().get(&DataKey::TokenB).unwrap()\n}\n\nfn get_total_shares(e: &Env) -> i128 {\n    e.storage().instance().get(&DataKey::TotalShares).unwrap()\n}\n\nfn get_reserve_a(e: &Env) -> i128 {\n    e.storage().instance().get(&DataKey::ReserveA).unwrap()\n}\n\nfn get_reserve_b(e: &Env) -> i128 {\n    e.storage().instance().get(&DataKey::ReserveB).unwrap()\n}\n\nfn get_balance(e: &Env, contract: Address) -> i128 {\n    token::Client::new(e, &contract).balance(&e.current_contract_address())\n}\n\nfn get_balance_a(e: &Env) -> i128 {\n    get_balance(e, get_token_a(e))\n}\n\nfn get_balance_b(e: &Env) -> i128 {\n    get_balance(e, get_token_b(e))\n}\n\nfn get_shares(e: &Env, user: &Address) -> i128 {\n    e.storage()\n        .persistent()\n        .get(&DataKey::Shares(user.clone()))\n        .unwrap_or(0)\n}\n\nfn put_shares(e: &Env, user: &Address, amount: i128) {\n    e.storage()\n        .persistent()\n        .set(&DataKey::Shares(user.clone()), &amount);\n}\n\nfn put_token_a(e: &Env, contract: Address) {\n    e.storage().instance().set(&DataKey::TokenA, &contract);\n}\n\nfn put_token_b(e: &Env, contract: Address) {\n    e.storage().instance().set(&DataKey::TokenB, &contract);\n}\n\nfn put_total_shares(e: &Env, amount: i128) {\n    e.storage().instance().set(&DataKey::TotalShares, &amount)\n}\n\nfn put_reserve_a(e: &Env, amount: i128) {\n    e.storage().instance().set(&DataKey::ReserveA, &amount)\n}\n\nfn put_reserve_b(e: &Env, amount: i128) {\n    e.storage().instance().set(&DataKey::ReserveB, &amount)\n}\n\nfn burn_shares(e: &Env, from: &Address, amount: i128) {\n    let current_shares = get_shares(e, from);\n    if current_shares < amount {\n        panic!(\"insufficient shares\");\n    }\n    let total = get_total_shares(e);\n    put_shares(e, from, current_shares - amount);\n    put_total_shares(e, total - amount);\n}\n\nfn mint_shares(e: &Env, to: &Address, amount: i128) {\n    let current_shares = get_shares(e, to);\n    let total = get_total_shares(e);\n    put_shares(e, to, current_shares + amount);\n    put_total_shares(e, total + amount);\n}\n\nfn transfer(e: &Env, token: Address, to: Address, amount: i128) {\n    token::Client::new(e, &token).transfer(&e.current_contract_address(), &to, &amount);\n}\n\nfn transfer_a(e: &Env, to: Address, amount: i128) {\n    transfer(e, get_token_a(e), to, amount);\n}\n\nfn transfer_b(e: &Env, to: Address, amount: i128) {\n    transfer(e, get_token_b(e), to, amount);\n}\n\nfn get_deposit_amounts(\n    desired_a: i128,\n    min_a: i128,\n    desired_b: i128,\n    min_b: i128,\n    reserve_a: i128,\n    reserve_b: i128,\n) -> (i128, i128) {\n    if reserve_a == 0 && reserve_b == 0 {\n        return (desired_a, desired_b);\n    }\n\n    let amount_b = desired_a * reserve_b / reserve_a;\n    if amount_b <= desired_b {\n        if amount_b < min_b {\n            panic!(\"amount_b less than min\")\n        }\n        (desired_a, amount_b)\n    } else {\n        let amount_a = desired_b * reserve_a / reserve_b;\n        if amount_a > desired_a || amount_a < min_a {\n            panic!(\"amount_a invalid\")\n        }\n        (amount_a, desired_b)\n    }\n}\n\n// Metadata that is added on to the WASM custom section\ncontractmeta!(\n    key = \"Description\",\n    val = \"Constant product AMM with a .3% swap fee\"\n);\n\n#[contract]\nstruct LiquidityPool;\n\n#[contractimpl]\nimpl LiquidityPool {\n    pub fn __constructor(e: Env, token_a: Address, token_b: Address) {\n        if token_a >= token_b {\n            panic!(\"token_a must be less than token_b\");\n        }\n\n        put_token_a(&e, token_a);\n        put_token_b(&e, token_b);\n        put_total_shares(&e, 0);\n        put_reserve_a(&e, 0);\n        put_reserve_b(&e, 0);\n    }\n\n    pub fn balance_shares(e: Env, user: Address) -> i128 {\n        get_shares(&e, &user)\n    }\n\n    pub fn deposit(\n        e: Env,\n        to: Address,\n        desired_a: i128,\n        min_a: i128,\n        desired_b: i128,\n        min_b: i128,\n    ) {\n        // Depositor needs to authorize the deposit\n        to.require_auth();\n\n        let (reserve_a, reserve_b) = (get_reserve_a(&e), get_reserve_b(&e));\n\n        // Calculate deposit amounts\n        let (amount_a, amount_b) =\n            get_deposit_amounts(desired_a, min_a, desired_b, min_b, reserve_a, reserve_b);\n\n        if amount_a <= 0 || amount_b <= 0 {\n            // If one of the amounts can be zero, we can get into a situation\n            // where one of the reserves is 0, which leads to a divide by zero.\n            panic!(\"both amounts must be strictly positive\");\n        }\n\n        let token_a_client = token::Client::new(&e, &get_token_a(&e));\n        let token_b_client = token::Client::new(&e, &get_token_b(&e));\n\n        token_a_client.transfer(&to, &e.current_contract_address(), &amount_a);\n        token_b_client.transfer(&to, &e.current_contract_address(), &amount_b);\n\n        // Now calculate how many new pool shares to mint\n        let (balance_a, balance_b) = (get_balance_a(&e), get_balance_b(&e));\n        let total_shares = get_total_shares(&e);\n\n        let zero = 0;\n        let new_total_shares = if reserve_a > zero && reserve_b > zero {\n            let shares_a = (balance_a * total_shares) / reserve_a;\n            let shares_b = (balance_b * total_shares) / reserve_b;\n            shares_a.min(shares_b)\n        } else {\n            (balance_a * balance_b).sqrt()\n        };\n\n        mint_shares(&e, &to, new_total_shares - total_shares);\n        put_reserve_a(&e, balance_a);\n        put_reserve_b(&e, balance_b);\n    }\n\n    // If \"buy_a\" is true, the swap will buy token_a and sell token_b. This is flipped if \"buy_a\" is false.\n    // \"out\" is the amount being bought, with in_max being a safety to make sure you receive at least that amount.\n    // swap will transfer the selling token \"to\" to this contract, and then the contract will transfer the buying token to \"to\".\n    pub fn swap(e: Env, to: Address, buy_a: bool, out: i128, in_max: i128) {\n        to.require_auth();\n\n        let (reserve_a, reserve_b) = (get_reserve_a(&e), get_reserve_b(&e));\n        let (reserve_sell, reserve_buy) = if buy_a {\n            (reserve_b, reserve_a)\n        } else {\n            (reserve_a, reserve_b)\n        };\n\n        if reserve_buy < out {\n            panic!(\"not enough token to buy\");\n        }\n\n        // First calculate how much needs to be sold to buy amount out from the pool\n        let n = reserve_sell * out * 1000;\n        let d = (reserve_buy - out) * 997;\n        let sell_amount = (n / d) + 1;\n        if sell_amount > in_max {\n            panic!(\"in amount is over max\")\n        }\n\n        // Transfer the amount being sold to the contract\n        let sell_token = if buy_a {\n            get_token_b(&e)\n        } else {\n            get_token_a(&e)\n        };\n        let sell_token_client = token::Client::new(&e, &sell_token);\n        sell_token_client.transfer(&to, &e.current_contract_address(), &sell_amount);\n\n        let (balance_a, balance_b) = (get_balance_a(&e), get_balance_b(&e));\n\n        // residue_numerator and residue_denominator are the amount that the invariant considers after\n        // deducting the fee, scaled up by 1000 to avoid fractions\n        let residue_numerator = 997;\n        let residue_denominator = 1000;\n        let zero = 0;\n\n        let new_invariant_factor = |balance: i128, reserve: i128, out: i128| {\n            let delta = balance - reserve - out;\n            let adj_delta = if delta > zero {\n                residue_numerator * delta\n            } else {\n                residue_denominator * delta\n            };\n            residue_denominator * reserve + adj_delta\n        };\n\n        let (out_a, out_b) = if buy_a { (out, 0) } else { (0, out) };\n\n        let new_inv_a = new_invariant_factor(balance_a, reserve_a, out_a);\n        let new_inv_b = new_invariant_factor(balance_b, reserve_b, out_b);\n        let old_inv_a = residue_denominator * reserve_a;\n        let old_inv_b = residue_denominator * reserve_b;\n\n        if new_inv_a * new_inv_b < old_inv_a * old_inv_b {\n            panic!(\"constant product invariant does not hold\");\n        }\n\n        if buy_a {\n            transfer_a(&e, to, out_a);\n        } else {\n            transfer_b(&e, to, out_b);\n        }\n\n        let new_reserve_a = balance_a - out_a;\n        let new_reserve_b = balance_b - out_b;\n\n        if new_reserve_a <= 0 || new_reserve_b <= 0 {\n            panic!(\"new reserves must be strictly positive\");\n        }\n\n        put_reserve_a(&e, new_reserve_a);\n        put_reserve_b(&e, new_reserve_b);\n    }\n\n    // transfers share_amount of pool share tokens to this contract, burns all pools share tokens in this contracts, and sends the\n    // corresponding amount of token_a and token_b to \"to\".\n    // Returns amount of both tokens withdrawn\n    pub fn withdraw(\n        e: Env,\n        to: Address,\n        share_amount: i128,\n        min_a: i128,\n        min_b: i128,\n    ) -> (i128, i128) {\n        to.require_auth();\n\n        let current_shares = get_shares(&e, &to);\n        if current_shares < share_amount {\n            panic!(\"insufficient shares\");\n        }\n\n        let (balance_a, balance_b) = (get_balance_a(&e), get_balance_b(&e));\n        let total_shares = get_total_shares(&e);\n\n        // Calculate withdrawal amounts\n        let out_a = (balance_a * share_amount) / total_shares;\n        let out_b = (balance_b * share_amount) / total_shares;\n\n        if out_a < min_a || out_b < min_b {\n            panic!(\"min not satisfied\");\n        }\n\n        burn_shares(&e, &to, share_amount);\n        transfer_a(&e, to.clone(), out_a);\n        transfer_b(&e, to, out_b);\n        put_reserve_a(&e, balance_a - out_a);\n        put_reserve_b(&e, balance_b - out_b);\n\n        (out_a, out_b)\n    }\n\n    pub fn get_rsrvs(e: Env) -> (i128, i128) {\n        (get_reserve_a(&e), get_reserve_b(&e))\n    }\n}\n"
+      }
+    },
+    "timelock": {
+      "soro": "timelock.soro",
+      "rust": {
+        "lib.rs": "//! This contract demonstrates 'timelock' concept and implements a\n//! greatly simplified Claimable Balance (similar to\n//! https://developers.stellar.org/docs/glossary/claimable-balance).\n//! The contract allows to deposit some amount of token and allow another\n//! account(s) claim it before or after provided time point.\n//! For simplicity, the contract only supports invoker-based auth.\n#![no_std]\n\nuse soroban_sdk::{contract, contractimpl, contracttype, token, Address, Env, Vec};\n\n#[derive(Clone)]\n#[contracttype]\npub enum DataKey {\n    Init,\n    Balance,\n}\n\n#[derive(Clone)]\n#[contracttype]\npub enum TimeBoundKind {\n    Before,\n    After,\n}\n\n#[derive(Clone)]\n#[contracttype]\npub struct TimeBound {\n    pub kind: TimeBoundKind,\n    pub timestamp: u64,\n}\n\n#[derive(Clone)]\n#[contracttype]\npub struct ClaimableBalance {\n    pub token: Address,\n    pub amount: i128,\n    pub claimants: Vec<Address>,\n    pub time_bound: TimeBound,\n}\n\n#[contract]\npub struct ClaimableBalanceContract;\n\n// The 'timelock' part: check that provided timestamp is before/after\n// the current ledger timestamp.\nfn check_time_bound(env: &Env, time_bound: &TimeBound) -> bool {\n    let ledger_timestamp = env.ledger().timestamp();\n\n    match time_bound.kind {\n        TimeBoundKind::Before => ledger_timestamp <= time_bound.timestamp,\n        TimeBoundKind::After => ledger_timestamp >= time_bound.timestamp,\n    }\n}\n\n#[contractimpl]\nimpl ClaimableBalanceContract {\n    pub fn deposit(\n        env: Env,\n        from: Address,\n        token: Address,\n        amount: i128,\n        claimants: Vec<Address>,\n        time_bound: TimeBound,\n    ) {\n        if claimants.len() > 10 {\n            panic!(\"too many claimants\");\n        }\n        if is_initialized(&env) {\n            panic!(\"contract has been already initialized\");\n        }\n        // Make sure `from` address authorized the deposit call with all the\n        // arguments.\n        from.require_auth();\n\n        // Transfer token from `from` to this contract address.\n        token::Client::new(&env, &token).transfer(&from, &env.current_contract_address(), &amount);\n        // Store all the necessary info to allow one of the claimants to claim it.\n        env.storage().instance().set(\n            &DataKey::Balance,\n            &ClaimableBalance {\n                token,\n                amount,\n                time_bound,\n                claimants,\n            },\n        );\n        // Mark contract as initialized to prevent double-usage.\n        // Note, that this is just one way to approach initialization - it may\n        // be viable to allow one contract to manage several claimable balances.\n        env.storage().instance().set(&DataKey::Init, &());\n    }\n\n    pub fn claim(env: Env, claimant: Address) {\n        // Make sure claimant has authorized this call, which ensures their\n        // identity.\n        claimant.require_auth();\n        // Just get the balance - if it's been claimed, this will simply panic\n        // and terminate the contract execution.\n        let claimable_balance: ClaimableBalance =\n            env.storage().instance().get(&DataKey::Balance).unwrap();\n\n        if !check_time_bound(&env, &claimable_balance.time_bound) {\n            panic!(\"time predicate is not fulfilled\");\n        }\n\n        let claimants = &claimable_balance.claimants;\n        if !claimants.contains(&claimant) {\n            panic!(\"claimant is not allowed to claim this balance\");\n        }\n\n        // Transfer the stored amount of token to claimant after passing\n        // all the checks.\n        token::Client::new(&env, &claimable_balance.token).transfer(\n            &env.current_contract_address(),\n            &claimant,\n            &claimable_balance.amount,\n        );\n        // Remove the balance entry to prevent any further claims.\n        env.storage().instance().remove(&DataKey::Balance);\n    }\n}\n\nfn is_initialized(env: &Env) -> bool {\n    env.storage().instance().has(&DataKey::Init)\n}\n\nmod test;\n"
+      }
+    },
+    "token": {
+      "soro": "reference_token.soro",
+      "rust": {
+        "lib.rs": "#![no_std]\n\nmod admin;\nmod allowance;\nmod balance;\nmod contract;\nmod metadata;\nmod storage_types;\nmod test;\n\npub use crate::contract::TokenClient;\n",
+        "admin.rs": "use soroban_sdk::{Address, Env};\n\nuse crate::storage_types::DataKey;\n\npub fn read_administrator(e: &Env) -> Address {\n    let key = DataKey::Admin;\n    e.storage().instance().get(&key).unwrap()\n}\n\npub fn write_administrator(e: &Env, id: &Address) {\n    let key = DataKey::Admin;\n    e.storage().instance().set(&key, id);\n}\n",
+        "allowance.rs": "use crate::storage_types::{AllowanceDataKey, AllowanceValue, DataKey};\nuse soroban_sdk::{Address, Env};\n\npub fn read_allowance(e: &Env, from: Address, spender: Address) -> AllowanceValue {\n    let key = DataKey::Allowance(AllowanceDataKey { from, spender });\n    if let Some(allowance) = e.storage().temporary().get::<_, AllowanceValue>(&key) {\n        if allowance.live_until_ledger < e.ledger().sequence() {\n            AllowanceValue {\n                amount: 0,\n                live_until_ledger: allowance.live_until_ledger,\n            }\n        } else {\n            allowance\n        }\n    } else {\n        AllowanceValue {\n            amount: 0,\n            live_until_ledger: 0,\n        }\n    }\n}\n\npub fn write_allowance(\n    e: &Env,\n    from: Address,\n    spender: Address,\n    amount: i128,\n    live_until_ledger: u32,\n) {\n    let allowance = AllowanceValue {\n        amount,\n        live_until_ledger,\n    };\n\n    if amount > 0 && live_until_ledger < e.ledger().sequence() {\n        panic!(\"live_until_ledger is less than ledger seq when amount > 0\")\n    }\n\n    let key = DataKey::Allowance(AllowanceDataKey { from, spender });\n    e.storage().temporary().set(&key.clone(), &allowance);\n\n    if amount > 0 {\n        let live_for = live_until_ledger\n            .checked_sub(e.ledger().sequence())\n            .unwrap();\n\n        e.storage().temporary().extend_ttl(&key, live_for, live_for)\n    }\n}\n\npub fn spend_allowance(e: &Env, from: Address, spender: Address, amount: i128) {\n    let allowance = read_allowance(e, from.clone(), spender.clone());\n    if allowance.amount < amount {\n        panic!(\"insufficient allowance\");\n    }\n    if amount > 0 {\n        write_allowance(\n            e,\n            from,\n            spender,\n            allowance.amount - amount,\n            allowance.live_until_ledger,\n        );\n    }\n}\n",
+        "balance.rs": "use crate::storage_types::{DataKey, BALANCE_BUMP_AMOUNT, BALANCE_LIFETIME_THRESHOLD};\nuse soroban_sdk::{Address, Env};\n\npub fn read_balance(e: &Env, addr: Address) -> i128 {\n    let key = DataKey::Balance(addr);\n    if let Some(balance) = e.storage().persistent().get::<DataKey, i128>(&key) {\n        e.storage()\n            .persistent()\n            .extend_ttl(&key, BALANCE_LIFETIME_THRESHOLD, BALANCE_BUMP_AMOUNT);\n        balance\n    } else {\n        0\n    }\n}\n\nfn write_balance(e: &Env, addr: Address, amount: i128) {\n    let key = DataKey::Balance(addr);\n    e.storage().persistent().set(&key, &amount);\n    e.storage()\n        .persistent()\n        .extend_ttl(&key, BALANCE_LIFETIME_THRESHOLD, BALANCE_BUMP_AMOUNT);\n}\n\npub fn receive_balance(e: &Env, addr: Address, amount: i128) {\n    let balance = read_balance(e, addr.clone());\n    write_balance(e, addr, balance + amount);\n}\n\npub fn spend_balance(e: &Env, addr: Address, amount: i128) {\n    let balance = read_balance(e, addr.clone());\n    if balance < amount {\n        panic!(\"insufficient balance\");\n    }\n    write_balance(e, addr, balance - amount);\n}\n",
+        "contract.rs": "//! This contract demonstrates a sample implementation of the Soroban token\n//! interface.\nuse crate::admin::{read_administrator, write_administrator};\nuse crate::allowance::{read_allowance, spend_allowance, write_allowance};\nuse crate::balance::{read_balance, receive_balance, spend_balance};\nuse crate::metadata::{read_decimal, read_name, read_symbol, write_metadata};\n#[cfg(test)]\nuse crate::storage_types::{AllowanceDataKey, AllowanceValue, DataKey};\nuse crate::storage_types::{INSTANCE_BUMP_AMOUNT, INSTANCE_LIFETIME_THRESHOLD};\nuse soroban_sdk::{\n    contract, contractevent, contractimpl, token::TokenInterface, Address, Env, MuxedAddress,\n    String,\n};\nuse soroban_token_sdk::events;\nuse soroban_token_sdk::metadata::TokenMetadata;\n\nfn check_nonnegative_amount(amount: i128) {\n    if amount < 0 {\n        panic!(\"negative amount is not allowed: {}\", amount)\n    }\n}\n\n#[contract]\npub struct Token;\n\n// SetAdmin is not a standardized token event, so we just define a custom event\n// for our token.\n#[contractevent(data_format = \"single-value\")]\npub struct SetAdmin {\n    #[topic]\n    admin: Address,\n    new_admin: Address,\n}\n\n#[contractimpl]\nimpl Token {\n    pub fn __constructor(e: Env, admin: Address, decimal: u32, name: String, symbol: String) {\n        if decimal > 18 {\n            panic!(\"Decimal must not be greater than 18\");\n        }\n        write_administrator(&e, &admin);\n        write_metadata(\n            &e,\n            TokenMetadata {\n                decimal,\n                name,\n                symbol,\n            },\n        )\n    }\n\n    pub fn mint(e: Env, to: Address, amount: i128) {\n        check_nonnegative_amount(amount);\n        let admin = read_administrator(&e);\n        admin.require_auth();\n\n        e.storage()\n            .instance()\n            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);\n\n        receive_balance(&e, to.clone(), amount);\n        events::MintWithAmountOnly { to, amount }.publish(&e);\n    }\n\n    pub fn set_admin(e: Env, new_admin: Address) {\n        let admin = read_administrator(&e);\n        admin.require_auth();\n\n        e.storage()\n            .instance()\n            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);\n\n        write_administrator(&e, &new_admin);\n        SetAdmin { admin, new_admin }.publish(&e);\n    }\n\n    #[cfg(test)]\n    pub fn get_allowance(e: Env, from: Address, spender: Address) -> Option<AllowanceValue> {\n        let key = DataKey::Allowance(AllowanceDataKey { from, spender });\n        let allowance = e.storage().temporary().get::<_, AllowanceValue>(&key);\n        allowance\n    }\n}\n\n#[contractimpl(contracttrait)]\nimpl TokenInterface for Token {\n    fn allowance(e: Env, from: Address, spender: Address) -> i128 {\n        e.storage()\n            .instance()\n            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);\n        read_allowance(&e, from, spender).amount\n    }\n\n    fn approve(e: Env, from: Address, spender: Address, amount: i128, live_until_ledger: u32) {\n        from.require_auth();\n\n        check_nonnegative_amount(amount);\n\n        e.storage()\n            .instance()\n            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);\n\n        write_allowance(&e, from.clone(), spender.clone(), amount, live_until_ledger);\n        events::Approve {\n            from,\n            spender,\n            amount,\n            live_until_ledger,\n        }\n        .publish(&e);\n    }\n\n    fn balance(e: Env, id: Address) -> i128 {\n        e.storage()\n            .instance()\n            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);\n        read_balance(&e, id)\n    }\n\n    fn transfer(e: Env, from: Address, to_muxed: MuxedAddress, amount: i128) {\n        from.require_auth();\n\n        check_nonnegative_amount(amount);\n\n        e.storage()\n            .instance()\n            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);\n\n        spend_balance(&e, from.clone(), amount);\n        let to: Address = to_muxed.address();\n        receive_balance(&e, to.clone(), amount);\n        events::Transfer {\n            from,\n            to,\n            to_muxed_id: to_muxed.id(),\n            amount,\n        }\n        .publish(&e);\n    }\n\n    fn transfer_from(e: Env, spender: Address, from: Address, to: Address, amount: i128) {\n        spender.require_auth();\n\n        check_nonnegative_amount(amount);\n\n        e.storage()\n            .instance()\n            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);\n\n        spend_allowance(&e, from.clone(), spender, amount);\n        spend_balance(&e, from.clone(), amount);\n        receive_balance(&e, to.clone(), amount);\n        events::Transfer {\n            from,\n            to,\n            // `transfer_from` does not support muxed destination.\n            to_muxed_id: None,\n            amount,\n        }\n        .publish(&e);\n    }\n\n    fn burn(e: Env, from: Address, amount: i128) {\n        from.require_auth();\n\n        check_nonnegative_amount(amount);\n\n        e.storage()\n            .instance()\n            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);\n\n        spend_balance(&e, from.clone(), amount);\n        events::Burn { from, amount }.publish(&e);\n    }\n\n    fn burn_from(e: Env, spender: Address, from: Address, amount: i128) {\n        spender.require_auth();\n\n        check_nonnegative_amount(amount);\n\n        e.storage()\n            .instance()\n            .extend_ttl(INSTANCE_LIFETIME_THRESHOLD, INSTANCE_BUMP_AMOUNT);\n\n        spend_allowance(&e, from.clone(), spender, amount);\n        spend_balance(&e, from.clone(), amount);\n        events::Burn { from, amount }.publish(&e);\n    }\n\n    fn decimals(e: Env) -> u32 {\n        read_decimal(&e)\n    }\n\n    fn name(e: Env) -> String {\n        read_name(&e)\n    }\n\n    fn symbol(e: Env) -> String {\n        read_symbol(&e)\n    }\n}\n",
+        "metadata.rs": "use soroban_sdk::{Env, String};\nuse soroban_token_sdk::{metadata::TokenMetadata, TokenUtils};\n\npub fn read_decimal(e: &Env) -> u32 {\n    let util = TokenUtils::new(e);\n    util.metadata().get_metadata().decimal\n}\n\npub fn read_name(e: &Env) -> String {\n    let util = TokenUtils::new(e);\n    util.metadata().get_metadata().name\n}\n\npub fn read_symbol(e: &Env) -> String {\n    let util = TokenUtils::new(e);\n    util.metadata().get_metadata().symbol\n}\n\npub fn write_metadata(e: &Env, metadata: TokenMetadata) {\n    let util = TokenUtils::new(e);\n    util.metadata().set_metadata(&metadata);\n}\n",
+        "storage_types.rs": "use soroban_sdk::{contracttype, Address};\n\npub(crate) const DAY_IN_LEDGERS: u32 = 17280;\npub(crate) const INSTANCE_BUMP_AMOUNT: u32 = 7 * DAY_IN_LEDGERS;\npub(crate) const INSTANCE_LIFETIME_THRESHOLD: u32 = INSTANCE_BUMP_AMOUNT - DAY_IN_LEDGERS;\n\npub(crate) const BALANCE_BUMP_AMOUNT: u32 = 30 * DAY_IN_LEDGERS;\npub(crate) const BALANCE_LIFETIME_THRESHOLD: u32 = BALANCE_BUMP_AMOUNT - DAY_IN_LEDGERS;\n\n#[derive(Clone)]\n#[contracttype]\npub struct AllowanceDataKey {\n    pub from: Address,\n    pub spender: Address,\n}\n\n#[contracttype]\npub struct AllowanceValue {\n    pub amount: i128,\n    pub live_until_ledger: u32,\n}\n\n#[derive(Clone)]\n#[contracttype]\npub enum DataKey {\n    Allowance(AllowanceDataKey),\n    Balance(Address),\n    State(Address),\n    Admin,\n}\n"
+      }
+    }
+  },
+  "revision": "53536cff84f45f2a436f00afd3a9e7eb208cc783",
+  "summary": {
+    "modules": "53.5%",
+    "cpu": "19.0%",
+    "lines": "57.2%"
+  }
+}

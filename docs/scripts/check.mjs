@@ -16,7 +16,7 @@ let checked = 0, tested = 0, rejected = 0;
 let reference = '';
 
 try {
-  for (const path of globSync('src/content/docs/**/*.md')) {
+  for (const path of globSync('src/content/docs/**/*.md{,x}')) {
     const text = readFileSync(path, 'utf8');
     if (path.includes('/library/')) reference += text;
     visit(parser.parse(text), 'code', node => {

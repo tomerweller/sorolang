@@ -1,0 +1,41 @@
+---
+title: Soro vs. Rust
+tableOfContents: false
+description: Compare contract source, optimized WebAssembly size and execution resources on the Soroban host.
+---
+
+import Highlights from '../../components/Highlights.astro'
+import Samples from '../../components/Samples.astro'
+import Explorer from '../../components/Explorer.astro'
+
+How much code do you write, how much WebAssembly do you deploy, and how much work does each call do? We ran both languages’ compiled contracts on the same Soroban host.
+
+<Highlights />
+
+These are median reductions relative to Rust. CPU instructions measure modeled execution work, not network fees or elapsed time.
+
+## Compare contracts
+
+Choose a contract to see its source and measurements. Gray bars show Rust, teal bars show Soro. Each row scales to its larger value.
+
+<Samples />
+
+## Benchmark explorer
+
+Choose a metric, then select a column heading to sort. The change is relative to Rust. A positive change means Soro used **more** of that resource.
+
+<Explorer />
+
+## How to read the results
+
+The counter and liquidity pool show why file size alone cannot predict execution cost. Both have smaller WASM in Soro, but the pool’s swap uses slightly **more** CPU instructions. Deposit and withdrawal use fewer. Compare the operations your users call most often.
+
+## Methodology
+
+- **Execution.** Both implementations run as WASM on Soroban host 30.0.1 with SDK 30.0.0. The paired scenarios check selected results, ledger state, events and authorization traces where applicable. They do not prove equivalence for all inputs.
+- **Module size.** We count complete files including custom sections. Rust uses the Stellar CLI optimizer and locked dependencies. Soro emits WASM directly. Each deployable module counts once, including both contracts in a caller/callee pair.
+- **Source.** We count nonblank lines of contract and helper code after removing line comments, separate test files and test module declarations. Paired scenarios count both contracts together. The source panels retain comments and blank lines. Formatting and implementation choices affect the counts; fewer lines do not establish readability.
+- **Resources.** Each operation contributes once, even when several operations belong to one contract. CPU and memory are host estimates. Reads combine memory and disk entries. A final-call measurement covers only the last invocation in that scenario, not the setup. Unmetered operations are omitted.
+- **Percentages.** Each pair is compared before taking the median. The headline reduction is the median of `(Rust − Soro) / Rust`, not the change in the sum of all measurements. Equal zero counts are shown as unchanged.
+
+[Reproduce the measurements](https://github.com/tomerweller/sorolang/blob/main/conformance/README.md) · [View the full report](https://github.com/tomerweller/sorolang/blob/main/conformance/RESULTS.md) · [Inspect the test inputs](https://github.com/tomerweller/sorolang/blob/main/tests/conformance.rs)

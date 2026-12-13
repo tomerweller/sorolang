@@ -33,6 +33,7 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 | --- | --- |
 | `wide(u32)`, `wide(u64) → i128` | Widen an unsigned integer |
 | `as_u64(i128) → u64` | Trap outside the unsigned 64-bit range |
+| `as_u128(i128) → u128` | Convert a nonnegative amount; negative values trap |
 | `plus_seconds(u64, u32) → u64` | Checked timestamp addition |
 | `mul_div(i128, i128, i128) → i128` | Multiply in `i256`, divide by the third operand and narrow |
 | `mul_rem(i128, i128, i128) → i128` | Euclidean remainder of the wide product |
@@ -85,6 +86,7 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | `delegated_signers() → Vec<Address>` | Read delegates during account authentication |
 | `delegate_auth(Address)` | Delegate the current account check |
 | `deploy(Bytes32, Bytes32, Vec<Val>) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a `Tuple` as the third argument |
+| `deployed_address(Bytes32) → Address` | Predict the address for this deployer and salt without deploying |
 | `upgrade(Bytes32)` | Schedule replacement of this contract's WASM by hash |
 | `log("message", T)` | Log a literal message with one diagnostic value |
 

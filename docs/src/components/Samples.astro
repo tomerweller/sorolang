@@ -1,0 +1,81 @@
+---
+import { Tabs, TabItem, Code } from '@astrojs/starlight/components';
+import { examples, lines, modules, operations, revision } from '../../../conformance/benchmarks.json';
+import { readFileSync } from 'node:fs';
+import { names, labels, change, percent, number } from './benchmarks';
+
+const selections = [
+  ['increment', 'last'], ['token', 'transfer'], ['atomic_swap', 'swap'],
+  ['liquidity_pool', 'swap'], ['timelock', 'claim'],
+] as const;
+const upstream = `https://github.com/stellar/soroban-examples/tree/${revision}`;
+---
+<Tabs>
+  {selections.map(([key, operation]) => {
+    const sample = examples[key];
+    const rust = Object.entries(sample.rust).map(([file, code]) =>
+      Object.keys(sample.rust).length === 1 ? code : `// ${file}\n${code}`
+    ).join('\n');
+    const calls: Record<string, typeof operations.increment.last> = operations[key];
+    const measures = {
+      modules: modules[key], lines: lines[key],
+      ...calls[operation],
+    };
+    return <TabItem label={names[key]}>
+      <div class="not-content sample">
+        <div class="source-pair" data-pagefind-ignore>
+          <section>
+            <header><b>Rust</b><span>{lines[key][1]} lines</span></header>
+            <Code code={rust.trimEnd()} lang="rust" wrap />
+          </section>
+          <section>
+            <header><b>Soro</b><span>{lines[key][0]} lines</span></header>
+            <Code code={readFileSync(`../examples/${sample.soro}`, 'utf8').trimEnd()} lang="soro" wrap />
+          </section>
+        </div>
+        <p>Execution: <code>{operation === 'last' ? 'increment' : operation}</code> · <a href={`${upstream}/${key}/src`}>Original Rust source ↗</a></p>
+        <div class="metrics">
+          <div class="row legend"><b>Metric</b><span></span><b>Rust</b><b>Soro</b><b>Change</b></div>
+          {Object.entries(measures).map(([metric, values]) => {
+            const [s, r] = values;
+            const max = Math.max(s, r, 1);
+            return <div class="row">
+              <span>{labels[metric as keyof typeof labels]}</span>
+              <span class="bars" aria-hidden="true">
+                <i style={`width:${100*r/max}%`}></i>
+                <i style={`width:${100*s/max}%`}></i>
+              </span>
+              <span>{number(r)}</span><span>{number(s)}</span>
+              <b class:list={{saving: s < r}}>{percent(change(values))}</b>
+            </div>;
+          })}
+        </div>
+      </div>
+    </TabItem>;
+  })}
+</Tabs>
+<small>Rust examples from <a href={upstream}>Stellar’s Soroban examples</a> · <a href={`${import.meta.env.BASE_URL}/soroban-examples-LICENSE.txt`}>Apache 2.0 license</a>. For the token, the Rust panel combines the production files with filename comments.</small>
+<style>
+  :global(:root:has(.sample)) { --sl-content-width: 65rem; }
+  .source-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+  header { display: flex; justify-content: space-between; padding: .5rem .3rem; border-top: 3px solid var(--sl-color-gray-3); }
+  section:last-child header { border-color: var(--sl-color-text-accent); }
+  header span, p, small { font-size: .87rem; }
+  .sample :global(pre) { max-height: 23rem; overflow: auto; font-size: .81rem; }
+  .sample p { margin-block: 1rem; }
+  .row {
+    display: grid; align-items: center; grid-template-columns: 9rem 1fr repeat(2, 6rem) 4.8rem;
+    gap: .7rem; border-bottom: 1px solid var(--sl-color-hairline);
+    font-variant-numeric: tabular-nums; padding-block: .48rem; font-size: .91rem; text-align: right;
+  }
+  .row > :first-child { text-align: left; }
+  .saving, section:last-child b, .legend b:nth-child(4) { color: var(--sl-color-text-accent); }
+  .bars { display: grid; gap: .22rem; }
+  i { display: block; height: .45rem; background: var(--sl-color-gray-3); border-radius: .12rem; }
+  i + i { background: var(--sl-color-text-accent); }
+  @media (max-width: 50rem) {
+    .source-pair { grid-template-columns: minmax(0, 1fr); }
+    .row { grid-template-columns: 1fr repeat(2, 5.2em) 4em; font-size: .8rem; gap: .3rem; }
+    .row > :nth-child(2) { display: none; }
+  }
+</style>

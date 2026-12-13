@@ -37,8 +37,8 @@ contract Quotes {
 }
 ```
 
-Each case must appear exactly once. Bindings are local to their arm and all arms must produce the same type. A bare `Tagged => 0i128` would ignore both fields. There is no wildcard arm. Union declarations describe ABI data; the compiler does not provide general union constructors.
+Each case must appear exactly once. Bindings are local to their arm and all arms must produce the same type. A bare `Tagged => 0i128` would ignore both fields. There is no wildcard arm. Construct a case with its qualified name and typed payload, for example `Quote.Tagged('USD', 5i128)`.
 
 ## Numeric enums
 
-`enum Rank: u32 { Low = 1, High = 2 }` declares explicit, unique numeric discriminants. These are pass-through ABI types, not fieldless enums for `match`. Use `enum Rank { Low, High }` when you need to branch on named cases.
+`enum Rank: u32 { Low = 1, High = 2 }` declares explicit, unique numeric discriminants. Refer to a value as `Rank.Low`. Use `enum Rank { Low, High }` when you need to branch on named cases with `match`.

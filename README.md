@@ -2,6 +2,15 @@
 
 A small, statically typed language for writing Stellar smart contracts. Soro targets Soroban WebAssembly directly. Rust is the compiler implementation language, not an intermediate output.
 
+<!-- benchmarks -->
+| Smaller WASM | Fewer CPU instructions | Fewer source lines |
+| ---: | ---: | ---: |
+| **53.5%** | **19.0%** | **57.2%** |
+
+Median reductions against optimized Soroban Rust across 19 modules, 19 metered operations and 16 source comparisons.
+[Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
+<!-- /benchmarks -->
+
 ```soro
 contract Tallies {
     persistent totals[Address]: u32 key 'Counter'
@@ -45,7 +54,7 @@ The embedded runner currently handles zero-argument deployment and `u32`, `i128`
 
 ## Results
 
-All 16 paired scenarios ran on the official host against pinned Rust reference WASM. Soro produced smaller modules in **19 of 19** comparisons (median reduction **53.5%**). Across 19 metered operations median modeled CPU was **81.0%** of Rust. See [measurements](conformance/RESULTS.md) and [reproduction instructions](conformance/README.md) for scope.
+We run both languages' WASM on the official Soroban host and compare the results of selected calls. See the [per-operation measurements](conformance/RESULTS.md) for CPU, memory and ledger access. Modeled instructions measure execution work, not transaction fees or elapsed time.
 
 The upstream SDK test replay tracks [Stellar examples](conformance/stellar-tests.txt) and [OpenZeppelin examples](conformance/oz-tests.txt) by crate and test name. `PENDING` marks unported examples.
 

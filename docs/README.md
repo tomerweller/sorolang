@@ -41,6 +41,17 @@ The API check covers presence, not the semantics of handwritten prose.
 `src/soro.tmLanguage.json` supplies the TextMate grammar. The site adds
 compiler-derived built-in scopes and Ledger Ink token colors for both themes.
 
+## Updating Soro vs. Rust
+
+Follow the [benchmark instructions](../conformance/README.md) to rebuild
+the pinned modules and run `python3 conformance/report.py` from the repository
+root. Commit the resulting `conformance/RESULTS.md`, `conformance/benchmarks.json`,
+README table and Rust examples license together. CI regenerates and compares
+these files. The site builds from this snapshot without fetching upstream code.
+The five Rust examples are from Stellar's Apache-2.0-licensed
+[soroban-examples](https://github.com/stellar/soroban-examples); the JSON
+records the revision, and the site links to the corresponding sources.
+
 ## Publishing
 
 The **Soro Reference** workflow compiles the CLI, checks the examples and

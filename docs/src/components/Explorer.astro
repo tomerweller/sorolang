@@ -1,0 +1,80 @@
+---
+import { labels, rows, number, percent, change } from './benchmarks';
+const metrics = Object.keys(labels) as (keyof typeof labels)[];
+---
+<soro-explorer class="not-content">
+  <label>Metric
+    <select>
+      {metrics.map(metric => <option value={metric}>{labels[metric]}</option>)}
+    </select>
+  </label>
+  {metrics.map(metric => (
+    <div class="scroll" data-metric={metric} hidden={metric !== 'modules'}>
+      <table>
+        <caption>{labels[metric]} · {rows(metric).length} comparisons</caption>
+        <thead><tr>
+          {['Contract', 'Rust', 'Soro', 'Change'].map(title => <th scope="col"><button>{title}</button></th>)}
+        </tr></thead>
+        <tbody>
+          {rows(metric).map(({name, values}) => (
+            <tr>
+              <th scope="row">{name}</th>
+              <td data-value={values[1]}>{number(values[1])}</td>
+              <td data-value={values[0]}>{number(values[0])}</td>
+              <td data-value={change(values)} class:list={{saving: change(values) < 0}}>{percent(change(values))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ))}
+</soro-explorer>
+<script>
+  customElements.define('soro-explorer', class extends HTMLElement {
+    connectedCallback() {
+      const select = this.querySelector('select')!;
+      const update = () => {
+        for (const pane of this.querySelectorAll<HTMLElement>('[data-metric]')) {
+          pane.hidden = pane.dataset.metric !== select.value;
+        }
+      };
+      select.onchange = update;
+      update();
+      for (const table of this.querySelectorAll('table')) {
+        const headers = table.tHead!.rows[0].cells;
+        const body = table.tBodies[0];
+        for (const header of headers) {
+          header.querySelector('button')!.onclick = () => {
+            const index = header.cellIndex;
+            const ascending = header.getAttribute('aria-sort') !== 'ascending';
+            for (const cell of headers) cell.removeAttribute('aria-sort');
+            header.setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+            const ordered = Array.from(body.rows).sort((a, b) => {
+              const x = a.cells[index], y = b.cells[index];
+              const diff = index ? Number(x.dataset.value) - Number(y.dataset.value)
+                : x.textContent!.localeCompare(y.textContent!);
+              return ascending ? diff : -diff;
+            });
+            body.append(...ordered);
+          };
+        }
+      }
+    }
+  });
+</script>
+<style>
+  soro-explorer { display: block; margin-block: 1rem; }
+  select { margin-inline-start: .5rem; border: 1px solid var(--sl-color-gray-4); padding: .45rem; background: var(--sl-color-bg); color: inherit; border-radius: .4rem; font: inherit; }
+  .scroll { overflow-x: auto; }
+  .scroll[hidden] { display: none; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .92rem; }
+  caption { text-align: left; font-size: .85rem; margin-block: .7rem; }
+  th, td { font-weight: 400; text-align: right; padding: .48rem; border-bottom: 1px solid var(--sl-color-hairline); white-space: nowrap; }
+  th:first-child { text-align: left; }
+  button { background: none; padding: .3rem 0; border: 0; cursor: pointer; font: inherit; font-weight: 600; color: var(--sl-color-white); }
+  button::after { content: ' ↕'; }
+  [aria-sort=ascending] button::after { content: ' ↑'; }
+  [aria-sort=descending] button::after { content: ' ↓'; }
+  .saving, button:hover { color: var(--sl-color-text-accent); }
+  tbody tr:hover { background: var(--sl-color-accent-low); }
+</style>

@@ -1,0 +1,41 @@
+import data from '../../../conformance/benchmarks.json';
+
+export const labels = {
+  modules: 'WASM bytes', lines: 'Source lines', cpu: 'CPU instructions',
+  memory: 'Memory bytes', reads: 'Ledger reads', writes: 'Ledger writes',
+};
+export const names = {
+  account: 'Custom account', atomic_multiswap: 'Atomic multiswap', atomic_swap: 'Atomic swap',
+  auth: 'Authorization', contract: 'Deployed child', contract_a: 'Callee', contract_b: 'Caller',
+  custom_types: 'Custom types', deployer: 'Deployer', errors: 'Errors', events: 'Events',
+  hello_world: 'Hello world', increment: 'Counter', liquidity_pool: 'Liquidity pool',
+  new_contract: 'Upgrade · new', old_contract: 'Upgrade · original', timelock: 'Timelock',
+  token: 'Token', ttl: 'Storage TTL',
+};
+export const number = (n: number) => n.toLocaleString('en-US');
+export const change = ([soro, rust]: number[]) => rust ? (soro / rust - 1) * 100 : soro ? Infinity : 0;
+export const percent = (n: number) => !Number.isFinite(n) ? '—'
+  : n === 0 ? '0%' : `${n > 0 ? '+' : '−'}${Math.abs(n).toFixed(1)}%`;
+
+type Metric = keyof typeof labels;
+type Case = keyof typeof names;
+const pairs = {contract_b: 'Caller + callee', deployer: 'Deployer + child', old_contract: 'Upgrade pair'};
+const last = {
+  auth: 'increment', contract_b: 'add_with', custom_types: 'get_state', errors: 'increment (rejected)',
+  events: 'increment', hello_world: 'hello', increment: 'increment', ttl: 'final check',
+};
+
+export function rows(metric: Metric) {
+  if (metric === 'modules' || metric === 'lines') {
+    return Object.entries(data[metric]).map(([key, values]) => ({
+      name: metric === 'lines' && key in pairs ? pairs[key as keyof typeof pairs] : names[key as Case],
+      values,
+    }));
+  }
+  return Object.entries(data.operations).flatMap(([key, calls]) =>
+    Object.entries(calls).map(([op, stats]) => ({
+      name: `${names[key as Case]} · ${op === 'last' ? last[key as keyof typeof last] : op}`,
+      values: stats[metric],
+    }))
+  );
+}

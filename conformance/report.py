@@ -1,4 +1,5 @@
 """Fail on any differential mismatch; publish paired metrics only after success."""
+import json
 import os
 import re
 from pathlib import Path
@@ -18,6 +19,7 @@ print(test.stdout)
 test.check_returncode()
 assert "16 passed" in test.stdout
 metrics = {}
+data = {"modules": {}, "lines": {}, "operations": {}, "examples": {}}
 for line in test.stdout.splitlines():
     if "MEASURE," in line:
         case, op, lang, *ns = line.split("MEASURE,")[1].split(",")
@@ -56,6 +58,9 @@ ratios = [[], [], []]
 seen = set()
 for (case, op), langs in sorted(metrics.items()):
     a, b = langs["soro"], langs["rust"]
+    data["operations"].setdefault(case, {})[op] = {
+        key: [x, y] for key, x, y in zip(("cpu", "memory", "reads", "writes"), a[1:], b[1:], strict=True)
+    }
     report.append(f"| {case} | {op} | " + " | ".join(pair(x,y) for x,y in zip(a,b)) + " |")
     for i in range(3):
         if i or case not in seen:
@@ -76,9 +81,16 @@ for case in sorted(seen | {"account","deployer","old_contract"}):
         "old_contract":["upgradeable_contract/old_contract","upgradeable_contract/new_contract"],
     }.get(case,[case])
     names = {"auth":"tallies","increment":"counter","atomic_swap":"swap","token":"reference_token"}
-    rust = [p for d in upstream for p in (src/d/"src").glob("*.rs") if not p.name.startswith("test")]
+    rust = sorted((p for d in upstream for p in (src/d/"src").glob("*.rs") if not p.name.startswith("test")),
+                  key=lambda p: (p.name != "lib.rs", p.name))
     soro = [project/"examples"/(names.get(Path(d).name,Path(d).name)+".soro") for d in upstream]
     a,b = size(soro),size(rust)
+    data["lines"][case] = [a[0], b[0]]
+    if case in {"increment", "atomic_swap", "token", "liquidity_pool", "timelock"}:
+        data["examples"][case] = {
+            "soro": soro[0].name,
+            "rust": {path.name: path.read_text() for path in rust},
+        }
     line_delta.append(1-a[0]/b[0])
     token_delta.append(1-a[1]/b[1])
     report.append(f"| {case} | {pair(a[0],b[0])} | {pair(a[1],b[1])} |")
@@ -97,9 +109,33 @@ for case in sorted(seen | {"account","deployer","contract","contract_a","old_con
     if s > r:
         raise SystemExit(f"{case}: {s} bytes exceeds optimized SDK reference {r}")
     sizes.append((s,r))
+    data["modules"][case] = [s, r]
     report.append(f"| {case} | {s:,} | {r:,} | {100*(s/r-1):+.1f}% |")
 s,r = map(sum,zip(*sizes))
 report += ["",f"Soro is smaller in **{sum(a<b for a,b in sizes)} of {len(sizes)}** pairs. "
     f"Median reduction **{ratio(median(1-a/b for a,b in sizes))}**. "
     f"Summing files: **{s:,} vs {r:,} bytes** ({ratio(1-s/r)} smaller)."]
 Path("conformance/RESULTS.md").write_text("\n".join(report)+"\n")
+
+# The docs build is offline: include the exact Rust sources used for the five comparisons.
+data["revision"] = subprocess.check_output(["git", "-C", src, "rev-parse", "HEAD"], text=True).strip()
+data["summary"] = {
+    "modules": ratio(median(1 - a/b for a,b in sizes)),
+    "cpu": ratio(1 - median(ratios[1])),
+    "lines": ratio(median(line_delta)),
+}
+Path("conformance/benchmarks.json").write_text(json.dumps(data, indent=2) + "\n")
+Path("docs/public/soroban-examples-LICENSE.txt").write_bytes((src / "LICENSE").read_bytes())
+
+readme = Path("README.md")
+start, end = "<!-- benchmarks -->", "<!-- /benchmarks -->"
+before, rest = readme.read_text().split(start)
+_, after = rest.split(end)
+readme.write_text(before + start + """
+| Smaller WASM | Fewer CPU instructions | Fewer source lines |
+| ---: | ---: | ---: |
+| **{modules}** | **{cpu}** | **{lines}** |
+""".format(**data["summary"]) + f"""
+Median reductions against optimized Soroban Rust across {len(sizes)} modules, {len(metrics)} metered operations and {len(line_delta)} source comparisons.
+[Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
+""" + end + after)

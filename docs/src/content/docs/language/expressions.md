@@ -31,7 +31,7 @@ From tightest to loosest. Binary operators within a row associate to the left. P
 | `&&` | Evaluate the right operand only if the left is true |
 | `\|\|` | Evaluate the right operand only if the left is false |
 
-Arithmetic requires two `u32`, two `i32` or two `i128` operands. Overflow, unsigned underflow and division by zero trap. `??` applies to a storage location, not an arbitrary option. Write `(count ?? 0) + 1`: `count ?? 0 + 1` adds only in the fallback.
+Arithmetic requires matching `u32`, `i32`, `u128` or `i128` operands. Overflow, unsigned underflow and division by zero trap. Options support only `==` and `!=`. `??` applies to a storage location, not an arbitrary option. Write `(count ?? 0) + 1`: `count ?? 0 + 1` adds only in the fallback.
 
 ## Branching and repetition
 
