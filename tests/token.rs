@@ -9,7 +9,7 @@ fn rust_client_exercises_sep41() {
     let e = Env::default();
     let alice = Address::generate(&e);
     let bob = Address::generate(&e);
-    let wasm = soro::compile(include_str!("../examples/token.soro")).unwrap();
+    let wasm = soro::compile(include_str!("../examples/token/token.soro")).unwrap();
     let id = e.register(wasm.as_slice(), (&alice, 1000i128));
     let token = TokenClient::new(&e, &id);
     assert_eq!(token.name(), String::from_str(&e, "Soro Dollar"));

@@ -1,0 +1,14 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/upgradeable_contract/old_contract
+test "upgradeable_contract/old_contract::test::test" {
+    mock_auth()
+    assert init(address(1)) == unit
+    assert version() == 1
+    assert upgrade(wasm_hash("new_contract.soro")) == unit
+    assert auths() == vec(vec(address(1), vec(self, 'upgrade', vec(wasm_hash("new_contract.soro")), vec())))
+    assert version() == 2
+    assert new_v2_fn() == 1010101
+    assert fails(upgrade(wasm_hash("new_contract.soro"))) == xdr("000000020000000100000006")
+    assert handle_upgrade() == unit
+    assert upgrade(wasm_hash("new_contract.soro")) == unit
+    assert auths() == vec(vec(address(1), vec(self, 'upgrade', vec(wasm_hash("new_contract.soro")), vec())))
+}

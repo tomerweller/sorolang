@@ -1,10 +1,10 @@
-examples/confidential/allowlist-policy	openzeppelin/allowlist_policy.soro	5
+examples/confidential/allowlist-policy	openzeppelin/confidential/allowlist_policy.soro	5
   test::allow_and_disallow_round_trip
   test::allow_by_non_manager_panics - should panic
   test::disallow_by_non_manager_panics - should panic
   test::is_authorized_follows_membership_for_every_token
   test::repeated_allow_and_disallow_are_no_ops
-examples/confidential/auditor	openzeppelin/auditor.soro	10
+examples/confidential/auditor	openzeppelin/confidential/auditor.soro	10
   test::get_unknown_id_panics - should panic
   test::register_and_get_key_works
   test::register_by_non_manager_panics - should panic
@@ -15,7 +15,7 @@ examples/confidential/auditor	openzeppelin/auditor.soro	10
   test::register_off_curve_panics - should panic
   test::rotate_key_works
   test::rotate_unknown_id_panics - should panic
-examples/confidential/compliant-token	openzeppelin/compliant_token.soro	113
+examples/confidential/compliant-token	openzeppelin/confidential/compliant_token.soro	113
   package::compliance::test::all_three_gates_pass_together
   package::compliance::test::clawback_advances_the_nonce
   package::compliance::test::clawback_freeze_check_precedes_registration_check - should panic
@@ -129,7 +129,7 @@ examples/confidential/compliant-token	openzeppelin/compliant_token.soro	113
   test::set_spender_to_denied_spender_fails - should panic
   test::unfreeze_restores_a_frozen_account
   test::unlisted_account_cannot_register - should panic
-examples/confidential/factory	openzeppelin/confidential_factory.soro	7
+examples/confidential/factory	openzeppelin/confidential/confidential_factory.soro	7
   test::a_different_salt_yields_a_new_address
   test::deploy_allowlist_and_token_returns_the_predicted_addresses
   test::deploy_allowlist_returns_the_predicted_address
@@ -138,13 +138,13 @@ examples/confidential/factory	openzeppelin/confidential_factory.soro	7
   test::repeating_a_deploy_fails
   test::token_is_gated_by_the_allowlist_deployed_alongside_it
 examples/confidential/verifier	PENDING
-examples/fee-forwarder-permissioned	openzeppelin/fee_forwarder_permissioned.soro	2
+examples/fee-forwarder-permissioned	openzeppelin/fee_forwarder_permissioned/fee_forwarder_permissioned.soro	2
   test::forward_basic
   test::forward_two_subinvokes
-examples/fee-forwarder-permissionless	openzeppelin/fee_forwarder_permissionless.soro	2
+examples/fee-forwarder-permissionless	openzeppelin/fee_forwarder_permissionless/fee_forwarder_permissionless.soro	2
   test::forward_basic
   test::forward_two_subinvokes
-examples/fungible-allowlist	openzeppelin/fungible_allowlist.soro	9
+examples/fungible-allowlist	openzeppelin/fungible_allowlist/fungible_allowlist.soro	9
   test::allowlist_approve_override_works
   test::allowlist_transfer_from_override_works
   test::burn_allowed_account_works
@@ -154,7 +154,7 @@ examples/fungible-allowlist	openzeppelin/fungible_allowlist.soro	9
   test::cannot_transfer_after_disallow - should panic
   test::cannot_transfer_before_allow - should panic
   test::transfer_to_allowed_account_works
-examples/fungible-blocklist	openzeppelin/fungible_blocklist.soro	10
+examples/fungible-blocklist	openzeppelin/fungible_blocklist/fungible_blocklist.soro	10
   test::block_unblock_works
   test::blocked_user_cannot_approve - should panic
   test::blocked_user_cannot_burn - should panic
@@ -165,14 +165,14 @@ examples/fungible-blocklist	openzeppelin/fungible_blocklist.soro	10
   test::cannot_burn_from_blocked_account - should panic
   test::transfer_from_blocked_user - should panic
   test::transfer_from_to_blocked_user - should panic
-examples/fungible-capped	openzeppelin/fungible_capped.soro	5
+examples/fungible-capped	openzeppelin/fungible_capped/fungible_capped.soro	5
   test::mint_exact_cap
   test::mint_exceeds_cap - should panic
   test::mint_multiple_exceeds_cap - should panic
   test::mint_under_cap
   test::test_token_interface
-examples/fungible-governor/governor	openzeppelin/governor.soro	dependency
-examples/fungible-governor/token	openzeppelin/governance_token.soro	15
+examples/fungible-governor/governor	openzeppelin/governance/governor.soro	dependency
+examples/fungible-governor/token	openzeppelin/governance/governance_token.soro	15
   test::abstain_votes_count_toward_quorum
   test::cancel_proposal
   test::cannot_vote_after_voting_ends - should panic
@@ -188,20 +188,20 @@ examples/fungible-governor/token	openzeppelin/governance_token.soro	15
   test::propose_fails_with_insufficient_voting_power - should panic
   test::token_minting_and_delegation
   test::voting_power_snapshot_at_proposal_creation
-examples/fungible-governor-timelock/governor	openzeppelin/governor_timelock.soro	dependency
-examples/fungible-governor-timelock/token	openzeppelin/governance_token.soro	6
+examples/fungible-governor-timelock/governor	openzeppelin/governance/governor_timelock.soro	dependency
+examples/fungible-governor-timelock/token	openzeppelin/governance/governance_token.soro	6
   test::cancel_queued_proposal
   test::execute_fails_before_timelock_delay - should panic
   test::execute_fails_when_caller_is_not_timelock - should panic
   test::execute_fails_without_queue - should panic
   test::full_governance_lifecycle_with_timelock
   test::queue_fails_when_not_succeeded - should panic
-examples/fungible-merkle-airdrop	openzeppelin/fungible_merkle_airdrop.soro	4
+examples/fungible-merkle-airdrop	openzeppelin/fungible_merkle_airdrop/fungible_merkle_airdrop.soro	4
   test::test_bad_claim
   test::test_claimed_not_reset
   test::test_double_claim
   test::test_valid_claim
-examples/fungible-pausable	openzeppelin/fungible_pausable.soro	9
+examples/fungible-pausable	openzeppelin/fungible_pausable/fungible_pausable.soro	9
   test::burn_fails_when_paused - should panic
   test::burn_works
   test::initial_state
@@ -211,7 +211,7 @@ examples/fungible-pausable	openzeppelin/fungible_pausable.soro	9
   test::transfer_from_fails_when_paused - should panic
   test::transfer_from_works
   test::transfer_works
-examples/fungible-vault	openzeppelin/fungible_vault.soro	12
+examples/fungible-vault	openzeppelin/fungible_vault/fungible_vault.soro	12
   test::test_conversion_functions
   test::test_deposit_exceeding_virtual_supply_bound_is_rejected
   test::test_deposit_max_validation
@@ -224,7 +224,7 @@ examples/fungible-vault	openzeppelin/fungible_vault.soro	12
   test::test_vault_redeem
   test::test_vault_withdraw
   test::test_withdraw_exceeds_max - should panic
-examples/fungible-votes	openzeppelin/fungible_votes.soro	43
+examples/fungible-votes	openzeppelin/fungible_votes/fungible_votes.soro	43
   package_votes::binary_search_with_many_checkpoints
   package_votes::burn_all_voting_units
   package_votes::burn_decreases_voting_units
@@ -268,9 +268,9 @@ examples/fungible-votes	openzeppelin/fungible_votes.soro	43
   test::burn_updates_delegate_votes
   test::mint_and_delegate_works
   test::transfer_updates_delegate_votes
-examples/merkle-voting	openzeppelin/merkle_voting.soro	1
+examples/merkle-voting	openzeppelin/merkle_voting/merkle_voting.soro	1
   test::test_merkle_voting
-examples/multisig-smart-account/account	openzeppelin/multisig_account.soro	91
+examples/multisig-smart-account/account	openzeppelin/multisig_smart_account/multisig_account.soro	91
   auth_entries::auth_digest_matches_off_chain_encoding
   auth_entries::delegated_signer_authorizes_with_nested_auth_entry
   auth_entries::delegated_signer_invoking_account_fails - should panic
@@ -362,13 +362,13 @@ examples/multisig-smart-account/account	openzeppelin/multisig_account.soro	91
   auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_too_many_signers_fails - should panic
   test::batch_add_signer_adds_all_signers
   test::create_account
-examples/multisig-smart-account/ed25519-verifier	openzeppelin/ed25519_verifier.soro	5
+examples/multisig-smart-account/ed25519-verifier	openzeppelin/multisig_smart_account/ed25519_verifier.soro	5
   ed25519_batch_canonicalize_key_preserves_order
   ed25519_canonicalize_key
   ed25519_verify_invalid_signature - should panic
   ed25519_verify_success
   ed25519_verify_wrong_key - should panic
-examples/multisig-smart-account/factory	openzeppelin/account_factory.soro	12
+examples/multisig-smart-account/factory	openzeppelin/multisig_smart_account/account_factory.soro	12
   test::account_constructor_errors_fail_deployment
   test::canonical_duplicate_external_signers_are_rejected
   test::deployed_account_holds_exactly_the_requested_configuration
@@ -381,7 +381,7 @@ examples/multisig-smart-account/factory	openzeppelin/account_factory.soro	12
   test::policy_map_order_does_not_change_the_address
   test::predict_address_and_deploy_agree
   test::signer_order_does_not_change_the_address
-examples/multisig-smart-account/spending-limit-policy	openzeppelin/spending_limit_policy.soro	30
+examples/multisig-smart-account/spending-limit-policy	openzeppelin/multisig_smart_account/spending_limit_policy.soro	30
   test::enforce_create_contract_context_with_signers_errors - should panic
   test::enforce_exceeds_limit - should panic
   test::enforce_history_capacity_exceeded - should panic
@@ -412,7 +412,7 @@ examples/multisig-smart-account/spending-limit-policy	openzeppelin/spending_limi
   test::spending_history_past_the_cap_exceeds_the_ledger_entry_limit - should panic
   test::uninstall_not_installed_fails - should panic
   test::uninstall_success
-examples/multisig-smart-account/threshold-policy	openzeppelin/threshold_policy.soro	11
+examples/multisig-smart-account/threshold-policy	openzeppelin/multisig_smart_account/threshold_policy.soro	11
   test::enforce_not_installed_fails - should panic
   test::enforce_success
   test::enforce_threshold_not_met_fails - should panic
@@ -424,7 +424,7 @@ examples/multisig-smart-account/threshold-policy	openzeppelin/threshold_policy.s
   test::smart_account_get_threshold_fails - should panic
   test::uninstall_not_installed_fails - should panic
   test::uninstall_success
-examples/multisig-smart-account/webauthn-verifier	openzeppelin/webauthn_verifier.soro	25
+examples/multisig-smart-account/webauthn-verifier	openzeppelin/multisig_smart_account/webauthn_verifier.soro	25
   package_webauthn::canonicalize_key_short_input_fails - should panic
   package_webauthn::canonicalize_key_strips_credential_id_suffix
   package_webauthn::validate_backup_eligibility_and_state_invalid_be0_bs1 - should panic
@@ -450,7 +450,7 @@ examples/multisig-smart-account/webauthn-verifier	openzeppelin/webauthn_verifier
   test::verify_key_data_invalid_fails - should panic
   test::verify_sig_data_invalid_fails - should panic
   test::verify_success
-examples/multisig-smart-account/weighted-threshold-policy	openzeppelin/weighted_threshold_policy.soro	22
+examples/multisig-smart-account/weighted-threshold-policy	openzeppelin/multisig_smart_account/weighted_threshold_policy.soro	22
   test::calculate_weight_not_installed_fails - should panic
   test::calculate_weight_overflow_fails - should panic
   test::calculate_weight_partial_signers
@@ -473,7 +473,7 @@ examples/multisig-smart-account/weighted-threshold-policy	openzeppelin/weighted_
   test::set_threshold_zero_fails - should panic
   test::uninstall_not_installed_fails - should panic
   test::uninstall_success
-examples/nft-access-control	openzeppelin/nft_access_control.soro	25
+examples/nft-access-control	openzeppelin/nft_access_control/nft_access_control.soro	25
   test::admin_can_call_admin_restricted_function
   test::admin_transfer_works
   test::burner_admin_can_revoke_role - should panic
@@ -499,29 +499,29 @@ examples/nft-access-control	openzeppelin/nft_access_control.soro	25
   test::non_recipient_cannot_accept_transfer - should panic
   test::outsiders_cannot_call_multi_role_action - should panic
   test::outsiders_cannot_call_multi_role_auth_action - should panic
-examples/nft-consecutive	openzeppelin/nft_consecutive.soro	5
+examples/nft-consecutive	openzeppelin/nft_consecutive/nft_consecutive.soro	5
   test::consecutive_burn_from_override_works
   test::consecutive_burn_override_works
   test::consecutive_burn_works
   test::consecutive_mint_range_works
   test::consecutive_transfer_override_works
-examples/nft-enumerable	openzeppelin/nft_enumerable.soro	4
+examples/nft-enumerable	openzeppelin/nft_enumerable/nft_enumerable.soro	4
   test::enumerable_burn_from_override_works
   test::enumerable_burn_override_works
   test::enumerable_transfer_from_override_works
   test::enumerable_transfer_override_works
-examples/nft-royalties	openzeppelin/nft_royalties.soro	3
+examples/nft-royalties	openzeppelin/nft_royalties/nft_royalties.soro	3
   test::test_default_royalty
   test::test_token_specific_royalty
   test::test_zero_royalty
-examples/nft-sequential-minting	openzeppelin/nft_sequential_minting.soro	3
+examples/nft-sequential-minting	openzeppelin/nft_sequential_minting/nft_sequential_minting.soro	3
   test::burn_from_works
   test::burn_works
   test::transfer_works
-examples/ownable	openzeppelin/ownable.soro	2
+examples/ownable	openzeppelin/ownable/ownable.soro	2
   test::non_owner_cannot_increment - should panic
   test::owner_can_increment
-examples/pausable	openzeppelin/pausable.soro	7
+examples/pausable	openzeppelin/pausable/pausable.soro	7
   test::errors_emergency_reset_when_not_paused - should panic
   test::errors_increment_when_paused - should panic
   test::errors_pause_unauthorized - should panic
@@ -529,7 +529,7 @@ examples/pausable	openzeppelin/pausable.soro	7
   test::initial_state
   test::pause_works
   test::unpause_works
-examples/rwa/claim-issuer	openzeppelin/claim_issuer.soro	10
+examples/rwa/claim-issuer	openzeppelin/rwa/claim_issuer.soro	10
   test::allow_key_and_remove_key_works
   test::allow_key_duplicate_panics - should panic
   test::allow_key_for_unregistered_topic_panics - should panic
@@ -540,7 +540,7 @@ examples/rwa/claim-issuer	openzeppelin/claim_issuer.soro	10
   test::is_claim_valid_works
   test::is_claim_valid_wrong_scheme_panics - should panic
   test::remove_nonexistent_key_panics - should panic
-examples/rwa/claim-topics-and-issuers	openzeppelin/claim_topics_and_issuers.soro	13
+examples/rwa/claim-topics-and-issuers	openzeppelin/rwa/claim_topics_and_issuers.soro	13
   test::add_and_get_claim_topics_works
   test::add_and_get_trusted_issuer_works
   test::add_duplicate_claim_topic_panics - should panic
@@ -554,7 +554,7 @@ examples/rwa/claim-topics-and-issuers	openzeppelin/claim_topics_and_issuers.soro
   test::remove_nonexistent_issuer_panics - should panic
   test::remove_trusted_issuer_works
   test::update_issuer_claim_topics_works
-examples/rwa/compliance	openzeppelin/compliance.soro	13
+examples/rwa/compliance	openzeppelin/rwa/compliance.soro	13
   test::add_and_get_module_works
   test::add_module_already_registered_panics - should panic
   test::bind_and_unbind_token_works
@@ -568,7 +568,7 @@ examples/rwa/compliance	openzeppelin/compliance.soro	13
   test::transferred_no_modules_is_noop
   test::transferred_panics_when_module_rejects - should panic
   test::transferred_unbound_token_panics - should panic
-examples/rwa/compliance-country-allow	openzeppelin/compliance_country_allow.soro	13
+examples/rwa/compliance-country-allow	openzeppelin/rwa/compliance_country_allow.soro	13
   test::add_allowed_country_requires_manager_auth
   test::add_and_remove_allowed_country_work
   test::batch_allow_and_disallow_countries_work
@@ -582,7 +582,7 @@ examples/rwa/compliance-country-allow	openzeppelin/compliance_country_allow.soro
   test::set_and_get_compliance_address_round_trip
   test::set_compliance_address_requires_admin_auth
   test::set_identity_registry_storage_requires_manager_auth
-examples/rwa/compliance-country-restrict	openzeppelin/compliance_country_restrict.soro	13
+examples/rwa/compliance-country-restrict	openzeppelin/rwa/compliance_country_restrict.soro	13
   test::add_and_remove_country_restriction_work
   test::add_country_restriction_requires_manager_auth
   test::batch_restrict_and_unrestrict_countries_work
@@ -596,7 +596,7 @@ examples/rwa/compliance-country-restrict	openzeppelin/compliance_country_restric
   test::set_and_get_compliance_address_round_trip
   test::set_compliance_address_requires_admin_auth
   test::set_identity_registry_storage_requires_manager_auth
-examples/rwa/compliance-initial-lockup-period	openzeppelin/compliance_initial_lockup_period.soro	11
+examples/rwa/compliance-initial-lockup-period	openzeppelin/rwa/compliance_initial_lockup_period.soro	11
   test::mark_preset_completed_flips_flag
   test::name_returns_module_identifier
   test::on_created_locks_minted_tokens
@@ -608,7 +608,7 @@ examples/rwa/compliance-initial-lockup-period	openzeppelin/compliance_initial_lo
   test::set_and_get_lockup_period_work
   test::set_lockup_period_requires_manager_auth
   test::transfers_are_limited_to_unlocked_tokens
-examples/rwa/compliance-max-balance	openzeppelin/compliance_max_balance.soro	12
+examples/rwa/compliance-max-balance	openzeppelin/rwa/compliance_max_balance.soro	12
   test::batch_preset_id_balances_rejects_length_mismatch - should panic
   test::cap_applies_to_identity_aggregate - should panic
   test::mark_preset_completed_flips_flag
@@ -621,7 +621,7 @@ examples/rwa/compliance-max-balance	openzeppelin/compliance_max_balance.soro	12
   test::set_and_get_max_balance_work
   test::set_compliance_address_requires_admin_auth
   test::set_max_balance_requires_manager_auth
-examples/rwa/compliance-supply-limit	openzeppelin/compliance_supply_limit.soro	13
+examples/rwa/compliance-supply-limit	openzeppelin/rwa/compliance_supply_limit.soro	13
   test::mark_preset_completed_requires_manager_auth
   test::name_returns_module_identifier
   test::on_created_allows_minting_up_to_the_limit
@@ -635,7 +635,7 @@ examples/rwa/compliance-supply-limit	openzeppelin/compliance_supply_limit.soro	1
   test::set_and_get_supply_limit_work
   test::set_compliance_address_requires_admin_auth
   test::set_supply_limit_requires_manager_auth
-examples/rwa/compliance-time-transfers-limits	openzeppelin/compliance_time_transfers_limits.soro	13
+examples/rwa/compliance-time-transfers-limits	openzeppelin/rwa/compliance_time_transfers_limits.soro	13
   test::batch_set_and_remove_time_transfer_limits_work
   test::name_returns_module_identifier
   test::on_created_always_allows
@@ -649,7 +649,7 @@ examples/rwa/compliance-time-transfers-limits	openzeppelin/compliance_time_trans
   test::set_time_transfer_limit_requires_manager_auth
   test::transfers_accumulate_against_identity_windows
   test::window_elapses_and_counting_restarts
-examples/rwa/compliance-transfer-allow	openzeppelin/compliance_transfer_allow.soro	10
+examples/rwa/compliance-transfer-allow	openzeppelin/rwa/compliance_transfer_allow.soro	10
   test::allow_and_disallow_user_round_trip
   test::allow_user_requires_manager_auth
   test::batch_allow_and_disallow_users_work
@@ -660,7 +660,7 @@ examples/rwa/compliance-transfer-allow	openzeppelin/compliance_transfer_allow.so
   test::on_transfer_panics_when_neither_party_allowlisted - should panic
   test::set_and_get_compliance_address_round_trip
   test::set_compliance_address_requires_admin_auth
-examples/rwa/identity	openzeppelin/identity.soro	8
+examples/rwa/identity	openzeppelin/rwa/identity.soro	8
   test::add_claim_by_non_owner_panics - should panic
   test::add_claim_by_owner_works
   test::add_claim_invalid_issuer_panics - should panic
@@ -669,9 +669,9 @@ examples/rwa/identity	openzeppelin/identity.soro	8
   test::get_nonexistent_claim_panics - should panic
   test::remove_claim_by_non_owner_panics - should panic
   test::remove_claim_by_owner_works
-examples/rwa/identity-registry	openzeppelin/identity_registry.soro	1
+examples/rwa/identity-registry	openzeppelin/rwa/identity_registry.soro	1
   test::bind_max
-examples/rwa/identity-verifier	openzeppelin/identity_verifier.soro	7
+examples/rwa/identity-verifier	openzeppelin/rwa/identity_verifier.soro	7
   test::recovery_target_returns_new_account_when_set
   test::recovery_target_returns_none_when_not_set
   test::set_and_get_claim_topics_and_issuers_works
@@ -679,7 +679,7 @@ examples/rwa/identity-verifier	openzeppelin/identity_verifier.soro	7
   test::verify_identity_fails_with_invalid_claim - should panic
   test::verify_identity_succeeds_with_second_valid_issuer
   test::verify_identity_succeeds_with_valid_claim
-examples/rwa/token	openzeppelin/rwa_token.soro	84
+examples/rwa/token	openzeppelin/rwa/rwa_token.soro	84
   package_rwa::address_freezing
   package_rwa::batch_burn_debits_every_account
   package_rwa::batch_burn_rejects_length_mismatch - should panic
@@ -764,13 +764,13 @@ examples/rwa/token	openzeppelin/rwa_token.soro	84
   package_rwa::transfer_with_compliance_and_identity_checks
   package_rwa::unfreeze_more_than_frozen_fails - should panic
   package_rwa::unfreeze_partial_tokens_negative_amount_fails - should panic
-examples/sac-admin-generic	openzeppelin/sac_admin_generic.soro	2
+examples/sac-admin-generic	openzeppelin/sac_admin_generic/sac_admin_generic.soro	2
   test::test_sac_generic
   test::test_sac_generic_e2e_mint_and_clawback
-examples/sac-admin-wrapper	openzeppelin/sac_admin_wrapper.soro	2
+examples/sac-admin-wrapper	openzeppelin/sac_admin_wrapper/sac_admin_wrapper.soro	2
   test::test_sac_transfer
   test::test_transfer_admin
-examples/timelock-controller	openzeppelin/timelock_controller.soro	25
+examples/timelock-controller	openzeppelin/timelock_controller/timelock_controller.soro	25
   package_timelock::cancel_operation_already_done - should panic
   package_timelock::cancel_operation_not_pending - should panic
   package_timelock::cancel_operation_success
@@ -796,12 +796,12 @@ examples/timelock-controller	openzeppelin/timelock_controller.soro	25
   test::schedule_and_execute_operation_no_executors
   test::schedule_and_execute_self_admin_operation
   test::schedule_with_insufficient_delay - should panic
-examples/upgradeable/lazy-v1	openzeppelin/lazy_v1.soro	1
+examples/upgradeable/lazy-v1	openzeppelin/upgradeable/lazy_v1.soro	1
   test::test_lazy_migration
-examples/upgradeable/lazy-v2	openzeppelin/lazy_v2.soro	dependency
-examples/upgradeable/upgrader	openzeppelin/upgrader.soro	1
+examples/upgradeable/lazy-v2	openzeppelin/upgradeable/lazy_v2.soro	dependency
+examples/upgradeable/upgrader	openzeppelin/upgradeable/upgrader.soro	1
   test::test_upgrade_with_upgrader
-examples/upgradeable/v1	openzeppelin/upgradeable_v1.soro	dependency
-examples/upgradeable/v2	openzeppelin/upgradeable_v2.soro	2
+examples/upgradeable/v1	openzeppelin/upgradeable/upgradeable_v1.soro	dependency
+examples/upgradeable/v2	openzeppelin/upgradeable/upgradeable_v2.soro	2
   test::test_mint_between_upgrade_and_migrate
   test::test_upgrade_and_migrate

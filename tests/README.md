@@ -33,11 +33,11 @@ Start with `cargo test --locked`. Add the relevant rows below from the repositor
 Use the smallest test that reproduces the failure. Add a second check when it
 has an independent oracle, such as a Rust SDK contract or a Lean theorem.
 
-- Contract behavior: `examples/name.test.soro` beside `name.soro`. The `upstream`
+- Contract behavior: `examples/name/name.test.soro` beside `name.soro`. The `upstream`
   suite discovers local companions and checks imported names against inventories.
 - Compiler diagnostics, malformed host values and call boundaries: the relevant
   Rust target above. Use `conformance` for comparisons with Rust SDK WASM.
-- Invariants: `examples/name.spec.lean`. For user-facing examples and expected
+- Invariants: `examples/name/name.spec.lean`. For user-facing examples and expected
   diagnostics, use [executable documentation](../docs/README.md#authoring).
 
 ## Reproduce a failure
@@ -45,7 +45,7 @@ has an independent oracle, such as a Rust SDK contract or a Lean theorem.
 ```sh
 cargo test --locked --test tools -- --nocapture
 cargo test --locked --test upstream stellar
-cargo run --locked -- test examples/tallies.soro
+cargo run --locked -- test examples/tallies/tallies.soro
 ```
 
 For a failing inventory case, find its contract in `conformance/*.txt` and

@@ -1,0 +1,289 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/spending-limit-policy
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_create_contract_context_with_signers_errors" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('CreateContractHostFn', map('executable', vec('Wasm', hex("0101010101010101010101010101010101010101010101010101010101010101")), 'salt', hex("0101010101010101010101010101010101010101010101010101010101010101"))), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3223)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_exceeds_limit" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('Contract', map('args', vec(address(9), address(10), 1500000i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3221)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_history_capacity_exceeded" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 1000000, 'spending_limit', 170141183460469231731687303715884105727i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 1000000, 'spending_limit', 170141183460469231731687303715884105727i128)))
+    for i in 815 {
+        ledger(1000 + i, 0u64)
+        assert enforce(vec('Contract', map('args', vec(address(9), address(10), 1i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    }
+    ledger(1815, 0u64)
+    assert fails(enforce(vec('Contract', map('args', vec(address(9), address(10), 1i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3224)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_invalid_amount_arg_errors" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('Contract', map('args', vec(address(9), address(10), 'invalid'), 'contract', address(8), 'fn_name', 'transfer')), vec(), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3223)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_invalid_amount_arg_with_signers_errors" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('Contract', map('args', vec(address(9), address(10), 'invalid'), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3223)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_missing_amount_arg_errors" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('Contract', map('args', vec(address(9), address(10)), 'contract', address(8), 'fn_name', 'transfer')), vec(), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3223)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_missing_amount_arg_with_signers_errors" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('Contract', map('args', vec(address(9), address(10)), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3223)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_negative_amount_errors" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('Contract', map('args', vec(address(9), address(10), xdr("0000000affffffffffffffffffffffffffffffff")), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3226)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_no_singers" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('Contract', map('args', vec(address(9), address(10), 1500000i128), 'contract', address(8), 'fn_name', 'transfer')), vec(), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3223)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_non_transfer_context_errors" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('Contract', map('args', vec(), 'contract', address(8), 'fn_name', 'deploy')), vec(), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3223)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_non_transfer_fn_name_with_signers_errors" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('Contract', map('args', vec(), 'contract', address(8), 'fn_name', 'deploy')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3223)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_on_non_contract_context_errors" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(enforce(vec('CreateContractHostFn', map('executable', vec('Wasm', hex("0101010101010101010101010101010101010101010101010101010101010101")), 'salt', hex("0101010101010101010101010101010101010101010101010101010101010101"))), vec(), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3223)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_within_limit" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 0i128, 'period_ledgers', 100, 'spending_history', vec(), 'spending_limit', 1000000i128)
+    assert enforce(vec('Contract', map('args', vec(address(9), address(10), 500000i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 500000i128, 'context', vec('Contract', map('args', vec(address(9), address(10), 500000i128), 'contract', address(8), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 500000i128)))
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 500000i128, 'period_ledgers', 100, 'spending_history', vec(map('amount', 500000i128, 'ledger_sequence', 0)), 'spending_limit', 1000000i128)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::enforce_zero_amount_allowed_after_limit_reduction" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert enforce(vec('Contract', map('args', vec(address(9), address(10), 900000i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 900000i128, 'context', vec('Contract', map('args', vec(address(9), address(10), 900000i128), 'contract', address(8), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 900000i128)))
+    assert set_spending_limit(500000i128, map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_changed', address(3)), map('context_rule_id', 1, 'spending_limit', 500000i128)))
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 900000i128, 'period_ledgers', 100, 'spending_history', vec(map('amount', 900000i128, 'ledger_sequence', 0)), 'spending_limit', 500000i128)
+    assert enforce(vec('Contract', map('args', vec(address(12), address(13), 0i128), 'contract', address(11), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 900000i128, 'period_ledgers', 100, 'spending_history', vec(map('amount', 900000i128, 'ledger_sequence', 0)), 'spending_limit', 500000i128)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::get_spending_limit_data_not_installed" {
+    mock_auth()
+    assert init() == unit
+    assert fails(get_spending_limit_data(1, address(3))) == error(3220)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::history_capacity_allows_new_transaction_after_cleanup" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 170141183460469231731687303715884105727i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 170141183460469231731687303715884105727i128)))
+    for i in 815 {
+        ledger(1000 + i, 0u64)
+        assert enforce(vec('Contract', map('args', vec(address(9), address(10), 1i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    }
+    ledger(1816, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(9), address(10), 1i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 1i128, 'context', vec('Contract', map('args', vec(address(9), address(10), 1i128), 'contract', address(8), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 99i128)))
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::install_already_installed_fails" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3225)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::install_create_contract_rule_not_allowed" {
+    mock_auth()
+    assert init() == unit
+    assert fails(install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CreateContract', hex("0000000000000000000000000000000000000000000000000000000000000000")), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3227)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::install_default_rule_not_allowed" {
+    mock_auth()
+    assert init() == unit
+    assert fails(install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('Default'), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3227)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::install_invalid_period" {
+    mock_auth()
+    assert init() == unit
+    assert fails(install(map('period_ledgers', 0, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3222)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::install_invalid_spending_limit" {
+    mock_auth()
+    assert init() == unit
+    assert fails(install(map('period_ledgers', 100, 'spending_limit', 0i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3222)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::install_success" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 0i128, 'period_ledgers', 100, 'spending_history', vec(), 'spending_limit', 1000000i128)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::multiple_transactions_within_period" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    ledger(1001, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(9), address(10), 150000i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 150000i128, 'context', vec('Contract', map('args', vec(address(9), address(10), 150000i128), 'contract', address(8), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 150000i128)))
+    ledger(1002, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(12), address(13), 150000i128), 'contract', address(11), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 150000i128, 'context', vec('Contract', map('args', vec(address(12), address(13), 150000i128), 'contract', address(11), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 300000i128)))
+    ledger(1003, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(15), address(16), 150000i128), 'contract', address(14), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 150000i128, 'context', vec('Contract', map('args', vec(address(15), address(16), 150000i128), 'contract', address(14), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 450000i128)))
+    ledger(1004, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(18), address(19), 150000i128), 'contract', address(17), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 150000i128, 'context', vec('Contract', map('args', vec(address(18), address(19), 150000i128), 'contract', address(17), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 600000i128)))
+    ledger(1005, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(21), address(22), 150000i128), 'contract', address(20), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 150000i128, 'context', vec('Contract', map('args', vec(address(21), address(22), 150000i128), 'contract', address(20), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 750000i128)))
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 750000i128, 'period_ledgers', 100, 'spending_history', vec(map('amount', 150000i128, 'ledger_sequence', 1001), map('amount', 150000i128, 'ledger_sequence', 1002), map('amount', 150000i128, 'ledger_sequence', 1003), map('amount', 150000i128, 'ledger_sequence', 1004), map('amount', 150000i128, 'ledger_sequence', 1005)), 'spending_limit', 1000000i128)
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 750000i128, 'period_ledgers', 100, 'spending_history', vec(map('amount', 150000i128, 'ledger_sequence', 1001), map('amount', 150000i128, 'ledger_sequence', 1002), map('amount', 150000i128, 'ledger_sequence', 1003), map('amount', 150000i128, 'ledger_sequence', 1004), map('amount', 150000i128, 'ledger_sequence', 1005)), 'spending_limit', 1000000i128)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::rolling_window_cutoff" {
+    mock_auth()
+    assert init() == unit
+    ledger(1000, 0u64)
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert enforce(vec('Contract', map('args', vec(address(9), address(10), 1000000i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 1000000i128, 'context', vec('Contract', map('args', vec(address(9), address(10), 1000000i128), 'contract', address(8), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 1000000i128)))
+    ledger(1100, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(12), address(13), 200000i128), 'contract', address(11), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 200000i128, 'context', vec('Contract', map('args', vec(address(12), address(13), 200000i128), 'contract', address(11), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 200000i128)))
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::rolling_window_functionality" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    ledger(1000, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(9), address(10), 600000i128), 'contract', address(8), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 600000i128, 'context', vec('Contract', map('args', vec(address(9), address(10), 600000i128), 'contract', address(8), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 600000i128)))
+    ledger(1010, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(12), address(13), 300000i128), 'contract', address(11), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 300000i128, 'context', vec('Contract', map('args', vec(address(12), address(13), 300000i128), 'contract', address(11), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 900000i128)))
+    ledger(1051, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(15), address(16), 100000i128), 'contract', address(14), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 100000i128, 'context', vec('Contract', map('args', vec(address(15), address(16), 100000i128), 'contract', address(14), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 1000000i128)))
+    ledger(1150, 0u64)
+    assert enforce(vec('Contract', map('args', vec(address(18), address(19), 900000i128), 'contract', address(17), 'fn_name', 'transfer')), vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_enforced', address(3)), map('amount', 900000i128, 'context', vec('Contract', map('args', vec(address(18), address(19), 900000i128), 'contract', address(17), 'fn_name', 'transfer')), 'context_rule_id', 1, 'total_spent_in_period', 1000000i128)))
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 1000000i128, 'period_ledgers', 100, 'spending_history', vec(map('amount', 100000i128, 'ledger_sequence', 1051), map('amount', 900000i128, 'ledger_sequence', 1150)), 'spending_limit', 1000000i128)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::set_invalid_spending_limit" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert fails(set_spending_limit(0i128, map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3222)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::set_spending_limit_success" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert set_spending_limit(2000000i128, map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_changed', address(3)), map('context_rule_id', 1, 'spending_limit', 2000000i128)))
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 0i128, 'period_ledgers', 100, 'spending_history', vec(), 'spending_limit', 2000000i128)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::spending_history_past_the_cap_exceeds_the_ledger_entry_limit" {
+    assert init() == unit
+    let key = vec('AccountContext', address(2), 1)
+    let history = collect(816, i, map('amount', 1i128, 'ledger_sequence', 1000 + i))
+    store('Persistent', key, map('spending_limit', 170141183460469231731687303715884105727i128,
+        'period_ledgers', 1000000, 'spending_history', history, 'cached_total_spent', 816i128))
+    assert entry_bytes(key) > 65536
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::uninstall_not_installed_fails" {
+    mock_auth()
+    assert init() == unit
+    assert fails(uninstall(map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3))) == error(3220)
+}
+
+test "examples/multisig-smart-account/spending-limit-policy::test::uninstall_success" {
+    mock_auth()
+    assert init() == unit
+    assert install(map('period_ledgers', 100, 'spending_limit', 1000000i128), map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_installed', address(3)), map('context_rule_id', 1, 'period_ledgers', 100, 'spending_limit', 1000000i128)))
+    assert get_spending_limit_data(1, address(3)) == map('cached_total_spent', 0i128, 'period_ledgers', 100, 'spending_history', vec(), 'spending_limit', 1000000i128)
+    assert uninstall(map('context_type', vec('CallContract', address(7)), 'id', 1, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit), address(3)) == unit
+    assert events() == vec(vec(self, vec('spending_limit_uninstalled', address(3)), map('context_rule_id', 1)))
+}

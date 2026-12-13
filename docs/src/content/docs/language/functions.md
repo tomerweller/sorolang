@@ -2,7 +2,7 @@
 title: Contracts and functions
 ---
 
-```soro example=math.soro
+```soro example=math/math.soro
 ```
 
 `sum` is callable from outside the contract. `double` is a private helper. Arguments are positional and must match the declared types. Local calls do not create a cross-contract invocation.

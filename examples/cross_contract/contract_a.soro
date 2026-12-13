@@ -1,0 +1,5 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/cross_contract/contract_a
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/workspace/contract_a
+contract A {
+    pub view fn add(x: u32, y: u32) -> u32 { return x + y }
+}

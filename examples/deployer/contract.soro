@@ -1,0 +1,6 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/deployer/contract
+contract Child {
+    instance stored: u32 key 'value'
+    init(value: u32) { stored = value }
+    pub view fn value() -> u32 { return require stored else trap }
+}

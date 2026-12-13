@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/account
+contract MultisigAccount {
+    use "openzeppelin/multisig_account"
+    module types = "openzeppelin/account_types"()
+    module checks = "openzeppelin/signers"()
+    policy checks { always: validate_unique }
+    init(signers: Vec<Signer>, policies: Map<Address,Val>) {
+        checks.init()
+        let initial = create(ContextRuleType.Default, "multisig", none::<u32>(), signers, policies)
+    }
+}

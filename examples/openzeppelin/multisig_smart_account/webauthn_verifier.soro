@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/webauthn-verifier
+// OpenZeppelin Stellar Contracts v0.8.0, multisig-smart-account/webauthn-verifier.
+contract WebauthnVerifier {
+    use "openzeppelin/webauthn_verifier"
+    pub view fn verify(signature_payload: Bytes, key_data: Bytes, sig_data: Bytes) -> bool {
+        let raw = from_xdr(sig_data)
+        check is_map(raw) && len(decode::<Map<Symbol,Val>>(raw)) == 3 else "WebAuthnSigData with correct format"
+        let sig = decode::<WebAuthnSigData>(raw)
+        let signature = sig.signature
+        let auth_data = sig.authenticator_data
+        let client = sig.client_data
+        check len(key_data) >= 65 else "65-byte public key to be extracted"
+        let key = fixed::<Bytes65>(canonicalize_key(key_data))
+        verify_client(client, signature_payload)
+        check len(auth_data) >= 37 else AuthDataFormatInvalid
+        let flags = byte_at(auth_data, 32)
+        validate_user_present_bit_set(flags)
+        validate_user_verified_bit_set(flags)
+        validate_backup(flags)
+        verify_secp256r1(key, sha256(concat(auth_data, bytes(sha256(client)))), signature)
+        return true
+    }
+}

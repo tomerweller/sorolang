@@ -1,0 +1,15 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/auth
+contract Tallies {
+    persistent totals[Address]: u32 key 'Counter'
+
+    pub view fn total(user: Address) -> u32 {
+        return totals[user] ?? 0
+    }
+
+    pub fn increment(user: Address, value: u32) -> u32 {
+        auth user
+        let next = total(user) + value
+        totals[user] = next
+        return next
+    }
+}

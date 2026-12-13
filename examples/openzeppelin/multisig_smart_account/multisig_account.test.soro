@@ -1,0 +1,1054 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/account
+
+test "examples/multisig-smart-account/account::auth_entries::auth_digest_matches_off_chain_encoding" {
+    profile("account")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert auth_digest(map('account', self, 'context_rule_ids', vec(0, 1), 'signature_payload', hex("0707070707070707070707070707070707070707070707070707070707070707"))) == hex("d457a2b58a1439fc99567de84b68f1fd6a4568f23c66a8632d4dab97437b507d")
+}
+
+test "examples/multisig-smart-account/account::auth_entries::delegated_signer_authorizes_with_nested_auth_entry" {
+    profile("account")
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    deploy(address(3), "../../../tests/fixtures/probe.soro")
+    deploy(address(1), "../../../tests/fixtures/approving_account.soro")
+    assert init() == unit
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('Delegated', address(1))))
+    store('Persistent', vec('SignerLookup', hex("25629b0c8ede2bae056765dae15b585c628bba9a2a40c47c47a7bf81a711a202")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', address(3)), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    auth_entries(hex("0000000100000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000020000000f0000000944656c656761746564000000000000120000000100000000000000000000000000000000000000000000000000000000000000010000000d00000000000000000000000100000000000000000000000000000000000000000000000000000000000000030000000470696e67000000010000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d271100000000"), hex("00000001000000010000000000000000000000000000000000000000000000000000000000000001000000000000000200000064000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000c5f5f636865636b5f61757468000000010000001100000001000000030000000f000000076163636f756e74000000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000117369676e61747572655f7061796c6f61640000000000000d0000002031b2d2d9d603de7680a028f088d676211aedbe4fe44ecd635ea391fa47cda26b00000000"))
+    assert invoke_at(address(3), 'ping', self) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::delegated_signer_invoking_account_fails" {
+    profile("account")
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    deploy(address(1), "../../../tests/fixtures/probe.soro")
+    assert init() == unit
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('Delegated', address(1))))
+    store('Persistent', vec('SignerLookup', hex("25629b0c8ede2bae056765dae15b585c628bba9a2a40c47c47a7bf81a711a202")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', address(1)), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    auth_entries(hex("0000000100000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000020000000f0000000944656c656761746564000000000000120000000100000000000000000000000000000000000000000000000000000000000000010000000d00000000000000000000000100000000000000000000000000000000000000000000000000000000000000010000000470696e67000000010000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d271100000000"))
+    assert fails(invoke_at(address(1), 'ping', self)) == xdr("000000020000000900000006")
+}
+
+test "examples/multisig-smart-account/account::auth_entries::delegated_signer_nested_entry_with_digest_argument_fails" {
+    profile("account")
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    deploy(address(3), "../../../tests/fixtures/probe.soro")
+    deploy(address(1), "../../../tests/fixtures/approving_account.soro")
+    assert init() == unit
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('Delegated', address(1))))
+    store('Persistent', vec('SignerLookup', hex("25629b0c8ede2bae056765dae15b585c628bba9a2a40c47c47a7bf81a711a202")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', address(3)), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    auth_entries(hex("0000000100000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000020000000f0000000944656c656761746564000000000000120000000100000000000000000000000000000000000000000000000000000000000000010000000d00000000000000000000000100000000000000000000000000000000000000000000000000000000000000030000000470696e67000000010000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d271100000000"), hex("00000001000000010000000000000000000000000000000000000000000000000000000000000001000000000000000200000064000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000c5f5f636865636b5f61757468000000010000000d00000020976adea6aaa1192052603003b0c034a2d0bfb227e90f722d9bd3704051e8f7e300000000"))
+    assert fails(invoke_at(address(3), 'ping', self)) == xdr("000000020000000900000006")
+}
+
+test "examples/multisig-smart-account/account::auth_entries::delegated_signer_without_nested_auth_entry_fails" {
+    profile("account")
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    deploy(address(3), "../../../tests/fixtures/probe.soro")
+    deploy(address(1), "../../../tests/fixtures/approving_account.soro")
+    assert init() == unit
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('Delegated', address(1))))
+    store('Persistent', vec('SignerLookup', hex("25629b0c8ede2bae056765dae15b585c628bba9a2a40c47c47a7bf81a711a202")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', address(3)), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    auth_entries(hex("0000000100000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000020000000f0000000944656c656761746564000000000000120000000100000000000000000000000000000000000000000000000000000000000000010000000d00000000000000000000000100000000000000000000000000000000000000000000000000000000000000030000000470696e67000000010000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d271100000000"))
+    assert fails(invoke_at(address(3), 'ping', self)) == xdr("000000020000000900000006")
+}
+
+test "examples/multisig-smart-account/account::auth_entries::external_signer_authorizes_by_signing_auth_digest" {
+    profile("account")
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    deploy(address(3), "../../../tests/fixtures/probe.soro")
+    deploy(address(1), "ed25519_verifier.soro")
+    assert init() == unit
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('External', address(1), hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"))))
+    store('Persistent', vec('SignerLookup', hex("9744d2e3ba734d77ee98f76185c5f2c76d6fb133dd016bb91b514d225001c81b")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', address(3)), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    auth_entries(hex("0000000100000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000030000000f0000000845787465726e616c000000120000000100000000000000000000000000000000000000000000000000000000000000010000000d00000020d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a0000000d000000403312526268f8fe9d2aeb843bc244682f4acecaf4a9ca3804ee2a128c24449572b7204209df099c7f9dd0a7fed7ff3349d5917b4c21beeab97409c417699cee0a000000000000000100000000000000000000000000000000000000000000000000000000000000030000000470696e67000000010000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d271100000000"))
+    assert invoke_at(address(3), 'ping', self) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::external_signer_signing_signature_payload_fails" {
+    profile("account")
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    deploy(address(3), "../../../tests/fixtures/probe.soro")
+    deploy(address(1), "ed25519_verifier.soro")
+    assert init() == unit
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('External', address(1), hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"))))
+    store('Persistent', vec('SignerLookup', hex("9744d2e3ba734d77ee98f76185c5f2c76d6fb133dd016bb91b514d225001c81b")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', address(3)), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    auth_entries(hex("0000000100000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000030000000f0000000845787465726e616c000000120000000100000000000000000000000000000000000000000000000000000000000000010000000d00000020d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a0000000d000000401e46576eb7188d403e1287053447b6aebf764f8147ef038061deb3086de0186cc3a5899698c878d647cbcefe3f21c72c49fa14ed63ca67ffc62c6cf45a79a607000000000000000100000000000000000000000000000000000000000000000000000000000000030000000470696e67000000010000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d271100000000"))
+    assert fails(invoke_at(address(3), 'ping', self)) == xdr("000000020000000900000006")
+}
+
+test "examples/multisig-smart-account/account::auth_entries::mutually_delegated_account_authorizes_with_partner_key" {
+    profile("account")
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    deploy(address(2), "../../../tests/fixtures/probe.soro")
+    deploy(address(1), "ed25519_verifier.soro")
+    assert init() == unit
+    assert deploy(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), "self") == unit
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('Delegated', address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))))
+    store('Persistent', vec('SignerLookup', hex("e5feede8b6e8c02feb8f8dfc40c5652e09b9b74be24d0732e6ac50b5ae6b3ea8")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', address(2)), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    let primary = self
+    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('External', address(1), hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"))))
+    store('Persistent', vec('SignerLookup', hex("9744d2e3ba734d77ee98f76185c5f2c76d6fb133dd016bb91b514d225001c81b")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', primary), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    store('Persistent', vec('SignerData', 1), map('count', 1, 'signer', vec('Delegated', primary)))
+    store('Persistent', vec('SignerLookup', hex("3f66027f78ce6101d92fddfc34e115a068e38599224fa94f3ac72a5add69a051")), 1)
+    store('Instance', vec('NextSignerId'), 2)
+    store('Persistent', vec('ContextRuleData', 1), map('context_type', vec('CallContract', address(2)), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(1), 'valid_until', unit))
+    store('Instance', vec('NextId'), 2)
+    store('Instance', vec('Count'), 2)
+    target(primary)
+    auth_entries(hex("000000010000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000020000000f0000000944656c656761746564000000000000120000000137e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b11910000000d00000000000000000000000100000000000000000000000000000000000000000000000000000000000000020000000470696e6700000001000000120000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f00000000"), hex("000000010000000137e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b11910000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000030000000f0000000845787465726e616c000000120000000100000000000000000000000000000000000000000000000000000000000000010000000d00000020d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a0000000d000000406dbce2eb924ae1a3477c58ab7f54aa89a5e81eb97d2469cb15e35ac5507fad4248e3e71f0b095c1ce59ca647cd10c2e18acb07c91ccae784d785d320f93e9003000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000c5f5f636865636b5f61757468000000010000001100000001000000030000000f000000076163636f756e7400000000120000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000117369676e61747572655f7061796c6f61640000000000000d000000209df9907ca332af151eb187a91180b1abfe634da1579ab830dcbae40c75b193d900000000"))
+    assert invoke_at(address(2), 'ping', self) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::mutually_delegated_signers_without_keys_fail" {
+    profile("account")
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    deploy(address(1), "../../../tests/fixtures/probe.soro")
+    assert init() == unit
+    assert deploy(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), "self") == unit
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('Delegated', address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))))
+    store('Persistent', vec('SignerLookup', hex("3f66027f78ce6101d92fddfc34e115a068e38599224fa94f3ac72a5add69a051")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', address(1)), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    let primary = self
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    store('Persistent', vec('SignerData', 0), map('count', 1, 'signer', vec('Delegated', primary)))
+    store('Persistent', vec('SignerLookup', hex("2872c7e2e7349fdc39b83663d74e2719137de6d20dfe00b8c6483e91f284086a")), 0)
+    store('Instance', vec('NextSignerId'), 1)
+    store('Persistent', vec('ContextRuleData', 0), map('context_type', vec('CallContract', primary), 'name', "call", 'policy_ids', vec(), 'signer_ids', vec(0), 'valid_until', unit))
+    store('Instance', vec('NextId'), 1)
+    store('Instance', vec('Count'), 1)
+    target(primary)
+    auth_entries(hex("0000000100000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000020000000f0000000944656c656761746564000000000000120000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000d00000000000000000000000100000000000000000000000000000000000000000000000000000000000000010000000470696e67000000010000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d271100000000"), hex("000000010000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000000000001000000640000001100000001000000020000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000077369676e657273000000001100000001000000010000001000000001000000020000000f0000000944656c6567617465640000000000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000d000000000000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000c5f5f636865636b5f61757468000000010000001100000001000000030000000f000000076163636f756e74000000001200000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000000f00000010636f6e746578745f72756c655f69647300000010000000010000000100000003000000000000000f000000117369676e61747572655f7061796c6f61640000000000000d0000002018007dc4aa9e08b2bf40d55018c6001db4150d2e9af377946290eeaf9761c1b000000000"))
+    assert fails(invoke_at(address(1), 'ping', self)) == xdr("000000020000000900000006")
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_different_context_types" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "call_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "call_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "call_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert add_context_rule(vec('CreateContract', hex("0101010101010101010101010101010101010101010101010101010101010101")), "create_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CreateContract', hex("0101010101010101010101010101010101010101010101010101010101010101")), 'id', 1, 'name', "create_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('context_rule_added', 1), map('context_type', vec('CreateContract', hex("0101010101010101010101010101010101010101010101010101010101010101")), 'name', "create_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_duplicate_signer_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(add_context_rule(vec('CallContract', address(3)), "test_rule", unit, vec(vec('Delegated', address(6)), vec('Delegated', address(7)), vec('Delegated', address(6))), map(address(4), unit, address(5), unit))) == error(3007)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_max_size_external_key_succeeds" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(2), 'batch_canonicalize_key', vec(vec(hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"))), vec(hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))
+    assert add_context_rule(vec('Default'), "max_key_rule", unit, vec(vec('External', address(2), hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"))), map()) == map('context_type', vec('Default'), 'id', 0, 'name', "max_key_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0), 'signers', vec(vec('External', address(2), hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"))), 'valid_until', unit)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_multiple_rules" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('Default'), "rule_1", 1000, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('Default'), 'id', 0, 'name', "rule_1", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', 1000)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('Default'), 'name', "rule_1", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', 1000)))
+    mock(address(5), 'install', vec(unit, map('context_type', vec('Default'), 'id', 1, 'name', "rule_2", 'policies', vec(address(5), address(6)), 'policy_ids', vec(0, 1), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit), self), unit)
+    mock(address(6), 'install', vec(unit, map('context_type', vec('Default'), 'id', 1, 'name', "rule_2", 'policies', vec(address(5), address(6)), 'policy_ids', vec(0, 1), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit), self), unit)
+    assert add_context_rule(vec('Default'), "rule_2", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map(address(5), unit, address(6), unit)) == map('context_type', vec('Default'), 'id', 1, 'name', "rule_2", 'policies', vec(address(5), address(6)), 'policy_ids', vec(0, 1), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert get_context_rules_count() == 2
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_name_too_long_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(add_context_rule(vec('CallContract', address(5)), "name_that_is_way_too_long", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map())) == error(3015)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_next_id_overflow_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    store('Instance', vec('NextId'), 4294967295)
+    assert fails(add_context_rule(vec('Default'), "overflow", unit, vec(vec('Delegated', address(3))), map())) == error(3012)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_next_policy_id_overflow_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    store('Instance', vec('NextPolicyId'), 4294967295)
+    assert fails(add_context_rule(vec('Default'), "overflow", unit, vec(), map(address(3), unit))) == error(3012)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_next_signer_id_overflow_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    store('Instance', vec('NextSignerId'), 4294967295)
+    assert fails(add_context_rule(vec('Default'), "overflow", unit, vec(vec('Delegated', address(3))), map())) == error(3012)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_oversized_external_key_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(add_context_rule(vec('Default'), "oversized_key_rule", unit, vec(vec('External', address(2), hex("0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"))), map())) == error(3013)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_past_valid_until_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    ledger(100, 0u64)
+    assert fails(add_context_rule(vec('CallContract', address(5)), "expired_rule", 99, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map())) == error(3005)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_self_delegated_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(add_context_rule(vec('Default'), "self_delegated_rule", unit, vec(vec('Delegated', self)), map())) == error(3018)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::authenticate_delegated_signer_authorizes_preimage" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert test_authenticate(map('account', self, 'context_rule_ids', vec(0), 'signature_payload', hex("0101010101010101010101010101010101010101010101010101010101010101")), vec('Delegated', address(2)), hex("")) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::authenticate_external_signer_verification_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(2), 'verify', vec(hex("257b30db7ed3a6d5db8e699a8b2aef7154b08bc38b6f0c9f2421684e6807da30"), hex("01020304"), hex("05060708")), false)
+    assert fails(test_authenticate(map('account', self, 'context_rule_ids', vec(0), 'signature_payload', hex("0101010101010101010101010101010101010101010101010101010101010101")), vec('External', address(2), hex("01020304")), hex("05060708"))) == error(3003)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::authenticate_mixed_signers_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert test_authenticate(map('account', self, 'context_rule_ids', vec(0), 'signature_payload', hex("0101010101010101010101010101010101010101010101010101010101010101")), vec('Delegated', address(4)), hex("")) == unit
+    mock(address(2), 'verify', vec(hex("257b30db7ed3a6d5db8e699a8b2aef7154b08bc38b6f0c9f2421684e6807da30"), hex("0101010101010101010101010101010101010101010101010101010101010101"), hex("05060708")), true)
+    assert test_authenticate(map('account', self, 'context_rule_ids', vec(0), 'signature_payload', hex("0101010101010101010101010101010101010101010101010101010101010101")), vec('External', address(2), hex("0101010101010101010101010101010101010101010101010101010101010101")), hex("05060708")) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_authentication_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(2), 'batch_canonicalize_key', vec(vec(hex("01020304"))), vec(hex("01020304")))
+    assert add_context_rule(vec('CallContract', address(4)), "external_rule", unit, vec(vec('External', address(2), hex("01020304"))), map()) == map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "external_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0), 'signers', vec(vec('External', address(2), hex("01020304"))), 'valid_until', unit)
+    mock(address(2), 'verify', vec(hex("4337908dcec6006d7c669be45787605ad54aac79e43522a974388fd81f2ac389"), hex("01020304"), hex("05060708")), false)
+    assert fails(__check_auth(hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), map('context_rule_ids', vec(0), 'signers', map(vec('External', address(2), hex("01020304")), hex("05060708"))), vec(vec('Contract', map('args', vec(), 'contract', address(4), 'fn_name', 'test'))))) == error(3003)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_context_rule_ids_length_mismatch_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(__check_auth(hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), map('context_rule_ids', vec(0), 'signers', map(vec('Delegated', address(4)), hex(""), vec('Delegated', address(5)), hex(""))), vec(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'fn_a')), vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'fn_b'))))) == error(3014)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_context_validation_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "strict_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "strict_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "strict_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(__check_auth(hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), map('context_rule_ids', vec(0), 'signers', map(vec('Delegated', address(4)), hex(""))), vec(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test'))))) == error(3002)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_digest_bound_to_other_account_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert deploy(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"), "self") == unit
+    mock(address(3), 'batch_canonicalize_key', vec(vec(hex("01020304"))), vec(hex("01020304")))
+    assert add_context_rule(vec('CallContract', address(4)), "rule", unit, vec(vec('External', address(3), hex("01020304"))), map()) == map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0), 'signers', vec(vec('External', address(3), hex("01020304"))), 'valid_until', unit)
+    mock(address(3), 'batch_canonicalize_key', vec(vec(hex("01020304"))), vec(hex("01020304")))
+    assert invoke_at(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"), 'add_context_rule', vec('CallContract', address(4)), "rule", unit, vec(vec('External', address(3), hex("01020304"))), map()) == map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0), 'signers', vec(vec('External', address(3), hex("01020304"))), 'valid_until', unit)
+    mock(address(3), 'verify', vec(hex("6520a8a09dd5066e65f5004fa72aa5014cd233e532a33a398da5304aaa9393a0"), hex("01020304"), hex("05060708")), false)
+    assert fails(invoke_at(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"), '__check_auth', hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), map('context_rule_ids', vec(0), 'signers', map(vec('External', address(3), hex("01020304")), hex("05060708"))), vec(vec('Contract', map('args', vec(), 'contract', address(4), 'fn_name', 'test'))))) == error(3003)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_multiple_contexts_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "rule1", unit, vec(vec('Delegated', address(5)), vec('Delegated', address(6))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "rule1", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(5)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(6)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "rule1", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert add_context_rule(vec('CallContract', address(4)), "rule2", unit, vec(vec('Delegated', address(5)), vec('Delegated', address(6))), map()) == map('context_type', vec('CallContract', address(4)), 'id', 1, 'name', "rule2", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('context_rule_added', 1), map('context_type', vec('CallContract', address(4)), 'name', "rule2", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert __check_auth(hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), map('context_rule_ids', vec(0, 1), 'signers', map(vec('Delegated', address(5)), hex(""), vec('Delegated', address(6)), hex(""))), vec(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test1')), vec('Contract', map('args', vec(), 'contract', address(4), 'fn_name', 'test2')))) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_rule_selection_downgrade_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(2), 'batch_canonicalize_key', vec(vec(hex("01020304"))), vec(hex("01020304")))
+    mock(address(5), 'install', vec(unit, map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "strict_rule", 'policies', vec(address(5), address(6)), 'policy_ids', vec(0, 1), 'signer_ids', vec(0), 'signers', vec(vec('External', address(2), hex("01020304"))), 'valid_until', unit), self), unit)
+    mock(address(6), 'install', vec(unit, map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "strict_rule", 'policies', vec(address(5), address(6)), 'policy_ids', vec(0, 1), 'signer_ids', vec(0), 'signers', vec(vec('External', address(2), hex("01020304"))), 'valid_until', unit), self), unit)
+    assert add_context_rule(vec('CallContract', address(4)), "strict_rule", unit, vec(vec('External', address(2), hex("01020304"))), map(address(5), unit, address(6), unit)) == map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "strict_rule", 'policies', vec(address(5), address(6)), 'policy_ids', vec(0, 1), 'signer_ids', vec(0), 'signers', vec(vec('External', address(2), hex("01020304"))), 'valid_until', unit)
+    mock(address(2), 'batch_canonicalize_key', vec(vec(hex("01020304"))), vec(hex("01020304")))
+    assert add_context_rule(vec('CallContract', address(4)), "weak_rule", unit, vec(vec('External', address(2), hex("01020304"))), map()) == map('context_type', vec('CallContract', address(4)), 'id', 1, 'name', "weak_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0), 'signers', vec(vec('External', address(2), hex("01020304"))), 'valid_until', unit)
+    mock(address(2), 'verify', vec(hex("9196d2ee7805a86a1a2535c2cd02f58331a18ba41eaedd416a5ff2f95af9a4ac"), hex("01020304"), hex("05060708")), false)
+    assert fails(__check_auth(hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), map('context_rule_ids', vec(1), 'signers', map(vec('External', address(2), hex("01020304")), hex("05060708"))), vec(vec('Contract', map('args', vec(), 'contract', address(4), 'fn_name', 'test'))))) == error(3003)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_rule_selection_matching_succeeds" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(2), 'batch_canonicalize_key', vec(vec(hex("01020304"))), vec(hex("01020304")))
+    assert add_context_rule(vec('CallContract', address(4)), "target_rule", unit, vec(vec('External', address(2), hex("01020304"))), map()) == map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "target_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0), 'signers', vec(vec('External', address(2), hex("01020304"))), 'valid_until', unit)
+    mock(address(2), 'verify', vec(hex("4337908dcec6006d7c669be45787605ad54aac79e43522a974388fd81f2ac389"), hex("01020304"), hex("05060708")), true)
+    assert __check_auth(hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), map('context_rule_ids', vec(0), 'signers', map(vec('External', address(2), hex("01020304")), hex("05060708"))), vec(vec('Contract', map('args', vec(), 'contract', address(4), 'fn_name', 'test')))) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_single_context_with_policies_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(4), 'install', vec(unit, map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "policy_rule", 'policies', vec(address(4), address(5)), 'policy_ids', vec(0, 1), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit), self), unit)
+    mock(address(5), 'install', vec(unit, map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "policy_rule", 'policies', vec(address(4), address(5)), 'policy_ids', vec(0, 1), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit), self), unit)
+    assert add_context_rule(vec('CallContract', address(3)), "policy_rule", unit, vec(), map(address(4), unit, address(5), unit)) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "policy_rule", 'policies', vec(address(4), address(5)), 'policy_ids', vec(0, 1), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit)
+    mock(address(4), 'enforce', vec(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(), map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "policy_rule", 'policies', vec(address(4), address(5)), 'policy_ids', vec(0, 1), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit), self), unit)
+    mock(address(5), 'enforce', vec(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(), map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "policy_rule", 'policies', vec(address(4), address(5)), 'policy_ids', vec(0, 1), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit), self), unit)
+    assert __check_auth(hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), map('context_rule_ids', vec(0), 'signers', map()), vec(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')))) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_unauthorized_external_signer_rejected" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(4)), "legit_rule", unit, vec(vec('Delegated', address(5)), vec('Delegated', address(6))), map()) == map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "legit_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(5)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(6)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(4)), 'name', "legit_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(__check_auth(hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), map('context_rule_ids', vec(0), 'signers', map(vec('Delegated', address(5)), hex(""), vec('Delegated', address(6)), hex(""), vec('External', address(2), hex("aaaaaaaa")), hex(""))), vec(vec('Contract', map('args', vec(), 'contract', address(4), 'fn_name', 'test'))))) == error(3016)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_external_ref_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CreateContractExternalRef', address(3), "pool"), "external_ref_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CreateContractExternalRef', address(3), "pool"), 'id', 0, 'name', "external_ref_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CreateContractExternalRef', address(3), "pool"), 'name', "external_ref_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_validated_context_by_id(vec('CreateContractHostFn', map('executable', vec('ExternalRef', map('owner', address(3), 'tag', "pool")), 'salt', hex("0303030303030303030303030303030303030303030303030303030303030303"))), vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 0) == vec(map('context_type', vec('CreateContractExternalRef', address(3), "pool"), 'id', 0, 'name', "external_ref_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), vec('CreateContractHostFn', map('executable', vec('ExternalRef', map('owner', address(3), 'tag', "pool")), 'salt', hex("0303030303030303030303030303030303030303030303030303030303030303"))), vec(vec('Delegated', address(4)), vec('Delegated', address(5))))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_external_ref_with_ctor_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CreateContractExternalRef', address(3), "pool"), "ext_ref_ctor_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CreateContractExternalRef', address(3), "pool"), 'id', 0, 'name', "ext_ref_ctor_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CreateContractExternalRef', address(3), "pool"), 'name', "ext_ref_ctor_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_validated_context_by_id(vec('CreateContractWithCtorHostFn', map('constructor_args', vec(), 'executable', vec('ExternalRef', map('owner', address(3), 'tag', "pool")), 'salt', hex("0404040404040404040404040404040404040404040404040404040404040404"))), vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 0) == vec(map('context_type', vec('CreateContractExternalRef', address(3), "pool"), 'id', 0, 'name', "ext_ref_ctor_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), vec('CreateContractWithCtorHostFn', map('constructor_args', vec(), 'executable', vec('ExternalRef', map('owner', address(3), 'tag', "pool")), 'salt', hex("0404040404040404040404040404040404040404040404040404040404040404"))), vec(vec('Delegated', address(4)), vec('Delegated', address(5))))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_host_fn_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CreateContract', hex("0707070707070707070707070707070707070707070707070707070707070707")), "create_contract_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CreateContract', hex("0707070707070707070707070707070707070707070707070707070707070707")), 'id', 0, 'name', "create_contract_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CreateContract', hex("0707070707070707070707070707070707070707070707070707070707070707")), 'name', "create_contract_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_validated_context_by_id(vec('CreateContractHostFn', map('executable', vec('Wasm', hex("0707070707070707070707070707070707070707070707070707070707070707")), 'salt', hex("0101010101010101010101010101010101010101010101010101010101010101"))), vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 0) == vec(map('context_type', vec('CreateContract', hex("0707070707070707070707070707070707070707070707070707070707070707")), 'id', 0, 'name', "create_contract_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit), vec('CreateContractHostFn', map('executable', vec('Wasm', hex("0707070707070707070707070707070707070707070707070707070707070707")), 'salt', hex("0101010101010101010101010101010101010101010101010101010101010101"))), vec(vec('Delegated', address(3)), vec('Delegated', address(4))))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_with_ctor_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CreateContract', hex("0808080808080808080808080808080808080808080808080808080808080808")), "ctor_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CreateContract', hex("0808080808080808080808080808080808080808080808080808080808080808")), 'id', 0, 'name', "ctor_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CreateContract', hex("0808080808080808080808080808080808080808080808080808080808080808")), 'name', "ctor_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_validated_context_by_id(vec('CreateContractWithCtorHostFn', map('constructor_args', vec(), 'executable', vec('Wasm', hex("0808080808080808080808080808080808080808080808080808080808080808")), 'salt', hex("0202020202020202020202020202020202020202020202020202020202020202"))), vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 0) == vec(map('context_type', vec('CreateContract', hex("0808080808080808080808080808080808080808080808080808080808080808")), 'id', 0, 'name', "ctor_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit), vec('CreateContractWithCtorHostFn', map('constructor_args', vec(), 'executable', vec('Wasm', hex("0808080808080808080808080808080808080808080808080808080808080808")), 'salt', hex("0202020202020202020202020202020202020202020202020202020202020202"))), vec(vec('Delegated', address(3)), vec('Delegated', address(4))))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_default_rule_matches_any_context" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('Default'), "default_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('Default'), 'id', 0, 'name', "default_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('Default'), 'name', "default_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_validated_context_by_id(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'call')), vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 0) == vec(map('context_type', vec('Default'), 'id', 0, 'name', "default_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'call')), vec(vec('Delegated', address(4)), vec('Delegated', address(5))))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_default_rule_matches_external_ref" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('Default'), "default_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('Default'), 'id', 0, 'name', "default_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('Default'), 'name', "default_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_validated_context_by_id(vec('CreateContractHostFn', map('executable', vec('ExternalRef', map('owner', address(5), 'tag', "pool")), 'salt', hex("0505050505050505050505050505050505050505050505050505050505050505"))), vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 0) == vec(map('context_type', vec('Default'), 'id', 0, 'name', "default_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit), vec('CreateContractHostFn', map('executable', vec('ExternalRef', map('owner', address(5), 'tag', "pool")), 'salt', hex("0505050505050505050505050505050505050505050505050505050505050505"))), vec(vec('Delegated', address(3)), vec('Delegated', address(4))))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_direct_match_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "direct_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "direct_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "direct_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_validated_context_by_id(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 0) == vec(map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "direct_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(vec('Delegated', address(4)), vec('Delegated', address(5))))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_expired_rule_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "expiring_rule", 50, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "expiring_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', 50)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "expiring_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', 50)))
+    ledger(100, 0u64)
+    assert fails(get_validated_context_by_id(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 0)) == error(3002)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_external_ref_rule_rejects_other_tag" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CreateContractExternalRef', address(3), "pool"), "external_ref_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CreateContractExternalRef', address(3), "pool"), 'id', 0, 'name', "external_ref_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CreateContractExternalRef', address(3), "pool"), 'name', "external_ref_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(get_validated_context_by_id(vec('CreateContractHostFn', map('executable', vec('ExternalRef', map('owner', address(3), 'tag', "vault")), 'salt', hex("0707070707070707070707070707070707070707070707070707070707070707"))), vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 0)) == error(3002)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_insufficient_signers_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "two_signer_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "two_signer_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "two_signer_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(get_validated_context_by_id(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(vec('Delegated', address(4))), 0)) == error(3002)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_nonexistent_rule_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(get_validated_context_by_id(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(), 999)) == error(3000)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_not_yet_expired_succeeds" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    ledger(50, 0u64)
+    assert add_context_rule(vec('CallContract', address(3)), "future_expiry_rule", 100, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "future_expiry_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', 100)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "future_expiry_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', 100)))
+    assert get_validated_context_by_id(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 0) == vec(map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "future_expiry_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', 100), vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(vec('Delegated', address(4)), vec('Delegated', address(5))))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_wasm_rule_rejects_external_ref" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CreateContract', hex("0909090909090909090909090909090909090909090909090909090909090909")), "wasm_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CreateContract', hex("0909090909090909090909090909090909090909090909090909090909090909")), 'id', 0, 'name', "wasm_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CreateContract', hex("0909090909090909090909090909090909090909090909090909090909090909")), 'name', "wasm_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(get_validated_context_by_id(vec('CreateContractHostFn', map('executable', vec('ExternalRef', map('owner', address(5), 'tag', "pool")), 'salt', hex("0606060606060606060606060606060606060606060606060606060606060606"))), vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 0)) == error(3002)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_with_policies_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(4), 'install', vec(unit, map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "policy_rule", 'policies', vec(address(4), address(5)), 'policy_ids', vec(0, 1), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit), self), unit)
+    mock(address(5), 'install', vec(unit, map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "policy_rule", 'policies', vec(address(4), address(5)), 'policy_ids', vec(0, 1), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit), self), unit)
+    assert add_context_rule(vec('CallContract', address(3)), "policy_rule", unit, vec(), map(address(4), unit, address(5), unit)) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "policy_rule", 'policies', vec(address(4), address(5)), 'policy_ids', vec(0, 1), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit)
+    assert get_validated_context_by_id(vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec(), 0) == vec(map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "policy_rule", 'policies', vec(address(4), address(5)), 'policy_ids', vec(0, 1), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit), vec('Contract', map('args', vec(), 'contract', address(3), 'fn_name', 'test')), vec())
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_wrong_context_type_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "contract_a_rule", unit, vec(vec('Delegated', address(5)), vec('Delegated', address(6))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "contract_a_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(5)), vec('Delegated', address(6))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(5)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(6)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "contract_a_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(get_validated_context_by_id(vec('Contract', map('args', vec(), 'contract', address(4), 'fn_name', 'test')), vec(vec('Delegated', address(5)), vec('Delegated', address(6))), 0)) == error(3002)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::remove_context_rule_nonexistent_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(remove_context_rule(999)) == error(3000)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::remove_context_rule_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert remove_context_rule(0) == unit
+    assert events() == vec(vec(self, vec('signer_deregistered', 0), map()), vec(self, vec('signer_deregistered', 1), map()), vec(self, vec('context_rule_removed', 0), map()))
+    mock(address(11), 'install', vec(unit, map('context_type', vec('CallContract', address(8)), 'id', 1, 'name', "test_rule", 'policies', vec(address(11), address(12)), 'policy_ids', vec(0, 1), 'signer_ids', vec(2, 3), 'signers', vec(vec('Delegated', address(9)), vec('Delegated', address(10))), 'valid_until', unit), self), unit)
+    mock(address(12), 'install', vec(unit, map('context_type', vec('CallContract', address(8)), 'id', 1, 'name', "test_rule", 'policies', vec(address(11), address(12)), 'policy_ids', vec(0, 1), 'signer_ids', vec(2, 3), 'signers', vec(vec('Delegated', address(9)), vec('Delegated', address(10))), 'valid_until', unit), self), unit)
+    assert add_context_rule(vec('CallContract', address(8)), "test_rule", unit, vec(vec('Delegated', address(9)), vec('Delegated', address(10))), map(address(11), unit, address(12), unit)) == map('context_type', vec('CallContract', address(8)), 'id', 1, 'name', "test_rule", 'policies', vec(address(11), address(12)), 'policy_ids', vec(0, 1), 'signer_ids', vec(2, 3), 'signers', vec(vec('Delegated', address(9)), vec('Delegated', address(10))), 'valid_until', unit)
+    mock(address(11), 'uninstall', vec(map('context_type', vec('CallContract', address(8)), 'id', 1, 'name', "test_rule", 'policies', vec(address(11), address(12)), 'policy_ids', vec(0, 1), 'signer_ids', vec(2, 3), 'signers', vec(vec('Delegated', address(9)), vec('Delegated', address(10))), 'valid_until', unit), self), xdr("000000020000000100000006"))
+    mock(address(12), 'uninstall', vec(map('context_type', vec('CallContract', address(8)), 'id', 1, 'name', "test_rule", 'policies', vec(address(11), address(12)), 'policy_ids', vec(0, 1), 'signer_ids', vec(2, 3), 'signers', vec(vec('Delegated', address(9)), vec('Delegated', address(10))), 'valid_until', unit), self), unit)
+    assert remove_context_rule(1) == unit
+    assert get_context_rules_count() == 0
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::update_context_rule_name_too_long_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(update_context_rule_name(0, "name_that_is_way_too_long")) == error(3015)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::update_context_rule_nonexistent_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(update_context_rule_name(999, "nonexistent")) == error(3000)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::update_context_rule_past_valid_until_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    ledger(100, 0u64)
+    assert fails(update_context_rule_valid_until(0, 99)) == error(3005)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::update_context_rule_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(3)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(3)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert update_context_rule_name(0, "modified_rule") == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "modified_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('context_rule_meta_updated', 0), map('name', "modified_rule", 'valid_until', unit)))
+    assert update_context_rule_valid_until(0, 500) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "modified_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', 500)
+    assert events() == vec(vec(self, vec('context_rule_meta_updated', 0), map('name', "modified_rule", 'valid_until', 500)))
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "modified_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', 500)
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "modified_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', 500)
+    assert update_context_rule_valid_until(0, unit) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "modified_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('context_rule_meta_updated', 0), map('name', "modified_rule", 'valid_until', unit)))
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(3)), 'id', 0, 'name', "modified_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_delegated_duplicates" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(validate_no_canonical_duplicates(vec(vec('Delegated', address(3)), vec('Delegated', address(3))))) == error(3007)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_different_verifiers_same_key" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(3), 'batch_canonicalize_key', vec(vec(hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa"))), vec(hex("0101010101010101010101010101010101010101010101010101010101010101")))
+    mock(address(4), 'batch_canonicalize_key', vec(vec(hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa"))), vec(hex("0101010101010101010101010101010101010101010101010101010101010101")))
+    assert validate_no_canonical_duplicates(vec(vec('External', address(3), hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa")), vec('External', address(4), hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa")))) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_no_duplicates" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(3), 'batch_canonicalize_key', vec(vec(hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa"), hex("0202020202020202020202020202020202020202020202020202020202020202bbbbbbbbbbbbbbbb"))), vec(hex("0101010101010101010101010101010101010101010101010101010101010101"), hex("0202020202020202020202020202020202020202020202020202020202020202")))
+    assert validate_no_canonical_duplicates(vec(vec('External', address(3), hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa")), vec('External', address(3), hex("0202020202020202020202020202020202020202020202020202020202020202bbbbbbbbbbbbbbbb")))) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_same_canonical_keys" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(3), 'batch_canonicalize_key', vec(vec(hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa"), hex("0101010101010101010101010101010101010101010101010101010101010101bbbbbbbbbbbbbbbb"))), vec(hex("0101010101010101010101010101010101010101010101010101010101010101"), hex("0101010101010101010101010101010101010101010101010101010101010101")))
+    assert fails(validate_no_canonical_duplicates(vec(vec('External', address(3), hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa")), vec('External', address(3), hex("0101010101010101010101010101010101010101010101010101010101010101bbbbbbbbbbbbbbbb"))))) == error(3007)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_policy_duplicate_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(6)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(6)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    mock(address(2), 'install', vec(unit, map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), unit)
+    assert add_policy(0, address(2), unit) == 0
+    assert fails(add_policy(0, address(2), unit)) == error(3009)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_policy_nonexistent_rule_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(add_policy(999, address(2), unit)) == error(3000)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_policy_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(6)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(6)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    mock(address(2), 'install', vec(unit, map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), unit)
+    assert add_policy(0, address(2), unit) == 0
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_duplicate_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(add_signer(0, vec('Delegated', address(3)))) == error(3007)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_nonexistent_rule_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(add_signer(999, vec('Delegated', address(3)))) == error(3000)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_oversized_external_key_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(add_signer(0, vec('External', address(7), hex("0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")))) == error(3013)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_self_delegated_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(add_signer(0, vec('Delegated', self))) == error(3018)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert add_signer(0, vec('Delegated', address(7))) == 2
+    assert events() == vec(vec(self, vec('signer_registered', 2), map('signer', vec('Delegated', address(7)))), vec(self, vec('signer_added', 0), map('signer_id', 2)))
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1, 2), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4)), vec('Delegated', address(7))), 'valid_until', unit)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::batch_add_signer_duplicate_signer_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(batch_add_signer(0, vec(vec('Delegated', address(3))))) == error(3007)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::batch_add_signer_nonexistent_rule_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(batch_add_signer(999, vec(vec('Delegated', address(3))))) == error(3000)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::batch_add_signer_self_delegated_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(batch_add_signer(0, vec(vec('Delegated', self)))) == error(3018)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::batch_add_signer_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert batch_add_signer(0, vec(vec('Delegated', address(7)), vec('Delegated', address(8)))) == unit
+    assert events() == vec(vec(self, vec('signer_registered', 2), map('signer', vec('Delegated', address(7)))), vec(self, vec('signer_added', 0), map('signer_id', 2)), vec(self, vec('signer_registered', 3), map('signer', vec('Delegated', address(8)))), vec(self, vec('signer_added', 0), map('signer_id', 3)))
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1, 2, 3), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4)), vec('Delegated', address(7)), vec('Delegated', address(8))), 'valid_until', unit)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::get_policy_id_not_found" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(get_policy_id(address(3))) == error(3008)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::get_policy_id_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(6)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(6)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    mock(address(2), 'install', vec(unit, map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), unit)
+    assert add_policy(0, address(2), unit) == 0
+    assert get_policy_id(address(2)) == 0
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::get_signer_id_not_found" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(get_signer_id(vec('Delegated', address(3)))) == error(3006)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::get_signer_id_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_signer_id(vec('Delegated', address(3))) == 0
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_last_one_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(2), 'install', vec(unit, map('context_type', vec('Default'), 'id', 0, 'name', "policy_only_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit), self), unit)
+    assert add_context_rule(vec('Default'), "policy_only_rule", unit, vec(), map(address(2), unit)) == map('context_type', vec('Default'), 'id', 0, 'name', "policy_only_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit)
+    assert get_policy_id(address(2)) == 0
+    mock(address(2), 'uninstall', vec(map('context_type', vec('Default'), 'id', 0, 'name', "policy_only_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit), self), unit)
+    assert fails(remove_policy(0, 0)) == error(3004)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_nonexistent_rule_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(remove_policy(999, 0)) == error(3000)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_not_found_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(remove_policy(0, 999)) == error(3008)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_shared_across_rules_decrements_count" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    mock(address(2), 'install', vec(unit, map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "pol_rule_a", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0), 'signers', vec(vec('Delegated', address(6))), 'valid_until', unit), self), unit)
+    assert add_context_rule(vec('CallContract', address(4)), "pol_rule_a", unit, vec(vec('Delegated', address(6))), map(address(2), unit)) == map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "pol_rule_a", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0), 'signers', vec(vec('Delegated', address(6))), 'valid_until', unit)
+    mock(address(2), 'install', vec(unit, map('context_type', vec('CallContract', address(5)), 'id', 1, 'name', "pol_rule_b", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(1), 'signers', vec(vec('Delegated', address(7))), 'valid_until', unit), self), unit)
+    assert add_context_rule(vec('CallContract', address(5)), "pol_rule_b", unit, vec(vec('Delegated', address(7))), map(address(2), unit)) == map('context_type', vec('CallContract', address(5)), 'id', 1, 'name', "pol_rule_b", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(1), 'signers', vec(vec('Delegated', address(7))), 'valid_until', unit)
+    assert get_policy_id(address(2)) == 0
+    mock(address(2), 'uninstall', vec(map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "pol_rule_a", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0), 'signers', vec(vec('Delegated', address(6))), 'valid_until', unit), self), unit)
+    assert remove_policy(0, 0) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(6)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(6)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    mock(address(2), 'install', vec(unit, map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), unit)
+    assert add_policy(0, address(2), unit) == 0
+    assert get_policy_id(address(2)) == 0
+    mock(address(2), 'uninstall', vec(map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), unit)
+    assert remove_policy(0, 0) == unit
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    mock(address(2), 'install', vec(unit, map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(1), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), unit)
+    assert add_policy(0, address(2), unit) == 1
+    assert get_policy_id(address(2)) == 1
+    mock(address(2), 'uninstall', vec(map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(1), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), xdr("000000020000000100000006"))
+    assert remove_policy(0, 1) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_with_signers_present_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(6)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(6)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    mock(address(2), 'install', vec(unit, map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), unit)
+    assert add_policy(0, address(2), unit) == 0
+    assert get_policy_id(address(2)) == 0
+    mock(address(2), 'uninstall', vec(map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), unit)
+    assert remove_policy(0, 0) == unit
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_last_one_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_signer_id(vec('Delegated', address(3))) == 0
+    assert remove_signer(0, 0) == unit
+    assert events() == vec(vec(self, vec('signer_deregistered', 0), map()), vec(self, vec('signer_removed', 0), map('signer_id', 0)))
+    assert get_signer_id(vec('Delegated', address(4))) == 1
+    assert fails(remove_signer(0, 1)) == error(3004)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_nonexistent_rule_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(remove_signer(999, 0)) == error(3000)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_not_found_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert fails(remove_signer(0, 999)) == error(3006)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_shared_across_rules_decrements_count" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(4)), "rule_a", unit, vec(vec('Delegated', address(2)), vec('Delegated', address(6))), map()) == map('context_type', vec('CallContract', address(4)), 'id', 0, 'name', "rule_a", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(2)), vec('Delegated', address(6))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(2)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(6)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(4)), 'name', "rule_a", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert add_context_rule(vec('CallContract', address(5)), "rule_b", unit, vec(vec('Delegated', address(2)), vec('Delegated', address(7))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 1, 'name', "rule_b", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 2), 'signers', vec(vec('Delegated', address(2)), vec('Delegated', address(7))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 2), map('signer', vec('Delegated', address(7)))), vec(self, vec('context_rule_added', 1), map('context_type', vec('CallContract', address(5)), 'name', "rule_b", 'policy_ids', vec(), 'signer_ids', vec(0, 2), 'valid_until', unit)))
+    assert get_signer_id(vec('Delegated', address(2))) == 0
+    assert remove_signer(0, 0) == unit
+    assert events() == vec(vec(self, vec('signer_removed', 0), map('signer_id', 0)))
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(5)), "test_rule", unit, vec(vec('Delegated', address(3)), vec('Delegated', address(4))), map()) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(3)), vec('Delegated', address(4))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(3)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(4)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(5)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    assert get_signer_id(vec('Delegated', address(3))) == 0
+    assert remove_signer(0, 0) == unit
+    assert events() == vec(vec(self, vec('signer_deregistered', 0), map()), vec(self, vec('signer_removed', 0), map('signer_id', 0)))
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(5)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(1), 'signers', vec(vec('Delegated', address(4))), 'valid_until', unit)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_with_policy_present_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert add_context_rule(vec('CallContract', address(6)), "test_rule", unit, vec(vec('Delegated', address(4)), vec('Delegated', address(5))), map()) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit)
+    assert events() == vec(vec(self, vec('signer_registered', 0), map('signer', vec('Delegated', address(4)))), vec(self, vec('signer_registered', 1), map('signer', vec('Delegated', address(5)))), vec(self, vec('context_rule_added', 0), map('context_type', vec('CallContract', address(6)), 'name', "test_rule", 'policy_ids', vec(), 'signer_ids', vec(0, 1), 'valid_until', unit)))
+    mock(address(2), 'install', vec(unit, map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('Delegated', address(4)), vec('Delegated', address(5))), 'valid_until', unit), self), unit)
+    assert add_policy(0, address(2), unit) == 0
+    assert get_signer_id(vec('Delegated', address(4))) == 0
+    assert get_signer_id(vec('Delegated', address(5))) == 1
+    assert remove_signer(0, 0) == unit
+    assert events() == vec(vec(self, vec('signer_deregistered', 0), map()), vec(self, vec('signer_removed', 0), map('signer_id', 0)))
+    assert remove_signer(0, 1) == unit
+    assert events() == vec(vec(self, vec('signer_deregistered', 1), map()), vec(self, vec('signer_removed', 0), map('signer_id', 1)))
+    assert get_context_rule(0) == map('context_type', vec('CallContract', address(6)), 'id', 0, 'name', "test_rule", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(), 'signers', vec(), 'valid_until', unit)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_no_signers_and_policies_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(validate_ids(vec(), vec())) == error(3004)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_success" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert validate_ids(vec(0), vec(0)) == unit
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_too_many_policies_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(validate_ids(vec(), vec(0, 1, 2, 3, 4, 5))) == error(3011)
+}
+
+test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_too_many_signers_fails" {
+    profile("storage")
+    mock_auth()
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init() == unit
+    assert fails(validate_ids(vec(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15), vec())) == error(3010)
+}
+
+test "examples/multisig-smart-account/account::test::batch_add_signer_adds_all_signers" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    mock(address(1), 'batch_canonicalize_key', vec(vec(hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"))), vec(hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")))
+    assert init(vec(vec('External', address(1), hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"))), map()) == unit
+    mock(address(1), 'batch_canonicalize_key', vec(vec(hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239"), hex("31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131"))), vec(hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239"), hex("31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131")))
+    assert batch_add_signer(0, vec(vec('External', address(1), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239")), vec('External', address(1), hex("31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131")))) == unit
+    assert get_context_rule(0) == map('context_type', vec('Default'), 'id', 0, 'name', "multisig", 'policies', vec(), 'policy_ids', vec(), 'signer_ids', vec(0, 1, 2), 'signers', vec(vec('External', address(1), hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")), vec('External', address(1), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239")), vec('External', address(1), hex("31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131"))), 'valid_until', unit)
+}
+
+test "examples/multisig-smart-account/account::test::create_account" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    mock(address(1), 'batch_canonicalize_key', vec(vec(hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239"))), vec(hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239")))
+    mock(address(2), 'install', vec(map('threshold', 2), map('context_type', vec('Default'), 'id', 0, 'name', "multisig", 'policies', vec(address(2)), 'policy_ids', vec(0), 'signer_ids', vec(0, 1), 'signers', vec(vec('External', address(1), hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")), vec('External', address(1), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239"))), 'valid_until', unit), self), unit)
+    assert init(vec(vec('External', address(1), hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")), vec('External', address(1), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239"))), map(address(2), map('threshold', 2))) == unit
+}
+
+fixture account {
+    init() { checks.init() }
+}
+
+fixture storage {
+    init() { checks.init() }
+    expose validate_ids
+    pub fn validate_no_canonical_duplicates(signers: Vec<Signer>) {
+        checks.validate_unique(signers)
+    }
+    pub fn get_validated_context_by_id(context: Context, signers: Vec<Signer>, id: u32) -> Tuple<ContextRule,Context,Vec<Signer>> {
+        let start = Plan(vec(id), signers, empty_vec::<Signer>(), empty_vec::<Validated>())
+        let v = get(resolve(start, context, 0).contexts, 0)
+        return tuple(v.rule, v.context, v.matched)
+    }
+    pub fn test_authenticate(preimage: AuthDigestPreimage, signer: Signer, sig: Bytes) {
+        let signatures = put(empty_map::<Signer,Bytes>(), signer, sig)
+        let a = Authentication(preimage, signatures, vec(signer), empty_vec::<Context>())
+        let checked = authenticate(a, signer, 0)
+    }
+}

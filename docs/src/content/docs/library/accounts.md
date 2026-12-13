@@ -33,7 +33,7 @@ contract Inspect {
 
 ## OzSigners
 
-Use `"openzeppelin/signers"()` with `"openzeppelin/account_types"()` to check for duplicate signers. `validate_unique` compares delegated addresses directly. It groups external keys by verifier and compares the canonical keys returned by each verifier. See `examples/openzeppelin/account_factory.soro`.
+Use `"openzeppelin/signers"()` with `"openzeppelin/account_types"()` to check for duplicate signers. `validate_unique` compares delegated addresses directly. It groups external keys by verifier and compares the canonical keys returned by each verifier. See `examples/openzeppelin/multisig_smart_account/account_factory.soro`.
 
 A [proof about external keys](/verification/host/#external-contracts) must account for each verifier's behavior.
 

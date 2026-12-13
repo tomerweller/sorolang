@@ -109,8 +109,8 @@ machine for more consistent results.
 
 ## Native Soro tests
 
-Run `soro test examples/ttl.soro` to execute the tests in
-[`ttl.test.soro`](../examples/ttl.test.soro). Each case starts with a fresh
+Run `soro test examples/ttl/ttl.soro` to execute the tests in
+[`ttl.test.soro`](../examples/ttl/ttl.test.soro). Each case starts with a fresh
 Soroban host. Tests and fixtures are excluded from production WASM.
 
 ```soro
@@ -124,10 +124,10 @@ test "increment requires the user's authorization" {
 }
 ```
 
-This example uses [`tallies.soro`](../examples/tallies.soro). `mock_auth()`
+This example uses [`tallies.soro`](../examples/tallies/tallies.soro). `mock_auth()`
 records authorization requests; `no_auth()` enforces an empty authorization
 list. `auth_entries(hex(...), ...)` enforces XDR authorization entries, as in
-the [delegation tests](../examples/modular_account.test.soro). Compare
+the [delegation tests](../examples/modular_account/modular_account.test.soro). Compare
 `events()` and `auths()` immediately after the invocation they describe.
 `unordered` sorts a vector for comparisons where order doesn't matter.
 
@@ -142,12 +142,12 @@ the [delegation tests](../examples/modular_account.test.soro). Compare
   `'Persistent'` or `'Temporary'`) and key. `ledger(sequence, timestamp)` sets
   the sequence and timestamp; `ttl()` reads the instance lifetime.
 - `for i in 100` runs a zero-based loop. `reset()` replaces the host.
-  [`fuzzing.test.soro`](../examples/fuzzing.test.soro) uses reproducible
+  [`fuzzing.test.soro`](../examples/fuzzing/fuzzing.test.soro) uses reproducible
   `sample_i128(seed, index)` inputs and checks invariants after each attempt.
 - A sidecar can begin with `protocol 28` to target older WASM imports.
   A `fixture` after the tests can expose private functions with `expose name`
   or replace functions for package-level tests. Select it with `profile("name")`
-  as the first step. See the [weighted policy](../examples/openzeppelin/weighted_threshold_policy.test.soro).
+  as the first step. See the [weighted policy](../examples/openzeppelin/multisig_smart_account/weighted_threshold_policy.test.soro).
 
 `cargo test --locked --test upstream` compares the names that actually ran
 with the two SDK replay inventories below and the [Stellar library inventory](stellar-library-tests.txt).

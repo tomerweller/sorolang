@@ -1,0 +1,8 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/custom_types
+test "custom_types::test::test" {
+    mock_auth()
+    assert init() == unit
+    assert increment(1) == 1
+    assert increment(10) == 11
+    assert get_state() == map('count', 11, 'last_incr', 10)
+}

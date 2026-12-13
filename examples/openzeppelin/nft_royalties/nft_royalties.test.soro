@@ -1,0 +1,30 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-royalties
+
+test "examples/nft-royalties::test::test_default_royalty" {
+    mock_auth()
+    assert init("https://example.com/nft/", "Royalty NFT", "RNFT", address(1), address(2)) == unit
+    assert mint(address(1)) == 0
+    assert events() == vec(vec(self, vec('mint', address(1)), map('token_id', 0)))
+    assert royalty_info(0, 1000i128) == vec(address(1), 100i128)
+}
+
+test "examples/nft-royalties::test::test_token_specific_royalty" {
+    mock_auth()
+    assert init("https://example.com/nft/", "Royalty NFT", "RNFT", address(1), address(2)) == unit
+    assert mint_with_royalty(address(1), address(3), 500) == 0
+    assert events() == vec(vec(self, vec('mint', address(1)), map('token_id', 0)), vec(self, vec('set_token_royalty', address(3), 0), map('basis_points', 500)))
+    assert royalty_info(0, 2000i128) == vec(address(3), 100i128)
+    assert mint(address(1)) == 1
+    assert events() == vec(vec(self, vec('mint', address(1)), map('token_id', 1)))
+    assert royalty_info(1, 2000i128) == vec(address(1), 200i128)
+}
+
+test "examples/nft-royalties::test::test_zero_royalty" {
+    mock_auth()
+    assert init("https://example.com/nft/", "Royalty NFT", "RNFT", address(1), address(2)) == unit
+    assert mint_with_royalty(address(1), address(3), 0) == 0
+    assert events() == vec(vec(self, vec('mint', address(1)), map('token_id', 0)), vec(self, vec('set_token_royalty', address(3), 0), map('basis_points', 0)))
+    assert royalty_info(0, 1000i128) == vec(address(3), 0i128)
+}

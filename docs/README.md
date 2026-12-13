@@ -30,14 +30,14 @@ Use these fenced-code info strings:
 | Info string | Meaning |
 | --- | --- |
 | `soro` | Compile a contract, or execute it if it contains top-level tests. |
-| `soro example=counter.soro` | Empty fence: include and verify a file relative to `examples/`. |
+| `soro example=counter/counter.soro` | Empty fence: include and verify a file relative to `examples/`. |
 | `soro template` | Empty fence: include and run the scaffold used by `soro new`. |
-| `soro example=tallies.test.soro` | Empty fence: run the included companion with the preceding contract. |
+| `soro example=tallies/tallies.test.soro` | Empty fence: run the included companion with the preceding contract. |
 | `soro compile_fail missing return` | Require compilation to fail with the stated diagnostic. |
 | `soro fragment` | Incomplete syntax only. Complete contracts are rejected in fragments. |
 | `soro companion` | Save as `main.test.soro` and run alongside the preceding unannotated Soro contract. |
 | `soro api=soro/pause` | Empty fence: list declarations from a source package, not a standalone contract. |
-| `lean4 example=tallies.spec.lean` | Empty fence: include the companion proof relative to `examples/` verbatim. |
+| `lean4 example=tallies/tallies.spec.lean` | Empty fence: include the companion proof relative to `examples/` verbatim. |
 
 The [formal verification tutorial](src/content/docs/verification/index.md) uses the
 same proof as the `proofs` CI job. From the repository root, run

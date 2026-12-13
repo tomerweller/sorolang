@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-access-control
+contract NftAccessControl {
+    module roles = "openzeppelin/access"()
+    policy roles {
+        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
+            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
+    }
+    export AccessControl from roles
+    module nft = "openzeppelin/nft"()
+    policy nft {
+        always: balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all,
+            get_approved, mint_with_id, burn, burn_from
+    }
+    export NonFungibleToken from nft
+    init(uri: String, name: String, symbol: String, admin: Address) {
+        roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
+        nft.init(uri, name, symbol)
+    }
+    pub fn admin_restricted_function() -> Vec<String> {
+        let admin = get_admin()
+        check is_some(admin) else AdminNotSet
+        auth unwrap(admin)
+        return vec("seems sus")
+    }
+    pub fn mint(to: Address, token_id: u32, caller: Address) {
+        check is_some(has_role(caller, 'minter')) else UnauthorizedRole
+        auth caller
+        nft.mint_with_id(to, token_id)
+    }
+    fn either(caller: Address) {
+        check is_some(has_role(caller, 'minter')) || is_some(has_role(caller, 'burner')) else UnauthorizedRole
+        auth caller
+    }
+    pub fn multi_role_action(caller: Address) -> String {
+        either(caller)
+        return "multi_role_action_success"
+    }
+    pub fn multi_role_auth_action(caller: Address) -> String {
+        either(caller)
+        return "multi_role_auth_action_success"
+    }
+    pub fn burn(from: Address, token_id: u32) {
+        check is_some(has_role(from, 'burner')) else UnauthorizedRole
+        nft.burn(from, token_id)
+    }
+    pub fn burn_from(spender: Address, from: Address, token_id: u32) {
+        check is_some(has_role(spender, 'burner')) else UnauthorizedRole
+        nft.burn_from(spender, from, token_id)
+    }
+}

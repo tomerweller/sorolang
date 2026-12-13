@@ -1,0 +1,27 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/mint-lock
+test "mint-lock::test::test" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    ledger(1505000, 0u64)
+    assert init(address(1)) == unit
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert invoke_at(token_1, 'set_admin', self) == unit
+    assert mint(token_1, address(1), address(4), 123i128) == unit
+    assert invoke_at(token_1, 'balance', address(4)) == 123i128
+    assert set_minter(token_1, address(5), map('epoch_length', 10000, 'limit', 100i128)) == unit
+    assert mint(token_1, address(5), address(6), 97i128) == unit
+    assert invoke_at(token_1, 'balance', address(6)) == 97i128
+    assert minter(token_1, address(5)) == vec(map('epoch_length', 10000, 'limit', 100i128), 150, map('consumed_limit', 97i128))
+    assert ttl('Temporary', vec('MinterStats', token_1, address(5), 10000, 150)) == 1509999
+}
+
+test "mint-lock::test::test_disallow_negative" {
+    mock_auth()
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    assert fails(mint(address(3), address(1), address(4), xdr("0000000affffffffffffffffffffffffffffff85"))) == error(3)
+    assert set_minter(address(3), address(5), map('epoch_length', 17820, 'limit', 100i128)) == unit
+    assert fails(mint(address(3), address(5), address(6), xdr("0000000afffffffffffffffffffffffffffffc18"))) == error(3)
+    assert minter(address(3), address(5)) == vec(map('epoch_length', 17820, 'limit', 100i128), 0, map('consumed_limit', 0i128))
+}

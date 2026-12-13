@@ -2,7 +2,7 @@
 title: Storage and TTL
 ---
 
-```soro example=ttl.soro
+```soro example=ttl/ttl.soro
 ```
 
 ## Choose a lifetime

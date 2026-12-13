@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fee-forwarder-permissioned
+contract FeeForwarder {
+    use "openzeppelin/fee_forwarder_permissioned"
+    use "openzeppelin/access_control"
+    init(admin: Address, manager: Address, executors: Vec<Address>) {
+        roles.init(admin, vec(manager), vec('manager'), executors)
+    }
+    fn authorize(operator: Address, role: Symbol) {
+        check is_some(has_role(operator, role)) else UnauthorizedRole
+        auth operator
+    }
+}

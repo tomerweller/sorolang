@@ -1,7 +1,0 @@
-test "logging::test::test" {
-    debug()
-    target(address("0808080808080808080808080808080808080808080808080808080808080808"))
-    assert init() == unit
-    assert hello('Dev') == unit
-    assert logs() == vec(vec(self, vec("Hello {}", 'Dev')))
-}

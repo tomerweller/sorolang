@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-capped
+contract Capped {
+    module token = "openzeppelin/fungible"()
+    policy token {
+        always: issue_shares, redeem_shares, move_authorized
+        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
+    }
+    export balance, allowance, transfer, transfer_from, approve, decimals, name, symbol, total_supply from token
+    instance ceiling: i128 key ['Cap']
+    error ExceededCap = 106
+    error InvalidCap = 107
+    error CapNotSet = 108
+    init(cap: i128) {
+        token.init()
+        check cap >= 0i128 else InvalidCap
+        ceiling = cap
+    }
+    pub view fn cap() -> i128 { return require ceiling else CapNotSet }
+    pub fn mint(to: Address, amount: i128) {
+        let before = total_supply()
+        check amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
+        check before + amount <= cap() else ExceededCap
+        token.issue(to, amount)
+    }
+}

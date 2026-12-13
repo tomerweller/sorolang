@@ -20,4 +20,4 @@ length mismatch raises `MalformedVerifyingKey`. The verifier accumulates the
 public inputs against those points and returns the pairing check. Invalid
 point encodings can fail at the host boundary. The caller selects the key:
 the verification result is relative to that key, not an assertion that the
-key belongs to an intended circuit. See the [Privacy Pools caller](../privacy_pools.soro).
+key belongs to an intended circuit. See the [Privacy Pools caller](../privacy_pools/privacy_pools.soro).

@@ -1,7 +1,0 @@
-test "simple_account::test::test_account" {
-    mock_auth()
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    assert init(hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")) == unit
-    assert __check_auth(hex("5ae61706b77d5f1be14936f42e66b7ba1d6780c8889b5178ac4a4e117bf1754e"), hex("9a451ece01af639abac899eac1b0014b97556e21050db74b7b64eb8e3273b06d750d4e1fbc716ace8dc4d9897309609c92e2418fde83a6782c1d7f5912a12a0e"), vec()) == unit
-    assert fails(__check_auth(hex("5ae61706b77d5f1be14936f42e66b7ba1d6780c8889b5178ac4a4e117bf1754e"), hex("2c7aa9a427945e55433248827380a617cdeeb572d9a74daedf93456ed76051256bea5979453711be5aa2dc4ea9e2dcf2419a9bf6616ad76422c5dfa73e76945e"), vec())) == xdr("000000020000000500000002")
-}

@@ -1,6 +1,6 @@
 #[test]
 fn tests_execute_isolated_wasm_and_do_not_ship() {
-    let src = include_str!("../examples/counter.soro");
+    let src = include_str!("../examples/counter/counter.soro");
     let test = format!(
         "{src}\ntest \"a\" {{ assert increment() == 1 assert increment() == 2 }}\ntest \"b\" {{ assert increment() == 1 }}"
     );
@@ -31,7 +31,7 @@ fn fixture_exports_are_scoped_and_tokenized() {
 
 #[test]
 fn failed_expectations_cannot_pass_as_contract_errors() {
-    let src = include_str!("../examples/counter.soro");
+    let src = include_str!("../examples/counter/counter.soro");
     for check in [
         "assert fails(increment()) == error(1)",
         "assert fails(error(1)) == error(1)",

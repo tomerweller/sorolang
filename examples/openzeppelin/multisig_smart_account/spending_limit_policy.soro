@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/spending-limit-policy
+// OpenZeppelin Stellar Contracts v0.8.0, multisig-smart-account/spending-limit-policy.
+contract SpendingLimitPolicy {
+    use "openzeppelin/spending_limit_policy"
+    module types = "openzeppelin/account_types"()
+    pub fn enforce(context: Context, authenticated_signers: Vec<Signer>, context_rule: ContextRule, smart_account: Address) {
+        auth smart_account
+        check len(authenticated_signers) > 0 else NotAllowed
+        let data = get_spending_limit_data(context_rule.id, smart_account)
+        let amount = match context {
+            Contract(ctx) => amount_of(ctx), CreateContractHostFn => reject(), CreateContractWithCtorHostFn => reject()
+        }
+        check amount >= 0i128 else LessThanZero
+        if amount != 0i128 { charge(smart_account, context_rule.id, context, data, amount) }
+    }
+    pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
+        auth smart_account
+        check present(limits[smart_account, context_rule.id]) else SmartAccountNotInstalled
+        delete limits[smart_account, context_rule.id]
+        emit(topics: ['spending_limit_uninstalled', smart_account], data: Removal(context_rule.id))
+    }
+}

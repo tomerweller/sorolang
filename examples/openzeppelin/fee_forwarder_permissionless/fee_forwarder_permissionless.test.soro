@@ -1,0 +1,27 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fee-forwarder-permissionless
+
+test "examples/fee-forwarder-permissionless::test::forward_basic" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init() == unit
+    mock(address(4), 'approve', vec(address(1), self, 150000i128, 0), unit)
+    mock(address(4), 'transfer_from', vec(self, address(1), self, 150000i128), unit)
+    mock(address(4), 'transfer', vec(self, address(2), 100000i128), unit)
+    mock(address(4), 'transfer', vec(self, address(1), 50000i128), unit)
+    mock(address(5), 'greet', vec(), "hello")
+    assert forward(address(4), 100000i128, 150000i128, 0, address(5), 'greet', vec(), address(1), address(2)) == "hello"
+}
+
+test "examples/fee-forwarder-permissionless::test::forward_two_subinvokes" {
+    mock_auth()
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init() == unit
+    mock(address(4), 'approve', vec(address(1), self, 150000i128, 0), unit)
+    mock(address(4), 'transfer_from', vec(self, address(1), self, 150000i128), unit)
+    mock(address(4), 'transfer', vec(self, address(2), 100000i128), unit)
+    mock(address(4), 'transfer', vec(self, address(1), 50000i128), unit)
+    mock(address(5), 'require_auth_test', vec(address(1)), address(1))
+    assert forward(address(4), 100000i128, 150000i128, 0, address(5), 'require_auth_test', vec(address(1)), address(1), address(2)) == address(1)
+}

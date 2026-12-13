@@ -133,12 +133,13 @@ fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
 
 #[test]
 fn webauthn_only_accepts_unique_top_level_client_fields() {
-    let src = include_str!("../examples/openzeppelin/webauthn_verifier.soro")
-        .replace(
-            "    use \"openzeppelin/webauthn_verifier\"",
-            include_str!("../packages/openzeppelin/webauthn_verifier.soro"),
-        )
-        .replace("view fn verify_client(", "pub view fn verify_client(");
+    let src =
+        include_str!("../examples/openzeppelin/multisig_smart_account/webauthn_verifier.soro")
+            .replace(
+                "    use \"openzeppelin/webauthn_verifier\"",
+                include_str!("../packages/openzeppelin/webauthn_verifier.soro"),
+            )
+            .replace("view fn verify_client(", "pub view fn verify_client(");
     let challenge = "A".repeat(43);
     let fields = format!(r#""type":"webauthn.get","challenge":"{challenge}""#);
     let verify = |json: String| {
@@ -439,7 +440,9 @@ fn tuple_struct_fields_use_checked_literal_indices() {
 
 #[test]
 fn numeric_variants_reject_unknown_discriminants() {
-    let c = Contract::new(include_str!("../examples/other_custom_types.soro"));
+    let c = Contract::new(include_str!(
+        "../examples/other_custom_types/other_custom_types.soro"
+    ));
     for value in 11..=13u32 {
         assert_eq!(c.number("card", &[value.into()]), value);
     }
@@ -464,7 +467,7 @@ fn repeat_is_zero_based_and_checked() {
 
 #[test]
 fn eth_words_wrap_and_reject_truncated_input() {
-    let c = Contract::new(include_str!("../examples/eth_abi.soro"));
+    let c = Contract::new(include_str!("../examples/eth_abi/eth_abi.soro"));
     let mut input = [0xff; 96];
     input[64..].fill(0);
     input[95] = 2;
@@ -484,7 +487,7 @@ fn eth_words_wrap_and_reject_truncated_input() {
 
 #[test]
 fn older_targets_reject_newer_imports() {
-    let src = include_str!("../examples/ml_dsa_account.soro");
+    let src = include_str!("../examples/ml_dsa_account/ml_dsa_account.soro");
     assert!(
         soro::compile_for_protocol(src, 28)
             .unwrap_err()
@@ -532,7 +535,7 @@ fn abi_conflicts_and_reserved_bindings_are_diagnostics() {
 
 #[test]
 fn records_errors_and_ttl() {
-    let src = include_str!("../examples/records.soro");
+    let src = include_str!("../examples/records/records.soro");
     let c = Contract::new(src);
     let id = 1u32.into();
     let err = c.call("amount", &[id]).unwrap_err();
@@ -587,7 +590,7 @@ fn left_to_right_failure_and_lazy_branches() {
 fn authorization_is_scoped_and_state_is_per_address() {
     use soroban_env_host::xdr::{ScVal, SorobanAuthorizedFunction};
     for scoped in [false, true] {
-        let mut src = include_str!("../examples/tallies.soro").to_owned();
+        let mut src = include_str!("../examples/tallies/tallies.soro").to_owned();
         if scoped {
             src = src.replace("auth user", "auth user for (value)")
         }
@@ -615,7 +618,7 @@ fn authorization_is_scoped_and_state_is_per_address() {
 
 #[test]
 fn counter_persists_across_invocations() {
-    let c = Contract::new(include_str!("../examples/counter.soro"));
+    let c = Contract::new(include_str!("../examples/counter/counter.soro"));
     for i in 1..=5 {
         assert_eq!(c.number("increment", &[]), i)
     }
@@ -623,7 +626,7 @@ fn counter_persists_across_invocations() {
 
 #[test]
 fn checked_arithmetic_and_private_calls() {
-    let c = Contract::new(include_str!("../examples/math.soro"));
+    let c = Contract::new(include_str!("../examples/math/math.soro"));
     assert_eq!(c.number("sum", &[2u32.into(), 20u32.into()]), 42);
     assert_eq!(c.number("sum", &[u32::MAX.into(), 0u32.into()]), u32::MAX);
     assert!(c.call("sum", &[u32::MAX.into(), 1u32.into()]).is_err());

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-pausable
+contract PausableToken {
+    module token = "openzeppelin/fungible"()
+    policy token {
+        when !paused() else EnforcedPause: issue_shares, redeem_shares, move_authorized
+        always: set_metadata, total_supply, balance, approve
+        when !paused() else EnforcedPause: issue, issue_untracked, increase_supply, transfer, transfer_from, burn, burn_from, burn_untracked, burn_from_untracked
+    }
+    export SEP41 from token
+    export total_supply from token
+    error Unauthorized = 1
+    error EnforcedPause = 1000
+    error ExpectedPause = 1001
+    instance admin: Address key 'OWNER'
+    instance stopped: bool key ['Paused']
+    init(name: String, symbol: String, owner: Address, initial_supply: i128) {
+        token.init()
+        token.set_metadata(18, name, symbol)
+        token.issue(owner, initial_supply)
+        admin = owner
+    }
+    pub fn mint(to: Address, amount: i128) {
+        check !paused() else EnforcedPause
+        auth require admin else trap
+        token.issue(to, amount)
+    }
+    pub view fn paused() -> bool { return stopped ?? false }
+    fn authorize(caller: Address) {
+        auth caller
+        check caller == (require admin else trap) else Unauthorized
+    }
+    pub fn pause(caller: Address) {
+        authorize(caller)
+        check !paused() else EnforcedPause
+        stopped = true
+        emit(topics: ['paused'])
+    }
+    pub fn unpause(caller: Address) {
+        authorize(caller)
+        check paused() else ExpectedPause
+        stopped = false
+        emit(topics: ['unpaused'])
+    }
+}

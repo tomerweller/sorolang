@@ -1,5 +1,5 @@
 use soroban_sdk::{Address, Env, Symbol, testutils::Address as _, token::TokenClient};
-const HARBOR: &str = include_str!("../examples/harbor.soro");
+const HARBOR: &str = include_str!("../examples/harbor/harbor.soro");
 
 #[test]
 fn guard_covers_exported_and_local_calls() {
@@ -64,7 +64,7 @@ fn reject_incomplete_policies_and_hidden_access() {
 
 #[test]
 fn existing_modules_require_constructorless_contracts() {
-    let upgrade = include_str!("../examples/openzeppelin/lazy_v2.soro");
+    let upgrade = include_str!("../examples/openzeppelin/upgradeable/lazy_v2.soro");
     assert!(soro::compile(&upgrade.replace("(existing)", "()")).is_err());
     assert!(soro::compile(&upgrade.replace("struct Score", "init() {} struct Score")).is_err());
 }
@@ -73,7 +73,7 @@ fn existing_modules_require_constructorless_contracts() {
 fn delegated_roles_survive_admin_renunciation_and_reindex_members() {
     use soroban_sdk::{IntoVal, Vec};
     let wasm = soro::compile(include_str!(
-        "../examples/openzeppelin/allowlist_policy.soro"
+        "../examples/openzeppelin/confidential/allowlist_policy.soro"
     ))
     .unwrap();
     let e = Env::default();
@@ -140,7 +140,7 @@ fn ordered_specializations() {
 }
 #[test]
 fn client_import_has_no_wasm_overhead() {
-    let swap = include_str!("../examples/swap.soro");
+    let swap = include_str!("../examples/swap/swap.soro");
     let inline = swap.replace(
         r#"use "stellar/token""#,
         "interface Token { fn transfer(from: Address, to: Address, amount: i128) }",
@@ -165,7 +165,7 @@ fn stellar_auth_context_is_independent_of_account_policies() {
 
 #[test]
 fn extensions_share_hooks_but_reject_collisions() {
-    let example = include_str!("../examples/openzeppelin/auditor.soro");
+    let example = include_str!("../examples/openzeppelin/confidential/auditor.soro");
     soro::compile(example).unwrap();
     for broken in [
         example.replace("openzeppelin/auditor", "missing/auditor"),

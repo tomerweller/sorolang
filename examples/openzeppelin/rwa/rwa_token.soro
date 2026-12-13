@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/token
+contract RWAToken {
+    use "openzeppelin/rwa_token"
+    use "openzeppelin/access_control"
+    module token = "openzeppelin/fungible"()
+    policy token {
+        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer,
+            transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares, move_authorized
+    }
+    export balance, total_supply, allowance, approve, decimals, name, symbol from token
+    init(name: String, symbol: String, admin: Address, manager: Address, compliance: Address, identity_verifier: Address) {
+        token.init()
+        token.set_metadata(7, name, symbol)
+        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
+        bind_policy(compliance)
+        bind_verifier(identity_verifier)
+    }
+    fn manager(operator: Address) {
+        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        auth operator
+    }
+    fn admin_auth() {
+        let current = get_admin()
+        check is_some(current) else AdminNotSet
+        auth unwrap(current)
+    }
+}

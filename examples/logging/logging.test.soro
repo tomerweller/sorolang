@@ -1,0 +1,8 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/logging
+test "logging::test::test" {
+    debug()
+    target(address("0808080808080808080808080808080808080808080808080808080808080808"))
+    assert init() == unit
+    assert hello('Dev') == unit
+    assert logs() == vec(vec(self, vec("Hello {}", 'Dev')))
+}

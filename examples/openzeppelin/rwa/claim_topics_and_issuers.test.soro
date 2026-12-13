@@ -1,0 +1,145 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/claim-topics-and-issuers
+
+test "examples/rwa/claim-topics-and-issuers::test::add_and_get_claim_topics_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert get_claim_topics() == vec()
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert add_claim_topic(2, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 2), map()))
+    assert get_claim_topics() == vec(1, 2)
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::add_and_get_trusted_issuer_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert get_trusted_issuers() == vec()
+    assert is_trusted_issuer(address(4)) == false
+    assert add_trusted_issuer(address(4), vec(1), address(2)) == unit
+    assert events() == vec(vec(self, vec('trusted_issuer_added', address(4)), map('claim_topics', vec(1))))
+    assert get_trusted_issuers() == vec(address(4))
+    assert is_trusted_issuer(address(4)) == true
+    assert get_trusted_issuer_claim_topics(address(4)) == vec(1)
+    assert has_claim_topic(address(4), 1) == true
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::add_duplicate_claim_topic_panics" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert fails(add_claim_topic(1, address(2))) == error(372)
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::add_duplicate_issuer_panics" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert add_trusted_issuer(address(4), vec(1), address(2)) == unit
+    assert events() == vec(vec(self, vec('trusted_issuer_added', address(4)), map('claim_topics', vec(1))))
+    assert fails(add_trusted_issuer(address(4), vec(1), address(2))) == error(373)
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::add_issuer_for_nonexistent_topic_panics" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert fails(add_trusted_issuer(address(4), vec(99), address(2))) == error(370)
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::get_claim_topic_issuers_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert add_trusted_issuer(address(4), vec(1), address(2)) == unit
+    assert events() == vec(vec(self, vec('trusted_issuer_added', address(4)), map('claim_topics', vec(1))))
+    assert get_claim_topic_issuers(1) == vec(address(4))
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::get_claim_topics_and_issuers_map_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert add_claim_topic(2, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 2), map()))
+    assert add_trusted_issuer(address(4), vec(1), address(2)) == unit
+    assert events() == vec(vec(self, vec('trusted_issuer_added', address(4)), map('claim_topics', vec(1))))
+    assert add_trusted_issuer(address(5), vec(1, 2), address(2)) == unit
+    assert events() == vec(vec(self, vec('trusted_issuer_added', address(5)), map('claim_topics', vec(1, 2))))
+    assert get_claim_topics_and_issuers() == map(1, vec(address(4), address(5)), 2, vec(address(5)))
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::remove_claim_topic_cleans_up_issuer_mappings" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert add_claim_topic(2, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 2), map()))
+    assert add_trusted_issuer(address(4), vec(1, 2), address(2)) == unit
+    assert events() == vec(vec(self, vec('trusted_issuer_added', address(4)), map('claim_topics', vec(1, 2))))
+    assert remove_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_removed', 1), map()))
+    assert get_trusted_issuer_claim_topics(address(4)) == vec(2)
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::remove_claim_topic_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert add_claim_topic(2, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 2), map()))
+    assert remove_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_removed', 1), map()))
+    assert get_claim_topics() == vec(2)
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::remove_nonexistent_claim_topic_panics" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert fails(remove_claim_topic(99, address(2))) == error(370)
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::remove_nonexistent_issuer_panics" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert fails(remove_trusted_issuer(address(4), address(2))) == error(371)
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::remove_trusted_issuer_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert add_trusted_issuer(address(4), vec(1), address(2)) == unit
+    assert events() == vec(vec(self, vec('trusted_issuer_added', address(4)), map('claim_topics', vec(1))))
+    assert remove_trusted_issuer(address(4), address(2)) == unit
+    assert events() == vec(vec(self, vec('trusted_issuer_removed', address(4)), map()))
+    assert get_trusted_issuers() == vec()
+    assert is_trusted_issuer(address(4)) == false
+}
+
+test "examples/rwa/claim-topics-and-issuers::test::update_issuer_claim_topics_works" {
+    mock_auth()
+    assert init(address(1), address(2)) == unit
+    assert add_claim_topic(1, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 1), map()))
+    assert add_claim_topic(2, address(2)) == unit
+    assert events() == vec(vec(self, vec('claim_topic_added', 2), map()))
+    assert add_trusted_issuer(address(4), vec(1), address(2)) == unit
+    assert events() == vec(vec(self, vec('trusted_issuer_added', address(4)), map('claim_topics', vec(1))))
+    assert has_claim_topic(address(4), 1) == true
+    assert has_claim_topic(address(4), 2) == false
+    assert update_issuer_claim_topics(address(4), vec(2), address(2)) == unit
+    assert events() == vec(vec(self, vec('issuer_topics_updated', address(4)), map('claim_topics', vec(2))))
+    assert has_claim_topic(address(4), 1) == false
+    assert has_claim_topic(address(4), 2) == true
+}

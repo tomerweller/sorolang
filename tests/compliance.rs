@@ -34,12 +34,12 @@ fn failed_policy_rolls_back_prior_hooks_and_recovery_moves_partial_locks() {
         let wasm = soro::compile(src).unwrap();
         e.register(wasm.as_slice(), (&admin, &manager))
     };
-    let dispatcher = deploy(include_str!("../examples/openzeppelin/compliance.soro"));
+    let dispatcher = deploy(include_str!("../examples/openzeppelin/rwa/compliance.soro"));
     let locks = deploy(include_str!(
-        "../examples/openzeppelin/compliance_initial_lockup_period.soro"
+        "../examples/openzeppelin/rwa/compliance_initial_lockup_period.soro"
     ));
     let supply = deploy(include_str!(
-        "../examples/openzeppelin/compliance_supply_limit.soro"
+        "../examples/openzeppelin/rwa/compliance_supply_limit.soro"
     ));
     let invoke = |id, name, args| e.invoke_contract::<()>(id, &Symbol::new(&e, name), args);
     invoke(&dispatcher, "bind_token", (&token, &manager).into_val(&e));

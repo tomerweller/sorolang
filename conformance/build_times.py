@@ -53,7 +53,7 @@ def benchmark(upstream, work):
         crate = work / case
         shutil.copytree(upstream / case, crate, ignore=shutil.ignore_patterns("target", ".git"))
         source = crate / "main.soro"
-        shutil.copyfile(ROOT / "examples" / f"{example}.soro", source)
+        shutil.copyfile(ROOT / "examples" / example / f"{example}.soro", source)
         manifest = crate / "Cargo.toml"
         package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
         rust_wasm = work / "target/wasm32v1-none/release" / f"{package}.wasm"

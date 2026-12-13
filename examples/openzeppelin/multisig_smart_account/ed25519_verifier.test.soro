@@ -1,0 +1,33 @@
+protocol 28
+
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/ed25519-verifier
+
+test "examples/multisig-smart-account/ed25519-verifier::ed25519_batch_canonicalize_key_preserves_order" {
+    mock_auth()
+    assert init() == unit
+    assert batch_canonicalize_key(vec(hex("0101010101010101010101010101010101010101010101010101010101010101"), hex("0202020202020202020202020202020202020202020202020202020202020202"), hex("0303030303030303030303030303030303030303030303030303030303030303"))) == vec(hex("0101010101010101010101010101010101010101010101010101010101010101"), hex("0202020202020202020202020202020202020202020202020202020202020202"), hex("0303030303030303030303030303030303030303030303030303030303030303"))
+}
+
+test "examples/multisig-smart-account/ed25519-verifier::ed25519_canonicalize_key" {
+    mock_auth()
+    assert init() == unit
+    assert canonicalize_key(hex("2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a")) == hex("2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a")
+}
+
+test "examples/multisig-smart-account/ed25519-verifier::ed25519_verify_invalid_signature" {
+    mock_auth()
+    assert init() == unit
+    assert fails(verify(hex("401617bc4f769381f86be40df0207a0a3e31ae0839497a5ac6d4252dfc35577f"), hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"), hex("2dc5f488297d29a803f1959b2cd12f162964b674d8f215d9649d04a97acc378d2ba1fe59a335a63544da8228a69d852d31b18cf1497269d248b479a1bdb89709"))) == xdr("000000020000000500000002")
+}
+
+test "examples/multisig-smart-account/ed25519-verifier::ed25519_verify_success" {
+    mock_auth()
+    assert init() == unit
+    assert verify(hex("401617bc4f769381f86be40df0207a0a3e31ae0839497a5ac6d4252dfc35577f"), hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"), hex("2cc5f488297d29a803f1959b2cd12f162964b674d8f215d9649d04a97acc378d2ba1fe59a335a63544da8228a69d852d31b18cf1497269d248b479a1bdb89709")) == true
+}
+
+test "examples/multisig-smart-account/ed25519-verifier::ed25519_verify_wrong_key" {
+    mock_auth()
+    assert init() == unit
+    assert fails(verify(hex("401617bc4f769381f86be40df0207a0a3e31ae0839497a5ac6d4252dfc35577f"), hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"), hex("8a12ed10c2ec5121864201b939621f563cd1f1c26aedec3f9c071fc36477eb668019d67a4ada6056a24dbb6e7eccfe090f1e567ae8addf65138bb9af4e4d2d0d"))) == xdr("000000020000000500000002")
+}

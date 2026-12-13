@@ -19,7 +19,7 @@ fn consecutive_ranges_split_across_words_and_buckets() {
     let owner = Address::generate(&e);
     let other = Address::generate(&e);
     let wasm = soro::compile(include_str!(
-        "../examples/openzeppelin/nft_consecutive.soro"
+        "../examples/openzeppelin/nft_consecutive/nft_consecutive.soro"
     ))
     .unwrap();
     let s = |v| String::from_str(&e, v);

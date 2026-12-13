@@ -10,7 +10,7 @@ cargo test --locked --doc
 
 ## Follow one contract through the compiler
 
-Try `cargo run --locked -- analyze examples/harbor.soro`. The source declares
+Try `cargo run --locked -- analyze examples/harbor/harbor.soro`. The source declares
 two modules. The report shows the effects of the functions after expansion.
 
 1. [main.rs](main.rs) selects the command, defaults to `main.soro` and handles

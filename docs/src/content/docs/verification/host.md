@@ -8,7 +8,7 @@ description: Choose external contract models, inspect authorization and cryptogr
 What does a successful swap guarantee? The caller can check prices and request transfers. Whether balances actually move depends on the contracts at the two token addresses.
 
 ```sh
-soro lean-assumptions examples/swap.soro
+soro lean-assumptions examples/swap/swap.soro
 ```
 
 Look for `external: Token.transfer`. The inventory covers all branches of this contract. It cannot tell you which branches your theorem reaches or whether a particular token honors its interface. Inspect each linked contract too.

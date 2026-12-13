@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// Upstream: https://github.com/blend-capital/blend-contracts-v2/tree/c19abee5b9be4f49e0cda9057e87d343e5dcc095/pool-factory
 // Port of blend-capital/blend-contracts-v2 v2.0.0, pool-factory/src.
 contract PoolFactory {
     struct PoolInitMeta { pool_hash: Bytes32, backstop: Address, blnd_id: Address }

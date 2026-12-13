@@ -48,7 +48,7 @@ fn swap_fixture(wasm: &[u8]) -> (Env, Address, soroban_sdk::Vec<Val>) {
 fn signed_swaps() {
     use xdr::{SorobanCredentials::Address as Credential, WriteXdr};
     let modules = [
-        soro::compile(include_str!("../examples/swap.soro")).unwrap(),
+        soro::compile(include_str!("../examples/swap/swap.soro")).unwrap(),
         std::fs::read("target/reference/atomic_swap.wasm").unwrap(),
     ];
     let recorded = modules.each_ref().map(|m| {
@@ -405,8 +405,10 @@ fn trace_examples() {
     for case in ["errors", "events", "ttl", "swap"] {
         let reference = if case == "swap" { "atomic_swap" } else { case };
         let modules = [
-            soro::compile(&std::fs::read_to_string(format!("examples/{case}.soro")).unwrap())
-                .unwrap(),
+            soro::compile(
+                &std::fs::read_to_string(format!("examples/{case}/{case}.soro")).unwrap(),
+            )
+            .unwrap(),
             std::fs::read(format!("target/reference/{reference}.wasm")).unwrap(),
         ];
         let [s, r] = modules.map(|m| {
@@ -453,7 +455,10 @@ fn trace_examples() {
 fn token_model() {
     use soroban_sdk::{MuxedAddress, testutils::MuxedAddress as _};
     let modules = [
-        soro::compile(include_str!("../examples/reference_token.soro")).unwrap(),
+        soro::compile(include_str!(
+            "../examples/reference_token/reference_token.soro"
+        ))
+        .unwrap(),
         std::fs::read("target/reference/token.wasm").unwrap(),
     ];
     parallel(1000, |seed| {
@@ -538,7 +543,7 @@ fn token_model() {
 #[ignore = "requires pinned auth.wasm"]
 fn stateful() {
     let modules = [
-        soro::compile(include_str!("../examples/tallies.soro")).unwrap(),
+        soro::compile(include_str!("../examples/tallies/tallies.soro")).unwrap(),
         std::fs::read("target/reference/auth.wasm").unwrap(),
     ];
     parallel(100_000, |seed| {

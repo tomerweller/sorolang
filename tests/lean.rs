@@ -287,7 +287,7 @@ def saved := step (entry_save "a" 3) initial
 #[test]
 #[ignore = "requires Lean 4"]
 fn tallies() {
-    let src = include_str!("../examples/tallies.soro");
+    let src = include_str!("../examples/tallies/tallies.soro");
     let e = Env::default();
     e.mock_all_auths();
     let a = Address::generate(&e);
@@ -326,7 +326,7 @@ def trace : SoroM (List Int) := do
 #[test]
 #[ignore = "requires Lean 4"]
 fn swap() {
-    let src = include_str!("../examples/swap.soro");
+    let src = include_str!("../examples/swap/swap.soro");
     let e = Env::default();
     e.mock_all_auths();
     let a = Address::generate(&e);
@@ -371,7 +371,7 @@ def initial : State := {
 #[test]
 #[ignore = "requires Lean 4"]
 fn harbor() {
-    let src = include_str!("../examples/harbor.soro");
+    let src = include_str!("../examples/harbor/harbor.soro");
     let e = Env::default();
     e.mock_all_auths();
     let a = Address::generate(&e);

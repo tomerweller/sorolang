@@ -22,104 +22,104 @@ from upstream import ROOT, REFERENCE as OUT, REPOS
 # Empty registration strings denote contracts exercised by a downstream client.
 CASES = {
     "stellar": [
-        ("other_custom_types", "other_custom_types", "CustomTypesContract"),
-        ("import_ark_bn254", "import_ark_bn254", "Bn254Contract"),
+        ("other_custom_types", "other_custom_types/other_custom_types", "CustomTypesContract"),
+        ("import_ark_bn254", "import_ark_bn254/import_ark_bn254", "Bn254Contract"),
         ("groth16_verifier/contracts/bn254_verifier", "groth16/bn254", "Groth16Verifier"),
         ("groth16_verifier/contracts/bls12_381_verifier", "groth16/bls12_381", "Groth16Verifier"),
-        ("privacy-pools/contract", "privacy_pools", "PrivacyPoolsContract"),
-        ("eth_abi", "eth_abi", "Contract"),
-        ("bls_signature", "bls_signature", "IncrementContract"),
-        ("mint-lock", "mint_lock", "Contract"),
-        ("logging", "logging", "Contract"),
-        ("token", "reference_token", "Token"),
-        ("timelock", "timelock", "ClaimableBalanceContract"),
-        ("single_offer", "single_offer", "SingleOffer"),
-        ("modular_account", "modular_account", "ModularAccount"),
-        ("ml_dsa_account", "ml_dsa_account", "MlDsaAccount"),
-        ("fuzzing", "fuzzing", "ClaimableBalanceContract"),
-        ("alloc", "alloc", "AllocContract"),
-        ("pause", "pause", "Pause"),
-        ("increment_with_pause", "increment_with_pause", "IncrementContract"),
-        ("increment_with_fuzz", "counter", "IncrementContract"),
-        ("increment", "counter", "IncrementContract"),
-        ("auth", "tallies", "IncrementContract"),
-        ("hello_world", "hello_world", "HelloContract"),
-        ("custom_types", "custom_types", "IncrementContract"),
-        ("events", "events", "IncrementContract"),
-        ("errors", "errors", "IncrementContract"),
-        ("ttl", "ttl", "TtlContract"),
-        ("merkle_distribution", "merkle_distribution", "MerkleDistributionContract"),
-        ("atomic_swap", "swap", "AtomicSwapContract"),
-        ("atomic_multiswap", "atomic_multiswap", "AtomicMultiSwapContract"),
-        ("liquidity_pool", "liquidity_pool", "LiquidityPool"),
-        ("account", "account", "AccountContract"),
-        ("simple_account", "simple_account", "SimpleAccount"),
-        ("multisig_1_of_n_account/contract", "multisig_1_of_n_account", "Contract"),
+        ("privacy-pools/contract", "privacy_pools/privacy_pools", "PrivacyPoolsContract"),
+        ("eth_abi", "eth_abi/eth_abi", "Contract"),
+        ("bls_signature", "bls_signature/bls_signature", "IncrementContract"),
+        ("mint-lock", "mint_lock/mint_lock", "Contract"),
+        ("logging", "logging/logging", "Contract"),
+        ("token", "reference_token/reference_token", "Token"),
+        ("timelock", "timelock/timelock", "ClaimableBalanceContract"),
+        ("single_offer", "single_offer/single_offer", "SingleOffer"),
+        ("modular_account", "modular_account/modular_account", "ModularAccount"),
+        ("ml_dsa_account", "ml_dsa_account/ml_dsa_account", "MlDsaAccount"),
+        ("fuzzing", "fuzzing/fuzzing", "ClaimableBalanceContract"),
+        ("alloc", "alloc/alloc", "AllocContract"),
+        ("pause", "pause/pause", "Pause"),
+        ("increment_with_pause", "increment_with_pause/increment_with_pause", "IncrementContract"),
+        ("increment_with_fuzz", "counter/counter", "IncrementContract"),
+        ("increment", "counter/counter", "IncrementContract"),
+        ("auth", "tallies/tallies", "IncrementContract"),
+        ("hello_world", "hello_world/hello_world", "HelloContract"),
+        ("custom_types", "custom_types/custom_types", "IncrementContract"),
+        ("events", "events/events", "IncrementContract"),
+        ("errors", "errors/errors", "IncrementContract"),
+        ("ttl", "ttl/ttl", "TtlContract"),
+        ("merkle_distribution", "merkle_distribution/merkle_distribution", "MerkleDistributionContract"),
+        ("atomic_swap", "swap/swap", "AtomicSwapContract"),
+        ("atomic_multiswap", "atomic_multiswap/atomic_multiswap", "AtomicMultiSwapContract"),
+        ("liquidity_pool", "liquidity_pool/liquidity_pool", "LiquidityPool"),
+        ("account", "account/account", "AccountContract"),
+        ("simple_account", "simple_account/simple_account", "SimpleAccount"),
+        ("multisig_1_of_n_account/contract", "multisig_1_of_n_account/multisig_1_of_n_account", "Contract"),
         ("deep_contract_auth", "deep_contract_auth/a", "ContractA"),
-        ("cross_contract/contract_a", "contract_a", ""),
-        ("cross_contract/contract_b", "contract_b", "ContractB"),
-        ("workspace/contract_a", "contract_a", ""),
-        ("workspace/contract_b", "contract_b", "ContractB"),
-        ("deployer/contract", "contract", ""),
-        ("deployer/deployer", "deployer", "Deployer"),
-        ("upgradeable_contract/new_contract", "new_contract", ""),
-        ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
+        ("cross_contract/contract_a", "cross_contract/contract_a", ""),
+        ("cross_contract/contract_b", "cross_contract/contract_b", "ContractB"),
+        ("workspace/contract_a", "cross_contract/contract_a", ""),
+        ("workspace/contract_b", "cross_contract/contract_b", "ContractB"),
+        ("deployer/contract", "deployer/contract", ""),
+        ("deployer/deployer", "deployer/deployer", "Deployer"),
+        ("upgradeable_contract/new_contract", "upgrade/new_contract", ""),
+        ("upgradeable_contract/old_contract", "upgrade/old_contract", "UpgradeableContract"),
     ],
     "oz": [
-        ("examples/confidential/compliant-token", "openzeppelin/compliant_token", "CompliantTokenContract"),
-        ("examples/multisig-smart-account/account", "openzeppelin/multisig_account", "MultisigContract"),
-        ("examples/multisig-smart-account/webauthn-verifier", "openzeppelin/webauthn_verifier", "WebauthnVerifierContract"),
-        ("examples/rwa/token", "openzeppelin/rwa_token", "RWATokenContract"),
-        ("examples/multisig-smart-account/factory", "openzeppelin/account_factory", "AccountFactoryContract"),
-        ("examples/confidential/allowlist-policy", "openzeppelin/allowlist_policy", "AllowlistPolicyContract"),
-        ("examples/confidential/factory", "openzeppelin/confidential_factory", "ConfidentialFactoryContract"),
-        ("examples/timelock-controller", "openzeppelin/timelock_controller", "TimelockController"),
-        ("examples/fungible-governor/governor", "openzeppelin/governor", ""),
-        ("examples/fungible-governor-timelock/governor", "openzeppelin/governor_timelock", ""),
-        ("examples/fungible-votes", "openzeppelin/fungible_votes", "ExampleContract"),
-        ("examples/fungible-governor/token", "openzeppelin/governance_token", "TokenContract"),
-        ("examples/fungible-governor-timelock/token", "openzeppelin/governance_token", "TokenContract"),
-        ("examples/fungible-vault", "openzeppelin/fungible_vault", "ExampleContract"),
-        ("examples/nft-consecutive", "openzeppelin/nft_consecutive", "ExampleContract"),
-        ("examples/nft-enumerable", "openzeppelin/nft_enumerable", "ExampleContract"),
-        ("examples/nft-sequential-minting", "openzeppelin/nft_sequential_minting", "ExampleContract"),
-        ("examples/nft-access-control", "openzeppelin/nft_access_control", "ExampleContract"),
-        ("examples/nft-royalties", "openzeppelin/nft_royalties", "ExampleContract"),
-        ("examples/sac-admin-generic", "openzeppelin/sac_admin_generic", "SacAdminExampleContract"),
-        ("examples/multisig-smart-account/spending-limit-policy", "openzeppelin/spending_limit_policy", None),
-        ("examples/multisig-smart-account/weighted-threshold-policy", "openzeppelin/weighted_threshold_policy", None),
-        ("examples/multisig-smart-account/threshold-policy", "openzeppelin/threshold_policy", None),
-        ("examples/multisig-smart-account/ed25519-verifier", "openzeppelin/ed25519_verifier", None),
-        ("examples/rwa/identity-registry", "openzeppelin/identity_registry", "IdentityRegistryContract"),
-        ("examples/rwa/identity", "openzeppelin/identity", "IdentityContract"),
-        ("examples/rwa/identity-verifier", "openzeppelin/identity_verifier", "IdentityVerifierContract"),
-        ("examples/rwa/claim-topics-and-issuers", "openzeppelin/claim_topics_and_issuers", "ClaimTopicsAndIssuersContract"),
-        ("examples/rwa/claim-issuer", "openzeppelin/claim_issuer", "ClaimIssuerContract"),
-        ("examples/rwa/compliance", "openzeppelin/compliance", "ComplianceContract"),
-        ("examples/rwa/compliance-country-allow", "openzeppelin/compliance_country_allow", "CountryAllowContract"),
-        ("examples/rwa/compliance-country-restrict", "openzeppelin/compliance_country_restrict", "CountryRestrictContract"),
-        ("examples/rwa/compliance-time-transfers-limits", "openzeppelin/compliance_time_transfers_limits", "TimeTransfersLimitsContract"),
-        ("examples/rwa/compliance-initial-lockup-period", "openzeppelin/compliance_initial_lockup_period", "InitialLockupPeriodContract"),
-        ("examples/rwa/compliance-max-balance", "openzeppelin/compliance_max_balance", "MaxBalanceContract"),
-        ("examples/rwa/compliance-supply-limit", "openzeppelin/compliance_supply_limit", "SupplyLimitContract"),
-        ("examples/rwa/compliance-transfer-allow", "openzeppelin/compliance_transfer_allow", "TransferAllowContract"),
-        ("examples/upgradeable/lazy-v2", "openzeppelin/lazy_v2", ""),
-        ("examples/upgradeable/lazy-v1", "openzeppelin/lazy_v1", "LeaderboardContract"),
-        ("examples/upgradeable/v1", "openzeppelin/upgradeable_v1", ""),
-        ("examples/upgradeable/v2", "openzeppelin/upgradeable_v2", None),
-        ("examples/upgradeable/upgrader", "openzeppelin/upgrader", "Upgrader"),
-        ("examples/fee-forwarder-permissioned", "openzeppelin/fee_forwarder_permissioned", "FeeForwarder"),
-        ("examples/fungible-allowlist", "openzeppelin/fungible_allowlist", "ExampleContract"),
-        ("examples/fungible-blocklist", "openzeppelin/fungible_blocklist", "ExampleContract"),
-        ("examples/confidential/auditor", "openzeppelin/auditor", "ConfidentialAuditorContract"),
-        ("examples/sac-admin-wrapper", "openzeppelin/sac_admin_wrapper", "ExampleContract"),
-        ("examples/fee-forwarder-permissionless", "openzeppelin/fee_forwarder_permissionless", "FeeForwarder"),
-        ("examples/fungible-capped", "openzeppelin/fungible_capped", "ExampleContract"),
-        ("examples/fungible-pausable", "openzeppelin/fungible_pausable", "ExampleContract"),
-        ("examples/merkle-voting", "openzeppelin/merkle_voting", "MerkleVoting"),
-        ("examples/fungible-merkle-airdrop", "openzeppelin/fungible_merkle_airdrop", "AirdropContract"),
-        ("examples/pausable", "openzeppelin/pausable", "ExampleContract"),
-        ("examples/ownable", "openzeppelin/ownable", "ExampleContract"),
+        ("examples/confidential/compliant-token", "openzeppelin/confidential/compliant_token", "CompliantTokenContract"),
+        ("examples/multisig-smart-account/account", "openzeppelin/multisig_smart_account/multisig_account", "MultisigContract"),
+        ("examples/multisig-smart-account/webauthn-verifier", "openzeppelin/multisig_smart_account/webauthn_verifier", "WebauthnVerifierContract"),
+        ("examples/rwa/token", "openzeppelin/rwa/rwa_token", "RWATokenContract"),
+        ("examples/multisig-smart-account/factory", "openzeppelin/multisig_smart_account/account_factory", "AccountFactoryContract"),
+        ("examples/confidential/allowlist-policy", "openzeppelin/confidential/allowlist_policy", "AllowlistPolicyContract"),
+        ("examples/confidential/factory", "openzeppelin/confidential/confidential_factory", "ConfidentialFactoryContract"),
+        ("examples/timelock-controller", "openzeppelin/timelock_controller/timelock_controller", "TimelockController"),
+        ("examples/fungible-governor/governor", "openzeppelin/governance/governor", ""),
+        ("examples/fungible-governor-timelock/governor", "openzeppelin/governance/governor_timelock", ""),
+        ("examples/fungible-votes", "openzeppelin/fungible_votes/fungible_votes", "ExampleContract"),
+        ("examples/fungible-governor/token", "openzeppelin/governance/governance_token", "TokenContract"),
+        ("examples/fungible-governor-timelock/token", "openzeppelin/governance/governance_token", "TokenContract"),
+        ("examples/fungible-vault", "openzeppelin/fungible_vault/fungible_vault", "ExampleContract"),
+        ("examples/nft-consecutive", "openzeppelin/nft_consecutive/nft_consecutive", "ExampleContract"),
+        ("examples/nft-enumerable", "openzeppelin/nft_enumerable/nft_enumerable", "ExampleContract"),
+        ("examples/nft-sequential-minting", "openzeppelin/nft_sequential_minting/nft_sequential_minting", "ExampleContract"),
+        ("examples/nft-access-control", "openzeppelin/nft_access_control/nft_access_control", "ExampleContract"),
+        ("examples/nft-royalties", "openzeppelin/nft_royalties/nft_royalties", "ExampleContract"),
+        ("examples/sac-admin-generic", "openzeppelin/sac_admin_generic/sac_admin_generic", "SacAdminExampleContract"),
+        ("examples/multisig-smart-account/spending-limit-policy", "openzeppelin/multisig_smart_account/spending_limit_policy", None),
+        ("examples/multisig-smart-account/weighted-threshold-policy", "openzeppelin/multisig_smart_account/weighted_threshold_policy", None),
+        ("examples/multisig-smart-account/threshold-policy", "openzeppelin/multisig_smart_account/threshold_policy", None),
+        ("examples/multisig-smart-account/ed25519-verifier", "openzeppelin/multisig_smart_account/ed25519_verifier", None),
+        ("examples/rwa/identity-registry", "openzeppelin/rwa/identity_registry", "IdentityRegistryContract"),
+        ("examples/rwa/identity", "openzeppelin/rwa/identity", "IdentityContract"),
+        ("examples/rwa/identity-verifier", "openzeppelin/rwa/identity_verifier", "IdentityVerifierContract"),
+        ("examples/rwa/claim-topics-and-issuers", "openzeppelin/rwa/claim_topics_and_issuers", "ClaimTopicsAndIssuersContract"),
+        ("examples/rwa/claim-issuer", "openzeppelin/rwa/claim_issuer", "ClaimIssuerContract"),
+        ("examples/rwa/compliance", "openzeppelin/rwa/compliance", "ComplianceContract"),
+        ("examples/rwa/compliance-country-allow", "openzeppelin/rwa/compliance_country_allow", "CountryAllowContract"),
+        ("examples/rwa/compliance-country-restrict", "openzeppelin/rwa/compliance_country_restrict", "CountryRestrictContract"),
+        ("examples/rwa/compliance-time-transfers-limits", "openzeppelin/rwa/compliance_time_transfers_limits", "TimeTransfersLimitsContract"),
+        ("examples/rwa/compliance-initial-lockup-period", "openzeppelin/rwa/compliance_initial_lockup_period", "InitialLockupPeriodContract"),
+        ("examples/rwa/compliance-max-balance", "openzeppelin/rwa/compliance_max_balance", "MaxBalanceContract"),
+        ("examples/rwa/compliance-supply-limit", "openzeppelin/rwa/compliance_supply_limit", "SupplyLimitContract"),
+        ("examples/rwa/compliance-transfer-allow", "openzeppelin/rwa/compliance_transfer_allow", "TransferAllowContract"),
+        ("examples/upgradeable/lazy-v2", "openzeppelin/upgradeable/lazy_v2", ""),
+        ("examples/upgradeable/lazy-v1", "openzeppelin/upgradeable/lazy_v1", "LeaderboardContract"),
+        ("examples/upgradeable/v1", "openzeppelin/upgradeable/upgradeable_v1", ""),
+        ("examples/upgradeable/v2", "openzeppelin/upgradeable/upgradeable_v2", None),
+        ("examples/upgradeable/upgrader", "openzeppelin/upgradeable/upgrader", "Upgrader"),
+        ("examples/fee-forwarder-permissioned", "openzeppelin/fee_forwarder_permissioned/fee_forwarder_permissioned", "FeeForwarder"),
+        ("examples/fungible-allowlist", "openzeppelin/fungible_allowlist/fungible_allowlist", "ExampleContract"),
+        ("examples/fungible-blocklist", "openzeppelin/fungible_blocklist/fungible_blocklist", "ExampleContract"),
+        ("examples/confidential/auditor", "openzeppelin/confidential/auditor", "ConfidentialAuditorContract"),
+        ("examples/sac-admin-wrapper", "openzeppelin/sac_admin_wrapper/sac_admin_wrapper", "ExampleContract"),
+        ("examples/fee-forwarder-permissionless", "openzeppelin/fee_forwarder_permissionless/fee_forwarder_permissionless", "FeeForwarder"),
+        ("examples/fungible-capped", "openzeppelin/fungible_capped/fungible_capped", "ExampleContract"),
+        ("examples/fungible-pausable", "openzeppelin/fungible_pausable/fungible_pausable", "ExampleContract"),
+        ("examples/merkle-voting", "openzeppelin/merkle_voting/merkle_voting", "MerkleVoting"),
+        ("examples/fungible-merkle-airdrop", "openzeppelin/fungible_merkle_airdrop/fungible_merkle_airdrop", "AirdropContract"),
+        ("examples/pausable", "openzeppelin/pausable/pausable", "ExampleContract"),
+        ("examples/ownable", "openzeppelin/ownable/ownable", "ExampleContract"),
     ],
 }
 
@@ -299,9 +299,9 @@ def replay(tree, case, name, symbol):
         bindings["GovernorContract"] = src.with_name("governor.wasm")
     if case == "examples/fungible-governor-timelock/token":
         bindings["GovernorTimelockContract"] = src.with_name("governor_timelock.wasm")
-        bindings["TimelockController"] = src.with_name("timelock_controller.wasm")
+        bindings["TimelockController"] = src.parent.parent / "timelock_controller/timelock_controller.wasm"
     if case == "workspace/contract_b":
-        bindings["ContractA"] = tree / "soro/examples/contract_a.wasm"
+        bindings["ContractA"] = src.with_name("contract_a.wasm")
     if case == "deep_contract_auth":
         for letter in "bc":
             child = src.with_name(f"{letter}.soro")
@@ -352,42 +352,42 @@ def replay(tree, case, name, symbol):
             if not dependency.is_relative_to(tree):
                 raise SystemExit(f"unexpected external WASM path: {relative}")
             if case == "examples/multisig-smart-account/factory":
-                source = {"multisig_account_example": "openzeppelin/multisig_account"}[dependency.stem]
+                source = {"multisig_account_example": "openzeppelin/multisig_smart_account/multisig_account"}[dependency.stem]
             elif case == "examples/confidential/factory":
-                source = {"confidential_allowlist_policy_example": "openzeppelin/allowlist_policy",
-                          "confidential_compliant_token_example": "openzeppelin/compliant_token"}[dependency.stem]
+                source = {"confidential_allowlist_policy_example": "openzeppelin/confidential/allowlist_policy",
+                          "confidential_compliant_token_example": "openzeppelin/confidential/compliant_token"}[dependency.stem]
             elif case.startswith("examples/upgradeable/"):
-                source = "openzeppelin/" + {
+                source = "openzeppelin/upgradeable/" + {
                     "upgradeable_lazy_v2_example": "lazy_v2",
                     "upgradeable_v1_example": "upgradeable_v1",
                     "upgradeable_v2_example": "upgradeable_v2",
                 }[dependency.stem]
             else:
-                source = {"import_ark_bn254": "import_ark_bn254",
+                source = {"import_ark_bn254": "import_ark_bn254/import_ark_bn254",
                           "privacy-pools/contract": "groth16/bls12_381",
-                          "atomic_multiswap":"swap", "increment_with_pause":"pause",
-                          "cross_contract/contract_b":"contract_a", "deployer/deployer":"contract",
-                          "upgradeable_contract/old_contract":"new_contract"}[case]
+                          "atomic_multiswap": "swap/swap", "increment_with_pause": "pause/pause",
+                          "cross_contract/contract_b": "cross_contract/contract_a", "deployer/deployer": "deployer/contract",
+                          "upgradeable_contract/old_contract": "upgrade/new_contract"}[case]
             if dependency not in imports:
                 imports[dependency] = dependency.read_bytes() if dependency.exists() else None
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(tree / f"soro/examples/{source}.wasm", dependency)
     test_args = ["--tests"]
-    if name == "openzeppelin/webauthn_verifier":
+    if case == "examples/multisig-smart-account/webauthn-verifier":
         webauthn_tests(tree, crate, src)
-    if name == "openzeppelin/rwa_token":
+    if case == "examples/rwa/token":
         rwa_tests(tree, crate, src, run, ROOT)
-    if name == "openzeppelin/timelock_controller":
+    if case == "examples/timelock-controller":
         timelock_tests(tree, crate)
-    if name == "openzeppelin/fungible_votes":
+    if case == "examples/fungible-votes":
         votes_tests(tree, crate)
-    if name == "openzeppelin/ed25519_verifier":
+    if case == "examples/multisig-smart-account/ed25519-verifier":
         manifest, test_args = ed25519_tests(tree, binary)
-    elif name == "openzeppelin/threshold_policy":
+    elif case == "examples/multisig-smart-account/threshold-policy":
         policy_tests(tree, crate, binary, "simple_threshold", "ThresholdPolicyContract")
-    elif name == "openzeppelin/weighted_threshold_policy":
+    elif case == "examples/multisig-smart-account/weighted-threshold-policy":
         policy_tests(tree, crate, binary, "weighted_threshold", "WeightedThresholdPolicyContract")
-    elif name == "openzeppelin/spending_limit_policy":
+    elif case == "examples/multisig-smart-account/spending-limit-policy":
         policy_tests(tree, crate, binary, "spending_limit", "SpendingLimitPolicyContract")
     elif symbol is None and not any(p.read_bytes() == binary.read_bytes() for p in imports):
         raise SystemExit(f"{case}: no Soro WASM imported")
@@ -434,13 +434,13 @@ def replay(tree, case, name, symbol):
     tests = re.findall(r"^test (.+?) \.\.\. ok$", result.stdout, re.M)
     if not tests:
         raise SystemExit(f"{case}: no tests ran")
-    if name == "openzeppelin/compliant_token":
+    if case == "examples/confidential/compliant-token":
         output = confidential_tests(tree, src, ROOT, run)
         package_tests = re.findall(r"^test (.+?) \.\.\. ok$", output, re.M)
         if not package_tests:
             raise SystemExit("no confidential package tests ran")
         tests.extend("package::" + test for test in package_tests)
-    if name == "openzeppelin/multisig_account":
+    if case == "examples/multisig-smart-account/account":
         auth = account_auth_tests(tree, src)
         entries = re.findall(r"^test (.+?) \.\.\. ok$", auth, re.M)
         if not entries:

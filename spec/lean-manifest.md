@@ -10,8 +10,8 @@ for separate evidence about execution.
 | Check | What it establishes |
 | --- | --- |
 | [Model and proof runner](../lean/check.py) | Every example generates a model that Lean accepts with the shared host. Companion proofs import freshly generated models. Elaboration alone proves no contract property. |
-| [Tallies](../examples/tallies.spec.lean) | Unauthorized increments fail under the allow-list policy; a failed increment commits no state. |
-| [Pausable token](../examples/openzeppelin/fungible_pausable.spec.lean) | [Entry-point postconditions](verification.md#openzeppelin-fungible-token), authorization and event checks, and preservation of the sum-of-balances invariant. |
+| [Tallies](../examples/tallies/tallies.spec.lean) | Unauthorized increments fail under the allow-list policy; a failed increment commits no state. |
+| [Pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) | [Entry-point postconditions](verification.md#openzeppelin-fungible-token), authorization and event checks, and preservation of the sum-of-balances invariant. |
 | [NetworkSpec](../lean/NetworkSpec.lean) | Concrete examples of linked calls, descendant authorization, nonce replay, rollback and allowance expiry. |
 | [Rust integration tests](../tests/lean.rs) | Selected traces compared with Soroban, plus model tests for decoding, child outcomes, signatures and ledger semantics. |
 
@@ -19,7 +19,7 @@ for separate evidence about execution.
 
 1. [Regenerate models and run both checks](../lean/README.md#run-the-checks)
    on the revision under review.
-2. Run `soro lean-assumptions examples/tallies.soro`, substituting the contract
+2. Run `soro lean-assumptions examples/tallies/tallies.soro`, substituting the contract
    path. Review the [host interpretation](verification.md#interpreting-soroban)
    for external calls and cryptography. A listed hook may be unreachable on
    a particular path. A missing interpretation yields `.unmodeled`, which

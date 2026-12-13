@@ -20,7 +20,7 @@ Call `only_owner()` before protected work. Ownership transfer takes two invocati
 
 ### Owner-only counter
 
-```soro example=openzeppelin/ownable.soro
+```soro example=openzeppelin/ownable/ownable.soro
 ```
 
 ## OzAccess
