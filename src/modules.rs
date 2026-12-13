@@ -19,11 +19,47 @@ fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
     }
 }
 
-pub fn expand(mut c: Contract) -> Result<Contract> {
-    for (alias, (mut m, at, existing)) in std::mem::take(&mut c.modules) {
-        if !m.modules.is_empty() || !m.policies.is_empty() || !m.exports.is_empty() {
-            m = expand(m).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
+type Methods = BTreeMap<String, BTreeMap<String, String>>;
+
+fn resolve_calls(e: &mut Expr, modules: &Methods) -> Result<()> {
+    if let Some(method) = e.op.strip_prefix('.').and_then(|s| s.strip_suffix("()")) {
+        let base = &e.args[0];
+        if modules.contains_key(&base.op) {
+            e.op = format!("@{}.{method}", base.op);
+            e.args.remove(0);
+        } else if e.args.len() == 1 {
+            return Err((e.at, "omit parentheses for a fieldless variant".into()));
+        } else {
+            e.op.truncate(e.op.len() - 2);
         }
+    }
+    if let Some((alias, method)) = e.op.strip_prefix('@').and_then(|s| s.split_once('.'))
+        && let Some(methods) = modules.get(alias)
+    {
+        e.op = methods
+            .get(method)
+            .ok_or_else(|| (e.at, format!("private or unknown module method `{method}`")))?
+            .clone();
+    }
+    for arg in &mut e.args {
+        resolve_calls(arg, modules)?;
+    }
+    Ok(())
+}
+
+pub fn expand(mut c: Contract) -> Result<Contract> {
+    expand_scope(&mut c)?;
+    if !c.functions.iter().any(|f| f.public) {
+        return Err((0, "expected at least one public function".into()));
+    }
+    Ok(c)
+}
+
+fn expand_scope(c: &mut Contract) -> Result<()> {
+    let mut methods = Methods::new();
+    let parent_count = c.functions.len();
+    for (alias, (mut m, at, existing)) in std::mem::take(&mut c.modules) {
+        expand_scope(&mut m).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
         c.has_auth_context |= m.has_auth_context;
         // Pure libraries need no empty policy block. Every mutating method
         // is still checked individually below, even when it isn't exported.
@@ -143,7 +179,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             ));
         }
         let mut initialized = existing || !m.functions.iter().any(|f| f.name == "__constructor");
-        for f in &mut c.functions {
+        for f in &mut c.functions[..parent_count] {
             let mut depth = 0;
             for s in &mut f.body {
                 match s.op.as_str() {
@@ -157,26 +193,20 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
                     }
                     s.args[0].op = names["@__constructor"].clone();
                     initialized = true;
-                } else if s.op == "do"
-                    && let Some(method) = s.args[0].op.strip_prefix(&format!("@{alias}."))
-                {
-                    if method == "__constructor"
-                        || !m.functions.iter().any(|g| g.public && g.name == method)
-                    {
-                        return Err((s.at, format!("private or unknown module method `{method}`")));
-                    }
-                    // Resolve to the same guarded body used by an export.
-                    s.args[0].op = names[&format!("@{method}")].clone();
                 }
             }
         }
         if !initialized {
             return Err((at, format!("missing {alias}.init in constructor")));
         }
+        let calls = methods.entry(alias.clone()).or_default();
         for mut f in m.functions {
             let original = f.name.clone();
             f.at = at;
             f.name = names[&format!("@{original}")][1..].into();
+            if f.public && original != "__constructor" {
+                calls.insert(original.clone(), format!("@{}", f.name));
+            }
             for s in &mut f.body {
                 s.at = at;
                 if s.op != "emit"
@@ -218,8 +248,12 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
     if !c.policies.is_empty() || !c.exports.is_empty() {
         return Err((0, "unknown policy or export module".into()));
     }
-    if !c.functions.iter().any(|f| f.public) {
-        return Err((0, "expected at least one public function".into()));
+    for f in &mut c.functions[..parent_count] {
+        for s in &mut f.body {
+            for arg in &mut s.args {
+                resolve_calls(arg, &methods)?;
+            }
+        }
     }
-    Ok(c)
+    Ok(())
 }

@@ -1,0 +1,38 @@
+contract CappedToken {
+    error Paused = 1
+    error CapExceeded = 2
+    instance cap: i128
+    module control = "soro/pause"()
+    module roles = "openzeppelin/access"()
+    module token = "openzeppelin/fungible"()
+
+    policy control { always: pause, unpause }
+    policy roles {
+        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
+            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer,
+            set_role_admin, renounce_admin
+    }
+    policy token {
+        always: set_metadata, total_supply, balance, approve
+        when !paused() else Paused: issue, issue_untracked, increase_supply, transfer, transfer_from,
+            burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares, move_authorized
+    }
+    export paused, pause, unpause from control
+    export grant_role, revoke_role from roles
+    export SEP41, total_supply from token
+
+    init(admin: Address, minter: Address, limit: i128) {
+        check limit >= 0i128 else LessThanZero
+        cap = limit
+        control.init(admin)
+        roles.init(admin, vec(minter), vec('minter'), empty_vec::<Address>())
+        token.init()
+        token.set_metadata(7, "Capped Token", "CAP")
+    }
+    pub fn mint(operator: Address, to: Address, amount: i128) {
+        auth operator
+        check is_some(roles.has_role(operator, 'minter')) else UnauthorizedRole
+        check amount <= (require cap else trap) - total_supply() else CapExceeded
+        token.issue(to, amount)
+    }
+}

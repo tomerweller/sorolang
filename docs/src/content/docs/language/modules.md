@@ -39,7 +39,9 @@ An operation may look like a query but extend TTL. Follow the actual `view` anno
 
 ## Export and call
 
-`export paused from control` exposes the method under its original name. Call it locally as `paused()`. A parent can also use `alias.method(...)` as a statement for a public void operation. Both paths use the guarded implementation. Private helpers and constructors cannot be exported.
+`export paused from control` exposes the method under its original name. Call it locally as `paused()`. A parent can call public module methods without exporting them: use `alias.method(...)` as a statement for a void operation or in an expression for a return value. For example, `is_some(roles.has_role(operator, 'minter'))` checks membership without adding `has_role` to the public API.
+
+Qualified and exported calls use the same guarded implementation and have the same effects. A lookup that extends TTL cannot be called from a `view` function. Private helpers are inaccessible and `alias.init(...)` is only valid as a constructor statement. See [Composing OpenZeppelin tokens](/composition/) for two complete contracts.
 
 Group exports from one module with commas: `export balance, allowance from token`. To bring a set of contract members into the enclosing scope, see [OpenZeppelin extensions](/library/extensions/).
 

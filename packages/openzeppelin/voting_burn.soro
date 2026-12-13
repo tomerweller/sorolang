@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: MIT
+// Burns for openzeppelin/voting_token. Checkpoints own the supply counter.
+    pub fn burn(from: Address, amount: i128) {
+        token.burn_untracked(from, amount)
+        votes.transfer_voting_units(some(from), none::<Address>(), as_u128(amount))
+    }
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
+        token.burn_from_untracked(spender, from, amount)
+        votes.transfer_voting_units(some(from), none::<Address>(), as_u128(amount))
+    }

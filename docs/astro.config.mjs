@@ -25,7 +25,7 @@ export default defineConfig({
       themes: ['github-dark', 'github-light'],
     },
     sidebar: [
-      'index', 'compare', 'start', 'testing',
+      'index', 'compare', 'start', 'composition', 'testing',
       { label: 'Language reference', items: [
         'language/syntax', 'language/types', 'language/expressions',
         'language/functions', 'language/data', 'language/collections',

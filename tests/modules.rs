@@ -37,6 +37,33 @@ fn guard_covers_exported_and_local_calls() {
 }
 
 #[test]
+fn qualified_expressions_keep_module_visibility_guards_and_effects() {
+    let src = r#"contract App {
+        module token = "openzeppelin/fungible"()
+        init() { token.init() }
+        policy token {
+            when enabled() else Disabled: balance
+            always: set_metadata, total_supply, approve, issue, issue_untracked, increase_supply,
+                transfer, transfer_from, burn, burn_from, burn_untracked, burn_from_untracked,
+                issue_shares, redeem_shares, move_authorized
+        }
+        error Disabled = 1
+        view fn enabled() -> bool { return false }
+        pub fn empty(account: Address) -> bool { return token.balance(account) == 0i128 }
+    }
+    test "guarded" { assert fails(empty(address(1))) == error(1) }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+    for invalid in [
+        src.replace("pub fn empty", "pub view fn empty"),
+        src.replace("token.balance(account)", "token.add(0i128, 0i128)"),
+        src.replace("token.balance(account)", "balance(account)"),
+        src.replace("token.balance(account)", "token.balance(1)"),
+    ] {
+        assert!(soro::compile(&invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn reject_incomplete_policies_and_hidden_access() {
     for src in [
         HARBOR.replace(", burn_from", ""),

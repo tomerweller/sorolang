@@ -5,6 +5,71 @@ use soroban_sdk::{
 };
 
 #[test]
+fn composed_tokens_expose_only_the_intended_entry_points() {
+    use std::collections::BTreeSet;
+    use wasmparser::{ExternalKind, Parser, Payload};
+
+    const COMMON: &str = "__constructor allowance approve balance burn burn_from decimals mint
+        name pause paused symbol transfer transfer_from unpause";
+    for (source, extra) in [
+        (
+            include_str!("../examples/composition/governance.soro"),
+            "allow_user allowed delegate disallow_user get_delegate get_total_supply
+             get_total_supply_at_checkpoint get_votes get_votes_at_checkpoint",
+        ),
+        (
+            include_str!("../examples/composition/capped.soro"),
+            "grant_role revoke_role total_supply",
+        ),
+    ] {
+        let wasm = soro::compile(source).unwrap();
+        let mut actual = BTreeSet::new();
+        for payload in Parser::new(0).parse_all(&wasm) {
+            if let Payload::ExportSection(exports) = payload.unwrap() {
+                for export in exports {
+                    let export = export.unwrap();
+                    if export.kind == ExternalKind::Func {
+                        actual.insert(export.name);
+                    }
+                }
+            }
+        }
+        let expected = COMMON
+            .split_whitespace()
+            .chain(extra.split_whitespace())
+            .collect();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn voting_allowlist_accepts_sdk_transfers() {
+    use soroban_sdk::{IntoVal, Symbol};
+    let e = Env::default();
+    let alice = Address::generate(&e);
+    let bob = Address::generate(&e);
+    let wasm = soro::compile(include_str!("../examples/composition/governance.soro")).unwrap();
+    let id = e.register(wasm.as_slice(), (&alice,));
+    let token = TokenClient::new(&e, &id);
+    let mint = Symbol::new(&e, "mint");
+    let args: soroban_sdk::Vec<soroban_sdk::Val> = (&alice, 10i128).into_val(&e);
+    assert!(
+        e.try_invoke_contract::<(), soroban_sdk::Error>(&id, &mint, args.clone())
+            .is_err()
+    );
+    e.mock_all_auths();
+    e.invoke_contract::<()>(&id, &mint, args);
+    assert!(token.try_transfer(&alice, &bob, &4).is_err());
+    e.invoke_contract::<()>(
+        &id,
+        &Symbol::new(&e, "allow_user"),
+        (&bob, &alice).into_val(&e),
+    );
+    token.transfer(&alice, &bob, &4);
+    assert_eq!(token.balance(&bob), 4);
+}
+
+#[test]
 fn rust_client_exercises_sep41() {
     let e = Env::default();
     let alice = Address::generate(&e);

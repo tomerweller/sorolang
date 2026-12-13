@@ -21,12 +21,24 @@ Review the public methods and required hooks before composing extensions. A miss
 
 ## Tokens
 
+Follow [Composing OpenZeppelin tokens](/composition/) to put an allowlist and pause guard in front of `openzeppelin/voting_fungible`. This module combines `openzeppelin/voting_token` and `openzeppelin/voting_burn` behind one alias, so the parent can forward selected methods without exposing the underlying ledger.
+
 `openzeppelin/voting_token` combines ownership, balances and voting checkpoints. The constructor sets metadata and initializes each module. Burns are optional; the [voting token example](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_votes/fungible_votes.soro) updates voting units when burning.
 
 ```soro example=openzeppelin/governance/governance_token.soro
 ```
 
 ```soro api=openzeppelin/voting_token
+```
+
+Add `voting_burn` alongside `voting_token` when the contract should support both burn operations. The extension uses the same `token` and `votes` modules as `voting_token`.
+
+```soro api=openzeppelin/voting_burn
+```
+
+For a nested module, `voting_fungible` provides both sets of methods above and the following constructor. It starts with zero supply and seven decimal places.
+
+```soro api=openzeppelin/voting_fungible
 ```
 
 ```soro api=openzeppelin/fungible_allowlist

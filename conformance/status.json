@@ -631,7 +631,7 @@
       38
     ],
     "examples/fungible-votes": [
-      17,
+      10,
       32
     ],
     "examples/merkle-voting": [
@@ -3424,7 +3424,7 @@
   "nativeCount": 3395,
   "summary": {
     "modules": "58.3%",
-    "lines": "62.3%",
+    "lines": "62.5%",
     "cpu": "11.9%"
   }
 }

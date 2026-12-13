@@ -11,7 +11,7 @@ Soro is a small, statically typed language for writing smart contracts on Stella
 <!-- benchmarks -->
 | Smaller WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: |
-| **58.3%** | **11.9%** | **62.3%** |
+| **58.3%** | **11.9%** | **62.5%** |
 
 Median reductions against Soroban Rust across 99 matched contracts and 3548 metered calls.
 [Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
@@ -78,6 +78,7 @@ Run `cargo test --locked --test upstream` to execute the [imported cases](confor
 | --- | --- |
 | Authorize both sides of a trade | [Atomic swap](examples/swap/swap.soro) |
 | Add a pause policy to a token | [Fungible token](examples/token/token.soro) · [Pausable token](examples/harbor/harbor.soro) |
+| [Compose OpenZeppelin tokens](https://tomerweller.com/sorolang/composition/) | [Allowlisted voting token](examples/composition/governance.soro) · [Capped token with minter roles](examples/composition/capped.soro) |
 | Manage liquidity and lending | [Liquidity pool](examples/liquidity_pool/liquidity_pool.soro) · [Blend lending contracts](examples/blend/) |
 | Implement account policies | [Weighted multisig](examples/openzeppelin/multisig_smart_account/weighted_threshold_policy.soro) · [Spending limits](examples/openzeppelin/multisig_smart_account/spending_limit_policy.soro) · [WebAuthn](examples/openzeppelin/multisig_smart_account/webauthn_verifier.soro) |
 | Preserve balances across an upgrade | [Token migration](examples/openzeppelin/upgradeable/upgradeable_v2.soro) |
