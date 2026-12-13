@@ -39,7 +39,10 @@ impl Imports {
             dir
         } else {
             if self.packages.is_none() {
-                let entry = std::path::absolute(&self.entry)?;
+                let entry = self
+                    .entry
+                    .canonicalize()
+                    .or_else(|_| std::path::absolute(&self.entry))?;
                 self.packages = Some(
                     entry
                         .ancestors()
@@ -86,7 +89,7 @@ impl Parser<'_> {
         } else {
             false
         };
-        let builtin = name.starts_with("stellar/") || name.starts_with("std/");
+        let builtin = name.starts_with("stellar/");
         let file = if builtin {
             PathBuf::from(name)
         } else {

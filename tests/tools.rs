@@ -35,6 +35,9 @@ fn failed_expectations_cannot_pass_as_contract_errors() {
     for check in [
         "assert env::fails(increment()) == env::error(1)",
         "assert env::fails(env::error(1)) == env::error(1)",
+        "assert env::fails(env::get(env::vec(env::error(1)), 0)) == env::error(1)",
+        "assert env::fails(env::store('Persistent', 'k')) == env::error(0)",
+        "assert env::fails(env::read('Persistent', 'k', 1)) == env::error(0)",
         "env::mock(env::address(1), 'foo', env::vec(), unit); assert increment() == 1",
         "env::mock(env::address(1), 'foo', env::vec(2), unit); assert env::fails(env::invoke_at(env::address(1), 'foo', 3)) == env::error(1)",
         "for i in 0 { assert false }",
@@ -46,8 +49,41 @@ fn failed_expectations_cannot_pass_as_contract_errors() {
 
 #[test]
 fn formatter_preserves_literals_and_comments() {
-    let src = "contract C {\n// }\npub fn s() -> String {\nreturn \"{  // \"\n}\n}";
+    let src = "contract C {\n// }\n/*\n  keep  spacing\n}\n*/\npub fn s() -> String {\nreturn \"{  // \"\n}\n}";
     let text = soro::format_source(src).unwrap();
+    assert!(text.contains("    // }\n"));
+    assert!(text.contains("  keep  spacing\n}\n"));
     assert!(text.contains("        return \"{  // \""));
     assert_eq!(soro::format_source(&text).unwrap(), text);
+}
+
+#[test]
+fn test_runner_try_call_tuple_structs_and_resources() {
+    let src = r#"contract Runner {
+        error Bad = 7
+        struct Pair(u32, bool)
+        init(ok: bool) {
+            check ok else Bad
+        }
+        pub fn ping(p: Pair) -> u32 {
+            emit(topics: ['ping'], data: get(p, 0))
+            return get(p, 0)
+        }
+    }
+    test "runner fixes" {
+        assert env::fails(env::init(false)) != unit
+        env::init(true)
+        assert env::fails(env::init(false)) != unit
+        assert env::try_call('ping', Pair(42, true)) == 42
+        assert env::len(env::events()) == 1
+        let before = env::resources('disk_read_bytes')
+        assert env::has('Persistent', 'missing') == false
+        assert env::resources('disk_read_bytes') == before
+        let other = env::address(99)
+        env::target(other)
+        assert self == other
+        env::reset()
+        assert self != other
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
 }

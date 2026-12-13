@@ -77,7 +77,7 @@ impl Lower<'_> {
             self.push(signed);
             return;
         }
-        if matches!(t, "u32" | "bool")
+        if matches!(t, "u32" | "bool" | "Unit")
             || matches!(self.contract.schemas.get(t), Some(Schema::Numeric(_)))
         {
             self.push(match op {
@@ -117,23 +117,122 @@ impl Lower<'_> {
                 I::If(BlockType::Result(ValType::I32)),
                 I::LocalGet(l),
                 rhs.clone(),
-                match (t, op) {
+            ]);
+            if t == "Symbol" && !matches!(op, "==" | "!=") {
+                self.ops.push(Op::Convert(Conversion::SymbolCmp));
+                self.seq([I::I64Const(0), signed.clone()]);
+            } else {
+                self.push(match (t, op) {
                     ("u64" | "u128" | "u256", "<") => I::I64LtU,
                     ("u64" | "u128" | "u256", ">") => I::I64GtU,
                     ("u64" | "u128" | "u256", "<=") => I::I64LeU,
                     ("u64" | "u128" | "u256", ">=") => I::I64GeU,
                     _ => signed.clone(),
-                },
-                I::Else,
-                I::LocalGet(l),
-                rhs,
-            ]);
+                });
+            }
+            self.seq([I::Else, I::LocalGet(l), rhs]);
         }
         self.host("obj_cmp");
         self.seq([I::I64Const(0), signed]);
         if mixed {
             self.push(I::End)
         }
+    }
+    // Compare two SymbolSmall values in ASCII lexicographical order, matching
+    // Soroban's Symbol::cmp and obj_cmp.
+    pub(super) fn symbol_cmp(&mut self) {
+        let (cl, cr) = (self.slot(), self.slot());
+        self.seq([
+            I::LocalGet(0),
+            I::LocalGet(1),
+            I::I64Eq,
+            I::If(BlockType::Result(I64)),
+            I::I64Const(0),
+            I::Else,
+        ]);
+        for slot in [0, 1] {
+            self.seq([
+                I::LocalGet(slot),
+                I::I64Const(8),
+                I::I64ShrU,
+                I::LocalTee(slot),
+                I::I64Const(0),
+                I::I64Ne,
+                I::If(BlockType::Empty),
+                I::Loop(BlockType::Empty),
+                I::LocalGet(slot),
+                I::I64Const(63i64 << 48),
+                I::I64And,
+                I::I64Eqz,
+                I::If(BlockType::Empty),
+                I::LocalGet(slot),
+                I::I64Const(6),
+                I::I64Shl,
+                I::LocalSet(slot),
+                I::Br(1),
+                I::End,
+                I::End,
+                I::End,
+            ]);
+        }
+        self.seq([
+            I::Block(BlockType::Result(I64)),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(0),
+            I::I64Const(48),
+            I::I64ShrU,
+            I::I64Const(63),
+            I::I64And,
+            I::LocalTee(cl),
+            I::LocalGet(1),
+            I::I64Const(48),
+            I::I64ShrU,
+            I::I64Const(63),
+            I::I64And,
+            I::LocalTee(cr),
+            I::I64Ne,
+            I::If(BlockType::Empty),
+            I::I64Const(-1),
+            I::I64Const(1),
+        ]);
+        // SymbolSmall codes: 0=end, 1='_', 2..11='0'..'9', 12..37='A'..'Z', 38..63='a'..'z'.
+        // Map to ASCII rank: 0 -> 0, 2..37 -> c, 1 -> 38, 38..63 -> c + 1.
+        for c in [cl, cr] {
+            self.seq([
+                I::I64Const(38),
+                I::LocalGet(c),
+                I::I64Const(1),
+                I::I64Add,
+                I::LocalGet(c),
+                I::LocalGet(c),
+                I::I64Const(38),
+                I::I64GeU,
+                I::Select,
+                I::LocalGet(c),
+                I::I64Const(1),
+                I::I64Eq,
+                I::Select,
+            ]);
+        }
+        self.seq([
+            I::I64LtU,
+            I::Select,
+            I::Br(2),
+            I::End,
+            I::LocalGet(0),
+            I::I64Const(6),
+            I::I64Shl,
+            I::LocalSet(0),
+            I::LocalGet(1),
+            I::I64Const(6),
+            I::I64Shl,
+            I::LocalSet(1),
+            I::Br(0),
+            I::End,
+            I::Unreachable,
+            I::End,
+            I::End,
+        ]);
     }
     pub(super) fn diagnostic(&mut self, text: &str, value: Option<&Expr>) -> Result<()> {
         // Never intern the writable argument slot as part of the message.
@@ -159,9 +258,6 @@ impl Lower<'_> {
                 I::I64Const((1 << 32) | 4),
             ]);
         } else {
-            if self.literals.is_empty() {
-                self.literals.push(0);
-            }
             self.seq([I::I64Const(4), I::I64Const(4)]);
         }
         self.host("log_from_linear_memory");
@@ -173,6 +269,9 @@ impl Lower<'_> {
     }
     fn literal_args(&mut self, text: &str) {
         let offset = if text.is_empty() {
+            if self.literals.is_empty() {
+                self.literals.push(0);
+            }
             0
         } else {
             self.literals
@@ -249,7 +348,7 @@ impl Lower<'_> {
                 self.host("contract_event");
             }
             "delete" => {
-                self.key(&s.name, a, s.at)?;
+                self.key(&s.name, a)?;
                 self.push(I::I64Const(self.contract.storage[&s.name].class));
                 self.host("del_contract_data");
             }
@@ -258,7 +357,7 @@ impl Lower<'_> {
                 let host = if s.name == "instance" && args.is_empty() {
                     "extend_current_contract_instance_and_code_ttl"
                 } else {
-                    self.key(&s.name, args, s.at)?;
+                    self.key(&s.name, args)?;
                     let st = &self.contract.storage[&s.name];
                     self.push(I::I64Const(st.class));
                     "extend_contract_data_ttl"
@@ -278,7 +377,7 @@ impl Lower<'_> {
         let op = e.op.as_str();
         match op {
             _ if op.starts_with('\'') => {
-                self.symbol(&op[1..op.len() - 1], e.at)?;
+                self.symbol(&op[1..op.len() - 1]);
             }
             _ if op.starts_with('"') => {
                 self.literal(&op[1..op.len() - 1], "string_new_from_linear_memory");
@@ -336,6 +435,14 @@ impl Lower<'_> {
                     None
                 };
                 if !direct && !optional && numeric.is_none() {
+                    if union.is_none() {
+                        let value = self.slot();
+                        self.push(I::LocalTee(value));
+                        self.host("vec_len");
+                        self.seq([I::I64Const((1 << 32) | 4), I::I64Ne]);
+                        self.trap_if();
+                        self.push(I::LocalGet(value));
+                    }
                     self.push(I::I64Const(4));
                     self.host("vec_get");
                 }
@@ -357,7 +464,7 @@ impl Lower<'_> {
                         let index = variants.iter().position(|name| name == &arm.op).unwrap();
                         self.seq([I::I64Const(index as i64), I::I64Eq]);
                     } else {
-                        self.symbol(&arm.op, arm.at)?;
+                        self.symbol(&arm.op);
                         self.compare("Symbol", "==");
                     }
                     self.push(I::If(BlockType::Result(I64)));
@@ -395,27 +502,24 @@ impl Lower<'_> {
             _ if op.starts_with('.') => {
                 let field = &op[1..];
                 let base = &a[0];
-                if let Some(Schema::Union(_)) = self.contract.schemas.get(&base.op) {
-                    self.host("vec_new");
-                    self.symbol(field, e.at)?;
-                    self.host("vec_push_back");
-                    for value in &a[1..] {
-                        self.expr(value)?;
+                if e.kind() == crate::ir::Kind::Variant {
+                    if let Some(Schema::Union(_)) = self.contract.schemas.get(&base.op) {
+                        self.host("vec_new");
+                        self.symbol(field);
                         self.host("vec_push_back");
+                        for value in &a[1..] {
+                            self.expr(value)?;
+                            self.host("vec_push_back");
+                        }
+                        return Ok(true);
                     }
-                    return Ok(true);
-                }
-                if let Some(Schema::Numeric(variants)) = self.contract.schemas.get(&base.op) {
-                    let (_, value) = variants
-                        .iter()
-                        .find(|(n, _)| n == field)
-                        .ok_or((e.at, "unknown numeric variant".into()))?;
-                    self.push(I::I64Const((i64::from(*value) << 32) | 4));
-                    return Ok(true);
-                }
-                if self.contract.enums.contains_key(&base.op) {
+                    if let Some(Schema::Numeric(variants)) = self.contract.schemas.get(&base.op) {
+                        let (_, value) = variants.iter().find(|(n, _)| n == field).unwrap();
+                        self.push(I::I64Const((i64::from(*value) << 32) | 4));
+                        return Ok(true);
+                    }
                     self.host("vec_new");
-                    self.symbol(field, e.at)?;
+                    self.symbol(field);
                     self.host("vec_push_back");
                     return Ok(true);
                 }
@@ -463,7 +567,7 @@ impl Lower<'_> {
                         I::LocalGet(map),
                     ]);
                 }
-                self.symbol(field, e.at)?;
+                self.symbol(field);
                 self.host("map_get");
                 if cache.is_some() {
                     self.push(I::End);
@@ -514,13 +618,13 @@ impl Lower<'_> {
                             I::If(BlockType::Result(I64)),
                             I::LocalGet(map),
                         ]);
-                        self.symbol(field, e.at)?;
+                        self.symbol(field);
                         self.push(I::LocalGet(value));
                         self.host("map_put");
                         self.seq([I::Else, I::LocalGet(map), I::End]);
                         continue;
                     }
-                    self.symbol(field, e.at)?;
+                    self.symbol(field);
                     self.expr(arg)?;
                     self.host("map_put");
                 }

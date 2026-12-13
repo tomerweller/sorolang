@@ -67,6 +67,12 @@ def assumed (valid : Bool) : State :=
 #[ignore = "requires Lean 4"]
 fn wire_and_crypto_against_host() {
     let src = r#"contract WireTest {
+        pub fn predict(deployer: Address, salt: Bytes32) -> Address {
+            return contract_id(deployer, salt)
+        }
+        pub fn create(hash: Bytes32, salt: Bytes32) -> Address {
+            return host::deploy(hash, salt, values())
+        }
         pub fn digest(a: Address, n: i128) -> Bytes {
             let raw = to_xdr(values(a, n, 'test', true))
             return concat(bytes(sha256(raw)), bytes(keccak256(to_xdr(from_xdr(raw)))))
@@ -87,6 +93,8 @@ fn wire_and_crypto_against_host() {
         (id.clone(), i128::MIN).into_val(&e),
     );
     let input = soroban_sdk::BytesN::from_array(&e, &[1; 32]);
+    let predicted =
+        e.invoke_contract::<Address>(&id, &Symbol::new(&e, "predict"), (&id, &input).into_val(&e));
     let fields = e.invoke_contract::<soroban_sdk::Bytes>(
         &id,
         &Symbol::new(&e, "fields"),
@@ -100,10 +108,17 @@ fn wire_and_crypto_against_host() {
 #guard (step (entry_fields (List.replicate 32 1)) {{}}).1 == .ok {:?}
 #guard Wire.decode [0,0,0,0,0,0,0,2] == none
 #guard Wire.decode [0,0,0,1,0] == none
+def salt : Bytes := List.replicate 32 1
+#guard (step (entry_predict "{}" salt) {{}}).1 == .ok "{}"
+-- No uploaded code: the deployment model must abort, not fall back to an opaque hook.
+#guard (step (entry_create salt salt) {{ self := "{}" }}).1 == .error .host
 "#,
             id.to_string(),
             digest.iter().collect::<Vec<_>>(),
-            fields.iter().collect::<Vec<_>>()
+            fields.iter().collect::<Vec<_>>(),
+            id.to_string(),
+            predicted.to_string(),
+            id.to_string(),
         ),
     );
 }

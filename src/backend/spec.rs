@@ -31,12 +31,14 @@ pub(super) fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         "i256" => ScSpecTypeDef::I256,
         "i64" => ScSpecTypeDef::I64,
         "u128" => ScSpecTypeDef::U128,
-        _ if crate::ir::byte_length(name).is_some() => ScSpecTypeDef::BytesN(ScSpecTypeBytesN {
-            n: crate::ir::byte_length(name).unwrap(),
-        }),
-        _ if crate::ir::element(name).is_some() => ScSpecTypeDef::Vec(Box::new(ScSpecTypeVec {
-            element_type: Box::new(ty(c, crate::ir::element(name).unwrap(), at)?),
-        })),
+        _ if let Some(n) = crate::ir::byte_length(name) => {
+            ScSpecTypeDef::BytesN(ScSpecTypeBytesN { n })
+        }
+        _ if let Some(inner) = crate::ir::element(name) => {
+            ScSpecTypeDef::Vec(Box::new(ScSpecTypeVec {
+                element_type: Box::new(ty(c, inner, at)?),
+            }))
+        }
         "u32" => ScSpecTypeDef::U32,
         "i128" => ScSpecTypeDef::I128,
         "MuxedAddress" => ScSpecTypeDef::MuxedAddress,

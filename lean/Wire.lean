@@ -93,7 +93,7 @@ def cmp (fuel : Nat) (x y : Val) : Ordering :=
     | .dictionary _, .dictionary _ =>
       let entries := fun (v : Val) => (v.pairs.getD []).flatMap fun p => [p.1,p.2]
       List.compareLex (cmp n) (entries x) (entries y)
-    | .composite _ a, .composite _ b => compare a b
+    | .composite ta a, .composite tb b => (compare ta tb).then (compare a b)
     | _, _ => List.compareLex (cmp n) (x.elements.getD []) (y.elements.getD [])
 
 def lt (a b : Val) := cmp 256 a b == .lt

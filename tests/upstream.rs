@@ -44,6 +44,8 @@ fn replay(inventory: &str) {
     for (file, mut expected) in suites(inventory) {
         let path = Path::new("examples").join(file);
         let mut actual = soro::run_named_tests(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
+        // Local regressions run alongside the imported cases but have no SDK counterpart.
+        actual.retain(|name| !name.starts_with("local::"));
         expected.sort();
         actual.sort();
         assert_eq!(actual, expected, "{file}");

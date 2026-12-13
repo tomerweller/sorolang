@@ -33,32 +33,31 @@ fn quoted(s: &str) -> String {
 fn typ(e: &Expr) -> &str {
     e.ty()
 }
+fn tuple_proj(base: &str, i: usize, len: usize) -> String {
+    format!(
+        "{base}{}{}",
+        ".2".repeat(i),
+        if i + 1 == len { "" } else { ".1" }
+    )
+}
 fn observe(c: &Contract, t: &str, v: &str) -> String {
     match t {
         "Val" => v.into(),
         "Unit" | "void" => "Val.unit".into(),
         "MuxedAddress" => format!("(Wire.muxed {v})"),
+        "Outcome" if c.enums.contains_key(t) => format!("(Receipt.toVal {v})"),
         _ if let Some(parts) = tuple_fields(t) => {
             let fields = parts.collect::<Vec<_>>();
             let xs = fields
                 .iter()
                 .enumerate()
-                .map(|(i, ty)| {
-                    let field = format!(
-                        "{v}{}{}",
-                        ".2".repeat(i),
-                        if i + 1 == fields.len() { "" } else { ".1" }
-                    );
-                    observe(c, ty, &field)
-                })
+                .map(|(i, ty)| observe(c, ty, &tuple_proj(v, i, fields.len())))
                 .collect::<Vec<_>>();
             format!("(Val.vector [{}])", xs.join(", "))
         }
         "bool" => format!("(Val.boolean {v})"),
         "Symbol" | "Address" => format!("(Val.text \"{t}\" {v})"),
-        "u32" | "i32" | "u64" | "i64" | "u128" | "i128" | "u256" | "i256" => {
-            format!("(Val.number \"{t}\" {v})")
-        }
+        _ if crate::ir::integer(t) => format!("(Val.number \"{t}\" {v})"),
         "String" => format!("(Val.bytes \"String\" {v})"),
         "Bytes" => format!("(Val.bytes \"Bytes\" {v})"),
         _ if crate::ir::byte_length(t).is_some() => format!("(Val.bytes \"Bytes\" {v})"),
@@ -166,15 +165,9 @@ impl Emitter<'_> {
         let rhs = match kind {
             Fail => format!("(← throw {})", failure(&op[5..])),
             Value => match op {
-                "self" => "(← get).self".into(),
-                "ledger_sequence" => "(← get).sequence".into(),
-                "max_live_until_ledger" => "(← get).maxLive".into(),
                 "true" | "false" => return Ok(op.into()),
                 _ if op.starts_with('-') || op.as_bytes()[0].is_ascii_digit() => {
-                    return Ok(format!(
-                        "({} : Int)",
-                        op.trim_end_matches(t).replace('_', "")
-                    ));
+                    return Ok(format!("({} : Int)", op.trim_end_matches(t)));
                 }
                 _ if op.starts_with('"') => {
                     return Ok(format!(
@@ -275,11 +268,7 @@ impl Emitter<'_> {
                 let args = xs.join(" ");
                 match kind {
                     LocalCall => format!("(← f_{} {args})", id(&op[1..])),
-                    Field => match op {
-                        "@address" => format!("{args}.1"),
-                        "@muxed_id" => format!("{args}.2.map Int.ofNat"),
-                        _ => format!("{args}.f_{}", id(&op[1..])),
-                    },
+                    Field => format!("{args}.f_{}", id(&op[1..])),
                     Construct if op == "@tuple" => format!("({})", xs.join(", ")),
                     Construct => format!("{lean_ty}.mk {args}"),
                     Checked => {
@@ -374,21 +363,28 @@ impl Emitter<'_> {
         Ok(())
     }
 
-    fn statements(&mut self, body: &mut std::slice::Iter<'_, Stmt>) -> Result<bool> {
+    fn statements(&mut self, body: &mut std::slice::Iter<'_, Stmt>) -> Result<(bool, bool)> {
+        let mut returned = false;
         while let Some(s) = body.next() {
             match s.op.as_str() {
-                "$else" | "$end" => return Ok(s.op == "$else"),
+                "$else" | "$end" => return Ok((s.op == "$else", returned)),
                 "$if" => {
                     let test = self.expr(&s.args[0])?;
                     let outer = std::mem::take(&mut self.lines);
                     let start = body.as_slice();
-                    let has_else = self.statements(body)?;
-                    self.lines.push("pure ()".into());
-                    let yes = std::mem::take(&mut self.lines).join("; ");
-                    if has_else {
-                        self.statements(body)?;
+                    let (has_else, yes_ret) = self.statements(body)?;
+                    if !yes_ret {
+                        self.lines.push("pure ()".into());
                     }
-                    self.lines.push("pure ()".into());
+                    let yes = std::mem::take(&mut self.lines).join("; ");
+                    let no_ret = if has_else {
+                        self.statements(body)?.1
+                    } else {
+                        false
+                    };
+                    if !no_ret {
+                        self.lines.push("pure ()".into());
+                    }
                     let no = std::mem::replace(&mut self.lines, outer).join("; ");
                     if start[..start.len() - body.len()]
                         .iter()
@@ -400,11 +396,19 @@ impl Emitter<'_> {
                         self.lines
                             .push(format!("chooseM {test} (do {{ {yes} }}) (do {{ {no} }})"));
                     }
+                    if yes_ret && no_ret {
+                        returned = true;
+                    }
                 }
-                _ => self.statement(s)?,
+                _ => {
+                    if s.op == "return" {
+                        returned = true;
+                    }
+                    self.statement(s)?;
+                }
             }
         }
-        Ok(false)
+        Ok((false, returned))
     }
 
     fn function(&mut self, f: &Func, out: &mut String) -> Result<()> {
@@ -421,20 +425,17 @@ impl Emitter<'_> {
             vars.push(v);
         }
         writeln!(out, "\ndef f_{name}{params} : SoroM {ret} := do").unwrap();
-        self.statements(&mut f.body.iter())?;
+        let (_, returned) = self.statements(&mut f.body.iter())?;
         for line in self.lines.drain(..) {
             writeln!(out, "  {line}").unwrap();
         }
-        if f.output == "void" && f.body.last().is_none_or(|s| s.op != "return") {
+        if f.output == "void" && !returned {
             writeln!(out, "  pure ()").unwrap();
         }
         if f.public {
             writeln!(out, "\ndef entry_{name}{params} : SoroM {ret} := do").unwrap();
             for ((_, t), x) in f.params.iter().zip(&vars) {
-                if matches!(
-                    t.as_str(),
-                    "u32" | "i32" | "u64" | "i64" | "u128" | "i128" | "u256" | "i256"
-                ) {
+                if crate::ir::integer(t) {
                     writeln!(
                         out,
                         "  if !(inRange {} {} {x}) then throw .decode",

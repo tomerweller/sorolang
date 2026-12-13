@@ -16,11 +16,13 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
                 None => name.to_owned(),
             })
         })
-        .chain(["tuple", "address", "muxed_id"].map(String::from))
+        .chain(["tuple", "read_or"].map(String::from))
 }
 mod types;
 pub use types::{Shape, Type};
-pub use types::{builtin_type, byte_length, element, map_types, option_inner, tuple_fields};
+pub use types::{
+    builtin_type, byte_length, element, integer, map_types, option_inner, tuple_fields,
+};
 use types::{reserved, valid_type};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -75,6 +77,7 @@ impl Typed {
 }
 struct Checker<'a> {
     c: &'a Contract,
+    imported: bool,
     locals: Map<String, Type>,
     effects: Set<String>,
     calls: Set<String>,
@@ -86,7 +89,7 @@ fn expect(t: &str, want: &str, at: usize) -> Result<()> {
         Err((at, format!("expected {want}, found {t}")))
     }
 }
-fn mark(e: &mut Expr, kind: Kind, ty: &str) {
+fn mark(e: &mut Expr, kind: Kind, ty: impl Into<Type>) {
     e.info = Some(Info {
         kind,
         ty: ty.into(),
@@ -126,6 +129,18 @@ impl Checker<'_> {
             self.typed(arg, t)?
         }
         Ok(st.ty.clone())
+    }
+    fn value(&mut self, e: &mut Expr) -> Result<Type> {
+        let t = self.expr(e)?;
+        if t == "void" {
+            return Err((e.at, "void is not a value".into()));
+        }
+        Ok(t)
+    }
+    fn binding_conflicts(&self, n: &str) -> bool {
+        reserved(n)
+            || (!self.imported
+                && (self.c.constants.contains_key(n) || self.c.storage.contains_key(n)))
     }
     fn typed(&mut self, e: &mut Expr, want: &str) -> Result<()> {
         if let Some(error) = e.op.strip_prefix("fail:") {
@@ -209,7 +224,7 @@ impl Checker<'_> {
             at,
             info: None,
         };
-        mark(&mut payload, kind, &ty);
+        mark(&mut payload, kind, ty.as_str());
         args.push(payload);
         Ok(())
     }
@@ -223,11 +238,7 @@ impl Checker<'_> {
                 if t.as_str() == "void" {
                     return Err((at, "cannot bind void; use a statement".into()));
                 }
-                if reserved(n)
-                    || self.locals.insert(n.clone(), t).is_some()
-                    || self.c.constants.contains_key(n)
-                    || self.c.storage.contains_key(n)
-                {
+                if self.binding_conflicts(n) || self.locals.insert(n.clone(), t).is_some() {
                     return Err((at, "duplicate binding".into()));
                 }
             }
@@ -263,7 +274,7 @@ impl Checker<'_> {
             "emit" => {
                 if n.is_empty() {
                     for arg in a {
-                        self.expr(arg)?;
+                        self.value(arg)?;
                     }
                 } else {
                     self.event(n, a, at)?;
@@ -277,10 +288,12 @@ impl Checker<'_> {
             "auth" => {
                 self.typed(&mut a[0], "Address")?;
                 for arg in &mut a[1..] {
-                    self.expr(arg)?;
-                    if arg.info.as_ref().unwrap().kind != Kind::Value
-                        || !(f.params.iter().any(|(n, _)| n == &arg.op)
-                            || arg.op.as_bytes()[0].is_ascii_digit())
+                    self.value(arg)?;
+                    let literal = expressions::signed_literal(&arg.op)
+                        || matches!(arg.op.as_str(), "true" | "false")
+                        || arg.op.starts_with(['\'', '"']);
+                    if arg.kind() != Kind::Value
+                        || !(f.params.iter().any(|(n, _)| n == &arg.op) || literal)
                     {
                         return Err((arg.at, "scope requires parameters or literals".into()));
                     }
@@ -307,6 +320,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         }
         let mut checker = Checker {
             c: &c,
+            imported: false,
             locals: Map::new(),
             effects: Set::new(),
             calls: Set::new(),
@@ -359,13 +373,11 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     let mut graph = Map::new();
     for (n, st) in &c.storage {
-        let key = st
-            .key
-            .strip_prefix(['#', ':', '"', '!', '@'])
-            .unwrap_or(&st.key);
-        let invalid_key = !st.key.starts_with('"')
-            && (key.len() > 32 || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
-        if reserved(n) || !valid(&st.ty) || st.indices.iter().any(|t| !valid(t)) || invalid_key {
+        if reserved(n)
+            || !valid(&st.ty)
+            || st.indices.iter().any(|t| !valid(t))
+            || !valid_storage_key(&st.key)
+        {
             return Err((st.at, "invalid storage declaration".into()));
         }
     }
@@ -384,7 +396,11 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     let mut bodies = vec![];
     for f in &c.functions {
-        if f.params.len() > 32 || f.name == "memory" || c.records.contains_key(&f.name) {
+        if f.params.len() > 32
+            || f.name == "memory"
+            || c.records.contains_key(&f.name)
+            || c.schemas.contains_key(&f.name)
+        {
             return Err((
                 f.at,
                 "function conflicts with ABI or exceeds 32 arguments".into(),
@@ -407,15 +423,15 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         // in an expression. Preserve that name in imported SDK interfaces.
         if f.params.iter().any(|(n, t)| {
             (reserved(n) && n != "auth")
-                || c.constants.contains_key(n)
+                || (!f.imported && (c.constants.contains_key(n) || c.storage.contains_key(n)))
                 || !valid(t)
-                || c.storage.contains_key(n)
         }) || f.output != "void" && !valid(&f.output)
         {
             return Err((f.at, "invalid signature or shadowed storage".into()));
         }
         let mut checker = Checker {
             c: &c,
+            imported: f.imported,
             locals: f
                 .params
                 .iter()

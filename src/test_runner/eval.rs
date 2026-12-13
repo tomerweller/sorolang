@@ -37,6 +37,12 @@ fn signed(x: i128) -> Int128Parts {
         lo: x as u64,
     }
 }
+fn unsigned_parts(x: u128) -> UInt128Parts {
+    UInt128Parts {
+        hi: (x >> 64) as u64,
+        lo: x as u64,
+    }
+}
 macro_rules! calc {
     ($op:expr,$x:expr,$y:expr) => {{
         let (x, y) = ($x, $y);
@@ -62,24 +68,35 @@ impl Test<'_> {
         {
             return Ok(Error(ScError::Contract(*code)));
         }
-        if let Some(name) = op.strip_prefix('@')
-            && let Some(fields) = self.schema.records.get(name)
-        {
-            if fields.len() != e.args.len() {
-                return Err(format!("wrong field count for {name}"));
-            }
-            let mut entries = std::vec::Vec::new();
-            for ((field, _), arg) in fields.iter().zip(&e.args) {
-                if arg.op.strip_prefix(':') != Some(field) {
-                    return Err(format!("expected field {field}"));
+        if let Some(name) = op.strip_prefix('@') {
+            if let Some(fields) = self.schema.records.get(name) {
+                if fields.len() != e.args.len() {
+                    return Err(format!("wrong field count for {name}"));
                 }
-                entries.push(ScMapEntry {
-                    key: symbol(field)?,
-                    val: self.eval(&arg.args[0], false)?,
-                });
+                let mut entries = std::vec::Vec::new();
+                for ((field, _), arg) in fields.iter().zip(&e.args) {
+                    if arg.op.strip_prefix(':') != Some(field) {
+                        return Err(format!("expected field {field}"));
+                    }
+                    entries.push(ScMapEntry {
+                        key: symbol(field)?,
+                        val: self.eval(&arg.args[0], false)?,
+                    });
+                }
+                entries.sort_by(|a, b| a.key.cmp(&b.key));
+                return Ok(Map(Some(entries.try_into().map_err(err)?)));
             }
-            entries.sort_by(|a, b| a.key.cmp(&b.key));
-            return Ok(Map(Some(entries.try_into().map_err(err)?)));
+            if let Some(syntax::Schema::Tuple(fields)) = self.schema.schemas.get(name) {
+                if fields.len() != e.args.len() {
+                    return Err(format!("wrong field count for {name}"));
+                }
+                let values = e
+                    .args
+                    .iter()
+                    .map(|arg| self.eval(arg, false))
+                    .collect::<Result<std::vec::Vec<_>>>()?;
+                return vector(values);
+            }
         }
         if let Some(case) = op.strip_prefix('.')
             && let Some((base, payload)) = e.args.split_first()
@@ -125,16 +142,32 @@ impl Test<'_> {
             let [call] = &e.args[..] else {
                 return Err("fails expects one invocation".into());
             };
-            if !call.op.starts_with('@') || call.op == helper::fails {
-                return Err("fails expects a contract invocation".into());
+            let target = call.op.as_str();
+            let catchable = match target {
+                helper::init
+                | helper::init_at
+                | helper::invoke_at
+                | helper::deploy
+                | helper::store
+                | helper::erase
+                | helper::read
+                | helper::has
+                | helper::ttl => true,
+                _ if let Some(name) = target.strip_prefix('@') => {
+                    !target.starts_with("@env::")
+                        && !self.schema.records.contains_key(name)
+                        && !matches!(
+                            self.schema.schemas.get(name),
+                            Some(syntax::Schema::Tuple(_))
+                        )
+                }
+                _ => false,
+            };
+            if !catchable {
+                return Err("fails expects a contract or storage invocation".into());
             }
             let result = self.eval(call, true)?;
-            if !matches!(result, Error(_))
-                || matches!(
-                    call.op.as_str(),
-                    helper::error | helper::xdr | helper::try_call
-                )
-            {
+            if !matches!(result, Error(_)) {
                 return Err("expected a failed host invocation".into());
             }
             return Ok(result);
@@ -142,12 +175,15 @@ impl Test<'_> {
         if op == helper::collect
             && let [count, index, body] = &e.args[..]
         {
+            if !index.args.is_empty()
+                || reserved_var(&index.op)
+                || self.vars.contains_key(&index.op)
+            {
+                return Err("duplicate or invalid index".into());
+            }
             let U32(n @ 0..=10000) = self.eval(count, false)? else {
                 return Err("invalid collection size".into());
             };
-            if self.vars.contains_key(&index.op) {
-                return Err("duplicate index".into());
-            }
             let mut items = std::vec::Vec::new();
             for i in 0..n {
                 self.vars.insert(index.op.clone(), U32(i));
@@ -174,6 +210,11 @@ impl Test<'_> {
             .map(|a| self.eval(a, false))
             .collect::<Result<std::vec::Vec<_>>>()?;
         let h = &self.h;
+        let mode = if catch {
+            CallMode::ExpectFail
+        } else {
+            CallMode::Normal
+        };
         match (op, args.as_slice()) {
             ("==", [a, b]) => Ok(Bool(a == b)),
             ("!=", [a, b]) => Ok(Bool(a != b)),
@@ -198,11 +239,7 @@ impl Test<'_> {
                 (U256(x), U256(y)) => Ok(unsigned256(calc!(op, uint256(x), uint256(y))?)),
                 (I128(x), I128(y)) => Ok(I128(signed(calc!(op, number(x), number(y))?))),
                 (U128(x), U128(y)) => {
-                    let n = calc!(op, unsigned(x), unsigned(y))?;
-                    Ok(U128(UInt128Parts {
-                        hi: (n >> 64) as u64,
-                        lo: n as u64,
-                    }))
+                    Ok(U128(unsigned_parts(calc!(op, unsigned(x), unsigned(y))?)))
                 }
                 _ => Err("expected matching arithmetic types".into()),
             },
@@ -249,18 +286,12 @@ impl Test<'_> {
                 Ok(U32(entry.to_xdr(Limits::none()).map_err(err)?.len() as u32))
             }
             (helper::try_call, [Symbol(method), rest @ ..]) => {
-                let result = h
-                    .try_call(
-                        object(h, &self.current)?,
-                        soroban_env_host::Symbol::try_from_val(
-                            h,
-                            &method.to_utf8_string_lossy().as_str(),
-                        )
-                        .map_err(err)?,
-                        values(h, rest)?,
-                    )
-                    .map_err(err)?;
-                ScVal::try_from_val(h, &result).map_err(err)
+                let id = self.current.clone();
+                if !self.deployed {
+                    self.invoke(&id, "__constructor", &[], CallMode::Normal)?;
+                    self.deployed = true;
+                }
+                self.invoke(&id, &method.to_utf8_string_lossy(), rest, CallMode::Try)
             }
             ("!", [Bool(b)]) => Ok(Bool(!b)),
             ("true", []) => Ok(Bool(true)),
@@ -358,9 +389,7 @@ impl Test<'_> {
                 )))
             }
             (helper::resources, [Symbol(field)]) => {
-                let r = h
-                    .get_last_invocation_resources()
-                    .ok_or("no metered invocation")?;
+                let r = self.resources.as_ref().ok_or("no metered invocation")?;
                 Ok(U32(match field.to_utf8_string_lossy().as_str() {
                     "write_entries" => r.write_entries,
                     "write_bytes" => r.write_bytes,
@@ -371,9 +400,11 @@ impl Test<'_> {
             (helper::reset, []) => {
                 self.verify_mocks()?;
                 self.h = fresh()?;
+                self.current = contract([0xff; 32]);
                 self.deployed = false;
                 self.events.clear();
                 self.mocks.clear();
+                self.resources = None;
                 Ok(Void)
             }
             (helper::unlimited, []) => {
@@ -410,10 +441,7 @@ impl Test<'_> {
                 h.set_authorization_entries(entries).map_err(err)?;
                 Ok(Void)
             }
-            (
-                helper::store | helper::erase | helper::read | helper::has | helper::ttl,
-                [Symbol(kind), key, tail @ ..],
-            ) => {
+            (helper::store, [Symbol(kind), key, value]) => {
                 let ty = match kind.to_utf8_string_lossy().as_str() {
                     "Instance" => soroban_env_host::StorageType::Instance,
                     "Persistent" => soroban_env_host::StorageType::Persistent,
@@ -421,27 +449,42 @@ impl Test<'_> {
                     _ => return Err("unknown storage kind".into()),
                 };
                 let key = Val::try_from_val(h, key).map_err(err)?;
-                let value = tail
-                    .first()
-                    .map(|v| Val::try_from_val(h, v))
-                    .transpose()
-                    .map_err(err)?;
+                let value = Val::try_from_val(h, value).map_err(err)?;
                 let result = h.with_test_contract_frame(
                     self.current.clone(),
                     soroban_env_host::Symbol::try_from_val(h, &"fixture").map_err(err)?,
-                    || match (op, value) {
-                        (helper::store, Some(v)) => h.put_contract_data(key, v, ty).map(Into::into),
-                        (helper::erase, None) => h.del_contract_data(key, ty).map(Into::into),
-                        (helper::has, None) => h.has_contract_data(key, ty).map(Into::into),
-                        (helper::ttl, None) => Ok(h
+                    || h.put_contract_data(key, value, ty).map(Into::into),
+                );
+                let v = match result {
+                    Err(e) if catch => e.error.into(),
+                    Ok(_) if catch => return Err("storage operation succeeded".into()),
+                    other => other.map_err(err)?,
+                };
+                ScVal::try_from_val(h, &v).map_err(err)
+            }
+            (helper::erase | helper::read | helper::has | helper::ttl, [Symbol(kind), key]) => {
+                let ty = match kind.to_utf8_string_lossy().as_str() {
+                    "Instance" => soroban_env_host::StorageType::Instance,
+                    "Persistent" => soroban_env_host::StorageType::Persistent,
+                    "Temporary" => soroban_env_host::StorageType::Temporary,
+                    _ => return Err("unknown storage kind".into()),
+                };
+                let key = Val::try_from_val(h, key).map_err(err)?;
+                let result = h.with_test_contract_frame(
+                    self.current.clone(),
+                    soroban_env_host::Symbol::try_from_val(h, &"fixture").map_err(err)?,
+                    || match op {
+                        helper::erase => h.del_contract_data(key, ty).map(Into::into),
+                        helper::has => h.has_contract_data(key, ty).map(Into::into),
+                        helper::ttl => Ok(h
                             .get_contract_data_live_until_ledger(key, ty)?
                             .saturating_sub(h.get_ledger_sequence()?.into())
                             .into()),
-                        (helper::read, None) if h.has_contract_data(key, ty)?.into() => {
+                        helper::read if h.has_contract_data(key, ty)?.into() => {
                             h.get_contract_data(key, ty)
                         }
-                        (helper::read, None) => Ok(Val::VOID.into()),
-                        _ => Err(soroban_env_host::Error::from_contract_error(0).into()),
+                        helper::read => Ok(Val::VOID.into()),
+                        _ => unreachable!(),
                     },
                 );
                 let v = match result {
@@ -453,12 +496,7 @@ impl Test<'_> {
             }
             (helper::target, [Address(ScAddress::Contract(id))]) => {
                 self.current = id.clone();
-                let key = LedgerKey::ContractData(LedgerKeyContractData {
-                    contract: ScAddress::Contract(id.clone()),
-                    key: ScVal::LedgerKeyContractInstance,
-                    durability: ContractDataDurability::Persistent,
-                });
-                self.deployed = h.get_ledger_entry(&Rc::new(key)).map_err(err)?.is_some();
+                self.deployed = self.has_instance(id)?;
                 Ok(Void)
             }
             (helper::wasm_hash, [String(path)]) => {
@@ -492,20 +530,28 @@ impl Test<'_> {
             }
             (helper::asset, [Bytes(b), rest @ ..]) => {
                 let flags = match rest {
-                    [] => 0,
-                    [U32(f)] => *f,
+                    [] => None,
+                    [U32(f)] => Some(*f),
                     _ => return Err("expected issuer flags".into()),
                 };
-                if let Asset::CreditAlphanum4(asset) =
-                    Asset::from_xdr(b.as_slice(), Limits::none()).map_err(err)?
-                {
+                let issuer = match Asset::from_xdr(b.as_slice(), Limits::none()).map_err(err)? {
+                    Asset::CreditAlphanum4(asset) => Some(asset.issuer),
+                    Asset::CreditAlphanum12(asset) => Some(asset.issuer),
+                    Asset::Native => {
+                        if flags.is_some() {
+                            return Err("native asset does not accept issuer flags".into());
+                        }
+                        None
+                    }
+                };
+                if let Some(account_id) = issuer {
                     let key = LedgerKey::Account(LedgerKeyAccount {
-                        account_id: asset.issuer.clone(),
+                        account_id: account_id.clone(),
                     });
                     let account = AccountEntry {
-                        account_id: asset.issuer,
+                        account_id,
                         balance: 0,
-                        flags,
+                        flags: flags.unwrap_or(0),
                         home_domain: Default::default(),
                         inflation_dest: None,
                         num_sub_entries: 0,
@@ -533,24 +579,32 @@ impl Test<'_> {
                 } else {
                     self.dependency(&path.to_utf8_string_lossy())?
                 };
-                self.install(id, &wasm, rest)?.map_err(err)?;
-                if *id == self.current {
-                    self.deployed = true
+                match self.install(id, &wasm, rest)? {
+                    Err(e) if catch => ScVal::try_from_val(h, &Val::from(e.error)).map_err(err),
+                    Err(e) => Err(err(e)),
+                    Ok(()) if catch => Err("deploy succeeded, expected failure".into()),
+                    Ok(()) => {
+                        if *id == self.current {
+                            self.deployed = true;
+                        }
+                        Ok(Void)
+                    }
                 }
-                Ok(Void)
             }
             (helper::init_at, [Address(ScAddress::Contract(id)), rest @ ..]) => {
                 self.current = id.clone();
-                let val = self.invoke(id, "__constructor", rest, catch)?;
-                self.deployed = !catch;
+                let val = self.invoke(id, "__constructor", rest, mode)?;
+                self.deployed = if catch { self.has_instance(id)? } else { true };
                 Ok(val)
             }
             (helper::invoke_at, [Address(ScAddress::Contract(id)), Symbol(method), rest @ ..]) => {
-                self.invoke(id, &method.to_utf8_string_lossy(), rest, catch)
+                self.invoke(id, &method.to_utf8_string_lossy(), rest, mode)
             }
             (helper::init, _) => {
-                let v = self.invoke(&self.current.clone(), "__constructor", &args, catch)?;
-                self.deployed = !catch;
+                let v = self.invoke(&self.current.clone(), "__constructor", &args, mode)?;
+                if !catch {
+                    self.deployed = true;
+                }
                 Ok(v)
             }
             _ if op.starts_with("@env::") => {
@@ -559,10 +613,10 @@ impl Test<'_> {
             _ if op.starts_with('@') => {
                 let id = self.current.clone();
                 if !self.deployed {
-                    self.invoke(&id, "__constructor", &[], false)?;
+                    self.invoke(&id, "__constructor", &[], CallMode::Normal)?;
                     self.deployed = true;
                 }
-                self.invoke(&id, &op[1..], &args, catch)
+                self.invoke(&id, &op[1..], &args, mode)
             }
             _ if op.starts_with('"') => Ok(String(ScString(
                 op[1..op.len() - 1].try_into().map_err(err)?,
@@ -571,39 +625,30 @@ impl Test<'_> {
             _ if op.starts_with(|c: char| c.is_ascii_digit())
                 || op.starts_with('-') && args.is_empty() =>
             {
-                let n = op.replace('_', "");
-                if let Some(n) = n.strip_suffix("i256") {
+                if let Some(n) = op.strip_suffix("i256") {
                     return Ok(signed256(n.parse().map_err(err)?));
                 }
-                if let Some(n) = n.strip_suffix("u256") {
+                if let Some(n) = op.strip_suffix("u256") {
                     return Ok(unsigned256(n.parse().map_err(err)?));
                 }
-                if let Some(n) = n.strip_suffix("i128") {
-                    let n = n.parse::<i128>().map_err(err)?;
-                    return Ok(I128(Int128Parts {
-                        hi: (n >> 64) as i64,
-                        lo: n as u64,
-                    }));
+                if let Some(n) = op.strip_suffix("i128") {
+                    return Ok(I128(signed(n.parse::<i128>().map_err(err)?)));
                 }
-                if let Some(n) = n.strip_suffix("u128") {
-                    let n = n.parse::<u128>().map_err(err)?;
-                    return Ok(U128(UInt128Parts {
-                        hi: (n >> 64) as u64,
-                        lo: n as u64,
-                    }));
+                if let Some(n) = op.strip_suffix("u128") {
+                    return Ok(U128(unsigned_parts(n.parse::<u128>().map_err(err)?)));
                 }
-                if let Some(n) = n.strip_suffix("i64") {
+                if let Some(n) = op.strip_suffix("i64") {
                     return Ok(I64(n.parse().map_err(err)?));
                 }
-                if let Some(n) = n.strip_suffix("u64") {
+                if let Some(n) = op.strip_suffix("u64") {
                     return Ok(U64(n.parse().map_err(err)?));
                 }
-                if let Some(n) = n.strip_suffix("i32") {
+                if let Some(n) = op.strip_suffix("i32") {
                     return Ok(I32(n.parse().map_err(err)?));
                 }
-                Ok(U32(n
+                Ok(U32(op
                     .strip_suffix("u32")
-                    .unwrap_or(&n)
+                    .unwrap_or(op)
                     .parse()
                     .map_err(err)?))
             }

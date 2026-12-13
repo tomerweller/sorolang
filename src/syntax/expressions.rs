@@ -102,25 +102,7 @@ impl Parser<'_> {
                 info: None,
             }
         } else if self.eat("if") {
-            let cond = self.expr(0)?;
-            self.need("{")?;
-            let yes = self.expr(0)?;
-            self.need("}")?;
-            self.need("else")?;
-            let no = if self.token() == "if" {
-                self.expr(7)?
-            } else {
-                self.need("{")?;
-                let value = self.expr(0)?;
-                self.need("}")?;
-                value
-            };
-            Expr {
-                op: "if:".into(),
-                args: vec![cond, yes, no],
-                at,
-                info: None,
-            }
+            self.if_expr(at)?
         } else if self.eat("match") {
             let mut args = vec![self.expr(0)?];
             self.need("{")?;
@@ -172,12 +154,7 @@ impl Parser<'_> {
             }
         } else if self.eat("-") {
             let mut arg = self.expr(7)?;
-            if arg.op.as_bytes()[0].is_ascii_digit()
-                && ["i32", "i64", "i128", "i256"]
-                    .iter()
-                    .any(|t| arg.op.ends_with(t))
-            {
-                arg.op.insert(0, '-');
+            if arg.op.as_bytes()[0].is_ascii_digit() && negate_signed(&mut arg.op) {
                 arg
             } else {
                 Expr {
@@ -295,6 +272,41 @@ impl Parser<'_> {
         self.depth -= 1;
         Ok(lhs)
     }
+
+    fn if_expr(&mut self, at: usize) -> Result<Expr> {
+        let cond = self.expr(0)?;
+        self.need("{")?;
+        let yes = self.expr(0)?;
+        self.need("}")?;
+        self.need("else")?;
+        let no = if self.eat("if") {
+            let nested = self.at();
+            self.if_expr(nested)?
+        } else {
+            self.need("{")?;
+            let value = self.expr(0)?;
+            self.need("}")?;
+            value
+        };
+        Ok(Expr {
+            op: "if:".into(),
+            args: vec![cond, yes, no],
+            at,
+            info: None,
+        })
+    }
+}
+
+pub(super) fn negate_signed(value: &mut String) -> bool {
+    if ["i32", "i64", "i128", "i256"]
+        .iter()
+        .any(|t| value.ends_with(t))
+    {
+        value.insert(0, '-');
+        true
+    } else {
+        false
+    }
 }
 
 // Normalize once for the compiler and the host test evaluator.
@@ -318,27 +330,29 @@ pub(super) fn literal(token: &str, at: usize) -> Result<String> {
         return Ok(result);
     }
     if token.starts_with('\'') {
+        let sym = &token[1..token.len() - 1];
+        if !valid_symbol(sym) {
+            return Err((at, "invalid symbol".into()));
+        }
         return Ok(token.into());
     }
-    let text = token.replace('_', "");
     let suffix = ["u32", "i32", "u64", "i64", "i128", "u128", "u256", "i256"]
         .into_iter()
-        .find(|t| text.ends_with(t))
+        .find(|t| token.ends_with(t))
         .unwrap_or("");
-    let digits = &text[..text.len() - suffix.len()];
+    let raw_digits = &token[..token.len() - suffix.len()];
+    let (raw_digits, radix) = raw_digits
+        .strip_prefix("0x")
+        .map_or((raw_digits, 10), |s| (s, 16));
+    let digits = raw_digits.replace('_', "");
     if matches!(suffix, "u256" | "i256") {
         // Parse the unsigned magnitude first so -2^255 survives unary minus.
-        let (digits, radix) = digits.strip_prefix("0x").map_or((digits, 10), |s| (s, 16));
-        let n = soroban_env_common::U256::from_str_radix(digits, radix)
+        let n = soroban_env_common::U256::from_str_radix(&digits, radix)
             .map_err(|_| (at, "invalid 256-bit literal".into()))?;
         return Ok(format!("{n}{suffix}"));
     }
-    let value = if let Some(hex) = digits.strip_prefix("0x") {
-        u128::from_str_radix(hex, 16)
-    } else {
-        digits.parse::<u128>()
-    }
-    .map_err(|_| (at, "invalid integer literal".into()))?;
+    let value =
+        u128::from_str_radix(&digits, radix).map_err(|_| (at, "invalid integer literal".into()))?;
     Ok(format!(
         "{value}{}",
         if suffix == "u32" { "" } else { suffix }

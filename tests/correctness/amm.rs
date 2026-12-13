@@ -106,13 +106,51 @@ fn soroswap(rust: bool) -> Vec<Trace> {
 #[test]
 #[ignore = "requires conformance/amm.py"]
 fn soroswap_round_trip() {
-    compare_trades([false, true].map(soroswap));
+    compare_trades("soroswap", [false, true].map(soroswap));
 }
 
-fn compare_trades([s, r]: [Vec<Trace>; 2]) {
+fn compare_trades(suite: &str, [s, r]: [Vec<Trace>; 2]) {
+    // These traces involve multiple implementations and stored deployment
+    // hashes. Translate only known Soro code hashes to their SDK equivalents.
+    use xdr::{Limits, WriteXdr};
+    let e = env();
+    let hash = |wasm: Vec<u8>| {
+        e.crypto()
+            .sha256(&soroban_sdk::Bytes::from_slice(&e, &wasm))
+            .to_array()
+    };
+    let hashes: std::collections::BTreeMap<_, _> =
+        std::fs::read_to_string("conformance/amm-tests.txt")
+            .unwrap()
+            .lines()
+            .filter(|row| row.starts_with(suite))
+            .map(|row| {
+                let mut fields = row.split('\t');
+                let case = fields.next().unwrap();
+                (hash(example(fields.next().unwrap())), hash(reference(case)))
+            })
+            .collect();
+    let storage = |t: &Trace| {
+        t.ledger
+            .iter()
+            .filter_map(|(k, v, ttl)| {
+                if matches!(k, xdr::LedgerKey::ContractCode(_)) {
+                    return None;
+                }
+                let mut bytes = v.to_xdr(Limits::none()).unwrap();
+                for offset in (0..bytes.len().saturating_sub(31)).step_by(4) {
+                    if let Some(other) = hashes.get(&bytes[offset..offset + 32]) {
+                        bytes[offset..offset + 32].copy_from_slice(other);
+                    }
+                }
+                Some((k.clone(), bytes, *ttl))
+            })
+            .collect::<Vec<_>>()
+    };
     assert_eq!(s.len(), r.len());
     for (n, (a, b)) in s.iter().zip(&r).enumerate() {
         assert_eq!(a.result, b.result, "result #{n}");
+        assert_eq!(storage(a), storage(b), "{suite} storage #{n}");
         assert_eq!(a.auth, b.auth, "auth #{n}");
         let events = |t: &Trace| {
             t.events
@@ -271,7 +309,7 @@ fn aquarius(rust: bool) -> Vec<Trace> {
 #[test]
 #[ignore = "requires conformance/amm.py"]
 fn aquarius_round_trip() {
-    compare_trades([false, true].map(aquarius));
+    compare_trades("aquarius", [false, true].map(aquarius));
 }
 
 fn example(file: &str) -> Vec<u8> {
@@ -301,8 +339,13 @@ pub(super) fn check_interfaces(path: &str, count: usize) {
         let case = fields.next().unwrap();
         let wasm = example(fields.next().unwrap());
         let reference = reference(case);
-        let (mut actual, _) = blend::api(&wasm);
-        let (expected, _) = blend::api(&reference);
+        let (mut actual, declarations) = blend::api(&wasm);
+        let (expected, sdk) = blend::api(&reference);
+        for (name, declaration) in declarations {
+            if let Some(other) = sdk.get(&name) {
+                assert_eq!(&declaration, other, "{case}.{name}");
+            }
+        }
         for (name, f) in expected {
             let Some(g) = actual.remove(&name) else {
                 differences.push(format!("{case}.{name}: missing"));
@@ -341,7 +384,7 @@ fn permissions(case: &str, wasm: &[u8]) -> Vec<Trace> {
     let [admin, emergency, other, next] = std::array::from_fn(|_| Address::generate(&e));
     let hash = e
         .deployer()
-        .upload_contract_wasm(example("aquarius/plane.soro").as_slice());
+        .upload_contract_wasm(example("token/token.soro").as_slice());
     let pool = matches!(case, "aquarius_pool" | "aquarius_stableswap");
     let id = match case {
         "aquarius_locker_feed" => e.register(wasm, (&admin, &other, &emergency)),
@@ -465,6 +508,7 @@ fn aquarius_permissions() {
         assert_eq!(s.len(), r.len());
         for (n, (a, b)) in s.iter().zip(&r).enumerate() {
             assert_eq!(a.result, b.result, "{case} #{n}");
+            assert_eq!(a.ledger, b.ledger, "{case} #{n}");
             assert_eq!(a.auth, b.auth, "{case} #{n}");
             assert_eq!(a.events, b.events, "{case} #{n}");
         }

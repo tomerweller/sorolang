@@ -50,6 +50,13 @@ pub struct Source<'a> {
     text: &'a str,
     dir: &'a Path,
 }
+pub(crate) fn format_error(source: &str, at: usize, msg: String) -> String {
+    let before = source.get(..at).unwrap_or_default();
+    let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
+    let column = before.rsplit('\n').next().unwrap().chars().count() + 1;
+    format!("{line}:{column}: {msg}")
+}
+
 impl<'a> Source<'a> {
     /// Resolve `./` imports relative to `dir` and packages from its nearest
     /// enclosing project. Sources are read again on each compilation.
@@ -89,12 +96,7 @@ impl<'a> Source<'a> {
             .and_then(modules::expand)
             .and_then(ir::check)
             .and_then(|c| f(&c))
-            .map_err(|(at, msg)| {
-                let before = source.get(..at).unwrap_or_default();
-                let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
-                let column = before.rsplit('\n').next().unwrap().chars().count() + 1;
-                format!("{line}:{column}: {msg}")
-            })
+            .map_err(|(at, msg)| format_error(source, at, msg))
     }
 }
 /// Report the static effects of each function, including calls through helpers.

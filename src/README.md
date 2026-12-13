@@ -31,6 +31,8 @@ two modules. The report shows the effects of the functions after expansion.
    [Spec encoding](backend/spec.rs) writes the public ABI and documentation;
    [data lowering](backend/data.rs) handles ledger operations and values;
    [calls](backend/calls.rs) handle cross-contract results and wide arithmetic;
+   [integers](backend/integers.rs) and [fixed-point operations](backend/fixed.rs)
+   implement specialized arithmetic paths;
    [built-ins](backend/builtins.rs) lower operations and host calls.
 5. [lean.rs](lean.rs) independently translates the checked representation
    to a model. See [type mapping](lean/types.rs), [value codecs](lean/codec.rs),
@@ -40,14 +42,17 @@ two modules. The report shows the effects of the functions after expansion.
 Both emitters read [the same Poseidon tables](poseidon.rs). The standalone
 [constant emitter](backend/constant.rs) demonstrates the Rust API without the parser.
 
-The [formatter](tooling.rs) compares compiled output before returning new
-source. The [test runner](test_runner.rs) executes compiled contracts on the
+The [formatter](tooling.rs) compares compiled WASM for buildable contracts.
+It checks token sequences for fragments and test companions. The
+[test runner](test_runner.rs) executes compiled contracts on the
 embedded host. Its [expression evaluator](test_runner/eval.rs) implements test
-helpers. Use `run_tests` for strings, `run_test_file` for paths with
+helpers. The [paired runner](test_runner/meter.rs) compares Soro and Rust
+WASM under the same test steps. Use `run_tests` for strings, `run_test_file` for paths with
 optional test companions and `run_named_tests` for inventory comparisons.
 String APIs resolve imports from the working directory. For a file in another
 directory, use `soro::Source::new(&text, directory).compile(30)` or call
-`analyze`, `format` or `emit_lean` on the same `Source`.
+`analyze`, `format`, `emit_lean`, `emit_shared_lean` or `lean_assumptions`
+on the same `Source`. Use `lean_host()` for the shared model's `SoroHost.lean`.
 
 ## Extending the language
 

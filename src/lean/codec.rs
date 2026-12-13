@@ -102,14 +102,18 @@ fn decode_inner(c: &Contract, t: &str, x: &str, path: &mut Vec<String>) -> Optio
         }
         "MuxedAddress" => format!("Wire.asMuxed {x}"),
         "Unit" => format!("(match {x} with | .unit => some () | _ => none)"),
-        "u32" | "i32" | "u64" | "i64" | "u128" | "i128" | "u256" | "i256" => format!(
+        "Outcome" if c.enums.contains_key(t) => format!("(Receipt.fromVal {x})"),
+        _ if crate::ir::integer(t) => format!(
             "(match {x} with | .number \"{t}\" a => if inRange {} {} a then some a else none | _ => none)",
             &t[1..],
             t.starts_with('i')
         ),
         "bool" => pattern(".boolean"),
         "Symbol" | "Address" => pattern(&format!(".text \"{t}\"")),
-        "String" | "Bytes" => pattern(&format!(".bytes \"{t}\"")),
+        "String" => pattern(".bytes \"String\""),
+        "Bytes" => format!("{x}.rawBytes"),
+        "Vec<Val>" => format!("{x}.elements"),
+        "Map<Symbol,Val>" => format!("{x}.fields"),
         _ if let Some(len) = byte_length(t) => {
             format!("({x}.rawBytes.filter (fun bs => bs.length == {len}))")
         }

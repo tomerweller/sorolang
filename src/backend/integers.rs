@@ -82,6 +82,24 @@ impl Lower<'_> {
         self.push(I::End);
     }
 
+    pub(super) fn box_u64(&mut self, slot: u32) {
+        self.seq([
+            I::LocalGet(slot),
+            I::I64Const(1 << 56),
+            I::I64LtU,
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(slot),
+            I::I64Const(8),
+            I::I64Shl,
+            I::I64Const(6),
+            I::I64Or,
+            I::Else,
+            I::LocalGet(slot),
+        ]);
+        self.host("obj_from_u64");
+        self.push(I::End);
+    }
+
     // A shared helper per operation. Unbox both operands before using native
     // WASM instructions; the two parameters now hold raw words, not Vals.
     pub(super) fn word64(&mut self, op: char, signed: bool) {

@@ -51,9 +51,6 @@ def step (action : SoroM α) (pre : State) : Except Failure α × State :=
 def recordObs (o : Observation) : SoroM Unit :=
   modify fun s => {s with trace := s.trace ++ [o], history := s.history ++ [o]}
 
-def ordered (x y : Val) : SoroM Bool :=
-  pure (Wire.lt x y)
-
 def modifyLog (topics : List Val) (data : Val) : SoroM Unit := do
   recordObs (.event topics data)
   modify fun s => {s with events := s.events ++ [(topics,data)]}
@@ -124,18 +121,6 @@ def receipt (r : Reply Unit) : SoroM Receipt :=
   | .unreadable _ => pure .c_DecodeError
   | .abort => throw .host
 
-def asI128 : Val → Option Int
-  | .number "i128" n => if inRange 128 true n then some n else none
-  | _ => none
-
-def asSymbol : Val → Option String
-  | .text "Symbol" s => some s
-  | _ => none
-
-def matchesBool : Val → Bool
-  | .boolean _ => true
-  | _ => false
-
 def checked (width : Nat) (signed : Bool) (n : Int) : SoroM Int := do
   if !(inRange width signed n) then throw .arithmetic
   return n
@@ -152,9 +137,6 @@ def readM (value : Option α) (fallback : SoroM α) : SoroM α :=
   | some x => pure x
   | none => fallback
 
-def lifetime (loc : Location) : Location :=
-  if loc.durability == 2 then ⟨2,"instance",[]⟩ else loc
-
 def expired (s : State) (loc : Location) : Bool :=
   (s.liveUntil (lifetime loc)).any (· < s.sequence)
 
@@ -164,7 +146,8 @@ def storageRead (loc : Location) (read : State → Option α) (presence : Bool)
   let s ← get
   recordObs (.read loc)
   if expired s loc && loc.durability == 0 then return none
-  if expired s loc || s.access loc == .archived then throw .archived
+  if expired s loc || s.access (lifetime loc) == .archived || s.access loc == .archived then
+    throw .archived
   if !presence && s.access loc == .malformed then throw .decode
   if s.linked then
     let some raw := s.cells s.self loc | return none
@@ -175,7 +158,9 @@ def storageRead (loc : Location) (read : State → Option α) (presence : Bool)
 
 def storageWrite (loc : Location) (v : Option Val) : SoroM Unit := do
   let s ← get
-  if s.access loc == .archived || (expired s loc && loc.durability != 0) then throw .archived
+  if s.access (lifetime loc) == .archived || s.access loc == .archived ||
+      (expired s loc && loc.durability != 0) then
+    throw .archived
   recordObs (.write loc v)
   let minTTL := if loc.durability == 0 then s.minTemporary else s.minPersistent
   let ttl := if v.isNone then none else if expired s loc || (s.liveUntil loc).isNone then
@@ -201,7 +186,8 @@ def renewInstance (threshold target : Int) : SoroM Unit := do
   renew ⟨2,"instance",[]⟩ threshold target
   renew ⟨2,"code",[]⟩ threshold target
 
-def atIndex (xs : List α) (n : Int) : SoroM α :=
+def atIndex (xs : List α) (n : Int) : SoroM α := do
+  if n < 0 then throw .host
   readM xs[n.toNat]? (throw .host)
 
 def sliceM (xs : List α) (a b : Int) : SoroM (List α) := do
@@ -220,27 +206,13 @@ def removeAt (xs : List α) (n : Int) : SoroM (List α) := do
   if n < 0 || n ≥ xs.length then throw .host
   return xs.eraseIdx n.toNat
 
-def mapPut [BEq κ] (xs : List (κ × α)) (k : κ) (x : α) (lt : κ → κ → Bool) :=
-  ((k,x) :: xs.filter (fun p => p.1 != k)).mergeSort (fun a b => lt a.1 b.1)
-
 def mapErase [BEq κ] (xs : List (κ × α)) (k : κ) : SoroM (List (κ × α)) := do
   if (xs.lookup k).isNone then throw .host
   return xs.filter (fun p => p.1 != k)
 
-def beBytes (n : Int) : Bytes :=
-  (List.range 32).reverse.map fun i => UInt8.ofNat (n.toNat >>> (8*i))
-
 def fromBE (bs : Bytes) : SoroM Int := do
   if bs.length != 32 then throw .host
   return bs.foldl (fun n b => 256*n + Int.ofNat b.toNat) 0
-
-def base64url32 (data : Bytes) : Bytes :=
-  let alphabet := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".toUTF8.data
-  (List.range 43).map fun i =>
-    let bit := i * 6
-    let j := bit / 8
-    let word := (data[j]?.getD 0).toNat * 256 + (data[j+1]?.getD 0).toNat
-    alphabet[(word / 2^(10 - bit % 8)) % 64]!
 
 def foldM (xs : List β) (init : α) (f : α → β → Int → SoroM α) : SoroM α :=
   xs.zipIdx.foldlM (fun a p => f a p.1 p.2) init

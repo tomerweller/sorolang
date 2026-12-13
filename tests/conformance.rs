@@ -131,6 +131,19 @@ struct AccSignature {
     signature: BytesN<64>,
 }
 
+fn contract_state(e: &Env, id: &Address) -> String {
+    let logs = format!("{:?} {}", e.events().all().events(), auth_log(e));
+    let storage = e.as_contract(id, || {
+        format!(
+            "{:?} {:?} {:?}",
+            e.storage().instance().all().to_xdr(e),
+            e.storage().persistent().all().to_xdr(e),
+            e.storage().temporary().all().to_xdr(e)
+        )
+    });
+    format!("{logs} {storage}")
+}
+
 fn basic(case: &str, rust: bool) -> String {
     let e = Env::default();
     e.mock_all_auths();
@@ -202,16 +215,7 @@ fn basic(case: &str, rust: bool) -> String {
         _ => unreachable!(),
     }
     meter(&e, case, "last", rust, bytes.len());
-    let logs = format!("{:?} {}", e.events().all().events(), auth_log(&e));
-    let storage = e.as_contract(&id, || {
-        format!(
-            "{:?} {:?} {:?}",
-            e.storage().instance().all().to_xdr(&e),
-            e.storage().persistent().all().to_xdr(&e),
-            e.storage().temporary().all().to_xdr(&e)
-        )
-    });
-    format!("{results:?} {logs} {storage}")
+    format!("{results:?} {}", contract_state(&e, &id))
 }
 
 fn trading(case: &str, rust: bool) -> String {
@@ -238,7 +242,7 @@ fn trading(case: &str, rust: bool) -> String {
     tx.mint(&a, &10000);
     ty.mint(&b, &10000);
     let bytes = wasm(case, rust);
-    let mut values = String::new();
+    let mut values;
     match case {
         "atomic_swap" | "atomic_multiswap" => {
             let market = e.register(wasm("atomic_swap", rust).as_slice(), ());
@@ -283,7 +287,7 @@ fn trading(case: &str, rust: bool) -> String {
                 invoke!(e, id, "multi_swap", (), &market, &x, &y, asks, bids);
             }
             meter(&e, case, "swap", rust, bytes.len());
-            values = auth_log(&e);
+            values = format!("{:?} {}", e.events().all().events(), auth_log(&e));
             assert_eq!((tx.balance(&b), ty.balance(&a)), (950, 4500));
         }
         "timelock" => {
@@ -302,26 +306,23 @@ fn trading(case: &str, rust: bool) -> String {
                     timestamp: 100
                 }
             );
-            assert!(
-                e.try_invoke_contract::<(), Error>(
-                    &id,
-                    &Symbol::new(&e, "claim"),
-                    (&b,).into_val(&e)
-                )
-                .is_err()
+            let early = e.try_invoke_contract::<(), Error>(
+                &id,
+                &Symbol::new(&e, "claim"),
+                (&b,).into_val(&e),
             );
+            assert!(early.is_err());
             e.ledger().set_timestamp(100);
             invoke!(e, id, "claim", (), &b);
             meter(&e, case, "claim", rust, bytes.len());
-            assert!(
-                e.try_invoke_contract::<(), Error>(
-                    &id,
-                    &Symbol::new(&e, "claim"),
-                    (&b,).into_val(&e)
-                )
-                .is_err()
+            let late = e.try_invoke_contract::<(), Error>(
+                &id,
+                &Symbol::new(&e, "claim"),
+                (&b,).into_val(&e),
             );
+            assert!(late.is_err());
             assert_eq!(tx.balance(&b), 100);
+            values = format!("{early:?} {late:?} {}", contract_state(&e, &id));
         }
         "liquidity_pool" => {
             let id = e.register(bytes.as_slice(), (&x, &y));
@@ -333,7 +334,11 @@ fn trading(case: &str, rust: bool) -> String {
             meter(&e, case, "swap", rust, bytes.len());
             let got = invoke!(e, id, "withdraw", (i128, i128), &a, 500i128, 0i128, 0i128);
             meter(&e, case, "withdraw", rust, bytes.len());
-            values = format!("{got:?} {:?}", invoke!(e, id, "get_rsrvs", (i128, i128)));
+            values = format!(
+                "{got:?} {:?} {}",
+                invoke!(e, id, "get_rsrvs", (i128, i128)),
+                contract_state(&e, &id)
+            );
         }
         "token" => {
             let id = e.register(
@@ -366,14 +371,7 @@ fn trading(case: &str, rust: bool) -> String {
             );
             meter(&e, case, "balance", rust, bytes.len());
             assert_eq!(values, "(10, 120, 65)");
-            values += &e.as_contract(&id, || {
-                format!(
-                    "{:?} {:?} {:?}",
-                    e.storage().instance().all().to_xdr(&e),
-                    e.storage().persistent().all().to_xdr(&e),
-                    e.storage().temporary().all().to_xdr(&e)
-                )
-            });
+            values = format!("{values} {}", contract_state(&e, &id));
         }
         _ => unreachable!(),
     }
@@ -434,7 +432,7 @@ fn lifecycle(case: &str, rust: bool) -> String {
             &soroban_sdk::vec![&e, ctx.clone(), ctx],
         );
         assert!(denied.is_err());
-        return format!("{denied:?}");
+        return format!("{denied:?} {}", contract_state(&e, &id));
     }
     let id = e.register(bytes.as_slice(), (&admin,));
     if case == "deployer" {
@@ -452,6 +450,12 @@ fn lifecycle(case: &str, rust: bool) -> String {
             args
         );
         assert_eq!(invoke!(e, child, "value", u32), 42);
+        format!(
+            "{:?} {} {}",
+            child.clone().to_xdr(&e),
+            contract_state(&e, &id),
+            contract_state(&e, &child)
+        )
     } else {
         assert_eq!(invoke!(e, id, "version", u32), 1);
         let hash = e
@@ -461,8 +465,8 @@ fn lifecycle(case: &str, rust: bool) -> String {
         invoke!(e, id, "handle_upgrade", ());
         assert_eq!(invoke!(e, id, "version", u32), 2);
         assert_eq!(invoke!(e, id, "new_v2_fn", u32), 1010101);
+        contract_state(&e, &id)
     }
-    "ok".into()
 }
 
 macro_rules! cases {

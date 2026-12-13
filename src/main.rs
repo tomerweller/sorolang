@@ -78,19 +78,19 @@ fn run() -> Result<(), String> {
         return fs::write(root.join("main.soro"), include_str!("template.soro"))
             .map_err(|e| e.to_string());
     }
-    let mut args = args.peekable();
-    let path = PathBuf::from(
-        args.next_if(|arg| !arg.starts_with("--"))
-            .unwrap_or_else(|| "main.soro".into()),
-    );
+    let mut path = None;
     let mut shared = false;
     let mut output = None;
     let mut protocol = None;
-    while let Some(flag) = args.next() {
-        match flag.as_str() {
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
             "--shared" if cmd == "emit-lean" && !shared => shared = true,
             "--protocol" if cmd == "build" && protocol.is_none() => {
-                protocol = Some(args.next().ok_or(usage)?.parse().map_err(|_| usage)?);
+                let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
+                if !matches!(p, 28 | 30) {
+                    return Err("supported target protocols: 28, 30".into());
+                }
+                protocol = Some(p);
             }
             "--out" if cmd == "build" && output.is_none() => {
                 let out = PathBuf::from(args.next().ok_or(usage)?);
@@ -99,9 +99,13 @@ fn run() -> Result<(), String> {
                 }
                 output = Some(out);
             }
+            other if !other.starts_with("--") && path.is_none() => {
+                path = Some(PathBuf::from(other));
+            }
             _ => return Err(usage.into()),
         }
     }
+    let path = path.unwrap_or_else(|| PathBuf::from("main.soro"));
     if !matches!(
         cmd.as_str(),
         "build" | "check" | "analyze" | "emit-lean" | "lean-assumptions" | "fmt" | "test"
@@ -117,7 +121,9 @@ fn run() -> Result<(), String> {
     let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let source = soro::Source::new(&src, path.parent().unwrap());
     if cmd == "fmt" {
-        let text = source.format()?;
+        let text = source
+            .format()
+            .map_err(|msg| format!("{}:{msg}", path.display()))?;
         if text != src {
             fs::write(&path, text).map_err(|e| e.to_string())?
         }

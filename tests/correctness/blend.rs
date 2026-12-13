@@ -8,11 +8,11 @@ pub(super) fn api(
     wasm: &[u8],
 ) -> (
     BTreeMap<String, xdr::ScSpecFunctionV0>,
-    BTreeMap<String, xdr::ScSpecUdtStructV0>,
+    BTreeMap<String, xdr::ScSpecEntry>,
 ) {
     use xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
     let mut functions = BTreeMap::new();
-    let mut structs = BTreeMap::new();
+    let mut declarations = BTreeMap::new();
     for section in wasmparser::Parser::new(0).parse_all(wasm) {
         let wasmparser::Payload::CustomSection(s) = section.unwrap() else {
             continue;
@@ -22,32 +22,57 @@ pub(super) fn api(
         }
         let mut bytes = s.data();
         while !bytes.is_empty() {
-            match ScSpecEntry::read_xdr(&mut Limited::new(&mut bytes, Limits::none())).unwrap() {
-                ScSpecEntry::FunctionV0(mut f) => {
+            let mut entry =
+                ScSpecEntry::read_xdr(&mut Limited::new(&mut bytes, Limits::none())).unwrap();
+            let name = match &mut entry {
+                ScSpecEntry::FunctionV0(f) => {
                     f.doc = Default::default();
-                    assert!(functions.insert(f.name.to_string(), f).is_none());
+                    for input in f.inputs.iter_mut() {
+                        input.doc = Default::default();
+                    }
+                    assert!(functions.insert(f.name.to_string(), f.clone()).is_none());
+                    continue;
                 }
-                ScSpecEntry::UdtStructV0(mut s) => {
+                ScSpecEntry::UdtStructV0(s) => {
                     s.doc = Default::default();
-                    s.fields = s
-                        .fields
-                        .iter()
-                        .cloned()
-                        .map(|mut field| {
-                            field.doc = Default::default();
-                            field
-                        })
-                        .collect::<Vec<_>>()
-                        .try_into()
-                        .unwrap();
-                    structs.insert(s.name.to_string(), s);
+                    for field in s.fields.iter_mut() {
+                        field.doc = Default::default();
+                    }
+                    s.name.to_string()
                 }
-                _ => {}
-            }
+                ScSpecEntry::UdtEnumV0(s) => {
+                    s.doc = Default::default();
+                    for case in s.cases.iter_mut() {
+                        case.doc = Default::default();
+                    }
+                    s.name.to_string()
+                }
+                ScSpecEntry::UdtUnionV0(s) => {
+                    use xdr::ScSpecUdtUnionCaseV0::*;
+                    s.doc = Default::default();
+                    for case in s.cases.iter_mut() {
+                        match case {
+                            VoidV0(c) => c.doc = Default::default(),
+                            TupleV0(c) => c.doc = Default::default(),
+                        }
+                    }
+                    s.name.to_string()
+                }
+                ScSpecEntry::EventV0(s) => {
+                    s.doc = Default::default();
+                    for param in s.params.iter_mut() {
+                        param.doc = Default::default();
+                    }
+                    format!("event {}", s.name)
+                }
+                // Soro groups contract errors separately from SDK Result types.
+                ScSpecEntry::UdtErrorEnumV0(_) => continue,
+            };
+            assert!(declarations.insert(name, entry).is_none());
         }
     }
     assert!(!functions.is_empty());
-    (functions, structs)
+    (functions, declarations)
 }
 fn check_pair(rust: &[u8], soro: &[u8]) {
     if std::env::var_os("SORO_TRACE_METER").is_some() {

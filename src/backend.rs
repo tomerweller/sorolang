@@ -11,7 +11,6 @@ mod fixed;
 mod integers;
 mod spec;
 pub use constant::constant_contract;
-use spec::ty;
 
 enum Op {
     Wasm(I<'static>),
@@ -30,6 +29,7 @@ enum Conversion {
     Arithmetic(char),
     Word64(char, bool),
     Signed(char),
+    SymbolCmp,
     Product,
     Record(usize),
     Key(u32),
@@ -54,19 +54,15 @@ impl Lower<'_> {
     fn host(&mut self, n: &'static str) {
         self.ops.push(Op::Host(n))
     }
-    fn symbol(&mut self, s: &str, at: usize) -> Result<()> {
+    fn symbol(&mut self, s: &str) {
         if let Ok(sym) = soroban_env_common::Symbol::try_from_small_str(s) {
             let v: soroban_env_common::Val = sym.into();
             self.push(I::I64Const(v.get_payload() as i64));
         } else {
-            if s.len() > 32 || !s.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric()) {
-                return Err((at, "invalid symbol".into()));
-            }
             self.literal(s, "symbol_new_from_linear_memory");
         }
-        Ok(())
     }
-    fn key(&mut self, name: &str, args: &[Expr], at: usize) -> Result<()> {
+    fn key(&mut self, name: &str, args: &[Expr]) -> Result<()> {
         let st = &self.contract.storage[name];
         if st.key.starts_with('!') {
             return self.expr(&args[0]);
@@ -98,7 +94,7 @@ impl Lower<'_> {
         if push_each {
             self.host("vec_new")
         }
-        self.symbol(st.key.trim_start_matches('#'), at)?;
+        self.symbol(st.key.trim_start_matches('#'));
         if push_each {
             self.host("vec_push_back");
         }
@@ -197,7 +193,7 @@ impl Lower<'_> {
             },
             "MuxedAddress" => self.tags(77, 78),
             "void" => self.seq([I::I64Const(2), I::I64Ne]),
-            "Address" => self.seq([I::I64Const(255), I::I64And, I::I64Const(77), I::I64Ne]),
+            "Address" => self.tags(77, 77),
             "Symbol" => self.tags(14, 74),
             "String" => self.tags(73, 73),
             _ if self.contract.enums.contains_key(t) => self.tags(75, 75),
@@ -211,17 +207,35 @@ impl Lower<'_> {
         let info = e.info.as_ref().unwrap();
         match info.kind {
             Kind::Value
+                if info.ty == "i32"
+                    && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
+            {
+                let v = e.op[..e.op.len() - 3].parse::<i32>().unwrap();
+                self.push(I::I64Const(((v as i64) << 32) | 5));
+                return Ok(());
+            }
+            Kind::Value
                 if matches!(info.ty.as_str(), "u64" | "i64")
                     && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
             {
-                self.push(I::I64Const(
-                    e.op[..e.op.len() - 3].parse::<i128>().unwrap() as i64
-                ));
-                self.host(if info.ty == "u64" {
-                    "obj_from_u64"
+                let digits = &e.op[..e.op.len() - 3];
+                if info.ty == "u64" {
+                    let n = digits.parse::<u64>().unwrap();
+                    if n < (1u64 << 56) {
+                        self.push(I::I64Const(((n as i64) << 8) | 6));
+                    } else {
+                        self.push(I::I64Const(n as i64));
+                        self.host("obj_from_u64");
+                    }
                 } else {
-                    "obj_from_i64"
-                });
+                    let n = digits.parse::<i64>().unwrap();
+                    if (-(1i64 << 55)..(1i64 << 55)).contains(&n) {
+                        self.push(I::I64Const((n << 8) | 7));
+                    } else {
+                        self.push(I::I64Const(n));
+                        self.host("obj_from_i64");
+                    }
+                }
                 return Ok(());
             }
             Kind::Fail => return self.fail(&e.op[5..], e.at),
@@ -315,31 +329,27 @@ impl Lower<'_> {
                     && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
             {
                 let digits = &e.op[..e.op.len() - 4];
-                let n = if info.ty == "i128" {
-                    digits.parse::<i128>().unwrap() as u128
-                } else {
-                    digits.parse::<u128>().unwrap()
-                };
-                let unsigned = info.ty == "u128";
-                if n < (1 << if unsigned { 56 } else { 55 }) {
-                    self.push(I::I64Const(
-                        ((n as i64) << 8) | if unsigned { 10 } else { 11 },
-                    ))
-                } else {
-                    self.seq([I::I64Const((n >> 64) as i64), I::I64Const(n as i64)]);
-                    self.host(if unsigned {
-                        "obj_from_u128_pieces"
+                if info.ty == "i128" {
+                    let v = digits.parse::<i128>().unwrap();
+                    if (-(1i128 << 55)..(1i128 << 55)).contains(&v) {
+                        self.push(I::I64Const(((v as i64) << 8) | 11));
                     } else {
-                        "obj_from_i128_pieces"
-                    })
+                        let n = v as u128;
+                        self.seq([I::I64Const((n >> 64) as i64), I::I64Const(n as i64)]);
+                        self.host("obj_from_i128_pieces");
+                    }
+                } else {
+                    let n = digits.parse::<u128>().unwrap();
+                    if n < (1u128 << 56) {
+                        self.push(I::I64Const(((n as i64) << 8) | 10));
+                    } else {
+                        self.seq([I::I64Const((n >> 64) as i64), I::I64Const(n as i64)]);
+                        self.host("obj_from_u128_pieces");
+                    }
                 }
                 return Ok(());
             }
             _ => {}
-        }
-        if info.kind == Kind::Value && e.op == "self" {
-            self.host("get_current_contract_address");
-            return Ok(());
         }
         if e.op == "@tuple"
             || (matches!(info.kind, Kind::Construct)
@@ -355,36 +365,6 @@ impl Lower<'_> {
             }
             return Ok(());
         }
-        if matches!(e.op.as_str(), "@address" | "@muxed_id") {
-            self.expr(&e.args[0])?;
-            let v = self.slot();
-            self.seq([
-                I::LocalTee(v),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(78),
-                I::I64Eq,
-                I::If(BlockType::Result(I64)),
-                I::LocalGet(v),
-            ]);
-            if e.op == "@address" {
-                self.host("get_address_from_muxed_address");
-                self.seq([I::Else, I::LocalGet(v)]);
-            } else {
-                self.host("get_id_from_muxed_address");
-                self.seq([I::Else, I::I64Const(2)]);
-            }
-            self.push(I::End);
-            return Ok(());
-        }
-        if info.kind == Kind::Value && e.op == "ledger_sequence" {
-            self.host("get_ledger_sequence");
-            return Ok(());
-        }
-        if info.kind == Kind::Value && e.op == "max_live_until_ledger" {
-            self.host("get_max_live_until_ledger");
-            return Ok(());
-        }
         let op = e.op.as_str();
         let a = &e.args;
         if self.data_expr(e)? {
@@ -393,7 +373,7 @@ impl Lower<'_> {
         if matches!(info.kind, Kind::Default | Kind::Require) {
             let target = &a[0];
             let name = target.op.trim_start_matches('#');
-            self.key(name, &target.args, target.at)?;
+            self.key(name, &target.args)?;
             let st = &self.contract.storage[name];
             let key = self.slot();
             self.seq([I::LocalTee(key), I::I64Const(st.class)]);
@@ -436,10 +416,7 @@ impl Lower<'_> {
                 return Ok(());
             }
             if op.as_bytes()[0].is_ascii_digit() {
-                let v = op
-                    .replace('_', "")
-                    .parse::<u32>()
-                    .map_err(|_| (e.at, "invalid u32 literal".into()))?;
+                let v = op.parse::<u32>().unwrap();
                 self.push(I::I64Const(((v as i64) << 32) | 4));
                 return Ok(());
             }
@@ -529,7 +506,7 @@ impl Lower<'_> {
                 }
                 "write" => {
                     let (value, args) = s.args.split_last().unwrap();
-                    self.key(&s.name, args, s.at)?;
+                    self.key(&s.name, args)?;
                     let st = &self.contract.storage[&s.name];
                     self.expr(value)?;
                     self.push(I::I64Const(st.class));
@@ -627,12 +604,6 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             false
         }
     });
-    for st in c.storage.values() {
-        ty(c, &st.ty, st.at)?;
-        for t in &st.indices {
-            ty(c, t, st.at)?;
-        }
-    }
     let mut bodies = vec![];
     let mut imports = ImportSection::new();
     let mut ids = BTreeMap::new();
@@ -680,7 +651,10 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     ordered.sort_by_key(|(_, index)| **index);
     for (&kind, _) in ordered {
         let arity = match kind {
-            Conversion::Arithmetic(_) | Conversion::Signed(_) | Conversion::Word64(..) => 2,
+            Conversion::Arithmetic(_)
+            | Conversion::Signed(_)
+            | Conversion::Word64(..)
+            | Conversion::SymbolCmp => 2,
             Conversion::Product => 4,
             Conversion::Record(index) => c.records.values().nth(index).unwrap().len() as u32,
             Conversion::Key(n) => n,
@@ -705,6 +679,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.finish_arithmetic(&op.to_string())?;
         } else if let Conversion::Word64(op, signed) = kind {
             lower.word64(op, signed);
+        } else if kind == Conversion::SymbolCmp {
+            lower.symbol_cmp();
         } else if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
             lower.fixed(kind);
         } else if let Conversion::Key(n) = kind {
@@ -748,7 +724,11 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             exports.export(&f.name, ExportKind::Func, base + index as u32);
         }
         functions.function(signature(arity));
-        let mut body = Function::new([(slots, I64)]);
+        let mut body = if slots == 0 {
+            Function::new([])
+        } else {
+            Function::new([(slots, I64)])
+        };
         // Fold adjacent stack operations after lowering, so projection caching
         // can still recognize local.get even immediately after a binding.
         let mut instructions = ops

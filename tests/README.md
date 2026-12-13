@@ -9,12 +9,15 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | --- | --- |
 | `contract`, `translation` | Host execution and exported signatures; independent translation check for a small arithmetic subset |
 | `syntax`, `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
-| `tools`, `examples` | Formatter and runner behavior; deterministic compilation and WASM validation for every example contract |
+| `tools`, `examples` | Formatter and runner behavior; deterministic compilation, WASM validation and rejection of inline tests in example contracts |
 | `token`, `nft`, `identity`, `compliance` | Contract behavior and interactions on the host |
-| `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for [imported suites](../conformance/README.md#native-soro-tests) |
+| `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for the [Stellar and OpenZeppelin inventories](../conformance/README.md#native-soro-tests) |
 | `conformance` | Soro scenarios by default; paired optimized Rust WASM with the [comparison setup](../conformance/README.md) |
-| `correctness` | Signed authorization, [Blend comparisons](correctness/blend.rs) and [generated and differential checks](../correctness/README.md), some requiring external artifacts |
+| `correctness` | Arithmetic and branching by default. Opt in to signed authorization, [Blend](../examples/blend/), [AMM](../conformance/README.md#soroswap-and-aquarius) and [protocol](../conformance/README.md#reflector-and-soroban-governor) comparisons, plus [generated and differential checks](../correctness/README.md) |
 | `lean` | Opt-in comparisons with generated models; see [Lean prerequisites](../lean/README.md#run-the-checks) |
+
+The paired invocation tests live in the library. Run them with `--lib` and
+`--ignored` after building the [reference artifacts](../conformance/README.md).
 
 ## Choose local checks
 
@@ -27,6 +30,7 @@ Start with `cargo test --locked`. Add the relevant rows below from the repositor
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
 | Checked IR, Lean semantics or proofs | [Regenerate models and compare with the host](../lean/README.md#run-the-checks) |
 | WASM lowering, host behavior or benchmark inputs | [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
+| Soroswap, Aquarius, Reflector or Governor contracts and packages | [AMM comparisons](../conformance/README.md#soroswap-and-aquarius) or [protocol comparisons and replay](../conformance/README.md#reflector-and-soroban-governor) |
 
 ## Where to add a regression
 
@@ -35,6 +39,9 @@ has an independent oracle, such as a Rust SDK contract or a Lean theorem.
 
 - Contract behavior: `examples/name/name.test.soro` beside `name.soro`. The `upstream`
   suite discovers local companions and checks imported names against inventories.
+  In an imported suite, prefix Soro-only regressions with `local::`, for example
+  `test "local::reject_invalid_amounts"`. These tests run locally and in CI,
+  but are excluded from upstream name comparisons and paired Rust measurements.
 - Compiler diagnostics, malformed host values and call boundaries: the relevant
   Rust target above. Use `conformance` for comparisons with Rust SDK WASM.
 - Invariants: `examples/name/name.spec.lean`. For user-facing examples and expected

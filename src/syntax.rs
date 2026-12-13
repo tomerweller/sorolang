@@ -12,20 +12,29 @@ use lexer::scan;
 
 pub type Doc = StringM<SC_SPEC_DOC_LIMIT>;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EventFormat {
     Map,
     Vec,
     Single,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Event {
     pub at: usize,
     pub prefix: Vec<String>,
     pub fields: Vec<(String, String)>,
     pub topics: usize,
     pub format: EventFormat,
+}
+
+impl Event {
+    pub fn same_shape(&self, other: &Self) -> bool {
+        self.prefix == other.prefix
+            && self.fields == other.fields
+            && self.topics == other.topics
+            && self.format == other.format
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -49,10 +58,29 @@ pub struct Func {
     pub name: String,
     pub public: bool,
     pub view: bool,
+    pub imported: bool,
     pub params: Vec<(String, String)>,
     pub output: String,
     pub body: Vec<Stmt>,
     pub at: usize,
+}
+
+impl Func {
+    pub fn same_signature(&self, other: &Self) -> bool {
+        self.name == other.name && self.params == other.params && self.output == other.output
+    }
+}
+
+pub fn valid_symbol(s: &str) -> bool {
+    s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+pub fn valid_storage_key(key: &str) -> bool {
+    if key.starts_with('"') {
+        return true;
+    }
+    let raw = key.strip_prefix(['#', ':', '!', '@']).unwrap_or(key);
+    valid_symbol(raw)
 }
 
 #[derive(Default, Clone)]
@@ -79,6 +107,70 @@ pub struct Contract {
 }
 
 impl Contract {
+    // Modules and test fixtures can import the same wire declarations.
+    // Merge only identical definitions, never their source positions.
+    pub fn merge_declarations(&mut self, source: &mut Self, at: usize) -> Result<()> {
+        use std::mem::take;
+        for (name, mut interface) in take(&mut source.interfaces) {
+            interface.at = at;
+            if self
+                .interfaces
+                .get(&name)
+                .is_some_and(|old| !old.same_signature(&interface))
+            {
+                return Err((at, "interface collision".into()));
+            }
+            self.interfaces.entry(name).or_insert(interface);
+        }
+        for (name, mut event) in take(&mut source.events) {
+            event.at = at;
+            if self
+                .events
+                .get(&name)
+                .is_some_and(|old| !old.same_shape(&event))
+            {
+                return Err((at, "event collision".into()));
+            }
+            self.events.entry(name).or_insert(event);
+        }
+        for (name, code) in take(&mut source.errors) {
+            if self.errors.get(&name) == Some(&code) {
+                continue;
+            }
+            if self.errors.values().any(|&v| v == code) || self.errors.insert(name, code).is_some()
+            {
+                return Err((at, "error collision".into()));
+            }
+        }
+        for (name, fields) in take(&mut source.records) {
+            if self.enums.contains_key(&name)
+                || self.schemas.contains_key(&name)
+                || self.records.get(&name).is_some_and(|old| old != &fields)
+            {
+                return Err((at, "record collision".into()));
+            }
+            self.records.insert(name, fields);
+        }
+        for (name, variants) in take(&mut source.enums) {
+            if self.records.contains_key(&name)
+                || self.schemas.contains_key(&name)
+                || self.enums.get(&name).is_some_and(|old| old != &variants)
+            {
+                return Err((at, "enum collision".into()));
+            }
+            self.enums.insert(name, variants);
+        }
+        for (name, schema) in take(&mut source.schemas) {
+            if self.enums.contains_key(&name)
+                || self.records.contains_key(&name)
+                || self.schemas.get(&name).is_some_and(|old| old != &schema)
+            {
+                return Err((at, "schema collision".into()));
+            }
+            self.schemas.insert(name, schema);
+        }
+        Ok(())
+    }
     pub fn doc(&self, key: &str) -> Doc {
         self.docs.get(key).cloned().unwrap_or_default()
     }
@@ -95,7 +187,7 @@ impl Contract {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Schema {
     Tuple(Vec<String>),
     Union(Vec<(String, Vec<String>)>),
@@ -160,17 +252,44 @@ pub fn parse_suite(
         let mut fixture = Contract::default();
         parser.members(&mut fixture, &mut imports, dir, Some(&mut profile))?;
         parser.need("}")?;
+        profile.has_auth_context |= fixture.has_auth_context;
+        profile.merge_declarations(&mut fixture, at)?;
         for f in fixture.functions {
             profile.functions.retain(|old| old.name != f.name);
             profile.functions.push(f);
         }
-        profile.constants.extend(fixture.constants);
-        profile.storage.extend(fixture.storage);
-        profile.errors.extend(fixture.errors);
-        profile.records.extend(fixture.records);
-        profile.enums.extend(fixture.enums);
-        profile.schemas.extend(fixture.schemas);
-        profile.events.extend(fixture.events);
+        for (n, v) in fixture.constants {
+            if profile.constants.insert(n, v).is_some() {
+                return Err((at, "duplicate constant in fixture".into()));
+            }
+        }
+        for (n, st) in fixture.storage {
+            if profile.storage.contains_key(&n)
+                || profile
+                    .storage
+                    .values()
+                    .any(|v| v.key == st.key && v.class == st.class)
+            {
+                return Err((st.at, "duplicate storage name or key in fixture".into()));
+            }
+            profile.storage.insert(n, st);
+        }
+        for (n, module) in fixture.modules {
+            if profile.modules.insert(n, module).is_some() {
+                return Err((at, "duplicate module in fixture".into()));
+            }
+        }
+        for (n, group) in fixture.groups {
+            if profile.groups.insert(n, group).is_some() {
+                return Err((at, "duplicate export group in fixture".into()));
+            }
+        }
+        for (n, policy) in fixture.policies {
+            if profile.policies.insert(n, policy).is_some() {
+                return Err((at, "duplicate policy in fixture".into()));
+            }
+        }
+        profile.exports.extend(fixture.exports);
         profile.docs.extend(fixture.docs);
         if profiles.insert(name, profile).is_some() {
             return Err((at, "duplicate fixture".into()));
@@ -300,8 +419,20 @@ impl<'a> Parser<'a> {
     }
     fn payload(&mut self, c: &mut Contract, owner: Option<&str>) -> Result<Vec<String>> {
         self.need("(")?;
+        let limit = if owner.is_some() { 40 } else { 12 };
         let mut types = vec![];
         loop {
+            if types.len() == limit {
+                return Err((
+                    self.at(),
+                    if owner.is_some() {
+                        "at most 40 tuple struct fields"
+                    } else {
+                        "at most 12 union payload fields"
+                    }
+                    .into(),
+                ));
+            }
             if let Some(name) = owner {
                 self.document(c, self.offset(), format!("type {name}.{}", types.len()))?;
             }
@@ -469,7 +600,16 @@ impl<'a> Parser<'a> {
                 self.need("(")?;
                 self.need("topics")?;
                 self.need(":")?;
-                let mut args = self.indices()?;
+                self.need("[")?;
+                let mut args = vec![];
+                if !self.eat("]") {
+                    loop {
+                        args.push(self.expr(0)?);
+                        if self.list_end("]")? {
+                            break;
+                        }
+                    }
+                }
                 if self.eat(",") && self.token() != ")" {
                     self.need("data")?;
                     self.need(":")?;
