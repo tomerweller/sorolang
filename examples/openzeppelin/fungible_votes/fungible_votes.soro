@@ -8,12 +8,5 @@ contract FungibleVotes {
         token.set_metadata(7, "My Token", "MTK")
         owner_role.init(owner)
     }
-    pub fn burn(from: Address, amount: i128) {
-        token.burn_untracked(from, amount)
-        votes.transfer_voting_units(some(from), none::<Address>(), as_u128(amount))
-    }
-    pub fn burn_from(spender: Address, from: Address, amount: i128) {
-        token.burn_from_untracked(spender, from, amount)
-        votes.transfer_voting_units(some(from), none::<Address>(), as_u128(amount))
-    }
+    use "openzeppelin/voting_burn"
 }

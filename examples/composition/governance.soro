@@ -1,0 +1,33 @@
+contract GovernanceToken {
+    error Paused = 1
+    error NotAdmin = 2
+    module control = "soro/pause"()
+    module token = "openzeppelin/voting_fungible"()
+    use "openzeppelin/fungible_allowlist"
+
+    policy control { always: pause, unpause }
+    policy token {
+        when !paused() else Paused: mint, transfer, transfer_from, burn, burn_from
+        always: approve, balance, delegate, get_delegate, get_votes, get_total_supply,
+            get_votes_at_checkpoint, get_total_supply_at_checkpoint
+        always: transfer_ownership, accept_ownership, renounce_ownership
+    }
+    export paused, pause, unpause from control
+    export balance, allowance, decimals, name, symbol from token
+    export delegate, get_delegate, get_votes, get_total_supply from token
+    export get_votes_at_checkpoint, get_total_supply_at_checkpoint from token
+
+    init(owner: Address) {
+        control.init(owner)
+        token.init(owner, "Governance Token", "GOV")
+        add(owner)
+    }
+    fn authorize(operator: Address) {
+        check token.get_owner() == some(operator) else NotAdmin
+        auth operator
+    }
+    pub fn mint(to: Address, amount: i128) {
+        check allowed(to) else UserNotAllowed
+        token.mint(to, amount)
+    }
+}

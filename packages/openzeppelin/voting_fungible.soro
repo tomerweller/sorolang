@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MIT
+contract VotingFungible {
+    use "./voting_token"
+    use "./voting_burn"
+
+    init(owner: Address, name: String, symbol: String) {
+        token.init()
+        votes.init()
+        token.set_metadata(7, name, symbol)
+        owner_role.init(owner)
+    }
+}

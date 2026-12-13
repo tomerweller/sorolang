@@ -168,15 +168,19 @@ impl Parser<'_> {
                 }
                 chain += 1;
                 let field = self.ident()?;
+                // Preserve parentheses until we can distinguish module calls
+                // from union constructors using the complete set of aliases.
                 let mut args = vec![lhs];
-                if self.token() == "(" {
+                let call = self.token() == "(";
+                if call {
                     args.extend(self.args()?);
-                    if args.len() == 1 {
-                        return Err((at, "omit parentheses for a fieldless variant".into()));
-                    }
                 }
                 lhs = Expr {
-                    op: format!(".{field}"),
+                    op: if call {
+                        format!(".{field}()")
+                    } else {
+                        format!(".{field}")
+                    },
                     args,
                     at,
                     info: None,

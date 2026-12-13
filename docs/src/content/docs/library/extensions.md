@@ -21,12 +21,24 @@ Review the public methods and required hooks before composing extensions. A miss
 
 ## Tokens
 
+The [contract composition guide](/composition/#worked-example-openzeppelin-voting-token) puts an allowlist and pause guard in front of `openzeppelin/voting_fungible`. Its mint and burn functions use the ledger's untracked operations because voting checkpoints already track supply. Use `get_total_supply()` to read that supply. Holders need to delegate, including to themselves, before their units count toward a delegate's votes.
+
 `openzeppelin/voting_token` combines ownership, balances and voting checkpoints. The constructor sets metadata and initializes each module. Burns are optional; the [voting token example](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_votes/fungible_votes.soro) updates voting units when burning.
 
 ```soro example=openzeppelin/governance/governance_token.soro
 ```
 
 ```soro api=openzeppelin/voting_token
+```
+
+Add `voting_burn` alongside `voting_token` when the contract should support both burn operations. The extension uses the same `token` and `votes` modules as `voting_token`.
+
+```soro api=openzeppelin/voting_burn
+```
+
+For a nested module, `voting_fungible` provides both sets of methods above and the following constructor. It starts with zero supply and seven decimal places.
+
+```soro api=openzeppelin/voting_fungible
 ```
 
 ```soro api=openzeppelin/fungible_allowlist
@@ -46,6 +58,17 @@ Review the public methods and required hooks before composing extensions. A miss
 
 ```soro api=openzeppelin/nft_royalties
 ```
+
+### Capped token
+
+This contract forwards the standard token entry points and wraps issuance. The admin controls pausing and role assignments. The initial minter can be a different account.
+
+```soro example=composition/capped.soro
+```
+
+`roles.has_role` returns an optional membership index, so `is_some` tests membership even for index zero. The lookup stays internal. `auth operator` separately requires the minter to authorize the call.
+
+The cap applies to outstanding supply. Checking the remaining capacity before issuance avoids adding two potentially large amounts. Burning tokens frees capacity. The raw `issue` method stays behind `mint`, so external callers cannot skip its role or cap checks. Run `soro test examples/composition/capped.soro` from the repository root.
 
 ## Smart accounts
 
