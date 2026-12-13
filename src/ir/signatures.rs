@@ -63,10 +63,6 @@ pub(super) fn signature(op: &str) -> Option<Signature> {
         "@concat" => (&["Bytes", "Bytes"], "Bytes", None),
         "@sqrt" => (&["i128"], "i128", arithmetic),
         "@empty_bytes" => (&[], "Bytes", None),
-        "@empty_map" => (&[], "AmountMap", None),
-        "@empty_indices" => (&[], "IndexMap", None),
-        "@empty_weights" => (&[], "WeightMap", None),
-        "@empty_address_lists" => (&[], "AddressListMap", None),
         "@void_val" => (&[], "Val", None),
         _ => return None,
     })

@@ -137,17 +137,23 @@ impl Parser<'_> {
                     self.need(":")?;
                     self.need("<")?;
                     if op == "empty_map" {
-                        op = format!("empty_map${}", self.map_type()?);
-                    } else if op == "none" {
-                        op = format!("none${}", self.item_type()?);
+                        op = format!("empty_map${}", self.map_type(1)?);
+                    } else if matches!(op.as_str(), "none" | "empty_vec") {
+                        op = format!("{op}${}", self.item_type(0)?);
                     } else {
                         op = format!("{}${}", op, self.ident()?);
                     }
                     self.need(">")?;
                 }
                 if self.token() == "(" {
+                    args = self.args()?;
+                    if args.is_empty()
+                        && let Some((_, _, map)) =
+                            MAP_ALIASES.iter().find(|(_, ctor, _)| *ctor == op)
+                    {
+                        op = format!("empty_map${map}");
+                    }
                     op.insert(0, '@');
-                    args = self.args()?
                 } else if self.token() == "[" {
                     op.insert(0, '#');
                     args = self.indices()?

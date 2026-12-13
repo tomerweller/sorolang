@@ -24,7 +24,7 @@ contract Account {
     pub fn __check_auth(signature_payload: Bytes32, signatures: Vec<AccSignature>, auth_context: Vec<Val>) {
         let verified = fold(signatures, Verification(signature_payload, signatures), verify)
         let all = len(verified.signatures) == (require count else trap)
-        let remaining = if all { empty_map() } else { fold(auth_context, empty_map(), authorize) }
+        let remaining = if all { empty_map::<Address,i128>() } else { fold(auth_context, empty_map::<Address,i128>(), authorize) }
     }
     fn verify(v: Verification, sig: AccSignature, i: u32) -> Verification {
         check i == 0 || get(v.signatures, i - 1).public_key < sig.public_key else BadSignatureOrder
@@ -32,7 +32,7 @@ contract Account {
         verify_ed25519(sig.public_key, v.payload, sig.signature)
         return v
     }
-    fn authorize(left: AmountMap, raw: Val, i: u32) -> AmountMap {
+    fn authorize(left: Map<Address,i128>, raw: Val, i: u32) -> Map<Address,i128> {
         let ctx = decode::<Values>(raw)
         check decode::<Symbol>(get(ctx, 0)) == 'Contract' else NotEnoughSigners
         let call_ctx = decode::<ContractContext>(get(ctx, 1))
@@ -43,7 +43,7 @@ contract Account {
             charge(left, call_ctx.contract, decode::<i128>(get(call_ctx.args, 2)))
         } else { left }
     }
-    fn charge(left: AmountMap, token: Address, spent: i128) -> AmountMap {
+    fn charge(left: Map<Address,i128>, token: Address, spent: i128) -> Map<Address,i128> {
         let available = lookup(left, token, require limits[token] else trap)
         check spent >= 0i128 else NegativeAmount
         check spent <= available else NotEnoughSigners

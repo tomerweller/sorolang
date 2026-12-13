@@ -252,6 +252,7 @@ impl Parser<'_> {
                     || c.enums.contains_key(&n)
                     || c.schemas.contains_key(&n)
                     || crate::ir::builtin_type(&n)
+                    || MAP_ALIASES.iter().any(|(name, _, _)| *name == n)
                     || matches!(n.as_str(), "Map" | "Outcome" | "Error" | "void")
                 {
                     return Err((at, "duplicate or reserved type".into()));

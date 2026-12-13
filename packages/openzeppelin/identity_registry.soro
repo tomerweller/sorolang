@@ -9,7 +9,7 @@
         Incorporation(u32), OperatingJurisdiction(u32), TaxJurisdiction(u32), SourceOfFunds(u32), Custom(Symbol, u32)
     }
     union CountryRelation { Individual(IndividualCountryRelation), Organization(OrganizationCountryRelation) }
-    struct CountryData { country: CountryRelation, metadata: Option<StringMap> }
+    struct CountryData { country: CountryRelation, metadata: Option<Map<Symbol,String>> }
     struct IdentityProfile { identity_type: IdentityType, countries: Vec<Val> }
     struct CountryChange { country_data: Val }
     struct Batch { identities: Vec<Address>, profiles: Vec<Vec<Val>> }
@@ -63,11 +63,11 @@
         check index < len(entries) else CountryDataNotFound
         return get(entries, index)
     }
-    view fn validate_entry(metadata: StringMap, key: Symbol, i: u32) -> StringMap {
+    view fn validate_entry(metadata: Map<Symbol,String>, key: Symbol, i: u32) -> Map<Symbol,String> {
         check len(bytes(lookup(metadata, key, ""))) <= 100 else MetadataStringTooLong
         return metadata
     }
-    view fn validate_map(metadata: StringMap) -> bool {
+    view fn validate_map(metadata: Map<Symbol,String>) -> bool {
         let names = keys(metadata)
         check len(names) <= 10 else MetadataTooManyEntries
         let validated = fold(names, metadata, validate_entry)
@@ -106,7 +106,7 @@
         let checked = fold(entries, true, validate)
         check !present(owners[account]) else IdentityOverwrite
         owners[account] = identity
-        emit(topics: ['identity_stored', account, identity], data: empty_map())
+        emit(topics: ['identity_stored', account, identity], data: empty_map::<Symbol,Val>())
         records[account] = IdentityProfile(IdentityType.Individual, entries)
         let events = fold(entries, account, added)
     }
@@ -138,7 +138,7 @@
         let checked = fold(linked_tokens(), account, check_balance)
         let cleared = if present(sources[account]) { clear_source(account) } else { noop() }
         delete owners[account]
-        emit(topics: ['identity_unstored', account, id], data: empty_map())
+        emit(topics: ['identity_unstored', account, id], data: empty_map::<Symbol,Val>())
         let old = require records[account] else trap
         delete records[account]
         let events = fold(old.countries, account, removed)
@@ -157,7 +157,7 @@
         delete records[old_account]
         targets[old_account] = new_account
         sources[new_account] = old_account
-        emit(topics: ['identity_recovered', old_account, new_account], data: empty_map())
+        emit(topics: ['identity_recovered', old_account, new_account], data: empty_map::<Symbol,Val>())
     }
     view fn append(entries: Vec<Val>, raw: Val, i: u32) -> Vec<Val> { return push(entries, raw) }
     pub fn add_country_data_entries(account: Address, profiles: Vec<Val>, operator: Address) {

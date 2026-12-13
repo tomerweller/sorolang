@@ -137,9 +137,11 @@ impl Checker<'_> {
                 }
                 ("unit".into(), Kind::Builtin, "Unit".into())
             }
-            EventFormat::Map if data.is_empty() => {
-                ("@empty_map".into(), Kind::Builtin, "AmountMap".into())
-            }
+            EventFormat::Map if data.is_empty() => (
+                "@empty_map$Map<Symbol,Val>".into(),
+                Kind::Builtin,
+                "Map<Symbol,Val>".into(),
+            ),
             EventFormat::Map => (
                 format!("@$event_{name}"),
                 Kind::Construct,

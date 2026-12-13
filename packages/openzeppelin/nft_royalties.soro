@@ -28,7 +28,7 @@
         authorize(operator)
         let owner = owner_of(token_id)
         delete specific[token_id]
-        emit(topics: ['remove_token_royalty', token_id], data: empty_map())
+        emit(topics: ['remove_token_royalty', token_id], data: empty_map::<Symbol,Val>())
     }
     fn override_for(id: u32) -> RoyaltyInfo {
         extend specific[id](threshold: 501120, to: 518400)

@@ -5,15 +5,9 @@ pub fn byte_length(t: &str) -> Option<u32> {
     (raw == len.to_string()).then_some(len)
 }
 pub fn map_types(t: &str) -> Option<(&str, &str)> {
-    Some(match t {
-        "AmountMap" => ("Address", "i128"),
-        "IndexMap" => ("u32", "i128"),
-        "WeightMap" => ("u32", "u64"),
-        "BoolMap" => ("u32", "bool"),
-        "AddressListMap" => ("u32", "Vec<Address>"),
-        "StringMap" => ("Symbol", "String"),
-        _ => t.strip_prefix("Map<")?.strip_suffix('>')?.split_once(',')?,
-    })
+    t.strip_prefix("Map<")?
+        .strip_suffix('>')?
+        .split_once(separator())
 }
 pub fn element(t: &str) -> Option<&str> {
     t.strip_prefix("Vec<")?.strip_suffix('>')
@@ -21,22 +15,21 @@ pub fn element(t: &str) -> Option<&str> {
 pub fn option_inner(t: &str) -> Option<&str> {
     t.strip_prefix("Option<")?.strip_suffix('>')
 }
-// Inferred tuples can contain maps or tuples with commas of their own.
+// Ignore commas inside nested type arguments.
+fn separator() -> impl FnMut(char) -> bool {
+    let mut depth = 0;
+    move |ch| {
+        match ch {
+            '<' => depth += 1,
+            '>' => depth -= 1,
+            _ => {}
+        }
+        ch == ',' && depth == 0
+    }
+}
 pub fn tuple_fields(t: &str) -> Option<impl Iterator<Item = &str>> {
     let fields = t.strip_prefix("Tuple<")?.strip_suffix('>')?;
-    let mut depth = 0;
-    Some(
-        fields
-            .split(move |ch| {
-                match ch {
-                    '<' => depth += 1,
-                    '>' => depth -= 1,
-                    _ => {}
-                }
-                ch == ',' && depth == 0
-            })
-            .filter(|field| !field.is_empty()),
-    )
+    Some(fields.split(separator()).filter(|field| !field.is_empty()))
 }
 pub(super) fn reserved(n: &str) -> bool {
     matches!(
@@ -56,6 +49,7 @@ pub(super) fn option_element(c: &Contract, t: &str) -> bool {
     matches!(t, "Address" | "u32" | "i128" | "Symbol" | "String" | "bool")
         || c.records.contains_key(t)
         || byte_length(t).is_some()
+        || (map_types(t).is_some() && valid_type(c, t))
         || element(t).is_some_and(|item| element(item).is_none() && valid_type(c, item))
 }
 pub fn builtin_type(t: &str) -> bool {
@@ -81,22 +75,19 @@ pub fn builtin_type(t: &str) -> bool {
             | "Pair"
             | "AddressAmount"
     ) || byte_length(t).is_some()
-        || (!t.starts_with("Map<") && map_types(t).is_some())
 }
 pub(super) fn valid_type(c: &Contract, t: &str) -> bool {
-    let valid_element = |t: &str| {
-        let inner = element(t).or_else(|| option_inner(t)).unwrap_or(t);
-        let t = element(inner).unwrap_or(inner);
-        builtin_type(t)
-            || c.records.contains_key(t)
-            || c.enums.contains_key(t)
-            || c.schemas.contains_key(t)
-    };
-    match tuple_fields(t) {
-        Some(mut fields) => fields.all(valid_element),
-        None if t.starts_with("Map<") => map_types(t).is_some_and(|(k, v)| {
-            k != "Unit" && v != "Unit" && valid_element(k) && valid_element(v)
-        }),
-        None => valid_element(t),
+    if let Some(inner) = element(t).or_else(|| option_inner(t)) {
+        return valid_type(c, inner);
     }
+    if let Some((k, v)) = map_types(t) {
+        return k != "Unit" && v != "Unit" && valid_type(c, k) && valid_type(c, v);
+    }
+    if let Some(mut fields) = tuple_fields(t) {
+        return fields.all(|field| valid_type(c, field));
+    }
+    builtin_type(t)
+        || c.records.contains_key(t)
+        || c.enums.contains_key(t)
+        || c.schemas.contains_key(t)
 }

@@ -6,7 +6,7 @@ contract Backstop {
     struct Q4W { amount: i128, exp: u64 }
     struct UserBalance { shares: i128, q4w: Vec<Q4W> }
     struct Cursor { remaining: i128, queue: Vec<Q4W>, done: bool }
-    struct Positions { liabilities: IndexMap, collateral: IndexMap, supply: IndexMap }
+    struct Positions { liabilities: Map<u32,i128>, collateral: Map<u32,i128>, supply: Map<u32,i128> }
     struct PoolBackstopData {
         tokens: i128, shares: i128, q4w_pct: i128, blnd: i128, usdc: i128, token_spot_price: i128
     }
@@ -255,7 +255,7 @@ contract Backstop {
         extend earned[key](threshold: 1728000, to: 2073600)
         return if claiming { amount } else { 0i128 }
     }
-    struct Claims { user: Address, total: i128, amounts: AmountMap, output: i128 }
+    struct Claims { user: Address, total: i128, amounts: Map<Address,i128>, output: i128 }
     fn collect(c: Claims, pool: Address, i: u32) -> Claims {
         let n = reward(pool, c.user, balance(pool), user_balance(pool, c.user), true)
         check lookup(c.amounts, pool, 0i128 - 1i128) < 0i128 else BadRequest
@@ -290,7 +290,7 @@ contract Backstop {
         renew()
         auth from
         check len(pool_addresses) > 0 else BadRequest
-        let c = fold(pool_addresses, Claims(from, 0i128, empty_map(), 0i128), collect)
+        let c = fold(pool_addresses, Claims(from, 0i128, empty_map::<Address,i128>(), 0i128), collect)
         let n = if c.total > 0i128 { convert(c, pool_addresses, min_lp_tokens_out) } else { 0i128 }
         emit(topics: ['claim', from], data: n)
         return n

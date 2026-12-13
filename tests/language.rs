@@ -195,6 +195,40 @@ fn map_lookups_validate_host_values_and_static_types() {
 }
 
 #[test]
+fn map_aliases_interoperate_with_generic_types() {
+    let src = "contract C {
+        pub view fn amounts() -> Map<Address,i128> { return empty_map() }
+        pub view fn weights() -> WeightMap { return empty_map::<u32,u64>() }
+        pub view fn issuers() -> Map<u32,Vec<Address>> { return empty_address_lists() }
+        pub view fn flags(m: BoolMap) -> Map<u32,bool> { return m }
+        pub view fn names(m: Option<StringMap>) -> Option<Map<Symbol,String>> { return m }
+        pub view fn read() -> u32 {
+            let m = put(empty_indices(), 1, 42i128)
+            let nested = put(empty_map::<u32,Map<u32,i128>>(), 2, m)
+            return if lookup(lookup(nested, 2, empty_indices()), 1, 0i128) == 42i128 { 42 } else { 0 }
+        }
+    }";
+    let generic = src
+        .replace("empty_map()", "empty_map::<Address,i128>()")
+        .replace("WeightMap", "Map<u32,u64>")
+        .replace("empty_address_lists()", "empty_map::<u32,Vec<Address>>()")
+        .replace("BoolMap", "Map<u32,bool>")
+        .replace("StringMap", "Map<Symbol,String>")
+        .replace("empty_indices()", "empty_map::<u32,i128>()");
+    assert_eq!(Contract::new(src).number("read", &[]), 42);
+    assert_eq!(
+        soro::compile(src).unwrap(),
+        soro::compile(&generic).unwrap()
+    );
+    assert_eq!(
+        soro::emit_lean(src).unwrap(),
+        soro::emit_lean(&generic).unwrap()
+    );
+    assert!(soro::compile(&src.replace("empty_indices()", "empty_weights()")).is_err());
+    assert!(soro::compile(&src.replace("StringMap", "Map<Symbol,Unknown>")).is_err());
+}
+
+#[test]
 fn typed_maps_preserve_vector_values_and_key_order() {
     let src = "contract C {
         pub fn read() -> u32 {

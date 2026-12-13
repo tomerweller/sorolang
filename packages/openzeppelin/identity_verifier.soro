@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
     struct Claim { topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String }
-    struct Requirements { identity: Address, issuers: AddressListMap }
+    struct Requirements { identity: Address, issuers: Map<u32,Vec<Address>> }
     struct Candidates { identity: Address, topic: u32, ids: Vec<Bytes32>, valid: bool }
     interface Registry {
         fn stored_identity(account: Address) -> Address
         fn get_recovered_to(old_account: Address) -> Option<Address>
     }
-    interface Topics { fn get_claim_topics_and_issuers() -> AddressListMap }
+    interface Topics { fn get_claim_topics_and_issuers() -> Map<u32,Vec<Address>> }
     interface Claims {
         fn get_claim_ids_by_topic(topic: u32) -> Vec<Bytes32>
         fn get_claim(claim_id: Bytes32) -> Claim
@@ -22,11 +22,11 @@
     instance topics: Address key ['ClaimTopicsAndIssuers']
     fn set_registry(addr: Address) {
         registry = addr
-        emit(topics: ['identity_registry_storage_set', addr], data: empty_map())
+        emit(topics: ['identity_registry_storage_set', addr], data: empty_map::<Symbol,Val>())
     }
     fn set_topics(addr: Address) {
         topics = addr
-        emit(topics: ['claim_topics_and_issuers_set', addr], data: empty_map())
+        emit(topics: ['claim_topics_and_issuers_set', addr], data: empty_map::<Symbol,Val>())
     }
     pub fn set_identity_registry_storage(identity_registry_storage: Address, _operator: Address) {
         authorize()

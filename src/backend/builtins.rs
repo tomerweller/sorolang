@@ -220,9 +220,6 @@ impl Lower<'_> {
                 });
                 self.ops.push(Op::Convert(Conversion::Narrow));
             }
-            "@empty_map" | "@empty_indices" | "@empty_weights" | "@empty_address_lists" => {
-                self.host("map_new")
-            }
             "@as_u128" => {
                 self.expr(&a[0])?;
                 self.ops.push(Op::Convert(Conversion::ToUnsigned));

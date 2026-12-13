@@ -14,7 +14,7 @@ def rwa_tests(tree, crate, src, run, root):
     pub fn get_free_tokens(a: Address) -> i128 { return balance(a) - get_frozen_tokens(a) }
     pub fn set_onchain_id(a: Address) {
         identity = a
-        emit(topics: ['token_onchain_id_updated', a], data: empty_map())
+        emit(topics: ['token_onchain_id_updated', a], data: empty_map::<Symbol,Val>())
     }
     instance ceiling: i128 key ['Cap']
     error ExceededCap = 106

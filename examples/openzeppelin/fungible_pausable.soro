@@ -34,12 +34,12 @@ contract PausableToken {
         authorize(caller)
         check !paused() else EnforcedPause
         stopped = true
-        emit(topics: ['paused'], data: empty_map())
+        emit(topics: ['paused'], data: empty_map::<Symbol,Val>())
     }
     pub fn unpause(caller: Address) {
         authorize(caller)
         check paused() else ExpectedPause
         stopped = false
-        emit(topics: ['unpaused'], data: empty_map())
+        emit(topics: ['unpaused'], data: empty_map::<Symbol,Val>())
     }
 }

@@ -36,13 +36,13 @@
         admin_auth()
         check !paused() else EnforcedPause
         stopped = true
-        emit(topics: ['paused'], data: empty_map())
+        emit(topics: ['paused'], data: empty_map::<Symbol,Val>())
     }
     pub fn unpause(_caller: Address) {
         admin_auth()
         check paused() else ExpectedPause
         stopped = false
-        emit(topics: ['unpaused'], data: empty_map())
+        emit(topics: ['unpaused'], data: empty_map::<Symbol,Val>())
     }
     pub view fn version() -> String { return require revision else VersionNotSet }
     pub view fn onchain_id() -> Address { return require identity else OnchainIdNotSet }
@@ -50,11 +50,11 @@
     pub view fn identity_verifier() -> Address { return require verifier else IdentityVerifierNotSet }
     fn bind_policy(account: Address) {
         policy_address = account
-        emit(topics: ['compliance_set', account], data: empty_map())
+        emit(topics: ['compliance_set', account], data: empty_map::<Symbol,Val>())
     }
     fn bind_verifier(account: Address) {
         verifier = account
-        emit(topics: ['identity_verifier_set', account], data: empty_map())
+        emit(topics: ['identity_verifier_set', account], data: empty_map::<Symbol,Val>())
     }
     pub fn set_compliance(compliance: Address, operator: Address) {
         manager(operator)
@@ -78,7 +78,7 @@
     fn snapshot(a: Address) -> AccountSnapshot { return AccountSnapshot(a, balance(a), get_frozen_tokens(a)) }
     fn block_account(a: Address, freeze: bool) {
         blocked[a] = freeze
-        emit(topics: ['address_frozen', a, freeze], data: empty_map())
+        emit(topics: ['address_frozen', a, freeze], data: empty_map::<Symbol,Val>())
     }
     fn freeze_tokens(a: Address, amount: i128) {
         check amount >= 0i128 else NegativeFreeze
@@ -188,7 +188,7 @@
         let frozen = get_frozen_tokens(old)
         privileged(old, new, amount, TransferKind.Recovery)
         let restored = if frozen > 0i128 { freeze_tokens(new, frozen) } else { noop() }
-        emit(topics: ['recovery_success', old, new], data: empty_map())
+        emit(topics: ['recovery_success', old, new], data: empty_map::<Symbol,Val>())
         return true
     }
     pub fn recover_balance(old_account: Address, new_account: Address, operator: Address) -> bool {

@@ -76,6 +76,20 @@ pub struct Contract {
     pub errors: std::collections::BTreeMap<String, u32>,
 }
 
+// Compatibility spellings are normalized before type checking.
+const MAP_ALIASES: &[(&str, &str, &str)] = &[
+    ("AmountMap", "empty_map", "Map<Address,i128>"),
+    ("IndexMap", "empty_indices", "Map<u32,i128>"),
+    ("WeightMap", "empty_weights", "Map<u32,u64>"),
+    (
+        "AddressListMap",
+        "empty_address_lists",
+        "Map<u32,Vec<Address>>",
+    ),
+    ("BoolMap", "", "Map<u32,bool>"),
+    ("StringMap", "", "Map<Symbol,String>"),
+];
+
 impl Contract {
     pub fn doc(&self, key: &str) -> Doc {
         self.docs.get(key).cloned().unwrap_or_default()
@@ -192,57 +206,47 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         Ok(s.into())
     }
-    fn map_type(&mut self) -> Result<String> {
-        let key = self.ident()?;
+    fn map_type(&mut self, depth: u8) -> Result<String> {
+        let key = self.item_type(depth)?;
         self.need(",")?;
-        let value = self.item_type()?;
+        let value = self.item_type(depth)?;
         Ok(format!("Map<{key},{value}>"))
     }
-    fn item_type(&mut self) -> Result<String> {
-        if self.token() == "Vec" {
-            self.type_name()
-        } else {
-            self.ident()
+    fn item_type(&mut self, depth: u8) -> Result<String> {
+        if depth >= 8 {
+            return Err((self.at(), "collection type nested too deeply".into()));
         }
+        let n = self.ident()?;
+        if let Some((_, _, map)) = MAP_ALIASES.iter().find(|(name, _, _)| *name == n) {
+            return Ok((*map).into());
+        }
+        if n != "Map" && n != "Vec" {
+            return Ok(n);
+        }
+        self.need("<")?;
+        let ty = if n == "Map" {
+            self.map_type(depth + 1)?
+        } else {
+            format!("Vec<{}>", self.item_type(depth + 1)?)
+        };
+        self.need(">")?;
+        Ok(ty)
     }
     fn type_name(&mut self) -> Result<String> {
-        let n = self.ident()?;
-        if n == "Map" {
-            self.need("<")?;
-            let map = self.map_type()?;
-            self.need(">")?;
-            return Ok(map);
+        if !matches!(self.token(), "Option" | "Tuple") {
+            return self.item_type(0);
         }
-        if n == "Tuple" {
-            self.need("<")?;
-            let mut parts = Vec::new();
-            loop {
-                parts.push(self.item_type()?);
-                if !self.eat(",") {
-                    break;
-                }
-            }
-            self.need(">")?;
-            if parts.len() > 12 {
+        let n = self.ident()?;
+        self.need("<")?;
+        let mut parts = vec![self.item_type(0)?];
+        while n == "Tuple" && self.eat(",") {
+            if parts.len() == 12 {
                 return Err((self.at(), "at most 12 tuple fields".into()));
             }
-            return Ok(format!("Tuple<{}>", parts.join(",")));
+            parts.push(self.item_type(0)?);
         }
-        if n == "Vec" || n == "Option" {
-            self.need("<")?;
-            let inner = if self.token() == "Vec" {
-                self.need("Vec")?;
-                self.need("<")?;
-                let item = self.ident()?;
-                self.need(">")?;
-                format!("Vec<{item}>")
-            } else {
-                self.ident()?
-            };
-            self.need(">")?;
-            return Ok(format!("{n}<{inner}>"));
-        }
-        Ok(n)
+        self.need(">")?;
+        Ok(format!("{n}<{}>", parts.join(",")))
     }
     fn payload(&mut self, c: &mut Contract, owner: Option<&str>) -> Result<Vec<String>> {
         self.need("(")?;

@@ -88,13 +88,14 @@ impl Checker<'_> {
             }
             _ if op.starts_with("@empty_vec$") && a.is_empty() => {
                 let t = &op[11..];
-                if !matches!(
+                let supported = matches!(
                     t,
                     "Address" | "u32" | "i128" | "Val" | "String" | "Symbol" | "u256" | "Bytes"
-                ) && byte_length(t).is_none()
-                    && !self.c.records.contains_key(t)
-                    && !self.c.schemas.contains_key(t)
-                {
+                ) || byte_length(t).is_some()
+                    || self.c.records.contains_key(t)
+                    || self.c.schemas.contains_key(t)
+                    || (map_types(t).is_some() && valid_type(self.c, t));
+                if !supported {
                     return Err((at, "unsupported vector element".into()));
                 }
                 (Builtin, format!("Vec<{t}>"))

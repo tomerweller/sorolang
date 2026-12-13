@@ -4,11 +4,11 @@
     fn noop() {}
     fn add(account: Address) {
         listed[account] = unit
-        emit(topics: ['user_allowed', account], data: empty_map())
+        emit(topics: ['user_allowed', account], data: empty_map::<Symbol,Val>())
     }
     fn erase(account: Address) {
         delete listed[account]
-        emit(topics: ['user_disallowed', account], data: empty_map())
+        emit(topics: ['user_disallowed', account], data: empty_map::<Symbol,Val>())
     }
     pub fn allow(account: Address, operator: Address) {
         authorize(operator)

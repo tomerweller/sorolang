@@ -47,7 +47,7 @@ contract CustomTypesContract {
     pub view fn i128(i128: i128) -> i128 { return i128 }
     pub view fn u128(u128: u128) -> u128 { return u128 }
     pub view fn multi_args(a: u32, b: bool) -> u32 { return if b { a } else { 0 } }
-    pub view fn map(map: BoolMap) -> BoolMap { return map }
+    pub view fn map(map: Map<u32,bool>) -> Map<u32,bool> { return map }
     pub view fn vec(vec: Vec<u32>) -> Vec<u32> { return vec }
     pub view fn tuple(tuple: Tuple<Symbol, u32>) -> Tuple<Symbol, u32> { return tuple }
     pub view fn option(option: Option<u32>) -> Option<u32> { return option }

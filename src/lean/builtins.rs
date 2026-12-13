@@ -133,11 +133,7 @@ impl Emitter<'_> {
                 }
             }
             "@amount" => format!("{x}.2"),
-            "@empty_bytes"
-            | "@empty_map"
-            | "@empty_indices"
-            | "@empty_weights"
-            | "@empty_address_lists" => "[]".into(),
+            "@empty_bytes" => "[]".into(),
             n if n.starts_with("@empty_vec$") || n.starts_with("@empty_map$") => "[]".into(),
             "@len" => format!("Int.ofNat {x}.length"),
             "@push" => format!("{x} ++ [{y}]"),

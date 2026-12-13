@@ -23,14 +23,14 @@ Collection updates return a value. Keep the result, or the update is lost. See [
 | `fold(Bytes, A, step) → A` | Apply `step(A, u32, u32) → A` to each byte and its zero-based index |
 | `repeat(u32, A, step) → A` | Apply `step(A, u32) → A` the specified number of times |
 
-Indices are zero-based. Invalid positions or slice bounds can trap. `empty_vec` supports `Address`, `u32`, `i128`, `Val`, `String`, `Symbol`, `u256`, `Bytes`, fixed bytes, records and tuple structs.
+Indices are zero-based. Invalid positions or slice bounds can trap. `empty_vec` supports `Address`, `u32`, `i128`, `Val`, `String`, `Symbol`, `u256`, `Bytes`, fixed bytes, maps, records and tuple structs.
 
 ## Maps
 
 ```soro
 contract Scores {
     pub view fn score(id: u32) -> i128 {
-        let scores = put(empty_indices(), 7, 42i128)
+        let scores = put(empty_map::<u32,i128>(), 7, 42i128)
         return lookup(scores, id, 0i128)
     }
 }
@@ -49,16 +49,18 @@ test "lookup" {
 | `len(M) → u32` | Entry count |
 | `erase(Map<K,V>, K) → Map<K,V>` | Remove a key, trapping if absent |
 
-`M` stands for `Map<K,V>` or one of these concrete types. Use the declared type consistently.
+`M` stands for `Map<K,V>`. Maps can also appear inside other types, such as `Option<Map<Symbol,String>>` and `Map<u32,Vec<Address>>`.
 
-| Type | Key → value | Empty constructor |
+Existing code can mix these aliases with generic types without a conversion:
+
+| Generic type | Alias | Constructor shorthand |
 | --- | --- | --- |
-| `AmountMap` | `Address → i128` | `empty_map()` |
-| `IndexMap` | `u32 → i128` | `empty_indices()` |
-| `WeightMap` | `u32 → u64` | `empty_weights()` |
-| `AddressListMap` | `u32 → Vec<Address>` | `empty_address_lists()` |
-| `BoolMap` | `u32 → bool` | No dedicated constructor |
-| `StringMap` | `Symbol → String` | No dedicated constructor |
+| `Map<Address,i128>` | `AmountMap` | `empty_map()` |
+| `Map<u32,i128>` | `IndexMap` | `empty_indices()` |
+| `Map<u32,u64>` | `WeightMap` | `empty_weights()` |
+| `Map<u32,Vec<Address>>` | `AddressListMap` | `empty_address_lists()` |
+| `Map<u32,bool>` | `BoolMap` | — |
+| `Map<Symbol,String>` | `StringMap` | — |
 
 ## Options and storage
 

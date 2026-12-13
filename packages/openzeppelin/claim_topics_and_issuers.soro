@@ -34,11 +34,11 @@
         extend by_issuer[trusted_issuer](threshold: 501120, to: 518400)
         return result
     }
-    fn collect(result: AddressListMap, topic: u32, i: u32) -> AddressListMap {
+    fn collect(result: Map<u32,Vec<Address>>, topic: u32, i: u32) -> Map<u32,Vec<Address>> {
         return put(result, topic, get_claim_topic_issuers(topic))
     }
-    pub fn get_claim_topics_and_issuers() -> AddressListMap {
-        return fold(get_claim_topics(), empty_address_lists(), collect)
+    pub fn get_claim_topics_and_issuers() -> Map<u32,Vec<Address>> {
+        return fold(get_claim_topics(), empty_map::<u32,Vec<Address>>(), collect)
     }
     pub fn is_trusted_issuer(issuer: Address) -> bool { return contains(get_trusted_issuers(), issuer) }
     pub fn has_claim_topic(issuer: Address, claim_topic: u32) -> bool {
@@ -51,7 +51,7 @@
         check !contains(old, claim_topic) else ClaimTopicAlreadyExists
         topics = push(old, claim_topic)
         by_topic[claim_topic] = empty_vec::<Address>()
-        emit(topics: ['claim_topic_added', claim_topic], data: empty_map())
+        emit(topics: ['claim_topic_added', claim_topic], data: empty_map::<Symbol,Val>())
     }
     fn drop_topic(issuer: Address, old: Vec<u32>, index: u32) { by_issuer[issuer] = remove(old, index) }
     fn forget(topic: u32, issuer: Address, i: u32) -> u32 {
@@ -68,7 +68,7 @@
         topics = remove(old, unwrap(index))
         let cleaned = fold(get_trusted_issuers(), claim_topic, forget)
         delete by_topic[claim_topic]
-        emit(topics: ['claim_topic_removed', claim_topic], data: empty_map())
+        emit(topics: ['claim_topic_removed', claim_topic], data: empty_map::<Symbol,Val>())
     }
     view fn unique(seen: Vec<u32>, topic: u32, i: u32) -> Vec<u32> {
         check !contains(seen, topic) else ClaimTopicAlreadyExists
@@ -122,7 +122,7 @@
         trusted = remove(old, unwrap(index))
         delete by_issuer[trusted_issuer]
         let removed = fold(selected, Diff(trusted_issuer, empty_vec::<u32>()), unlink)
-        emit(topics: ['trusted_issuer_removed', trusted_issuer], data: empty_map())
+        emit(topics: ['trusted_issuer_removed', trusted_issuer], data: empty_map::<Symbol,Val>())
     }
     pub fn update_issuer_claim_topics(trusted_issuer: Address, claim_topics: Vec<u32>, operator: Address) {
         authorize(operator)

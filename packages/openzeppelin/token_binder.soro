@@ -19,7 +19,7 @@ contract OzTokenBinder {
         check !contains(old, token) else TokenAlreadyBound
         check len(old) < 75 else MaxTokensReached
         bound = push(old, token)
-        emit(topics: ['token_bound', token], data: empty_map())
+        emit(topics: ['token_bound', token], data: empty_map::<Symbol,Val>())
     }
     view fn unique(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
         check !contains(seen, token) else BindBatchDuplicates
@@ -27,12 +27,12 @@ contract OzTokenBinder {
     }
     fn bind(old: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
         check !contains(old, token) else TokenAlreadyBound
-        emit(topics: ['token_bound', token], data: empty_map())
+        emit(topics: ['token_bound', token], data: empty_map::<Symbol,Val>())
         return push(old, token)
     }
     fn first_batch(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
         let next = unique(seen, token, i)
-        emit(topics: ['token_bound', token], data: empty_map())
+        emit(topics: ['token_bound', token], data: empty_map::<Symbol,Val>())
         return next
     }
     pub fn bind_tokens(tokens: Vec<Address>) {
@@ -48,6 +48,6 @@ contract OzTokenBinder {
         let last = len(old) - 1
         let swapped = if unwrap(index) == last { old } else { vec_set(old, unwrap(index), get(old, last)) }
         bound = remove(swapped, last)
-        emit(topics: ['token_unbound', token], data: empty_map())
+        emit(topics: ['token_unbound', token], data: empty_map::<Symbol,Val>())
     }
 }
