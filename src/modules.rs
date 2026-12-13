@@ -45,6 +45,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             "OzAccountTypes" => include_str!("../stdlib/oz_account_types.soro"),
             "OzNft" => include_str!("../stdlib/oz_nft.soro"),
             "OzVotes" => include_str!("../stdlib/oz_votes.soro"),
+            "OzGovernor" => include_str!("../stdlib/oz_governor.soro"),
             _ => return Err((at, format!("unknown module {lib}"))),
         };
         let m = parse(source).map_err(|(_, msg)| (at, msg))?;
@@ -61,7 +62,15 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
         };
         let mut exports = BTreeSet::new();
         for (_, item, pos) in c.exports.iter().filter(|(n, _, _)| n == &alias) {
-            let list = if item == "AccessControl" && lib == "OzAccess" {
+            let list = if item == "Governor" && lib == "OzGovernor" {
+                m.functions
+                    .iter()
+                    .filter(|f| {
+                        f.public && !matches!(f.name.as_str(), "__constructor" | "timelock")
+                    })
+                    .map(|f| f.name.as_str())
+                    .collect()
+            } else if item == "AccessControl" && lib == "OzAccess" {
                 m.functions
                     .iter()
                     .filter(|f| f.public && f.name != "__constructor")
@@ -114,6 +123,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
                     | "OzTokenBinder"
                     | "OzNft"
                     | "OzVotes"
+                    | "OzGovernor"
             ) {
                 st.key = format!("{alias}_{}", st.key);
             }

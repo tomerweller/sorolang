@@ -32,6 +32,8 @@ size comparison uses the production ABI. The spending-history entry size
 test writes directly to storage, as upstream does. The fungible votes row
 also includes the governance package's votes tests, run against a separate
 deployment of `OzVotes` so internal methods stay private on the tokens.
+The two governor suites live in their token crates. They register Soro
+WASMs for both governors and tokens, plus the controller for delayed execution.
 Other package-level
 tests, standalone fuzz targets and doctests are outside these inventories.
 Passing the replay does not establish ABI or

@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/governance/src/governor.
+// License: examples/openzeppelin/LICENSE. Both examples set quorum once.
+contract OzGovernor {
+    interface Votes { fn get_votes_at_checkpoint(account: Address, ledger: u32) -> u128 }
+    interface Lock {
+        fn schedule(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, delay: u32, proposer: Address) -> Bytes32
+        fn cancel(operation_id: Bytes32, canceller: Address)
+    }
+    enum ProposalState: u32 { Pending=0, Active=1, Defeated=2, Canceled=3, Succeeded=4, Queued=5, Expired=6, Executed=7 }
+    struct ProposalCore { proposer: Address, vote_snapshot: u32, vote_end: u32, state: ProposalState }
+    struct QuorumCheckpoint { ledger: u32, quorum: u128 }
+    struct Counts { against_votes: u128, for_votes: u128, abstain_votes: u128 }
+    struct Created { targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, vote_snapshot: u32, vote_end: u32, description: String }
+    struct Ballot { vote_type: u32, weight: u128, reason: String }
+    struct Queued { eta: u32 }
+    struct Changed { old_quorum: u128, new_quorum: u128 }
+    struct Calls { functions: Vec<Symbol>, args: Vec<Vec<Val>> }
+    error ProposalNotFound = 4200
+    error ProposalAlreadyExists = 4201
+    error InsufficientProposerVotes = 4202
+    error EmptyProposal = 4203
+    error InvalidProposalLength = 4204
+    error ProposalNotActive = 4205
+    error ProposalNotSuccessful = 4206
+    error ProposalNotQueued = 4207
+    error ProposalAlreadyExecuted = 4208
+    error ProposalNotCancellable = 4209
+    error VotingDelayNotSet = 4210
+    error VotingPeriodNotSet = 4211
+    error ProposalThresholdNotSet = 4212
+    error NameNotSet = 4213
+    error VersionNotSet = 4214
+    error MathOverflow = 4215
+    error AlreadyVoted = 4216
+    error InvalidVoteType = 4217
+    error QuorumNotSet = 4218
+    error TokenContractNotSet = 4220
+    error DescriptionTooLong = 4221
+    error QueueNotEnabled = 4222
+    error InvalidVotingPeriod = 4223
+    instance title: String key ['Name']
+    instance release: String key ['Version']
+    instance delay: u32 key ['VotingDelay']
+    instance period: u32 key ['VotingPeriod']
+    instance threshold: u128 key ['ProposalThreshold']
+    instance token: Address key ['TokenContract']
+    instance lock: Address key ['Timelock']
+    instance checkpoints: u32 key ['NumQuorumCheckpoints']
+    persistent required[u32]: QuorumCheckpoint key 'QuorumCheckpoint'
+    persistent proposals[Bytes32]: ProposalCore key 'Proposal'
+    persistent votes[Bytes32]: Counts key 'ProposalVote'
+    persistent voted[Bytes32, Address]: bool key 'HasVoted'
+    persistent operations[Bytes32]: Bytes32 key 'OperationID'
+    fn noop() {}
+    fn bind(address: Address) { lock = address }
+    init(label: String, voting_token: Address, controller: Option<Address>, wait: u32, duration: u32, minimum: u128, participation: u128) {
+        title = label
+        release = "1.0.0"
+        token = voting_token
+        delay = wait
+        check duration > 0 else InvalidVotingPeriod
+        period = duration
+        threshold = minimum
+        required[0] = QuorumCheckpoint(ledger_sequence, participation)
+        checkpoints = 1
+        emit(topics: ['quorum_changed'], data: Changed(0u128, participation))
+        let bound = if is_some(controller) { bind(unwrap(controller)) } else { noop() }
+    }
+    pub view fn name() -> String { return require title else NameNotSet }
+    pub view fn version() -> String { return require release else VersionNotSet }
+    pub view fn voting_delay() -> u32 { return require delay else VotingDelayNotSet }
+    pub view fn voting_period() -> u32 { return require period else VotingPeriodNotSet }
+    pub view fn proposal_threshold() -> u128 { return require threshold else ProposalThresholdNotSet }
+    pub view fn get_token_contract() -> Address { return require token else TokenContractNotSet }
+    pub view fn counting_mode() -> Symbol { return 'simple' }
+    pub view fn timelock() -> Address { return require lock else trap }
+    pub view fn proposals_need_queuing() -> bool { return present(lock) }
+    pub fn quorum(ledger: u32) -> u128 {
+        let cp = require required[0] else QuorumNotSet
+        extend required[0](threshold: 501120, to: 518400)
+        check ledger >= cp.ledger else QuorumNotSet
+        return cp.quorum
+    }
+    fn core(id: Bytes32) -> ProposalCore {
+        let p = require proposals[id] else ProposalNotFound
+        extend proposals[id](threshold: 501120, to: 518400)
+        return p
+    }
+    pub fn proposal_snapshot(proposal_id: Bytes32) -> u32 { return core(proposal_id).vote_snapshot }
+    pub fn proposal_deadline(proposal_id: Bytes32) -> u32 { return core(proposal_id).vote_end }
+    pub fn proposal_proposer(proposal_id: Bytes32) -> Address { return core(proposal_id).proposer }
+    fn renew_vote(id: Bytes32, account: Address) { extend voted[id, account](threshold: 501120, to: 518400) }
+    pub fn has_voted(proposal_id: Bytes32, account: Address) -> bool {
+        let found = present(voted[proposal_id, account])
+        let renewed = if found { renew_vote(proposal_id, account) } else { noop() }
+        return found
+    }
+    fn renew_counts(id: Bytes32) { extend votes[id](threshold: 501120, to: 518400) }
+    fn counts(id: Bytes32) -> Counts {
+        let renewed = if present(votes[id]) { renew_counts(id) } else { noop() }
+        return votes[id] ?? Counts(0u128, 0u128, 0u128)
+    }
+    view fn add(a: u128, b: u128) -> u128 {
+        check a <= 340282366920938463463374607431768211455u128 - b else MathOverflow
+        return a + b
+    }
+    view fn tally(c: Counts, minimum: u128) -> ProposalState {
+        return if add(c.for_votes, c.abstain_votes) >= minimum && c.for_votes > c.against_votes {
+            ProposalState.Succeeded
+        } else { ProposalState.Defeated }
+    }
+    // Ordinary progress is derived from ledger bounds. Only explicit
+    // transitions (queue, cancel, execute) replace Pending in storage.
+    pub fn proposal_state(proposal_id: Bytes32) -> ProposalState {
+        let p = core(proposal_id)
+        let minimum = quorum(p.vote_snapshot)
+        return if p.state != ProposalState.Pending { p.state } else {
+            if ledger_sequence <= p.vote_snapshot { ProposalState.Pending } else {
+                if ledger_sequence <= p.vote_end { ProposalState.Active } else { tally(counts(proposal_id), minimum) }
+            }
+        }
+    }
+    pub view fn get_proposal_id(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32) -> Bytes32 {
+        return keccak256(concat(concat(to_xdr(targets), to_xdr(functions)), concat(to_xdr(args), bytes(description_hash))))
+    }
+    view fn advance(start: u32, amount: u32) -> u32 {
+        check amount <= 4294967295 - start else MathOverflow
+        return start + amount
+    }
+    pub fn propose(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description: String, proposer: Address) -> Bytes32 {
+        auth proposer
+        check len(targets) > 0 else EmptyProposal
+        check len(targets) == len(functions) && len(targets) == len(args) else InvalidProposalLength
+        let text = bytes(description)
+        check len(text) <= 4096 else DescriptionTooLong
+        let power = call Votes(get_token_contract()).get_votes_at_checkpoint(proposer, ledger_sequence - 1)
+        check power >= proposal_threshold() else InsufficientProposerVotes
+        let id = get_proposal_id(targets, functions, args, keccak256(text))
+        check !present(proposals[id]) else ProposalAlreadyExists
+        let snapshot = advance(ledger_sequence, voting_delay())
+        let end = advance(snapshot, voting_period())
+        proposals[id] = ProposalCore(proposer, snapshot, end, ProposalState.Pending)
+        emit(topics: ['proposal_created', id, proposer], data: Created(targets, functions, args, snapshot, end, description))
+        return id
+    }
+    pub fn cast_vote(proposal_id: Bytes32, vote_type: u32, reason: String, voter: Address) -> u128 {
+        auth voter
+        check proposal_state(proposal_id) == ProposalState.Active else ProposalNotActive
+        let weight = call Votes(get_token_contract()).get_votes_at_checkpoint(voter, proposal_snapshot(proposal_id))
+        check !present(voted[proposal_id, voter]) else AlreadyVoted
+        let c = counts(proposal_id)
+        check vote_type <= 2 else InvalidVoteType
+        votes[proposal_id] = Counts(if vote_type == 0 { add(c.against_votes, weight) } else { c.against_votes },
+            if vote_type == 1 { add(c.for_votes, weight) } else { c.for_votes },
+            if vote_type == 2 { add(c.abstain_votes, weight) } else { c.abstain_votes })
+        voted[proposal_id, voter] = true
+        emit(topics: ['vote_cast', voter, proposal_id], data: Ballot(vote_type, weight, reason))
+        return weight
+    }
+    fn transition(id: Bytes32, state: ProposalState) {
+        let p = core(id)
+        proposals[id] = ProposalCore(p.proposer, p.vote_snapshot, p.vote_end, state)
+    }
+    pub fn queue(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32, eta: u32, _operator: Address) -> Bytes32 {
+        check proposals_need_queuing() else QueueNotEnabled
+        let id = get_proposal_id(targets, functions, args, description_hash)
+        check proposal_state(id) == ProposalState.Succeeded else ProposalNotSuccessful
+        transition(id, ProposalState.Queued)
+        emit(topics: ['proposal_queued', id], data: Queued(eta))
+        let wait = if eta > ledger_sequence { eta - ledger_sequence } else { 0 }
+        let payload = values(targets, functions, args, description_hash, timelock())
+        let zero = hex("0000000000000000000000000000000000000000000000000000000000000000")
+        operations[id] = call Lock(timelock()).schedule(self, 'execute', payload, zero, description_hash, wait, self)
+        return id
+    }
+    fn dispatch(batch: Calls, target: Address, i: u32) -> Calls {
+        let result = invoke(target, get(batch.functions, i), get(batch.args, i))
+        return batch
+    }
+    pub fn execute(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32, executor: Address) -> Bytes32 {
+        let delayed = proposals_need_queuing()
+        check !delayed || executor == timelock() else trap
+        auth executor
+        let id = get_proposal_id(targets, functions, args, description_hash)
+        let state = proposal_state(id)
+        check state != ProposalState.Executed else ProposalAlreadyExecuted
+        check !delayed || state == ProposalState.Queued else ProposalNotQueued
+        check delayed || state == ProposalState.Succeeded else ProposalNotSuccessful
+        let done = fold(targets, Calls(functions, args), dispatch)
+        transition(id, ProposalState.Executed)
+        emit(topics: ['proposal_executed', id], data: empty_map())
+        return id
+    }
+    fn unschedule(id: Bytes32) { call Lock(timelock()).cancel(require operations[id] else trap, self) }
+    pub fn cancel(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32, operator: Address) -> Bytes32 {
+        let id = get_proposal_id(targets, functions, args, description_hash)
+        let p = core(id)
+        check operator == p.proposer else trap
+        auth operator
+        let removed = if proposals_need_queuing() && present(operations[id]) { unschedule(id) } else { noop() }
+        check p.state != ProposalState.Canceled && p.state != ProposalState.Expired && p.state != ProposalState.Executed else ProposalNotCancellable
+        transition(id, ProposalState.Canceled)
+        emit(topics: ['proposal_cancelled', id], data: empty_map())
+        return id
+    }
+}

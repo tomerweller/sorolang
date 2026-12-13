@@ -51,7 +51,7 @@ examples/fungible-capped	openzeppelin/fungible_capped.soro	5
   test::mint_multiple_exceeds_cap - should panic
   test::mint_under_cap
   test::test_token_interface
-examples/fungible-governor/governor	PENDING
+examples/fungible-governor/governor	openzeppelin/governor.soro	dependency
 examples/fungible-governor/token	openzeppelin/governance_token.soro	15
   test::abstain_votes_count_toward_quorum
   test::cancel_proposal
@@ -68,7 +68,7 @@ examples/fungible-governor/token	openzeppelin/governance_token.soro	15
   test::propose_fails_with_insufficient_voting_power - should panic
   test::token_minting_and_delegation
   test::voting_power_snapshot_at_proposal_creation
-examples/fungible-governor-timelock/governor	PENDING
+examples/fungible-governor-timelock/governor	openzeppelin/governor_timelock.soro	dependency
 examples/fungible-governor-timelock/token	openzeppelin/governance_token.soro	6
   test::cancel_queued_proposal
   test::execute_fails_before_timelock_delay - should panic

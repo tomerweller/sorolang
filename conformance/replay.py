@@ -67,6 +67,8 @@ CASES = {
     ],
     "oz": [
         ("examples/timelock-controller", "openzeppelin/timelock_controller", "TimelockController"),
+        ("examples/fungible-governor/governor", "openzeppelin/governor", ""),
+        ("examples/fungible-governor-timelock/governor", "openzeppelin/governor_timelock", ""),
         ("examples/fungible-votes", "openzeppelin/fungible_votes", "ExampleContract"),
         ("examples/fungible-governor/token", "openzeppelin/governance_token", "TokenContract"),
         ("examples/fungible-governor-timelock/token", "openzeppelin/governance_token", "TokenContract"),
@@ -232,6 +234,12 @@ def replay(tree, case, name, symbol):
     run(ROOT / "target/debug/soro", "build", src, "--protocol", protocol)
     binary = src.with_suffix(".wasm")
     bindings = {symbol: binary} if symbol else {}
+    # Both governance workspaces keep their integration tests in the token crate.
+    if case == "examples/fungible-governor/token":
+        bindings["GovernorContract"] = src.with_name("governor.wasm")
+    if case == "examples/fungible-governor-timelock/token":
+        bindings["GovernorTimelockContract"] = src.with_name("governor_timelock.wasm")
+        bindings["TimelockController"] = src.with_name("timelock_controller.wasm")
     if case == "workspace/contract_b":
         bindings["ContractA"] = ROOT / "examples/contract_a.wasm"
     if case == "deep_contract_auth":
