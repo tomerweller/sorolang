@@ -1,5 +1,6 @@
 //! Direct Soroban WASM emission.
 
+mod abi;
 mod backend;
 mod syntax;
 type Result<T> = std::result::Result<T, (usize, String)>;

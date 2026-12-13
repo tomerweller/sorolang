@@ -22,6 +22,14 @@ impl Contract {
 }
 
 #[test]
+fn counter_persists_across_invocations() {
+    let c = Contract::new(include_str!("../examples/counter.soro"));
+    for i in 1..=5 {
+        assert_eq!(c.number("increment", &[]), i)
+    }
+}
+
+#[test]
 fn checked_arithmetic_and_private_calls() {
     let c = Contract::new(include_str!("../examples/math.soro"));
     assert_eq!(c.number("sum", &[2u32.into(), 20u32.into()]), 42);

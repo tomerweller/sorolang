@@ -41,6 +41,7 @@ fn spec(f: &Func) -> Result<Vec<u8>> {
 enum Op {
     Wasm(I<'static>),
     LocalCall(u32),
+    Host(&'static str),
 }
 
 struct Lower<'a> {
@@ -60,6 +61,45 @@ fn expect(actual: &str, want: &str, at: usize) -> Result<()> {
 }
 
 impl Lower<'_> {
+    fn host(&mut self, n: &'static str) {
+        self.ops.push(Op::Host(n))
+    }
+    fn effect(&self, at: usize) -> Result<()> {
+        if self.func.view {
+            Err((at, "effect forbidden in view".into()))
+        } else {
+            Ok(())
+        }
+    }
+    fn symbol(&mut self, s: &str, at: usize) -> Result<()> {
+        let v: soroban_env_common::Val = soroban_env_common::Symbol::try_from_small_str(s)
+            .map_err(|_| (at, "expected small symbol".into()))?
+            .into();
+        self.push(I::I64Const(v.get_payload() as i64));
+        Ok(())
+    }
+    fn key(&mut self, name: &str, args: &[Expr], at: usize) -> Result<()> {
+        let st = self
+            .contract
+            .storage
+            .get(name)
+            .ok_or((at, format!("unknown storage `{name}`")))?;
+        if args.len() != st.indices.len() {
+            return Err((at, "storage key arity mismatch".into()));
+        }
+        if !args.is_empty() {
+            self.host("vec_new")
+        }
+        self.symbol(&st.key, at)?;
+        if !args.is_empty() {
+            self.host("vec_push_back");
+            for (arg, t) in args.iter().zip(&st.indices) {
+                self.typed(arg, t)?;
+                self.host("vec_push_back");
+            }
+        }
+        Ok(())
+    }
     fn push(&mut self, i: I<'static>) {
         self.ops.push(Op::Wasm(i))
     }
@@ -90,6 +130,32 @@ impl Lower<'_> {
     fn expr(&mut self, e: &Expr) -> Result<String> {
         let op = e.op.as_str();
         let a = &e.args;
+        if op == "??" {
+            let target = &a[0];
+            let name = target.op.trim_start_matches('#');
+            self.key(name, &target.args, target.at)?;
+            let st = &self.contract.storage[name];
+            let key = self.slot();
+            self.seq([I::LocalTee(key), I::I64Const(st.class)]);
+            self.host("has_contract_data");
+            self.seq([
+                I::I32WrapI64,
+                I::If(BlockType::Result(I64)),
+                I::LocalGet(key),
+                I::I64Const(st.class),
+            ]);
+            self.host("get_contract_data");
+            let value = self.slot();
+            self.push(I::LocalTee(value));
+            self.validate(&st.ty);
+            self.seq([I::LocalGet(value), I::Else]);
+            self.typed(&a[1], &st.ty)?;
+            self.push(I::End);
+            return Ok(st.ty.clone());
+        }
+        if op.starts_with('#') || self.contract.storage.contains_key(op) {
+            return Err((e.at, "storage read needs a fallback (`??`)".into()));
+        }
         if let Some(name) = op.strip_prefix('@') {
             let (idx, f) = self
                 .contract
@@ -171,6 +237,16 @@ impl Lower<'_> {
                 return Err((s.at, "unreachable statement".into()));
             }
             match s.op.as_str() {
+                "write" => {
+                    self.effect(s.at)?;
+                    let (value, args) = s.args.split_last().unwrap();
+                    self.key(&s.name, args, s.at)?;
+                    let st = &self.contract.storage[&s.name];
+                    self.typed(value, &st.ty)?;
+                    self.push(I::I64Const(st.class));
+                    self.host("put_contract_data");
+                    self.push(I::Drop);
+                }
                 "let" => {
                     let t = self.expr(&s.args[0])?;
                     let i = self.slot();
@@ -204,14 +280,20 @@ pub fn emit(c: &Contract) -> Result<Vec<u8>> {
     let mut exports = ExportSection::new();
     let mut code = CodeSection::new();
     let mut specs = vec![];
-    for (i, f) in c.functions.iter().enumerate() {
+    for st in c.storage.values() {
+        ty(&st.ty, st.at)?;
+        for t in &st.indices {
+            ty(t, st.at)?;
+        }
+    }
+    let mut bodies = vec![];
+    let mut imports = ImportSection::new();
+    let mut ids = BTreeMap::new();
+    for f in &c.functions {
         let spec = spec(f)?;
         if f.public {
             specs.extend(spec);
-            exports.export(&f.name, ExportKind::Func, i as u32);
         }
-        types.ty().function(vec![I64; f.params.len()], [I64]);
-        functions.function(i as u32);
         let (slots, ops) = Lower {
             contract: c,
             func: f,
@@ -220,17 +302,40 @@ pub fn emit(c: &Contract) -> Result<Vec<u8>> {
             ops: vec![],
         }
         .lower()?;
+        for op in &ops {
+            if let Op::Host(n) = op {
+                ids.entry(*n).or_insert_with(|| {
+                    let (module, name, arity) = crate::abi::import(n);
+                    let idx = types.len();
+                    types.ty().function(vec![I64; arity], [I64]);
+                    imports.import(module, name, EntityType::Function(idx));
+                    idx
+                });
+            }
+        }
+        bodies.push((slots, ops));
+    }
+    let base = types.len();
+    for (f, (slots, ops)) in c.functions.iter().zip(bodies) {
+        let idx = types.len();
+        if f.public {
+            exports.export(&f.name, ExportKind::Func, idx);
+        }
+        types.ty().function(vec![I64; f.params.len()], [I64]);
+        functions.function(idx);
         let mut body = Function::new([(slots, I64)]);
         for op in ops {
             body.instruction(&match op {
                 Op::Wasm(i) => i,
-                Op::LocalCall(i) => I::Call(i),
+                Op::LocalCall(i) => I::Call(base + i),
+                Op::Host(n) => I::Call(ids[n]),
             });
         }
         code.function(&body);
     }
     module
         .section(&types)
+        .section(&imports)
         .section(&functions)
         .section(&exports)
         .section(&code);

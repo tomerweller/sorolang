@@ -1,0 +1,9 @@
+contract Counter {
+    instance count: u32 key 'COUNTER'
+
+    pub fn increment() -> u32 {
+        let next = (count ?? 0) + 1
+        count = next
+        return next
+    }
+}

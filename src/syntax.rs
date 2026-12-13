@@ -29,6 +29,15 @@ pub struct Func {
 #[derive(Default)]
 pub struct Contract {
     pub functions: Vec<Func>,
+    pub storage: std::collections::BTreeMap<String, Storage>,
+}
+
+pub struct Storage {
+    pub key: String,
+    pub class: i64,
+    pub indices: Vec<String>,
+    pub ty: String,
+    pub at: usize,
 }
 
 struct Parser<'a> {
@@ -145,6 +154,53 @@ impl<'a> Parser<'a> {
         self.need("{")?;
         while !self.eat("}") {
             let at = self.at();
+            if let Some(class) = ["temporary", "persistent", "instance"]
+                .iter()
+                .position(|&s| self.eat(s))
+            {
+                let name = self.ident()?;
+                let mut indices = vec![];
+                if self.eat("[") {
+                    loop {
+                        indices.push(self.ident()?);
+                        if self.eat("]") {
+                            break;
+                        }
+                        self.need(",")?;
+                    }
+                }
+                self.need(":")?;
+                let ty = self.ident()?;
+                let key = if self.eat("key") {
+                    let k = self.token();
+                    if !k.starts_with('\'') {
+                        return Err((self.at(), "expected symbol key".into()));
+                    }
+                    self.pos += 1;
+                    k[1..k.len() - 1].to_string()
+                } else {
+                    name.clone()
+                };
+                if c.storage.contains_key(&name)
+                    || c.storage
+                        .values()
+                        .any(|v| v.key == key && v.class == class as i64)
+                {
+                    return Err((at, "duplicate storage name or key".into()));
+                }
+                c.storage.insert(
+                    name,
+                    Storage {
+                        class: class as i64,
+                        key,
+                        indices,
+                        ty,
+                        at,
+                    },
+                );
+                self.eat(";");
+                continue;
+            }
             let public = self.eat("pub");
             let view = self.eat("view");
             self.need("fn")?;
@@ -192,7 +248,17 @@ impl<'a> Parser<'a> {
                 self.need("=")?;
             }
             "return" => {}
-            _ => return Err((at, format!("unknown statement `{op}`"))),
+            _ => {
+                let mut args = self.indices()?;
+                self.need("=")?;
+                args.push(self.expr(0)?);
+                return Ok(Stmt {
+                    op: "write".into(),
+                    name: op,
+                    args,
+                    at,
+                });
+            }
         }
         Ok(Stmt {
             op,
@@ -200,6 +266,19 @@ impl<'a> Parser<'a> {
             args: vec![self.expr(0)?],
             at,
         })
+    }
+    fn indices(&mut self) -> Result<Vec<Expr>> {
+        let mut args = vec![];
+        if self.eat("[") {
+            loop {
+                args.push(self.expr(0)?);
+                if self.eat("]") {
+                    break;
+                }
+                self.need(",")?;
+            }
+        }
+        Ok(args)
     }
     fn args(&mut self) -> Result<Vec<Expr>> {
         let mut items = vec![];
@@ -237,6 +316,9 @@ impl<'a> Parser<'a> {
                 if self.token() == "(" {
                     op.insert(0, '@');
                     args = self.args()?
+                } else if self.token() == "[" {
+                    op.insert(0, '#');
+                    args = self.indices()?
                 }
             }
             Expr { op, args, at }
