@@ -1,7 +1,7 @@
 name: Soro Reference
 on:
   push:
-    branches: [main, docs/soro-reference]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -26,12 +26,12 @@ jobs:
       - run: npm run build
         working-directory: docs
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: docs/dist
 
   publish:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: reference
     runs-on: ubuntu-latest
     permissions:

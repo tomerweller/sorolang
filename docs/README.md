@@ -14,7 +14,8 @@ npm run preview
 ```
 
 Open `/sorolang/` at the printed preview origin. `npm run dev` starts the
-editing server; search uses the production Pagefind index. Restart after
+editing server; search uses the production Pagefind index. The build also
+checks rendered links, assets, anchors and Soro highlighting. Restart after
 changing external `.soro` files or compiler metadata. Set `SORO` to use a
 different CLI binary.
 
