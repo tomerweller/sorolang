@@ -207,9 +207,16 @@ impl<'a> Parser<'a> {
         }
         if n == "Tuple" {
             self.need("<")?;
-            let mut parts = vec![self.ident()?];
-            while self.eat(",") {
-                parts.push(self.ident()?);
+            let mut parts = Vec::new();
+            loop {
+                parts.push(if self.token() == "Vec" {
+                    self.type_name()?
+                } else {
+                    self.ident()?
+                });
+                if !self.eat(",") {
+                    break;
+                }
             }
             self.need(">")?;
             if parts.len() > 12 {

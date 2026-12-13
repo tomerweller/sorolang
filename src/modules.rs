@@ -43,6 +43,7 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
             "OzOwnable" => include_str!("../stdlib/oz_ownable.soro"),
             "OzTokenBinder" => include_str!("../stdlib/oz_token_binder.soro"),
             "OzAccountTypes" => include_str!("../stdlib/oz_account_types.soro"),
+            "OzSigners" => include_str!("../stdlib/oz_signers.soro"),
             "OzNft" => include_str!("../stdlib/oz_nft.soro"),
             "OzVotes" => include_str!("../stdlib/oz_votes.soro"),
             "OzGovernor" => include_str!("../stdlib/oz_governor.soro"),
