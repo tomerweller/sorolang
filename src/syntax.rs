@@ -138,11 +138,11 @@ impl<'a> Parser<'a> {
     }
     fn type_name(&mut self) -> Result<String> {
         let n = self.ident()?;
-        if n == "Vec" {
+        if n == "Vec" || n == "Option" {
             self.need("<")?;
             let inner = self.ident()?;
             self.need(">")?;
-            return Ok(format!("Vec<{inner}>"));
+            return Ok(format!("{n}<{inner}>"));
         }
         Ok(n)
     }
@@ -518,7 +518,7 @@ impl<'a> Parser<'a> {
                 }
                 return Ok(Stmt { op, name, args, at });
             }
-            _ if self.token() == "(" => {
+            _ if self.token() == "(" && !matches!(op.as_str(),"return"|"auth"|"let") => {
                 let call = Expr {
                     op: format!("@{op}"),
                     args: self.args()?,

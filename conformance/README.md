@@ -1,0 +1,19 @@
+# Reproducing the Stellar comparison
+
+From the repository root, with Python 3.11+, Git, Stellar CLI 30.0.1, wasm-tools 1.264.0, Rust 1.95.0 and its `wasm32v1-none` target:
+
+```sh
+python conformance/build.py
+python conformance/report.py
+```
+
+The build checks out [stellar/soroban-examples at 53536cf](https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783) under ignored `target/reference`, verifies its tracked files and builds 19 release modules with the CLI optimizer and upstream lockfiles. Both scripts also accept the same existing clean checkout path as an argument. Host 30.0.1, SDK 30.0.0 and XDR 30.0.0 are locked. The differential tests invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side without downloads of reference contracts.
+
+## What the vectors compare
+
+- Hello, increment, auth, custom types, events, errors, TTL and cross-contract addition: returned values or errors, the final invocation's event and authorization traces, and final state by storage class (XDR, not runtime object handles). TTL also checks remaining lifetimes. Error number 1 occurs on increment six. Cross-contract addition uses the corresponding language's own callee.
+- Atomic swap and multiswap: final token balances and authorized invocation trees. Multiswap includes an unfunded bid followed by a fill. Nested authorization recording is enabled only for the matching scenario. Soro aborts on an undecodable successful receipt rather than retrying.
+- Timelock: rejection before the boundary, success at equality, no second claim. Pool: minted shares, swap, withdrawal amounts, reserves and final balances. Token: standard client operations, balances, remaining allowance and final XDR storage. `reference_token.soro` mirrors the upstream ledger layout; `token.soro` separately exercises supply accounting.
+- Deployer: call the child initialized to 42. Upgrade: replace the code, migrate and invoke v2. Custom account: verify a signed spend and reject aggregate spend over a per-token limit. Test keys are deterministic fixtures.
+
+Metering reports model estimates, not fees or wall-clock results. Deployment and account cases are functional only. The multi-contract module size column counts the entry module, not dependencies. Source counts include both halves of paired caller/callee, deployer/child and upgrade cases. Check the vectors in [tests/conformance.rs](../tests/conformance.rs) for exact inputs. The corpus does not certify all inputs, authorization policies, event schemas, storage migrations or production compatibility.

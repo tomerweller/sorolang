@@ -8,6 +8,9 @@ mod calls;
 mod data;
 fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
     Ok(match name {
+        _ if name.starts_with("Option<") => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
+            value_type: Box::new(ty(c, &name[7..name.len() - 1], at)?),
+        })),
         "AmountMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
             key_type: Box::new(ScSpecTypeDef::Address),
             value_type: Box::new(ScSpecTypeDef::I128),
@@ -157,6 +160,19 @@ impl Lower<'_> {
     }
     fn validate(&mut self, t: &str) {
         match t {
+            _ if t.starts_with("Option<") => {
+                let tmp = self.slot();
+                self.seq([
+                    I::LocalTee(tmp),
+                    I::I64Const(2),
+                    I::I64Ne,
+                    I::If(BlockType::Empty),
+                    I::LocalGet(tmp),
+                ]);
+                self.validate(&t[7..t.len() - 1]);
+                self.push(I::End);
+                return;
+            }
             "AmountMap" => self.tags(76, 76),
             "Val" => {
                 self.push(I::Drop);

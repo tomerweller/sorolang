@@ -131,12 +131,20 @@ impl Checker<'_> {
                 (Builtin, "u64".into())
             }
             "unit" => (Builtin, "Unit".into()),
-            "@present" if a.len() == 1 => {
+            "no_id" => (Builtin, "OptionalId".into()),
+            "@present" | "@optional" if a.len() == 1 => {
                 let n = a[0].op.trim_start_matches('#').to_owned();
                 let t = self.key(&n, &mut a[0].args, at)?;
                 mark(&mut a[0], Read, &format!("Option<{t}>"));
                 self.effects.insert(format!("read:{n}"));
-                (Builtin, "bool".into())
+                (
+                    Builtin,
+                    if op == "@present" {
+                        "bool".into()
+                    } else {
+                        format!("Option<{t}>")
+                    },
+                )
             }
             "@fold" if a.len() == 3 => {
                 let vec = self.expr(&mut a[0])?;
@@ -475,7 +483,9 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         );
     }
     let valid = |t: &str| {
-        let t = element(t).unwrap_or(t);
+        let t = element(t)
+            .or_else(|| t.strip_prefix("Option<")?.strip_suffix('>'))
+            .unwrap_or(t);
         matches!(
             t,
             "u32"

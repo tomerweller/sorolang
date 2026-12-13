@@ -29,7 +29,7 @@ os.environ["CARGO_TARGET_DIR"] = str(ROOT / "build")
 for case in CASES:
     manifest = SRC / case / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
-    run("stellar", "contract", "build", "--manifest-path", manifest, "--out-dir", ROOT, "-q")
+    run("stellar", "contract", "build", "--locked", "--manifest-path", manifest, "--out-dir", ROOT, "-q")
     wasm = ROOT / (package + ".wasm")
     run("wasm-tools", "validate", wasm)
     shutil.copyfile(wasm, ROOT / (case.split("/")[-1] + ".wasm"))

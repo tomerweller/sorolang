@@ -39,6 +39,7 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
         "increment" => "counter",
         "auth" => "tallies",
         "atomic_swap" => "swap",
+        "token" => "reference_token",
         _ => case,
     };
     let src = std::fs::read_to_string(format!("examples/{name}.soro")).unwrap();
@@ -293,19 +294,15 @@ fn trading(case: &str, rust: bool) -> String {
             values = format!("{got:?} {:?}", invoke!(e, id, "get_rsrvs", (i128, i128)));
         }
         "token" => {
-            let id = if rust {
-                e.register(
-                    bytes.as_slice(),
-                    (
-                        &admin,
-                        7u32,
-                        Text::from_str(&e, "Soro Dollar"),
-                        Text::from_str(&e, "SRD"),
-                    ),
-                )
-            } else {
-                e.register(bytes.as_slice(), (&admin, 0i128))
-            };
+            let id = e.register(
+                bytes.as_slice(),
+                (
+                    &admin,
+                    7u32,
+                    Text::from_str(&e, "Soro Dollar"),
+                    Text::from_str(&e, "SRD"),
+                ),
+            );
             let client = token::TokenClient::new(&e, &id);
             invoke!(e, id, "mint", (), &a, 200i128);
             meter(&e, case, "mint", rust, bytes.len());
@@ -327,6 +324,14 @@ fn trading(case: &str, rust: bool) -> String {
             );
             meter(&e, case, "balance", rust, bytes.len());
             assert_eq!(values, "(10, 120, 65)");
+            values += &e.as_contract(&id, || {
+                format!(
+                    "{:?} {:?} {:?}",
+                    e.storage().instance().all().to_xdr(&e),
+                    e.storage().persistent().all().to_xdr(&e),
+                    e.storage().temporary().all().to_xdr(&e)
+                )
+            });
         }
         _ => unreachable!(),
     }
