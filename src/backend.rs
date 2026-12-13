@@ -36,7 +36,7 @@ enum Conversion {
 struct Lower<'a> {
     contract: &'a Contract,
     func: &'a Func,
-    locals: BTreeMap<String, (u32, String)>,
+    locals: BTreeMap<String, u32>,
     slots: u32,
     ops: Vec<Op>,
     literals: &'a mut Vec<u8>,
@@ -48,24 +48,9 @@ struct Lower<'a> {
     depth: usize,
 }
 
-fn expect(actual: &str, want: &str, at: usize) -> Result<()> {
-    if actual != want {
-        Err((at, format!("expected {want}, found {actual}")))
-    } else {
-        Ok(())
-    }
-}
-
 impl Lower<'_> {
     fn host(&mut self, n: &'static str) {
         self.ops.push(Op::Host(n))
-    }
-    fn effect(&self, at: usize) -> Result<()> {
-        if self.func.view {
-            Err((at, "effect forbidden in view".into()))
-        } else {
-            Ok(())
-        }
     }
     fn symbol(&mut self, s: &str, at: usize) -> Result<()> {
         if let Ok(sym) = soroban_env_common::Symbol::try_from_small_str(s) {
@@ -80,14 +65,7 @@ impl Lower<'_> {
         Ok(())
     }
     fn key(&mut self, name: &str, args: &[Expr], at: usize) -> Result<()> {
-        let st = self
-            .contract
-            .storage
-            .get(name)
-            .ok_or((at, format!("unknown storage `{name}`")))?;
-        if args.len() != st.indices.len() {
-            return Err((at, "storage key arity mismatch".into()));
-        }
+        let st = &self.contract.storage[name];
         let arity = args.len() + 1;
         // Each site saves one two-byte push call per element. Amortize
         // the helper, import and scratch space across frequent key shapes.
@@ -104,8 +82,8 @@ impl Lower<'_> {
         if push_each {
             self.host("vec_push_back");
         }
-        for (arg, t) in args.iter().zip(&st.indices) {
-            self.typed(arg, t)?;
+        for arg in args {
+            self.expr(arg)?;
             if push_each {
                 self.host("vec_push_back");
             }
@@ -208,28 +186,18 @@ impl Lower<'_> {
         }
         self.trap_if()
     }
-    fn typed(&mut self, e: &Expr, want: &str) -> Result<()> {
-        let got = self.expr(e)?;
-        expect(&got, want, e.at)
-    }
-    fn expr(&mut self, e: &Expr) -> Result<String> {
-        let info = e.info.as_ref().expect("typed expression");
-        let t = self.emit_expr(e)?;
-        expect(&t, &info.ty, e.at)?;
-        Ok(t)
-    }
-    fn emit_expr(&mut self, e: &Expr) -> Result<String> {
+    fn expr(&mut self, e: &Expr) -> Result<()> {
         use crate::ir::Kind;
         let info = e.info.as_ref().unwrap();
         match info.kind {
             Kind::Builtin | Kind::Fold => {
                 self.builtin(e)?;
-                return Ok(info.ty.clone());
+                return Ok(());
             }
-            Kind::Call | Kind::TryCall => return self.external(e),
+            Kind::Call | Kind::TryCall => return self.invoke(e, false),
             Kind::Checked if info.ty == "u128" => {
                 for arg in &e.args {
-                    self.typed(arg, "u128")?;
+                    self.expr(arg)?;
                     self.ops.push(Op::Convert(Conversion::WidenUnsigned));
                 }
                 self.host(match e.op.as_str() {
@@ -240,17 +208,17 @@ impl Lower<'_> {
                     _ => unreachable!(),
                 });
                 self.ops.push(Op::Convert(Conversion::NarrowUnsigned));
-                return Ok(info.ty.clone());
+                return Ok(());
             }
             Kind::Checked if info.ty == "i128" => {
                 self.wide(e)?;
-                return Ok(info.ty.clone());
+                return Ok(());
             }
             Kind::Checked if info.ty == "i32" => {
                 // Sign-extend before arithmetic so MIN / -1 is checked just
                 // like other results outside the representable i32 range.
                 for arg in &e.args {
-                    self.typed(arg, "i32")?;
+                    self.expr(arg)?;
                     self.seq([I::I64Const(32), I::I64ShrS]);
                 }
                 let result = self.slot();
@@ -276,7 +244,7 @@ impl Lower<'_> {
                     I::I64Const(5),
                     I::I64Or,
                 ]);
-                return Ok(info.ty.clone());
+                return Ok(());
             }
             Kind::Value
                 if matches!(info.ty.as_str(), "i128" | "u128")
@@ -300,13 +268,13 @@ impl Lower<'_> {
                         "obj_from_i128_pieces"
                     })
                 }
-                return Ok(info.ty.clone());
+                return Ok(());
             }
             _ => {}
         }
         if e.op == "self" {
             self.host("get_current_contract_address");
-            return Ok("Address".into());
+            return Ok(());
         }
         if e.op == "@tuple"
             || (matches!(info.kind, Kind::Construct)
@@ -317,7 +285,7 @@ impl Lower<'_> {
                 self.expr(arg)?;
                 self.host("vec_push_back")
             }
-            return Ok(info.ty.clone());
+            return Ok(());
         }
         if matches!(e.op.as_str(), "@address" | "@muxed_id") {
             self.expr(&e.args[0])?;
@@ -339,20 +307,20 @@ impl Lower<'_> {
                 self.seq([I::Else, I::I64Const(2)]);
             }
             self.push(I::End);
-            return Ok(info.ty.clone());
+            return Ok(());
         }
         if e.op == "ledger_sequence" {
             self.host("get_ledger_sequence");
-            return Ok("u32".into());
+            return Ok(());
         }
         if e.op == "max_live_until_ledger" {
             self.host("get_max_live_until_ledger");
-            return Ok("u32".into());
+            return Ok(());
         }
         let op = e.op.as_str();
         let a = &e.args;
-        if let Some(t) = self.data_expr(e)? {
-            return Ok(t);
+        if self.data_expr(e)? {
+            return Ok(());
         }
         if op == "??" || op.starts_with("require:") {
             let target = &a[0];
@@ -374,43 +342,30 @@ impl Lower<'_> {
             self.validate(&st.ty);
             self.seq([I::LocalGet(value), I::Else]);
             if op == "??" {
-                self.typed(&a[1], &st.ty)?;
+                self.expr(&a[1])?;
             } else {
                 self.fail(&op[8..], e.at)?;
             }
             self.push(I::End);
-            return Ok(st.ty.clone());
+            return Ok(());
         }
-        if op.starts_with('#') || self.contract.storage.contains_key(op) {
-            return Err((e.at, "storage read needs a fallback (`??`)".into()));
-        }
-        if let Some(name) = op.strip_prefix('@') {
-            if name == "__constructor" {
-                return Err((e.at, "cannot call constructor".into()));
-            }
-            let (idx, f) = self
+        if info.kind == Kind::LocalCall {
+            let idx = self
                 .contract
                 .functions
                 .iter()
-                .enumerate()
-                .find(|(_, f)| f.name == name)
-                .ok_or((e.at, format!("unknown function `{name}`")))?;
-            if self.func.view && !f.view {
-                return Err((e.at, "view cannot call a non-view function".into()));
-            }
-            if a.len() != f.params.len() {
-                return Err((e.at, "wrong argument count".into()));
-            }
-            for (arg, (_, t)) in a.iter().zip(&f.params) {
-                self.typed(arg, t)?;
+                .position(|f| f.name == op[1..])
+                .unwrap();
+            for arg in a {
+                self.expr(arg)?;
             }
             self.ops.push(Op::LocalCall(idx as u32));
-            return Ok(f.output.clone());
+            return Ok(());
         }
         if a.is_empty() {
             if op == "true" || op == "false" {
                 self.push(I::I64Const((op == "true") as i64));
-                return Ok("bool".into());
+                return Ok(());
             }
             if op.as_bytes()[0].is_ascii_digit() {
                 let v = op
@@ -418,31 +373,26 @@ impl Lower<'_> {
                     .parse::<u32>()
                     .map_err(|_| (e.at, "invalid u32 literal".into()))?;
                 self.push(I::I64Const(((v as i64) << 32) | 4));
-                return Ok("u32".into());
+                return Ok(());
             }
-            let (i, t) = self
-                .locals
-                .get(op)
-                .cloned()
-                .ok_or((e.at, format!("unknown value `{op}`")))?;
-            self.push(I::LocalGet(i));
-            return Ok(t);
+            self.push(I::LocalGet(self.locals[op]));
+            return Ok(());
         }
         if self.arithmetic.get(op).is_some_and(|count| *count > 1) {
             for arg in a {
-                self.typed(arg, "u32")?;
+                self.expr(arg)?;
             }
             self.ops.push(Op::Convert(Conversion::Arithmetic(
                 op.chars().next().unwrap(),
             )));
         } else {
             for arg in a {
-                self.typed(arg, "u32")?;
+                self.expr(arg)?;
                 self.seq([I::I64Const(32), I::I64ShrU]);
             }
             self.finish_arithmetic(op)?;
         }
-        Ok("u32".into())
+        Ok(())
     }
     // Both operands are widened before arithmetic. Even MAX * MAX fits in u64.
     fn finish_arithmetic(&mut self, op: &str) -> Result<()> {
@@ -470,18 +420,14 @@ impl Lower<'_> {
         self.slots = f.params.len() as u32;
         for (idx, (n, t)) in f.params.iter().enumerate() {
             let i = idx as u32;
-            self.locals.insert(n.clone(), (i, t.clone()));
+            self.locals.insert(n.clone(), i);
             if f.public {
                 self.push(I::LocalGet(i));
                 self.validate(t);
             }
         }
-        let mut done = false;
         let mut scopes = Vec::new();
         for s in &f.body {
-            if done {
-                return Err((s.at, "unreachable statement".into()));
-            }
             match s.op.as_str() {
                 "$if" => {
                     self.expr(&s.args[0])?;
@@ -496,22 +442,13 @@ impl Lower<'_> {
                     self.locals = scopes.pop().unwrap();
                     self.push(I::End);
                 }
-                "do" => self.typed(&s.args[0], "void").map(|_| self.push(I::Drop))?,
+                "do" => self.expr(&s.args[0]).map(|_| self.push(I::Drop))?,
                 "check" | "extend" | "delete" | "emit" => self.data_stmt(s)?,
                 "auth" => {
-                    self.effect(s.at)?;
-                    self.typed(&s.args[0], "Address")?;
+                    self.expr(&s.args[0])?;
                     if s.name == "scoped" {
                         self.host("vec_new");
                         for a in &s.args[1..] {
-                            if !self.func.params.iter().any(|(n, _)| n == &a.op)
-                                && !a.op.as_bytes()[0].is_ascii_digit()
-                            {
-                                return Err((
-                                    a.at,
-                                    "authorization scope requires inputs or literal numbers".into(),
-                                ));
-                            }
                             self.expr(a)?;
                             self.host("vec_push_back");
                         }
@@ -522,34 +459,25 @@ impl Lower<'_> {
                     self.push(I::Drop);
                 }
                 "write" => {
-                    self.effect(s.at)?;
                     let (value, args) = s.args.split_last().unwrap();
                     self.key(&s.name, args, s.at)?;
                     let st = &self.contract.storage[&s.name];
-                    self.typed(value, &st.ty)?;
+                    self.expr(value)?;
                     self.push(I::I64Const(st.class));
                     self.host("put_contract_data");
                     self.push(I::Drop);
                 }
                 "let" => {
-                    let t = self.expr(&s.args[0])?;
+                    self.expr(&s.args[0])?;
                     let i = self.slot();
-                    if self.locals.insert(s.name.clone(), (i, t)).is_some() {
-                        return Err((s.at, "duplicate binding".into()));
-                    }
+                    self.locals.insert(s.name.clone(), i);
                     self.push(I::LocalSet(i));
                 }
-                "return" => {
-                    self.typed(&s.args[0], &f.output)?;
-                    done = true;
-                }
+                "return" => self.expr(&s.args[0])?,
                 _ => unreachable!(),
             }
         }
-        if !done {
-            if f.output != "void" {
-                return Err((f.at, "missing return".into()));
-            }
+        if f.body.last().is_none_or(|s| s.op != "return") {
             self.push(I::I64Const(2));
         }
         self.push(I::End);
@@ -559,42 +487,37 @@ impl Lower<'_> {
 
 pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let c = &ir.contract;
-    fn count_ops(e: &Expr, counts: &mut BTreeMap<String, usize>) {
-        if e.info
-            .as_ref()
-            .is_some_and(|i| i.kind == crate::ir::Kind::Read)
-        {
-            *counts
-                .entry(format!("key:{}", e.args.len() + 1))
-                .or_default() += 1;
-        }
-        if e.info
-            .as_ref()
-            .is_some_and(|i| matches!(i.kind, crate::ir::Kind::Checked) && i.ty == "u32")
-        {
-            *counts.entry(e.op.clone()).or_default() += 1;
-        }
-        if e.info.as_ref().is_some_and(|i| i.ty == "i128") {
-            let key = match e.op.as_str() {
-                "+" | "-" | "*" | "/" => Some(format!("i128{}", e.op)),
-                "@mul_div" | "@mul_rem" => Some("product".into()),
+    fn count_ops(
+        e: &Expr,
+        counts: &mut BTreeMap<String, usize>,
+        records: &mut BTreeMap<String, usize>,
+    ) {
+        use crate::ir::Kind;
+        if let Some(info) = &e.info {
+            let key = match info.kind {
+                Kind::Read => Some(format!("key:{}", e.args.len() + 1)),
+                Kind::Construct => Some(e.op.clone()),
+                Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
+                Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
+                Kind::Builtin if matches!(e.op.as_str(), "@mul_div" | "@mul_rem") => {
+                    Some("product".into())
+                }
+                Kind::Fold if e.args[0].ty() == "Bytes" => {
+                    records.insert(info.ty.clone(), 0);
+                    None
+                }
                 _ => None,
             };
             if let Some(key) = key {
                 *counts.entry(key).or_default() += 1;
             }
         }
-        if e.info
-            .as_ref()
-            .is_some_and(|i| i.kind == crate::ir::Kind::Construct)
-        {
-            *counts.entry(e.op.clone()).or_default() += 1;
-        }
         for arg in &e.args {
-            count_ops(arg, counts);
+            count_ops(arg, counts, records);
         }
     }
     let mut arithmetic = BTreeMap::new();
+    let mut records = BTreeMap::new();
     for f in &c.functions {
         for stmt in &f.body {
             if matches!(stmt.op.as_str(), "write" | "extend" | "delete")
@@ -605,7 +528,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                     .or_default() += 1;
             }
             for expr in &stmt.args {
-                count_ops(expr, &mut arithmetic);
+                count_ops(expr, &mut arithmetic, &mut records);
             }
         }
     }
@@ -618,27 +541,6 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let mut literals = vec![];
     // Byte folds often retain the same parser state for many iterations.
     // Keep the last constructed accumulator and its fields in WASM memory.
-    let mut records = BTreeMap::new();
-    fn byte_folds(e: &Expr, records: &mut BTreeMap<String, usize>) {
-        if e.info
-            .as_ref()
-            .is_some_and(|i| i.kind == crate::ir::Kind::Fold)
-            && e.args[0].info.as_ref().unwrap().ty == "Bytes"
-        {
-            records.insert(e.info.as_ref().unwrap().ty.clone(), 0);
-        }
-        for arg in &e.args {
-            byte_folds(arg, records);
-        }
-    }
-    for expr in c
-        .functions
-        .iter()
-        .flat_map(|f| &f.body)
-        .flat_map(|s| &s.args)
-    {
-        byte_folds(expr, &mut records);
-    }
     records.retain(|name, offset| {
         if let Some(fields) = c.records.get(name)
             && (4..=32).contains(&fields.len())

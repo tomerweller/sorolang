@@ -152,7 +152,8 @@ impl Lower<'_> {
                 self.push(I::LocalGet(v));
             }
             "@wide" => {
-                let t = self.expr(&a[0])?;
+                self.expr(&a[0])?;
+                let t = a[0].ty();
                 if t == "u32" {
                     self.seq([
                         I::I64Const(32),
@@ -340,7 +341,8 @@ impl Lower<'_> {
                 self.push(I::End);
             }
             "@bytes" => {
-                if self.expr(&a[0])? == "String" {
+                self.expr(&a[0])?;
+                if a[0].ty() == "String" {
                     self.host("string_to_bytes")
                 }
             }
@@ -684,7 +686,8 @@ impl Lower<'_> {
     // Reject noncanonical y before it can be mapped into the base field.
     // Pairing still validates the point and its subgroup.
     fn negate_y(&mut self, point: &Expr) -> Result<()> {
-        let modulus = if self.expr(point)? == "Bytes64" {
+        self.expr(point)?;
+        let modulus = if point.ty() == "Bytes64" {
             "30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47"
         } else {
             "1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab"

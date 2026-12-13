@@ -1,14 +1,10 @@
 use super::*;
 
 impl Lower<'_> {
-    pub(super) fn external(&mut self, e: &Expr) -> Result<String> {
-        self.invoke(e, false)
-    }
-    pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) -> Result<String> {
+    pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) -> Result<()> {
         let (mode, name) = e.op.split_once(':').unwrap();
         let f = &self.contract.interfaces[name];
-        self.effect(e.at)?;
-        self.typed(&e.args[0], "Address")?;
+        self.expr(&e.args[0])?;
         self.symbol(&f.name, e.at)?;
         self.host("vec_new");
         for arg in &e.args[1..] {
@@ -21,7 +17,7 @@ impl Lower<'_> {
             self.push(I::LocalTee(result));
             self.validate(&f.output);
             self.push(I::LocalGet(result));
-            return Ok(f.output.clone());
+            return Ok(());
         }
         // A successful non-void result for a void interface is NOT a failed child.
         self.host("try_call");
@@ -42,7 +38,7 @@ impl Lower<'_> {
             ]);
             self.validate(&f.output);
             self.seq([I::LocalGet(result), I::End]);
-            return Ok(format!("Option<{}>", f.output));
+            return Ok(());
         }
         if !immediate_match {
             self.host("vec_new");
@@ -90,7 +86,7 @@ impl Lower<'_> {
         if !immediate_match {
             self.host("vec_push_back");
         }
-        Ok("Outcome".into())
+        Ok(())
     }
 
     // Sign-extend each i128 to i256. Even the largest product fits, and
@@ -102,7 +98,7 @@ impl Lower<'_> {
             .is_some_and(|&n| n >= 8)
         {
             for arg in &e.args {
-                self.typed(arg, "i128")?;
+                self.expr(arg)?;
             }
             self.ops.push(Op::Convert(Conversion::Signed(
                 e.op.chars().next().unwrap(),
@@ -110,7 +106,7 @@ impl Lower<'_> {
             return Ok(());
         }
         for arg in &e.args {
-            self.typed(arg, "i128")?;
+            self.expr(arg)?;
             self.ops.push(Op::Convert(Conversion::Widen));
         }
         if e.op == "@sqrt" {

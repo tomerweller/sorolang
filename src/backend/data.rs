@@ -231,13 +231,12 @@ impl Lower<'_> {
     pub(super) fn data_stmt(&mut self, s: &Stmt) -> Result<()> {
         let a = &s.args;
         if s.op == "check" {
-            self.typed(&a[0], "bool")?;
+            self.expr(&a[0])?;
             self.seq([I::I64Eqz, I::If(BlockType::Empty)]);
             self.fail(&s.name, s.at)?;
             self.push(I::End);
             return Ok(());
         }
-        self.effect(s.at)?;
         match s.op.as_str() {
             "emit" => {
                 let (payload, topics) = a.split_last().unwrap();
@@ -261,14 +260,11 @@ impl Lower<'_> {
                 } else {
                     self.key(&s.name, args, s.at)?;
                     let st = &self.contract.storage[&s.name];
-                    if st.class == 2 {
-                        return Err((s.at, "use extend instance".into()));
-                    }
                     self.push(I::I64Const(st.class));
                     "extend_contract_data_ttl"
                 };
                 for arg in ttl {
-                    self.typed(arg, "u32")?
+                    self.expr(arg)?
                 }
                 self.host(host);
             }
@@ -277,64 +273,55 @@ impl Lower<'_> {
         self.push(I::Drop);
         Ok(())
     }
-    pub(super) fn data_expr(&mut self, e: &Expr) -> Result<Option<String>> {
+    pub(super) fn data_expr(&mut self, e: &Expr) -> Result<bool> {
         let a = &e.args;
         let op = e.op.as_str();
-        let t = match op {
+        match op {
             _ if op.starts_with('\'') => {
                 self.symbol(&op[1..op.len() - 1], e.at)?;
-                "Symbol"
             }
             _ if op.starts_with('"') => {
                 self.literal(&op[1..op.len() - 1], "string_new_from_linear_memory");
-                "String"
             }
             "!" => {
-                self.typed(&a[0], "bool")?;
+                self.expr(&a[0])?;
                 self.seq([I::I64Eqz, I::I64ExtendI32U]);
-                "bool"
             }
             "if:" | "&&" | "||" => {
-                self.typed(&a[0], "bool")?;
+                self.expr(&a[0])?;
                 self.seq([I::I32WrapI64, I::If(BlockType::Result(I64))]);
-                let t = if op == "||" {
+                if op == "||" {
                     self.push(I::I64Const(1));
-                    "bool".into()
                 } else {
                     self.expr(&a[1])?
                 };
                 self.push(I::Else);
                 if op == "&&" {
-                    expect(&t, "bool", e.at)?;
                     self.push(I::I64Const(0))
                 } else {
-                    self.typed(a.last().unwrap(), &t)?
+                    self.expr(a.last().unwrap())?
                 }
                 self.push(I::End);
-                return Ok(Some(t));
+                return Ok(true);
             }
             "==" | "!=" | "<" | ">" | "<=" | ">=" => {
-                let t = self.expr(&a[0])?;
-                self.typed(&a[1], &t)?;
-                self.compare(&t, op);
+                self.expr(&a[0])?;
+                self.expr(&a[1])?;
+                self.compare(a[0].ty(), op);
                 self.push(I::I64ExtendI32U);
-                "bool"
             }
             "match:" => {
                 // A nonescaping receipt needs neither a host vector nor symbol allocation.
                 let direct = matches!(a[0].info.as_ref().unwrap().kind, crate::ir::Kind::TryCall);
-                let t = if direct {
+                let t = a[0].ty();
+                if direct {
                     self.invoke(&a[0], true)?
                 } else {
                     self.expr(&a[0])?
                 };
-                let variants = self
-                    .contract
-                    .variants(&t)
-                    .ok_or((e.at, "match needs an enum or union".into()))?;
-                let mut left = variants.clone();
+                let variants = self.contract.variants(t).unwrap();
                 let tag = self.slot();
-                let union = if let Some(Schema::Union(cases)) = self.contract.schemas.get(&t) {
+                let union = if let Some(Schema::Union(cases)) = self.contract.schemas.get(t) {
                     let value = self.slot();
                     self.push(I::LocalTee(value));
                     Some((value, cases))
@@ -346,13 +333,7 @@ impl Lower<'_> {
                     self.host("vec_get");
                 }
                 self.push(I::LocalSet(tag));
-                let mut result: Option<String> = None;
                 for arm in &a[1..] {
-                    let i = left
-                        .iter()
-                        .position(|n| n == &arm.op)
-                        .ok_or((arm.at, "unknown or repeated variant".into()))?;
-                    left.remove(i);
                     self.push(I::LocalGet(tag));
                     if direct {
                         let index = variants.iter().position(|name| name == &arm.op).unwrap();
@@ -376,30 +357,22 @@ impl Lower<'_> {
                             if let Some(binding) = arm.args.get(i + 1) {
                                 let slot = self.slot();
                                 self.push(I::LocalTee(slot));
-                                self.locals
-                                    .insert(binding.op.clone(), (slot, field.clone()));
+                                self.locals.insert(binding.op.clone(), slot);
                             }
                             self.validate(field);
                         }
                     }
-                    let ty = self.expr(&arm.args[0])?;
+                    self.expr(&arm.args[0])?;
                     for binding in &arm.args[1..] {
                         self.locals.remove(&binding.op);
                     }
-                    if let Some(ref prev) = result {
-                        expect(&ty, prev, arm.at)?
-                    }
-                    result = Some(ty);
                     self.push(I::Else);
-                }
-                if !left.is_empty() {
-                    return Err((e.at, format!("missing variants: {}", left.join(", "))));
                 }
                 self.push(I::Unreachable);
                 for _ in &a[1..] {
                     self.push(I::End)
                 }
-                return Ok(result);
+                return Ok(true);
             }
             _ if op.starts_with('.') => {
                 let field = &op[1..];
@@ -412,7 +385,7 @@ impl Lower<'_> {
                         self.expr(value)?;
                         self.host("vec_push_back");
                     }
-                    return Ok(Some(base.op.clone()));
+                    return Ok(true);
                 }
                 if let Some(Schema::Numeric(variants)) = self.contract.schemas.get(&base.op) {
                     let (_, value) = variants
@@ -420,27 +393,20 @@ impl Lower<'_> {
                         .find(|(n, _)| n == field)
                         .ok_or((e.at, "unknown numeric variant".into()))?;
                     self.push(I::I64Const((i64::from(*value) << 32) | 4));
-                    return Ok(Some(base.op.clone()));
+                    return Ok(true);
                 }
-                if let Some(variants) = self.contract.enums.get(&base.op) {
-                    if !variants.iter().any(|v| v == field) {
-                        return Err((e.at, "unknown variant".into()));
-                    }
+                if self.contract.enums.contains_key(&base.op) {
                     self.host("vec_new");
                     self.symbol(field, e.at)?;
                     self.host("vec_push_back");
-                    return Ok(Some(base.op.clone()));
+                    return Ok(true);
                 }
-                let record = self.expr(base)?;
-                let (_, t) = self
-                    .contract
-                    .records
-                    .get(&record)
-                    .and_then(|fields| fields.iter().find(|(f, _)| f == field))
-                    .ok_or((e.at, "unknown field".into()))?;
+                self.expr(base)?;
+                let record = base.ty();
+                let t = e.ty();
                 let source = match self.ops.last() {
                     Some(Op::Wasm(I::LocalGet(index)))
-                        if self.locals.values().any(|(i, _)| i == index)
+                        if self.locals.values().any(|i| i == index)
                             || self.fields.values().any(|(i, _)| i == index) =>
                     {
                         Some((*index, field.to_owned()))
@@ -452,12 +418,12 @@ impl Lower<'_> {
                 {
                     self.ops.pop();
                     self.push(I::LocalGet(cached));
-                    return Ok(Some(t.clone()));
+                    return Ok(true);
                 }
-                let cache = self.records.get(&record).copied();
+                let cache = self.records.get(record).copied();
                 if let Some(pos) = cache {
                     let map = self.slot();
-                    let index = self.contract.records[&record]
+                    let index = self.contract.records[record]
                         .iter()
                         .filter(|(f, _)| f.as_str() < field)
                         .count();
@@ -491,13 +457,10 @@ impl Lower<'_> {
                 if let Some(key) = source {
                     self.fields.insert(key, (slot, self.depth));
                 }
-                return Ok(Some(t.clone()));
+                return Ok(true);
             }
             _ if op.starts_with('@') && self.contract.records.contains_key(&op[1..]) => {
                 let fields = &self.contract.records[&op[1..]];
-                if fields.len() != a.len() {
-                    return Err((e.at, "wrong field count".into()));
-                }
                 if fields.len() >= 4
                     && fields.len() <= 32
                     && !op.starts_with("@$event_")
@@ -513,7 +476,7 @@ impl Lower<'_> {
                         .position(|name| name == &op[1..])
                         .unwrap();
                     self.ops.push(Op::Convert(Conversion::Record(index)));
-                    return Ok(Some(op[1..].into()));
+                    return Ok(true);
                 }
                 self.host("map_new");
                 for ((field, t), arg) in fields.iter().zip(a) {
@@ -525,7 +488,7 @@ impl Lower<'_> {
                         let map = self.slot();
                         let value = self.slot();
                         self.push(I::LocalSet(map));
-                        self.typed(arg, t)?;
+                        self.expr(arg)?;
                         self.seq([
                             I::LocalTee(value),
                             I::I64Const(2),
@@ -540,13 +503,12 @@ impl Lower<'_> {
                         continue;
                     }
                     self.symbol(field, e.at)?;
-                    self.typed(arg, t)?;
+                    self.expr(arg)?;
                     self.host("map_put");
                 }
-                &op[1..]
             }
-            _ => return Ok(None),
+            _ => return Ok(false),
         };
-        Ok(Some(t.to_string()))
+        Ok(true)
     }
 }

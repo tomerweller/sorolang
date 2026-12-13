@@ -32,6 +32,11 @@ pub struct Info {
     pub ty: String,
     pub kind: Kind,
 }
+impl Expr {
+    pub fn ty(&self) -> &str {
+        &self.info.as_ref().expect("checked expression").ty
+    }
+}
 pub struct Typed {
     pub contract: Contract,
     pub order: Vec<String>,
@@ -203,6 +208,9 @@ impl Checker<'_> {
                 let (key, ttl) = a.split_at_mut(count);
                 if n != "instance" || !key.is_empty() {
                     self.key(n, key, at)?;
+                    if self.c.storage[n].class == 2 {
+                        return Err((at, "use extend instance".into()));
+                    }
                 }
                 for arg in ttl {
                     self.typed(arg, "u32")?
@@ -368,6 +376,13 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         }
         if !done && f.output != "void" {
             return Err((f.at, "missing return".into()));
+        }
+        if f.view
+            && c.functions
+                .iter()
+                .any(|g| !g.view && checker.calls.contains(&g.name))
+        {
+            return Err((f.at, "view cannot call a non-view function".into()));
         }
         graph.insert(f.name.clone(), (checker.effects, checker.calls));
         bodies.push(body);
