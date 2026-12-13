@@ -6,8 +6,6 @@ Soro is a small, statically typed language for writing smart contracts on Stella
 
 > **Experimental:** Soro targets Soroban protocol 30 by default. It has not been audited for production use.
 
-Updating an existing project? Follow the [syntax migration guide](https://tomerweller.com/sorolang/migration/) for contracts, packages and companion tests.
-
 ## Soro vs. Rust
 
 <!-- benchmarks -->

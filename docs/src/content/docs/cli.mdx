@@ -27,7 +27,7 @@ soro build examples/counter/counter.soro --out target/counter.wasm
 `soro new DIR` fails if the directory already exists. Project dependencies are [local files](/language/modules/#package-imports).
 Pass the contract file to `soro test`. [No test blocks](/testing/#test-discovery) is an error.
 
-`soro fmt` reindents the entry file and splits statements separated by semicolons on the same line. It leaves semicolons inside strings and comments alone. It checks that the original and formatted sources compile to identical WASM before writing. [Migrate old syntax](/migration/) first.
+`soro fmt` reindents the file and splits semicolon-separated statements onto separate lines. It writes the result only if the compiled WASM is identical.
 
 ## Formal verification
 
