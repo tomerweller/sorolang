@@ -1,0 +1,10 @@
+contract Events {
+    instance count: u32 key 'COUNTER'
+
+    pub fn increment() -> u32 {
+        let next = (count ?? 0) + 1
+        count = next
+        emit(topics: ['COUNTER', 'increment'], data: next)
+        return next
+    }
+}

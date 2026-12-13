@@ -1,0 +1,5 @@
+contract Hello {
+    pub view fn hello(to: String) -> Vec<String> {
+        return vec("Hello", to)
+    }
+}

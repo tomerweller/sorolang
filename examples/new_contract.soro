@@ -1,0 +1,17 @@
+contract New {
+    instance owner: Address key ['Admin']
+    instance next_owner: Address key ['NewAdmin']
+    init(admin: Address) { owner = admin next_owner = admin }
+    pub view fn version() -> u32 { return 2 }
+    pub view fn new_v2_fn() -> u32 { return 1010101 }
+    pub fn handle_upgrade() {
+        let admin = require owner else trap
+        auth admin
+        next_owner = next_owner ?? admin
+    }
+    pub fn upgrade(new_wasm_hash: Bytes32) {
+        let admin = require next_owner else trap
+        auth admin
+        upgrade(new_wasm_hash)
+    }
+}

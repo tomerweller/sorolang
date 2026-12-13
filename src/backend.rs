@@ -3,10 +3,28 @@ use soroban_env_common::{meta, xdr::*};
 use std::collections::BTreeMap;
 use wasm_encoder::{Instruction as I, ValType::I64, *};
 
+mod builtins;
 mod calls;
 mod data;
 fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
     Ok(match name {
+        "AmountMap" => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
+            key_type: Box::new(ScSpecTypeDef::Address),
+            value_type: Box::new(ScSpecTypeDef::I128),
+        })),
+        "Unit" => ScSpecTypeDef::Void,
+        "Val" => ScSpecTypeDef::Val,
+        "u64" => ScSpecTypeDef::U64,
+        "i32" => ScSpecTypeDef::I32,
+        "Pair" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
+            value_types: vec![ScSpecTypeDef::I128; 2].try_into().unwrap(),
+        })),
+        "Bytes32" | "Bytes64" => ScSpecTypeDef::BytesN(ScSpecTypeBytesN {
+            n: if name == "Bytes32" { 32 } else { 64 },
+        }),
+        _ if crate::ir::element(name).is_some() => ScSpecTypeDef::Vec(Box::new(ScSpecTypeVec {
+            element_type: Box::new(ty(c, crate::ir::element(name).unwrap(), at)?),
+        })),
         "u32" => ScSpecTypeDef::U32,
         "i128" => ScSpecTypeDef::I128,
         "MuxedAddress" => ScSpecTypeDef::MuxedAddress,
@@ -108,11 +126,12 @@ impl Lower<'_> {
         if args.len() != st.indices.len() {
             return Err((at, "storage key arity mismatch".into()));
         }
-        if !args.is_empty() {
+        let tagged = st.key.starts_with('#') || !args.is_empty();
+        if tagged {
             self.host("vec_new")
         }
-        self.symbol(&st.key, at)?;
-        if !args.is_empty() {
+        self.symbol(st.key.trim_start_matches('#'), at)?;
+        if tagged {
             self.host("vec_push_back");
             for (arg, t) in args.iter().zip(&st.indices) {
                 self.typed(arg, t)?;
@@ -138,6 +157,23 @@ impl Lower<'_> {
     }
     fn validate(&mut self, t: &str) {
         match t {
+            "AmountMap" => self.tags(76, 76),
+            "Val" => {
+                self.push(I::Drop);
+                return;
+            }
+            "i32" => self.seq([I::I32WrapI64, I::I32Const(5), I::I32Ne]),
+            "u64" => self.tags(6, 64),
+            "Unit" => self.seq([I::I64Const(2), I::I64Ne]),
+            "Pair" => self.tags(75, 75),
+            _ if crate::ir::element(t).is_some() => self.tags(75, 75),
+            "Bytes32" | "Bytes64" => {
+                self.host("bytes_len");
+                self.seq([
+                    I::I64Const(((if t == "Bytes32" { 32i64 } else { 64 }) << 32) | 4),
+                    I::I64Ne,
+                ])
+            }
             "u32" => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
             "bool" => self.seq([I::I64Const(1), I::I64GtU]),
             "i128" => self.tags(11, 69),
@@ -172,6 +208,10 @@ impl Lower<'_> {
         use crate::ir::Kind;
         let info = e.info.as_ref().unwrap();
         match info.kind {
+            Kind::Builtin | Kind::Fold => {
+                self.builtin(e)?;
+                return Ok(info.ty.clone());
+            }
             Kind::Call | Kind::TryCall => return self.external(e),
             Kind::Checked if info.ty == "i128" => {
                 self.wide(e)?;

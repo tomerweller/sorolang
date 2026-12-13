@@ -1,0 +1,179 @@
+use super::*;
+
+impl Lower<'_> {
+    pub(super) fn builtin(&mut self, e: &Expr) -> Result<()> {
+        let a = &e.args;
+        match e.op.as_str() {
+            "@empty_map" => self.host("map_new"),
+            "@put" => {
+                for arg in a {
+                    self.expr(arg)?;
+                }
+                self.host("map_put")
+            }
+            "@lookup" => {
+                let (m, k, d) = (self.slot(), self.slot(), self.slot());
+                for (arg, slot) in a.iter().zip([m, k, d]) {
+                    self.expr(arg)?;
+                    self.push(I::LocalSet(slot));
+                }
+                self.seq([I::LocalGet(m), I::LocalGet(k)]);
+                self.host("map_has");
+                self.seq([
+                    I::I32WrapI64,
+                    I::If(BlockType::Result(I64)),
+                    I::LocalGet(m),
+                    I::LocalGet(k),
+                ]);
+                self.host("map_get");
+                self.seq([I::Else, I::LocalGet(d), I::End]);
+            }
+            n if n.starts_with("@decode$") => {
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.push(I::LocalTee(v));
+                self.validate(&e.info.as_ref().unwrap().ty);
+                self.push(I::LocalGet(v))
+            }
+            "ledger_timestamp" => self.host("get_ledger_timestamp"),
+            "unit" => self.push(I::I64Const(2)),
+            "@vec" | "@pair" => {
+                self.host("vec_new");
+                for arg in a {
+                    self.expr(arg)?;
+                    self.host("vec_push_back")
+                }
+            }
+            "@present" => {
+                let name = a[0].op.trim_start_matches('#');
+                self.key(name, &a[0].args, e.at)?;
+                self.push(I::I64Const(self.contract.storage[name].class));
+                self.host("has_contract_data");
+            }
+            "@sqrt" => self.wide(e)?,
+            "@fold" => {
+                let (items, acc, index) = (self.slot(), self.slot(), self.slot());
+                self.expr(&a[0])?;
+                self.push(I::LocalSet(items));
+                self.expr(&a[1])?;
+                self.seq([
+                    I::LocalSet(acc),
+                    I::I64Const(4),
+                    I::LocalSet(index),
+                    I::Block(BlockType::Empty),
+                    I::Loop(BlockType::Empty),
+                    I::LocalGet(index),
+                    I::LocalGet(items),
+                ]);
+                self.host("vec_len");
+                self.seq([
+                    I::I64GeU,
+                    I::BrIf(1),
+                    I::LocalGet(acc),
+                    I::LocalGet(items),
+                    I::LocalGet(index),
+                ]);
+                self.host("vec_get");
+                let item = self.slot();
+                self.push(I::LocalTee(item));
+                self.validate(crate::ir::element(&a[0].info.as_ref().unwrap().ty).unwrap());
+                self.seq([I::LocalGet(item), I::LocalGet(index)]);
+                let idx = self
+                    .contract
+                    .functions
+                    .iter()
+                    .position(|f| f.name == a[2].op)
+                    .unwrap();
+                self.ops.push(Op::LocalCall(idx as u32));
+                self.seq([
+                    I::LocalSet(acc),
+                    I::LocalGet(index),
+                    I::I64Const(1 << 32),
+                    I::I64Add,
+                    I::LocalSet(index),
+                    I::Br(0),
+                    I::End,
+                    I::End,
+                    I::LocalGet(acc),
+                ]);
+            }
+            n if n.ends_with("i32") => {
+                let v = n[..n.len() - 3].parse::<i32>().unwrap();
+                self.push(I::I64Const(((v as i64) << 32) | 5))
+            }
+            op => {
+                if op == "@deploy" {
+                    self.host("get_current_contract_address")
+                }
+                for arg in a {
+                    self.expr(arg)?;
+                }
+                self.host(match op {
+                    "@get" => "vec_get",
+                    "@remove" => "vec_del",
+                    "@len" => "vec_len",
+                    "@contains" => "vec_first_index_of",
+                    "@deploy" => "create_contract_with_constructor",
+                    "@upgrade" => "update_current_contract_wasm",
+                    "@verify_ed25519" => "verify_sig_ed25519",
+                    _ => unreachable!(),
+                });
+                if op == "@contains" {
+                    self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U])
+                }
+                if op == "@get" {
+                    let v = self.slot();
+                    self.push(I::LocalTee(v));
+                    self.validate(&e.info.as_ref().unwrap().ty);
+                    self.push(I::LocalGet(v));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // floor(sqrt(n)): greedily set each of the 64 possible result bits once.
+    pub(super) fn sqrt_wide(&mut self) {
+        let (n, root, bit, trial) = (self.slot(), self.slot(), self.slot(), self.slot());
+        self.seq([I::LocalTee(n), I::I64Const(13)]);
+        self.compare("i256", "<");
+        self.trap_if();
+        self.seq([
+            I::I64Const(i64::MIN),
+            I::LocalSet(bit),
+            I::Loop(BlockType::Empty),
+            I::I64Const(0),
+            I::I64Const(0),
+            I::I64Const(0),
+            I::LocalGet(root),
+            I::LocalGet(bit),
+            I::I64Or,
+        ]);
+        self.host("obj_from_i256_pieces");
+        self.seq([I::LocalTee(trial), I::LocalGet(trial)]);
+        self.host("i256_mul");
+        self.push(I::LocalGet(n));
+        self.compare("i256", "<=");
+        self.seq([
+            I::If(BlockType::Empty),
+            I::LocalGet(root),
+            I::LocalGet(bit),
+            I::I64Or,
+            I::LocalSet(root),
+            I::End,
+            I::LocalGet(bit),
+            I::I64Const(1),
+            I::I64ShrU,
+            I::LocalTee(bit),
+            I::I64Const(0),
+            I::I64Ne,
+            I::BrIf(0),
+            I::End,
+            I::I64Const(0),
+            I::I64Const(0),
+            I::I64Const(0),
+            I::LocalGet(root),
+        ]);
+        self.host("obj_from_i256_pieces");
+    }
+}

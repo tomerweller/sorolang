@@ -4,6 +4,7 @@ contract Counter {
     pub fn increment() -> u32 {
         let next = (count ?? 0) + 1
         count = next
+        extend instance(threshold: 50, to: 100)
         return next
     }
 }

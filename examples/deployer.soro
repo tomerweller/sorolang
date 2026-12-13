@@ -1,0 +1,9 @@
+contract Deployer {
+    instance owner: Address key 'admin'
+    init(admin: Address) { owner = admin }
+    pub fn deploy(wasm_hash: Bytes32, salt: Bytes32, constructor_args: Vec<Val>) -> Address {
+        let admin = require owner else trap
+        auth admin
+        return deploy(wasm_hash, salt, constructor_args)
+    }
+}

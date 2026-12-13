@@ -136,6 +136,16 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         Ok(s.into())
     }
+    fn type_name(&mut self) -> Result<String> {
+        let n = self.ident()?;
+        if n == "Vec" {
+            self.need("<")?;
+            let inner = self.ident()?;
+            self.need(">")?;
+            return Ok(format!("Vec<{inner}>"));
+        }
+        Ok(n)
+    }
     fn params(&mut self) -> Result<Vec<(String, String)>> {
         let mut items = vec![];
         self.need("(")?;
@@ -147,7 +157,7 @@ impl<'a> Parser<'a> {
                     return Err((at, "duplicate parameter".into()));
                 }
                 self.need(":")?;
-                items.push((name, self.ident()?));
+                items.push((name, self.type_name()?));
                 if self.eat(")") {
                     break;
                 }
@@ -222,7 +232,7 @@ impl<'a> Parser<'a> {
                     let name = self.ident()?;
                     let params = self.params()?;
                     let output = if self.eat("->") {
-                        self.ident()?
+                        self.type_name()?
                     } else {
                         "void".into()
                     };
@@ -288,7 +298,7 @@ impl<'a> Parser<'a> {
                     }
                     let t = if record {
                         self.need(":")?;
-                        self.ident()?
+                        self.type_name()?
                     } else {
                         String::new()
                     };
@@ -322,14 +332,24 @@ impl<'a> Parser<'a> {
                     }
                 }
                 self.need(":")?;
-                let ty = self.ident()?;
+                let ty = self.type_name()?;
                 let key = if self.eat("key") {
+                    let tagged = self.eat("[");
                     let k = self.token();
                     if !k.starts_with('\'') {
                         return Err((self.at(), "expected symbol key".into()));
                     }
                     self.pos += 1;
-                    k[1..k.len() - 1].to_string()
+                    let key = &k[1..k.len() - 1];
+                    if tagged {
+                        self.need("]")?;
+                        if !indices.is_empty() {
+                            return Err((at, "indexed keys already use vectors".into()));
+                        }
+                        format!("#{key}")
+                    } else {
+                        key.into()
+                    }
                 } else {
                     name.clone()
                 };
@@ -362,7 +382,9 @@ impl<'a> Parser<'a> {
                 self.need("fn")?;
                 self.ident()?
             };
-            if (!init && name.starts_with("__")) || c.functions.iter().any(|f| f.name == name) {
+            if (!init && name.starts_with("__") && name != "__check_auth")
+                || c.functions.iter().any(|f| f.name == name)
+            {
                 return Err((at, "duplicate or reserved function name".into()));
             }
             let generic = if self.eat("<") {
@@ -382,7 +404,7 @@ impl<'a> Parser<'a> {
                 if init {
                     return Err((at, "constructor must not return a value".into()));
                 }
-                self.ident()?
+                self.type_name()?
             } else {
                 "void".into()
             };

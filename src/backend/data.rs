@@ -63,7 +63,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
 
 impl Lower<'_> {
     // obj_cmp requires at least one host object. Small values compare inline.
-    fn compare(&mut self, t: &str, op: &str) {
+    pub(super) fn compare(&mut self, t: &str, op: &str) {
         let signed = match op {
             "==" => I::I64Eq,
             "!=" => I::I64Ne,
@@ -82,7 +82,7 @@ impl Lower<'_> {
             });
             return;
         }
-        let mixed = matches!(t, "Symbol" | "i128" | "u64");
+        let mixed = matches!(t, "Symbol" | "i128" | "u64" | "i256");
         if mixed {
             let (r, l) = (self.slot(), self.slot());
             self.seq([
@@ -130,6 +130,10 @@ impl Lower<'_> {
         ]);
     }
     pub(super) fn fail(&mut self, name: &str, at: usize) -> Result<()> {
+        if name == "trap" {
+            self.push(I::Unreachable);
+            return Ok(());
+        }
         let code = self
             .contract
             .errors

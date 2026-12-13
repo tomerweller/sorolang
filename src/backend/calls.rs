@@ -90,13 +90,17 @@ impl Lower<'_> {
             self.host("obj_from_i256_pieces");
             self.push(I::End);
         }
-        self.host(match e.op.as_str() {
-            "+" => "i256_add",
-            "-" => "i256_sub",
-            "*" => "i256_mul",
-            "/" => "i256_div",
-            _ => unreachable!(),
-        });
+        if e.op == "@sqrt" {
+            self.sqrt_wide();
+        } else {
+            self.host(match e.op.as_str() {
+                "+" => "i256_add",
+                "-" => "i256_sub",
+                "*" => "i256_mul",
+                "/" => "i256_div",
+                _ => unreachable!(),
+            });
+        }
         self.seq([
             I::LocalTee(value),
             I::I64Const(255),

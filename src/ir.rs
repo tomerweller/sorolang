@@ -4,6 +4,8 @@ use std::collections::{BTreeMap as Map, BTreeSet as Set};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
+    Builtin,
+    Fold,
     Call,
     TryCall,
     Value,
@@ -62,6 +64,10 @@ fn mark(e: &mut Expr, kind: Kind, ty: &str) {
 }
 impl Checker<'_> {
     fn error(&mut self, n: &str, at: usize) -> Result<()> {
+        if n == "trap" {
+            self.effects.insert("trap:explicit".into());
+            return Ok(());
+        }
         if !self.c.errors.contains_key(n) {
             return Err((at, format!("unknown error `{n}`")));
         }
@@ -101,8 +107,113 @@ impl Checker<'_> {
         let at = e.at;
         let op = e.op.as_str();
         let (kind, t) = match op {
+            "@empty_map" if a.is_empty() => (Builtin, "AmountMap".into()),
+            "@lookup" | "@put" if a.len() == 3 => {
+                self.typed(&mut a[0], "AmountMap")?;
+                self.typed(&mut a[1], "Address")?;
+                self.typed(&mut a[2], "i128")?;
+                (
+                    Builtin,
+                    if op == "@put" { "AmountMap" } else { "i128" }.into(),
+                )
+            }
+            _ if op.starts_with("@decode$") && a.len() == 1 => {
+                let t = &op[8..];
+                if !matches!(t, "Symbol" | "i128" | "Values") && !self.c.records.contains_key(t) {
+                    return Err((at, "unsupported decode target".into()));
+                }
+                self.typed(&mut a[0], "Val")?;
+                self.effects.insert("trap:decode".into());
+                (Builtin, if t == "Values" { "Vec<Val>" } else { t }.into())
+            }
+            "ledger_timestamp" => {
+                self.effects.insert("read:timestamp".into());
+                (Builtin, "u64".into())
+            }
+            "unit" => (Builtin, "Unit".into()),
+            "@present" if a.len() == 1 => {
+                let n = a[0].op.trim_start_matches('#').to_owned();
+                let t = self.key(&n, &mut a[0].args, at)?;
+                mark(&mut a[0], Read, &format!("Option<{t}>"));
+                self.effects.insert(format!("read:{n}"));
+                (Builtin, "bool".into())
+            }
+            "@fold" if a.len() == 3 => {
+                let vec = self.expr(&mut a[0])?;
+                let elem = element(&vec).ok_or((at, "expected vector".into()))?;
+                let acc = self.expr(&mut a[1])?;
+                let step = self
+                    .c
+                    .functions
+                    .iter()
+                    .find(|f| {
+                        f.name == a[2].op && a[2].args.is_empty() && f.name != "__constructor"
+                    })
+                    .ok_or((at, "expected step function".into()))?;
+                if step
+                    .params
+                    .iter()
+                    .map(|p| p.1.as_str())
+                    .ne([acc.as_str(), elem, "u32"])
+                    || step.output != acc
+                {
+                    return Err((
+                        at,
+                        "fold step must take (accumulator, item, index) and return accumulator"
+                            .into(),
+                    ));
+                }
+                self.calls.insert(step.name.clone());
+                mark(&mut a[2], LocalCall, &acc);
+                (Fold, acc)
+            }
+            "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@upgrade" | "@deploy"
+            | "@sqrt" | "@pair" | "@verify_ed25519" => {
+                let types = a
+                    .iter_mut()
+                    .map(|arg| self.expr(arg))
+                    .collect::<Result<Vec<_>>>()?;
+                let names = types.iter().map(String::as_str).collect::<Vec<_>>();
+                let t = match (op, names.as_slice()) {
+                    ("@vec", [first, ..]) if names.iter().all(|s| s == first) => {
+                        format!("Vec<{first}>")
+                    }
+                    ("@len", [v]) if element(v).is_some() => "u32".into(),
+                    ("@contains", [v, t]) if element(v) == Some(*t) => "bool".into(),
+                    ("@get", [v, "u32"]) if element(v).is_some() => element(v).unwrap().into(),
+                    ("@remove", [v, "u32"]) if element(v).is_some() => v.to_string(),
+                    ("@upgrade", ["Bytes32"]) => {
+                        self.effects.insert("upgrade".into());
+                        "void".into()
+                    }
+                    ("@deploy", ["Bytes32", "Bytes32", "Vec<Val>"]) => {
+                        self.effects.insert("deploy".into());
+                        "Address".into()
+                    }
+                    ("@verify_ed25519", ["Bytes32", "Bytes32", "Bytes64"]) => {
+                        self.effects.insert("trap:signature".into());
+                        "void".into()
+                    }
+                    ("@pair", ["i128", "i128"]) => "Pair".into(),
+                    ("@sqrt", ["i128"]) => {
+                        self.effects.insert("trap:arithmetic".into());
+                        "i128".into()
+                    }
+                    _ => return Err((at, format!("invalid arguments for {op}"))),
+                };
+                (Builtin, t)
+            }
+            _ if op.ends_with("i32") && op.as_bytes()[0].is_ascii_digit() => {
+                op[..op.len() - 3]
+                    .parse::<i32>()
+                    .map_err(|_| (at, "invalid i32 literal".into()))?;
+                (Builtin, "i32".into())
+            }
             "self" => (Value, "Address".into()),
-            "ledger_sequence" => (Value, "u32".into()),
+            "ledger_sequence" => {
+                self.effects.insert("read:sequence".into());
+                (Value, "u32".into())
+            }
             "@tuple" => {
                 for arg in a {
                     self.expr(arg)?;
@@ -348,6 +459,9 @@ impl Checker<'_> {
     }
 }
 
+pub fn element(t: &str) -> Option<&str> {
+    t.strip_prefix("Vec<")?.strip_suffix('>')
+}
 pub fn check(mut c: Contract) -> Result<Typed> {
     if c.enums.contains_key("Outcome") || c.records.contains_key("Outcome") {
         return Err((0, "reserved type Outcome".into()));
@@ -361,6 +475,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         );
     }
     let valid = |t: &str| {
+        let t = element(t).unwrap_or(t);
         matches!(
             t,
             "u32"
@@ -371,6 +486,14 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 | "i128"
                 | "MuxedAddress"
                 | "OptionalId"
+                | "u64"
+                | "Unit"
+                | "i32"
+                | "Bytes32"
+                | "Bytes64"
+                | "Val"
+                | "Pair"
+                | "AmountMap"
         ) || c.records.contains_key(t)
             || c.enums.contains_key(t)
     };
