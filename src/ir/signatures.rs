@@ -17,6 +17,7 @@ macro_rules! operations {
 }
 operations! {
     AsU128 => "@as_u128",
+    AsI128 => "@as_i128",
     AsU64 => "@as_u64",
     AuthorizeCalls => "@authorize_calls",
     Base64url32 => "@base64url32",
@@ -42,6 +43,7 @@ operations! {
     DelegatedSigners => "@delegated_signers",
     Deploy => "@host::deploy",
     DeployedAddress => "@deployed_address",
+    ContractId => "@contract_id",
     EmptyBytes => "@empty_bytes",
     EmptyMap => "@empty_map",
     EmptyVec => "@empty_vec",
@@ -146,7 +148,9 @@ pub(super) fn signature(op: B) -> Option<Signature> {
             Some("call:dynamic"),
         ),
         B::DeployedAddress => (&["Bytes32"], "Address", None),
+        B::ContractId => (&["Address", "Bytes32"], "Address", None),
         B::AsU128 => (&["i128"], "u128", arithmetic),
+        B::AsI128 => (&["u128"], "i128", arithmetic),
         B::AsU64 => (&["i128"], "u64", arithmetic),
         B::LeadingZeros => (&["u32"], "u32", None),
         B::BitOr | B::BitAnd => (&["u32", "u32"], "u32", None),

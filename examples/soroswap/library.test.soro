@@ -1,0 +1,51 @@
+test "quote" {
+    assert quote(1i128,100i128,200i128) == 2i128
+    assert quote(2i128,200i128,100i128) == 1i128
+    assert env::fails(quote(0i128,1i128,1i128)) == env::error(301)
+    assert env::fails(quote(1i128,0i128,1i128)) == env::error(302)
+    assert env::fails(quote(1i128,1i128,0i128)) == env::error(302)
+    assert env::fails(quote(170141183460469231731687303715884105727i128,2i128,2i128)) == env::error(302)
+}
+test "get_amount_out" {
+    assert get_amount_out(2i128,100i128,100i128) == 0i128
+    assert get_amount_out(3i128,100i128,100i128) == 1i128
+    assert get_amount_out(4i128,100i128,100i128) == 2i128
+    assert get_amount_out(2i128,1001i128,1001i128) == 0i128
+    assert get_amount_out(3i128,1001i128,1001i128) == 1i128
+    assert env::fails(get_amount_out(0i128,1i128,1i128)) == env::error(303)
+    assert env::fails(get_amount_out(1i128,0i128,1i128)) == env::error(302)
+    assert env::fails(get_amount_out(1i128,1i128,0i128)) == env::error(302)
+}
+test "get_amount_in" {
+    assert get_amount_in(1i128,100i128,100i128) == 3i128
+    assert get_amount_in(2i128,100i128,100i128) == 4i128
+    assert get_amount_in(1i128,1001i128,1001i128) == 3i128
+    assert env::fails(get_amount_in(0i128,1i128,1i128)) == env::error(304)
+    assert env::fails(get_amount_in(1i128,0i128,1i128)) == env::error(302)
+    assert env::fails(get_amount_in(1i128,1i128,0i128)) == env::error(302)
+}
+test "sort_tokens and pair_for" {
+    let a = env::address(1)
+    let b = env::address(2)
+    let f = env::address(3)
+    assert env::fails(sort_tokens(a,a)) == env::error(306)
+    assert sort_tokens(b,a) == env::vec(a,b)
+    assert sort_tokens(a,b) == env::vec(a,b)
+    assert pair_for(f,a,b) == pair_for(f,b,a)
+    assert env::fails(get_amounts_out(f,1i128,env::vec(a))) == env::error(305)
+    assert env::fails(get_amounts_in(f,1i128,env::vec())) == env::error(305)
+}
+test "two hops with reversed reserves" {
+    let a = env::address(1)
+    let b = env::address(2)
+    let c = env::address(3)
+    let f = env::address(4)
+    let p = pair_for(f,a,b)
+    let q = pair_for(f,a,c)
+    env::mock(p,'get_reserves',env::vec(),env::vec(200i128,100i128))
+    env::mock(q,'get_reserves',env::vec(),env::vec(100i128,200i128))
+    assert get_amounts_out(f,11i128,env::vec(b,a,c)) == env::vec(11i128,18i128,29i128)
+    env::mock(q,'get_reserves',env::vec(),env::vec(100i128,200i128))
+    env::mock(p,'get_reserves',env::vec(),env::vec(200i128,100i128))
+    assert get_amounts_in(f,29i128,env::vec(b,a,c)) == env::vec(12i128,19i128,29i128)
+}

@@ -218,6 +218,34 @@ impl Lower<'_> {
                 });
                 self.ops.push(Op::Convert(Conversion::Narrow));
             }
+            B::AsI128 => {
+                let value = self.slot();
+                let high = self.slot();
+                self.expr(&a[0])?;
+                // Small unsigned values have one more payload bit than small
+                // signed values. Let the host choose the result representation.
+                self.seq([
+                    I::LocalTee(value),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(10),
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                    I::I64Const(0),
+                    I::LocalGet(value),
+                    I::I64Const(8),
+                    I::I64ShrU,
+                ]);
+                self.host("obj_from_i128_pieces");
+                self.seq([I::Else, I::LocalGet(value)]);
+                self.host("obj_to_u128_hi64");
+                self.seq([I::LocalTee(high), I::I64Const(0), I::I64LtS]);
+                self.trap_if();
+                self.seq([I::LocalGet(high), I::LocalGet(value)]);
+                self.host("obj_to_u128_lo64");
+                self.host("obj_from_i128_pieces");
+                self.push(I::End);
+            }
             B::AsU128 => {
                 self.expr(&a[0])?;
                 self.ops.push(Op::Convert(Conversion::ToUnsigned));
@@ -548,7 +576,7 @@ impl Lower<'_> {
                     B::Prepend => "vec_push_front",
                     B::Contains | B::IndexOf => "vec_first_index_of",
                     B::Deploy => "create_contract_with_constructor",
-                    B::DeployedAddress => "get_contract_id",
+                    B::DeployedAddress | B::ContractId => "get_contract_id",
                     B::Upgrade => "update_current_contract_wasm",
                     B::VerifyEd25519 => "verify_sig_ed25519",
                     B::VerifySecp256r1 => "verify_sig_ecdsa_secp256r1",

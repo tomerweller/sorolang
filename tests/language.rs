@@ -291,6 +291,7 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
         pub fn mul(a:u128,b:u128)->u128 { return a*b }
         pub fn div(a:u128,b:u128)->u128 { return a/b }
         pub fn cast(a:i128)->u128 { return as_u128(a) }
+        pub fn signed(a:u128)->i128 { return as_i128(a) }
         pub fn max()->u128 { return 340282366920938463463374607431768211455u128 }
     }";
     let read = |c: &Contract, name, args: &[Val]| {
@@ -328,6 +329,22 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
                 assert_eq!(read(&c, op, &args), expected, "{a} {op} {b}");
             }
         }
+    }
+    for n in [
+        0u128,
+        (1 << 55) - 1,
+        1 << 55,
+        (1 << 56) - 1,
+        1 << 56,
+        (1 << 127) - 1,
+        1 << 127,
+        u128::MAX,
+    ] {
+        let result = c.call("signed", &[Val::try_from_val(&c.0, &n).unwrap()]);
+        assert_eq!(
+            result.ok().map(|v| i128::try_from_val(&c.0, &v).unwrap()),
+            i128::try_from(n).ok()
+        );
     }
     for n in [i128::MIN, -1, 0, 1, i128::MAX] {
         assert_eq!(

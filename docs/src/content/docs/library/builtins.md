@@ -33,6 +33,7 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 | `wide(u32)`, `wide(u64) → i128` | Widen an unsigned integer |
 | `builtin:as_u64` | Trap outside the unsigned 64-bit range |
 | `builtin:as_u128` | Convert a nonnegative amount; negative values trap |
+| `builtin:as_i128` | Convert an unsigned amount to a token amount; values above the signed maximum trap |
 | `builtin:plus_seconds` | Checked timestamp addition |
 | `builtin:mul_div` | Multiply in `i256`, divide by the third operand and narrow |
 | `builtin:mul_rem` | Euclidean remainder of the wide product |
@@ -89,6 +90,7 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | `builtin:delegate_auth` | Delegate the current account check |
 | `host::deploy(Bytes32, Bytes32, Vec<Val>) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a `Tuple` as the third argument |
 | `builtin:deployed_address` | Predict the address for this deployer and salt without deploying |
+| `builtin:contract_id` | Predict the address for a specified deployer and salt without deploying |
 | `builtin:host::upgrade` | Schedule replacement of this contract's WASM by hash |
 | `log("message", T)` | Log a literal message with one diagnostic value |
 

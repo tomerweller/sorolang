@@ -223,9 +223,19 @@ jobs:
       - run: python3 conformance/build.py
       - run: python3 conformance/report.py
       - run: python3 conformance/blend.py
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/reference/matched/soroswap_*
+            target/reference/matched/aquarius_*
+          key: ref-amm-1.95.0-${{ hashFiles('conformance/amm.py', 'conformance/amm-tests.txt') }}
+      - run: python3 conformance/amm.py
+        env:
+          RUSTUP_TOOLCHAIN: 1.95.0
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
         id: correctness
+      - run: cargo test --locked --release --lib amm_invocations -- --ignored
       - name: Check Stellar benchmark snapshots
         run: git diff --exit-code -- conformance/RESULTS.md conformance/benchmarks.json docs/public/soroban-examples-LICENSE.txt
       - name: Prune test binaries before cache save

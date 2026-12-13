@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+contract Token {
+    use "aquarius/ownership"
+    use "soroswap/token"
+    error AlreadyInitialized = 601
+    error InsufficientBalance = 602
+    error InsufficientAllowance = 603
+    error NegativeNotAllowed = 604
+    error DecimalTooLarge = 605
+    error PastTimeNotAllowed = 606
+    interface Pool {
+        fn checkpoint_reward(token: Address, user: Address, amount: u128)
+        fn checkpoint_working_balance(token: Address, user: Address, amount: u128)
+    }
+    fn nonnegative(n: i128) { check n >= 0i128 else NegativeNotAllowed }
+    fn valid_expiry(n: i128, end: u32) { check n == 0i128 || end >= ledger_sequence else PastTimeNotAllowed }
+    fn allowed(available: i128, amount: i128) { check available >= amount else InsufficientAllowance }
+    fn funded(available: i128, amount: i128) { check available >= amount else InsufficientBalance }
+    fn keep(id: Address) { extend balances[id](threshold: 2592000, to: 3110400) }
+    fn reduce(amount: i128) {}
+    pub fn initialize(admin: Address, decimal: u32, name: String, symbol: String) {
+        bump()
+        check !present(owner) else AlreadyInitialized
+        check decimal <= 255 else DecimalTooLarge
+        write owner = admin
+        write metadata = TokenMetadata(decimal: decimal, name: name, symbol: symbol)
+    }
+    pub fn mint(to: Address, amount: i128) {
+        nonnegative(amount)
+        let admin = require owner else RoleNotFound
+        auth admin
+        credit(to, amount)
+        emit(topics: ['mint', admin, to], data: amount)
+    }
+    fn before_move(from: Address, to: Address) {
+        let pool = require owner else RoleNotFound
+        if from != pool { call Pool(pool).checkpoint_reward(self, from, as_u128(balance(from))) }
+        if to != pool { call Pool(pool).checkpoint_reward(self, to, as_u128(balance(to))) }
+    }
+    fn after_move(from: Address, to: Address) {
+        let pool = require owner else RoleNotFound
+        if from != pool { call Pool(pool).checkpoint_working_balance(self, from, as_u128(balance(from))) }
+        if to != pool { call Pool(pool).checkpoint_working_balance(self, to, as_u128(balance(to))) }
+    }
+    pub fn upgrade(admin: Address, new_wasm_hash: Bytes32) {
+        authorize(admin)
+        host::upgrade(new_wasm_hash)
+    }
+}

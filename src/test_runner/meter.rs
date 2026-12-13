@@ -6,6 +6,7 @@ pub(super) struct Call {
     pub implementation: Hash,
     pub name: String,
     pub args: Vec<ScVal>,
+    pub events: Vec<ScVal>,
     pub outcome: ScVal,
     pub cpu: i64,
 }
@@ -79,6 +80,16 @@ fn measure(
 #[test]
 #[ignore = "requires optimized WASMs from conformance/replay.py"]
 fn paired_invocations() {
+    compare(&["oz", "stellar"], true);
+}
+
+#[test]
+#[ignore = "requires pinned AMM WASMs from conformance/amm.py"]
+fn amm_invocations() {
+    compare(&["amm"], false);
+}
+
+fn compare(inventories: &[&str], enforce_cost: bool) {
     use std::sync::{
         Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -86,7 +97,7 @@ fn paired_invocations() {
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
     let mut prepared = vec![];
     let mut work = vec![];
-    for inventory in ["oz", "stellar"] {
+    for inventory in inventories {
         let text = std::fs::read_to_string(format!("conformance/{inventory}-tests.txt")).unwrap();
         for line in text.lines().filter(|l| !l.starts_with(' ')) {
             let fields = line.split('\t').collect::<Vec<_>>();
@@ -102,7 +113,7 @@ fn paired_invocations() {
             let tests = std::mem::take(&mut contract.tests);
             let soro = compile_contract(contract, protocol).unwrap();
             let rust = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
-                .unwrap_or_else(|e| panic!("{case}: run conformance/replay.py first: {e}"));
+                .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let case_idx = prepared.len();
             let prefix = format!("{case}::");
             prepared.push((
@@ -112,11 +123,17 @@ fn paired_invocations() {
                 soro,
                 rust,
             ));
+            let start = work.len();
             for (name, fixture, checks) in tests {
-                if !name.trim_matches('"').starts_with(&prefix) || fixture.is_some() {
+                if (*inventory != "amm" && !name.trim_matches('"').starts_with(&prefix))
+                    || fixture.is_some()
+                {
                     continue;
                 }
                 work.push((case_idx, name, checks));
+            }
+            if *inventory == "amm" {
+                assert!(work.len() > start, "{case}: no paired tests");
             }
         }
     }
@@ -147,6 +164,9 @@ fn paired_invocations() {
                     let mut rows = vec![];
                     let mut regressions = vec![];
                     for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                        if inventories == ["amm"] {
+                            assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
+                        }
                         assert_eq!(
                             (&x.name, &x.args, &x.outcome),
                             (&y.name, &y.args, &y.outcome),
@@ -180,5 +200,7 @@ fn paired_invocations() {
     }
     println!("Measured {total} calls, {} regressions", regressions.len());
     assert!(total > 0, "no matching calls");
-    assert!(regressions.is_empty(), "{}", regressions.join("\n"));
+    if enforce_cost {
+        assert!(regressions.is_empty(), "{}", regressions.join("\n"));
+    }
 }

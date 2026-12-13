@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+interface Locker { fn total_supply() -> u128 }
+error PastTimeNotAllowed = 701
+error SameRewardsConfig = 702
+instance reward: Address
+instance boost: Address
+instance feed: Address
+instance rate: u128
+instance expiry: u64
+instance updated: u64
+instance accumulated: u128
+instance claimed: u128
+instance weight: u128
+instance reward_index: u128
+instance block_number: u128
+persistent user_block[Address]: u128
+persistent pool_acc[Address]: u128
+persistent weights[Address]: u128
+persistent paid_index[Address]: u128
+persistent pending_reward[Address]: u128
+pub fn initialize_rewards_config(reward_token: Address) {
+    check !present(reward) else RewardsAlreadyInitialized
+    write reward = reward_token
+}
+pub fn initialize_boost_config(reward_boost_token: Address, reward_boost_feed: Address) {
+    check !present(boost) else RewardsAlreadyInitialized
+    write boost = reward_boost_token
+    write feed = reward_boost_feed
+}
+fn configure(config: Tuple<Address,Address,Address>) {
+    initialize_rewards_config(get(config,0))
+    initialize_boost_config(get(config,1),get(config,2))
+}
+pub fn set_reward_boost_config(admin: Address, reward_boost_token: Address, reward_boost_feed: Address) {
+    authorize(admin)
+    write boost = reward_boost_token
+    write feed = reward_boost_feed
+}
+fn accrue() {
+    let end = read_or(expiry,as_u64(0i128))
+    let now = if end < ledger_timestamp { end } else { ledger_timestamp }
+    let prev = read_or(updated,as_u64(0i128))
+    if ledger_timestamp <= end || now > prev {
+        write block_number = read_or(block_number,0u128)+1u128
+        let delta = as_u128(wide(now)-wide(prev))*read_or(rate,0u128)
+        let total = read_or(weight,0u128)
+        if total > 0u128 {
+            write reward_index = read_or(reward_index,0u128)+ratio(delta,1000000000000000000000000u128,total)
+        }
+        write accumulated = read_or(accumulated,0u128)+delta
+        write updated = now
+    }
+}
+pub fn set_rewards_config(admin: Address, expired_at: u64, tps: u128) {
+    if admin != (require parent else Unauthorized) { reward_access(admin) } else { auth admin }
+    check tps == 0u128 || expired_at != read_or(expiry,as_u64(0i128)) else SameRewardsConfig
+    check tps == 0u128 || expired_at >= ledger_timestamp else PastTimeNotAllowed
+    if tps > 0u128 || read_or(expiry,as_u64(0i128)) >= ledger_timestamp {
+        accrue()
+        if read_or(updated,as_u64(0i128)) != ledger_timestamp {
+            write block_number = read_or(block_number,0u128)+1u128
+            write updated = ledger_timestamp
+        }
+        write expiry = if tps == 0u128 { ledger_timestamp } else { expired_at }
+        write rate = tps
+    }
+    emit(topics: ['set_rewards_config'],data: tuple(expired_at,tps))
+}
+fn checkpoint(user: Address, shares: u128) {
+    working(user,shares)
+    accrue()
+    let acc = read_or(accumulated,0u128)
+    if !present(pool_acc[user]) || read_or(pool_acc[user],0u128) != acc {
+        let index = read_or(reward_index,0u128)
+        let delta = index-read_or(paid_index[user],index)
+        let earned = ratio(delta,read_or(weights[user],shares),1000000000000000000000000u128)
+        write pending_reward[user] = read_or(pending_reward[user],0u128)+earned
+        write paid_index[user] = index
+        write pool_acc[user] = acc
+        write user_block[user] = read_or(block_number,0u128)
+    }
+}
+fn locked_balance(token: Address, user: Address) -> u128 {
+    let response = try call Token(token).balance(user)
+    return if is_some(response) { as_u128(unwrap(response)) } else { 0u128 }
+}
+fn working(user: Address, shares: u128) {
+    let locked = if present(boost) { locked_balance(require boost else ValueNotInitialized,user) } else { 0u128 }
+    let total = if present(feed) { call Locker(require feed else ValueNotInitialized).total_supply() } else { 0u128 }
+    let extra = if total == 0u128 { 0u128 } else { 3u128*ratio(locked,get_total_shares(),total)/2u128 }
+    let cap = shares*5u128/2u128
+    let next = if shares+extra > cap { cap } else { shares+extra }
+    write weight = read_or(weight,0u128)-read_or(weights[user],0u128)+next
+    write weights[user] = next
+}
+pub fn checkpoint_reward(token_contract: Address, user: Address, user_shares: u128) {
+    auth token_contract
+    check token_contract == share_id() else Unauthorized
+    checkpoint(user,user_shares)
+}
+pub fn checkpoint_working_balance(token_contract: Address, user: Address, user_shares: u128) {
+    auth token_contract
+    check token_contract == share_id() else Unauthorized
+    working(user,user_shares)
+}
+pub fn get_total_accumulated_reward() -> u128 { accrue(); return read_or(accumulated,0u128) }
+pub fn get_total_configured_reward() -> u128 {
+    let total = get_total_accumulated_reward()
+    let end = read_or(expiry,ledger_timestamp)
+    return if end <= ledger_timestamp { total } else { total + as_u128(wide(end)-wide(ledger_timestamp))*read_or(rate,0u128) }
+}
+pub fn get_total_claimed_reward() -> u128 { accrue(); return read_or(claimed,0u128) }
+pub fn get_user_reward(user: Address) -> u128 {
+    let shares = as_u128(call Token(share_id()).balance(user))
+    checkpoint(user,shares)
+    return read_or(pending_reward[user],0u128)
+}
+pub fn get_rewards_info(user: Address) -> Map<Symbol,i128> {
+    let m = put(empty_map::<Symbol,i128>(),'tps',as_i128(read_or(rate,0u128)))
+    let e = put(m,'exp_at',wide(read_or(expiry,as_u64(0i128))))
+    let s = put(e,'supply',as_i128(get_total_shares()))
+    let w = put(s,'working_balance',as_i128(read_or(weights[user],0u128)))
+    let t = put(w,'working_supply',as_i128(read_or(weight,0u128)))
+    let locked = if present(boost) { locked_balance(require boost else ValueNotInitialized,user) } else { 0u128 }
+    let total = if present(feed) { call Locker(require feed else ValueNotInitialized).total_supply() } else { 0u128 }
+    let b = put(t,'boost_balance',as_i128(locked))
+    let l = put(b,'boost_supply',as_i128(total))
+    let n = get_user_reward(user)
+    let a = put(l,'acc',as_i128(read_or(accumulated,0u128)))
+    let d = put(a,'last_time',wide(read_or(updated,as_u64(0i128))))
+    let p = put(d,'pool_acc',as_i128(read_or(pool_acc[user],0u128)))
+    let h = put(p,'block',as_i128(read_or(block_number,0u128)))
+    let u = put(h,'usr_block',as_i128(read_or(user_block[user],0u128)))
+    let c = put(u,'new_working_balance',as_i128(read_or(weights[user],0u128)))
+    let v = put(c,'new_working_supply',as_i128(read_or(weight,0u128)))
+    return put(v,'to_claim',as_i128(n))
+}
+pub fn claim(user: Address) -> u128 {
+    check !get_is_killed_claim() else PoolClaimKilled
+    let n = get_user_reward(user)
+    write pending_reward[user] = 0u128
+    write claimed = read_or(claimed,0u128)+n
+    let token = require reward else ValueNotInitialized
+    call Token(token).transfer(self,user,as_i128(n))
+    let idx = index_of(get_tokens(),token)
+    if is_some(idx) {
+        check get(get_reserves(),unwrap(idx)) <= as_u128(call Token(token).balance(self)) else InsufficientBalance
+    }
+    emit(topics: ['claim_reward',token,user],data: vec(as_i128(n)))
+    return n
+}
+pub fn get_unused_reward() -> u128 {
+    let token = require reward else ValueNotInitialized
+    let index = index_of(get_tokens(),token)
+    let reserved = if is_some(index) { get(get_reserves(),unwrap(index)) } else { 0u128 }
+    let held = as_u128(call Token(token).balance(self))
+    let owed = reserved + get_total_configured_reward() - get_total_claimed_reward()
+    return if held > owed { held-owed } else { 0u128 }
+}
+pub fn return_unused_reward(admin: Address) -> u128 {
+    reward_access(admin)
+    let n = get_unused_reward()
+    if n > 0u128 { call Token(require reward else ValueNotInitialized).transfer(self,require parent else ValueNotInitialized,as_i128(n)) }
+    return n
+}

@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+contract LiquidityCalculator {
+    use "aquarius/upgrade"
+    use "aquarius/stable_math"
+    interface Plane { fn get(pools: Vec<Address>) -> Vec<Tuple<Symbol,Vec<u128>,Vec<u128>>> }
+    instance registry: Address key ['Plane']
+    pub fn init_admin(account: Address) {
+        bump()
+        if !present(owner) { write owner = account }
+    }
+    pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write registry = plane }
+    pub view fn get_pools_plane() -> Address { return require registry else trap }
+    view fn big(n: u128) -> u256 {
+        return from_be(concat(bytes(hex("00000000000000000000000000000000")),slice(to_xdr(n),4,20)))
+    }
+    view fn standard(x: u128, fee: u128) -> u128 {
+        // Split before scaling so even u128::MAX fits the intermediate.
+        let d = 56u128*(10000u128-fee)
+        let q = x/d
+        return q*10000u128+(x-q*d)*10000u128/d
+    }
+    view fn maximum(m: u128, n: u128, i: u32) -> u128 { return if n > m { n } else { m } }
+    struct Scale { num: u128, den: u128, values: Vec<u128> }
+    view fn scale(s: Scale, x: u128, i: u32) -> Scale {
+        return Scale(values: push(s.values,x*s.num/s.den), ..s)
+    }
+    struct Curve { xp: Vec<u128>, d: u128, fee: u128, amp: u128 }
+    view fn depth(c: Curve, i: u32, j: u32, dx: u128) -> u128 {
+        let v = vec_set(c.xp,i,get(c.xp,i)+dx)
+        let y = solve(v,j,c.amp,c.d)
+        return if y == 0u128 { 0u128 } else { (get(v,j)-y-1u128)*(10000u128-c.fee)/10000u128 }
+    }
+    // Round after each factor, as in the SDK. Keep the hot loop in scalar
+    // locals rather than allocating a host map for every multiplication.
+    view fn fourth(w: i128, m: i128, p: i128) -> i128 {
+        return w*m/p*m/p*m/p*m/p
+    }
+    view fn price_weight(m: i128, p: i128) -> u128 {
+        return as_u128(fourth(fourth(1000000i128,m,p),m,p))
+    }
+    struct Integral { curve: Curve, i: u32, j: u32, min: u128, dx: u128, price: u128, weight: u128, prev: u128, sum: u128 }
+    view fn sample(s: Integral) -> Integral {
+        let dy = depth(s.curve,s.i,s.j,s.dx)
+        let p = if dy == 0u128 { 0u128 } else { s.dx*1000000u128/dy }
+        let first = s.price == 0u128
+        let last = !first && p > s.price
+        let price = if last { s.min } else { p }
+        let weight = if last || price == 0u128 { 1u128 } else { price_weight(as_i128(s.min),as_i128(price)) }
+        let value = if last { 0u128 } else { dy }
+        let stop = dy == 0u128 || (last && s.price < s.min)
+        let area = if first || stop { 0u128 } else { ((value+s.prev)/2u128)*((weight+s.weight)/2u128)*(s.price-price)/1000000u128 }
+        let next = if stop || last { 0u128 } else { s.dx*100u128/125u128 }
+        return Integral(dx: next,price: price,weight: weight,prev: value,sum: s.sum+area, ..s)
+    }
+    view fn integrate(s: Integral, n: u32) -> Integral { return if s.dx == 0u128 { s } else { sample(s) } }
+    struct Pool { norm: Curve, adj: Curve, num: u128, den: u128, sum: u256 }
+    view fn direction(p: Pool, i: u32, j: u32) -> u128 {
+        let estimate = depth(p.adj,i,j,1000000u128)
+        let dx = fold(p.norm.xp,0u128,maximum)*2u128
+        let min = if estimate == 0u128 { 0u128 } else { 1000000000000u128/estimate }
+        let start = Integral(curve: p.norm,i: i,j: j,min: min,dx: dx,price: 0u128,weight: 1u128,prev: 0u128,sum: 0u128)
+        let first = if min == 0u128 { Integral(dx: 0u128, ..start) } else { repeat(48,start,integrate) }
+        let result = if first.dx == 0u128 { first } else { repeat(80,first,integrate) }
+        return result.sum/1000000u128*p.num/p.den
+    }
+    view fn pair(p: Pool, index: u32) -> Pool {
+        let n = len(p.norm.xp)
+        let i = index/n
+        let j = index-i*n
+        return if i == j { p } else { Pool(sum: wrapping_add(p.sum,big(direction(p,i,j))), ..p) }
+    }
+    view fn stable(args: Vec<u128>, r: Vec<u128>) -> u256 {
+        let amp = ramp(get(args,1),get(args,2),get(args,3),get(args,4))
+        let m = fold(r,0u128,maximum)
+        let num = if m > 20000000000u128 { m/10000000000u128 } else { 1u128 }
+        let den = if m > 0u128 && m < 5000000000u128 { 10000000000u128/m } else { 1u128 }
+        let v = fold(r,Scale(num: den,den: num,values: empty_vec::<u128>()),scale).values
+        let w = fold(v,Scale(num: 1000000u128,den: 1u128,values: empty_vec::<u128>()),scale).values
+        let norm = Curve(xp: v,d: invariant(v,amp),fee: get(args,0),amp: amp)
+        let adj = Curve(xp: w,d: invariant(w,amp),fee: get(args,0),amp: amp)
+        let pool = Pool(norm: norm,adj: adj,num: num,den: den,sum: big(0u128))
+        // Equal normalized reserves give identical curves for every ordered pair.
+        let n = len(v)
+        let pairs = n*(n-1)
+        return if n >= 2 && fold(v,0i128,sum_coin) == wide(n)*as_i128(fold(v,0u128,maximum)) {
+            big(direction(pool,0,1)*as_u128(wide(pairs)))
+        } else { repeat(n*n,pool,pair).sum }
+    }
+    view fn calculate(v: Vec<u256>, row: Tuple<Symbol,Vec<u128>,Vec<u128>>, i: u32) -> Vec<u256> {
+        let kind = get(row,0)
+        let args = get(row,1)
+        let r = get(row,2)
+        let fee = get(args,0)
+        check kind == 'standard' || kind == 'stable' else trap
+        let n = if kind == 'standard' {
+            wrapping_add(big(standard(get(r,0),fee)),big(standard(get(r,1),fee)))
+        } else { if fold(r,0u128,maximum) == 0u128 { big(0u128) } else { stable(args,r) } }
+        return push(v,n)
+    }
+    pub fn get_liquidity(pools: Vec<Address>) -> Vec<u256> {
+        let rows = call Plane(get_pools_plane()).get(pools)
+        return fold(rows,empty_vec::<u256>(),calculate)
+    }
+}

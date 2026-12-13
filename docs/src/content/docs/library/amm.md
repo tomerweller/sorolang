@@ -1,0 +1,66 @@
+---
+title: Automated market makers
+---
+
+The Soroswap and Aquarius examples use source fragments to share pool math,
+token accounting and permissions. These fragments depend on declarations in
+their parent contracts. Start with a complete contract in `examples/soroswap`
+or `examples/aquarius` when building or running tests.
+
+## Soroswap
+
+The library and router use the same quote functions with different error
+codes. Both derive a pair ID from the factory and the XDR of the sorted tokens.
+
+```soro api=soroswap/quotes
+```
+
+The pair and the example token use these balances. The Aquarius share token
+uses the same token interface with additional reward callbacks.
+
+```soro api=soroswap/balances
+```
+
+```soro api=soroswap/token
+```
+
+## Aquarius
+
+The owner and emergency administrator have independent transfer deadlines.
+Pools upgrade the share token together with the pool; the other upgradeable
+contracts use the single-code upgrade methods.
+
+```soro api=aquarius/ownership
+```
+
+```soro api=aquarius/lifecycle
+```
+
+```soro api=aquarius/upgrade
+```
+
+```soro api=aquarius/roles
+```
+
+The constant-product and stable pools share settlement and reward accounting.
+Stable pools use Newton iterations to solve for the invariant and a missing
+reserve. The solver converts reserves to signed amounts and can trap on large
+intermediates that the SDK handles with 256-bit arithmetic.
+
+```soro api=aquarius/pool
+```
+
+```soro api=aquarius/stable_math
+```
+
+```soro api=aquarius/rewards
+```
+
+The router passes trades to registered pools and allocates reward rates
+according to votes and measured liquidity.
+
+```soro api=aquarius/routes
+```
+
+```soro api=aquarius/distribution
+```

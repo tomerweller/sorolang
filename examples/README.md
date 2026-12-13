@@ -16,6 +16,19 @@ For properties beyond a fixed set of inputs, put a `name.spec.lean` proof
 beside the source, as in [Tallies](tallies/tallies.spec.lean). Run `python3 lean/check.py`
 with [Lean installed](../lean/README.md#run-the-checks) to discover and check proofs.
 
+## Automated market makers
+
+The [Soroswap router](soroswap/router.soro) uses a factory to create pairs
+and route trades. The [Aquarius router](aquarius/liquidity_pool_router.soro)
+supports constant-product and stable pools, liquidity calculations and rewards.
+See the [comparison instructions](../conformance/README.md#soroswap-and-aquarius)
+for the Rust reference builds and coverage limits.
+
+The examples, tests and shared fragments in `packages/soroswap` and
+`packages/aquarius` adapt [Soroswap Core](https://github.com/soroswap/core/tree/2adfed2e30cdc37a9d783509be3f89c84b7a1186)
+and the [Aquarius 1.5.0 audit snapshot](https://github.com/PositiveSecurity/aquarius-cantina-fv/tree/bd6edf6a5015f392d5d43d65b78b32af5f7583d8)
+from Rust to Soro. Both sources carry the same [Apache 2.0 license](../docs/public/soroban-examples-LICENSE.txt).
+
 ## Choose a starting point
 
 | Question | Read | What to look for |

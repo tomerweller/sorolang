@@ -1,0 +1,36 @@
+test "initialization, mint and delegated burn" {
+    env::mock_auth()
+    let a = env::address(1)
+    let b = env::address(2)
+    env::ledger(10,0u64)
+    assert env::fails(initialize(a,256,"A","A")) == env::error(605)
+    assert initialize(a,7,"Pool Share Token","POOL") == unit
+    assert env::fails(initialize(b,7,"B","B")) == env::error(601)
+    assert decimals() == 7
+    assert name() == "Pool Share Token"
+    assert symbol() == "POOL"
+    assert mint(b,100i128) == unit
+    assert env::fails(burn(b,101i128)) == env::error(602)
+    assert env::fails(approve(b,a,100i128,9)) == env::error(606)
+    assert approve(b,a,50i128,20) == unit
+    assert env::fails(burn_from(a,b,51i128)) == env::error(603)
+    assert burn_from(a,b,20i128) == unit
+    assert balance(b) == 80i128
+    assert allowance(b,a) == 30i128
+    env::ledger(21,0u64)
+    assert allowance(b,a) == 0i128
+    assert burn(b,80i128) == unit
+    assert balance(b) == 0i128
+}
+test "pool callbacks see balances before and after transfer" {
+    env::mock_auth()
+    let pool = env::address(1)
+    let user = env::address(2)
+    assert initialize(pool,7,"Pool Share Token","POOL") == unit
+    assert mint(pool,100i128) == unit
+    env::mock(pool,'checkpoint_reward',env::vec(self,user,0u128),unit)
+    env::mock(pool,'checkpoint_working_balance',env::vec(self,user,60u128),unit)
+    assert transfer(pool,user,60i128) == unit
+    assert balance(user) == 60i128
+    assert balance(pool) == 40i128
+}

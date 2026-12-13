@@ -1,0 +1,36 @@
+test "initialization and minimum liquidity" {
+    env::mock_auth()
+    let a = env::address(1)
+    let b = env::address(2)
+    let f = env::address(3)
+    let user = env::address(4)
+    assert env::fails(deposit(user)) == env::error(102)
+    assert env::fails(initialize(f,b,a)) == env::error(103)
+    env::mock(a,'symbol',env::vec(),"AAA")
+    env::mock(b,'symbol',env::vec(),"BBB")
+    assert initialize(f,a,b) == unit
+    assert env::fails(initialize(f,a,b)) == env::error(101)
+    assert token_0() == a
+    assert token_1() == b
+    assert factory() == f
+    assert symbol() == "AAA-BBB-SOROSWAP-LP"
+    assert name() == "AAA-BBB Soroswap LP Token"
+    assert decimals() == 7
+    assert env::fails(withdraw(user)) == env::error(115)
+    env::mock(a,'balance',env::vec(self),10000i128)
+    env::mock(b,'balance',env::vec(self),10000i128)
+    env::mock(f,'fees_enabled',env::vec(),false)
+    assert deposit(user) == 9000i128
+    assert total_supply() == 10000i128
+    assert balance(self) == 1000i128
+    assert balance(user) == 9000i128
+    assert get_reserves() == env::vec(10000i128,10000i128)
+    assert env::fails(swap(0i128,0i128,user)) == env::error(108)
+    assert env::fails(swap(0i128,10000i128,user)) == env::error(110)
+    assert env::fails(swap(0i128,1i128,a)) == env::error(111)
+    env::mock(b,'transfer',env::vec(self,user,906i128),unit)
+    env::mock(a,'balance',env::vec(self),11000i128)
+    env::mock(b,'balance',env::vec(self),9094i128)
+    assert swap(0i128,906i128,user) == unit
+    assert get_reserves() == env::vec(11000i128,9094i128)
+}

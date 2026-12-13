@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+// Soroban SDK 20/22 token interface. The embedding contract supplies its
+// balance lifetime, error policy, supply accounting and transfer hooks.
+struct TokenMetadata { decimal: u32, name: String, symbol: String }
+struct AllowanceDataKey { from: Address, spender: Address }
+struct AllowanceValue { amount: i128, expiration_ledger: u32 }
+instance metadata: TokenMetadata key 'METADATA'
+persistent balances[Address]: i128 key 'Balance'
+temporary grants[AllowanceDataKey]: AllowanceValue key 'Allowance'
+
+pub view fn decimals() -> u32 { return (require metadata else trap).decimal }
+pub view fn name() -> String { return (require metadata else trap).name }
+pub view fn symbol() -> String { return (require metadata else trap).symbol }
+pub fn balance(id: Address) -> i128 {
+    bump()
+    if present(balances[id]) { keep(id) }
+    return read_or(balances[id], 0i128)
+}
+pub fn allowance(from: Address, spender: Address) -> i128 {
+    bump()
+    let key = AllowanceDataKey(from: from, spender: spender)
+    let grant = read_or(grants[key], AllowanceValue(amount: 0i128, expiration_ledger: 0))
+    return if grant.expiration_ledger < ledger_sequence { 0i128 } else { grant.amount }
+}
+fn save_grant(key: AllowanceDataKey, amount: i128, end: u32) {
+    write grants[key] = AllowanceValue(amount: amount, expiration_ledger: end)
+    if amount > 0i128 {
+        let ttl = end - ledger_sequence
+        extend grants[key](threshold: ttl, to: ttl)
+    }
+}
+pub fn approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+    auth from
+    nonnegative(amount)
+    bump()
+    valid_expiry(amount, expiration_ledger)
+    save_grant(AllowanceDataKey(from: from, spender: spender), amount, expiration_ledger)
+    emit(topics: ['approve', from, spender], data: tuple(amount, expiration_ledger))
+}
+fn spend(spender: Address, from: Address, amount: i128) {
+    let available = allowance(from, spender)
+    allowed(available, amount)
+    if amount > 0i128 {
+        let key = AllowanceDataKey(from: from, spender: spender)
+        let grant = require grants[key] else trap
+        save_grant(key, available - amount, grant.expiration_ledger)
+    }
+}
+fn credit(to: Address, amount: i128) {
+    let old = balance(to)
+    write balances[to] = old + amount
+    keep(to)
+}
+fn debit(from: Address, amount: i128) {
+    let old = balance(from)
+    funded(old, amount)
+    write balances[from] = old - amount
+    keep(from)
+}
+fn move(from: Address, to: Address, amount: i128) {
+    debit(from, amount)
+    credit(to, amount)
+    after_move(from, to)
+    emit(topics: ['transfer', from, to], data: amount)
+}
+pub fn transfer(from: Address, to: Address, amount: i128) {
+    auth from
+    nonnegative(amount)
+    before_move(from, to)
+    move(from, to, amount)
+}
+pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+    auth spender
+    nonnegative(amount)
+    before_move(from, to)
+    spend(spender, from, amount)
+    move(from, to, amount)
+}
+fn destroy(from: Address, amount: i128) {
+    debit(from, amount)
+    reduce(amount)
+    emit(topics: ['burn', from], data: amount)
+}
+pub fn burn(from: Address, amount: i128) {
+    auth from
+    nonnegative(amount)
+    destroy(from, amount)
+}
+pub fn burn_from(spender: Address, from: Address, amount: i128) {
+    auth spender
+    nonnegative(amount)
+    spend(spender, from, amount)
+    destroy(from, amount)
+}

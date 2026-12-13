@@ -107,6 +107,35 @@ with Cargo offline. It makes 31 edits per Soro contract and 7 per Rust
 contract, checking that each edit changes the WASM bytes. Run it on an idle
 machine for more consistent results.
 
+## Soroswap and Aquarius
+
+Build the pinned Rust contracts with Rust 1.95.0 and `wasm32v1-none`, then
+run the comparisons from the repository root:
+
+```sh
+python3 conformance/amm.py
+cargo test --locked --test correctness amm:: -- --ignored
+cargo test --locked --lib amm_invocations -- --ignored --nocapture
+```
+
+The [inventory](amm-tests.txt) lists the case, Soro example and Rust artifact.
+The builder caches release WASMs by source revision, inventory and build script.
+It supplies legacy import filenames, caps lints for old SDK macros and makes
+the Aquarius upgrade `DataKey` private to avoid a duplicate spec export.
+
+The first test command compares function names, arguments and successful
+return types. It also checks Aquarius permissions and trades through both
+routers on separate deployments, comparing results, authorization and events.
+The Aquarius multi-pool trade uses relaxed host resource limits on both sides.
+The second command runs adjacent test cases on isolated hosts, comparing
+calls, outcomes and contract events. Deployed fixtures in these cases use the
+same Soro code on both hosts. Set `SORO_METER_CASE=aquarius_pool` to filter
+the paired run. CPU differences are reported, not gated against these
+unoptimized-by-Stellar-CLI builds.
+
+These are selected ports of upstream scenarios. They do not run every
+upstream Rust test or establish storage, TTL or resource parity.
+
 ## Native Soro tests
 
 Run `soro test examples/ttl/ttl.soro` to execute the tests in

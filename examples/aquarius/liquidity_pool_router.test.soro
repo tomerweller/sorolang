@@ -1,0 +1,53 @@
+test "initialize roles, fees and rewards" {
+    env::mock_auth()
+    let a = env::address(1)
+    let b = env::address(2)
+    let tokens = env::vec(a,b)
+    assert init_admin(a) == unit
+    assert env::fails(init_admin(b)) == env::error(103)
+    assert env::fails(set_pools_plane(b,b)) == env::error(102)
+    assert set_pools_plane(a,b) == unit
+    assert get_plane() == b
+    assert set_liquidity_calculator(a,b) == unit
+    assert get_liquidity_calculator() == b
+    assert configure_init_pool_payment(a,a,10u128,20u128,b) == unit
+    assert get_init_pool_payment_token() == a
+    assert get_init_pool_payment_address() == b
+    assert get_standard_pool_payment_amount() == 10u128
+    assert get_stable_pool_payment_amount() == 20u128
+    assert get_tokens_sets_count() == 0u128
+    assert get_pools(tokens) == env::map()
+    assert env::fails(get_pools(env::vec(b,a))) == env::error(2002)
+    assert env::fails(get_pools(env::vec(a,a))) == env::error(315)
+    assert env::fails(swap_chained(a,env::vec(),a,1u128,0u128)) == env::error(307)
+    assert env::fails(swap_chained_strict_receive(a,env::vec(),a,1u128,2u128)) == env::error(307)
+    assert set_privileged_addrs(a,b,a,a,env::vec()) == unit
+    assert env::fails(config_global_rewards(b,100u128,200u64,env::vec(env::vec(tokens,10000001)))) == env::error(311)
+    assert config_global_rewards(b,100u128,200u64,env::vec(env::vec(tokens,10000000))) == unit
+    assert get_rewards_config() == env::map('tps',100i128,'exp_at',200i128)
+}
+test "deploy a standard pool and reuse its index" {
+    env::mock_auth()
+    let a = env::address(1)
+    let b = env::address(2)
+    let p = env::address(3)
+    let u = env::address(4)
+    let tokens = env::vec(a,b)
+    env::deploy(p,"plane.soro")
+    assert init_admin(u) == unit
+    assert set_token_hash(u,env::wasm_hash("token.soro")) == unit
+    assert set_pool_hash(u,env::wasm_hash("liquidity_pool.soro")) == unit
+    assert set_pools_plane(u,p) == unit
+    assert set_reward_token(u,a) == unit
+    assert set_reward_boost_config(u,b,u) == unit
+    assert configure_init_pool_payment(u,a,0u128,0u128,u) == unit
+    env::mock(a,'balance',env::vec(self),0i128)
+    env::mock(b,'balance',env::vec(self),0i128)
+    let result = init_standard_pool(u,tokens,30)
+    assert get_tokens_sets_count() == 1u128
+    assert get_tokens(0u128) == tokens
+    env::mock(a,'balance',env::vec(self),0i128)
+    env::mock(b,'balance',env::vec(self),0i128)
+    assert init_standard_pool(u,tokens,30) == result
+    assert get_tokens_sets_count() == 1u128
+}

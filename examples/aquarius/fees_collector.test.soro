@@ -1,0 +1,35 @@
+test "delayed ownership" {
+    env::mock_auth()
+    env::ledger(10,5u64)
+    let a = env::address(1)
+    let b = env::address(2)
+    assert version() == 150
+    assert init_admin(a) == unit
+    assert env::fails(init_admin(b)) == env::error(103)
+    assert env::fails(commit_transfer_ownership(b,'Admin',b)) == env::error(102)
+    assert env::fails(commit_transfer_ownership(a,'Other',b)) == env::error(104)
+    assert get_future_address('Admin') == a
+    assert commit_transfer_ownership(a,'Admin',b) == unit
+    assert get_future_address('Admin') == b
+    assert env::fails(commit_transfer_ownership(a,'Admin',a)) == env::error(2906)
+    env::ledger(11,259204u64)
+    assert env::fails(apply_transfer_ownership(a,'Admin')) == env::error(2908)
+    env::ledger(12,259205u64)
+    assert apply_transfer_ownership(a,'Admin') == unit
+    assert env::fails(apply_transfer_ownership(a,'Admin')) == env::error(102)
+    assert env::fails(apply_transfer_ownership(b,'Admin')) == env::error(2907)
+}
+test "upgrade cancellation and completion" {
+    env::mock_auth()
+    let a = env::address(1)
+    let hash = env::wasm_hash("plane.soro")
+    assert init_admin(a) == unit
+    assert env::fails(apply_upgrade(a)) == env::error(2907)
+    assert commit_upgrade(a,hash) == unit
+    assert env::fails(commit_upgrade(a,hash)) == env::error(2906)
+    assert revert_upgrade(a) == unit
+    assert env::fails(apply_upgrade(a)) == env::error(2907)
+    assert commit_upgrade(a,hash) == unit
+    env::ledger(20,259200u64)
+    assert apply_upgrade(a) == hash
+}

@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+contract SoroswapLibrary {
+    use "soroswap/quotes"
+    error InsufficientAmount = 301
+    error InsufficientLiquidity = 302
+    error InsufficientInputAmount = 303
+    error InsufficientOutputAmount = 304
+    error InvalidPath = 305
+    error SortIdenticalTokens = 306
+    pub view fn sort_tokens(token_a: Address, token_b: Address) -> Tuple<Address,Address> {
+        return sorted_pair(token_a, token_b)
+    }
+    pub view fn pair_for(factory: Address, token_a: Address, token_b: Address) -> Address {
+        return predict(factory, token_a, token_b)
+    }
+    pub fn get_reserves_with_pair(pair: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> {
+        return reserves(pair, token_a, token_b)
+    }
+    pub fn get_reserves_with_factory(factory: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> {
+        return fetch(factory, token_a, token_b)
+    }
+    pub view fn quote(amount_a: i128, reserve_a: i128, reserve_b: i128) -> i128 {
+        return proportional(amount_a, reserve_a, reserve_b)
+    }
+    pub view fn get_amount_out(amount_in: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+        return output(amount_in, reserve_in, reserve_out)
+    }
+    pub view fn get_amount_in(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+        return input(amount_out, reserve_in, reserve_out)
+    }
+    pub fn get_amounts_out(factory: Address, amount_in: i128, path: Vec<Address>) -> Vec<i128> {
+        return outputs(factory, amount_in, path)
+    }
+    pub fn get_amounts_in(factory: Address, amount_out: i128, path: Vec<Address>) -> Vec<i128> {
+        return inputs(factory, amount_out, path)
+    }
+}

@@ -321,6 +321,9 @@ struct Trace {
 #[path = "correctness/blend.rs"]
 mod blend;
 
+#[path = "correctness/amm.rs"]
+mod amm;
+
 fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trace {
     let initial = e.to_snapshot();
     let before = initial.auth.0.len();

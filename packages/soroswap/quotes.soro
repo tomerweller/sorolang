@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+// Soro port of soroswap/core 2adfed2, contracts/library.
+    interface Pair { fn get_reserves() -> Tuple<i128,i128> }
+
+    view fn sorted_pair(token_a: Address, token_b: Address) -> Tuple<Address,Address> {
+        check token_a != token_b else SortIdenticalTokens
+        return if token_a < token_b { tuple(token_a, token_b) } else { tuple(token_b, token_a) }
+    }
+    view fn predict(factory: Address, token_a: Address, token_b: Address) -> Address {
+        let tokens = sorted_pair(token_a, token_b)
+        let salt = sha256(concat(to_xdr(get(tokens, 0)), to_xdr(get(tokens, 1))))
+        return contract_id(factory, salt)
+    }
+    fn reserves(pair: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> {
+        let tokens = sorted_pair(token_a, token_b)
+        let r = call Pair(pair).get_reserves()
+        return if token_a == get(tokens, 0) { r } else { tuple(get(r, 1), get(r, 0)) }
+    }
+    fn fetch(factory: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> {
+        return reserves(predict(factory, token_a, token_b), token_a, token_b)
+    }
+    view fn proportional(amount_a: i128, reserve_a: i128, reserve_b: i128) -> i128 {
+        check amount_a > 0i128 else InsufficientAmount
+        check reserve_a > 0i128 && reserve_b > 0i128 else InsufficientLiquidity
+        check amount_a <= 170141183460469231731687303715884105727i128 / reserve_b else InsufficientLiquidity
+        return amount_a * reserve_b / reserve_a
+    }
+    view fn ceiling(n: i128, d: i128) -> i128 {
+        let q = n / d
+        return if q * d == n { q } else { q + 1i128 }
+    }
+    view fn output(amount_in: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+        check amount_in > 0i128 else InsufficientInputAmount
+        check reserve_in > 0i128 && reserve_out > 0i128 else InsufficientLiquidity
+        let net = amount_in - ceiling(amount_in * 3i128, 1000i128)
+        return net * reserve_out / (reserve_in + net)
+    }
+    view fn input(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+        check amount_out > 0i128 else InsufficientOutputAmount
+        check reserve_in > 0i128 && reserve_out > 0i128 else InsufficientLiquidity
+        return ceiling(reserve_in * amount_out * 1000i128, (reserve_out - amount_out) * 997i128) + 1i128
+    }
+
+    struct Route { factory: Address, token: Address, amounts: Vec<i128>, path: Vec<Address> }
+    fn forward(r: Route, token: Address, i: u32) -> Route {
+        let reserves = fetch(r.factory, r.token, token)
+        let out = output(get(r.amounts, i), get(reserves, 0), get(reserves, 1))
+        return Route(token: token, amounts: push(r.amounts, out), ..r)
+    }
+    fn outputs(factory: Address, amount_in: i128, path: Vec<Address>) -> Vec<i128> {
+        check len(path) >= 2 else InvalidPath
+        let r = Route(factory: factory, token: get(path, 0), amounts: vec(amount_in), path: path)
+        return fold(slice(path, 1, len(path)), r, forward).amounts
+    }
+    fn backward(r: Route, i: u32) -> Route {
+        let token = get(r.path, len(r.path) - 2 - i)
+        let reserves = fetch(r.factory, token, r.token)
+        let cost = input(get(r.amounts, 0), get(reserves, 0), get(reserves, 1))
+        return Route(token: token, amounts: prepend(r.amounts, cost), ..r)
+    }
+    fn inputs(factory: Address, amount_out: i128, path: Vec<Address>) -> Vec<i128> {
+        check len(path) >= 2 else InvalidPath
+        let r = Route(factory: factory, token: get(path, len(path) - 1), amounts: vec(amount_out), path: path)
+        return repeat(len(path)-1, r, backward).amounts
+    }

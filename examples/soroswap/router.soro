@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: Apache-2.0
+contract SoroswapRouter {
+    // The SDK router also exports the linked 0.3.0 library, with its own
+    // error range and an explicit factory parameter.
+    error LibraryAmount = 301
+    error LibraryLiquidity = 302
+    error LibraryInput = 303
+    error LibraryOutput = 304
+    error LibraryPath = 305
+    error LibraryIdentical = 306
+    pub view fn sort_tokens(token_a: Address, token_b: Address) -> Tuple<Address,Address> {
+        check token_a != token_b else LibraryIdentical
+        return sorted_pair(token_a,token_b)
+    }
+    pub view fn pair_for(factory: Address, token_a: Address, token_b: Address) -> Address {
+        check token_a != token_b else LibraryIdentical
+        return predict(factory,token_a,token_b)
+    }
+    pub fn get_reserves(factory: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> {
+        check token_a != token_b else LibraryIdentical
+        return fetch(factory,token_a,token_b)
+    }
+    pub view fn quote(amount_a: i128, reserve_a: i128, reserve_b: i128) -> i128 {
+        check amount_a > 0i128 else LibraryAmount
+        check reserve_a > 0i128 && reserve_b > 0i128 else LibraryLiquidity
+        check amount_a <= 170141183460469231731687303715884105727i128 / reserve_b else LibraryLiquidity
+        return proportional(amount_a,reserve_a,reserve_b)
+    }
+    pub view fn get_amount_out(amount_in: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+        check amount_in > 0i128 else LibraryInput
+        check reserve_in > 0i128 && reserve_out > 0i128 else LibraryLiquidity
+        return output(amount_in,reserve_in,reserve_out)
+    }
+    pub view fn get_amount_in(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+        check amount_out > 0i128 else LibraryOutput
+        check reserve_in > 0i128 && reserve_out > 0i128 else LibraryLiquidity
+        return input(amount_out,reserve_in,reserve_out)
+    }
+    pub fn get_amounts_out(factory: Address, amount_in: i128, path: Vec<Address>) -> Vec<i128> {
+        check len(path) >= 2 else LibraryPath
+        return outputs(factory,amount_in,path)
+    }
+    pub fn get_amounts_in(factory: Address, amount_out: i128, path: Vec<Address>) -> Vec<i128> {
+        check len(path) >= 2 else LibraryPath
+        return inputs(factory,amount_out,path)
+    }
+    use "soroswap/quotes"
+    use "stellar/token"
+    interface Factory {
+        fn pair_exists(token_a: Address, token_b: Address) -> bool
+        fn create_pair(token_a: Address, token_b: Address) -> Address
+    }
+    interface Pool {
+        fn deposit(to: Address) -> i128
+        fn withdraw(to: Address) -> Tuple<i128,i128>
+        fn swap(amount_0_out: i128, amount_1_out: i128, to: Address)
+    }
+    error NotInitialized = 501
+    error NegativeNotAllowed = 502
+    error DeadlineExpired = 503
+    error AlreadyInitialized = 504
+    error InsufficientA = 505
+    error InsufficientB = 506
+    error TooLittle = 507
+    error TooMuch = 508
+    error PairDoesNotExist = 509
+    error InsufficientAmount = 510
+    error InsufficientLiquidity = 511
+    error InsufficientInputAmount = 512
+    error InsufficientOutputAmount = 513
+    error InvalidPath = 514
+    error SortIdenticalTokens = 515
+    instance parent: Address key ['Factory']
+    struct InitializedEvent { factory: Address }
+    struct Liquidity { token_a: Address, token_b: Address, pair: Address, amount_a: i128, amount_b: i128, liquidity: i128, to: Address }
+    struct SwapEvent { path: Vec<Address>, amounts: Vec<i128>, to: Address }
+    fn renew() { extend instance(threshold: 501120, to: 518400) }
+    pub fn initialize(factory: Address) {
+        check !present(parent) else AlreadyInitialized
+        write parent = factory
+        renew()
+        emit(topics: ["SoroswapRouter", 'init'], data: InitializedEvent(factory: factory))
+    }
+    pub fn get_factory() -> Address { renew(); return require parent else NotInitialized }
+    pub fn router_pair_for(token_a: Address, token_b: Address) -> Address {
+        renew()
+        return predict(require parent else trap, token_a, token_b)
+    }
+    pub view fn router_quote(amount_a: i128, reserve_a: i128, reserve_b: i128) -> i128 {
+        return proportional(amount_a, reserve_a, reserve_b)
+    }
+    pub view fn router_get_amount_out(amount_in: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+        return output(amount_in, reserve_in, reserve_out)
+    }
+    pub view fn router_get_amount_in(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+        return input(amount_out, reserve_in, reserve_out)
+    }
+    pub fn router_get_amounts_out(amount_in: i128, path: Vec<Address>) -> Vec<i128> {
+        return outputs(get_factory(), amount_in, path)
+    }
+    pub fn router_get_amounts_in(amount_out: i128, path: Vec<Address>) -> Vec<i128> {
+        return inputs(get_factory(), amount_out, path)
+    }
+    fn validate(to: Address, deadline: u64, valid: bool) -> Address {
+        let f = get_factory()
+        check valid else NegativeNotAllowed
+        auth to
+        check ledger_timestamp < deadline else DeadlineExpired
+        return f
+    }
+    view fn optimal(r: Tuple<i128,i128>, a: i128, b: i128, min_a: i128, min_b: i128) -> Tuple<i128,i128> {
+        let x = get(r, 0)
+        let y = get(r, 1)
+        let initial = x == 0i128 && y == 0i128
+        let q = if initial { b } else { proportional(a,x,y) }
+        let p = if q <= b { a } else { proportional(b,y,x) }
+        check initial || q > b || q >= min_b else InsufficientB
+        check q <= b || p >= min_a else InsufficientA
+        return tuple(p, if q <= b { q } else { b })
+    }
+    pub fn add_liquidity(token_a: Address, token_b: Address, amount_a_desired: i128, amount_b_desired: i128, amount_a_min: i128, amount_b_min: i128, to: Address, deadline: u64) -> Tuple<i128,i128,i128> {
+        let f = validate(to, deadline, amount_a_desired >= 0i128 && amount_b_desired >= 0i128 && amount_a_min >= 0i128 && amount_b_min >= 0i128)
+        if !call Factory(f).pair_exists(token_a,token_b) { _ = call Factory(f).create_pair(token_a,token_b) }
+        let pair = predict(f, token_a, token_b)
+        let q = optimal(reserves(pair,token_a,token_b), amount_a_desired, amount_b_desired, amount_a_min, amount_b_min)
+        let a = get(q,0)
+        let b = get(q,1)
+        call Token(token_a).transfer(to,pair,a)
+        call Token(token_b).transfer(to,pair,b)
+        let shares = call Pool(pair).deposit(to)
+        emit(topics: ["SoroswapRouter", 'add'], data: Liquidity(token_a: token_a, token_b: token_b, pair: pair, amount_a: a, amount_b: b, liquidity: shares, to: to))
+        return tuple(a,b,shares)
+    }
+    pub fn remove_liquidity(token_a: Address, token_b: Address, liquidity: i128, amount_a_min: i128, amount_b_min: i128, to: Address, deadline: u64) -> Tuple<i128,i128> {
+        let f = validate(to, deadline, liquidity >= 0i128 && amount_a_min >= 0i128 && amount_b_min >= 0i128)
+        check call Factory(f).pair_exists(token_a,token_b) else PairDoesNotExist
+        let pair = predict(f, token_a, token_b)
+        call Token(pair).transfer(to, pair, liquidity)
+        let q = call Pool(pair).withdraw(to)
+        let a = if token_a < token_b { get(q,0) } else { get(q,1) }
+        let b = if token_a < token_b { get(q,1) } else { get(q,0) }
+        check a >= amount_a_min else InsufficientA
+        check b >= amount_b_min else InsufficientB
+        emit(topics: ["SoroswapRouter", 'remove'], data: Liquidity(token_a: token_a, token_b: token_b, pair: pair, amount_a: a, amount_b: b, liquidity: liquidity, to: to))
+        return tuple(a,b)
+    }
+    fn hop(r: Route, token: Address, i: u32) -> Route {
+        let a = get(r.path,i)
+        let out = get(r.amounts,i+1)
+        let dest = if i+2 < len(r.path) { predict(r.factory,token,get(r.path,i+2)) } else { r.token }
+        call Pool(predict(r.factory,a,token)).swap(if a < token { 0i128 } else { out }, if a < token { out } else { 0i128 }, dest)
+        return r
+    }
+    fn execute(f: Address, path: Vec<Address>, amounts: Vec<i128>, to: Address) {
+        let first = get(path,0)
+        call Token(first).transfer(to,predict(f,first,get(path,1)),get(amounts,0))
+        _ = fold(slice(path,1,len(path)), Route(factory: f, token: to, amounts: amounts, path: path), hop)
+        emit(topics: ["SoroswapRouter", 'swap'], data: SwapEvent(path: path, amounts: amounts, to: to))
+    }
+    pub fn swap_exact_tokens_for_tokens(amount_in: i128, amount_out_min: i128, path: Vec<Address>, to: Address, deadline: u64) -> Vec<i128> {
+        let f = validate(to, deadline, amount_in >= 0i128 && amount_out_min >= 0i128)
+        let amounts = outputs(f, amount_in, path)
+        check get(amounts,len(amounts)-1) >= amount_out_min else TooLittle
+        execute(f,path,amounts,to)
+        return amounts
+    }
+    pub fn swap_tokens_for_exact_tokens(amount_out: i128, amount_in_max: i128, path: Vec<Address>, to: Address, deadline: u64) -> Vec<i128> {
+        let f = validate(to, deadline, amount_out >= 0i128 && amount_in_max >= 0i128)
+        let amounts = inputs(f, amount_out, path)
+        check get(amounts,0) <= amount_in_max else TooMuch
+        execute(f,path,amounts,to)
+        return amounts
+    }
+}

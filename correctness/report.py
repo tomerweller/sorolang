@@ -18,6 +18,8 @@ lines = run("cargo", "test", "--locked", "--release", "--test", "conformance",
             "--test", "correctness", "--test", "translation", "--", "--include-ignored")
 passed = [line.split()[1] for line in lines if line.startswith("test ") and line.endswith(" ... ok")]
 required = {"blend::factory_parity", "blend::pool_setup", "blend::backstop_lifecycle",
+            "amm::interfaces", "amm::aquarius_permissions", "amm::soroswap_round_trip",
+            "amm::aquarius_round_trip",
             "critical", "trace_examples", "signed_swaps", "token_model", "stateful",
             "generated_programs", "primitives", "translation"}
 required.update(json.loads(Path("conformance/benchmarks.json").read_text())["lines"])
