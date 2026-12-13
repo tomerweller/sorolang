@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/ownable.
+contract Ownable {
+    struct PendingTransfer { address: Address, live_until_ledger: u32 }
+    struct OwnershipTransfer { old_owner: Address, new_owner: Address, live_until_ledger: u32 }
+    struct OwnershipTransferCompleted { new_owner: Address }
+    struct OwnershipRenounced { old_owner: Address }
+    instance admin: Address key ['Owner']
+    instance count: i32 key ['Counter']
+    temporary pending: PendingTransfer key ['PendingOwner']
+    error OwnerNotSet = 2100
+    error TransferInProgress = 2101
+    error NoPendingTransfer = 2200
+    error InvalidLiveUntilLedger = 2201
+    error InvalidPendingAccount = 2202
+    error TransferExpired = 2203
+
+    init(owner: Address) {
+        admin = owner
+        count = 0i32
+    }
+    pub view fn get_owner() -> Option<Address> { return optional(admin) }
+    fn authorize() -> Address {
+        let current = require admin else OwnerNotSet
+        auth current
+        return current
+    }
+    pub fn increment() -> i32 {
+        let current = authorize()
+        let next = (require count else trap) + 1i32
+        count = next
+        return next
+    }
+    /* Zero cancels a nomination. The logical deadline is inclusive and
+       can be shorter than the temporary entry's minimum ledger lifetime. */
+    fn cancel(new: Address) {
+        let p = require pending else NoPendingTransfer
+        check p.address == new else InvalidPendingAccount
+        delete pending
+    }
+    fn nominate(new: Address, deadline: u32) {
+        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else InvalidLiveUntilLedger
+        let ttl = deadline - ledger_sequence
+        pending = PendingTransfer(new, deadline)
+        extend pending(threshold: ttl, to: ttl)
+    }
+    pub fn transfer_ownership(new_owner: Address, live_until_ledger: u32) {
+        let old = authorize()
+        let changed = if live_until_ledger == 0 { cancel(new_owner) } else { nominate(new_owner, live_until_ledger) }
+        emit(topics: ['ownership_transfer'], data: OwnershipTransfer(old, new_owner, live_until_ledger))
+    }
+    pub fn accept_ownership() {
+        let p = require pending else NoPendingTransfer
+        check ledger_sequence <= p.live_until_ledger else TransferExpired
+        auth p.address
+        delete pending
+        admin = p.address
+        emit(topics: ['ownership_transfer_completed'], data: OwnershipTransferCompleted(p.address))
+    }
+    pub fn renounce_ownership() {
+        let old = authorize()
+        check !present(pending) || ledger_sequence > (require pending else trap).live_until_ledger else TransferInProgress
+        delete pending
+        delete admin
+        emit(topics: ['ownership_renounced'], data: OwnershipRenounced(old))
+    }
+}

@@ -162,6 +162,18 @@ impl<'a> Parser<'a> {
     }
     fn type_name(&mut self) -> Result<String> {
         let n = self.ident()?;
+        if n == "Tuple" {
+            self.need("<")?;
+            let mut parts = vec![self.ident()?];
+            while self.eat(",") {
+                parts.push(self.ident()?);
+            }
+            self.need(">")?;
+            if parts.len() > 12 {
+                return Err((self.at(), "at most 12 tuple fields".into()));
+            }
+            return Ok(format!("Tuple<{}>", parts.join(",")));
+        }
         if n == "Vec" || n == "Option" {
             self.need("<")?;
             let inner = self.ident()?;
@@ -532,12 +544,14 @@ impl<'a> Parser<'a> {
             "check" => {
                 let args = vec![self.expr(0)?];
                 self.need("else")?;
-                return Ok(Stmt {
-                    op,
-                    name: self.ident()?,
-                    args,
-                    at,
-                });
+                let name = if self.token().starts_with('"') {
+                    let msg = self.token().to_string();
+                    self.pos += 1;
+                    msg
+                } else {
+                    self.ident()?
+                };
+                return Ok(Stmt { op, name, args, at });
             }
             "emit" => {
                 self.need("(")?;

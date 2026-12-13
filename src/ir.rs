@@ -65,7 +65,7 @@ fn mark(e: &mut Expr, kind: Kind, ty: &str) {
 }
 impl Checker<'_> {
     fn error(&mut self, n: &str, at: usize) -> Result<()> {
-        if n == "trap" {
+        if n == "trap" || n.starts_with('"') {
             self.effects.insert("trap:explicit".into());
             return Ok(());
         }
@@ -108,6 +108,51 @@ impl Checker<'_> {
         let at = e.at;
         let op = e.op.as_str();
         let (kind, t) = match op {
+            "@hex" if a.len() == 1 && a[0].op.starts_with('"') => {
+                self.typed(&mut a[0], "String")?;
+                let digits = a[0].op.trim_matches('"');
+                if digits.is_empty()
+                    || !digits.len().is_multiple_of(2)
+                    || !digits.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    return Err((at, "expected complete hexadecimal bytes".into()));
+                }
+                (Builtin, format!("Bytes{}", digits.len() / 2))
+            }
+            "@delegated_signers" if a.is_empty() => {
+                self.effects.insert("read:delegates".into());
+                (Builtin, "Vec<Address>".into())
+            }
+            "@delegate_auth" if a.len() == 1 => {
+                self.typed(&mut a[0], "Address")?;
+                self.effects.insert("delegate_auth".into());
+                (Builtin, "void".into())
+            }
+            "@log" if a.len() == 2 && a[0].op.starts_with('"') => {
+                self.typed(&mut a[0], "String")?;
+                self.expr(&mut a[1])?;
+                self.effects.insert("log".into());
+                (Builtin, "void".into())
+            }
+            "@verify_ml_dsa_65" if a.len() == 4 => {
+                for (arg, ty) in a
+                    .iter_mut()
+                    .zip(["Bytes1952", "Bytes32", "Bytes3309", "Bytes"])
+                {
+                    self.typed(arg, ty)?;
+                }
+                self.effects.insert("trap:signature".into());
+                (Builtin, "void".into())
+            }
+            "@empty_bytes" if a.is_empty() => (Builtin, "Bytes".into()),
+            "@to_xdr" if a.len() == 1 => {
+                self.expr(&mut a[0])?;
+                (Builtin, "Bytes".into())
+            }
+            "@sha256" if a.len() == 1 => {
+                self.typed(&mut a[0], "Bytes")?;
+                (Builtin, "Bytes32".into())
+            }
             "@empty_map" if a.is_empty() => (Builtin, "AmountMap".into()),
             "@empty_indices" if a.is_empty() => (Builtin, "IndexMap".into()),
             "@empty_weights" if a.is_empty() => (Builtin, "WeightMap".into()),
@@ -265,7 +310,8 @@ impl Checker<'_> {
             }
             "@vec" | "@len" | "@contains" | "@get" | "@remove" | "@upgrade" | "@deploy"
             | "@sqrt" | "@pair" | "@verify_ed25519" | "@strkey" | "@bytes" | "@concat"
-            | "@keccak256" => {
+            | "@keccak256" | "@bls_hash_g2" | "@bls_pairing" | "@slice" | "@from_be" | "@to_be"
+            | "@wrapping_add" | "@g1_add" | "@g1_mul" | "@bn_pairing" => {
                 let types = a
                     .iter_mut()
                     .map(|arg| self.expr(arg))
@@ -276,7 +322,18 @@ impl Checker<'_> {
                         format!("Vec<{first}>")
                     }
                     ("@len", [v]) if element(v).is_some() => "u32".into(),
-                    ("@len", ["IndexMap"]) => "u32".into(),
+                    ("@len", ["IndexMap" | "Bytes"]) => "u32".into(),
+                    ("@slice", ["Bytes", "u32", "u32"]) => "Bytes".into(),
+                    ("@from_be", ["Bytes"]) => "u256".into(),
+                    ("@to_be", ["u256"]) => "Bytes".into(),
+                    ("@wrapping_add", ["u256", "u256"]) => "u256".into(),
+                    ("@bls_hash_g2", ["Bytes", "Bytes"]) => "Bytes192".into(),
+                    ("@bls_pairing", ["Vec<Bytes96>", "Vec<Bytes192>"]) => "bool".into(),
+                    ("@bn_pairing", ["Vec<Bytes64>", "Vec<Bytes128>"]) => "bool".into(),
+                    ("@g1_add", [x, y]) if x == y && matches!(*x, "Bytes64" | "Bytes96") => {
+                        x.to_string()
+                    }
+                    ("@g1_mul", [x @ ("Bytes64" | "Bytes96"), "u256"]) => x.to_string(),
                     ("@contains", [v, t]) if element(v) == Some(*t) => "bool".into(),
                     ("@get", [v, "u32"]) if element(v).is_some() => element(v).unwrap().into(),
                     ("@remove", [v, "u32"]) if element(v).is_some() => v.to_string(),
@@ -285,10 +342,12 @@ impl Checker<'_> {
                         "void".into()
                     }
                     ("@strkey", ["Address"]) => "String".into(),
-                    ("@bytes", ["String" | "Bytes32" | "Bytes64"]) => "Bytes".into(),
+                    ("@bytes", [t]) if *t == "String" || byte_length(t).is_some() => "Bytes".into(),
                     ("@concat", ["Bytes", "Bytes"]) => "Bytes".into(),
                     ("@keccak256", ["Bytes"]) => "Bytes32".into(),
-                    ("@deploy", ["Bytes32", "Bytes32", "Vec<Val>" | "tuple"]) => {
+                    ("@deploy", ["Bytes32", "Bytes32", args])
+                        if *args == "Vec<Val>" || args.starts_with("Tuple<") =>
+                    {
                         self.effects.insert("deploy".into());
                         "Address".into()
                     }
@@ -313,15 +372,16 @@ impl Checker<'_> {
                 (Builtin, "i32".into())
             }
             "self" => (Value, "Address".into()),
-            "ledger_sequence" => {
+            "ledger_sequence" | "max_live_until_ledger" => {
                 self.effects.insert("read:sequence".into());
                 (Value, "u32".into())
             }
             "@tuple" => {
-                for arg in a {
-                    self.expr(arg)?;
-                }
-                (Construct, "tuple".into())
+                let parts = a
+                    .iter_mut()
+                    .map(|arg| self.expr(arg))
+                    .collect::<Result<Vec<_>>>()?;
+                (Construct, format!("Tuple<{}>", parts.join(",")))
             }
             "@address" | "@muxed_id" => {
                 if a.len() != 1 {
@@ -383,7 +443,7 @@ impl Checker<'_> {
             }
             "+" | "-" | "*" | "/" => {
                 let t = self.expr(&mut a[0])?;
-                if !matches!(t.as_str(), "i128" | "u32") {
+                if !matches!(t.as_str(), "i128" | "u32" | "i32") {
                     return Err((at, "expected integer operands".into()));
                 }
                 self.typed(&mut a[1], &t)?;
@@ -565,13 +625,25 @@ impl Checker<'_> {
     }
 }
 
+pub fn byte_length(t: &str) -> Option<u32> {
+    let raw = t.strip_prefix("Bytes")?;
+    let len = raw.parse::<u32>().ok()?;
+    (raw == len.to_string()).then_some(len)
+}
 pub fn element(t: &str) -> Option<&str> {
     t.strip_prefix("Vec<")?.strip_suffix('>')
 }
 fn reserved(n: &str) -> bool {
     matches!(
         n,
-        "true" | "false" | "self" | "unit" | "no_id" | "ledger_timestamp" | "ledger_sequence"
+        "true"
+            | "false"
+            | "self"
+            | "unit"
+            | "no_id"
+            | "ledger_timestamp"
+            | "ledger_sequence"
+            | "max_live_until_ledger"
     )
 }
 pub fn check(mut c: Contract) -> Result<Typed> {
@@ -586,7 +658,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 .into(),
         );
     }
-    let valid = |t: &str| {
+    let valid_element = |t: &str| {
         let t = element(t)
             .or_else(|| t.strip_prefix("Option<")?.strip_suffix('>'))
             .unwrap_or(t);
@@ -603,17 +675,21 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 | "u64"
                 | "Unit"
                 | "i32"
-                | "Bytes32"
+                | "u256"
                 | "Bytes"
-                | "Bytes64"
                 | "Val"
                 | "Pair"
                 | "AmountMap"
                 | "IndexMap"
                 | "WeightMap"
                 | "AddressAmount"
-        ) || c.records.contains_key(t)
+        ) || byte_length(t).is_some()
+            || c.records.contains_key(t)
             || c.enums.contains_key(t)
+    };
+    let valid = |t: &str| match t.strip_prefix("Tuple<").and_then(|s| s.strip_suffix('>')) {
+        Some(fields) => fields.split(',').all(valid_element),
+        None => valid_element(t),
     };
     let mut graph = Map::new();
     for (n, st) in &c.storage {

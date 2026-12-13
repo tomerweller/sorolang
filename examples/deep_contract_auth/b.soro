@@ -1,0 +1,7 @@
+contract ContractB {
+    interface C { fn authorized_fn_c(authorizer: Address) }
+    pub fn authorized_fn_b(authorizer: Address, contract_c_address: Address) {
+        auth authorizer
+        call C(contract_c_address).authorized_fn_c(authorizer)
+    }
+}

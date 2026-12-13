@@ -4,6 +4,46 @@ impl Lower<'_> {
     pub(super) fn builtin(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
         match e.op.as_str() {
+            "@hex" => {
+                let digits = a[0].op.trim_matches('"');
+                let offset = self.literals.len();
+                self.literals.extend(
+                    (0..digits.len())
+                        .step_by(2)
+                        .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap()),
+                );
+                for n in [offset, digits.len() / 2] {
+                    self.push(I::I64Const(((n as i64) << 32) | 4));
+                }
+                self.host("bytes_new_from_linear_memory");
+            }
+            "@wrapping_add" => {
+                let (x, y, sum) = (self.slot(), self.slot(), self.slot());
+                for (arg, slot) in a.iter().zip([x, y]) {
+                    self.expr(arg)?;
+                    self.push(I::LocalTee(slot));
+                }
+                self.host("u256_checked_add");
+                self.seq([
+                    I::LocalTee(sum),
+                    I::I64Const(2),
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                    I::LocalGet(y),
+                ]);
+                // On overflow y > MAX - x, so y - (MAX - x) - 1 fits.
+                for _ in 0..4 {
+                    self.push(I::I64Const(-1));
+                }
+                self.host("obj_from_u256_pieces");
+                self.push(I::LocalGet(x));
+                self.host("u256_sub");
+                self.host("u256_sub");
+                self.push(I::I64Const(268));
+                self.host("u256_sub");
+                self.seq([I::Else, I::LocalGet(sum), I::End]);
+            }
+            "@log" => self.diagnostic(&a[0].op[1..a[0].op.len() - 1], Some(&a[1]))?,
             "@is_some" => {
                 self.expr(&a[0])?;
                 self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U]);
@@ -306,12 +346,29 @@ impl Lower<'_> {
                 }
                 self.host(match op {
                     "@get" => "vec_get",
+                    "@slice" => "bytes_slice",
+                    "@from_be" => "u256_val_from_be_bytes",
+                    "@to_be" => "u256_val_to_be_bytes",
+                    "@bls_hash_g2" => "bls12_381_hash_to_g2",
+                    "@bls_pairing" => "bls12_381_multi_pairing_check",
+                    "@bn_pairing" => "bn254_multi_pairing_check",
+                    "@g1_mul" if a[0].info.as_ref().unwrap().ty == "Bytes64" => "bn254_g1_mul",
+                    "@g1_add" if a[0].info.as_ref().unwrap().ty == "Bytes64" => "bn254_g1_add",
+                    "@g1_mul" => "bls12_381_g1_mul",
+                    "@g1_add" => "bls12_381_g1_add",
+                    "@len" if a[0].info.as_ref().unwrap().ty == "Bytes" => "bytes_len",
+                    "@empty_bytes" => "bytes_new",
+                    "@delegated_signers" => "get_delegated_signers_for_current_auth_check",
+                    "@delegate_auth" => "delegate_account_auth",
+                    "@verify_ml_dsa_65" => "verify_sig_ml_dsa_65",
                     "@authorize_calls" => "authorize_as_curr_contract",
                     "@keys" => "map_keys",
                     "@erase" => "map_del",
                     "@strkey" => "address_to_strkey",
                     "@concat" => "bytes_append",
                     "@keccak256" => "compute_hash_keccak256",
+                    "@sha256" => "compute_hash_sha256",
+                    "@to_xdr" => "serialize_to_bytes",
                     "@remove" => "vec_del",
                     "@len" if a[0].info.as_ref().unwrap().ty == "IndexMap" => "map_len",
                     "@len" => "vec_len",

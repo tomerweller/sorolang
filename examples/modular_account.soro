@@ -1,0 +1,27 @@
+contract ModularAccount {
+    persistent members[Address]: Unit key 'Signer'
+    error UnknownDelegate = 1
+    error InsufficientDelegates = 2
+    init(signers: Vec<Address>) {
+        let registered = fold(signers, unit, register)
+    }
+    fn register(acc: Unit, signer: Address, i: u32) -> Unit {
+        members[signer] = unit
+        return unit
+    }
+    view fn verify(acc: Unit, signer: Address, i: u32) -> Unit {
+        check present(members[signer]) else UnknownDelegate
+        return unit
+    }
+    fn delegate(acc: Unit, signer: Address, i: u32) -> Unit {
+        delegate_auth(signer)
+        return unit
+    }
+    pub fn __check_auth(_signature_payload: Bytes32, _signatures: Unit, _auth_contexts: Vec<Val>) {
+        let signers = delegated_signers()
+        check len(signers) > 0 else InsufficientDelegates
+        // Validate the entire list before delegating the first authorization.
+        let verified = fold(signers, unit, verify)
+        let delegated = fold(signers, verified, delegate)
+    }
+}

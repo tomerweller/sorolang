@@ -1,0 +1,213 @@
+"""Run upstream SDK unit tests against compiled Soro in disposable trees.
+
+Keep upstream clients, fixtures and expected errors. Replace registrations and
+imports; check the one WASM-specific TTL assertion against both implementations.
+"""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "target/reference"
+REPOS = {
+    "stellar": ("stellar/soroban-examples", "53536cff84f45f2a436f00afd3a9e7eb208cc783"),
+    "oz": ("OpenZeppelin/stellar-contracts", "ddc327eb92d63709436da3a8455f641c2d5476c5"),
+}
+# Dependency order matters: contractimport! reads the neighboring crate's WASM.
+# Empty registration strings denote contracts exercised by a downstream client.
+CASES = {
+    "stellar": [
+        ("groth16_verifier/contracts/bn254_verifier", "groth16/bn254", "Groth16Verifier"),
+        ("groth16_verifier/contracts/bls12_381_verifier", "groth16/bls12_381", "Groth16Verifier"),
+        ("eth_abi", "eth_abi", "Contract"),
+        ("bls_signature", "bls_signature", "IncrementContract"),
+        ("mint-lock", "mint_lock", "Contract"),
+        ("logging", "logging", "Contract"),
+        ("token", "reference_token", "Token"),
+        ("timelock", "timelock", "ClaimableBalanceContract"),
+        ("single_offer", "single_offer", "SingleOffer"),
+        ("modular_account", "modular_account", "ModularAccount"),
+        ("ml_dsa_account", "ml_dsa_account", "MlDsaAccount"),
+        ("fuzzing", "fuzzing", "ClaimableBalanceContract"),
+        ("alloc", "alloc", "AllocContract"),
+        ("pause", "pause", "Pause"),
+        ("increment_with_pause", "increment_with_pause", "IncrementContract"),
+        ("increment_with_fuzz", "counter", "IncrementContract"),
+        ("increment", "counter", "IncrementContract"),
+        ("auth", "tallies", "IncrementContract"),
+        ("hello_world", "hello_world", "HelloContract"),
+        ("custom_types", "custom_types", "IncrementContract"),
+        ("events", "events", "IncrementContract"),
+        ("errors", "errors", "IncrementContract"),
+        ("ttl", "ttl", "TtlContract"),
+        ("merkle_distribution", "merkle_distribution", "MerkleDistributionContract"),
+        ("atomic_swap", "swap", "AtomicSwapContract"),
+        ("atomic_multiswap", "atomic_multiswap", "AtomicMultiSwapContract"),
+        ("liquidity_pool", "liquidity_pool", "LiquidityPool"),
+        ("account", "account", "AccountContract"),
+        ("simple_account", "simple_account", "SimpleAccount"),
+        ("multisig_1_of_n_account/contract", "multisig_1_of_n_account", "Contract"),
+        ("deep_contract_auth", "deep_contract_auth/a", "ContractA"),
+        ("cross_contract/contract_a", "contract_a", ""),
+        ("cross_contract/contract_b", "contract_b", "ContractB"),
+        ("workspace/contract_a", "contract_a", ""),
+        ("workspace/contract_b", "contract_b", "ContractB"),
+        ("deployer/contract", "contract", ""),
+        ("deployer/deployer", "deployer", "Deployer"),
+        ("upgradeable_contract/new_contract", "new_contract", ""),
+        ("upgradeable_contract/old_contract", "old_contract", "UpgradeableContract"),
+    ],
+    "oz": [
+        ("examples/merkle-voting", "openzeppelin/merkle_voting", "MerkleVoting"),
+        ("examples/fungible-merkle-airdrop", "openzeppelin/fungible_merkle_airdrop", "AirdropContract"),
+        ("examples/pausable", "openzeppelin/pausable", "ExampleContract"),
+        ("examples/ownable", "openzeppelin/ownable", "ExampleContract"),
+    ],
+}
+
+
+def run(*cmd, **kw):
+    return subprocess.run(cmd, check=True, text=True, **kw)
+
+
+def checkout(key, source, tree):
+    repo, rev = REPOS[key]
+    if not source.exists():
+        run("git", "clone", "--no-checkout", f"https://github.com/{repo}.git", source)
+    # Never patch the developer's checkout or bring in untracked test sources.
+    with tempfile.TemporaryFile() as archive:
+        run("git", "-C", source, "archive", rev, stdout=archive)
+        archive.seek(0)
+        run("tar", "-x", "-C", tree, stdin=archive)
+
+
+def replay(tree, case, name, symbol):
+    crate = tree / case
+    manifest = crate / "Cargo.toml"
+    package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
+    artifact = package + ".wasm"
+    src = ROOT / f"examples/{name}.soro"
+    protocol = "28" if name.startswith(("openzeppelin/", "groth16/")) else "30"
+    run(ROOT / "target/debug/soro", "build", src, "--protocol", protocol)
+    binary = src.with_suffix(".wasm")
+    bindings = {symbol: binary}
+    if case == "workspace/contract_b":
+        bindings["ContractA"] = ROOT / "examples/contract_a.wasm"
+    if case == "deep_contract_auth":
+        for letter in "bc":
+            child = src.with_name(f"{letter}.soro")
+            run(ROOT / "target/debug/soro", "build", child)
+            bindings["Contract"+letter.upper()] = child.with_suffix(".wasm")
+    run("stellar", "contract", "build", "--locked", "--manifest-path", manifest,
+        "--out-dir", OUT, "-q")
+    reference = OUT / artifact
+    run("wasm-tools", "validate", reference)
+    for wasm in bindings.values():
+        run("wasm-tools", "validate", wasm)
+    a = binary.stat().st_size
+    if case == "deep_contract_auth":
+        a = sum(p.stat().st_size for p in bindings.values())
+    b = reference.stat().st_size
+    if a > b:
+        raise SystemExit(f"{case}: Soro {a} > Rust {b}")
+    print(f"SIZE {case} {a} {b}", flush=True)
+    dest = crate / "target/wasm32v1-none/release" / artifact
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(reference, dest)
+    if not symbol:
+        return []
+    # Build the reference against Rust dependencies first. Only switch the
+    # imported artifacts for test compilation, then restore the Rust copies.
+    imports = []
+    for path in (crate / "src").rglob("*.rs"):
+        for relative in re.findall(r'file\s*=\s*"([^"]+\.wasm)"', path.read_text()):
+            dependency = (crate / relative).resolve()
+            source = {"atomic_multiswap":"swap", "increment_with_pause":"pause",
+                      "cross_contract/contract_b":"contract_a", "deployer/deployer":"contract",
+                      "upgradeable_contract/old_contract":"new_contract"}[case]
+            imports.append(dependency)
+            shutil.copyfile(ROOT / f"examples/{source}.wasm", dependency)
+    replacements = set()
+    for path in sorted(p for folder in ("src", "tests") for p in (crate / folder).rglob("*.rs")):
+        text = path.read_text()
+        if case == "ttl" and path.name == "test.rs":
+            # A native test contract has no ContractCode entry. Restoring a
+            # real WASM also restores that entry, on both SDK and Soro.
+            original = "assert_eq!(resources.write_entries, 2);"
+            if text.count(original) != 1:
+                raise SystemExit("upstream TTL restoration assertion changed")
+            text = text.replace(original, "assert_eq!(resources.write_entries, 3);")
+        # Keep native mocks in place, and use the Soro dependency for the
+        # workspace example, which registers its sibling by Rust type.
+        for contract, wasm in bindings.items():
+            pattern = rf"(\.(?:register\(|register_at\([^,]+,)\s*)(?:crate::)?{contract}\s*(?:\{{\s*\}})?(?=\s*,)"
+            text, n = re.subn(pattern, lambda m: m[1] + f'include_bytes!(r"{wasm}").as_slice()', text)
+            if n:
+                replacements.add(contract)
+        path.write_text(text)
+    if replacements != bindings.keys():
+        raise SystemExit(f"{case}: missing registrations {bindings.keys()-replacements}")
+    if case == "ttl":
+        test = crate / "src/test.rs"
+        soro = test.read_text()
+        test.write_text(soro.replace(str(binary), str(reference)))
+        run("cargo", "test", "--locked", "--manifest-path", manifest, "--lib")
+        test.write_text(soro)
+    result = subprocess.run(["cargo", "test", "--locked", "--manifest-path", manifest,
+                 "--tests", "--", "--include-ignored"], text=True, stdout=subprocess.PIPE)
+    for dependency in imports:
+        shutil.copyfile(OUT / dependency.name, dependency)
+    if result.returncode:
+        print(result.stdout)
+        result.check_returncode()
+    tests = re.findall(r"^test (.+?) \.\.\. ok$", result.stdout, re.M)
+    if not tests:
+        raise SystemExit(f"{case}: no tests ran")
+    print(f"PASS {case} {len(tests)}: {', '.join(tests)}", flush=True)
+    return sorted(tests)
+
+
+def inventory(tree, key, results):
+    """Include unported cdylib crates even when their tests cannot run yet."""
+    base = tree / "examples" if key == "oz" else tree
+    lines = []
+    for manifest in sorted(base.rglob("Cargo.toml")):
+        lib = tomllib.loads(manifest.read_text()).get("lib", {})
+        if "cdylib" not in lib.get("crate-type", []):
+            continue
+        case = manifest.parent.relative_to(tree).as_posix()
+        if case not in results:
+            lines.append(f"{case}\tPENDING")
+            continue
+        name, tests = results.pop(case)
+        lines.append(f"{case}\t{name}.soro\t{len(tests) or 'dependency'}")
+        lines.extend(f"  {test}" for test in tests)
+    if results:
+        raise SystemExit(f"unlisted contracts: {list(results)}")
+    return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT)
+    OUT.mkdir(parents=True, exist_ok=True)
+    run("cargo", "build", "--locked")
+    os.environ["CARGO_TARGET_DIR"] = str(OUT / "replay-build")
+    update = "--update" in sys.argv[1:]
+    for key in [arg for arg in sys.argv[1:] if arg != "--update"] or REPOS:
+        source = Path(os.getenv(key.upper() + "_SOURCE", OUT / ("upstream" if key == "stellar" else key)))
+        with tempfile.TemporaryDirectory(dir=OUT) as tmp:
+            checkout(key, source, tmp)
+            tree = Path(tmp)
+            results = {case: (name, replay(tree, case, name, symbol))
+                       for case, name, symbol in CASES[key]}
+            report = inventory(tree, key, results)
+            path = ROOT / f"conformance/{key}-tests.txt"
+            if update:
+                path.write_text(report)
+            elif report != path.read_text():
+                raise SystemExit(f"{key}: upstream coverage changed; review before --update")

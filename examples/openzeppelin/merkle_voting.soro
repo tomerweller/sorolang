@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, examples/merkle-voting.
+contract MerkleVoting {
+    struct VoteData { index: u32, account: Address, voting_power: i128 }
+    struct SetRoot { root: Bytes }
+    struct SetClaimed { index: u32 }
+    instance root: Bytes32 key ['Root']
+    persistent claimed[u32]: bool key 'Claimed'
+    instance pro: i128 key ['TotalVotesPro']
+    instance against: i128 key ['TotalVotesAgainst']
+    error RootNotSet = 1300
+    error IndexAlreadyClaimed = 1301
+    error InvalidProof = 1302
+    init(root_hash: Bytes32) {
+        root = root_hash
+        emit(topics: ['set_root'], data: SetRoot(bytes(root_hash)))
+        pro = 0i128
+        against = 0i128
+    }
+    fn read(index: u32) -> bool {
+        extend claimed[index](threshold: 501120, to: 518400)
+        return require claimed[index] else trap
+    }
+    pub fn has_voted(index: u32) -> bool {
+        return if present(claimed[index]) { read(index) } else { false }
+    }
+    view fn branch(hash: Bytes32, sibling: Bytes32, i: u32) -> Bytes32 {
+        return sha256(if hash < sibling { concat(bytes(hash), bytes(sibling)) }
+            else { concat(bytes(sibling), bytes(hash)) })
+    }
+    fn yes(n: i128) { pro = (require pro else trap) + n }
+    fn no(n: i128) { against = (require against else trap) + n }
+    pub fn vote(vote_data: VoteData, proof: Vec<Bytes32>, approve: bool) {
+        let expected = require root else RootNotSet
+        check !has_voted(vote_data.index) else IndexAlreadyClaimed
+        check fold(proof, sha256(to_xdr(vote_data)), branch) == expected else InvalidProof
+        claimed[vote_data.index] = true
+        emit(topics: ['set_claimed'], data: SetClaimed(vote_data.index))
+        let counted = if approve { yes(vote_data.voting_power) } else { no(vote_data.voting_power) }
+    }
+    pub view fn get_vote_results() -> Pair { return pair(pro ?? 0i128, against ?? 0i128) }
+}

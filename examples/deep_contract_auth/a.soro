@@ -1,0 +1,12 @@
+contract ContractA {
+    struct ContractContext { contract: Address, fn_name: Symbol, args: Vec<Val> }
+    struct SubContractInvocation { context: ContractContext, sub_invocations: Vec<Val> }
+    interface B { fn authorized_fn_b(authorizer: Address, contract_c_address: Address) }
+    pub fn call_b(contract_b_address: Address, contract_c_address: Address) {
+        /* The immediate caller already authorizes B. Scope the additional
+           authorization to C's exact method, arguments and empty subtree. */
+        let ctx = ContractContext(contract_c_address, 'authorized_fn_c', values(self))
+        authorize_calls(values(values('Contract', SubContractInvocation(ctx, values()))))
+        call B(contract_b_address).authorized_fn_b(self, contract_c_address)
+    }
+}

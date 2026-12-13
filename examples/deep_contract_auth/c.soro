@@ -1,0 +1,3 @@
+contract ContractC {
+    pub fn authorized_fn_c(authorizer: Address) { auth authorizer }
+}

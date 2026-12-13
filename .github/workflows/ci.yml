@@ -37,6 +37,7 @@ jobs:
       - run: python3 conformance/blend.py
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
+      - run: python3 conformance/replay.py
   test:
     runs-on: ubuntu-latest
     steps:

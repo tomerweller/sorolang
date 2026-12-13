@@ -1,7 +1,15 @@
 #[test]
 fn every_example_builds_reproducibly() {
-    for file in std::fs::read_dir("examples").unwrap() {
+    check_dir(std::path::Path::new("examples"));
+}
+
+fn check_dir(dir: &std::path::Path) {
+    for file in std::fs::read_dir(dir).unwrap() {
         let path = file.unwrap().path();
+        if path.is_dir() {
+            check_dir(&path);
+            continue;
+        }
         if path.extension().is_none_or(|ext| ext != "soro") {
             continue;
         }

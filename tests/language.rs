@@ -22,6 +22,80 @@ impl Contract {
 }
 
 #[test]
+fn signed_operations_match_checked_rust() {
+    let c = Contract::new(
+        "contract Signed {
+        pub fn add(a:i32,b:i32)->i32 { return a+b }
+        pub fn sub(a:i32,b:i32)->i32 { return a-b }
+        pub fn mul(a:i32,b:i32)->i32 { return a*b }
+        pub fn div(a:i32,b:i32)->i32 { return a/b }
+        pub fn lt(a:i32,b:i32)->bool { return a<b }
+    }",
+    );
+    for (a, b) in [
+        (i32::MIN, -1),
+        (i32::MIN, 1),
+        (i32::MAX, 1),
+        (-7, 3),
+        (1, 0),
+        (0, -7),
+        (i32::MAX, i32::MAX),
+    ] {
+        let args = [a.into(), b.into()];
+        for (name, expected) in [
+            ("add", a.checked_add(b)),
+            ("sub", a.checked_sub(b)),
+            ("mul", a.checked_mul(b)),
+            ("div", a.checked_div(b)),
+        ] {
+            let got = c
+                .call(name, &args)
+                .ok()
+                .map(|v| i32::try_from_val(&c.0, &v).unwrap());
+            assert_eq!(got, expected, "{name}({a},{b})");
+        }
+        assert_eq!(
+            bool::try_from_val(&c.0, &c.call("lt", &args).unwrap()).unwrap(),
+            a < b
+        );
+    }
+}
+
+#[test]
+fn eth_words_wrap_and_reject_truncated_input() {
+    let c = Contract::new(include_str!("../examples/eth_abi.soro"));
+    let mut input = [0xff; 96];
+    input[64..].fill(0);
+    input[95] = 2;
+    let invoke = |bytes: &[u8]| c.call("exec", &[c.0.bytes_new_from_slice(bytes).unwrap().into()]);
+    let result = invoke(&input).unwrap();
+    let mut out = [0; 64];
+    c.0.bytes_copy_to_slice(result.try_into().unwrap(), 0u32.into(), &mut out)
+        .unwrap();
+    assert_eq!(&out[..32], &input[..32]);
+    assert_eq!(&out[32..63], &[0; 31]);
+    assert_eq!(out[63], 1);
+    assert_eq!(
+        invoke(&input[..95]).unwrap_err().error,
+        soroban_env_host::Error::from_contract_error(1)
+    );
+}
+
+#[test]
+fn older_targets_reject_newer_imports() {
+    let src = include_str!("../examples/ml_dsa_account.soro");
+    assert!(
+        soro::compile_for_protocol(src, 28)
+            .unwrap_err()
+            .contains("verify_sig_ml_dsa_65")
+    );
+    assert_eq!(
+        soro::compile_for_protocol(src, 30).unwrap(),
+        soro::compile(src).unwrap()
+    );
+}
+
+#[test]
 fn block_comments_preserve_literals_division_and_offsets() {
     let src = r#"/* 文 /* nested */ } */
 contract Demo {

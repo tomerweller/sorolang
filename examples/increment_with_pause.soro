@@ -1,0 +1,15 @@
+contract IncrementWithPause {
+    interface Pause { fn paused() -> bool }
+    error Paused = 1
+    instance guard: Address key 'PAUSE'
+    instance count: u32 key 'COUNTER'
+
+    init(pause: Address) { guard = pause }
+    pub fn increment() -> u32 {
+        check !call Pause(require guard else trap).paused() else Paused
+        let next = (count ?? 0) + 1
+        count = next
+        extend instance(threshold: 50, to: 100)
+        return next
+    }
+}

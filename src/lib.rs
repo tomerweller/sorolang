@@ -11,7 +11,14 @@ pub use tooling::{format_source, run_tests};
 type Result<T> = std::result::Result<T, (usize, String)>;
 
 pub fn compile(source: &str) -> std::result::Result<Vec<u8>, String> {
-    process(source, backend::emit)
+    compile_for_protocol(source, 30)
+}
+
+pub fn compile_for_protocol(source: &str, protocol: u32) -> std::result::Result<Vec<u8>, String> {
+    if !matches!(protocol, 28 | 30) {
+        return Err("supported target protocols: 28, 30".into());
+    }
+    process(source, |ir| backend::emit(ir, protocol))
 }
 
 pub fn analyze(source: &str) -> std::result::Result<String, String> {

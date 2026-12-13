@@ -7,6 +7,29 @@ python conformance/build.py
 python conformance/report.py
 ```
 
+## Replaying upstream tests
+
+Run `python3 conformance/replay.py` with the same tools, or pass `stellar` or
+`oz` for just one suite. `STELLAR_SOURCE` and `OZ_SOURCE` can point to local
+Git clones containing the pinned revisions. The runner extracts clean archives,
+builds each optimized Rust reference, checks the Soro size ceiling, then runs
+the original Rust clients and tests with Soro WASM registrations and imports.
+`deep_contract_auth` compares the sum of three modules with one SDK artifact.
+For TTL restoration, a real WASM adds one code entry to the native test's
+write count. The runner checks that expectation against both WASMs.
+
+The [Stellar](stellar-tests.txt) and [OpenZeppelin](oz-tests.txt) inventories
+cover example `cdylib` crates. Dependency rows run through another crate's
+tests. The replay checks test names, including ignored tests, and fails on
+inventory drift. Use `--update` to regenerate after adding ports and review
+the diff. Package-level library tests, standalone fuzz targets and doctests
+are outside these inventories. Passing the replay does not establish ABI or
+behavioral equivalence for untested inputs.
+
+The default compiler target is protocol 30. Use `soro build FILE.soro --protocol 28`
+for the older SDK hosts used by OpenZeppelin v0.8.0 and Groth16. The compiler
+checks imported host functions against the selected protocol.
+
 The build checks out [stellar/soroban-examples at 53536cf](https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783) under ignored `target/reference`, verifies its tracked files and builds 19 release modules with the CLI optimizer and upstream lockfiles. Both scripts also accept the same existing clean checkout path as an argument. Host 30.0.1, SDK 30.0.0 and XDR 30.0.0 are locked. The differential tests invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side without downloads of reference contracts.
 
 ## What the vectors compare

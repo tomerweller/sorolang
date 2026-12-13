@@ -10,6 +10,26 @@ macro_rules! bindings {
                 _=>unreachable!("unknown compiler host import {name}"),
             }
         }
+        pub fn available(name:&str,protocol:u32)->bool{
+            match name {
+                $($(stringify!($name)=>bounds!($($min)?, $($max)?).contains(&protocol),)*)*
+                _=>false,
+            }
+        }
+    };
+}
+macro_rules! bounds {
+    (,) => {
+        0..=u32::MAX
+    };
+    ($min:literal,) => {
+        $min..=u32::MAX
+    };
+    (,$max:literal) => {
+        0..=$max
+    };
+    ($min:literal,$max:literal) => {
+        $min..=$max
     };
 }
 soroban_env_common::call_macro_with_all_host_functions! {bindings}

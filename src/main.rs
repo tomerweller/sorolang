@@ -1,7 +1,7 @@
 use std::{env, fs, path::PathBuf, process::ExitCode};
 fn run() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let usage = "usage: soro new DIR | soro <build|check|test|fmt|analyze|emit-lean> [FILE.soro]";
+    let usage = "usage: soro new DIR | soro <build|check|test|fmt|analyze|emit-lean> [FILE.soro] [--protocol 28|30 (build only)]";
     let cmd = args.next().ok_or(usage)?;
     if cmd == "new" {
         let root = PathBuf::from(args.next().ok_or(usage)?);
@@ -13,6 +13,13 @@ fn run() -> Result<(), String> {
             "\ntest \"increments persist\" {\n    assert increment() == 1\n    assert increment() == 2\n}\n").map_err(|e|e.to_string());
     }
     let path = PathBuf::from(args.next().unwrap_or_else(|| "main.soro".into()));
+    let protocol = match args.next().as_deref() {
+        None => 30,
+        Some("--protocol") if cmd == "build" => {
+            args.next().ok_or(usage)?.parse().map_err(|_| usage)?
+        }
+        _ => return Err(usage.into()),
+    };
     if args.next().is_some()
         || !matches!(
             cmd.as_str(),
@@ -47,7 +54,8 @@ fn run() -> Result<(), String> {
         );
         return Ok(());
     }
-    let wasm = soro::compile(&src).map_err(|msg| format!("{}:{msg}", path.display()))?;
+    let wasm = soro::compile_for_protocol(&src, protocol)
+        .map_err(|msg| format!("{}:{msg}", path.display()))?;
     if cmd == "build" {
         let out = path.with_extension("wasm");
         fs::write(&out, &wasm).map_err(|e| e.to_string())?;

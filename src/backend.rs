@@ -8,6 +8,14 @@ mod calls;
 mod data;
 fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
     Ok(match name {
+        _ if name.starts_with("Tuple<") => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
+            value_types: name[6..name.len() - 1]
+                .split(',')
+                .map(|field| ty(c, field, at))
+                .collect::<Result<Vec<_>>>()?
+                .try_into()
+                .map_err(|_| (at, "tuple too large".into()))?,
+        })),
         _ if name.starts_with("Option<") => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
             value_type: Box::new(ty(c, &name[7..name.len() - 1], at)?),
         })),
@@ -28,6 +36,7 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
         "Bytes" => ScSpecTypeDef::Bytes,
         "u64" => ScSpecTypeDef::U64,
         "i32" => ScSpecTypeDef::I32,
+        "u256" => ScSpecTypeDef::U256,
         "Pair" => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
             value_types: vec![ScSpecTypeDef::I128; 2].try_into().unwrap(),
         })),
@@ -36,8 +45,8 @@ fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
                 .try_into()
                 .unwrap(),
         })),
-        "Bytes32" | "Bytes64" => ScSpecTypeDef::BytesN(ScSpecTypeBytesN {
-            n: if name == "Bytes32" { 32 } else { 64 },
+        _ if crate::ir::byte_length(name).is_some() => ScSpecTypeDef::BytesN(ScSpecTypeBytesN {
+            n: crate::ir::byte_length(name).unwrap(),
         }),
         _ if crate::ir::element(name).is_some() => ScSpecTypeDef::Vec(Box::new(ScSpecTypeVec {
             element_type: Box::new(ty(c, crate::ir::element(name).unwrap(), at)?),
@@ -206,17 +215,19 @@ impl Lower<'_> {
             "u64" => self.tags(6, 64),
             "Unit" => self.seq([I::I64Const(2), I::I64Ne]),
             "Pair" | "AddressAmount" => self.tags(75, 75),
+            _ if t.starts_with("Tuple<") => self.tags(75, 75),
             _ if crate::ir::element(t).is_some() => self.tags(75, 75),
-            "Bytes32" | "Bytes64" => {
+            _ if crate::ir::byte_length(t).is_some() => {
                 self.host("bytes_len");
                 self.seq([
-                    I::I64Const(((if t == "Bytes32" { 32i64 } else { 64 }) << 32) | 4),
+                    I::I64Const(((crate::ir::byte_length(t).unwrap() as i64) << 32) | 4),
                     I::I64Ne,
                 ])
             }
             "u32" => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
             "bool" => self.seq([I::I64Const(1), I::I64GtU]),
             "i128" => self.tags(11, 69),
+            "u256" => self.tags(12, 70),
             "MuxedAddress" => self.tags(77, 78),
             "OptionalId" => {
                 let v = self.slot();
@@ -257,6 +268,38 @@ impl Lower<'_> {
                 self.wide(e)?;
                 return Ok(info.ty.clone());
             }
+            Kind::Checked if info.ty == "i32" => {
+                // Sign-extend before arithmetic so MIN / -1 is checked just
+                // like other results outside the representable i32 range.
+                for arg in &e.args {
+                    self.typed(arg, "i32")?;
+                    self.seq([I::I64Const(32), I::I64ShrS]);
+                }
+                let result = self.slot();
+                self.seq([
+                    match e.op.as_str() {
+                        "+" => I::I64Add,
+                        "-" => I::I64Sub,
+                        "*" => I::I64Mul,
+                        "/" => I::I64DivS,
+                        _ => unreachable!(),
+                    },
+                    I::LocalTee(result),
+                    I::I32WrapI64,
+                    I::I64ExtendI32S,
+                    I::LocalGet(result),
+                    I::I64Ne,
+                ]);
+                self.trap_if();
+                self.seq([
+                    I::LocalGet(result),
+                    I::I64Const(32),
+                    I::I64Shl,
+                    I::I64Const(5),
+                    I::I64Or,
+                ]);
+                return Ok(info.ty.clone());
+            }
             Kind::Value
                 if info.ty == "i128"
                     && e.op.ends_with("i128")
@@ -286,7 +329,7 @@ impl Lower<'_> {
                 self.expr(arg)?;
                 self.host("vec_push_back")
             }
-            return Ok("tuple".into());
+            return Ok(info.ty.clone());
         }
         if matches!(e.op.as_str(), "@address" | "@muxed_id") {
             self.expr(&e.args[0])?;
@@ -312,6 +355,10 @@ impl Lower<'_> {
         }
         if e.op == "ledger_sequence" {
             self.host("get_ledger_sequence");
+            return Ok("u32".into());
+        }
+        if e.op == "max_live_until_ledger" {
+            self.host("get_max_live_until_ledger");
             return Ok("u32".into());
         }
         let op = e.op.as_str();
@@ -508,7 +555,7 @@ impl Lower<'_> {
     }
 }
 
-pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
+pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let c = &ir.contract;
     fn count_ops(e: &Expr, counts: &mut BTreeMap<String, usize>) {
         if e.info
@@ -606,6 +653,12 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     for (_, _, ops) in &bodies {
         for op in ops {
             if let Op::Host(n) = op {
+                if !crate::abi::available(n, protocol) {
+                    return Err((
+                        0,
+                        format!("host function {n} unavailable on protocol {protocol}"),
+                    ));
+                }
                 let index = ids.len() as u32;
                 ids.entry(*n).or_insert_with(|| {
                     let (module, name, arity) = crate::abi::import(n);
@@ -649,9 +702,15 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     if !literals.is_empty() {
         module.section(DataSection::new().active(0, &ConstExpr::i32_const(0), literals));
     }
+    let metadata = ScEnvMetaEntry::ScEnvMetaKindInterfaceVersion(ScEnvMetaEntryInterfaceVersion {
+        protocol,
+        pre_release: 0,
+    })
+    .to_xdr(Limits::none())
+    .map_err(|e| (0, e.to_string()))?;
     module.section(&CustomSection {
         name: meta::ENV_META_V0_SECTION_NAME.into(),
-        data: meta::XDR.as_slice().into(),
+        data: metadata.into(),
     });
     module.section(&CustomSection {
         name: "contractspecv0".into(),

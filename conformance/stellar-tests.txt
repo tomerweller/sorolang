@@ -1,0 +1,120 @@
+account	account.soro	1
+  test::test_token_auth
+alloc	alloc.soro	1
+  test::test
+atomic_multiswap	atomic_multiswap.soro	2
+  test::test_atomic_multi_swap
+  test::test_multi_swap_with_duplicate_account
+atomic_swap	swap.soro	1
+  test::test_atomic_swap
+auth	tallies.soro	1
+  test::test
+bls_signature	bls_signature.soro	1
+  test::test
+cross_contract/contract_a	contract_a.soro	dependency
+cross_contract/contract_b	contract_b.soro	1
+  test::test
+custom_types	custom_types.soro	1
+  test::test
+deep_contract_auth	deep_contract_auth/a.soro	1
+  test::test
+deployer/contract	contract.soro	dependency
+deployer/deployer	deployer.soro	1
+  test::test
+errors	errors.soro	2
+  test::test
+  test::test_panic - should panic
+eth_abi	eth_abi.soro	1
+  test::test_exec
+events	events.soro	1
+  test::test
+fuzzing	fuzzing.soro	1
+  proptest::test
+groth16_verifier/contracts/bls12_381_verifier	groth16/bls12_381.soro	10
+  caller_accepts_largest_canonical_public_input
+  caller_rejects_noncanonical_public_input - should panic
+  rejects_arkworks_fixture_with_wrong_public_signal
+  rejects_circom_fixture_with_wrong_public_signal
+  rejects_gnark_fixture_with_wrong_public_signal
+  rejects_wrong_public_signal_count
+  supplied_verification_key_switches_between_bls_fixture_sets
+  verifies_arkworks_fixture_with_supplied_vk
+  verifies_circom_fixture_with_supplied_vk
+  verifies_gnark_fixture_with_supplied_vk
+groth16_verifier/contracts/bn254_verifier	groth16/bn254.soro	6
+  caller_accepts_largest_canonical_public_input
+  caller_rejects_noncanonical_public_input - should panic
+  rejects_gnark_fixture_with_wrong_public_signal
+  rejects_wrong_public_signal_count
+  supplied_verification_key_is_used_without_admin_or_storage
+  verifies_gnark_fixture_with_supplied_vk
+hello_world	hello_world.soro	1
+  test::test
+import_ark_bn254	PENDING
+increment	counter.soro	1
+  test::test
+increment_with_fuzz	counter.soro	1
+  test::test
+increment_with_pause	increment_with_pause.soro	3
+  test_mock::test_notpaused
+  test_mock::test_paused
+  test_real::test
+liquidity_pool	liquidity_pool.soro	3
+  test::deposit_amount_zero_should_panic - should panic
+  test::swap_reserve_one_nonzero_other_zero - should panic
+  test::test
+logging	logging.soro	1
+  test::test
+merkle_distribution	merkle_distribution.soro	3
+  test::test_bad_claim - should panic
+  test::test_double_claim - should panic
+  test::test_valid_claim
+mint-lock	mint_lock.soro	2
+  test::test
+  test::test_disallow_negative
+ml_dsa_account	ml_dsa_account.soro	4
+  test::test_signature_by_other_key
+  test::test_signature_of_other_payload
+  test::test_signature_with_non_empty_context
+  test::test_valid_signature
+modular_account	modular_account.soro	3
+  test::test
+  test::test_empty_delegates_is_rejected
+  test::test_unknown_delegate_is_rejected
+multisig_1_of_n_account/contract	multisig_1_of_n_account.soro	4
+  test::test_1of2_failed_verification
+  test::test_1of2_invalid_signature_structure
+  test::test_1of2_success
+  test::test_1of2_unknown_signer
+other_custom_types	PENDING
+pause	pause.soro	1
+  test::test
+privacy-pools/contract	PENDING
+simple_account	simple_account.soro	1
+  test::test_account
+single_offer	single_offer.soro	1
+  test::test
+timelock	timelock.soro	6
+  test::test_deposit_after_claim_not_possible - should panic
+  test::test_deposit_and_claim
+  test::test_double_claim_not_possible - should panic
+  test::test_double_deposit_not_possible - should panic
+  test::test_out_of_time_bound_claim_not_possible - should panic
+  test::test_unauthorized_claim_not_possible - should panic
+token	reference_token.soro	6
+  test::decimal_is_over_eighteen - should panic
+  test::test
+  test::test_burn
+  test::test_zero_allowance
+  test::transfer_from_insufficient_allowance - should panic
+  test::transfer_insufficient_balance - should panic
+ttl	ttl.soro	3
+  test::test_extend_ttl_behavior
+  test::test_persistent_entry_auto_restored
+  test::test_temp_entry_removal
+upgradeable_contract/new_contract	new_contract.soro	dependency
+upgradeable_contract/old_contract	old_contract.soro	1
+  test::test
+workspace/contract_a	contract_a.soro	dependency
+workspace/contract_b	contract_b.soro	1
+  test::test

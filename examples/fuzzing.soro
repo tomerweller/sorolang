@@ -1,0 +1,38 @@
+// Persistent escrow with partial claims, exercised by the upstream proptest.
+contract ClaimableBalanceContract {
+    interface Token { fn transfer(from: Address, to: Address, amount: i128) }
+    enum TimeBoundKind { Before, After }
+    struct TimeBound { kind: TimeBoundKind, timestamp: u64 }
+    struct ClaimableBalance { token: Address, amount: i128, claimants: Vec<Address>, time_bound: TimeBound }
+    persistent initialized: Unit key ['Init']
+    persistent escrow: ClaimableBalance key ['Balance']
+
+    pub fn deposit(from: Address, token: Address, amount: i128, claimants: Vec<Address>, time_bound: TimeBound) {
+        check amount > 0i128 else "deposit must be positive"
+        check len(claimants) > 0 else "need more than 0 claimants"
+        check len(claimants) <= 10 else "too many claimants"
+        check !present(initialized) else "contract has been already initialized"
+        auth from
+        call Token(token).transfer(from, self, amount)
+        escrow = ClaimableBalance(token, amount, claimants, time_bound)
+        initialized = unit
+    }
+    fn save(entry: ClaimableBalance, remaining: i128) {
+        escrow = ClaimableBalance(entry.token, remaining, entry.claimants, entry.time_bound)
+    }
+    fn clear() { delete escrow }
+    pub fn claim(claimant: Address, amount: i128) {
+        auth claimant
+        let entry = require escrow else trap
+        let bound = entry.time_bound
+        check match bound.kind {
+            Before => ledger_timestamp <= bound.timestamp,
+            After => ledger_timestamp >= bound.timestamp
+        } else "time predicate is not fulfilled"
+        check contains(entry.claimants, claimant) else "claimant is not allowed to claim this balance"
+        check amount <= entry.amount else "claimed amount greater than balance"
+        call Token(entry.token).transfer(self, claimant, amount)
+        let remaining = entry.amount - amount
+        let done = if remaining > 0i128 { save(entry, remaining) } else { clear() }
+    }
+}

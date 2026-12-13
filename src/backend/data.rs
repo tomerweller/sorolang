@@ -13,7 +13,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
             continue;
         }
         if let Some(inner) = t.split_once('<').and_then(|(_, s)| s.strip_suffix('>')) {
-            work.push(inner);
+            work.extend(inner.split(','));
         }
         if let Some(fields) = c.records.get(t) {
             work.extend(fields.iter().map(|(_, ty)| ty.as_str()));
@@ -96,6 +96,10 @@ impl Lower<'_> {
             "<=" => I::I64LeS,
             _ => I::I64GeS,
         };
+        if t == "i32" {
+            self.push(signed);
+            return;
+        }
         if matches!(t, "u32" | "bool") {
             self.push(match op {
                 "<" => I::I64LtU,
@@ -132,7 +136,43 @@ impl Lower<'_> {
             self.push(I::End)
         }
     }
+    pub(super) fn diagnostic(&mut self, text: &str, value: Option<&Expr>) -> Result<()> {
+        // Never intern the writable argument slot as part of the message.
+        self.literal_args(text);
+        if let Some(arg) = value {
+            self.expr(arg)?;
+            let v = self.slot();
+            self.push(I::LocalSet(v));
+            let pos = self.literals.len().next_multiple_of(8);
+            self.literals.resize(pos + 8, 0xff);
+            self.seq([
+                I::I32Const(pos as i32),
+                I::LocalGet(v),
+                I::I64Store(MemArg {
+                    offset: 0,
+                    align: 3,
+                    target: MemArgTarget::Memory(0),
+                    ordering: None,
+                }),
+            ]);
+            self.seq([
+                I::I64Const(((pos as i64) << 32) | 4),
+                I::I64Const((1 << 32) | 4),
+            ]);
+        } else {
+            if self.literals.is_empty() {
+                self.literals.push(0);
+            }
+            self.seq([I::I64Const(4), I::I64Const(4)]);
+        }
+        self.host("log_from_linear_memory");
+        Ok(())
+    }
     pub(super) fn literal(&mut self, text: &str, host: &'static str) {
+        self.literal_args(text);
+        self.host(host)
+    }
+    fn literal_args(&mut self, text: &str) {
         let offset = if text.is_empty() {
             0
         } else {
@@ -148,7 +188,6 @@ impl Lower<'_> {
         for n in [offset, text.len()] {
             self.push(I::I64Const(((n as i64) << 32) | 4))
         }
-        self.host(host)
     }
     pub(super) fn tags(&mut self, a: i64, b: i64) {
         if a == b {
@@ -169,6 +208,11 @@ impl Lower<'_> {
         ]);
     }
     pub(super) fn fail(&mut self, name: &str, at: usize) -> Result<()> {
+        if name.starts_with('"') {
+            self.diagnostic(&name[1..name.len() - 1], None)?;
+            self.seq([I::Drop, I::Unreachable]);
+            return Ok(());
+        }
         if name == "trap" {
             self.push(I::Unreachable);
             return Ok(());

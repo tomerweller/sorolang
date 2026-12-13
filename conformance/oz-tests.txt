@@ -1,0 +1,69 @@
+examples/confidential/allowlist-policy	PENDING
+examples/confidential/auditor	PENDING
+examples/confidential/compliant-token	PENDING
+examples/confidential/factory	PENDING
+examples/confidential/verifier	PENDING
+examples/fee-forwarder-permissioned	PENDING
+examples/fee-forwarder-permissionless	PENDING
+examples/fungible-allowlist	PENDING
+examples/fungible-blocklist	PENDING
+examples/fungible-capped	PENDING
+examples/fungible-governor/governor	PENDING
+examples/fungible-governor/token	PENDING
+examples/fungible-governor-timelock/governor	PENDING
+examples/fungible-governor-timelock/token	PENDING
+examples/fungible-merkle-airdrop	openzeppelin/fungible_merkle_airdrop.soro	4
+  test::test_bad_claim
+  test::test_claimed_not_reset
+  test::test_double_claim
+  test::test_valid_claim
+examples/fungible-pausable	PENDING
+examples/fungible-vault	PENDING
+examples/fungible-votes	PENDING
+examples/merkle-voting	openzeppelin/merkle_voting.soro	1
+  test::test_merkle_voting
+examples/multisig-smart-account/account	PENDING
+examples/multisig-smart-account/ed25519-verifier	PENDING
+examples/multisig-smart-account/factory	PENDING
+examples/multisig-smart-account/spending-limit-policy	PENDING
+examples/multisig-smart-account/threshold-policy	PENDING
+examples/multisig-smart-account/webauthn-verifier	PENDING
+examples/multisig-smart-account/weighted-threshold-policy	PENDING
+examples/nft-access-control	PENDING
+examples/nft-consecutive	PENDING
+examples/nft-enumerable	PENDING
+examples/nft-royalties	PENDING
+examples/nft-sequential-minting	PENDING
+examples/ownable	openzeppelin/ownable.soro	2
+  test::non_owner_cannot_increment - should panic
+  test::owner_can_increment
+examples/pausable	openzeppelin/pausable.soro	7
+  test::errors_emergency_reset_when_not_paused - should panic
+  test::errors_increment_when_paused - should panic
+  test::errors_pause_unauthorized - should panic
+  test::errors_unpause_unauthorized - should panic
+  test::initial_state
+  test::pause_works
+  test::unpause_works
+examples/rwa/claim-issuer	PENDING
+examples/rwa/claim-topics-and-issuers	PENDING
+examples/rwa/compliance	PENDING
+examples/rwa/compliance-country-allow	PENDING
+examples/rwa/compliance-country-restrict	PENDING
+examples/rwa/compliance-initial-lockup-period	PENDING
+examples/rwa/compliance-max-balance	PENDING
+examples/rwa/compliance-supply-limit	PENDING
+examples/rwa/compliance-time-transfers-limits	PENDING
+examples/rwa/compliance-transfer-allow	PENDING
+examples/rwa/identity	PENDING
+examples/rwa/identity-registry	PENDING
+examples/rwa/identity-verifier	PENDING
+examples/rwa/token	PENDING
+examples/sac-admin-generic	PENDING
+examples/sac-admin-wrapper	PENDING
+examples/timelock-controller	PENDING
+examples/upgradeable/lazy-v1	PENDING
+examples/upgradeable/lazy-v2	PENDING
+examples/upgradeable/upgrader	PENDING
+examples/upgradeable/v1	PENDING
+examples/upgradeable/v2	PENDING

@@ -11,7 +11,7 @@ contract ReferenceToken {
     temporary approvals[AllowanceDataKey]: AllowanceValue key 'Allowance'
 
     init(admin: Address, decimal: u32, name: String, symbol: String) {
-        check decimal <= 18 else trap
+        check decimal <= 18 else "Decimal must not be greater than 18"
         owner = admin
         metadata = TokenMetadata(decimal, name, symbol)
     }
@@ -31,7 +31,7 @@ contract ReferenceToken {
     }
     fn debit(from: Address, amount: i128) {
         let funds = read(from)
-        check funds >= amount else trap
+        check funds >= amount else "insufficient balance"
         balances[from] = funds - amount
         renew_balance(from)
     }
@@ -85,7 +85,7 @@ contract ReferenceToken {
         renew()
         let key = AllowanceDataKey(from, spender)
         let g = approvals[key] ?? AllowanceValue(0i128, 0)
-        check available(g) >= amount else trap
+        check available(g) >= amount else "insufficient allowance"
         let updated = if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) } else { noop() }
         debit(from, amount)
     }

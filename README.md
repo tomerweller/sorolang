@@ -45,7 +45,9 @@ The embedded runner currently handles zero-argument deployment and `u32`, `i128`
 
 ## Results
 
-All 16 paired scenarios ran on the official host against pinned Rust reference WASM. Soro produced smaller modules in **19 of 19** comparisons (median reduction **53.5%**). Across 19 metered operations median modeled CPU was **79.6%** of Rust. See [measurements](conformance/RESULTS.md) and [reproduction instructions](conformance/README.md) for scope.
+All 16 paired scenarios ran on the official host against pinned Rust reference WASM. Soro produced smaller modules in **19 of 19** comparisons (median reduction **53.5%**). Across 19 metered operations median modeled CPU was **81.0%** of Rust. See [measurements](conformance/RESULTS.md) and [reproduction instructions](conformance/README.md) for scope.
+
+The upstream SDK test replay tracks [Stellar examples](conformance/stellar-tests.txt) and [OpenZeppelin examples](conformance/oz-tests.txt) by crate and test name. `PENDING` marks unported examples.
 
 The [counter](examples/counter.soro) compiled from source was [deployed to testnet](https://stellar.expert/explorer/testnet/tx/5b294069b3ee22682767acccbc056bcf8257819bce154369d7c66c3484f7fa4a). Two successive calls returned [1](https://stellar.expert/explorer/testnet/tx/d752424dfe08b572ac9f1b75299c83f8624564a9f491ba79dc5723c0a58fb025) and [2](https://stellar.expert/explorer/testnet/tx/13ea2fad60769e8c095f6b9597ec29817b80034c66f9bb244aaf332d1d7dd7f4).
 
