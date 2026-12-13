@@ -248,6 +248,14 @@ def foldM (xs : List β) (init : α) (f : α → β → Int → SoroM α) : Soro
 def repeatSteps (count : Int) (init : α) (f : α → Int → SoroM α) : SoroM α :=
   count.toNat.foldM (fun i _ a => f a (Int.ofNat i)) init
 
+def repeatWhile (limit : Int) (init : α) (keep : α → Int → SoroM Bool)
+    (step : α → Int → SoroM α) : SoroM α :=
+  let rec loop : Nat → Int → α → SoroM α
+    | 0, _, a => pure a
+    | n+1, i, a => do
+      if ← keep a i then loop n (i+1) (← step a i) else pure a
+  loop limit.toNat 0 init
+
 def runLinked (s : State) (action : SoroM α) (encode : α → Val) : Reply Val :=
   match action.run s with
   | .ok (x,post) =>

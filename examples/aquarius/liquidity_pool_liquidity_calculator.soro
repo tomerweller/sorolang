@@ -82,7 +82,7 @@ contract LiquidityCalculator {
         // Equal normalized reserves give identical curves for every ordered pair.
         let n = len(v)
         let pairs = n*(n-1)
-        return if n >= 2 && fold(v,0i128,sum_coin) == wide(n)*as_i128(fold(v,0u128,maximum)) {
+        return if n >= 2 && fold(v,0u256,sum_coin) == coin_count(v)*as_u256(fold(v,0u128,maximum)) {
             big(direction(pool,0,1)*as_u128(wide(pairs)))
         } else { repeat(n*n,pool,pair).sum }
     }

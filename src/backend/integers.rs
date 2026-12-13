@@ -1,0 +1,156 @@
+use super::*;
+use soroban_env_common::{I256, U256, num};
+
+impl Lower<'_> {
+    pub(super) fn literal256(&mut self, literal: &str, signed: bool) {
+        let digits = &literal[..literal.len() - 4];
+        let (hi, mid, low, tail) = if signed {
+            let n = digits.parse::<I256>().unwrap();
+            if num::is_small_i256(&n) {
+                self.push(I::I64Const((n.as_i64() << 8) | 13));
+                return;
+            }
+            let (a, b, c, d) = num::i256_into_pieces(n);
+            (a as u64, b, c, d)
+        } else {
+            let n = digits.parse::<U256>().unwrap();
+            if num::is_small_u256(&n) {
+                self.push(I::I64Const((n.as_i64() << 8) | 12));
+                return;
+            }
+            num::u256_into_pieces(n)
+        };
+        self.seq([hi, mid, low, tail].map(|limb| I::I64Const(limb as i64)));
+        self.host(if signed {
+            "obj_from_i256_pieces"
+        } else {
+            "obj_from_u256_pieces"
+        });
+    }
+
+    pub(super) fn signed256(&mut self, op: &str) {
+        if op != "%" {
+            self.host(match op {
+                "+" => "i256_add",
+                "-" => "i256_sub",
+                "*" => "i256_mul",
+                "/" => "i256_div",
+                _ => unreachable!(),
+            });
+            return;
+        }
+        // The host remainder is Euclidean. Use truncating division instead;
+        // avoid MIN / -1, whose remainder is zero but whose quotient overflows.
+        let (x, y) = (self.slot(), self.slot());
+        self.seq([
+            I::LocalSet(y),
+            I::LocalSet(x),
+            I::LocalGet(y),
+            I::I64Const((-1 << 8) | 13),
+        ]);
+        self.compare("i256", "==");
+        self.seq([
+            I::If(BlockType::Result(I64)),
+            I::I64Const(13),
+            I::Else,
+            I::LocalGet(x),
+            I::LocalGet(x),
+            I::LocalGet(y),
+        ]);
+        self.host("i256_div");
+        self.push(I::LocalGet(y));
+        self.host("i256_mul");
+        self.host("i256_sub");
+        self.push(I::End);
+    }
+
+    pub(super) fn unbox_word(&mut self, i: u32, signed: bool) {
+        self.seq([
+            I::LocalGet(i),
+            I::I64Const(255),
+            I::I64And,
+            I::I64Const(if signed { 7 } else { 6 }),
+            I::I64Eq,
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(i),
+            I::I64Const(8),
+            if signed { I::I64ShrS } else { I::I64ShrU },
+            I::Else,
+            I::LocalGet(i),
+        ]);
+        self.host(if signed { "obj_to_i64" } else { "obj_to_u64" });
+        self.push(I::End);
+    }
+
+    // A shared helper per operation. Unbox both operands before using native
+    // WASM instructions; the two parameters now hold raw words, not Vals.
+    pub(super) fn word64(&mut self, op: char, signed: bool) {
+        for i in 0..2 {
+            self.unbox_word(i, signed);
+            self.push(I::LocalSet(i));
+        }
+        self.seq([I::LocalGet(0), I::LocalGet(1)]);
+        self.push(match (op, signed) {
+            ('+', _) => I::I64Add,
+            ('-', _) => I::I64Sub,
+            ('*', _) => I::I64Mul,
+            ('/', true) => I::I64DivS,
+            ('/', false) => I::I64DivU,
+            ('%', true) => I::I64RemS,
+            ('%', false) => I::I64RemU,
+            _ => unreachable!(),
+        });
+        let r = self.slot();
+        self.push(I::LocalSet(r));
+        match op {
+            '+' | '-' if signed => {
+                // Addition overflows if both operands differ in sign from
+                // the result. Subtraction requires opposite operand signs.
+                self.seq([
+                    I::LocalGet(0),
+                    I::LocalGet(r),
+                    I::I64Xor,
+                    I::LocalGet(1),
+                    I::LocalGet(if op == '+' { r } else { 0 }),
+                    I::I64Xor,
+                    I::I64And,
+                    I::I64Const(0),
+                    I::I64LtS,
+                ]);
+                self.trap_if();
+            }
+            '+' | '-' => {
+                self.seq([
+                    I::LocalGet(r),
+                    I::LocalGet(0),
+                    if op == '+' { I::I64LtU } else { I::I64GtU },
+                ]);
+                self.trap_if();
+            }
+            '*' => {
+                // A nonzero factor must divide the wrapped product back to
+                // the other factor. WASM also traps on signed MIN / -1.
+                self.seq([
+                    I::LocalGet(0),
+                    I::I64Const(0),
+                    I::I64Ne,
+                    I::If(BlockType::Empty),
+                    I::LocalGet(r),
+                    I::LocalGet(0),
+                    if signed { I::I64DivS } else { I::I64DivU },
+                    I::LocalGet(1),
+                    I::I64Ne,
+                ]);
+                self.trap_if();
+                self.push(I::End);
+            }
+            _ => {}
+        }
+        self.push(I::LocalGet(r));
+        self.host(if signed {
+            "obj_from_i64"
+        } else {
+            "obj_from_u64"
+        });
+    }
+}

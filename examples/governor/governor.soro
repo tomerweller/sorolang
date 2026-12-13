@@ -189,15 +189,16 @@ contract Governor {
         let frame = Frame(children: push(parent.children,get(values(entry),0)), ..parent)
         return Walk(current: frame,parents: remove(w.parents,n))
     }
+    view fn walking(w: Walk, i: u32) -> bool {
+        return len(w.parents) > 0 || len(w.current.children) < len(w.current.node.auths)
+    }
     view fn walk(w: Walk, i: u32) -> Walk {
         let n = len(w.current.children)
-        return if n < len(w.current.node.auths) { descend(w,n) } else {
-            if len(w.parents) > 0 { ascend(w) } else { w }
-        }
+        return if n < len(w.current.node.auths) { descend(w,n) } else { ascend(w) }
     }
     fn dispatch(c: Calldata) {
         let start = Walk(current: Frame(node: c,children: values()),parents: empty_vec::<Frame>())
-        let w = repeat(len(to_xdr(c.auths))/40,start,walk)
+        let w = repeat_while(len(to_xdr(c.auths))/40,start,walking,walk)
         check len(w.parents) == 0 && len(w.current.children) == len(c.auths) else InvalidAction
         authorize_calls(w.current.children)
         _ = invoke(c.contract_id,c.function,c.args)

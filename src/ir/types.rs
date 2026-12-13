@@ -177,26 +177,20 @@ pub(super) fn reserved(n: &str) -> bool {
             | "max_live_until_ledger"
     )
 }
-pub fn builtin_type(t: &str) -> bool {
+pub(super) fn integer(t: &str) -> bool {
     matches!(
         t,
-        "u32"
-            | "bool"
-            | "Address"
-            | "Symbol"
-            | "String"
-            | "i128"
-            | "MuxedAddress"
-            | "u64"
-            | "Unit"
-            | "i32"
-            | "u256"
-            | "i256"
-            | "i64"
-            | "u128"
-            | "Bytes"
-            | "Val"
-    ) || byte_length(t).is_some()
+        "u32" | "i32" | "u64" | "i64" | "u128" | "i128" | "u256" | "i256"
+    )
+}
+
+pub fn builtin_type(t: &str) -> bool {
+    integer(t)
+        || matches!(
+            t,
+            "bool" | "Address" | "Symbol" | "String" | "MuxedAddress" | "Unit" | "Bytes" | "Val"
+        )
+        || byte_length(t).is_some()
 }
 pub(super) fn valid_type(c: &Contract, t: &str) -> bool {
     Type::from(t).valid(c)

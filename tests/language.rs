@@ -378,6 +378,185 @@ fn typed_maps_preserve_vector_values_and_key_order() {
 }
 
 #[test]
+fn checked_word_and_wide_arithmetic_matches_rust() {
+    use soroban_env_common::{I256, U256};
+    macro_rules! compare {
+        ($ty:ty, $name:literal, $cases:expr) => {{
+            let cases: &[$ty] = &$cases;
+            let src = "contract Numbers {
+                pub fn add(x:T,y:T)->T { return x+y }
+                pub fn sub(x:T,y:T)->T { return x-y }
+                pub fn mul(x:T,y:T)->T { return x*y }
+                pub fn div(x:T,y:T)->T { return x/y }
+                pub fn rem(x:T,y:T)->T { return x%y }
+            }"
+            .replace('T', $name);
+            for &x in cases {
+                let c = Contract::new(&src);
+                for &y in cases {
+                    let args = [x, y].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+                    for (name, expected) in [
+                        ("add", x.checked_add(y)),
+                        ("sub", x.checked_sub(y)),
+                        ("mul", x.checked_mul(y)),
+                        ("div", x.checked_div(y)),
+                        ("rem", (y != 0).then(|| x.wrapping_rem(y))),
+                    ] {
+                        let actual = c
+                            .call(name, &args)
+                            .ok()
+                            .map(|v| <$ty>::try_from_val(&c.0, &v).unwrap());
+                        assert_eq!(actual, expected, "{} {x} {name} {y}", $name);
+                    }
+                }
+            }
+        }};
+    }
+    compare!(
+        i64,
+        "i64",
+        [i64::MIN, -(1 << 55) - 1, -7, -1, 0, 1, 3, 1 << 55, i64::MAX]
+    );
+    compare!(
+        u64,
+        "u64",
+        [0, 1, 2, 1 << 32, (1 << 56) - 1, 1 << 56, u64::MAX]
+    );
+    compare!(
+        I256,
+        "i256",
+        [
+            I256::MIN,
+            I256::new(i128::MIN),
+            I256::new(-7),
+            I256::new(-1),
+            I256::ZERO,
+            I256::ONE,
+            I256::new(3),
+            I256::MAX
+        ]
+    );
+    compare!(
+        U256,
+        "u256",
+        [
+            U256::ZERO,
+            U256::ONE,
+            U256::new(2),
+            U256::new(u128::MAX),
+            U256::ONE << 128,
+            U256::MAX
+        ]
+    );
+}
+
+#[test]
+fn wide_literals_conversions_and_recoverable_calls() {
+    let src = r#"contract Widths {
+        interface Peer { fn price() -> u256 }
+        pub fn price_of(a:Address) -> Option<u256> { return try call Peer(a).price() }
+        pub fn widen(n:i64) -> i128 { return wide(n) }
+        pub fn negate(n:i256) -> i256 { return -n }
+        pub fn max() -> u256 { return 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffu256 }
+        pub fn unsigned(n:u256) -> u128 { return narrow_u128(n) }
+        pub fn signed(n:i256) -> i128 { return narrow_i128(n) }
+        pub fn short(n:i128) -> i32 { return as_i32(n) }
+        pub fn long(n:i128) -> i64 { return as_i64(n) }
+        pub fn bits(n:u32, count:u32) -> u32 { return bit_xor(shift_left(n,count),bit_not(n)) }
+    }"#;
+    let c = Contract::new(src);
+    for n in [
+        i128::MIN,
+        i64::MIN as i128 - 1,
+        i64::MIN as i128,
+        i32::MIN as i128,
+        -1,
+        0,
+        i32::MAX as i128,
+        i64::MAX as i128,
+        i64::MAX as i128 + 1,
+        i128::MAX,
+    ] {
+        let args = [Val::try_from_val(&c.0, &n).unwrap()];
+        assert_eq!(
+            c.call("short", &args)
+                .ok()
+                .map(|v| i32::try_from_val(&c.0, &v).unwrap()),
+            i32::try_from(n).ok()
+        );
+        assert_eq!(
+            c.call("long", &args)
+                .ok()
+                .map(|v| i64::try_from_val(&c.0, &v).unwrap()),
+            i64::try_from(n).ok()
+        );
+    }
+    assert!(c.call("bits", &[1u32.into(), 32u32.into()]).is_err());
+    let large = soroban_env_common::U256::ONE << 128u32;
+    let small = soroban_env_common::I256::new(i128::MIN) - 1;
+    assert!(
+        c.call("unsigned", &[Val::try_from_val(&c.0, &large).unwrap()])
+            .is_err()
+    );
+    assert!(
+        c.call("signed", &[Val::try_from_val(&c.0, &small).unwrap()])
+            .is_err()
+    );
+    assert!(soro::compile("contract Bad { const NEG = -1u64 }").is_err());
+    let tests = r#"test "literal and test evaluator widths" {
+        let maxval = 115792089237316195423570985008687907853269984665640564039457584007913129639935u256
+        assert max() == maxval
+        assert signed(-0x80000000000000000000000000000000i256) == -170141183460469231731687303715884105728i128
+        assert unsigned(maxval / 0x100000000000000000000000000000000u256) == 340282366920938463463374607431768211455u128
+        assert negate(-10i256) == 3i256 * 4i256 - 2i256
+        assert widen(-9223372036854775807i64 - 1i64) == -9223372036854775808i128
+        assert bits(0,31) == 4294967295
+        assert bits(3,31) == 2147483644
+        let peer = env::address(1)
+        env::mock(peer,'price',env::vec(),maxval)
+        assert price_of(peer) == maxval
+        env::mock(peer,'price',env::vec(),env::error(17))
+        assert price_of(peer) == unit
+    }"#;
+    soro::run_tests(&format!("{src}\n{tests}")).unwrap();
+    for bad in [
+        "0x8000000000000000000000000000000000000000000000000000000000000000i256",
+        "0x10000000000000000000000000000000000000000000000000000000000000000u256",
+    ] {
+        let t = &bad[bad.len() - 4..];
+        assert!(
+            soro::compile(&format!(
+                "contract Bad {{ pub fn n() -> {t} {{ return {bad} }} }}"
+            ))
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn bounded_iteration_stops_before_the_first_rejected_step() {
+    let src = r#"contract Bounded {
+        instance calls: u32
+        fn keep(n:u32,i:u32) -> bool {
+            write calls = read_or(calls,0)+1
+            return n < 3
+        }
+        fn step(n:u32,i:u32) -> u32 { return n+1 }
+        pub fn run(limit:u32) -> u32 { return repeat_while(limit,0,keep,step) }
+        pub view fn count() -> u32 { return read_or(calls,0) }
+    }"#;
+    let c = Contract::new(src);
+    assert_eq!(c.number("run", &[0u32.into()]), 0);
+    assert_eq!(c.number("count", &[]), 0);
+    assert_eq!(c.number("run", &[2u32.into()]), 2);
+    assert_eq!(c.number("count", &[]), 2);
+    assert_eq!(c.number("run", &[u32::MAX.into()]), 3);
+    assert_eq!(c.number("count", &[]), 6);
+    assert!(soro::compile(&src.replace("pub fn run", "pub view fn run")).is_err());
+    assert!(soro::compile(&src.replace("keep,step", "step,step")).is_err());
+}
+
+#[test]
 fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
     let src = "contract Unsigned {
         pub fn add(a:u128,b:u128)->u128 { return a+b }

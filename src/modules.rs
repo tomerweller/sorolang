@@ -13,11 +13,12 @@ fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
         }
         return;
     }
-    if matches!(e.op.as_str(), "@fold" | "@repeat")
-        && let Some(callback) = e.args.get_mut(2)
-        && let Some(mapped) = names.get(&format!("@{}", callback.op))
-    {
-        callback.op = mapped[1..].into();
+    if matches!(e.op.as_str(), "@fold" | "@repeat" | "@repeat_while") {
+        for callback in e.args.iter_mut().skip(2) {
+            if let Some(mapped) = names.get(&format!("@{}", callback.op)) {
+                callback.op = mapped[1..].into();
+            }
+        }
     }
     if let Some(n) = names.get(&e.op) {
         e.op = n.clone()

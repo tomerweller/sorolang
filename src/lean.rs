@@ -256,17 +256,18 @@ impl Emitter<'_> {
                 id(&op[1..]),
                 self.args(&a[1..])?.join(" ")
             ),
-            Builtin(B::Fold | B::Repeat) => {
+            Builtin(B::Fold | B::Repeat | B::RepeatWhile) => {
                 let mut xs = self.args(&a[..2])?;
                 if a[0].ty().as_str() == "Bytes" {
                     xs[0] = format!("(({}).map (fun b => Int.ofNat b.toNat))", xs[0]);
                 }
-                let f = if op == "@fold" {
-                    "foldM"
-                } else {
-                    "repeatSteps"
+                let f = match op {
+                    "@fold" => "foldM",
+                    "@repeat_while" => "repeatWhile",
+                    _ => "repeatSteps",
                 };
-                format!("(← {f} {} f_{})", xs.join(" "), id(&a[2].op))
+                xs.extend(a[2..].iter().map(|arg| format!("f_{}", id(&arg.op))));
+                format!("(← {f} {})", xs.join(" "))
             }
             Read => return Err((e.at, "bare Lean storage read".into())),
             Checked | Compare | Field | Construct | LocalCall | Call | TryCall | Builtin(_) => {

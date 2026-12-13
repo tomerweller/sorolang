@@ -232,14 +232,14 @@ view fn scan(s: Scan, i: u32) -> Scan {
     let values_out = if is_some(row) { push(s.list,unwrap(row)) } else { s.list }
     return Scan(list: values_out,done: (is_some(row) && i >= s.count) || t < step() || (!s.base && t < step()*2i128), ..s)
 }
-view fn next(s: Scan, i: u32) -> Scan { return if s.done { s } else { scan(s,i) } }
+view fn scanning(s: Scan, i: u32) -> bool { return !s.done }
 fn series(asset: Asset, records: u32) -> Option<Vec<PriceData>> {
     let id = index_of(assets(),asset)
     let b = asset == base()
     let ts = read_or(last,0u64)
     let valid = records <= 20 && ts > 0u64 && (b || (is_some(id) && records > 0 && wide(ts) <= now()))
     let start = Scan(id: if b || !is_some(id) { 0 } else { unwrap(id) },base: b,old: valid && !b && !current_format(),count: records,list: empty_vec::<PriceData>(),done: false)
-    let result = repeat(if !valid { 0 } else { if b { records+1 } else { 256 } },start,next)
+    let result = repeat_while(if !valid { 0 } else { if b { records+1 } else { 256 } },start,scanning,scan)
     return if len(result.list) == 0 { none::<Vec<PriceData>>() } else { some(result.list) }
 }
 // Inspect one byte at a time, starting at the newest end of the mask.
@@ -249,14 +249,15 @@ view fn low_bit(n: u32) -> u32 {
     let b = if bit_and(shift_right(n,a),3) == 0 { a+2 } else { a }
     return if bit_and(shift_right(n,b),1) == 0 { b+1 } else { b }
 }
+view fn searching(l: Latest, i: u32) -> bool { return l.found == 256 }
 view fn locate(l: Latest, i: u32) -> Latest {
-    let n = if l.found == 256 { byte_at(l.mask,31-i) } else { 0 }
+    let n = byte_at(l.mask,31-i)
     return if n > 0 { Latest(found: i*8+low_bit(n), ..l) } else { l }
 }
 view fn distance(id: u32) -> u32 {
     let mask = read_or(history,bytes(""))
     let end = (id+1)*32
-    return if end > len(mask) { 256 } else { repeat(32,Latest(mask: slice(mask,end-32,end),found: 256),locate).found }
+    return if end > len(mask) { 256 } else { repeat_while(32,Latest(mask: slice(mask,end-32,end),found: 256),searching,locate).found }
 }
 fn by_index(id: u32, ts: u64) -> Option<PriceData> {
     let back = distance(id)

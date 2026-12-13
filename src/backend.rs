@@ -8,6 +8,7 @@ mod calls;
 mod constant;
 mod data;
 mod fixed;
+mod integers;
 mod spec;
 pub use constant::constant_contract;
 use spec::ty;
@@ -27,6 +28,7 @@ enum Conversion {
     NarrowUnsigned,
     ToUnsigned,
     Arithmetic(char),
+    Word64(char, bool),
     Signed(char),
     Product,
     Record(usize),
@@ -228,10 +230,34 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Call | Kind::TryCall => return self.invoke(e, false),
-            Kind::Checked if info.ty == "u128" => {
+            Kind::Value
+                if matches!(info.ty.as_str(), "u256" | "i256")
+                    && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
+            {
+                self.literal256(&e.op, info.ty == "i256");
+                return Ok(());
+            }
+            Kind::Checked if matches!(info.ty.as_str(), "u64" | "i64") => {
+                self.expr(&e.args[0])?;
+                self.expr(&e.args[1])?;
+                self.ops.push(Op::Convert(Conversion::Word64(
+                    e.op.as_bytes()[0] as char,
+                    info.ty == "i64",
+                )));
+                return Ok(());
+            }
+            Kind::Checked if info.ty == "i256" => {
+                self.expr(&e.args[0])?;
+                self.expr(&e.args[1])?;
+                self.signed256(&e.op);
+                return Ok(());
+            }
+            Kind::Checked if matches!(info.ty.as_str(), "u128" | "u256") => {
                 for arg in &e.args {
                     self.expr(arg)?;
-                    self.ops.push(Op::Convert(Conversion::WidenUnsigned));
+                    if info.ty == "u128" {
+                        self.ops.push(Op::Convert(Conversion::WidenUnsigned));
+                    }
                 }
                 self.host(match e.op.as_str() {
                     "+" => "u256_add",
@@ -241,7 +267,9 @@ impl Lower<'_> {
                     "%" => "u256_rem_euclid",
                     _ => unreachable!(),
                 });
-                self.ops.push(Op::Convert(Conversion::NarrowUnsigned));
+                if info.ty == "u128" {
+                    self.ops.push(Op::Convert(Conversion::NarrowUnsigned));
+                }
                 return Ok(());
             }
             Kind::Checked if info.ty == "i128" => {
@@ -652,7 +680,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     ordered.sort_by_key(|(_, index)| **index);
     for (&kind, _) in ordered {
         let arity = match kind {
-            Conversion::Arithmetic(_) | Conversion::Signed(_) => 2,
+            Conversion::Arithmetic(_) | Conversion::Signed(_) | Conversion::Word64(..) => 2,
             Conversion::Product => 4,
             Conversion::Record(index) => c.records.values().nth(index).unwrap().len() as u32,
             Conversion::Key(n) => n,
@@ -675,6 +703,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 lower.seq([I::LocalGet(index), I::I64Const(32), I::I64ShrU]);
             }
             lower.finish_arithmetic(&op.to_string())?;
+        } else if let Conversion::Word64(op, signed) = kind {
+            lower.word64(op, signed);
         } else if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
             lower.fixed(kind);
         } else if let Conversion::Key(n) = kind {

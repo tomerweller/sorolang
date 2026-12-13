@@ -46,6 +46,25 @@ test "stable invariant and swap" {
     assert estimate_swap(0,1,1000u128) == get_dy(0,1,1000u128)
     assert get_dx(1,0,100u128) == estimate_swap_strict_receive(1,0,100u128)
 }
+test "stable quotes with squared reserves larger than i128" {
+    env::mock_auth()
+    let x = env::address(1)
+    let y = env::address(2)
+    let p = env::address(3)
+    let u = env::address(4)
+    env::deploy(p,"plane.soro")
+    assert init_pools_plane(p) == unit
+    env::mock(x,'decimals',env::vec(),7)
+    env::mock(y,'decimals',env::vec(),7)
+    assert initialize(u,env::vec(u,u,u,u,env::vec()),u,env::wasm_hash("token.soro"),env::vec(x,y),100u128,30) == unit
+    env::mock(x,'transfer',env::vec(u,self,1000000000000000000000000i128),unit)
+    env::mock(y,'transfer',env::vec(u,self,1000000000000000000000000i128),unit)
+    let amounts = env::vec(1000000000000000000000000u128,1000000000000000000000000u128)
+    assert deposit(u,amounts,0u128) == env::vec(amounts,2000000000000000000000000u128)
+    assert get_virtual_price() == 10000000u128
+    assert get_dy(0,1,1000000000000000000000u128) > 990000000000000000000u128
+    assert get_dx(1,0,1000000000000000000000u128) > 1000000000000000000000u128
+}
 test "test_withdraw_one_token" {
     env::mock_auth()
     let x = env::address(1)

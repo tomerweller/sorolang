@@ -1,4 +1,30 @@
 use super::*;
+use soroban_env_common::{I256 as Signed256, U256 as Unsigned256, num};
+
+fn int256(x: &Int256Parts) -> Signed256 {
+    num::i256_from_pieces(x.hi_hi, x.hi_lo, x.lo_hi, x.lo_lo)
+}
+fn uint256(x: &UInt256Parts) -> Unsigned256 {
+    num::u256_from_pieces(x.hi_hi, x.hi_lo, x.lo_hi, x.lo_lo)
+}
+fn signed256(n: Signed256) -> ScVal {
+    let (hi_hi, hi_lo, lo_hi, lo_lo) = num::i256_into_pieces(n);
+    ScVal::I256(Int256Parts {
+        hi_hi,
+        hi_lo,
+        lo_hi,
+        lo_lo,
+    })
+}
+fn unsigned256(n: Unsigned256) -> ScVal {
+    let (hi_hi, hi_lo, lo_hi, lo_lo) = num::u256_into_pieces(n);
+    ScVal::U256(UInt256Parts {
+        hi_hi,
+        hi_lo,
+        lo_hi,
+        lo_lo,
+    })
+}
 fn number(x: &Int128Parts) -> i128 {
     ((x.hi as i128) << 64) | x.lo as i128
 }
@@ -160,10 +186,16 @@ impl Test<'_> {
                 }))
             }
             ("neg:", [I32(x)]) => Ok(I32(x.checked_neg().ok_or("overflow")?)),
+            ("neg:", [I64(x)]) => Ok(I64(x.checked_neg().ok_or("overflow")?)),
+            ("neg:", [I256(x)]) => Ok(signed256(int256(x).checked_neg().ok_or("overflow")?)),
             ("neg:", [I128(x)]) => Ok(I128(signed(number(x).checked_neg().ok_or("overflow")?))),
             ("+" | "-" | "*" | "/" | "%", [a, b]) => match (a, b) {
                 (U32(x), U32(y)) => Ok(U32(calc!(op, *x, *y)?)),
                 (I32(x), I32(y)) => Ok(I32(calc!(op, *x, *y)?)),
+                (I64(x), I64(y)) => Ok(I64(calc!(op, *x, *y)?)),
+                (U64(x), U64(y)) => Ok(U64(calc!(op, *x, *y)?)),
+                (I256(x), I256(y)) => Ok(signed256(calc!(op, int256(x), int256(y))?)),
+                (U256(x), U256(y)) => Ok(unsigned256(calc!(op, uint256(x), uint256(y))?)),
                 (I128(x), I128(y)) => Ok(I128(signed(calc!(op, number(x), number(y))?))),
                 (U128(x), U128(y)) => {
                     let n = calc!(op, unsigned(x), unsigned(y))?;
@@ -540,6 +572,12 @@ impl Test<'_> {
                 || op.starts_with('-') && args.is_empty() =>
             {
                 let n = op.replace('_', "");
+                if let Some(n) = n.strip_suffix("i256") {
+                    return Ok(signed256(n.parse().map_err(err)?));
+                }
+                if let Some(n) = n.strip_suffix("u256") {
+                    return Ok(unsigned256(n.parse().map_err(err)?));
+                }
                 if let Some(n) = n.strip_suffix("i128") {
                     let n = n.parse::<i128>().map_err(err)?;
                     return Ok(I128(Int128Parts {

@@ -186,8 +186,13 @@ impl Emitter<'_> {
             B::ToBe => format!("beBytes {x}"),
             B::FromBe => format!("(← fromBE {x})"),
             B::Base64url32 => format!("(base64url32 {x})"),
-            B::AsI128 => format!("(← checked 128 true {x})"),
-            B::AsU32 | B::AsU64 | B::AsU128 => format!("(← checked {} false {x})", &t[1..]),
+            B::AsU256 | B::AsI256 => x.to_owned(),
+            B::AsI32 | B::AsI64 | B::AsI128 | B::NarrowI128 => {
+                format!("(← checked {} true {x})", &t[1..])
+            }
+            B::AsU32 | B::AsU64 | B::AsU128 | B::NarrowU128 => {
+                format!("(← checked {} false {x})", &t[1..])
+            }
             B::PlusSeconds => format!("(← checked 64 false ({x} + {y}))"),
             B::Sqrt => format!(
                 "(← chooseM (decide ({x} < 0)) (throw .arithmetic) (pure (Int.ofNat {x}.toNat.sqrt)))"
@@ -200,6 +205,11 @@ impl Emitter<'_> {
             B::LeadingZeros => format!("if {x} == 0 then 32 else 31 - Int.ofNat {x}.toNat.log2"),
             B::BitAnd => format!("Int.ofNat ({x}.toNat &&& {y}.toNat)"),
             B::BitOr => format!("Int.ofNat ({x}.toNat ||| {y}.toNat)"),
+            B::BitXor => format!("Int.ofNat ({x}.toNat ^^^ {y}.toNat)"),
+            B::BitNot => format!("4294967295 - {x}"),
+            B::ShiftLeft => format!(
+                "(← chooseM (decide ({y} < 32)) (pure (Int.ofNat (({x}.toNat <<< {y}.toNat) % (2^32)))) (throw .arithmetic))"
+            ),
             B::ShiftRight => format!(
                 "(← chooseM (decide ({y} < 32)) (pure (Int.ofNat ({x}.toNat >>> {y}.toNat))) (throw .arithmetic))"
             ),

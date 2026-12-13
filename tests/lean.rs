@@ -165,6 +165,14 @@ fn decoding_nested_records() {
 #[ignore = "requires Lean 4"]
 fn arithmetic_and_iteration() {
     let src = r#"contract Calculation {
+        const OFFSET = -3i256
+        fn keep(acc:u32,i:u32) -> bool { return acc < 8 }
+        pub fn widths(a:i128,b:i128) -> i128 {
+            let n = repeat_while(100,1,keep,double)
+            let bits = bit_xor(bit_not(shift_left(n,2)),bit_not(0))
+            let r = (as_i256(a) * OFFSET) % 4i256
+            return wide(as_i64(narrow_i128(r)) + as_i64(b)) + wide(as_i32(wide(bits)))
+        }
         pub fn divide(a: i128, b: i128) -> i128 { return a / b }
         pub fn remainder(a: i128, b: i128) -> i128 { return mul_rem(a, 2i128, b) }
         fn add(acc: u32, item: u32, i: u32) -> u32 { return acc + item * i }
@@ -194,12 +202,17 @@ fn arithmetic_and_iteration() {
   | .error .arithmetic => true
   | _ => false
 def calculate : SoroM (List Int) := do
-  return [← entry_divide (-7) 3, ← entry_remainder (-7) 3, ← entry_weighted]
+  return [← entry_divide (-7) 3, ← entry_remainder (-7) 3, ← entry_weighted, ← entry_widths (-7) 3]
 #eval match calculate.run {} with
   | .ok (xs,_) => xs
   | _ => []
 "#,
-        &[calc("divide"), calc("remainder"), weighted.into()],
+        &[
+            calc("divide"),
+            calc("remainder"),
+            weighted.into(),
+            calc("widths"),
+        ],
     );
 }
 

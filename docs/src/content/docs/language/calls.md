@@ -18,7 +18,7 @@ contract Reader {
 }
 ```
 
-For `u32`, `u64`, `i128`, `Address` and `bool`, `try call` yields `Option<T>`. A recoverable child failure produces absence. A successful invocation with the wrong result type traps rather than silently yielding absence. Other non-void result types are rejected.
+For any integer type, `Address` or `bool`, `try call` yields `Option<T>`. A recoverable child failure produces absence. A successful invocation with the wrong result type traps rather than silently yielding absence. Other non-void result types are rejected.
 
 For a void interface method, match the reserved `Outcome` enum:
 

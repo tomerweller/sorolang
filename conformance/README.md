@@ -165,7 +165,7 @@ reference builds are separate from the optimized Stellar benchmark series.
 
 | Suite | Paired calls | Higher CPU in Soro | Median CPU change vs Rust |
 | --- | ---: | ---: | ---: |
-| Reflector | 68 | 62 | +13.3% |
+| Reflector | 68 | 62 | +13.2% |
 | Governor and Votes, including subcall | 63 | 4 | −19.6% |
 
 The SDK replay is a separate check. It runs all 98 Pulse and Beam tests
