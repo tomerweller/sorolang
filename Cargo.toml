@@ -1,0 +1,13 @@
+[package]
+name = "soro"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+soroban-env-common = { version = "=30.0.1", features = ["std"] }
+wasm-encoder = "0.264"
+
+[dev-dependencies]
+soroban-env-host = { version = "=30.0.1", features = ["testutils"] }
+wasmparser = "0.264"

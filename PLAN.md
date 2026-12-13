@@ -28,9 +28,11 @@ Push reviewed increments to `main`. Record test commands and evidence for each g
 
 ### 1. Technical proof
 
-- [ ] Emit a valid WASM function returning 42, with contract specification and environment metadata, directly.
-- [ ] Register and execute it on the official Soroban host.
+- [x] Emit a valid WASM function returning 42, with contract specification and environment metadata, directly.
+- [x] Register and execute it on the official Soroban host.
 - [ ] Deploy the same artifact to Stellar testnet and invoke via Stellar CLI. Record network, artifact hash, contract ID and transaction evidence.
+
+M0 evidence: [host and specification tests](tests/contract.rs) pass with `cargo test --locked`. `cargo run --locked --example answer` emits SHA-256 `7fde1d40dff67a506be26d73b64328ae0c6f9deb7fe29cc01bc37721a86c1700`.
 
 ### 2. Minimum viable language
 
