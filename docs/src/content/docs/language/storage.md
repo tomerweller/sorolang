@@ -1,0 +1,54 @@
+---
+title: Storage and TTL
+---
+
+```soro example=ttl.soro
+```
+
+## Choose a lifetime
+
+| Declaration | Lifetime | Typical use |
+| --- | --- | --- |
+| `instance` | Shared with the contract instance | Administrator or configuration |
+| `persistent` | Per entry; archived on expiration, restorable | Balances |
+| `temporary` | Per entry; deleted on expiration | Expiring permissions |
+
+Storage starts absent. An archived entry needs restoration; it is not equivalent to a missing key. Time to live (TTL) is measured in ledgers, not seconds.
+
+## Keys and indices
+
+The name supplies the default key. `key 'Counter'` selects an explicit symbol. On unindexed storage `key ['Counter']` instead uses a one-element vector, useful for matching existing SDK layouts. A symbol and a vector containing that symbol are distinct ledger keys.
+
+```soro
+contract Grants {
+    persistent limits[Address, Address]: i128 key 'Grant'
+    pub fn set(owner: Address, spender: Address, amount: i128) {
+        auth owner
+        limits[owner, spender] = amount
+    }
+    pub view fn limit(owner: Address, spender: Address) -> i128 {
+        return limits[owner, spender] ?? 0i128
+    }
+}
+```
+
+Indexed keys are already vectors: the key symbol followed by the typed indices in order. Do not add brackets around the symbol. Storage names are unique, and keys cannot collide within a storage class. Changing a key, class or index order changes which entry you read.
+
+## Read, write and delete
+
+For a location `entry` holding `T`:
+
+| Form | Behavior |
+| --- | --- |
+| `entry ?? fallback` | Return `T`, evaluating the fallback only on absence |
+| `require entry else Missing` | Return `T` or fail with the declared error |
+| `present(entry)` | Test existence without a fallback |
+| `optional(entry)` | Read as `Option<T>` |
+| `entry = value` | Create or replace the stored value |
+| `delete entry` | Remove the entry |
+
+Substitute `limits[owner, spender]` for `entry` to address an indexed value. A bare storage name is not an ordinary local value.
+
+## Extend a lifetime
+
+`extend durable(threshold: 1000, to: 5000)` requests a remaining lifetime of 5,000 ledgers when the host's threshold condition is met. `to` is a target, not a delta or absolute ledger number. Both arguments are `u32`. Use `extend instance(...)` for the instance and contract code together, not an individual instance field. Extensions are effects and cannot run in a view.

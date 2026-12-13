@@ -1,0 +1,48 @@
+# The Soro Reference
+
+[Read the published reference](https://tomerweller.com/sorolang/) · [Ledger Ink brand guide](BRAND.md)
+
+From the repository root with stable Rust, Node 24 and npm:
+
+```sh
+cargo build --locked
+cd docs
+npm ci
+npm run check
+npm run build
+npm run preview
+```
+
+Open `/sorolang/` at the printed preview origin. `npm run dev` starts the
+editing server; search uses the production Pagefind index. Restart after
+changing external `.soro` files or compiler metadata. Set `SORO` to use a
+different CLI binary.
+
+## Authoring
+
+Edit Markdown in `src/content/docs/` and register pages in `astro.config.mjs`.
+Write site links as `/language/storage/`; the remark plugin adds the project
+prefix. The same plugin expands source inclusions before syntax highlighting.
+
+Use these fenced-code info strings:
+
+| Info string | Meaning |
+| --- | --- |
+| `soro` | Compile a contract, or execute it if it contains top-level tests. |
+| `soro example=counter.soro` | Empty fence: include and verify a file relative to `examples/`. |
+| `soro compile_fail missing return` | Require compilation to fail with the stated diagnostic. |
+| `soro fragment` | Incomplete syntax only. Complete contracts are rejected in fragments. |
+| `soro api=Pause` | Empty fence: list declarations from a bundled module, not a standalone contract. |
+
+`scripts/sources.mjs` reads the module registry in `src/modules.rs` and
+built-in names in `src/ir.rs`. Update its patterns if those formats change.
+The API check covers presence, not the semantics of handwritten prose.
+`src/soro.tmLanguage.json` supplies the TextMate grammar. The site adds
+compiler-derived built-in scopes and Ledger Ink token colors for both themes.
+
+## Publishing
+
+The **Soro Reference** workflow compiles the CLI, checks the examples and
+builds the static site on pull requests and pushes to `main`. Only the
+deployment job has Pages write permissions. GitHub Pages uses GitHub Actions
+as its source; the account domain serves this project under `/sorolang/`.

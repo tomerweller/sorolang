@@ -1,0 +1,42 @@
+---
+title: Types and literals
+---
+
+Parameter, field, return and storage types are explicit. There is no implicit widening. Use `wide(n)` to convert a `u32` or `u64` to `i128`.
+
+```soro
+contract Fees {
+    pub view fn fee(n: u32) -> i128 {
+        return wide(n) * 25i128
+    }
+}
+test "two items" { assert fee(2) == 50i128 }
+```
+
+## Scalars
+
+| Type | Literal or source | Meaning |
+| --- | --- | --- |
+| `u32` | `42`, `1_000` | Unsigned integer, 0 through 4,294,967,295 |
+| `i32`, `i128` | `42i32`, `42i128` | Signed integers; write `0i128 - 1i128` for minus one |
+| `u64`, `i64`, `u128`, `u256`, `i256` | ABI values or conversions | Other fixed widths; no general arithmetic operators |
+| `bool` | `true`, `false` | Condition or comparison result |
+| `Symbol` | `'Transfer'` | Soroban symbol, at most 32 ASCII letters, digits or underscores |
+| `String` | `"Soro Dollar"` | Text |
+| `Bytes`, `BytesN` | `empty_bytes()`, `hex("CAFE")` | Variable length or exactly N bytes; here `Bytes2` |
+| `Address` | `self` or a parameter | Account or contract address |
+| `MuxedAddress`, `OptionalId` | `address(to)`, `muxed_id(to)` | Destination with optional `u64` ID; compare ID with `no_id` |
+| `Unit` | `unit` | Explicit void value, useful as an accumulator or membership marker |
+| `Val` | `void_val()` or a raw argument | Untyped Soroban host value |
+
+`void` is the implicit function result when `-> Type` is omitted. Unlike `Unit`, it is not a parameter type. `BytesN` is notation: write a decimal length such as `Bytes32`, without leading zeroes.
+
+## Composite types
+
+Use [records, tuple structs, enums and unions](/language/data/) for named types. [Collections](/language/collections/) include `Vec<T>`, `Map<K,V>`, `Tuple<A,B>` and `Option<T>`. Generic type syntax is restricted: map keys and values and tuple elements are single type names, not arbitrary nested expressions. Named records let you group more complex fields.
+
+## ABI boundary
+
+The compiler emits Soroban contract specifications for public functions. Records travel as maps keyed by field symbols; tuple structs use vectors, and union vectors start with a case symbol. Numeric enums use `u32`. An absent option uses the host void value.
+
+Validation of nested data at the ABI boundary is partial. Check domain constraints, collection lengths and raw argument types before using caller-supplied values. See [decoding](/library/builtins/#conversion-and-decoding).

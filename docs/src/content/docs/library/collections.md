@@ -1,0 +1,82 @@
+---
+title: Collection APIs
+---
+
+Collection updates return a value. Keep the result, or the update is lost. See [iteration examples](/language/collections/#iteration) for callback signatures.
+
+## Vectors
+
+| Signature | Result |
+| --- | --- |
+| `vec(T, …) → Vec<T>` | One or more elements of the same type |
+| `empty_vec::<T>() → Vec<T>` | Empty typed sequence |
+| `values(…) → Vec<Val>` | Raw arguments, possibly heterogeneous or empty |
+| `len(Vec<T>) → u32` | Number of elements |
+| `get(Vec<T>, u32) → T` | Element at an index |
+| `push(Vec<T>, T)`, `prepend(Vec<T>, T) → Vec<T>` | Insert at end or beginning |
+| `vec_set(Vec<T>, u32, T) → Vec<T>` | Replace the indexed element |
+| `remove(Vec<T>, u32) → Vec<T>` | Delete one element, shifting the suffix left |
+| `slice(Vec<T>, u32, u32) → Vec<T>` | Start inclusive, end exclusive |
+| `contains(Vec<T>, T) → bool` | Membership |
+| `index_of(Vec<T>, T) → Option<u32>` | First matching index, absent on a miss |
+| `fold(Vec<T>, A, step) → A` | Apply `step(A, T, u32) → A` in order |
+| `repeat(u32, A, step) → A` | Apply `step(A, u32) → A` the specified number of times |
+
+Indices are zero-based. Invalid positions or slice bounds can trap. `empty_vec` supports `Address`, `u32`, `i128`, `Val`, `String`, `Symbol`, `u256`, `Bytes`, fixed bytes, records and tuple structs.
+
+## Maps
+
+```soro
+contract Scores {
+    pub view fn score(id: u32) -> i128 {
+        let scores = put(empty_indices(), 7, 42i128)
+        return lookup(scores, id, 0i128)
+    }
+}
+test "lookup" {
+    assert score(7) == 42i128
+    assert score(8) == 0i128
+}
+```
+
+| Signature | Result |
+| --- | --- |
+| `lookup(M, K, V) → V` | Read the key or use the supplied default; arguments, including the default, are evaluated first |
+| `put(M, K, V) → M` | Insert or replace a key in the same map type |
+| `keys(M) → Vec<K>` | Keys in host map order |
+| `len(M) → u32` | Entry count |
+| `erase(IndexMap, u32) → IndexMap` | Remove a key from an index map |
+
+`M` stands for `Map<K,V>` or one of these concrete types. Use the declared type consistently.
+
+| Type | Key → value | Empty constructor |
+| --- | --- | --- |
+| `AmountMap` | `Address → i128` | `empty_map()` |
+| `IndexMap` | `u32 → i128` | `empty_indices()` |
+| `WeightMap` | `u32 → u64` | `empty_weights()` |
+| `AddressListMap` | `u32 → Vec<Address>` | `empty_address_lists()` |
+| `BoolMap` | `u32 → bool` | No dedicated constructor |
+| `StringMap` | `Symbol → String` | No dedicated constructor |
+
+## Options and storage
+
+| Signature | Result |
+| --- | --- |
+| `some(T) → Option<T>` | Present value |
+| `none::<T>() → Option<T>` | Absent value |
+| `is_some(Option<T>) → bool` | Presence test |
+| `unwrap(Option<T>) → T` | Value, trapping on absence |
+| `present(location) → bool` | Existence of a ledger entry |
+| `optional(location) → Option<T>` | Optional storage read |
+
+The explicit `some` and `none` constructors support `Address`, `u32`, `i128`, `Symbol`, `String` and `bool`. Other operations can produce additional option types.
+
+## Tuples
+
+| Signature | Result |
+| --- | --- |
+| `tuple(A, B, …) → Tuple<A,B,…>` | Positional values |
+| `get(item, 0)` | Field at a literal position in a named tuple struct |
+| `pair(i128, i128) → Pair` | Two amounts |
+| `pair(Address, i128) → AddressAmount` | An address and amount |
+| `amount(AddressAmount) → i128` | Second field |

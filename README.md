@@ -53,6 +53,8 @@ The [counter](examples/counter.soro) compiled from source was [deployed to testn
 
 ## Where to look
 
+- [The Soro Reference](https://tomerweller.com/sorolang/) · [Run the docs and check examples locally](docs/README.md)
+
 - [Language proposal and source comparisons](reports/Designing%20Soro%20for%20Stellar.md)
 - [Compiler plan and acceptance criteria](PLAN.md)
 - [Implemented examples](examples): [per-user counter](examples/tallies.soro), [atomic swap](examples/swap.soro), [token](examples/token.soro), [pausable token](examples/harbor.soro), [liquidity pool](examples/liquidity_pool.soro)

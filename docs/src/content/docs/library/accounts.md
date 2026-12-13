@@ -1,0 +1,41 @@
+---
+title: Accounts and compliance
+---
+
+## OzAccountTypes
+
+`module types = OzAccountTypes()` imports the SDK authentication schemas. It requires no constructor, exports or policy. A delegated signer names an address; an external signer also supplies bytes. Match `Context` to distinguish a call from deployment with or without constructor arguments.
+
+```soro api=OzAccountTypes
+```
+
+Use these definitions in a [custom account](/language/auth/#custom-accounts) or a policy. For example:
+
+```soro
+contract Inspect {
+    module types = OzAccountTypes()
+    pub view fn is_call(ctx: Context) -> bool {
+        return match ctx {
+            Contract => true,
+            CreateContractHostFn => false,
+            CreateContractWithCtorHostFn => false
+        }
+    }
+}
+```
+
+## OzCountries
+
+Configure the compliance controller and identity registry for each token. The allow and restrict lists use `u32` country codes. Use the corresponding list update methods to add or remove codes. `receive` and `transfer` consult the registry; the `restrict` flag selects the restriction policy. The parent must protect configuration and list changes. Lookups can renew storage.
+
+```soro api=OzCountries
+```
+
+## OzTokenBinder
+
+The parent authorizes the manager. `bind_token` adds a unique address, `bind_tokens` checks the whole batch for duplicates, and `unbind_token` removes a binding. The limit is 75 addresses. `linked_tokens` returns an empty vector before any binding and renews stored entries when present.
+
+```soro api=OzTokenBinder
+```
+
+The `Oz` modules follow OpenZeppelin Stellar Contracts v0.8.0. See [the upstream license included in the repository](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/LICENSE).
