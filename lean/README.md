@@ -13,6 +13,7 @@ and proof in a companion module so regeneration cannot overwrite them.
 | Prove that an installed hash selects verified code | [Deployment bindings](Proofs/Binding.lean) |
 | Connect several contracts | [NetworkSpec](NetworkSpec.lean), including credential replay and token allowance checks |
 | Inspect assumptions and failure modes | [Host semantics](../spec/verification.md#interpreting-soroban) |
+| Compare Soro + Lean with Certora Sunbeam | [Working notes and proposed experiments](sunbeam.md) |
 | Compare Lean with the official host | [Rust integration tests](../tests/lean.rs) and [coverage notes](../spec/lean-manifest.md) |
 
 ## Run the checks
