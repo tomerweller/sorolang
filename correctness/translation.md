@@ -175,6 +175,16 @@ Review additions and update the list when extending coverage. A new
 success cannot hide a regression in another example. This check
 measures translation coverage separately from contract specifications.
 
+The `original` field tracks the fixed goal of 125 complete contracts at
+`6a7b493d339eecfe3052cc53889d64b0841b201d`. The
+[SHA-256 manifest](../lean/example-corpus.sha256) binds each original
+non-test source path and contents. A missing or modified source fails
+the run even when it has never certified. New examples enter the overall
+regression check but cannot replace an original. To verify the snapshot
+from a checkout of that commit, run `sha256sum -c` with the absolute
+path to the manifest from the proof branch. This pins the example
+sources, not the compiler, imported libraries or platform assumptions.
+
 ### Bounded iteration
 
 An entry `sum(n: u32, x: u32) -> u32` can return `repeat(n, x, step)`
