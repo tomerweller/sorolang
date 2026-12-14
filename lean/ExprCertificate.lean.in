@@ -71,6 +71,19 @@ def frame (s : State) (a b : Int) : State :=
     active := if s.ancestors.isEmpty then [] else s.active}
 
 @BEGIN_EXPRESSION@
+def sourceTable : List CheckedCalls.Term := @TERMS@
+def sourceRun (fuel : Nat) (x y : U) : CheckedCalls.Outcome := do
+  let entry ← sourceTable[preceding.length]?
+  CheckedCalls.run sourceTable fuel x y entry
+
+theorem source_eval (x y : U) (fuel : Nat) (h : CheckedCalls.depth program ≤ fuel) :
+    sourceRun fuel x y = some (eval x y program) := by
+  have start : sourceTable[preceding.length]? = some (CheckedCalls.erase program) := by decide +kernel
+  have links : CheckedCalls.linked sourceTable program = true := by decide +kernel
+  unfold sourceRun
+  rw [start]
+  exact CheckedCalls.resolves sourceTable program links x y fuel h
+
 def compiled := WasmExpr.compile helpers preceding following program
 
 theorem binary : wasm = compiled.binary exportName argA argB ∧
@@ -106,11 +119,12 @@ theorem transfer :
     compiled.linked compiled.locals compiled.code = true ∧
     (∀ a b, a < 2^64 → b < 2^64 → a % 2^32 ≠ 4 ∨ b % 2^32 ≠ 4 →
       WasmControl.Invokes wasm exportName a b .trap) ∧
-    ∀ (s : State) (x y : U),
-      match eval x y program with
-      | none => step (entry_@FUNCTION@ x.val y.val) s = (.error .arithmetic,s) ∧
+    ∀ (s : State) (x y : U) (fuel : Nat), CheckedCalls.depth program ≤ fuel →
+      match sourceRun fuel x y with
+      | none => False
+      | some none => step (entry_@FUNCTION@ x.val y.val) s = (.error .arithmetic,s) ∧
           WasmControl.Invokes wasm exportName (pack x.val) (pack y.val) .trap
-      | some n => step (entry_@FUNCTION@ x.val y.val) s =
+      | some (some n) => step (entry_@FUNCTION@ x.val y.val) s =
           (.ok (↑n.val : Int), frame s x.val y.val) ∧
           WasmControl.Invokes wasm exportName (pack x.val) (pack y.val) (.ok [pack n.val]) := by
   refine ⟨binary.1, binary.2.1, binary.2.2, ?_, ?_⟩
@@ -118,7 +132,8 @@ theorem transfer :
     have run := decoded_execution a b ⟨ha,hb⟩
     rw [invoke_eq, ite_eq_right (by omega)] at run
     exact run
-  intro s x y
+  intro s x y fuel h
+  rw [source_eval x y fuel h]
   have run := decoded_execution (pack x.val) (pack y.val) (by unfold pack; constructor <;> omega)
   rw [invoke_eq, ite_eq_left (by unfold pack; omega)] at run
   change WasmControl.Invokes _ _ _ _ (runCode fast helpers _ _ (lower helpers program 0) []) at run

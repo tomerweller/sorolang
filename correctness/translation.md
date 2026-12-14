@@ -91,6 +91,20 @@ implement instantiation. The build still runs the WASM validator.
 
 ## What Lean establishes for expressions
 
+For `u32` expressions, the certificate includes a source table in
+declaration order. A call names a function index; it contains no callee
+body. The [source evaluator](../lean/CheckedCalls.lean) resolves that
+index and evaluates the callee in a fresh argument environment. A missing
+entry or exhausted depth bound is distinct from an arithmetic trap and
+cannot satisfy the transfer theorem. Induction proves that every bound at
+least as large as the expanded expression depth suffices. This depth
+measures the source derivation, not Soroban budget.
+
+Lean checks that the expanded witness agrees with the source table at
+the entry and every reachable call, including calls in unselected arms.
+The Rust projection from typed IR into this table remains trusted. The
+table does not describe stateful entries or loop callbacks.
+
 [WasmExpr.expression](../lean/WasmExpr.lean) proves by structural induction
 that evaluating the lowered stack code for **any expression** either pushes
 the encoded IR result above an arbitrary initial stack or traps exactly on

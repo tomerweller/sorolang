@@ -215,6 +215,10 @@ fn signed_certificate_executes_decoded_words() {
 fn reject_modified_module(proof: &str, literal: &str, wasm: &[u8]) {
     wasmparser::Validator::new().validate_all(wasm).unwrap();
     let altered = proof.replace(literal, &format!("def wasm : WasmExpr.Bytes := {wasm:?}"));
+    reject_proof(&altered);
+}
+
+fn reject_proof(altered: &str) {
     let mut lean = Command::new("lean")
         .arg("--stdin")
         .stdin(Stdio::piped())
@@ -270,6 +274,11 @@ fn certified_build_checks_branch_targets_and_private_calls() {
     assert!(!replay(&["--certificate", "empty.lean"]).status.success());
     let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
     assert!(proof.contains(&literal));
+    // Keep the binary and lowering witness fixed and redirect only the
+    // checked source table's private call.
+    let wrong_ir = proof.replace("(.call 0 ", "(.call 2 ");
+    assert_ne!(wrong_ir, proof);
+    reject_proof(&wrong_ir);
     // Redirect reduce to scale: same WASM signature, different behavior.
     let at = wasm.windows(3).position(|b| b == [16, 0, 5]).unwrap();
     wasm[at + 1] = 2;

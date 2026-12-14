@@ -130,6 +130,40 @@ enum Machine {
     Data,
 }
 
+// Serialize source references directly. Unlike the lowering witness, a
+// local call contains no copy of the callee's body.
+fn source_term(c: &Contract, f: &Func, e: &Expr) -> Option<String> {
+    let child = |arg| source_term(c, f, arg);
+    Some(match (e.kind(), e.args.as_slice()) {
+        (Kind::Value, []) => match f.params.iter().position(|(n, _)| *n == e.op) {
+            Some(0) => ".first".into(),
+            Some(1) => ".second".into(),
+            None => format!("(.lit ⟨{}, by decide⟩)", e.op.parse::<u32>().ok()?),
+            _ => return None,
+        },
+        (Kind::Checked, [l, r]) => format!("(.bin {} {} {})", arithmetic(e)?, child(l)?, child(r)?),
+        (Kind::LocalCall, [l, r]) => {
+            let name = e.op.get(1..)?;
+            let index = c.functions.iter().position(|g| g.name == name)?;
+            format!("(.call {index} {} {})", child(l)?, child(r)?)
+        }
+        (Kind::Branch, [test, yes, no]) => {
+            let [l, r] = test.args.as_slice() else {
+                return None;
+            };
+            format!(
+                "(.branch {} {} {} {} {})",
+                comparison(test)?,
+                child(l)?,
+                child(r)?,
+                child(yes)?,
+                child(no)?
+            )
+        }
+        _ => return None,
+    })
+}
+
 fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
     let c = &ir.contract;
     if !c.docs.is_empty()
@@ -252,7 +286,14 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
         Some((j, name)) => include_str!("../../../lean/LoopCertificate.lean.in")
             .replace("@CALLBACK_INDEX@", &j.to_string())
             .replace("@CALLBACK@", name),
-        None => proof.to_string(),
+        None => {
+            let terms = c
+                .functions
+                .iter()
+                .map(|g| source_term(c, g, &g.body[0].args[0]))
+                .collect::<Option<Vec<_>>>()?;
+            proof.replace("@TERMS@", &format!("[{}]", terms.join(",")))
+        }
     };
     Some((
         if callback.is_some() {
@@ -343,13 +384,15 @@ pub(super) fn certificate(
             Machine::Data => include_str!("../../../lean/WasmData.lean"),
             _ => include_str!("../../../lean/WasmControl.lean"),
         };
-        let loops = if matches!(kind, Machine::Loop) {
-            include_str!("../../../lean/WasmLoop.lean").trim_start_matches("import WasmControl\n")
-        } else {
-            ""
+        let extension = match kind {
+            Machine::Loop => include_str!("../../../lean/WasmLoop.lean")
+                .trim_start_matches("import WasmControl\n"),
+            Machine::Expression => include_str!("../../../lean/CheckedCalls.lean")
+                .trim_start_matches("import WasmExpr\n"),
+            _ => "",
         };
         combined = format!(
-            "{expr}\n{}\n{loops}",
+            "{expr}\n{}\n{extension}",
             machine.trim_start_matches("import WasmExpr\n")
         );
         (combined.as_str(), bridge)
