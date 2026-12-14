@@ -65,15 +65,104 @@ theorem addSub_eq (f : Format) (sub : Bool) (a b : Int) :
       rfl
   · exact result_eq _ _
 
+def reference (f : Format) (rem : Bool) (a b : Int) : SoroM Int := do
+  let q ← quotient a b
+  checked f.bits f.signed (if rem then a-q*b else q)
+
+-- The 64-bit machine has distinct div and rem instructions. At 128
+-- bits signed remainder stays widened until after the subtraction.
+-- At 256 bits the -1 test must precede the potentially trapping division.
+def divide (f : Format) (rem : Bool) (a b : Int) : SoroM Int := do
+  if !(inRange f.bits f.signed a && inRange f.bits f.signed b) then
+    reference f rem a b
+  else
+    if b == 0 then throw .arithmetic
+    if f.bits = 128 then
+      if rem && !f.signed then checkResult f (a.tmod b)
+      else
+        let q ← checked 256 f.signed (a.tdiv b)
+        if rem then
+          let p ← checked 256 true (q*b)
+          checkResult f (← checked 256 true (a-p))
+        else checkResult f q
+    else if rem then
+      if f.signed && f.bits == 256 then
+        if b == -1 then return 0
+        let q ← checked 256 true (a.tdiv b)
+        let p ← checked 256 true (q*b)
+        checked 256 true (a-p)
+      else return a.tmod b
+    else
+      if f.signed ∧ a = -(2^(f.bits-1)) ∧ b = -1 then throw .arithmetic
+      return a.tdiv b
+
+private theorem succeeds (bits : Nat) (sgn : Bool) (v : Int)
+    (h : inRange bits sgn v = true) : checked bits sgn v = pure v := by
+  simp [checked,h]
+
+set_option linter.unusedSimpArgs false in
+theorem divide_eq (f : Format) (rem : Bool) (a b : Int) :
+    divide f rem a b = reference f rem a b := by
+  unfold divide
+  split
+  · rfl
+  rename_i valid
+  simp only [Bool.not_eq_true', Bool.and_eq_true, Bool.not_eq_false] at valid
+  by_cases nz : b = 0
+  · subst b; cases rem <;> rfl
+  have nz' : (b == 0) = false := by simp [nz]
+  have mod_eq : a - a.tdiv b * b = a.tmod b := by rw [Int.tmod_def,Int.mul_comm]
+  simp only [reference,quotient,nz',Bool.false_eq_true,↓reduceIte,pure_bind,
+    result_eq,mod_eq]
+  cases sg : f.signed
+  · simp [inRange,sg] at valid
+    have q := unsigned_quotient (2^f.bits) a b valid.1 valid.2.1
+    have r := (remainder_bounds 0 (2^f.bits) a b valid.1 ⟨by omega,by omega⟩).2
+    by_cases w : f.bits = 128
+    · rw [w] at q r ⊢
+      have q' : 0 ≤ a.tdiv b ∧ a.tdiv b < 2^256 := by omega
+      have q256 := succeeds 256 false (a.tdiv b) (by exact decide_eq_true q')
+      cases rem <;> simp [q256]
+    · cases rem <;> simp [w,checked,inRange,q,r,mod_eq]
+  · simp [inRange,sg] at valid
+    let limit : Int := 2^(f.bits-1)
+    have pos : 0 < limit := by unfold limit; exact Int.pow_pos (by decide)
+    have q := signed_quotient limit a b valid.1 nz
+    have r := remainder_bounds (-limit) limit a b valid.1 ⟨by omega,pos⟩
+    by_cases w : f.bits = 128
+    · unfold limit at q r
+      rw [w] at q r ⊢
+      have wide := remainder_bounds (-(2^255)) (2^255) a b
+        (by rw [w] at valid; omega) (by constructor <;> decide)
+      have q' := (signed_quotient (2^255) a b (by rw [w] at valid; omega) nz).mpr
+        (by rw [w] at valid; omega)
+      have q256 := succeeds 256 true (a.tdiv b) (by exact decide_eq_true q')
+      have p256 := succeeds 256 true (a.tdiv b*b) (by exact decide_eq_true wide.1)
+      have r256 := succeeds 256 true (a.tmod b) (by exact decide_eq_true wide.2)
+      cases rem <;> simp [q256,p256,r256,mod_eq]
+    · cases rem
+      · simp [w,checked,inRange,← show limit = 2^(f.bits-1) from rfl,q]
+      · by_cases full : f.bits = 256
+        · unfold limit at q r
+          rw [full] at q r ⊢
+          by_cases neg : b = -1
+          · subst b
+            simp [checked,inRange,mod_eq,Int.tmod_neg,Int.tmod_one]
+          · have q' := q.mpr (by simp [neg])
+            have q256 := succeeds 256 true (a.tdiv b) (by exact decide_eq_true q')
+            have p256 := succeeds 256 true (a.tdiv b*b) (by exact decide_eq_true r.1)
+            simp [neg,q256,p256,mod_eq]
+        · unfold limit at r
+          simp [w,full,checked,inRange,r.2,mod_eq]
+
 -- Import contracts and helper specifications on related integer values.
 def operate (op : WasmExpr.Op) (a b : Int) : SoroM Int := do
-  let check := checkResult format
   match op with
   | .add => addSub format false a b
   | .sub => addSub format true a b
   | .mul => multiply format a b
-  | .div => check (← quotient a b)
-  | .rem => check (a - (← quotient a b) * b)
+  | .div => divide format false a b
+  | .rem => divide format true a b
 
 def evaluate (x y : Int) : WasmWide.Tree → SoroM Int
   | .first => pure x
@@ -98,7 +187,7 @@ theorem entry_eq (x y : Int) : entry_@FUNCTION@ x y = execute x y := by
   simp only [execute, recovered]
   set_option linter.unusedSimpArgs false in
     simp only [entry_@FUNCTION@, f_@FUNCTION@, format, program, evaluate, operate, multiply_eq, result_eq,
-      addSub_eq, Bool.false_eq_true, ↓reduceIte,
+      addSub_eq, divide_eq, reference, Bool.false_eq_true, ↓reduceIte,
       bind_assoc, pure_bind, bind_pure] <;> rfl
 
 theorem transfer :

@@ -211,9 +211,13 @@ sign extension of the retained half.
 The [transfer theorem](../lean/WideCertificate.lean.in) uses logical
 integers for related immediate and object representations. It assumes
 correct host conversion, 256-bit arithmetic, and sufficient allocation
-budget. The interpretation of template blocks, including division and
-the signed remainder expansion, remains trusted. The proof does not
-establish behavior on forged object handles.
+budget. The proof shows that the only signed division overflow is the
+minimum value divided by `-1`. For signed remainder it checks the
+widened 128-bit path and the 256-bit `-1` shortcut. It proves the
+intermediate product and the remainder both lie between the dividend
+and zero. Dividing by zero traps. The mapping from helper instruction
+blocks to these logical operations remains trusted, as does the object
+representation. The proof does not cover forged handles.
 
 ### Collection expressions
 

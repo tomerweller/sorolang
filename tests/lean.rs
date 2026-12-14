@@ -107,6 +107,36 @@ fn protocol_28_checks_the_binary_target_and_rejects_cross_replay() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn signed_remainder_keeps_the_widened_quotient() {
+    let src = "contract Signed { pub fn rem(a:i128,b:i128) -> i128 { return a % b } }";
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, _) = soro::verification::compile_certified(&source, 30).unwrap();
+    let env = Env::default();
+    let id = env.register(wasm.as_slice(), ());
+    let op = Symbol::new(&env, "rem");
+    for (a, b, expected) in [
+        (i128::MIN, -1i128, 0i128),
+        (-7, 3, -1),
+        (7, -3, 1),
+        (i128::MIN, 3, -2),
+    ] {
+        assert_eq!(
+            env.invoke_contract::<i128>(&id, &op, (a, b).into_val(&env)),
+            expected
+        );
+    }
+    assert!(
+        env.try_invoke_contract::<i128, soroban_sdk::Error>(
+            &id,
+            &op,
+            (i128::MIN, 0i128).into_val(&env)
+        )
+        .is_err()
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn wide_certificates_resolve_helpers_and_host_operations() {
     for t in ["u64", "i64", "u128", "i128", "u256", "i256"] {
         let src = format!(

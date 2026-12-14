@@ -263,4 +263,45 @@ theorem product_unsigned (a b : Int) (ha : 0 ≤ a) (hb : 0 ≤ b) :
     rw [Int.emod_eq_of_lt h.1 h.2]
     exact .inr (Int.mul_tdiv_cancel_left _ z)
 
+-- Arithmetic bounds for both machine division and host division. These
+-- facts use truncation toward zero, not Euclidean division.
+theorem signed_quotient (limit a b : Int) (ha : -limit ≤ a ∧ a < limit) (nz : b ≠ 0) :
+    (-limit ≤ a.tdiv b ∧ a.tdiv b < limit) ↔ ¬ (a = -limit ∧ b = -1) := by
+  by_cases neg : b = -1
+  · subst b
+    rw [Int.tdiv_neg, Int.tdiv_one]
+    omega
+  by_cases one : b = 1
+  · subst b; rw [Int.tdiv_one]; omega
+  by_cases zero : a = 0
+  · subst a; rw [Int.zero_tdiv]; omega
+  have small : (a.tdiv b).natAbs < a.natAbs := by
+    rw [Int.natAbs_tdiv]
+    exact Nat.div_lt_self (by omega) (by omega)
+  omega
+
+theorem unsigned_quotient (limit a b : Int) (ha : 0 ≤ a ∧ a < limit) (hb : 0 ≤ b) :
+    0 ≤ a.tdiv b ∧ a.tdiv b < limit := by
+  have bound : (a.tdiv b).natAbs ≤ a.natAbs := by
+    rw [Int.natAbs_tdiv]
+    exact Nat.div_le_self _ _
+  exact ⟨Int.tdiv_nonneg ha.1 hb, by omega⟩
+
+-- The product used to reconstruct a signed remainder cannot overflow
+-- once the quotient exists. Both it and the remainder lie between a and 0.
+theorem remainder_bounds (lo hi a b : Int)
+    (range : lo ≤ a ∧ a < hi) (zero : lo ≤ 0 ∧ 0 < hi) :
+    (lo ≤ a.tdiv b * b ∧ a.tdiv b * b < hi) ∧
+    (lo ≤ a.tmod b ∧ a.tmod b < hi) := by
+  have bound : (a.tmod b).natAbs ≤ a.natAbs := by
+    rw [Int.natAbs_tmod]
+    exact Nat.mod_le _ _
+  have reconstruct := Int.tdiv_mul_add_tmod a b
+  by_cases sign : 0 ≤ a
+  · have := Int.tmod_nonneg b sign
+    omega
+  · have h := Int.tmod_nonneg b (show 0 ≤ -a by omega)
+    rw [Int.neg_tmod] at h
+    omega
+
 end WasmWide
