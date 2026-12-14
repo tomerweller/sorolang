@@ -8,6 +8,7 @@ and proof in a companion module so regeneration cannot overwrite them.
 | --- | --- |
 | Prove a property of a public entry point | [Tallies](../examples/tallies/tallies.soro) and [its authorization and rollback theorems](../examples/tallies/tallies.spec.lean) |
 | Prove a supply invariant | [OpenZeppelin's pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) |
+| Reuse a proof across contracts | [Swap](../examples/swap/swap.spec.lean) and its [transfer interface](Interfaces/Fungible.lean) |
 | Connect several contracts | [NetworkSpec](NetworkSpec.lean), including credential replay and token allowance checks |
 | Inspect assumptions and failure modes | [Host semantics](../spec/verification.md#interpreting-soroban) |
 | Compare Lean with the official host | [Rust integration tests](../tests/lean.rs) and [coverage notes](../spec/lean-manifest.md) |

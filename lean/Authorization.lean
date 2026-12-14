@@ -2,7 +2,8 @@ namespace Auth
 
 def current (s : Frame) : Invocation := ⟨s.self,s.entry,s.scope⟩
 
-def useChild (s : Frame) (principal : Address) (call : Invocation) : Option World := do
+def useChild (s : Frame) (principal : Address) (call : Invocation) :
+    Option (List (Address × List Invocation × List (List Invocation))) := do
   if s.active.isEmpty then return ← none
   let path := s.ancestors ++ [call]
   for ((who,base,paths),i) in s.active.zipIdx do
@@ -13,7 +14,7 @@ def useChild (s : Frame) (principal : Address) (call : Invocation) : Option Worl
       let rel := path.drop base.length
       if base.dropLast == path.take (base.length-1) && root.target == actual.target &&
           root.method == actual.method && paths.contains rel then
-        return {s.toWorld with active := s.active.set i (who,base,paths.erase rel)}
+        return s.active.set i (who,base,paths.erase rel)
   none
 
 def check (s : Frame) (who : Address) (isScoped : Bool) (args : List Val) : Option World := do
@@ -24,7 +25,7 @@ def check (s : Frame) (who : Address) (isScoped : Bool) (args : List Val) : Opti
   else if s.allowed.contains who || s.ancestors.getLast?.any (·.target == who) then
     pure ()
   else if let some child := useChild s who call then
-    w := child
+    w := {w with active := child}
   else
     let some grant := s.credentials.find? (fun g =>
       g.principal == who && g.root == call && g.expires ≥ s.sequence &&
