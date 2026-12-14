@@ -344,6 +344,16 @@ impl Entry<'_> {
         ))
     }
 
+    fn negative_call(stmt: &Stmt) -> Option<&Expr> {
+        let [not] = stmt.args.as_slice() else {
+            return None;
+        };
+        let [call] = not.args.as_slice() else {
+            return None;
+        };
+        (stmt.op == "check" && not.op == "!" && call.kind() == Kind::Call).then_some(call)
+    }
+
     fn flow(&mut self, body: &mut &[Stmt], next: &mut usize) -> Option<String> {
         let mut parts = vec![];
         let mut effects = vec![];
@@ -353,6 +363,29 @@ impl Entry<'_> {
                 break;
             }
             *body = rest;
+            if let Some(call) = Self::negative_call(s) {
+                let [dest] = call.args.as_slice() else {
+                    return None;
+                };
+                let [cell] = dest.args.as_slice() else {
+                    return None;
+                };
+                if dest.kind() != Kind::Require || dest.op != "trap" {
+                    return None;
+                }
+                let (_, method) = call.op.split_once('.')?;
+                let k = self.cell(cell.op.trim_start_matches('#'), &cell.args)?;
+                if !effects.is_empty() {
+                    parts.push(format!(".actions [{}]", effects.join(", ")));
+                    effects.clear();
+                }
+                parts.push(format!(
+                    ".rejectChild {k} \"{method}\" {}",
+                    self.failure(&s.name)?
+                ));
+                *next += 3;
+                continue;
+            }
             if s.op == "write" && self.contract.storage.get(&s.name)?.ty == "bool" {
                 let [v] = s.args.as_slice() else { return None };
                 if v.kind() != Kind::Value
@@ -623,7 +656,20 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
         }
     }
     let mut ops = Vec::new();
+    let mut bool_methods = std::collections::BTreeMap::new();
     for s in c.functions.iter().flat_map(|f| &f.body) {
+        if let Some(call) = Entry::negative_call(s) {
+            let (interface, method) = call.op.split_once('.')?;
+            if !valid_symbol(interface)
+                || !small(method)
+                || c.interfaces.get(&call.op)?.output != "bool"
+                || bool_methods
+                    .insert(method, call.op.as_str())
+                    .is_some_and(|other| other != call.op)
+            {
+                return None;
+            }
+        }
         if matches!(s.op.as_str(), "let" | "return" | "$if") {
             for e in &s.args {
                 collect(e, &mut ops);
@@ -631,6 +677,11 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
         }
     }
     let helpers = super::shared_ops(&ops);
+    let mut bool_child = String::new();
+    for (method, name) in bool_methods {
+        let hook = name.replace('_', "ₘ").replace('.', "_");
+        write!(bool_child,r#"if method = "{method}" then dispatch "call:{name}" [.text "Address" target] (fun s => s.hooks.call_{hook} s.toHostState target) else "#).ok()?;
+    }
     let (header, rest) =
         include_str!("../../../../lean/HostCertificate.lean.in").split_once("@BEGIN_ENTRY@")?;
     let (template, footer) = rest.split_once("@END_ENTRY@")?;
@@ -679,6 +730,7 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             .replace("@ADDRESS_MIRROR@", &address_mirror)
             .replace("@KEY_LOOKUP@", &key_lookup)
             .replace("@KEY_MIRROR@", &key_mirror)
+            .replace("@BOOL_CHILD@", &bool_child)
             .replace("@FAILURE@", &failure)
             .replace("@ERRORS@", &format!("[{}]", errors.join(", ")))
             .replace("@EVENTS@", &format!("[{}]", events.join(", ")))

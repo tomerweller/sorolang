@@ -186,8 +186,16 @@ def runList (p : Inputs) (tail : SoroM α) : List Effect → SoroM α
 
 def helpers : List Op := @HELPERS@
 
+def boolChild (method : String) (target : Address) : SoroM (Reply Bool) :=
+  @BOOL_CHILD@ throw .decode
+
 def runFlow (early : Int → SoroM α) (p : Inputs) : Flow → (Inputs → SoroM α) → SoroM α
   | .done, k => k p
+  | .rejectChild cell method err rest, k => do
+    let target ← storedAddress p cell (throw .trap)
+    let rejected ← ordinary (← boolChild method target)
+    if !(!rejected) then throw (failure err)
+    runFlow early p rest k
   | .storeBytes cell fresh rest, k => do putKey p cell fresh; runFlow early p rest k
   | .authStored cell err dest rest, k => do
     let a ← storedAddress p cell (throw (failure err))
@@ -280,7 +288,7 @@ theorem actions @BINDERS@ :
     simp +decide only [@UNFOLD@, flow, runFlow, runList, perform,
       choose_bind, ite_bind, term, operate, pure_bind,
       update, exitBlock, returning, child, ResultType, load, readFlag, writeFlag, storedAddress, writeAddress,
-      bind_assoc, bind_pure, lookup, mirror, number, putKey, readKey, keyBytes, Scheme.keySize,
+      bind_assoc, bind_pure, lookup, mirror, number, putKey, readKey, keyBytes, Scheme.keySize, boolChild,
       guard_bind, throw_bind, failure, compareInt, location, value, List.map_cons, List.map_nil, Option.map_some, Option.map_none,
       ↓reduceIte, true_and, false_and] <;> (try simp only [bind_assoc]) <;> rfl
 

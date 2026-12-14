@@ -9,6 +9,7 @@ examples/deployer/deployer.soro
 examples/errors/errors.soro
 examples/events/events.soro
 examples/hello_world/hello_world.soro
+examples/increment_with_pause/increment_with_pause.soro
 examples/logging/logging.soro
 examples/math/math.soro
 examples/ml_dsa_account/ml_dsa_account.soro

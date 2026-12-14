@@ -373,6 +373,13 @@ import. ML-DSA-65 also requires creation of an empty context. The proof
 preserves the verification request and modeled host reply, including
 failure and rollback. Cryptographic correctness and the platform's
 choice of authentication payload are host assumptions.
+
+In `increment_with_pause` a required address read feeds a no-argument
+child call. The decoder checks the method symbol, empty argument vector,
+call import and boolean receipt guard. A true reply raises the decoded
+contract error before the counter read, write and lifetime extension.
+The entry equality also covers failure of the address read or child
+invocation, checked arithmetic overflow and rollback on renewal failure.
 `let` bindings can combine `read_or`, earlier locals, parameters and literals
 using checked `u32` arithmetic. Effects can occur between bindings.
 For a first `Bytes` argument, `len` and `byte_at` compose with arithmetic

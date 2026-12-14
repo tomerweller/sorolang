@@ -678,6 +678,21 @@ example : ((WasmDecode.parse {swapped:?}).bind fun m =>
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn boolean_child_check_binds_method_and_failure() {
+    let src = include_str!("../examples/increment_with_pause/increment_with_pause.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for changed in [
+        src.replace("paused()", "enabled()"),
+        src.replace("else Paused", "else trap"),
+    ] {
+        reject_modified_module(&proof, &literal, &soro::compile(&changed).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn account_certificates_bind_initialization_and_signature_operands() {
     let input = include_str!("../examples/simple_account/simple_account.soro");
     let source = soro::Source::new(input, std::path::Path::new("."));

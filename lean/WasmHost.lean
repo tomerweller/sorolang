@@ -87,7 +87,7 @@ inductive Instr where
   | drop
   | checkTag (tag : Nat)
   | checkBool
-  | checkAbsent
+  | ifTrue
   | checkLength | checkU32 | ifPresent | otherwise | endIf
   | ifError | isSome
   | guard (cmp : Cmp) (failure : Option Nat)
@@ -271,6 +271,7 @@ def readBlock (i : Nat) (k : Cell) (check : Instr := .checkU32) : List Instr :=
 
 inductive Flow where
   | done
+  | rejectChild (k : Cell) (method : String) (failure : Option Nat) (rest : Flow)
   | storeBytes (key : Cell) (fresh : Bool) (rest : Flow)
   | authStored (k : Cell) (err : Option Nat) (migration : Option Cell) (rest : Flow)
   | boolWrite (k : Cell) (rest : Flow)
@@ -382,11 +383,15 @@ def storedAuth (i : Nat) (k : Cell) (err : Option Nat) (migration : Option Cell)
 def storeBytes (i : Nat) (k : Cell) (fresh : Bool) : List Instr :=
   let key := argument k.arg
   let d := Instr.load (.word k.durability)
-  (if fresh then key ++ [.tee i,d,.call .has,.checkAbsent] else []) ++
+  (if fresh then key ++ [.tee i,d,.call .has,.ifTrue,.abort none,.endIf] else []) ++
     key ++ [.load (.slot 0),d,.call .write,.drop]
 
 def bindings (hs : List Op) : Nat → Flow → Nat × List Instr
   | i, .done => (i, [])
+  | i, .rejectChild k method err rest =>
+    let (j,c) := bindings hs (i+3) rest
+    (j,readBlock i k (.checkTag 77) ++ [.abort none,.endIf,.load (.word (symbol method)),
+      .call .empty,.call .invoke,.tee (i+2),.checkBool,.load (.slot (i+2)),.ifTrue,.abort err,.endIf] ++ c)
   | i, .storeBytes k fresh rest =>
     let (j,c) := bindings hs (i+fresh.toNat) rest
     (j,storeBytes i k fresh ++ c)
@@ -476,7 +481,7 @@ def encode (imports : List Import) (functions : Nat) : Instr → Bytes
   | .isSome => [66,2,82,173]
   | .checkU32 => validateU32
   | .checkBool => [66,1,86,4,64,0,11]
-  | .checkAbsent => [80,69,4,64,0,11]
+  | .ifTrue => [80,69,4,64]
   | .ifPresent => [167,4,126]
   | .otherwise => [5]
   | .endIf => [11]
@@ -523,7 +528,8 @@ def readers (entries : List Entry) : Readers := fun j => do
 def Flow.returns : Flow → Bool
   | .done => false
   | .early _ => true
-  | .save _ _ r | .actions _ r | .boolWrite _ r | .authStored _ _ _ r | .storeBytes _ _ r => r.returns
+  | .save _ _ r | .actions _ r | .boolWrite _ r | .authStored _ _ _ r
+  | .rejectChild _ _ _ r | .storeBytes _ _ r => r.returns
   | .branch _ _ _ _ t f r => (t.returns && f.returns) || r.returns
 
 def docBytes (doc : Bytes) : Bytes :=
@@ -654,7 +660,7 @@ def ops (imports : List Import) (count : Nat) : Instr → Ops
   | .isSome => [(66,2),(82,0),(173,0)]
   | .checkU32 => [(167,0),(65,4),(71,0),(4,64),(0,0),(11,0)]
   | .checkBool => [(66,1),(86,0),(4,64),(0,0),(11,0)]
-  | .checkAbsent => [(80,0),(69,0),(4,64),(0,0),(11,0)]
+  | .ifTrue => [(80,0),(69,0),(4,64)]
   | .ifPresent => [(167,0),(4,126)]
   | .otherwise => [(5,0)]
   | .endIf => [(11,0)]
@@ -700,6 +706,13 @@ structure Context where
   boolean : Bool
   hashIndex : Nat
 
+def guardTail (imports : List Import) : Ops → Option (Option Nat × Ops)
+  | (0,0)::(11,0)::rest => some (none,rest)
+  | (66,w)::(16,j)::(0,0)::(11,0)::rest => do
+    guard (imports[j]? == some .fail && w % 2^32 == 3)
+    some (some (w / 2^32),rest)
+  | _ => none
+
 -- The instruction count is a decreasing bound, not a host budget.
 -- Dispatch on decoded opcodes, consume exactly the import's arguments
 -- and require the result of an effectful call to be dropped.
@@ -725,12 +738,7 @@ def requests (ctx : Context) (live : List Nat) :
       return .host h (s.take (arity h)).reverse :: (← requests ctx live fuel rest (s.drop (arity h)))
   | fuel+1, (op,0)::(69,0)::(4,64)::c, .scalar b::.scalar a::s => do
     let cmp ← comparisonAt op
-    let (err,c) ← match c with
-      | (0,0)::(11,0)::rest => some (none,rest)
-      | (66,w)::(16,j)::(0,0)::(11,0)::rest => do
-        guard (ctx.imports[j]? == some .fail && w % 2^32 == 3)
-        some (some (w / 2^32),rest)
-      | _ => none
+    let (err,c) ← guardTail ctx.imports c
     return .guard cmp err a b :: (← requests ctx live fuel c s)
   | _, _, _ => none
 
@@ -861,6 +869,15 @@ def readTerm (ctx : Context) (live : List Nat) (i : Nat) (t : Term) (code : Ops)
 def decodeFlow (ctx : Context) :
     Nat → List Nat → Flow → Ops → Option (Nat × List Nat × Flow × Ops)
   | i, live, .done, c => some (i,live,.done,c)
+  | i, live, .rejectChild k method _ rest, c => do
+    let c ← consume (ctx.project (readBlock i k (.checkTag 77) ++ [.abort none,.endIf])) c
+    let (66,w)::(16,empty)::(16,call)::(33,j)::(32,x)::c := c | none
+    guard (w == symbol method && ctx.imports[empty]? == some .empty &&
+      ctx.imports[call]? == some .invoke && j == i+2 && x == j)
+    let c ← consume (ctx.project [.checkBool,.load (.slot j),.ifTrue]) c
+    let (err,c) ← guardTail ctx.imports c
+    let (endSlot,ls,r,c) ← decodeFlow ctx (i+3) live rest c
+    return (endSlot,ls,.rejectChild k method err r,c)
   | i, live, .storeBytes k fresh rest, c => do
     let c ← consume (ctx.project (storeBytes i k fresh)) c
     let (j,ls,r,c) ← decodeFlow ctx (i+fresh.toNat) live rest c
