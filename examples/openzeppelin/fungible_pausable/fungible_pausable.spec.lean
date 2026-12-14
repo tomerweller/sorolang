@@ -4,30 +4,12 @@ import Interfaces.Fungible
 open Soro Soro_PausableToken Soro.Proof
 namespace OzFungible
 
-/- Reading guide: what happens when Alice sends Bob 3 tokens?
-
-Start at `transfer_spec`. Read the statement above `:= by` first. Then
-follow the question you care about:
-
-* What changes? `Ledger.move` describes the two balance updates.
-* Where does the guarantee come from? `execute_token` follows the generated
-  code. The private `*_rule` lemmas above it justify each shortcut it takes.
-* Can a transfer create money? `backed_move` does the arithmetic;
-  `preserves_supply` connects it to the code and handles failed calls too.
-* What can Swap rely on? `Linked.conforms` packages the shared-storage
-  transfer proof as the interface in lean/Interfaces/Fungible.lean.
-
-Notation: `s` is the initial state and `t` the final state. Read
-`Ensures s action fun x t => P` as "if action succeeds from s, returning x
-and ending in t, then P holds". A `_` instead of x ignores the return value.
-This does not say the action succeeds. `∧` means all the claims must hold.
--/
+-- `Ensures` specifies what holds on success. `preserves_supply` also covers failure.
 
 set_option maxHeartbeats 3000000
 set_option maxRecDepth 4096
 
--- Business state of the standalone contract. Absence denotes zero, not an
--- extra account. TTL metadata and attempted observations are not balances.
+-- Standalone ledger: missing balances and supply count as zero.
 structure Ledger where
   balance : Address → Int
   supply : Int
@@ -43,9 +25,6 @@ def ledger (s : State) : Ledger :=
 def Ledger.change (l : Ledger) (a : Address) (delta : Int) : Ledger :=
   {l with balance := fun x => if x = a then l.balance a + delta else l.balance x}
 
--- With Alice at 10 and Bob at 2, move 3 gives 7 and 5. The second change
--- reads the result of the first, so sending to oneself restores the balance.
--- This is arithmetic only; the contract must check permission and funds.
 def Ledger.move (l : Ledger) (src dst : Address) (n : Int) :=
   (l.change src (-n)).change dst n
 
@@ -58,11 +37,6 @@ def Ledger.burn (l : Ledger) (src : Address) (n : Int) : Ledger :=
 def Ledger.approve (l : Ledger) (k : R_AllowanceKey) (n expiry : Int) : Ledger :=
   {l with grants := fun x => if x = k then some ⟨n,expiry⟩ else l.grants x}
 
--- Work backwards from a claim about a whole `do` block to its individual
--- instructions. `bind_rule` asks what the rest of the block must prove
--- after the first instruction succeeds. `if_rule` considers both branches.
--- A `throw` cannot produce a successful result, so `throw_rule` closes
--- that branch of an Ensures proof without claiming anything about its error.
 macro "steps" : tactic => `(tactic|
   with_reducible repeat' first
   | apply bind_rule
@@ -72,17 +46,12 @@ macro "steps" : tactic => `(tactic|
   | apply throw_rule
   | apply if_rule <;> intro)
 
--- Example shortcut: `p` is whatever the caller still needs to prove.
--- On success the checked addition returned a+b and left s alone. Thus
--- proving `p (a+b) s` suffices, even though the addition can overflow.
 private theorem add_rule {s : State} {a b : Int} {p : Int → State → Prop}
     (h : p (a+b) s) : Ensures s (f_ₘtoken_add a b) p := by
   unfold f_ₘtoken_add checked chooseM
   steps
   all_goals exact h
 
--- Host operations can change bookkeeping without changing the token ledger.
--- Quantify over that bookkeeping rather than assuming renewal always succeeds.
 private theorem renew_rule {s : State} {loc : Location} {a b : Int} {p : Unit → State → Prop}
     (h : ∀ tr w ttl, p () {s with trace := tr, toWorld := w, liveUntil := ttl}) :
     Ensures s (renew loc a b) p := by
@@ -136,9 +105,6 @@ private theorem require_rule {s : State} {a : Option α} {e : Failure} {p : α �
   | none => apply throw_rule
   | some x => apply pure_rule; exact h x rfl
 
--- Add storage, authorization and checked arithmetic to the basic steps.
--- `intro tr w ttl` gives names to the new trace, world and lifetimes.
--- A proof that works for any such values cannot depend on their contents.
 macro "token_steps" : tactic => `(tactic|
   with_reducible repeat' first
   | apply bind_rule
@@ -155,6 +121,7 @@ macro "token_steps" : tactic => `(tactic|
   | (apply require_rule; intro x hx)
   | apply add_rule)
 
+-- Balance reads leave the ledger unchanged, even when they renew storage.
 theorem balance_spec (s : State) (a : Address) (hs : s.linked = false) :
     Ensures s (entry_balance a) fun x t => x = (ledger s).balance a ∧ ledger t = ledger s := by
   unfold entry_balance f_balance chooseM
@@ -187,9 +154,7 @@ private theorem paused_rule {s : State} {p : Bool → State → Prop}
   token_steps
   exact h _ _
 
--- Two clocks can invalidate a grant: the host can expire its storage
--- entry, or the ledger sequence can pass the owner's chosen deadline.
--- At the deadline itself the grant is still valid if storage is live.
+-- An allowance reads as zero after its deadline or storage expiry.
 def allowanceData (s : State) (k : R_AllowanceKey) : R_AllowanceData :=
   let data := (s.s_ₘtoken_grants k).getD ⟨0,0⟩
   if expired s ⟨0,"Allowance",[k.toVal]⟩ || data.f_live_until_ledger < s.sequence
@@ -219,9 +184,6 @@ private theorem grant_rule {s : State} {k : R_AllowanceKey} {n expiry : Int} {p 
   all_goals simp_all
   all_goals first | exact h _ _ _ _ | (exfalso; omega)
 
--- Alternate between small steps and whole helpers. For example, when a
--- debit calls f_balance, use balance_rule rather than expanding the same
--- read and lifetime renewal in every proof. Stop when no rule applies.
 macro "execute_token" : tactic => `(tactic| (
   token_steps
   all_goals repeat' (
@@ -236,8 +198,7 @@ macro "execute_token" : tactic => `(tactic| (
 private theorem getD_ite (c : Prop) [Decidable c] (a b : Option Int) :
     (if c then a else b).getD 0 = if c then a.getD 0 else b.getD 0 := by split <;> rfl
 
--- Exactly one successful authorization with the public arguments, and
--- exactly one new event. Compare the suffix without assuming an empty trace.
+-- `Observed` requires exactly one new authorization and one matching event.
 def Observed (s t : State) (principal : Address) (args topics : List Val) (data : Val) : Prop :=
   t.auth = s.auth ++ [(principal,args)] ∧ t.events = s.events ++ [(topics,data)]
 
@@ -245,26 +206,20 @@ private abbrev addr := Val.text "Address"
 private abbrev amount := Val.number "i128"
 private abbrev topic := Val.text "Symbol"
 
--- `hs` selects the standalone model. Success *implies* the token was
--- unpaused and the amount affordable; we don't assume either up front.
--- Equality of the whole Ledger also protects supply, grants and metadata.
--- `dst.1` owns the balance. The optional muxed ID `dst.2` affects the
--- event payload, not which account is credited.
+-- Transfers require an unpaused token, sender authorization and sufficient funds.
+-- Only the two balances change; self-transfers leave the ledger unchanged.
 theorem transfer_spec (s : State) (src : Address) (dst : Muxed) (n : Int) (hs : s.linked = false) :
     Ensures s (entry_transfer src dst n) fun _ t =>
       (ledger s).paused = false ∧ 0 ≤ n ∧ n ≤ (ledger s).balance src ∧
       ledger t = (ledger s).move src dst.1 n ∧
       Observed s t src [addr src,Wire.muxed dst,amount n] [topic "transfer",addr src,addr dst.1]
         (if dst.2 = none then amount n else R_Payment.toVal ⟨n,dst.2.map Int.ofNat⟩) := by
-  -- Open the generated entry wrapper, transfer body, debit/credit helpers
-  -- and both event formats. `ₘtoken` marks helpers from the imported module.
   unfold entry_transfer f_transfer f_ₘtoken_debit f_ₘtoken_credit f_ₘtoken_plain
     f_ₘtoken_muxed modifyLog recordObs checked chooseM
   execute_token
-  -- Each remaining goal is a successful path. Rewrite the actual field
-  -- updates and log appends into the definitions in the statement above.
   all_goals simp_all [Observed, ledger, Ledger.move, Ledger.change, Int.sub_eq_add_neg, getD_ite]
 
+-- Mint and burn change one balance and total supply by the same amount.
 theorem mint_spec (s : State) (dst : Address) (n : Int) (hs : s.linked = false) :
     Ensures s (entry_mint dst n) fun _ t =>
       (ledger s).paused = false ∧ 0 ≤ n ∧
@@ -303,8 +258,7 @@ theorem allowance_spec (s : State) (owner spender : Address) (hs : s.linked = fa
   execute_token
   exact ⟨rfl,rfl⟩
 
--- Positive spends replace just this grant and keep its original expiration.
--- A zero spend leaves the stored grant unchanged, even when absent.
+-- Delegated transfers and burns consume only the spender's grant and preserve its deadline.
 def spend (s : State) (k : R_AllowanceKey) (n : Int) : Ledger :=
   let g := allowanceData s k
   if n > 0 then (ledger s).approve k (g.f_amount - n) g.f_live_until_ledger else ledger s
@@ -338,6 +292,7 @@ theorem burn_from_spec (s : State) (spender src : Address) (n : Int) (hs : s.lin
     Int.sub_eq_add_neg, getD_ite, allowanceData, expired]
   all_goals simp [show ¬0 < n by omega]
 
+-- Only the admin can toggle the pause flag. Other ledger fields stay unchanged.
 theorem pause_spec (s : State) (caller : Address) (hs : s.linked = false) :
     Ensures s (entry_pause caller) fun _ t =>
       s.s_admin = some caller ∧ (ledger s).paused = false ∧
@@ -356,6 +311,7 @@ theorem unpause_spec (s : State) (caller : Address) (hs : s.linked = false) :
   execute_token
   simp_all [Observed,ledger]
 
+-- Deployment sets the metadata and makes the owner both admin and initial holder.
 theorem constructor_spec (s : State) (name symbol : Bytes) (owner : Address) (n : Int)
     (hs : s.linked = false) :
     Ensures s (entry___constructor name symbol owner n) fun _ t =>
@@ -391,11 +347,7 @@ theorem metadata_spec (s : State) (hs : s.linked = false) :
   all_goals execute_token
   all_goals simp_all [ledger]
 
--- A finite witness covers every nonzero balance. It may grow with each call;
--- there is no fixed list of test accounts or bound on the number of holders.
--- `holders` exists only in the proof. Nodup prevents double counting;
--- the zero-outside condition prevents missing money. Zero-balance entries
--- are allowed, so a holder need not be removed after spending everything.
+-- Supply invariant: balances are nonnegative and sum to supply, counting each holder once.
 def Backed (b : Address → Int) (supply : Int) : Prop :=
   (∀ a, 0 ≤ b a) ∧ ∃ holders : List Address, holders.Nodup ∧
     (∀ a, a ∉ holders → b a = 0) ∧ (holders.map b).sum = supply
@@ -405,7 +357,6 @@ def Sound (s : State) := Backed (ledger s).balance (ledger s).supply
 theorem empty_sound : Sound {} := by
   exact ⟨fun _ => Int.le_refl 0, [], by simp [ledger]⟩
 
--- A useful consequence for clients that reason about only one account.
 theorem Sound.bounds {s : State} (h : Sound s) (a : Address) :
     0 ≤ (ledger s).balance a ∧ (ledger s).balance a ≤ (ledger s).supply := by
   obtain ⟨pos,xs,_,cover,total⟩ := h
@@ -446,9 +397,6 @@ private theorem sum_change (b : Address → Int) (a : Address) (d : Int)
     · have ha := (List.mem_cons.mp mem).resolve_left (Ne.symm eq)
       simp [eq, ih rest ha, Int.add_assoc]
 
--- Change one balance and the total by the same signed amount d. If the
--- account is new, insert it at its old balance (necessarily zero) first.
--- Now sum_change can rely on finding the account exactly once.
 theorem Backed.adjust {b : Address → Int} {supply : Int} (h : Backed b supply)
     (a : Address) (d : Int) (funded : 0 ≤ b a + d) :
     Backed (fun x => if x = a then b a + d else b x) (supply + d) := by
@@ -467,8 +415,6 @@ theorem Backed.adjust {b : Address → Int} {supply : Int} (h : Backed b supply)
   · simp [show x ≠ a from fun e => hx (e.symm ▸ ha),zero x hx]
   · rw [sum_change b a d ys nd ha,sum]
 
--- Use adjust twice: 12 becomes 9 after the debit, then 12 after the credit.
--- The 9 is an intermediate sum in the proof, not a write to total_supply.
 private theorem backed_move (l : Ledger) (src dst : Address) (n : Int)
     (h : Backed l.balance l.supply) (hn : 0 ≤ n) (funds : n ≤ l.balance src) :
     Backed (l.move src dst n).balance l.supply := by
@@ -489,8 +435,6 @@ private theorem backed_spend (s : State) (k : R_AllowanceKey) (n : Int) (h : Sou
   dsimp only
   split <;> exact h
 
--- All exported mutations after deployment. The constructor is checked once
--- on a fresh ledger. Views are covered by the frame equalities above.
 inductive Mutation where
   | transfer (src : Address) (dst : Muxed) (n : Int)
   | transferFrom (spender src dst : Address) (n : Int)
@@ -519,10 +463,7 @@ theorem deployment_sound (name symbol : Bytes) (owner : Address) (n : Int) :
   rw [post]
   exact Backed.adjust empty_sound owner n (Int.add_nonneg (empty_sound.1 owner) hn)
 
--- `deployment_sound` is the starting point and this is the induction step.
--- What survives is *equality* of supply and summed balances, not a constant
--- supply: minting and burning change both. `(step ...).2` is the committed
--- state. On error it is exactly s, so the original `sound` proof suffices.
+-- Every mutation preserves the invariant. Failed calls restore the original state.
 theorem preserves_supply (s : State) (op : Mutation) (hs : s.linked = false) (sound : Sound s) :
     Sound (step op.action s).2 := by
   unfold step
@@ -534,9 +475,6 @@ theorem preserves_supply (s : State) (op : Mutation) (hs : s.linked = false) (so
     unfold Sound
     cases op with
     | transfer a b n =>
-      -- Extract nonnegativity, funding and the new ledger from the actual
-      -- successful run. Rewrite with `post` to turn the remaining goal
-      -- into the purely mathematical `backed_move` result.
       obtain ⟨_,hn,funds,post,_⟩ := transfer_spec s a b n hs x t run
       rw [post]
       exact backed_move _ a b.1 n sound hn funds
@@ -575,8 +513,7 @@ theorem preserves_supply (s : State) (op : Mutation) (hs : s.linked = false) (so
       rw [post]
       exact sound
 
--- The universal results above concern successful transitions. Exercise each
--- mutation successfully too, so an implementation that always fails is caught.
+-- Concrete examples: all mutations can succeed, and a failed debit restores the allowance.
 private def examples : Bool := Id.run do
   let s : State := {allowed := ["admin","bob"], minPersistent := 100}
   let .ok (_,a) := (entry___constructor [65] [66] "admin" 100).run s | return false
@@ -585,10 +522,8 @@ private def examples : Bool := Id.run do
   let .ok (_,d) := (entry_pause "admin").run c | return false
   if (step (entry_transfer "admin" ("bob",none) 0) d).1 != .error (.contract .err_EnforcedPause)
     then return false
-  -- Approval is deliberately not covered by the pause guard.
   let .ok (_,e) := (entry_approve "admin" "bob" 95 5).run d | return false
   let .ok (_,f) := (entry_unpause "admin").run e | return false
-  -- Allowance is debited before the balance check. A failed debit rolls it back.
   let (failure,g) := step (entry_transfer_from "bob" "admin" "alice" 91) f
   if failure != .error (.contract .err_InsufficientBalance) then return false
   let .ok (95,_) := (entry_allowance "admin" "bob").run g | return false
@@ -604,15 +539,10 @@ private def examples : Bool := Id.run do
 #print axioms deployment_sound
 #print axioms preserves_supply
 
--- Linked calls read the shared cells rather than the standalone s_ fields.
--- Prove the bridge on the generated transfer, not on a token simulator.
 namespace Linked
 open Soro.Fungible
 
--- When Swap calls two tokens, both can have an Alice balance. `book`
--- therefore takes the shared cells, the token address AND the holder.
--- Its default of zero is for observing the ledger. A malformed stored
--- value can still make the generated storage read fail.
+-- Linked balances are specific to both the token contract and the holder.
 
 def key (a : Address) : Location := ⟨1,"Balance",[.text "Address" a]⟩
 
@@ -719,9 +649,6 @@ private theorem book_put (c : Cells) (t a : Address) (n : Int) (ok : inRange 128
   exact balances.read_write c t a (.number "i128" n) n
     (by simp [balances,decodeBalance,ok]) asset account
 
--- Ask about an arbitrary (asset, account), including accounts untouched
--- by the transfer. `book_put` says what each write does to that query.
--- The credit uses the debited cells d, which also covers src = dst.
 private theorem movement (c : Cells) (t src dst : Address) (n : Int)
     (debit : inRange 128 true (book c t src - n) = true)
     (credit : inRange 128 true (book (put c t src (book c t src - n)) t dst + n) = true) :
@@ -733,9 +660,7 @@ private theorem movement (c : Cells) (t src dst : Address) (n : Int)
   unfold delta
   grind
 
--- The first two equalities matter to the *next* call: neither installed
--- code hashes nor host asset overrides changed. The last clause locates
--- the source authorization among other observations such as storage reads.
+-- Linked transfers preserve unrelated balances, installed code hashes and asset overrides.
 theorem transfer (s : State) (src dst : Address) (n : Int) (hs : s.linked = true) :
     Ensures s (entry_transfer src (dst,none) n) fun _ t =>
       t.installed = s.installed ∧ t.assets = s.assets ∧
@@ -762,8 +687,7 @@ theorem transfer (s : State) (src dst : Address) (n : Int) (hs : s.linked = true
     simp only [args,List.append_assoc,List.cons_append,List.nil_append]
     exact ⟨_,rfl⟩
 
--- When the typed and linked observations agree initially, the same Ledger.move
--- used in the standalone conservation proof describes the linked result.
+-- If linked and standalone balances agree initially, they agree after the same transfer.
 theorem transfer_represents (s : State) (src dst : Address) (n : Int) (hs : s.linked = true)
     (same : balances.represents s.cells s.self (ledger s).balance) :
     Ensures s (entry_transfer src (dst,none) n) fun _ t =>
@@ -775,9 +699,6 @@ theorem transfer_represents (s : State) (src dst : Address) (n : Int) (hs : s.li
   simp only [Ledger.move,Ledger.change,delta]
   grind
 
--- Cross the ABI boundary. Swap passes an Address, but this token accepts
--- a MuxedAddress. Plain says decoding yields exactly (dst, none). The
--- wrapper also rejects amounts that do not fit in a signed 128-bit value.
 private theorem linked_call (s : State) (src dst : Address) (n : Int)
     (scope : s.scope = args src dst n) (plain : Plain dst) :
     linked_transfer s = if inRange 128 true n then
@@ -799,10 +720,7 @@ private theorem linked_ok {s : State} {src dst : Address} {n : Int} {w : World}
     exact ⟨t,run,rfl,rfl,rfl⟩
   · contradiction
 
--- This is the result a consumer imports. `linked_ok` recovers a successful
--- entry execution from a successful unit receipt; `transfer` supplies its
--- guarantees. Other replies satisfy this interface because it permits
--- failure. `Swap.network_exchange` separately proves which code is called.
+-- The generated token satisfies Swap's transfer requirements for ordinary addresses.
 theorem conforms (token : Address) (d : Deployment) (r : Router) :
     Spec book (via contractModel) token d r := by
   intro src dst n s precond
