@@ -49,16 +49,16 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T23:28Z">14 Dec 2026 · 23:28 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T23:36Z">14 Dec 2026 · 23:36 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>27 complete contracts checked. 98 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
+<p class="lead"><strong>28 complete contracts checked. 97 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
 <div class="score">
-<article class="card"><h3>Whole examples certified</h3><strong>27 <span>/ 125 · 21.6%</span></strong><meter min="0" max="125" value="27">27 of 125</meter>
-<p>9 on main. 10 when the corpus goal was set. <b>17 newly certified</b> including both delegated and one-of-N account models.</p></article>
-<article class="card"><h3>Next checkpoint</h3><strong>23 <span>more to reach 50</span></strong>
+<article class="card"><h3>Whole examples certified</h3><strong>28 <span>/ 125 · 22.4%</span></strong><meter min="0" max="125" value="28">28 of 125</meter>
+<p>9 on main. 10 when the corpus goal was set. <b>18 newly certified</b> including both account models and the OpenZeppelin upgrader.</p></article>
+<article class="card"><h3>Next checkpoint</h3><strong>22 <span>more to reach 50</span></strong>
 <p>25 reached at <code>97d5e7a</code>. Then 50, 75, 100 and 125. Each contract counts once. This measures coverage, not effort.</p></article>
-<article class="card"><h3>Named operations</h3><strong>43 <span>/ 109</span></strong><meter min="0" max="109" value="43">43 of 109</meter>
-<p>43 have at least one supported form. 66 have no dedicated proof path yet. The contract count above determines completion.</p></article>
+<article class="card"><h3>Named operations</h3><strong>45 <span>/ 109</span></strong><meter min="0" max="109" value="45">45 of 109</meter>
+<p>45 have at least one supported form. 64 have no dedicated proof path yet. The contract count above determines completion.</p></article>
 </div>
 <p><strong>What counts?</strong> All exports must be covered. A normal build and a certified build must produce identical bytes. A separate checker must replay the certificate against the source and artifact at protocol 30. See the <a href="https://github.com/tomerweller/sorolang/blob/85ab4a4/correctness/translation.md">platform assumptions</a> for the logical host, memory, object representation and resources.</p>
 <details><summary><b>Which contracts passed, and how can I reproduce it?</b></summary><div>
@@ -85,6 +85,7 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <li><code>openzeppelin/multisig_smart_account/ed25519_verifier.soro</code> · signature verification request and ordered key fold</li>
 <li><code>modular_account/modular_account.soro</code> · registration, membership checks and delegation</li>
 <li><code>multisig_1_of_n_account/multisig_1_of_n_account.soro</code> · signer registration, membership and signature fields</li>
+<li><code>openzeppelin/upgradeable/upgrader.soro</code> · owner authorization, upgrade and optional migration</li>
 </ul>
 <p>All non-test <code>.soro</code> files under <code>examples/</code> at <code>6a7b493</code>. Run from the latest proof branch with Lean 4.36.0 on PATH. Compare the source tree to the baseline and inspect the per-path results.</p>
 <pre>cargo build --locked
@@ -119,7 +120,7 @@ cat target/verification/translation.json</pre>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
-<p id="next"><strong>Running:</strong> corpus replay for the OpenZeppelin upgrader. Its 963-byte artifact matched the ordinary build and replayed separately. Migration must return void or the invocation rolls back.</p>
+<p id="next"><strong>Running:</strong> corpus replay for <code>records</code>. Its 868-byte artifact matched the ordinary build and replayed separately. Next: the two scoped authorizations and six transfers in <code>swap</code>.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -150,16 +151,16 @@ cat target/verification/translation.json</pre>
 <h3>Selected forms on main</h3>
 <p><code>host::upgrade is_some</code></p>
 <h3>Selected forms under review</h3>
-<p><code>from_be to_be wrapping_add authorize_calls self values bytes fold delegate_auth delegated_signers</code></p>
+<p><code>from_be to_be wrapping_add authorize_calls self values bytes fold delegate_auth delegated_signers invoke void_val</code></p>
 <p><code>bit_and bit_xor bit_or repeat byte_at concat contains empty_bytes empty_map empty_vec erase get host::deploy index_of keccak256 keys len log prepend present push put remove set_byte sha256 slice vec vec_set verify_ed25519 verify_ml_dsa_65</code></p>
 <h3>Nested defaults</h3>
 <p><code>lookup</code></p>
 <h3>Remaining numeric operations</h3>
 <p><code>as_u128 as_i128 as_u256 as_i256 narrow_u128 narrow_i128 as_u64 as_i64 as_i32 as_u32 bit_not fixed leading_zeros mul_div mul_rem plus_seconds shift_right shift_left shl256 shr256 sqrt wide</code></p>
 <h3>Remaining data operations and iteration</h3>
-<p><code>base64url32 decode from_xdr hex is_bool is_i128 is_map none optional repeat_while reverse some to_xdr unit unwrap utf8 void_val</code></p>
+<p><code>base64url32 decode from_xdr hex is_bool is_i128 is_map none optional repeat_while reverse some to_xdr unit unwrap utf8</code></p>
 <h3>Remaining host, identity and ledger operations</h3>
-<p><code>address deployed_address contract_id invoke muxed_id strkey ledger_timestamp network_id ledger_sequence max_live_until_ledger</code></p>
+<p><code>address deployed_address contract_id muxed_id strkey ledger_timestamp network_id ledger_sequence max_live_until_ledger</code></p>
 <h3>Remaining cryptographic operations</h3>
 <p><code>bls_hash_g2 bls_mds3 bls_pairing bls_rounds3 bn_diag4 bn_fr_add bn_fr_inv bn_fr_mul bn_fr_sub bn_pairing bn_rounds4 g1_add g1_mul g1_neg poseidon poseidon2 verify_secp256r1</code></p>
 </div></details>
@@ -236,7 +237,8 @@ cat target/verification/translation.json</pre>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #77</h3>
+<article class="card"><h3>Last completed local run · #79</h3>
+<p>At <code>e73b724</code>, 45 opt-in tests and the original upgrader test passed. The 963-byte artifact replayed independently. A changed operator, migration method or void comparison broke the certificate.</p>
 <p>At <code>c361538</code>, all 44 opt-in tests and four one-of-N tests passed. The 861-byte artifact replayed independently. The proof requires ABI-valid keys and signature fields.</p>
 <p>At <code>183fb6e</code>, all 43 opt-in tests and three modular account tests passed. The 870-byte artifact replayed separately. Reordering verification and delegation broke the certificate.</p>
 <p>At <code>97d5e7a</code>, all 42 opt-in tests and five original verifier tests passed. The 638-byte artifact matched the ordinary build. The batch theorem requires ABI-valid 32-byte keys and a vector length below 2³².</p>
@@ -319,12 +321,13 @@ const changes=[
  [64,"Key initialization and Ed25519 and ML-DSA-65 requests","Draft","Passed"],
  [65,"Boolean child reply before counter update and renewal","Draft","Passed"],
  [66,"Guarded slices and wrapping U256 addition","Draft","Passed"],
- [70,"Two-field record storage and local getter calls","Draft","Running"],
- [73,"Nested authorization and child dispatch","Draft","Running"],
+ [70,"Two-field record storage and local getter calls","Draft","Passed"],
+ [73,"Nested authorization and child dispatch","Draft","Passed"],
  [75,"Signature verification and ordered key-vector fold","Draft","Running"],
  [76,"Membership before delegated authorization","Draft","Running"],
  [77,"One-of-N signer and signature record checks","Draft","Running"],
- [79,"Upgrade forwarding and dynamic migration receipts","Draft","Running"]
+ [79,"Upgrade forwarding and dynamic migration receipts","Draft","Running"],
+ [80,"Indexed records, enum dispatch, TTL and events","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
