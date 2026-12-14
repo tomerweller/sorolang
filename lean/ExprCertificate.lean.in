@@ -19,6 +19,13 @@ def model (x y : Int) : Expr → SoroM Int
   | .second => pure y
   | .lit n => pure n.val
   | .bin op l r => do operate op (← model x y l) (← model x y r)
+  | .bits op l r => do
+    let a ← model x y l
+    let b ← model x y r
+    return Int.ofNat (match op with
+      | .band => a.toNat &&& b.toNat
+      | .bor => a.toNat ||| b.toNat
+      | .bxor => a.toNat ^^^ b.toNat)
   | .applyFn _ l r body => do model (← model x y l) (← model x y r) body
   | .branch c l r yes no => do
     let a ← model x y l
@@ -36,6 +43,9 @@ theorem model_eq (x y : U) (e : Expr) :
     model x.val y.val e = liftValue (eval x y e) := by
   induction e generalizing x y with
   | first | second | lit => rfl
+  | bits op l r il ir =>
+    simp only [model,eval,il,ir]
+    cases eval x y l <;> cases eval x y r <;> cases op <;> rfl
   | bin op l r il ir =>
     simp only [model, eval, il, ir]
     cases eval x y l <;> cases eval x y r <;>

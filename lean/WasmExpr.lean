@@ -9,13 +9,45 @@ inductive Op where | add | sub | mul | div | rem
   deriving DecidableEq
 inductive Cmp where | eq | ne | lt | le | gt | ge
   deriving DecidableEq
+inductive Bits where | band | bor | bxor
+  deriving DecidableEq
+
+def bitValue : Bits → U → U → U
+  | .band, a, b => ⟨a.val &&& b.val, Nat.and_lt_two_pow _ b.isLt⟩
+  | .bor, a, b => ⟨a.val ||| b.val, Nat.or_lt_two_pow a.isLt b.isLt⟩
+  | .bxor, a, b => ⟨a.val ^^^ b.val, Nat.xor_lt_two_pow a.isLt b.isLt⟩
+
+def bitWord : Bits → Nat → Nat → Nat
+  | .band, a, b => a &&& b
+  | .bor, a, b => a ||| b
+  | .bxor, a, b => (a ^^^ b) ||| 4
+
 inductive Expr where
   | first | second | lit (n : U)
   | bin (op : Op) (l r : Expr)
+  | bits (op : Bits) (l r : Expr)
   | branch (c : Cmp) (l r yes no : Expr)
   | applyFn (index : Nat) (l r body : Expr)
 
 def pack (n : Nat) := n * 2^32 + 4
+
+private theorem bit_parts (op : Bits) (a b : U) (x y : Nat)
+    (hx : x / 2^32 = a.val) (hy : y / 2^32 = b.val)
+    (lx : x % 2^32 = 4) (ly : y % 2^32 = 4) :
+    bitWord op x y = pack (bitValue op a b).val := by
+  have splitWord (x n : Nat) (h : x / 2^32 = n) (l : x % 2^32 = 4) : x = pack n := by
+    unfold pack; omega
+  refine splitWord _ _ ?_ ?_
+  · cases op <;> simp only [bitWord,bitValue,Nat.and_div_two_pow,Nat.or_div_two_pow,
+      Nat.xor_div_two_pow,hx,hy]
+    change _ ||| 0 = _
+    rw [Nat.or_zero]
+  · cases op <;> simp only [bitWord,Nat.and_mod_two_pow,Nat.or_mod_two_pow,
+      Nat.xor_mod_two_pow,lx,ly] <;> rfl
+
+theorem bit_pack (op : Bits) (a b : U) :
+    bitWord op (pack a.val) (pack b.val) = pack (bitValue op a b).val := by
+  apply bit_parts <;> unfold pack <;> omega
 
 def narrow (n : Int) : Option U :=
   if h : 0 ≤ n ∧ n < 2^32 then some ⟨n.toNat, by omega⟩ else none
@@ -42,6 +74,7 @@ def eval (x y : U) : Expr → Option U
   | .second => some y
   | .lit n => some n
   | .bin op l r => do arith op (← eval x y l) (← eval x y r)
+  | .bits op l r => do return bitValue op (← eval x y l) (← eval x y r)
   | .applyFn _ l r body => do eval (← eval x y l) (← eval x y r) body
   | .branch c l r yes no => do
     let a ← eval x y l
@@ -86,6 +119,7 @@ inductive Code where
   | getFirst | getSecond | const (word : Nat)
   | unpack
   | arithmetic (op : Op) (scratch : Nat)
+  | bits (op : Bits)
   | call (index : Nat)
   | enter (index locals : Nat) (body : Code)
   | seq (left right : Code)
@@ -97,6 +131,9 @@ def bytes (base : Nat) : Code → Bytes
   | .const n => const64 n
   | .unpack => [66,32,136]
   | .arithmetic op slot => finish op (2 + slot)
+  | .bits .band => [131]
+  | .bits .bor => [132]
+  | .bits .bxor => [133,66,4,132]
   | .call i => 16 :: leb (i+base)
   | .enter i _ _ => 16 :: leb i
   | .seq l r => bytes base l ++ bytes base r
@@ -138,6 +175,7 @@ def runCode (applyOp : Arithmetic) (hs : List Op) (x y : Nat) : Code → List Na
   | .const n, s => .ok (n::s)
   | .unpack, a::s => .ok ((a >>> 32)::s)
   | .arithmetic op i, b::a::s => applyOp op (i+2) a b s
+  | .bits op, b::a::s => .ok (bitWord op a b::s)
   | .call i, b::a::s =>
     match hs[i]? with
     | some op => applyOp op 2 (a >>> 32) (b >>> 32) s
@@ -161,6 +199,7 @@ def shared (hs : List Op) (op : Op) : Option Nat :=
   if hs.idxOf op < hs.length then some (hs.idxOf op) else none
 
 def slots (hs : List Op) : Expr → Nat
+  | .bits _ l r => slots hs l + slots hs r
   | .bin op l r => slots hs l + slots hs r + (if shared hs op = none then 1 else 0)
   | .branch _ l r yes no => slots hs l + slots hs r + slots hs yes + slots hs no
   | .applyFn _ l r _ => slots hs l + slots hs r
@@ -170,6 +209,8 @@ def lower (hs : List Op) : Expr → Nat → Code
   | .first, _ => .getFirst
   | .second, _ => .getSecond
   | .lit n, _ => .const (pack n.val)
+  | .bits op l r, i =>
+    .seq (lower hs l i) (.seq (lower hs r (i + slots hs l)) (.bits op))
   | .applyFn j l r body, i =>
     .seq (lower hs l i) (.seq (lower hs r (i + slots hs l))
       (.enter j (slots hs body) (lower hs body 0)))
@@ -250,6 +291,9 @@ theorem expression (hs : List Op) (x y : U) (e : Expr) (i : Nat) (s : List Nat) 
     runCode fast hs (pack x.val) (pack y.val) (lower hs e i) s = push (encoded (eval x y e)) s := by
   induction e generalizing x y i s with
   | first | second | lit => rfl
+  | bits op l r il ir =>
+    cases hl : eval x y l <;> cases hr : eval x y r <;>
+      simp [lower,eval,runCode,il,ir,hl,hr,encoded,push,bit_pack]
   | bin op l r il ir =>
     simp only [lower, eval]
     cases h : shared hs op with
@@ -418,12 +462,18 @@ theorem arithmetic_execution (op : Op) (i a b : Nat) (s : List Nat) (l : WasmDec
   | none => rfl
   | some v => exact finishBlock i s l v
 
+def bitOps : Bits → Ops
+  | .band => [(131,0)]
+  | .bor => [(132,0)]
+  | .bxor => [(133,0),(66,4),(132,0)]
+
 def instructions (base : Nat) : Code → Ops
   | .getFirst => [(32,0)]
   | .getSecond => [(32,1)]
   | .const n => [(66,n)]
   | .unpack => [(66,32),(136,0)]
   | .arithmetic op i => arithmeticOps op (i+2)
+  | .bits op => bitOps op
   | .call j => [(16,base+j)]
   | .enter i _ _ => [(16,i)]
   | .seq l r => instructions base l ++ instructions base r

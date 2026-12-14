@@ -123,6 +123,9 @@ that evaluating the lowered stack code for **any expression** either pushes
 the encoded IR result above an arbitrary initial stack or traps exactly on
 IR failure. Both branches and each private call are covered. Division and
 remainder trap on zero. Overflow and underflow trap even in nested operands.
+For `bit_and`, `bit_or` and `bit_xor`, `bit_pack` proves that operating
+on two tagged words gives the bitwise result with the correct tag. AND
+and OR preserve it directly; XOR clears it and the emitted OR restores it.
 An invalid target stack or unresolved call has a separate outcome.
 
 The [certificate](../lean/ExprCertificate.lean.in) checks two connections:

@@ -9,6 +9,7 @@ open WasmExpr
 inductive Term where
   | first | second | lit (v : U)
   | bin (op : Op) (l r : Term)
+  | bits (op : Bits) (l r : Term)
   | branch (c : Cmp) (l r yes no : Term)
   | call (index : Nat) (l r : Term)
   | repeatCall (index : Nat)
@@ -19,12 +20,13 @@ def erase : Expr → Term
   | .second => .second
   | .lit v => .lit v
   | .bin op l r => .bin op (erase l) (erase r)
+  | .bits op l r => .bits op (erase l) (erase r)
   | .branch c l r y n => .branch c (erase l) (erase r) (erase y) (erase n)
   | .applyFn j l r _ => .call j (erase l) (erase r)
 
 def linked (table : List Term) : Expr → Bool
   | .first | .second | .lit _ => true
-  | .bin _ l r => linked table l && linked table r
+  | .bin _ l r | .bits _ l r => linked table l && linked table r
   | .branch _ l r y n => linked table l && linked table r && linked table y && linked table n
   | .applyFn j l r b =>
     table[j]? == some (erase b) && linked table l && linked table r && linked table b
@@ -58,6 +60,8 @@ def run (table : List Term) : Nat → U → U → Term → Outcome
     iterate (fun a i => run table n a i body) x.val 0 y
   | n+1,x,y,.bin op l r =>
     operands (run table n x y l) (run table n x y r) fun a b => some (arith op a b)
+  | n+1,x,y,.bits op l r =>
+    operands (run table n x y l) (run table n x y r) fun a b => some (some (bitValue op a b))
   | n+1,x,y,.branch c l r yes no =>
     operands (run table n x y l) (run table n x y r) fun a b =>
       run table n x y (if test c a.val b.val then yes else no)
@@ -68,7 +72,7 @@ def run (table : List Term) : Nat → U → U → Term → Outcome
 
 def depth : Expr → Nat
   | .first | .second | .lit _ => 1
-  | .bin _ l r => 1 + max (depth l) (depth r)
+  | .bin _ l r | .bits _ l r => 1 + max (depth l) (depth r)
   | .branch _ l r y n => 1 + max (max (depth l) (depth r)) (max (depth y) (depth n))
   | .applyFn _ l r b => 1 + max (max (depth l) (depth r)) (depth b)
 
@@ -78,7 +82,7 @@ theorem resolves (table : List Term) (e : Expr) (h : linked table e = true)
   induction e generalizing x y fuel <;> cases fuel <;> simp only [depth] at bound
   all_goals try omega
   case first.succ | second.succ | lit.succ => rfl
-  case bin.succ op l r il ir n =>
+  case bin.succ op l r il ir n | bits.succ op l r il ir n =>
     simp only [linked, Bool.and_eq_true] at h
     rw [erase, run, il h.1 x y n (by omega), ir h.2 x y n (by omega), eval]
     cases eval x y l <;> cases eval x y r <;> rfl

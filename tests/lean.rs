@@ -83,6 +83,35 @@ fn arithmetic_certificates_bind_the_compiled_module() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn bitwise_certificates_preserve_tags_across_composition() {
+    let src = "contract Masks {
+        fn mix(a:u32,b:u32) -> u32 { return bit_xor(bit_or(a,b),bit_and(a,b)) }
+        pub fn calc(a:u32,b:u32) -> u32 {
+            return if bit_and(a,1) == 0 { mix(a,b) } else { mix(a,b) + 1 }
+        }
+    }";
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (mut wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let env = Env::default();
+    let id = env.register(wasm.as_slice(), ());
+    let op = Symbol::new(&env, "calc");
+    for (a, b) in [(0u32, u32::MAX), (1, 3), (1 << 31, 1), (u32::MAX, u32::MAX)] {
+        assert_eq!(
+            env.invoke_contract::<u32>(&id, &op, (a, b).into_val(&env)),
+            (a ^ b) + (a & 1)
+        );
+    }
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    let pos = wasm
+        .windows(4)
+        .position(|w| w == [133, 66, 4, 132])
+        .unwrap();
+    wasm[pos + 2] = 5;
+    reject_modified_module(&proof, &literal, &wasm);
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn protocol_28_checks_the_binary_target_and_rejects_cross_replay() {
     let src = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
     let source = soro::Source::new(src, std::path::Path::new("."));

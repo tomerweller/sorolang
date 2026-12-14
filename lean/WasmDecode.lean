@@ -179,6 +179,7 @@ def next (k : Machine) : Instruction → Machine
   | (130,_), b::a::s, l => if b = 0 then .trap else k (a%b::s) l
   | (131,_), b::a::s, l => k ((a &&& b)::s) l
   | (132,_), b::a::s, l => k ((a ||| b)::s) l
+  | (133,_), b::a::s, l => k ((a ^^^ b)::s) l
   | (134,_), b::a::s, l => k ((a <<< (b%64)) % 2^64::s) l
   | (136,_), b::a::s, l => k ((a >>> (b%64))::s) l
   | _, _, _ => .invalid

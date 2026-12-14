@@ -33,6 +33,7 @@ inductive Linear : Ops → Prop
   | unpack : Linear [(66,32),(136,0)]
   | guard (i) : Linear (u32Guard i)
   | alu (op i) : Linear (arithmeticOps op i)
+  | bits (op) : Linear (bitOps op)
   | seq : Linear a → Linear b → Linear (a ++ b)
 
 inductive Balanced : Ops → Prop
@@ -60,6 +61,7 @@ theorem balanced (base : Nat) (c : Code) : Balanced (instructions base c) := by
   | getFirst | getSecond => exact .linear (.get _)
   | const _ => exact .linear (.const _)
   | arithmetic _ _ => exact .linear (.alu _ _)
+  | bits op => exact .linear (.bits op)
   | unpack => exact .linear .unpack
   | call _ | enter _ _ _ _ => exact .call _
 
@@ -118,6 +120,10 @@ theorem simulate (fs : Table) (base : Nat) (hs : List Op) (c : Code)
   | arithmetic op i =>
     match s with
     | _::_::_ => exact arithmetic fs op i _ _ _ _
+    | [] | [_] => exact False.elim (valid rfl)
+  | bits op =>
+    match s with
+    | _::_::_ => cases op <;> exact ⟨_, .straight (.bits _), rfl,rfl,rfl⟩
     | [] | [_] => exact False.elim (valid rfl)
   | call j =>
     match s with

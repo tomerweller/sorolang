@@ -57,6 +57,16 @@ fn arithmetic(e: &Expr) -> Option<&'static str> {
     })
 }
 
+fn bitwise(e: &Expr) -> Option<&'static str> {
+    use crate::ir::Op;
+    match e.kind() {
+        Kind::Builtin(Op::BitAnd) => Some(".band"),
+        Kind::Builtin(Op::BitOr) => Some(".bor"),
+        Kind::Builtin(Op::BitXor) => Some(".bxor"),
+        _ => None,
+    }
+}
+
 fn wide(t: &str) -> bool {
     matches!(t, "u64" | "i64" | "u128" | "i128" | "u256" | "i256")
 }
@@ -81,6 +91,12 @@ fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> 
             Some(format!("(.lit ⟨({n}), by unfold Fits; decide⟩)"))
         }
         (Kind::Value, []) => Some(format!("(.lit ⟨{}, by decide⟩)", e.op.parse::<u32>().ok()?)),
+        (Kind::Builtin(_), [l, r]) if f.output == "u32" => {
+            let op = bitwise(e)?;
+            let l = expression(c, f, l, ops)?;
+            let r = expression(c, f, r, ops)?;
+            Some(format!("(.bits {op} {l} {r})"))
+        }
         (Kind::Checked, [l, r]) => {
             let op = arithmetic(e)?;
             let l = expression(c, f, l, ops)?;
@@ -142,6 +158,9 @@ fn source_term(c: &Contract, f: &Func, e: &Expr) -> Option<String> {
             _ => return None,
         },
         (Kind::Checked, [l, r]) => format!("(.bin {} {} {})", arithmetic(e)?, child(l)?, child(r)?),
+        (Kind::Builtin(_), [l, r]) => {
+            format!("(.bits {} {} {})", bitwise(e)?, child(l)?, child(r)?)
+        }
         (Kind::Builtin(crate::ir::Op::Repeat), [limit, init, step])
             if child(limit)? == ".first" && child(init)? == ".second" =>
         {

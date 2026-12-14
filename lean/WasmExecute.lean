@@ -64,6 +64,9 @@ theorem Flat.append (x : Flat a) (y : Flat b) : Flat (a ++ b) := by
 theorem flat (h : Linear c) : Flat c := by
   induction h with
   | seq _ _ ia ib => exact ia.append ib
+  | bits op =>
+    cases op <;> simp only [bitOps] <;>
+      repeat first | exact .nil | apply Flat.op; decide
   | alu op i =>
     cases op <;> simp only [arithmeticOps,opcode] <;>
       repeat first | exact .nil | apply Flat.guard | apply Flat.op; decide
