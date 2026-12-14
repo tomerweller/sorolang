@@ -9,6 +9,12 @@ cargo run --locked -- verify examples/tallies/tallies.soro
 python3 lean/check.py
 ```
 
+If an older generated model contains a `check` inside an `if` arm followed
+by more statements in that arm, regenerate the model and rerun its proofs.
+Older output could parse those statements as part of the failure path,
+so the model skipped them when the check passed. This affected the Lean
+model, including writes and calls after the check, rather than WASM lowering.
+
 ## Inferred guarantees
 
 [Tallies](../examples/tallies/tallies.soro) has no handwritten specification.

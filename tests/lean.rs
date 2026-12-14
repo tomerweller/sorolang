@@ -568,6 +568,39 @@ def calculate : SoroM (List Int) := do
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn successful_nested_check_continues_the_branch() {
+    let src = r#"contract Guarded {
+        error TooLarge = 42
+        persistent count: u32
+        pub fn put(x: u32) -> u32 {
+            if x > 0 {
+                check x < 10 else TooLarge
+                write count = x
+            }
+            return read_or(count, 0)
+        }
+    }"#;
+    let env = Env::default();
+    let id = env.register(soro::compile(src).unwrap().as_slice(), ());
+    let put =
+        |x: u32| env.invoke_contract::<u32>(&id, &Symbol::new(&env, "put"), (x,).into_val(&env));
+    compare(
+        src,
+        r#"
+#guard (step (entry_put 12) {}).1 == .error (.contract .err_TooLarge)
+#guard (step (entry_put 3) {}).2.s_count == some 3
+def sequenceOfWrites : SoroM (List Int) := do
+  return [← entry_put 3, ← entry_put 0, ← entry_put 9]
+#eval match sequenceOfWrites.run {} with
+  | .ok (xs,_) => xs
+  | _ => []
+"#,
+        &[put(3).into(), put(0).into(), put(9).into()],
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn child_outcomes_and_rollback() {
     let src = r#"contract Child {
         interface Peer { fn pay() fn balance() -> i128 }

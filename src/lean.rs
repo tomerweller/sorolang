@@ -303,7 +303,9 @@ impl Emitter<'_> {
             "let" => format!("let v_{} := {}", id(n), xs[0]),
             "return" => format!("return {}", xs[0]),
             "do" | "discard" => return Ok(()),
-            "check" => format!("if !{} then throw {}", xs[0], failure(n)),
+            // Nested do blocks use semicolons. Without braces Lean can parse
+            // the rest of the block as part of the failing arm.
+            "check" => format!("if !{} then {{ throw {} }}", xs[0], failure(n)),
             "emit" => {
                 let last = a.len() - 1;
                 format!(
