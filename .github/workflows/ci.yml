@@ -172,6 +172,7 @@ jobs:
         run: |
           export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
           python3 lean/check.py
+          python3 lean/translation.py
           cargo test --locked --test lean -- --ignored
           target/debug/soro verify examples/tallies/tallies.soro --deep --cases 12
       - uses: actions/upload-artifact@v4

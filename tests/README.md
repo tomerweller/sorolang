@@ -29,6 +29,7 @@ Start with `cargo test --locked`. Add the relevant rows below from the repositor
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
 | Checked IR, Lean semantics or proofs | [Regenerate models and compare with the host](../lean/README.md#run-the-checks) |
+| Translation validation or example coverage | With Lean 4.36 on PATH, run `cargo build --locked` then `python3 lean/translation.py` |
 | WASM lowering, host behavior or benchmark inputs | [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
 | Soroswap, Aquarius, Reflector or Governor contracts and packages | [AMM comparisons](../conformance/README.md#soroswap-and-aquarius) or [protocol comparisons and replay](../conformance/README.md#reflector-and-soroban-governor) |
 

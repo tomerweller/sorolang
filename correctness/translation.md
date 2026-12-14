@@ -160,6 +160,21 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
   a trap and cannot satisfy the convergence claim. This bound is not a
   Soroban budget. Correspondence to the production VM is still assumed.
 
+### Checking whole examples
+
+With Lean 4.36 on PATH, run `cargo build --locked` and then
+`python3 lean/translation.py`. The CI proof job runs this check for
+protocol 30. Each non-test example must build normally. A certified
+build must produce the same bytes and pass `check-translation`. Only
+an explicit coverage rejection with no output files counts as unsupported.
+
+The report at `target/verification/translation.json` lists the result
+for each source. CI compares paths, not just counts, against
+[`lean/certified-examples.txt`](../lean/certified-examples.txt).
+Review additions and update the list when extending coverage. A new
+success cannot hide a regression in another example. This check
+measures translation coverage separately from contract specifications.
+
 ### Bounded iteration
 
 An entry `sum(n: u32, x: u32) -> u32` can return `repeat(n, x, step)`
