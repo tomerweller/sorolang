@@ -1,5 +1,7 @@
 //! Fail-closed translation checker for a two-program source grammar.
-//! Independent of Soro's parser, IR, emitter and wasm-encoder.
+//! The template screen is independent of the compiler. The Lean certificate
+//! additionally checks the generated model against the serialized bytes.
+use super::{Result, Source, err};
 use soroban_env_common::{
     meta,
     xdr::{Limits, ReadXdr, ScSpecEntry, ScSpecTypeDef},
@@ -9,9 +11,47 @@ use wasmparser::{Parser, Payload, Validator};
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
 const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
 
-pub(super) fn validate(source: &str, wasm: &[u8]) -> Option<bool> {
-    let source = source.trim();
-    matches!(source, ADD | SUB).then(|| accepts(source, wasm))
+pub(super) fn validate(source: &str, wasm: &[u8]) -> Result<Option<&'static str>> {
+    let op = match source.trim() {
+        ADD => "add",
+        SUB => "sub",
+        _ => return Ok(None),
+    };
+    if !accepts(source.trim(), wasm) {
+        return Err("arithmetic translation validation failed".into());
+    }
+    Ok(Some(op))
+}
+
+pub(super) fn prove(source: &Source<'_>, op: &str, wasm: &[u8]) -> Result<String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    // One replayable file, without project imports or proof companions.
+    let model = source.emit_shared_lean()?;
+    let model = model
+        .strip_prefix("import SoroHost\n")
+        .ok_or("unexpected shared model header")?;
+    let bridge = include_str!("../../../lean/CalcCertificate.lean.in")
+        .replace("@OP@", op)
+        .replace("@BYTES@", &format!("{wasm:?}"));
+    let semantics = include_str!("../../../lean/WasmCalc.lean").trim_start_matches("import Std\n");
+    let proof = format!(
+        "import Lean\n{}\n{semantics}\n{model}\n{bridge}",
+        crate::lean_host()
+    );
+    let mut lean = Command::new("lean")
+        .args(["-DwarningAsError=true", "--stdin"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(err)?;
+    let input = lean.stdin.take().unwrap().write_all(proof.as_bytes());
+    let status = lean.wait().map_err(err)?;
+    input.map_err(err)?;
+    if !status.success() {
+        return Err("WASM preservation proof failed".into());
+    }
+    Ok(proof)
 }
 
 fn accepts(source: &str, wasm: &[u8]) -> bool {

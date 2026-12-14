@@ -113,7 +113,9 @@ soro verify --protocol 30 --deployment instance.xdr --contract-id "$CONTRACT_ID"
 
 `--reference` executes the same generated histories on a second WASM. It compares results, errors, storage including TTL, authorization, events and upgrades. Choose a reference with the same ABI and storage layout. Agreement is evidence for those traces only.
 
-`--artifact` requires byte equality with the fresh build. By default the compiler targets protocol 30 or the companion's protocol directive. `--protocol 28` or `--protocol 30` overrides that target; it doesn't switch the installed host or Lean model. The runner validates WASM structure and separately recognizes two exact protocol-30 arithmetic templates for translation checking. General compiler correctness is unproved.
+`--artifact` requires byte equality with the fresh build. By default the compiler targets protocol 30 or the companion's protocol directive. `--protocol 28` or `--protocol 30` overrides that target; it doesn't switch the installed host or Lean model.
+
+For [two exact protocol-30 arithmetic programs](https://github.com/tomerweller/sorolang/blob/main/correctness/translation.md), full verification also produces a Lean certificate comparing the generated entry model with an interpreter for the emitted WASM fragment. Look for `artifacts.certificate` in `report.json`. Quick mode checks the byte template only. General compiler correctness is unproved.
 
 `--deployment` reads a **binary XDR `LedgerEntry`** for the persistent contract instance. It checks the expected contract ID and compares the installed executable hash with the SHA-256 of the build. Obtain a trusted snapshot for the intended network and ledger. This offline comparison doesn't authenticate the snapshot, check freshness, verify dependency deployments or write to a network.
 

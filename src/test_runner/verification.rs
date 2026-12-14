@@ -362,12 +362,17 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
     let result: Result<()> = (|| {
         data["artifacts"] = validate_artifacts(p, o)?;
         if protocol == 30
-            && let Some(valid) = translation::validate(&text, &p.wasm)
+            && let Some(op) = translation::validate(&text, &p.wasm)?
         {
-            if !valid {
-                return Err("arithmetic translation validation failed".into());
+            data["artifacts"]["template"] = json!(op);
+            if !o.quick {
+                let proof = translation::prove(&source, op, &p.wasm)?;
+                let file = format!("calc-{}.lean", hex_hash(&e.hash));
+                fs::write(out.join(&file), proof).map_err(err)?;
+                data["artifacts"]["semantic_equivalence"] =
+                    json!("Lean checked: protocol 30 calc u32 fragment");
+                data["artifacts"]["certificate"] = json!(file);
             }
-            data["artifacts"]["semantic_equivalence"] = json!("exact arithmetic template checked");
         }
         let reference = if let Some(file) = &o.reference {
             data["reference"] = json!("incomplete");
