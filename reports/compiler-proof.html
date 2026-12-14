@@ -49,13 +49,13 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T22:52Z">14 Dec 2026 · 22:52 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T22:58Z">14 Dec 2026 · 22:58 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>20 complete contracts checked. 105 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
+<p class="lead"><strong>21 complete contracts checked. 104 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
 <div class="score">
-<article class="card"><h3>Whole examples certified</h3><strong>20 <span>/ 125 · 16%</span></strong><meter min="0" max="125" value="20">20 of 125</meter>
-<p>9 on main. 10 when the corpus goal was set. <b>10 newly certified</b> including the deployer and two signature accounts.</p></article>
-<article class="card"><h3>Next checkpoint</h3><strong>5 <span>more to reach 25</span></strong>
+<article class="card"><h3>Whole examples certified</h3><strong>21 <span>/ 125 · 16.8%</span></strong><meter min="0" max="125" value="21">21 of 125</meter>
+<p>9 on main. 10 when the corpus goal was set. <b>11 newly certified</b> including the deployer, two signature accounts and increment_with_pause.</p></article>
+<article class="card"><h3>Next checkpoint</h3><strong>4 <span>more to reach 25</span></strong>
 <p>Then 50, 75, 100 and 125. Each contract counts once, regardless of complexity. This measures coverage, not effort.</p></article>
 <article class="card"><h3>Named operations</h3><strong>33 <span>/ 109</span></strong><meter min="0" max="109" value="33">33 of 109</meter>
 <p>33 have at least one supported form. 76 have no dedicated proof path yet. The contract count above determines completion.</p></article>
@@ -78,6 +78,7 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <li><code>deployer/deployer.soro</code> · hash, salt and constructor argument order</li>
 <li><code>simple_account/simple_account.soro</code> · key initialization and Ed25519 request</li>
 <li><code>ml_dsa_account/ml_dsa_account.soro</code> · ML-DSA-65 request with empty context</li>
+<li><code>increment_with_pause/increment_with_pause.soro</code> · boolean child check, counter write and TTL renewal</li>
 </ul>
 <p>All non-test <code>.soro</code> files under <code>examples/</code> at <code>6a7b493</code>. Run from the latest proof branch with Lean 4.36.0 on PATH. Compare the source tree to the baseline and inspect the per-path results.</p>
 <pre>cargo build --locked
@@ -112,7 +113,7 @@ cat target/verification/translation.json</pre>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
-<p id="next"><strong>Next:</strong> validate a boolean child call before a counter write and lifetime extension in <code>increment_with_pause</code>.</p>
+<p id="next"><strong>Running:</strong> boundary and overflow checks for <code>eth_abi</code>. Its first 424-byte certificate matched the ordinary build and replayed separately.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -228,7 +229,8 @@ cat target/verification/translation.json</pre>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #64</h3>
+<article class="card"><h3>Last completed local run · #65</h3>
+<p>At <code>49b98bf</code>, 39 opt-in tests and all three increment_with_pause example tests passed. Its 534-byte artifact matched the ordinary build and passed independent replay.</p>
 <p>At <code>74adda2</code> all 38 opt-in tests and five account example tests passed. The two accounts matched ordinary builds and passed separate replay. The proof checks the cryptographic requests; the host supplies the verification result.</p>
 <p>At <code>5b3e230</code> all 37 opt-in tests passed, including a mutation that swaps the hash and salt. The 481-byte deployment artifact matched the ordinary build.</p>
 <p>At <code>85ab4a4</code>, formatting, Clippy, locked Rust tests, shared Lean checks and 36 opt-in Lean tests passed. Changing the authorizing owner or removing the migration fallback broke replay.</p>
@@ -298,10 +300,11 @@ const changes=[
  [58,"Initialized memory for hello_world and logging","Draft","Passed"],
  [59,"Authorization and child call routing from initialized memory","Draft","Passed"],
  [60,"Signed storage and all TTL exports","Draft","Passed"],
- [61,"Pin 125 original example paths and contents","Draft","Running"],
- [62,"Stored authorization and owner migration in both upgrade examples","Draft","Running"],
+ [61,"Pin 125 original example paths and contents","Draft","Passed"],
+ [62,"Stored authorization and owner migration in both upgrade examples","Draft","Passed"],
  [63,"Deployment from typed ABI parameters","Draft","Running"],
- [64,"Key initialization and Ed25519 and ML-DSA-65 requests","Draft","Running"]
+ [64,"Key initialization and Ed25519 and ML-DSA-65 requests","Draft","Running"],
+ [65,"Boolean child reply before counter update and renewal","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
