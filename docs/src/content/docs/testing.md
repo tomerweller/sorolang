@@ -12,7 +12,9 @@ Run `soro verify --quick` in a directory with `main.soro`. Soro compiles the con
 | Reviewing a change | `soro verify` | 24 attempts per property, 24 sequences including randomized calls, and checked proofs and baselines |
 | Looking for missed bugs | `soro verify --deep` | 128 attempts and sequences, longer transaction histories, and up to 24 single-site mutations |
 
-The last two commands need Python 3 and [Lean 4.36.0](/verification/). Missing proof tools fail the run. Pass a contract path after any command to work outside its directory. `--seed N` selects a deterministic input stream (default `0`); `--cases N` sets the attempt and sequence budgets separately to the same number, from 1 to 10,000. Quick mode still caps sequences at six.
+The last two commands need Python 3 and [Lean 4.36.0](/verification/). Missing proof tools fail the run. Pass a contract path after any command to work outside its directory. For unified verification, `--seed N` selects a deterministic input stream (default `0`); `--cases N` sets the attempt and sequence budgets separately to the same number, from 1 to 10,000.
+
+In quick mode, increasing `--cases` can add property attempts, but automatic exploration stops at six boundary sequences. Each can call multiple methods. There are no randomized histories, automatic adversarial deployments, mutations or Lean certificates. Static review and the `.audit.lock` comparison still run.
 
 ## Start with an example
 
@@ -32,6 +34,13 @@ contract Register {
         write count = next
         emit(topics: ['added'], data: next)
         return next
+    }
+
+    spec {
+        add(n) {
+            ensures authorized(old(owner))
+            ensures result == old(read_or(count, 0)) + n
+        }
     }
 }
 
@@ -64,22 +73,15 @@ test "positive additions accumulate" (a: u32, b: u32) {
 }
 ```
 
-`assume` discards a case. If every case is discarded the test fails. Keep assumptions before setup and check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. Use `env::xdr` for specific wire values.
+`assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. Keep assumptions before setup and check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. In particular, `MuxedAddress` generation uses ordinary addresses. Use `env::xdr` for specific wire values.
 
 ## Check the same requirement on WASM and in Lean
 
-For the register, add this inside the contract, before the closing brace:
+The register's [native `spec` block](/language/syntax/#native-specifications) applies to both tests. Try changing `+ n` in the **specification** to `+ n + 1`. The contract still builds and the explicit assertions still match, but `soro test` fails on the first successful addition. Restore the condition before continuing.
 
-```text
-spec {
-    add(n) {
-        ensures authorized(old(owner))
-        ensures result == old(read_or(count, 0)) + n
-    }
-}
-```
+After a test completes without being discarded, `soro test` checks recorded calls against storage snapshots, results and authorization requests. It checks applicable `ensures` clauses and invariants on successes, including invariants after successful construction. It also checks supported standard and inferred observations. A call running a different implementation after an upgrade doesn't count as evidence for the original method. Fixture tests use their own program.
 
-Run `soro verify`. Soro evaluates native conditions against pre-call and post-call snapshots and authorization requests. It also generates Lean obligations. A successful-call condition says nothing about whether a call can succeed. Keep a successful example and check `no_success_observed` in the report. An invariant is checked after successful calls, including initialization. Generated calls that reject are recorded by outcome; the runner checks rollback of contract data and installed code. A rejection alone is not a bug. Write assertions for calls that must succeed or return a particular error.
+`soro verify` adds generated transactions and, outside quick mode, Lean proofs. A successful-call condition says nothing about whether a call can succeed. Keep a successful example and check `no_success_observed` in the report. Generated calls that reject are recorded by outcome; the runner checks rollback of contract data and installed code. A rejection alone is not a bug. Write assertions for calls that must succeed or return a particular error.
 
 Try `soro verify examples/tallies/tallies.soro --infer` from the repository root. Soro derives straight-line results, writes, authorization and other facts even without a `spec` block. Independent standards add requirements such as token accounting. Inference can faithfully describe a bug: compare it with examples and intended behavior. `--infer` and `--lock` run just the proof workflow. After review, `--lock` writes `NAME.spec.lock`; commit it to detect drift. Advanced proofs go in `NAME.spec.lean`. See [formal verification](/verification/) for assumptions, partial coverage and proof composition.
 
@@ -98,7 +100,17 @@ Open `target/verification/CONTRACT/report.html` from the working directory. `rep
 - **Claims** show provenance, method, host observations and Lean status separately. `tested` means the evaluator checked this claim on concrete calls. `not observed` also covers claims with no runtime evaluator, such as quantified proofs. `checked` refers to the logical model under its assumptions. Proofs and host checks can disagree; inspect the inputs, protocol and assumptions before changing either.
 - **Coverage** records successful calls, errors and peak observed instruction and memory use by entry. A partial summary, unsupported generator or missing success is a gap to review. These are neither branch coverage nor worst-case resource bounds. Fixture tests count as examples but don't supply production witnesses.
 - **Static review** lists possible effects and security questions. Use `soro analyze` for a compact summary or `soro audit` for details. Findings are advisory. `soro audit --lock` optionally saves `NAME.audit.lock`; both audit and unified runs fail if it drifts. Proof-only commands ignore it.
-- **Mutations** test the suite by recompiling edits in memory, such as removing an authorization, check, write or event. Soro replays production examples and generated sequences with the original expectations. Review surviving edits for missing tests or equivalent behavior. Compile failures are inconclusive. Mutation results are advisory and never update source or locks.
+- **Observation limits:** `authorized(a)` checks a matching principal, contract and method. Even a scoped argument check cannot distinguish a full invocation from an identical custom tuple. Inferred unchanged-key checks skip indexed instance storage, raw keys and untagged tuple keys. They compare values, not TTL. A claim's proof column repeats the run's proof status; the host count is separate.
+
+### Interpret contract mutations
+
+`soro verify --deep` recompiles up to 24 single-site edits in source order. It can remove an authorization, check, write, deletion, renewal or event, or change selected arithmetic and comparison operators. It edits root function bodies before module expansion. Imported implementations and generated policy guards are outside that search. A pausable token can therefore have every sampled wrapper edit detected without testing any edit to the underlying token logic.
+
+Soro replays non-fixture examples, properties and generated histories against the original expectations. A failed assertion or violated handwritten requirement can expose a change, but so can a standard or an observation inferred from the original code, even without tests or a lock. A reviewed `.spec.lock` tracks drift separately. **The total detected is not a measure of authored test strength.** Inspect the reason for each detection. A survivor may indicate equivalent behavior or a missing check. Compilation failures and identical WASM are inconclusive.
+
+These advisory results never update source or locks. [Compiler mutation tests](/verification/status/) instead edit the compiler and require specific regression tests to catch the changes.
+
+### Keep a failing example
 
 On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and, for transaction histories, removes steps while retaining the failure. Copy the test into the companion **before rerunning**. Keep the failing expectation independent of the implementation. For a differential mismatch involving only storage or an upgrade, add an explicit state assertion or rerun with the reference. Retain the seed, cases, mode, toolchain, sources and comparison files to reproduce the full run.
 

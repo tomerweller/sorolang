@@ -182,13 +182,24 @@ spec {
 
 `check` and `build` validate syntax and types. A false but well-typed property
 still builds. The uncapped Tallies implementation fails this requirement.
-`verify` regenerates the model in a fresh
+`soro test` checks observable conditions on recorded calls after each
+non-discarded test. A successful increment above 100 exposes this violation
+even if every explicit assertion passes. A rejection does not exercise the
+postcondition. [Parameterized tests and `assume`](https://tomerweller.com/sorolang/testing/#turn-an-example-into-a-property)
+select concrete inputs; they do not constrain the Lean theorem.
+
+`soro verify --quick` adds bounded boundary sequences and static review,
+without checking Lean proofs or the specification lock. Full `soro verify`
+also explores randomized histories with the default budget. Its proof step
+regenerates the model in a fresh
 directory, checks the optional companion and proves each obligation. Run it
 from the project root so Lean imports match source paths.
 An unresolved goal can mean either a defect or a limitation of automation.
 
-* Put one block in the root contract. Match public method parameter names
-  and order exactly. `ensures` clauses are conjoined and must hold on every
+* Put at most one [source block](https://tomerweller.com/sorolang/language/syntax/#native-specifications)
+  in the root contract. Match public method parameter names and order
+  exactly, without types. `result` is reserved. Neither `init` nor
+  `__constructor` accepts a method specification. `ensures` clauses are conjoined and must hold on every
   successful standalone call (`s.linked = false`), even in states that violate
   the invariant. They do not establish reachability or an error policy.
 * `invariant` clauses are conjoined. Prove them after successful construction
@@ -200,6 +211,8 @@ An unresolved goal can mean either a defect or a limitation of automation.
   observations otherwise use the post-state. Use integer, Boolean and address
   values, comparisons, `!`, `&&`, `||`, `+`, `-` and `*`. Integers are
   mathematical, including in expressions involving fixed-width arguments.
+  List `MuxedAddress` parameters in the header but do not reference them
+  in clauses. Use a host test or Lean for the optional ID.
 * `read_or` projects typed instance or persistent storage with a default for
   absence. A public getter returning such a read with a literal default and
   parameters as keys can stand for the projection. An optional guarded TTL

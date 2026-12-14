@@ -68,9 +68,9 @@ Run `soro --help` for commands and flags, or read the [CLI reference](https://to
 
 ## Testing contracts
 
-Start with `soro verify examples/tallies/tallies.soro --quick`. Open `target/verification/Tallies/report.html` to review examples, generated calls and static findings. Omit `--quick` to check Lean proofs and reviewed guarantees. See the [unified testing guide](docs/src/content/docs/testing.md) for property tests, stateful exploration, mutation testing and deployment checks.
+Start with `soro verify examples/tallies/tallies.soro --quick`. Open `target/verification/Tallies/report.html` to review examples, boundary calls and advisory static findings. Omit `--quick` to add randomized histories, Lean proofs and `.spec.lock` comparison. See the [testing guide](https://tomerweller.com/sorolang/testing/) for property tests, contract mutation testing and deployment checks.
 
-`soro test examples/tallies/tallies.soro` runs the [tests beside the contract](examples/tallies/tallies.test.soro). Pass the contract path, not the `.test.soro` file. [Native Soro tests](docs/src/content/docs/testing.md) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage, and check events.
+`soro test examples/tallies/tallies.soro` runs the [tests beside the contract](examples/tallies/tallies.test.soro). Pass the contract path, not the `.test.soro` file. Tests can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage and check events. The runner also checks observable [native specifications](https://tomerweller.com/sorolang/language/syntax/#native-specifications) on the calls it records, without Lean.
 
 Run `cargo test --locked --test upstream` to execute the [imported cases](conformance/README.md#native-soro-tests) without downloading upstream projects.
 
@@ -106,7 +106,7 @@ Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/
 
 - External imports use local source files under `packages/` or beside the importing file. Recoverable calls (`try call`) support void and selected scalar results. Read-only analysis is conservative.
 - Validation of nested values at the contract boundary is partial. See the [correctness evidence](correctness/README.md) for what the tests cover.
-- Lean proofs establish properties of the typed contract model under explicit assumptions. They do not certify the emitted WASM or the live Soroban host. See [verification evidence](spec/lean-manifest.md) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
+- Lean proofs establish properties of the typed contract model under explicit assumptions. Separate [translation certificates](correctness/translation.md) cover supported WASM builds. Neither verifies the live Soroban host. See [verification evidence](spec/lean-manifest.md) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
 
 ## Working on Soro
 

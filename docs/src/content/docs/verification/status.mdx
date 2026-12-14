@@ -9,10 +9,12 @@ import Verification from '../../../components/Verification.astro'
 
 ## What the checks establish
 
-Compiling a contract and elaborating its Lean model checks that both translations succeed.
-Only the theorems in the linked specifications establish properties, and those depend on
-the [model’s assumptions](/verification/host/). A concrete example checks a single computation.
+The [proof runner](https://github.com/tomerweller/sorolang/blob/main/lean/check.py) compiles example contracts and checks that Lean accepts their models. That alone proves no contract property. The proofs job checks several overlapping sets:
 
-Differential tests compare selected WASM executions. Mutation tests deliberately change the compiler
-and require the expected regression test to fail. Neither verifies every input or replaces an
-independent audit. See the [correctness evidence and reproduction steps](https://github.com/tomerweller/sorolang/tree/main/correctness).
+- **Handwritten files:** three example companions (Swap, SingleOffer and PausableToken) and the shared `NetworkSpec.lean`. A concrete trace checks one computation. A theorem covers inputs satisfying its hypotheses and the [model’s assumptions](/verification/host/).
+- **Generated proofs:** the full checker runs for examples with an explicit `spec` or a `.spec.lock`. Six examples have [reviewed baselines](https://github.com/tomerweller/sorolang/blob/main/spec/lean-manifest.md): Counter, MintLock, PausableToken, Swap, Tallies and Old. The runner compares these with regenerated guarantees. Locks are not handwritten proofs.
+- **Module policies:** the runner checks reachable guarded operations, including internal calls, even in examples without a block or lock. Other generated standard obligations for those examples can remain unchecked.
+
+The [CI workflow](https://github.com/tomerweller/sorolang/blob/main/.github/workflows/ci.yml) also runs selected host/model comparisons and deep verification of Tallies. Model counts do not count [unified verification runs](/testing/) or [translation certificates](https://github.com/tomerweller/sorolang/blob/main/correctness/translation.md). A certificate connects a supported model to emitted WASM; ordinary model proofs do not.
+
+Differential tests compare selected WASM executions. The compiler mutation count requires a passing baseline, a compiling compiler edit and a failure in the targeted regression test. It excludes [contract mutations](/testing/#interpret-contract-mutations). See the [correctness evidence and reproduction steps](https://github.com/tomerweller/sorolang/tree/main/correctness).
