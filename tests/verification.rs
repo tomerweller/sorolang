@@ -42,7 +42,10 @@ const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }"
 
 #[test]
 fn certified_build_fails_closed_before_writing_output() {
-    let project = Project::new("uncertified", ID);
+    let project = Project::new(
+        "uncertified",
+        "contract Example { pub fn value(n: String) -> String { return n } }",
+    );
     for args in [vec![], vec!["--protocol", "28"]] {
         let out = Command::new(env!("CARGO_BIN_EXE_soro"))
             .current_dir(&project.0)
