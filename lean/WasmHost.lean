@@ -417,6 +417,7 @@ def errors (es : List (Bytes × Nat)) : Bytes :=
 
 structure Entry where
   name : Bytes
+  doc : Bytes
   exported : Bool
   params : List Bytes
   address : Bool
@@ -438,23 +439,40 @@ def Flow.returns : Flow → Bool
   | .save _ _ r | .actions _ r => r.returns
   | .branch _ _ _ _ t f r => (t.returns && f.returns) || r.returns
 
+def docBytes (doc : Bytes) : Bytes :=
+  be32 doc.length ++ doc ++ List.replicate ((4 - doc.length % 4) % 4) 0
+
+-- EventV0 with symbol prefixes, no indexed fields and a single u32 datum.
+structure SingleEvent where
+  name : Bytes
+  prefixes : List Bytes
+  field : Bytes
+  doc : Bytes
+  fieldDoc : Bytes
+
+def SingleEvent.spec (e : SingleEvent) : Bytes :=
+  be32 5 ++ docBytes e.doc ++ be32 0 ++ xdrName e.name ++
+    be32 e.prefixes.length ++ e.prefixes.flatMap xdrName ++
+    be32 1 ++ docBytes e.fieldDoc ++ xdrName e.field ++
+    be32 4 ++ be32 0 ++ be32 0
+
 def Entry.spec (e : Entry) : Bytes :=
   let result : Bytes := match e.ret with
     | .unit => [0,0,0,0]
     | .optionalChild .. => [0,0,0,1,0,0,3,232,0,0,0,4]
     | .childSucceeded .. => [0,0,0,1,0,0,0,1]
     | _ => [0,0,0,1,0,0,0,4]
-  [0,0,0,0,0,0,0,0] ++ xdrName e.name ++ be32 e.params.length ++
+  be32 0 ++ docBytes e.doc ++ xdrName e.name ++ be32 e.params.length ++
     (e.params.zipIdx.flatMap fun (p,i) =>
       [0,0,0,0] ++ xdrName p ++
         if e.address && i == 0 then [0,0,0,19]
         else if e.hash && i == 1 then [0,0,3,238,0,0,0,32] else [0,0,0,4]) ++ result
 
-def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) : Bytes :=
+def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent) : Bytes :=
   [0,30,17,99,111,110,116,114,97,99,116,101,110,118,109,101,116,97,118,48,
    0,0,0,0,0,0,0,30,0,0,0,0,0] ++
   sized ([14,99,111,110,116,114,97,99,116,115,112,101,99,118,48] ++ errors es ++
-    (entries.filter (·.exported)).flatMap Entry.spec)
+    events.flatMap SingleEvent.spec ++ (entries.filter (·.exported)).flatMap Entry.spec)
 
 def childArgs (method : String) (args : List Num) : List Instr :=
   [.load .principal, .load (.word (symbol method))] ++ vector (args.map Num.atom)
@@ -487,7 +505,8 @@ def importTable (bodies : List (Nat × List Instr)) : List Import :=
     | .guard _ (some _) | .abort (some _) => some .fail
     | _ => none).eraseDups
 
-def binary (entries : List Entry) (es : List (Bytes × Nat)) (hs : List Op) : Bytes :=
+def binary (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent)
+    (hs : List Op) : Bytes :=
   let bodies := entries.map (Entry.body hs)
   let imports := importTable bodies
   let arities := entries.map (·.params.length) ++ List.replicate hs.length 2
@@ -501,7 +520,7 @@ def binary (entries : List Entry) (es : List (Bytes × Nat)) (hs : List Op) : By
     [2] ++ sized (leb imports.length ++ imports.flatMap (binding types)) ++
     [3] ++ sized (leb arities.length ++ arities.flatMap fun a => leb (types.idxOf a)) ++
     [7] ++ sized (leb publicFns.length ++ exports) ++
-    [10] ++ sized (leb arities.length ++ code ++ hs.flatMap helper) ++ contractMeta entries es
+    [10] ++ sized (leb arities.length ++ code ++ hs.flatMap helper) ++ contractMeta entries es events
 
 def ops (imports : List Import) (count : Nat) : Instr → Ops
   | .load .principal => [(32,0)]

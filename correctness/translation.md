@@ -289,10 +289,13 @@ arguments and a `u32` response. Entries can also return `try call` as
 invocations yield absence; an unreadable success fails decoding.
 Local calls may target single-expression
 unary `u32` functions or a single-address reader with a literal fallback.
-This excludes loops, pattern matching, named event declarations and
-documentation metadata.
+This excludes loops and pattern matching. For named events with short
+symbol prefixes, no indexed fields and a single `u32` payload, Lean
+reconstructs the XDR declaration separately from the emitted event call.
+It includes function, event and event-field documentation in the binary
+comparison. Parameter and error documentation remain unsupported.
 For complete examples, try `soro build examples/counter/counter.soro --prove-translation`
-or `soro build examples/tallies/tallies.soro --prove-translation`.
+or `soro build examples/events/events.soro --prove-translation`.
 
 Every function has a descriptor at its original index. The certificate
 checks the shared import and type tables, exports, function bodies, helper

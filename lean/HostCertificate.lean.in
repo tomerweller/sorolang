@@ -125,6 +125,7 @@ theorem ite_bind (b : Bool) (x y : SoroM α) (k : α → SoroM β) :
 
 def wasm : WasmExpr.Bytes := @BYTES@
 def errorTable : List (WasmExpr.Bytes × Nat) := @ERRORS@
+def eventTable : List WasmHost.SingleEvent := @EVENTS@
 def ResultType : WasmHost.Exit → Type
   | .unit => Unit
   | .optionalChild .. => Option Int
@@ -136,7 +137,7 @@ namespace Export@INDEX@
 def flow : Flow := @FLOW@
 def params : List WasmExpr.Bytes := @PARAMS@
 def exitBlock : WasmHost.Exit := @EXIT@
-def descriptor : WasmHost.Entry := ⟨@EXPORT@, @PUBLIC@, params, @ADDRESS@, @HASH@, flow, exitBlock⟩
+def descriptor : WasmHost.Entry := ⟨@EXPORT@, @DOC@, @PUBLIC@, params, @ADDRESS@, @HASH@, flow, exitBlock⟩
 end Export@INDEX@
 @BEGIN_PROOF@
 namespace Export@INDEX@
@@ -201,7 +202,7 @@ end Export@INDEX@
 @END_ENTRY@
 
 theorem transfer :
-    wasm = WasmHost.binary entries errorTable helpers ∧
+    wasm = WasmHost.binary entries errorTable eventTable helpers ∧
     WasmDecode.parse wasm = some (WasmHost.decoded entries helpers) ∧
     entries.length = @COUNT@ ∧ @CLAIMS@ := by
   exact ⟨by decide +kernel, by decide +kernel, rfl, @PROOFS@⟩

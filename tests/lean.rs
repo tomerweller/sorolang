@@ -448,6 +448,25 @@ fn host_certificate_checks_storage_keys_and_effect_order() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn host_certificate_binds_named_event_and_function_docs() {
+    let src = include_str!("../examples/events/events.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    assert!(proof.contains(&literal));
+    for text in ["IncrementEvent", "Increment increments"] {
+        let mut altered = wasm.clone();
+        let pos = altered
+            .windows(text.len())
+            .position(|s| s == text.as_bytes())
+            .unwrap();
+        altered[pos] = b'X';
+        reject_modified_module(&proof, &literal, &altered);
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn host_certificate_checks_local_dataflow() {
     for src in [
         include_str!("../examples/counter/counter.soro"),

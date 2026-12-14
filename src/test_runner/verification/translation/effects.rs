@@ -322,8 +322,9 @@ impl Entry<'_> {
 pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     if c.functions.is_empty()
         || !valid_symbol(&c.name)
-        || !c.docs.is_empty()
-        || !c.events.is_empty()
+        || c.docs
+            .keys()
+            .any(|k| !(k.starts_with("event ") || k.starts_with("fn ") && !k.contains('.')))
         || !c.modules.is_empty()
     {
         return None;
@@ -331,6 +332,31 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     let mut lookup = String::new();
     let mut mirror = String::new();
     let mut errors = Vec::new();
+    let mut events = Vec::new();
+    for (name, event) in &c.events {
+        let [(field, ty)] = event.fields.as_slice() else {
+            return None;
+        };
+        if event.format != crate::syntax::EventFormat::Single
+            || event.topics != 0
+            || ty != "u32"
+            || !event.prefix.iter().all(|p| small(p))
+        {
+            return None;
+        }
+        let prefixes = event
+            .prefix
+            .iter()
+            .map(|p| p.as_bytes())
+            .collect::<Vec<_>>();
+        events.push(format!(
+            "⟨{:?}, {prefixes:?}, {:?}, {:?}, {:?}⟩",
+            name.as_bytes(),
+            field.as_bytes(),
+            c.doc(&format!("event {name}")).to_vec(),
+            c.doc(&format!("event {name}.{field}")).to_vec()
+        ));
+    }
     let mut failure = String::new();
     for name in c.errors.keys() {
         if !valid_symbol(name) {
@@ -432,6 +458,7 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             .replace("@MIRROR@", &mirror)
             .replace("@FAILURE@", &failure)
             .replace("@ERRORS@", &format!("[{}]", errors.join(", ")))
+            .replace("@EVENTS@", &format!("[{}]", events.join(", ")))
             .replace("@BYTES@", &format!("{wasm:?}"))
             .replace("@HELPERS@", &format!("[{}]", helpers.join(", ")))
             .replace("@COUNT@", &entries.len().to_string())
@@ -534,6 +561,10 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             .replace("@EXIT@", &exit)
             .replace("@CHILD@", &child)
             .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
+            .replace(
+                "@DOC@",
+                &format!("{:?}", c.doc(&format!("fn {}", f.name)).to_vec()),
+            )
             .replace("@PARAMS@", &format!("{params:?}"))
             .replace("@BINDERS@", &binders.join(" "))
             .replace("@ARGS@", &args.join(" "))
