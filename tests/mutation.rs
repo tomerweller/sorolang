@@ -1,0 +1,130 @@
+use serde_json::Value;
+use std::{fs, process::Command};
+
+fn deep(name: &str, source: &str) -> Value {
+    // Keep the repository's packages/ discoverable from the scratch project.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("target/mutation-{name}-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("main.soro"), source).unwrap();
+    if name == "PausableToken" {
+        fs::copy(
+            "examples/openzeppelin/fungible_pausable/fungible_pausable.test.soro",
+            dir.join("main.test.soro"),
+        )
+        .unwrap();
+    }
+    // Exercise the host report independently of installed proof tools. Protocol
+    // 28 has no translation step; the separate proof stage must fail closed.
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&dir)
+        .env("PATH", &dir)
+        .args(["verify", "--deep", "--cases", "2", "--protocol", "28"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let base = dir.join("target/verification").join(name);
+    let data: Value = serde_json::from_slice(
+        &fs::read(base.join("report.json")).unwrap_or_else(|_| panic!("{out:?}")),
+    )
+    .unwrap();
+    let html = fs::read_to_string(base.join("report.html")).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(data["mutation_status"], "completed", "{out:?}");
+    let summary = &data["mutation_summary"];
+    assert_eq!(summary["spec_lock"], data["spec_lock"]);
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    for key in ["selection", "exclusions", "interpretation"] {
+        let text = summary[key].as_str().unwrap();
+        assert!(stdout.contains(text));
+        assert!(html.contains(&text.replace('<', "&lt;").replace('>', "&gt;")));
+    }
+    assert!(stdout.contains(&format!("limit 24, truncated: {}", summary["truncated"])));
+    data
+}
+
+#[test]
+fn inference_is_not_an_authored_detection() {
+    let data = deep(
+        "Bare",
+        "contract Bare {
+        pub fn next(n: u32) -> u32 { return n + 1 }
+        pub fn same(n: u32) -> u32 { return n + 0 }
+    }",
+    );
+    let summary = &data["mutation_summary"];
+    assert_eq!(summary["test"], 0);
+    assert_eq!(summary["spec"], 0);
+    assert_eq!(summary["inferred"], 1);
+    assert_eq!(summary["survived"], 1);
+    assert_eq!(summary["truncated"], false);
+    let rows = &data["mutations"];
+    assert_eq!(rows[0]["status"], "inferred_only");
+    assert_eq!(rows[0]["source"], "inferred");
+    assert_eq!(rows[1]["status"], "survived");
+    assert!(rows[1]["source"].is_null());
+}
+
+#[test]
+fn authored_checks_take_precedence_over_inference() {
+    let data = deep(
+        "Authored",
+        r#"contract Authored {
+        pub fn next(n: u32) -> u32 { return n + 1 }
+        pub fn more(n: u32) -> u32 { return n + 1 }
+        spec { more(n) { ensures result > n } }
+    }
+    test "weak" { assert next(2) > 0 }
+    test "strong" { assert next(2) == 3 }"#,
+    );
+    let rows = &data["mutations"];
+    assert_eq!(rows[0]["status"], "detected");
+    assert_eq!(rows[0]["source"], "test");
+    assert!(rows[0]["reason"].as_str().unwrap().contains("strong"));
+    assert_eq!(rows[1]["status"], "detected");
+    assert_eq!(rows[1]["source"], "spec");
+    assert_eq!(data["mutation_summary"]["inferred"], 0);
+}
+
+#[test]
+fn discarded_properties_are_not_detections() {
+    let data = deep(
+        "Discarded",
+        r#"contract Discarded { pub fn next(n: u32) -> u32 { return n + 1 } }
+        test "edge, expected values" (n: u32) {
+            assume next(2) == 3
+            assert n == n
+        }"#,
+    );
+    let row = &data["mutations"][0];
+    assert_eq!(row["status"], "inconclusive");
+    assert!(
+        row["reason"]
+            .as_str()
+            .unwrap()
+            .contains("discarded by assume")
+    );
+}
+
+#[test]
+fn composed_contract_shares_the_budget_with_guards_and_module_bodies() {
+    let data = deep(
+        "PausableToken",
+        include_str!("../examples/openzeppelin/fungible_pausable/fungible_pausable.soro"),
+    );
+    let summary = &data["mutation_summary"];
+    assert_eq!(summary["attempted"], 24);
+    assert_eq!(summary["limit"], 24);
+    assert_eq!(summary["truncated"], true);
+    assert!(summary["eligible"].as_u64().unwrap() > 24);
+    let rows = data["mutations"].as_array().unwrap();
+    assert_eq!(rows.len(), 24);
+    for scope in ["root", "imported", "policy_guard"] {
+        let selected: Vec<_> = rows.iter().filter(|row| row["scope"] == scope).collect();
+        assert_eq!(summary["scopes"][scope]["attempted"], selected.len());
+        assert!(selected.iter().any(|row| row["source"] == "test"));
+        if scope == "policy_guard" {
+            assert!(selected.iter().all(|row| row["mutation"] == "remove check"));
+        }
+    }
+}

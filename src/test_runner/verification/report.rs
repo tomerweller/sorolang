@@ -71,6 +71,25 @@ pub(super) fn save(
         coverage.insert(&f.name,json!({"success":c.success,"rejections":c.failures,"max_cpu":c.cpu,"max_memory":c.memory,"max_ledger":c.ledger}));
     }
     data["claims"] = json!(rows);
+    if data["mutation_status"] == "completed" {
+        let mut run = data["mutations"].take();
+        let mut summary = run["summary"].take();
+        let mutants = run["rows"].as_array().unwrap();
+        for key in ["test", "spec", "inferred", "survived", "inconclusive"] {
+            summary[key] = json!(
+                mutants
+                    .iter()
+                    .filter(|m| m["source"] == key || m["status"] == key)
+                    .count()
+            );
+        }
+        summary["spec_lock"] = data["spec_lock"].clone();
+        summary["interpretation"] = json!(
+            "Authored tests and native specs take precedence. Inferred-only observations are not authored detections, even with a matched specification lock."
+        );
+        data["mutation_summary"] = summary;
+        data["mutations"] = run["rows"].take();
+    }
     data["coverage"] = json!(coverage);
     data["partial"] = json!(partial);
     data["no_success_observed"] = json!(missing);
@@ -127,10 +146,14 @@ pub(super) fn save(
         "artifacts",
         "reference",
         "mutation_status",
+        "mutation_summary",
         "mutations",
         "audit",
         "assumptions",
     ] {
+        if key == "mutation_summary" && data.get(key).is_none() {
+            continue;
+        }
         let text = serde_json::to_string_pretty(&data[key]).map_err(err)?;
         html += &format!(
             "<h2>{}</h2><pre>{}</pre>",
@@ -171,13 +194,29 @@ pub(super) fn save(
         data["audit_lock"],
         data["spec_lock"]
     );
-    if let Some(ms) = data["mutations"].as_array().filter(|m| !m.is_empty()) {
-        for status in ["detected", "survived", "inconclusive"] {
+    if let Some(m) = data.get("mutation_summary") {
+        println!(
+            "Contract mutants: {}/{} attempted (limit {}, truncated: {})",
+            m["attempted"], m["eligible"], m["limit"], m["truncated"]
+        );
+        for (scope, counts) in m["scopes"].as_object().unwrap() {
             println!(
-                "Mutants {status}: {}",
-                ms.iter().filter(|m| m["status"] == status).count()
-            )
+                "  {}: {}/{}",
+                scope.replace('_', " "),
+                counts["attempted"],
+                counts["eligible"]
+            );
         }
+        println!(
+            "{}\n{}",
+            m["selection"].as_str().unwrap(),
+            m["exclusions"].as_str().unwrap()
+        );
+        println!(
+            "Detected by authored tests: {} · native spec: {} · inferred only: {} (spec lock: {}) · survived: {} · inconclusive: {}",
+            m["test"], m["spec"], m["inferred"], m["spec_lock"], m["survived"], m["inconclusive"]
+        );
+        println!("{}", m["interpretation"].as_str().unwrap());
     }
     println!("Report: {}", out.join("report.html").display());
     Ok(())
