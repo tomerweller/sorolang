@@ -75,7 +75,7 @@ to the existing logs. Getter theorems preserve the business ledger, allowing
 TTL renewal. The allowance getter accounts for both temporary storage expiry
 and the grant's inclusive last ledger.
 
-The proofs use standalone typed storage (`linked = false`). `Ensures` states
+These ledger proofs use standalone typed storage (`linked = false`). `Ensures` states
 what must hold **if** a call succeeds. It does not guarantee that every valid
 request succeeds or specify every failure code. A separate `#guard` trace
 exercises all eight mutations, including rollback after a delegated debit
@@ -85,6 +85,45 @@ below. This specification is for Soro's port, not a certification of upstream Ru
 Run `python3 lean/check.py` to regenerate and check the proofs. To iterate
 after generation, run `LEAN_PATH=target/lean lean -DwarningAsError=true examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`.
 For the corresponding host tests use `soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro`.
+
+## Composing proofs: Swap and two tokens
+
+[Swap](../examples/swap/swap.soro) makes six transfers. Each seller
+deposits an offer, the buyer gets their minimum, and the seller gets the
+remainder back. A successful call alone doesn't tell us what a token did.
+[The Swap proof](../examples/swap/swap.spec.lean) separates three cases:
+
+* **Arbitrary tokens.** `Swap.atomic` proves that failure restores the
+  entire pre-state, even on the last call. A successful trade can still
+  be unfair. In `Witness.dishonest`, Alice pays 7 X and receives 0 Y
+  because Y acknowledges transfers without moving balances.
+* **Assumed transfer behavior.** `Swap.fair_exchange` takes a
+  [Fungible.Spec](../lean/Interfaces/Fungible.lean) for each token.
+  A successful transfer must be nonnegative and funded, record source
+  authorization, and change the observed balances by exactly the debit
+  and credit, leaving every other balance alone. Both tokens must use a
+  common observation of balances. This is the fragment of SEP-41 needed
+  here, not a claim about every method or every world field.
+* **Verified implementations.** `OzFungible.Linked.conforms` proves that
+  rule from the generated pausable token's ABI decoder and transfer body
+  using shared ledger cells. `Swap.openzeppelin` binds both addresses to
+  that implementation with `via`, which enters a child frame directly.
+  The proof assumes fixed code, not dynamic network resolution or upgrades.
+  The checked example gives Alice 5 Y for 7 X; pausing Y restores both
+  original balances.
+
+On success, `Fair` gives both scoped authorization records, bounds on
+both payments and the exact net change for every asset and account.
+For distinct assets, traders and escrow, this leaves no net deposit in
+Swap. When addresses coincide the deltas add. The three destination
+addresses must decode as ordinary, unmuxed addresses. The proof doesn't
+promise success, authenticate signatures or establish market prices.
+
+`python3 lean/check.py` builds [shared proof rules](../lean/Proofs/Execution.lean)
+and companions in import order. To reuse a companion, import its path
+with the dotted filename quoted, for example
+`import examples.openzeppelin.fungible_pausable.«fungible_pausable.spec»`.
+Rerun the checker after changing an imported proof to refresh its `.olean`.
 
 ## Execution
 
