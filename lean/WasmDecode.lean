@@ -72,6 +72,10 @@ abbrev Instruction := UInt8 × Nat
 
 def immediate (op : UInt8) : Parser Nat := fun bs => do
   match op with
+  | 55 =>
+    let (3,bs) ← u32 bs | none
+    let (0,bs) ← u32 bs | none
+    return (0,bs)
   | 12 | 13 | 16 | 32 | 33 | 34 => u32 bs
   | 65 | 66 =>
     let width := if op == 65 then 32 else 64
@@ -172,6 +176,7 @@ def next (k : Machine) : Instruction → Machine
   | (86,_), b::a::s, l => k ((if a > b then 1 else 0)::s) l
   | (88,_), b::a::s, l => k ((if a ≤ b then 1 else 0)::s) l
   | (90,_), b::a::s, l => k ((if a ≥ b then 1 else 0)::s) l
+  | (113,_), b::a::s, l => k ((a &&& b)::s) l
   | (124,_), b::a::s, l => k ((a+b) % 2^64::s) l
   | (125,_), b::a::s, l => k (sub64 a b::s) l
   | (126,_), b::a::s, l => k ((a*b) % 2^64::s) l

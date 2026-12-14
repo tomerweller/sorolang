@@ -449,6 +449,33 @@ fn host_certificate_checks_storage_keys_and_effect_order() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn memory_certificates_bind_literal_and_log_slot() {
+    for (src, pattern, offset) in [
+        (
+            include_str!("../examples/hello_world/hello_world.soro"),
+            b"Hello".as_slice(),
+            0,
+        ),
+        (
+            include_str!("../examples/logging/logging.soro"),
+            &[65, 8, 32, 2, 55, 3, 0],
+            1,
+        ),
+    ] {
+        let source = soro::Source::new(src, std::path::Path::new("."));
+        let (mut wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+        let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+        let pos = wasm
+            .windows(pattern.len())
+            .position(|w| w == pattern)
+            .unwrap();
+        wasm[pos + offset] ^= 1;
+        reject_modified_module(&proof, &literal, &wasm);
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn checked_bytes_arithmetic_and_storage_compose() {
     // Use the actual big-endian expression without claiming the rest of
     // the privacy pool's records and cryptography are covered.

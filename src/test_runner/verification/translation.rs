@@ -13,6 +13,7 @@ use soroban_env_common::{
 use wasmparser::{Parser, Payload, Validator};
 mod data;
 mod effects;
+mod memory;
 
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
 const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
@@ -139,6 +140,7 @@ fn shared_ops(ops: &[&'static str]) -> Vec<&'static str> {
 }
 
 enum Machine {
+    Memory,
     Expression,
     Signed,
     Loop,
@@ -199,6 +201,9 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
         || !crate::syntax::valid_symbol(&c.name)
     {
         return None;
+    }
+    if let Some(bridge) = memory::witness(c, wasm) {
+        return Some((Machine::Memory, bridge));
     }
     if let Some(bridge) = data::witness(c, wasm) {
         return Some((Machine::Data, bridge));
@@ -416,11 +421,12 @@ pub(super) fn certificate(
             .replace("@BYTES@", &format!("{wasm:?}"));
         (include_str!("../../../lean/WasmCalc.lean"), bridge)
     } else if let Some((kind, bridge)) = witness(ir, wasm) {
-        if protocol == 28 && matches!(kind, Machine::Wide | Machine::Data) {
+        if protocol == 28 && matches!(kind, Machine::Wide | Machine::Data | Machine::Memory) {
             return Ok(None);
         }
         let expr = include_str!("../../../lean/WasmExpr.lean");
         let machine = match kind {
+            Machine::Memory => include_str!("../../../lean/WasmMemory.lean"),
             Machine::Signed => include_str!("../../../lean/WasmSigned.lean"),
             Machine::Wide => include_str!("../../../lean/WasmWide.lean"),
             Machine::Data => include_str!("../../../lean/WasmData.lean"),

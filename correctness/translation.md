@@ -237,6 +237,25 @@ and zero. Dividing by zero traps. The mapping from helper instruction
 blocks to these logical operations remains trusted, as does the object
 representation. The proof does not cover forged handles.
 
+### Literal strings and diagnostics
+
+The [memory interpreter](../lean/WasmMemory.lean) checks one exported
+function, one memory page, a single active data segment at offset zero
+and the exact environment and function metadata. It covers a two-element
+string vector built from a literal and a parameter, and a diagnostic
+with a literal message and one symbol parameter. Lean checks the parsed
+instructions, both immediate and object symbol tags, the string tag,
+and agreement with the entry for all related logical arguments.
+
+A string read must fit the initialized segment. The diagnostic stores
+one logical value in an eight-byte slot, checks the page bound, and
+requires the log import to read that slot without overlapping the message.
+This assumes that storing and reading back a related symbol word preserves
+its value. Host string allocation, vector operations and log requests
+follow their logical specifications. The observation is the request,
+not a guarantee that a network publishes diagnostics. The interpreter
+does not model arbitrary memory aliases, growth or multiple stores.
+
 ### Collection expressions
 
 The [collection checker](../lean/WasmData.lean) covers a single export

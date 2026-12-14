@@ -18,7 +18,7 @@ use types::ty;
 fn id(s: &str) -> String {
     s.replace('$', "ₘ")
 }
-fn quoted(s: &str) -> String {
+pub(crate) fn quoted(s: &str) -> String {
     let mut out = String::from("\"");
     for ch in s.chars() {
         match ch {
