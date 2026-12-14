@@ -8,9 +8,11 @@ structure Inputs where
   who : Address
   amount : Int
   hash : Soro.Bytes
+  locals : Nat → Int := fun _ => 0
 
 def number (p : Inputs) : WasmHost.Num → Int
   | .input => p.amount
+  | .slot i => p.locals i
   | .lit n => n.val
 
 def value (p : Inputs) : WasmHost.Value → Val
@@ -82,12 +84,30 @@ def load (p : Inputs) (k : Cell) (fallback : WasmHost.Num) : SoroM Int := do
     | _ => none)
   readM raw (pure (number p fallback))
 
+@ARITHMETIC@
+
+def term (p : Inputs) : Term → SoroM Int
+  | .num n => pure (number p n)
+  | .readOr k n => load p k n
+  | .bin op l r => do operate op (← term p l) (← term p r)
+
 def runList (p : Inputs) (tail : SoroM α) : List Effect → SoroM α
   | [] => tail
   | e::es => do perform p e; runList p tail es
 
+def helpers : List Op := @HELPERS@
+
+def initLocals (p : Inputs) (i : Nat) : List Stage → SoroM Inputs
+  | [] => pure p
+  | (es,t)::ts => do
+    let v ← runList p (term p t) es
+    let j := (lowerTerm helpers i t).1
+    initLocals {p with locals := fun k => if k = j then v else p.locals k} (j+1) ts
+
 def effects : List Effect := @EFFECTS@
-def code : List Instr := (effects.map request).flatMap emitRequest
+def terms : List Stage := @TERMS@
+def params : List WasmExpr.Bytes := @PARAMS@
+def code : List Instr := effectCode effects
 def wasm : WasmExpr.Bytes := @BYTES@
 def errorTable : List (WasmExpr.Bytes × Nat) := @ERRORS@
 def exitBlock : WasmHost.Exit := @EXIT@
@@ -102,41 +122,45 @@ def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
   | .unit => pure ()
 
 theorem binary :
-    wasm = WasmHost.binary @EXPORT@ @ARG_A@ @ARG_B@ @HASH@ errorTable code exitBlock ∧
+    wasm = WasmHost.binary @EXPORT@ params @HASH@ errorTable helpers terms code exitBlock ∧
+    decodeStages @HASH@ helpers params.length [] terms = some terms ∧
     schedule @HASH@ (symbols effects) code = some effects := by
-  constructor <;> decide +kernel
+  refine ⟨?_, ?_, ?_⟩ <;> decide +kernel
 
-def execute (who : Address) (x : @TYPE@) : SoroM @RESULT@ := do
+def execute @BINDERS@ : SoroM @RESULT@ := do
   @GUARD@
   modify fun s => {s with
     entry := "@FUNCTION@"
-    scope := [.text "Address" who, @SCOPE@]
+    scope := @SCOPE@
     pending := []
     active := if s.ancestors.isEmpty then [] else s.active}
-  let p : Inputs := @INPUTS@
+  let some stages := decodeStages @HASH@ helpers params.length [] terms | throw .decode
+  let p ← initLocals @INPUTS@ params.length stages
   let some calls := schedule @HASH@ (symbols effects) code | throw .decode
   runList p (returning p exitBlock) calls
 
-theorem actions (who : Address) (x : @TYPE@) :
-    entry_@FUNCTION@ who x = execute who x := by
+theorem actions @BINDERS@ :
+    entry_@FUNCTION@ @ARGS@ = execute @ARGS@ := by
   set_option linter.unusedSimpArgs false in
-    simp only [execute, binary.2]
+    simp only [execute, binary.2.1, binary.2.2]
     simp +decide only [entry_@FUNCTION@, f_@FUNCTION@, effects, runList, perform,
+      initLocals, terms, params, helpers, List.length_cons, List.length_nil, lowerTerm, term, operate, pure_bind,
       update, exitBlock, returning, ResultType, load, bind_assoc, bind_pure, lookup, mirror, number,
       guard_bind, throw_bind, failure, compareInt, location, value, List.map_cons, List.map_nil, Option.map_some, Option.map_none,
       ↓reduceIte, true_and, false_and] <;> (try simp only [bind_assoc]) <;> rfl
 
 -- Both the committed state and attempted observations matter on failure.
 theorem transfer :
-    wasm = WasmHost.binary @EXPORT@ @ARG_A@ @ARG_B@ @HASH@ errorTable code exitBlock ∧
+    wasm = WasmHost.binary @EXPORT@ params @HASH@ errorTable helpers terms code exitBlock ∧
+    decodeStages @HASH@ helpers params.length [] terms = some terms ∧
     schedule @HASH@ (symbols effects) code = some effects ∧
-    ∀ (s : State) (who : Address) (x : @TYPE@),
-      step (entry_@FUNCTION@ who x) s = step (execute who x) s ∧
-      SoroM.attempted (entry_@FUNCTION@ who x) s = SoroM.attempted (execute who x) s ∧
-      (∀ reason, (execute who x).run s = .error reason →
-        step (entry_@FUNCTION@ who x) s = (.error reason, s)) := by
-  refine ⟨binary.1, binary.2, ?_⟩
-  intro s who x
+    ∀ (s : State) @BINDERS@,
+      step (entry_@FUNCTION@ @ARGS@) s = step (execute @ARGS@) s ∧
+      SoroM.attempted (entry_@FUNCTION@ @ARGS@) s = SoroM.attempted (execute @ARGS@) s ∧
+      (∀ reason, (execute @ARGS@).run s = .error reason →
+        step (entry_@FUNCTION@ @ARGS@) s = (.error reason, s)) := by
+  refine ⟨binary.1, binary.2.1, binary.2.2, ?_⟩
+  intro s @ARGS@
   rw [actions]
   refine ⟨rfl, rfl, ?_⟩
   intro reason h

@@ -45,6 +45,17 @@ fn comparison(e: &Expr) -> Option<&'static str> {
     })
 }
 
+fn arithmetic(e: &Expr) -> Option<&'static str> {
+    Some(match e.op.as_str() {
+        "+" => ".add",
+        "-" => ".sub",
+        "*" => ".mul",
+        "/" => ".div",
+        "%" => ".rem",
+        _ => return None,
+    })
+}
+
 fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> Option<String> {
     if e.ty().as_str() != "u32" {
         return None;
@@ -54,14 +65,7 @@ fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> 
         (Kind::Value, []) if e.op == f.params[1].0 => Some(".second".into()),
         (Kind::Value, []) => Some(format!("(.lit ⟨{}, by decide⟩)", e.op.parse::<u32>().ok()?)),
         (Kind::Checked, [l, r]) => {
-            let op = match e.op.as_str() {
-                "+" => ".add",
-                "-" => ".sub",
-                "*" => ".mul",
-                "/" => ".div",
-                "%" => ".rem",
-                _ => return None,
-            };
+            let op = arithmetic(e)?;
             let l = expression(c, f, l, ops)?;
             let r = expression(c, f, r, ops)?;
             ops.push(op);
@@ -89,6 +93,16 @@ fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> 
         }
         _ => None,
     }
+}
+
+fn shared_ops(ops: &[&'static str]) -> Vec<&'static str> {
+    let mut helpers = vec![];
+    for (i, &op) in ops.iter().enumerate() {
+        if !helpers.contains(&op) && ops[i + 1..].contains(&op) {
+            helpers.push(op);
+        }
+    }
+    helpers
 }
 
 fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
@@ -143,12 +157,7 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
         definitions.push_str(&bodies[i]);
     }
     // Repeated operators become helpers in order of first use, postorder.
-    let mut helpers = vec![];
-    for (i, &op) in ops.iter().enumerate() {
-        if !helpers.contains(&op) && ops[i + 1..].contains(&op) {
-            helpers.push(op);
-        }
-    }
+    let helpers = shared_ops(&ops);
     Some(
         include_str!("../../../lean/ExprCertificate.lean.in")
             .replace("@CONTRACT@", &c.name)
@@ -217,6 +226,10 @@ pub(super) fn certificate(
         return Ok(None);
     };
     let model = crate::lean::shared(ir).map_err(err)?;
+    let bridge = bridge.replace(
+        "@ARITHMETIC@",
+        include_str!("../../../lean/ArithmeticBridge.lean.in"),
+    );
     prove(&model, semantics, &bridge).map(Some)
 }
 

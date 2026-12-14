@@ -11,18 +11,23 @@ fn small(s: &str) -> bool {
 struct Entry<'a> {
     contract: &'a Contract,
     f: &'a Func,
+    locals: std::collections::BTreeMap<String, usize>,
+    helpers: Vec<&'static str>,
 }
 
 impl Entry<'_> {
     fn principal(&self, e: &Expr) -> bool {
-        e.kind() == Kind::Value && e.op == self.f.params[0].0
+        e.kind() == Kind::Value && self.f.params.first().is_some_and(|p| e.op == p.0)
     }
 
     fn number(&self, e: &Expr) -> Option<String> {
         if e.kind() != Kind::Value || e.ty().as_str() != "u32" {
             return None;
         }
-        if e.op == self.f.params[1].0 {
+        if let Some(i) = self.locals.get(&e.op) {
+            return Some(format!("(.slot {i})"));
+        }
+        if self.f.params.get(1).is_some_and(|p| e.op == p.0) {
             return Some(".input".into());
         }
         Some(format!("(.lit ⟨{}, by decide⟩)", e.op.parse::<u32>().ok()?))
@@ -32,7 +37,10 @@ impl Entry<'_> {
         if self.principal(e) {
             return Some(".who".into());
         }
-        if e.kind() == Kind::Value && e.op == self.f.params[1].0 && e.ty().as_str() == "Bytes32" {
+        if e.kind() == Kind::Value
+            && self.f.params.get(1).is_some_and(|p| e.op == p.0)
+            && e.ty().as_str() == "Bytes32"
+        {
             return Some(".hash".into());
         }
         if let Some(s) = e.op.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
@@ -60,6 +68,28 @@ impl Entry<'_> {
             st.class,
             !indices.is_empty()
         ))
+    }
+
+    fn term(&self, e: &Expr, next: &mut usize) -> Option<String> {
+        if e.ty().as_str() != "u32" {
+            return None;
+        }
+        match (e.kind(), e.args.as_slice()) {
+            (Kind::Value, []) => Some(format!("(.num {})", self.number(e)?)),
+            (Kind::Default, [target, default]) => {
+                let cell = self.cell(target.op.trim_start_matches('#'), &target.args)?;
+                *next += 2;
+                Some(format!("(.readOr {cell} {})", self.number(default)?))
+            }
+            (Kind::Checked, [a, b]) => {
+                let l = self.term(a, next)?;
+                let r = self.term(b, next)?;
+                let op = super::arithmetic(e)?;
+                *next += usize::from(!self.helpers.contains(&op));
+                Some(format!("(.bin {op} {l} {r})"))
+            }
+            _ => None,
+        }
     }
 
     fn effect(&self, stmt: &Stmt) -> Option<String> {
@@ -148,9 +178,6 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     let [f] = c.functions.as_slice() else {
         return None;
     };
-    let [(a, first), (b, second)] = f.params.as_slice() else {
-        return None;
-    };
     if !f.public
         || f.imported
         || !valid_symbol(&c.name)
@@ -158,8 +185,11 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
         || !c.docs.is_empty()
         || !c.events.is_empty()
         || !c.modules.is_empty()
-        || first != "Address"
-        || !matches!(second.as_str(), "u32" | "Bytes32")
+        || f.params.len() > 2
+        || f.params.first().is_some_and(|p| p.1 != "Address")
+        || f.params
+            .get(1)
+            .is_some_and(|p| !matches!(p.1.as_str(), "u32" | "Bytes32"))
     {
         return None;
     }
@@ -202,12 +232,54 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             .ok()?;
         }
     }
-    let entry = Entry { contract: c, f };
+    fn collect(e: &Expr, ops: &mut Vec<&'static str>) {
+        for a in &e.args {
+            collect(a, ops);
+        }
+        if e.kind() == Kind::Checked
+            && let Some(op) = super::arithmetic(e)
+        {
+            ops.push(op);
+        }
+    }
+    let mut ops = Vec::new();
+    for s in &f.body {
+        if s.op == "let" {
+            for e in &s.args {
+                collect(e, &mut ops);
+            }
+        }
+    }
+    let mut entry = Entry {
+        contract: c,
+        f,
+        locals: Default::default(),
+        helpers: super::shared_ops(&ops),
+    };
+    let mut terms = Vec::new();
+    let mut next = f.params.len();
+    let mut effects = Vec::new();
+    let mut body = f.body.as_slice();
+    if let Some(i) = body.iter().rposition(|s| s.op == "let") {
+        for s in &body[..=i] {
+            if s.op == "let" {
+                let [e] = s.args.as_slice() else { return None };
+                let t = entry.term(e, &mut next)?;
+                terms.push(format!("([{}], {t})", effects.join(", ")));
+                effects.clear();
+                entry.locals.insert(s.name.clone(), next);
+                next += 1;
+            } else {
+                effects.push(entry.effect(s)?);
+            }
+        }
+        body = &body[i + 1..];
+    }
     let mut child = "throw .decode".to_string();
     let (stmts, exit, result) = match f.output.as_str() {
-        "void" => (f.body.as_slice(), ".unit".into(), "Unit"),
+        "void" => (body, ".unit".into(), "Unit"),
         "u32" => {
-            let (last, stmts) = f.body.split_last()?;
+            let (last, stmts) = body.split_last()?;
             let [ret] = last.args.as_slice() else {
                 return None;
             };
@@ -218,24 +290,36 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
         }
         _ => return None,
     };
-    let effects = stmts
-        .iter()
-        .map(|s| entry.effect(s))
-        .collect::<Option<Vec<_>>>()?;
-    let hash = second == "Bytes32";
-    let (ty, guard, scope, inputs) = if hash {
+    for s in stmts {
+        effects.push(entry.effect(s)?);
+    }
+    let params = f.params.iter().map(|p| p.0.as_bytes()).collect::<Vec<_>>();
+    let hash = f.params.get(1).is_some_and(|p| p.1 == "Bytes32");
+    let (binders, args, guard, scope, inputs) = if params.is_empty() {
+        ("", "", "", "[]", "{who := \"\", amount := 0, hash := []}")
+    } else if params.len() == 1 {
         (
-            "Soro.Bytes",
+            "(who : Address)",
+            "who",
+            "",
+            "[.text \"Address\" who]",
+            "{who := who, amount := 0, hash := []}",
+        )
+    } else if hash {
+        (
+            "(who : Address) (x : Soro.Bytes)",
+            "who x",
             "if x.length != 32 then throw .decode",
-            ".bytes \"Bytes\" x",
-            "⟨who, 0, x⟩",
+            "[.text \"Address\" who, .bytes \"Bytes\" x]",
+            "{who := who, amount := 0, hash := x}",
         )
     } else {
         (
-            "Int",
+            "(who : Address) (x : Int)",
+            "who x",
             "if !(inRange 32 false x) then throw .decode",
-            ".number \"u32\" x",
-            "⟨who, x, []⟩",
+            "[.text \"Address\" who, .number \"u32\" x]",
+            "{who := who, amount := x, hash := []}",
         )
     };
     Some(
@@ -251,10 +335,12 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             .replace("@CHILD@", &child)
             .replace("@BYTES@", &format!("{wasm:?}"))
             .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
-            .replace("@ARG_A@", &format!("{:?}", a.as_bytes()))
-            .replace("@ARG_B@", &format!("{:?}", b.as_bytes()))
+            .replace("@PARAMS@", &format!("{params:?}"))
+            .replace("@TERMS@", &format!("[{}]", terms.join(", ")))
+            .replace("@HELPERS@", &format!("[{}]", entry.helpers.join(", ")))
+            .replace("@BINDERS@", binders)
+            .replace("@ARGS@", args)
             .replace("@HASH@", if hash { "true" } else { "false" })
-            .replace("@TYPE@", ty)
             .replace("@RESULT@", result)
             .replace("@GUARD@", guard)
             .replace("@SCOPE@", scope)
