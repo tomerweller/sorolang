@@ -25,13 +25,17 @@ def checker(binary, source, relative):
     return "".join(f"import {name}\n" for name in imports) + proofs
 
 
-def baseline(source, script, mode=""):
+def baseline(source, script, model, mode=None):
     # Compare data only. Never treat the contents of a lock as Lean input.
     path = source.with_suffix(".spec.lock")
     lines = []
     # Retain sensitivity to proof-statement changes even when the Soro
     # shorthand is unchanged. Tactics and proof bodies are not part of it.
     digest = sha256()
+    # Native postconditions and invariants are defined in the model. Include
+    # their projections even when a getter's public name stays the same.
+    native = model.partition("\nnamespace Native\n")[2].partition("\nend Native\n")[0]
+    digest.update(native.encode())
     statement = False
     for line in script.splitlines():
         if line == "-- lock":
@@ -117,7 +121,7 @@ def verify(binary, source, root, mode):
     check = relative.with_suffix(".checked.lean")
     (root / check).write_text(script)
     compile_lean(root, check, quiet=True)
-    baseline(source, script, mode)
+    baseline(source, script, (root / relative.with_suffix(".lean")).read_text(), mode)
     if mode != "--infer":
         print(f"Checked {relative}")
 

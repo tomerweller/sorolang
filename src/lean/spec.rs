@@ -14,6 +14,7 @@ fn term(e: &Term) -> String {
             name,
             keys,
             default,
+            ..
         } => {
             let state = if *old { "s" } else { "t" };
             let mut read = format!("{state}.s_{}", id(name));

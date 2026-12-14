@@ -47,8 +47,6 @@ contract PausableToken {
         mint(to, amount) {
             ensures authorized(old(admin))
             ensures !old(paused())
-            ensures balance(to) == old(balance(to)) + amount
-            ensures total_supply() == old(total_supply()) + amount
         }
         transfer(from, to, amount) {
             ensures !old(paused())

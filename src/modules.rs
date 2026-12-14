@@ -154,6 +154,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
         for (n, mut st) in m.storage {
             let id = format!("${alias}_{n}");
+            st.path = format!("{alias}.{}", st.path);
             // Packages implementing an existing ledger schema can retain its keys.
             if !st.explicit_key {
                 st.key = format!("{alias}_{}", st.key);

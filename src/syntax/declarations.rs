@@ -528,8 +528,9 @@ impl Parser<'_> {
                     return Err((at, "duplicate storage name or key".into()));
                 }
                 c.storage.insert(
-                    name,
+                    name.clone(),
                     Storage {
+                        path: name,
                         explicit_key,
                         class: class as i64,
                         key,

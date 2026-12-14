@@ -1,0 +1,140 @@
+// Checked guarantees for standalone execution.
+spec PausableToken {
+    standard Fungible
+    invariant total_supply() >= 0 // Fungible
+
+    init(name: String, symbol: String, owner: Address, initial_supply: i128) {
+        on_failure rollback
+        partial // No inferred success guarantees.
+    }
+
+    mint(to: Address, amount: i128) {
+        on_failure rollback
+        ensures balance(to) == (old(balance(to)) + amount) // Fungible
+        ensures total_supply() == (old(total_supply()) + amount) // Fungible
+        ensures authorized(old(admin)) // explicit
+        ensures !old(paused()) // explicit
+    }
+
+    paused() -> bool {
+        on_failure rollback
+        ensures result == old(read_or(stopped, false))
+        ensures unchanged(token.balances)
+        ensures unchanged(token.grants)
+        ensures unchanged(token.metadata)
+        ensures unchanged(token.supply)
+        ensures unchanged(admin)
+        ensures unchanged(stopped)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
+    }
+
+    pause(caller: Address) {
+        on_failure rollback
+        ensures authorized(caller) for invocation
+        ensures old(present(admin))
+        ensures (caller == old(admin))
+        ensures !old(read_or(stopped, false))
+        ensures stopped == true
+        ensures unchanged(token.balances)
+        ensures unchanged(token.grants)
+        ensures unchanged(token.metadata)
+        ensures unchanged(token.supply)
+        ensures unchanged(admin)
+        ensures auth_count() == 1
+        ensures external_calls() == 0
+    }
+
+    unpause(caller: Address) {
+        on_failure rollback
+        ensures authorized(caller) for invocation
+        ensures old(present(admin))
+        ensures (caller == old(admin))
+        ensures old(read_or(stopped, false))
+        ensures stopped == false
+        ensures unchanged(token.balances)
+        ensures unchanged(token.grants)
+        ensures unchanged(token.metadata)
+        ensures unchanged(token.supply)
+        ensures unchanged(admin)
+        ensures auth_count() == 1
+        ensures external_calls() == 0
+    }
+
+    decimals() -> u32 {
+        on_failure rollback
+        partial // No inferred success guarantees.
+    }
+
+    name() -> String {
+        on_failure rollback
+        partial // No inferred success guarantees.
+    }
+
+    symbol() -> String {
+        on_failure rollback
+        partial // No inferred success guarantees.
+    }
+
+    total_supply() -> i128 {
+        on_failure rollback
+        ensures result == old(read_or(token.supply, 0))
+        ensures unchanged(token.balances)
+        ensures unchanged(token.grants)
+        ensures unchanged(token.metadata)
+        ensures unchanged(token.supply)
+        ensures unchanged(admin)
+        ensures unchanged(stopped)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
+    }
+
+    balance(account: Address) -> i128 {
+        on_failure rollback
+        ensures result == old(read_or(token.balances[account], 0))
+        ensures unchanged(token.balances)
+        ensures unchanged(token.grants)
+        ensures unchanged(token.metadata)
+        ensures unchanged(token.supply)
+        ensures unchanged(admin)
+        ensures unchanged(stopped)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
+    }
+
+    allowance(owner: Address, spender: Address) -> i128 {
+        on_failure rollback
+        partial // No inferred success guarantees.
+    }
+
+    approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+        on_failure rollback
+        partial // No inferred success guarantees.
+    }
+
+    transfer(from: Address, to: MuxedAddress, amount: i128) {
+        on_failure rollback
+        ensures authorized(from) // Fungible
+        ensures total_supply() == old(total_supply()) // Fungible
+        ensures !old(paused()) // explicit
+    }
+
+    transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+        on_failure rollback
+        partial // No inferred success guarantees.
+    }
+
+    burn(from: Address, amount: i128) {
+        on_failure rollback
+        partial // No inferred success guarantees.
+    }
+
+    burn_from(spender: Address, from: Address, amount: i128) {
+        on_failure rollback
+        partial // No inferred success guarantees.
+    }
+}
+// obligations: sha256:2749a6c9c9bdec34ff16c52e6413faacb822437d7d34b84dbd90e09078bc1ed9

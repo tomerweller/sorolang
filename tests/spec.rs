@@ -30,6 +30,31 @@ fn specifications_are_erased() {
 }
 
 #[test]
+fn mint_obligations_follow_the_public_api_not_the_credited_amount() {
+    let token = include_str!("../examples/openzeppelin/fungible_pausable/fungible_pausable.soro");
+    let plain = format!("{}}}", token.split_once("    spec {").unwrap().0);
+    let model = |src: &str| {
+        let lean = soro::Source::new(src, Path::new("."))
+            .emit_shared_lean()
+            .unwrap();
+        lean.split_once("def post_mint :")
+            .unwrap()
+            .1
+            .split_once("\ndef ")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    let expected = model(&plain);
+    assert!(expected.contains("balances v_to") && expected.contains("supply"));
+    assert!(!expected.contains("s_admin") && !expected.contains("s_stopped"));
+    let extra = plain.replace("token.issue(to, amount)", "token.issue(to, amount + 1i128)");
+    assert_eq!(model(&extra), expected);
+    let combined = model(token);
+    assert!(combined.contains("s_admin") && combined.contains("s_stopped"));
+}
+
+#[test]
 fn reject_invalid_observations_before_emission() {
     for clause in [
         "authorized(value)",

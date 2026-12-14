@@ -34,6 +34,7 @@ pub enum Term {
     Read {
         old: bool,
         name: String,
+        getter: Option<String>,
         keys: Vec<Term>,
         default: Option<Box<Term>>,
     },
@@ -94,6 +95,7 @@ impl Context<'_> {
             Term::Read {
                 old,
                 name: name.into(),
+                getter: None,
                 keys,
                 default,
             },
@@ -141,13 +143,17 @@ impl Context<'_> {
         {
             return Err(bad());
         }
-        self.read(
+        let (ty, mut read) = self.read(
             e.at,
             old,
             target.op.trim_start_matches('#'),
             &e.args,
             Some(fallback),
-        )
+        )?;
+        if let Term::Read { getter, .. } = &mut read {
+            *getter = Some(name.into());
+        }
+        Ok((ty, read))
     }
 
     fn expr(&self, e: &Expr, old: bool) -> Result<(Sort, Term)> {
@@ -280,6 +286,57 @@ fn fungible(c: &Contract, checked: &mut Checked) {
             Term::Authorized(Box::new(Term::Param(from.clone())), false),
             Term::Binary("==".into(), after, before),
         ]);
+
+    // Minting is an optional extension, not part of SEP-41. Select its
+    // obligations by the public API, independently of what the body credits.
+    let Some(mint) = c
+        .functions
+        .iter()
+        .find(|f| f.public && f.name == "mint" && f.output == "void")
+    else {
+        return;
+    };
+    let [(to, recipient_ty), (amount, amount_ty)] = mint.params.as_slice() else {
+        return;
+    };
+    if recipient_ty != "Address"
+        || amount_ty != "i128"
+        || !c.functions.iter().any(|f| {
+            f.name == "balance"
+                && f.output == "i128"
+                && matches!(f.params.as_slice(), [(_, t)] if t == "Address")
+        })
+    {
+        return;
+    }
+    let ctx = Context {
+        contract: c,
+        method: Some(mint),
+    };
+    let balance = Expr {
+        op: "@balance".into(),
+        args: vec![Expr {
+            op: to.clone(),
+            args: vec![],
+            at: mint.at,
+            info: None,
+        }],
+        at: mint.at,
+        info: None,
+    };
+    let credit = |view: &Expr| {
+        let before = ctx.expect(view, true, Sort::Int).ok()?;
+        let after = ctx.expect(view, false, Sort::Int).ok()?;
+        let sum = Term::Binary(
+            "+".into(),
+            Box::new(before),
+            Box::new(Term::Param(amount.clone())),
+        );
+        Some(Term::Binary("==".into(), Box::new(after), Box::new(sum)))
+    };
+    if let (Some(balance), Some(supply)) = (credit(&balance), credit(&getter)) {
+        checked.methods.insert("mint".into(), vec![balance, supply]);
+    }
 }
 
 pub fn check(c: &Contract) -> Result<Checked> {

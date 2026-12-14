@@ -43,12 +43,13 @@ Read the additional lock notation as follows:
   covers the full invocation; a tuple lists scoped arguments. Counts refer
   to the current call's local log. `external_calls() == 0` means no external
   dispatch appears in its trace.
-* `partial` marks missing automatic success coverage. `standard Fungible`
-  identifies the additional token requirements described below.
+* `partial` marks methods without an automatic success summary or a checked
+  method postcondition. Contract invariants still apply. `// Fungible` marks
+  standard requirements and `// explicit` marks clauses from the source.
 
 These report forms extend the smaller set of expressions accepted in a
 handwritten `spec` block. The final checksum covers the underlying inferred
-theorem statements, so a change can trigger review even if the shorthand stays
+theorem statements and native propositions, so a change can trigger review even if the shorthand stays
 the same. To inspect the proof code, use `soro emit-lean main.soro --proofs`.
 
 Review the statements before saving. An implementation that adds an extra unit
@@ -129,10 +130,16 @@ authorization records automatically without assuming honest tokens. Settlement
 needs the [companion's token laws](../examples/swap/swap.spec.lean).
 For fresh deployments exporting the `SEP41` group with a compatible transfer
 and observable `total_supply`, Soro generates obligations for sender
-authorization, transfer supply preservation and nonnegative supply. These
-are requirements, never assumed token laws or a full SEP-41 conformance test.
+authorization, transfer supply preservation and nonnegative supply. When the
+contract also exposes `mint(Address, i128)` returning no value and an observable
+`balance(Address) -> i128`, the fungible profile requires a successful mint to
+increase both the recipient balance and supply by the requested amount.
+This is an optional mint extension, not a SEP-41 requirement. The public
+signature selects the obligations independently of the mint implementation.
 The [pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.soro)
-adds mint and pause-policy requirements. Its ledger proofs discharge the two
+specifies only administrator authorization and pause policy. Its
+[lock](../examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lock)
+shows these alongside the accounting requirements. Its ledger proofs discharge the two
 combined method specifications, initialization and fifteen preservation
 obligations. Pause, unpause and simple getter summaries are inferred directly.
 

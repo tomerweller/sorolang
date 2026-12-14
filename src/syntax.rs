@@ -217,6 +217,7 @@ impl Schema {
 
 #[derive(Clone)]
 pub struct Storage {
+    pub path: String,
     pub explicit_key: bool,
     pub key: String,
     pub class: i64,

@@ -154,6 +154,7 @@ impl Summary {
         keys: &[Expr],
     ) -> Option<(String, String, Option<Value>)> {
         let access = format!("s.s_{}", id(field));
+        let field = c.storage.get(field)?.path.as_str();
         match keys {
             [] => Some((access, field.into(), None)),
             [k] if typ(k) == "Address" => {
@@ -231,7 +232,7 @@ impl Summary {
                     );
                     if let Some(k) = key {
                         self.fact(
-                            format!("unchanged_except({n}, {})", k.text),
+                            format!("unchanged_except({}, {})", c.storage[n].path, k.text),
                             format!(
                                 "(∀ other, other ≠ {} → t.s_{} other = s.s_{} other)",
                                 k.lean,
@@ -333,7 +334,7 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
     for n in c.storage.keys() {
         if summary.write.as_ref() != Some(n) {
             summary.fact(
-                format!("unchanged({n})"),
+                format!("unchanged({})", c.storage[n].path),
                 format!("t.s_{} = s.s_{}", id(n), id(n)),
             );
         }
@@ -387,6 +388,7 @@ fn invariants(c: &Contract, entries: &[(&Func, Option<Summary>)], out: &mut Stri
         } else {
             " (account : Address)"
         };
+        let field = &c.storage[field].path;
         let invariant = if key.is_empty() {
             format!("read_or({field}, 0) >= 0")
         } else {
@@ -405,19 +407,93 @@ fn invariants(c: &Contract, entries: &[(&Func, Option<Summary>)], out: &mut Stri
     fields
 }
 
+// Render the same checked terms as the proof generator. Getter names keep
+// module-private storage out of the public accounting requirements.
+fn requirement(term: &Term, nested: bool) -> String {
+    match term {
+        Term::Literal(x) | Term::Param(x) => x.clone(),
+        Term::Result => "result".into(),
+        Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
+        Term::Unary(op, x) => format!(
+            "{}{}",
+            if op == "!" { "!" } else { "-" },
+            requirement(x, true)
+        ),
+        Term::Binary(op, x, y) => {
+            let text = format!("{} {op} {}", requirement(x, true), requirement(y, true));
+            if nested { format!("({text})") } else { text }
+        }
+        Term::Read {
+            old,
+            name,
+            getter,
+            keys,
+            default,
+        } => {
+            let args = keys
+                .iter()
+                .map(|k| requirement(k, false))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let read = if let Some(getter) = getter {
+                format!("{getter}({args})")
+            } else {
+                let field = if keys.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{name}[{args}]")
+                };
+                match default {
+                    Some(d) => format!("read_or({field}, {})", requirement(d, false)),
+                    None => field,
+                }
+            };
+            if *old { format!("old({read})") } else { read }
+        }
+    }
+}
+
+fn requirements(out: &mut String, prefix: &str, terms: &[Term], explicit: usize) {
+    // Standard clauses precede the source clauses in spec::check.
+    for (i, term) in terms.iter().enumerate() {
+        let origin = if i < terms.len() - explicit {
+            "Fungible"
+        } else {
+            "explicit"
+        };
+        writeln!(
+            out,
+            "-- lock     {prefix} {} // {origin}",
+            requirement(term, false)
+        )
+        .unwrap();
+    }
+}
+
 // Emit the review surface alongside its proof, so both always describe the
 // same checked IR. Lock-only clauses are data, never executable input.
 pub(super) fn emit(ir: &Typed, defs: &str, out: &mut String) -> Result<()> {
     let c = &ir.contract;
     writeln!(
         out,
-        "-- lock // Inferred guarantees for standalone execution.\n-- lock spec {} {{",
+        "-- lock // {} guarantees for standalone execution.\n-- lock spec {} {{",
+        if c.spec.is_some() || ir.spec.fungible {
+            "Checked"
+        } else {
+            "Inferred"
+        },
         c.name
     )
     .unwrap();
     if ir.spec.fungible {
         out.push_str("-- lock     standard Fungible\n");
     }
+    requirements(
+        out,
+        "invariant",
+        &ir.spec.invariants,
+        c.spec.as_ref().map_or(0, |s| s.invariants.len()),
+    );
     let entries = c
         .functions
         .iter()
@@ -447,10 +523,20 @@ pub(super) fn emit(ir: &Typed, defs: &str, out: &mut String) -> Result<()> {
         };
         writeln!(out,"-- lock\n-- lock     {method}({params}){result} {{\n-- lock         on_failure rollback").unwrap();
         writeln!(out,"theorem rollback_{name} (s : State){p} (reason : Failure)\n    (failed : {call}.run s = .error reason) : (step {call} s).2 = s := by\n  simp [step, failed]\n#eval checkNative ``rollback_{name}").unwrap();
+        let post = ir.spec.methods.get(&f.name);
+        if let Some(terms) = post {
+            let explicit = c
+                .spec
+                .as_ref()
+                .and_then(|s| s.methods.get(&f.name))
+                .map_or(0, |(_, _, xs)| xs.len());
+            requirements(out, "    ensures", terms, explicit);
+        }
         let Some(summary) = summary else {
-            out.push_str(
-                "-- lock         partial // No inferred success guarantees.\n-- lock     }\n",
-            );
+            if post.is_none() {
+                out.push_str("-- lock         partial // No inferred success guarantees.\n");
+            }
+            out.push_str("-- lock     }\n");
             continue;
         };
         if let Some(first) = f.body.first()
