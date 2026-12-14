@@ -76,6 +76,7 @@ jobs:
                   ".github/workflows/ci.yml",
                   "conformance/RESULTS.md",
                   "conformance/benchmarks.json",
+                  "conformance/build_times.json",
                   "conformance/status.json",
                   "docs/public/soroban-examples-LICENSE.txt",
               }:
@@ -386,7 +387,7 @@ jobs:
           cat target/replay-stellar.log target/replay-oz.log > target/replay.log
           python3 conformance/status.py target/replay.log
       - name: Check benchmark snapshots
-        run: git diff --exit-code -- README.md conformance/status.json
+        run: git diff --exit-code -- README.md conformance/README.md conformance/status.json
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |

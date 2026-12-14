@@ -8,6 +8,15 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "target/reference"
+# These examples add Soro entry points beyond the pinned SDK contract.
+EXTRA_EXPORTS = {"auth", "examples/rwa/identity-registry"}
+
+
+def exports(path):
+    wat = subprocess.check_output(["wasm-tools", "print", path], text=True)
+    return set(re.findall(r'\(export "([^"]+)" \(func\b', wat))
+
+
 STELLAR_MODULES = """increment auth hello_world custom_types events errors ttl cross_contract/contract_a
 cross_contract/contract_b atomic_swap token timelock atomic_multiswap liquidity_pool
 deployer/contract deployer/deployer upgradeable_contract/old_contract
@@ -87,6 +96,10 @@ def source_size(paths):
         text = path.read_text()
         if path.suffix == ".rs":
             text = re.split(r"#\[cfg\(test\)\]\s*(?:pub )?mod tests? \{", text)[0]
+            # Test-only imports and the token's raw allowance helper are not
+            # in the deployed SDK contract. Match their pinned indentation.
+            text = re.sub(r"(?m)^ *#\[cfg\(test\)\]\s*(?:pub )?use [^;]+;", "", text)
+            text = re.sub(r"(?ms)^    #\[cfg\(test\)\]\s*pub fn get_allowance\(.*?^    \}", "", text)
         # Preserve quoted URLs and comment markers inside strings.
         text = re.sub(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/',
                       lambda m: m[0] if m[0].startswith('"') else " ", text, flags=re.S)

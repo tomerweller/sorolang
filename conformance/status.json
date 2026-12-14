@@ -16,10 +16,6 @@
       1062,
       1634
     ],
-    "auth": [
-      435,
-      932
-    ],
     "bls_signature": [
       1072,
       4406
@@ -145,7 +141,7 @@
       3005
     ],
     "token": [
-      4990,
+      4676,
       6788
     ],
     "ttl": [
@@ -340,10 +336,6 @@
       3811,
       10589
     ],
-    "examples/rwa/identity-registry": [
-      14250,
-      18575
-    ],
     "examples/rwa/identity-verifier": [
       8556,
       19621
@@ -413,10 +405,6 @@
     "atomic_swap": [
       19,
       51
-    ],
-    "auth": [
-      12,
-      19
     ],
     "bls_signature": [
       22,
@@ -543,8 +531,8 @@
       88
     ],
     "token": [
-      121,
-      308
+      118,
+      302
     ],
     "ttl": [
       13,
@@ -738,10 +726,6 @@
       7,
       35
     ],
-    "examples/rwa/identity-registry": [
-      15,
-      116
-    ],
     "examples/rwa/identity-verifier": [
       14,
       54
@@ -784,7 +768,7 @@
     ],
     "blend/backstop": [
       436,
-      1411
+      1410
     ],
     "blend/factory": [
       37,
@@ -3305,36 +3289,36 @@
       463846
     ],
     "privacy-pools/contract \u00b7 get_commitments": [
-      289196,
-      465418
+      289052,
+      465706
     ],
     "privacy-pools/contract \u00b7 get_nullifiers": [
-      294651,
-      471305
+      294795,
+      471161
     ],
     "privacy-pools/contract \u00b7 get_balance": [
-      616249,
-      791530
+      613849,
+      788842
     ],
     "privacy-pools/contract \u00b7 deposit": [
-      42908469,
-      45180022
+      42906357,
+      45177622
     ],
     "privacy-pools/contract \u00b7 set_association_root": [
-      332631,
-      506884
+      332487,
+      507172
     ],
     "privacy-pools/contract \u00b7 withdraw": [
-      55447124,
-      55754304
+      55442228,
+      55750128
     ],
     "privacy-pools/contract \u00b7 get_association_root": [
       288009,
       462939
     ],
     "privacy-pools/contract \u00b7 has_association_set": [
-      293635,
-      468745
+      293491,
+      469033
     ],
     "simple_account \u00b7 __check_auth": [
       873021,
@@ -3365,39 +3349,39 @@
       593234
     ],
     "token \u00b7 mint": [
-      383764,
+      381364,
       476517
     ],
     "token \u00b7 balance": [
-      320063,
+      317663,
       402045
     ],
     "token \u00b7 approve": [
-      375370,
+      372970,
       457118
     ],
     "token \u00b7 allowance": [
-      331780,
+      329380,
       421748
     ],
     "token \u00b7 transfer": [
-      469419,
+      467019,
       561919
     ],
     "token \u00b7 transfer_from": [
-      478036,
+      475636,
       555646
     ],
     "token \u00b7 set_admin": [
-      354813,
+      352413,
       449520
     ],
     "token \u00b7 burn_from": [
-      470560,
+      468160,
       565520
     ],
     "token \u00b7 burn": [
-      395205,
+      392805,
       487676
     ],
     "ttl \u00b7 setup": [

@@ -1,6 +1,7 @@
 ---
 import { Tabs, TabItem, Code } from '@astrojs/starlight/components';
 import { examples, lines, modules, operations, revision } from '../../../conformance/benchmarks.json';
+import { ms } from '../../../conformance/build_times.json';
 import { readFileSync } from 'node:fs';
 import { names, labels, change, percent, number } from './benchmarks';
 
@@ -18,7 +19,7 @@ const upstream = `https://github.com/stellar/soroban-examples/tree/${revision}`;
     ).join('\n');
     const calls: Record<string, typeof operations.increment.last> = operations[key];
     const measures = {
-      modules: modules[key], lines: lines[key],
+      rebuild: ms[key], modules: modules[key], lines: lines[key],
       ...calls[operation],
     };
     return <TabItem label={names[key]}>

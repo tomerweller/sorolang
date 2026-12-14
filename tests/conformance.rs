@@ -196,6 +196,8 @@ fn basic(case: &str, rust: bool) -> String {
             ] {
                 invoke!(e, id, op, ());
             }
+            // The storage probe below replaces the last invocation's meter.
+            meter(&e, case, "extend_temporary", rust, bytes.len());
             let k = (Symbol::new(&e, "MyKey"),);
             results.push(e.as_contract(&id, || {
                 format!(
@@ -214,7 +216,9 @@ fn basic(case: &str, rust: bool) -> String {
         }
         _ => unreachable!(),
     }
-    meter(&e, case, "last", rust, bytes.len());
+    if case != "ttl" {
+        meter(&e, case, "last", rust, bytes.len());
+    }
     format!("{results:?} {}", contract_state(&e, &id))
 }
 
@@ -286,7 +290,12 @@ fn trading(case: &str, rust: bool) -> String {
                 ];
                 invoke!(e, id, "multi_swap", (), &market, &x, &y, asks, bids);
             }
-            meter(&e, case, "swap", rust, bytes.len());
+            let method = if case == "atomic_swap" {
+                "swap"
+            } else {
+                "multi_swap"
+            };
+            meter(&e, case, method, rust, bytes.len());
             values = format!("{:?} {}", e.events().all().events(), auth_log(&e));
             assert_eq!((tx.balance(&b), ty.balance(&a)), (950, 4500));
         }

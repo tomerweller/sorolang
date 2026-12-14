@@ -68,14 +68,11 @@ fn measure(
         test.h.set_invocation_resource_limits(None).map_err(err)?;
     }
     for check in checks {
-        // Optimized SDK logging is compiled out. The SDK token only
-        // exposes allowance(), not the test's raw storage accessor.
+        // Optimized SDK logging is compiled out.
         if check.op == "assert"
             && check.args[0].op == "=="
-            && matches!(
-                (case, check.args[0].args[0].op.as_str()),
-                ("logging", "@env::logs") | ("token", "@get_allowance")
-            )
+            && case == "logging"
+            && check.args[0].args[0].op == "@env::logs"
         {
             continue;
         }

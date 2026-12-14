@@ -73,7 +73,7 @@ test "token::test::test_zero_allowance" {
     assert transfer_from(env::address(2), env::address(3), env::address(2), 0i128) == unit
     assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'transfer_from', env::vec(env::address(2), env::address(3), env::address(2), 0i128), env::vec())))
     assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(3), env::address(2)), env::map('amount', 0i128)))
-    assert get_allowance(env::address(3), env::address(2)) == unit
+    assert !env::has('Temporary', env::vec('Allowance', env::map('from', env::address(3), 'spender', env::address(2))))
 }
 
 test "token::test::transfer_from_insufficient_allowance" {
