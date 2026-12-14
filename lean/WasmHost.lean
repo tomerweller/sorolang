@@ -122,6 +122,7 @@ inductive Effect where
   | scoped (args : List Value)
   | write (k : Cell) (n : Num)
   | writeI32 (k : Cell) (bits : Fin (2^32))
+  | writeAddress (k : Cell)
   | remove (k : Cell)
   | extend (k : Cell) (threshold target : Num)
   | instanceTTL (threshold target : Num)
@@ -135,6 +136,7 @@ def request : Effect → Request
   | .scoped xs => .host .scoped [.scalar .principal, .vector (xs.map Value.atom)]
   | .write k v => .host .write [k.arg, .scalar v.atom, .scalar (.word k.durability)]
   | .writeI32 k v => .host .write [k.arg, .scalar (.word (v.val * 2^32 + 5)), .scalar (.word k.durability)]
+  | .writeAddress k => .host .write [k.arg,.scalar .principal,.scalar (.word k.durability)]
   | .remove k => .host .remove [k.arg, .scalar (.word k.durability)]
   | .extend k a b => .host .extend [k.arg, .scalar (.word k.durability), .scalar a.atom, .scalar b.atom]
   | .instanceTTL a b => .host .instanceTTL [.scalar a.atom, .scalar b.atom]
@@ -149,7 +151,7 @@ def symbols (es : List Effect) : List String :=
   let names := fun (vs : List Value) => vs.filterMap fun v =>
     match v with | .sym s => some s | _ => none
   es.flatMap fun e => match e with
-    | .write k _ | .writeI32 k _ | .remove k | .extend k _ _ => [k.key]
+    | .write k _ | .writeI32 k _ | .writeAddress k | .remove k | .extend k _ _ => [k.key]
     | .event ts v => names (v::ts)
     | .scoped xs => names xs
     | _ => []
@@ -179,6 +181,7 @@ def decodeCell (dict : List String) (d : Nat) : Arg → Option Cell
 
 def decodeWrite (hash : Bool) (k : Cell) (v : Atom) : Option Effect :=
   match v with
+  | .principal => some (.writeAddress k)
   | .word w =>
     if h : w / 2^32 < 2^32 ∧ w % 2^32 = 5 then some (.writeI32 k ⟨w / 2^32,h.1⟩)
     else Effect.write k <$> decodeNum hash v
@@ -227,15 +230,17 @@ def validateU32 : Bytes := [167,65,4,71,4,64,0,11]
 
 -- Unboxed address handles are related to the same logical principal
 -- through the host object table. Length checking for Bytes32 is a host call.
+def hashSlot (count : Nat) := min 1 (count - 1)
+
 def numericSlots (count : Nat) (address hash : Bool) : List Nat :=
-  (List.range count).filter fun i => !(address && i == 0 || hash && i == 1)
+  (List.range count).filter fun i => !(address && i == 0 || hash && i == hashSlot count)
 
 def guards (count : Nat) (address hash bytes boolean : Bool) : List Instr :=
   (List.range count).flatMap fun i =>
     if address && i == 0 then [.load .principal, .checkTag 77]
     else if bytes && i == 0 then [.loadBytes, .checkTag 72]
     else if boolean && i == 0 then [.load (.slot 0), .checkBool]
-    else if hash && i == 1 then [.load .argument, .call .length, .load (.word (pack 32)), .checkLength]
+    else if hash && i == hashSlot count then [.load (.slot i), .call .length, .load (.word (pack 32)), .checkLength]
     else [.load (.slot i), .checkU32]
 
 -- Fixed return blocks: has/get with a lazy fallback, or an ordinary
@@ -247,6 +252,7 @@ def readBlock (i : Nat) (k : Cell) (check : Instr := .checkU32) : List Instr :=
 
 inductive Flow where
   | done
+  | authStored (k : Cell) (err : Option Nat) (migration : Option Cell) (rest : Flow)
   | boolWrite (k : Cell) (rest : Flow)
   | actions (es : List Effect) (rest : Flow)
   | save (dest : Nat) (t : Term) (rest : Flow)
@@ -345,8 +351,19 @@ def recoverTerm (readers : Readers) (hash : Bool) (hs : List Op) (live : List Na
   guard (dest == j)
   return (dest,v)
 
+def storedAuth (i : Nat) (k : Cell) (err : Option Nat) (migration : Option Cell) :=
+  readBlock i k (.checkTag 77) ++ [.abort err,.endIf,.save (i+2),.load (.slot (i+2)),.call .auth,.drop] ++
+  match migration with
+  | none => []
+  | some dest =>
+    argument dest.arg ++ readBlock (i+3) dest (.checkTag 77) ++
+      [.load (.slot (i+2)),.endIf,.load (.word dest.durability),.call .write,.drop]
+
 def bindings (hs : List Op) : Nat → Flow → Nat × List Instr
   | i, .done => (i, [])
+  | i, .authStored k err dest rest =>
+    let (j,c) := bindings hs (i + if dest.isSome then 5 else 3) rest
+    (j,storedAuth i k err dest ++ c)
   | i, .boolWrite k rest =>
     let (j,c) := bindings hs i rest
     (j, argument k.arg ++ [.load (.slot 0),.load (.word k.durability),.call .write,.drop] ++ c)
@@ -477,7 +494,7 @@ def readers (entries : List Entry) : Readers := fun j => do
 def Flow.returns : Flow → Bool
   | .done => false
   | .early _ => true
-  | .save _ _ r | .actions _ r | .boolWrite _ r => r.returns
+  | .save _ _ r | .actions _ r | .boolWrite _ r | .authStored _ _ _ r => r.returns
   | .branch _ _ _ _ t f r => (t.returns && f.returns) || r.returns
 
 def docBytes (doc : Bytes) : Bytes :=
@@ -509,7 +526,7 @@ def Entry.spec (e : Entry) : Bytes :=
         if e.address && i == 0 then [0,0,0,19]
         else if e.bytes && i == 0 then [0,0,0,14]
         else if e.boolean && i == 0 then [0,0,0,1]
-        else if e.hash && i == 1 then [0,0,3,238,0,0,0,32] else [0,0,0,4]) ++ result
+        else if e.hash && i == hashSlot e.params.length then [0,0,3,238,0,0,0,32] else [0,0,0,4]) ++ result
 
 def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent) : Bytes :=
   [0,30,17,99,111,110,116,114,97,99,116,101,110,118,109,101,116,97,118,48,
@@ -540,6 +557,7 @@ def Entry.body (hs : List Op) (e : Entry) : Nat × List Instr :=
   let start := if e.exported then guards count e.address e.hash e.bytes e.boolean else []
   let program := (init ++ tail).flatMap fun instr => match instr with
     | .readBlock j k => readBlock j k
+    | .load .argument => [.load (.slot (hashSlot count))]
     | _ => [instr]
   (endSlot - count, fuse (start ++ program))
 
@@ -634,6 +652,7 @@ structure Context where
   hash : Bool
   bytes : Bool
   boolean : Bool
+  hashIndex : Nat
 
 -- The instruction count is a decreasing bound, not a host budget.
 -- Dispatch on decoded opcodes, consume exactly the import's arguments
@@ -643,7 +662,7 @@ def requests (ctx : Context) (live : List Nat) :
   | _, [], [] => some []
   | fuel+1, (32,i)::c, s => do
     let a ← if ctx.address && i == 0 then some Atom.principal
-      else if ctx.hash && i == 1 then some .argument
+      else if ctx.hash && i == ctx.hashIndex then some .argument
       else if live.contains i then some (.slot i) else none
     requests ctx live fuel c (.scalar a :: s)
   | fuel+1, (66,w)::c, s => requests ctx live fuel c (.scalar (.word w)::s)
@@ -796,6 +815,10 @@ def readTerm (ctx : Context) (live : List Nat) (i : Nat) (t : Term) (code : Ops)
 def decodeFlow (ctx : Context) :
     Nat → List Nat → Flow → Ops → Option (Nat × List Nat × Flow × Ops)
   | i, live, .done, c => some (i,live,.done,c)
+  | i, live, .authStored k err dest rest, c => do
+    let c ← consume (ctx.project (storedAuth i k err dest)) c
+    let (j,ls,r,c) ← decodeFlow ctx (i + if dest.isSome then 5 else 3) live rest c
+    return (j,ls,.authStored k err dest r,c)
   | i, live, .boolWrite k rest, (66,key)::(32,0)::(66,d)::(16,h)::(26,0)::c => do
     guard (ctx.boolean && ctx.imports[h]? == some .write && symbol k.key == key)
     let (j,ls,r,c) ← decodeFlow ctx i live rest c
@@ -865,7 +888,7 @@ def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
     (index : Nat) : Option (Flow × Exit) := do
   let e ← entries[index]?
   let imports ← m.imports.mapM resolveImport
-  let ctx : Context := ⟨imports,entries,hs,e.address,e.hash,e.bytes,e.boolean⟩
+  let ctx : Context := ⟨imports,entries,hs,e.address,e.hash,e.bytes,e.boolean,hashSlot e.params.length⟩
   let (locals,raw) ← m.bodies[index]?
   let n := e.params.length
   guard (m.arities[index]? == some n)

@@ -48,6 +48,15 @@ def failure : Option Nat → Failure
   | none => .trap
   | some n => @FAILURE@ .decode
 
+def storedAddress (p : Inputs) (k : Cell) (fallback : SoroM Address) : SoroM Address := do
+  let raw ← storageRead (location p k) (fun s => @ADDRESS_LOOKUP@ none) false
+    (some fun v => match v with | .text "Address" a => some a | _ => none)
+  readM raw fallback
+
+def writeAddress (p : Inputs) (k : Cell) (v : Address) : SoroM Unit := do
+  storageWrite (location p k) (some (.text "Address" v))
+  modify fun s => @ADDRESS_MIRROR@ s
+
 def compareInt (c : WasmExpr.Cmp) (x y : Int) : Bool :=
   match c with
   | .eq => x == y
@@ -80,6 +89,7 @@ def perform (p : Inputs) : Effect → SoroM Unit
   | .auth => do authorize p.who false (← get).scope
   | .scoped xs => authorize p.who true (xs.map (value p))
   | .write k n => update p k (some (number p n))
+  | .writeAddress k => writeAddress p k p.who
   | .writeI32 k bits => do
     let n := Int.bmod bits.val (2^32)
     storageWrite (location p k) (some (.number "i32" n))
@@ -160,6 +170,12 @@ def helpers : List Op := @HELPERS@
 
 def runFlow (early : Int → SoroM α) (p : Inputs) : Flow → (Inputs → SoroM α) → SoroM α
   | .done, k => k p
+  | .authStored cell err dest rest, k => do
+    let a ← storedAddress p cell (throw (failure err))
+    authorize a false (← get).scope
+    if let some target := dest then
+      writeAddress p target (← storedAddress p target (pure a))
+    runFlow early p rest k
   | .boolWrite cell rest, k => do writeFlag p cell; runFlow early p rest k
   | .actions es rest, k => runList p (runFlow early p rest k) es
   | .save j t rest, k => do
@@ -233,7 +249,8 @@ theorem actions @BINDERS@ :
     simp only [execute, decoded]
     simp +decide only [@UNFOLD@, flow, runFlow, runList, perform,
       choose_bind, ite_bind, term, operate, pure_bind,
-      update, exitBlock, returning, child, ResultType, load, readFlag, writeFlag, bind_assoc, bind_pure, lookup, mirror, number,
+      update, exitBlock, returning, child, ResultType, load, readFlag, writeFlag, storedAddress, writeAddress,
+      bind_assoc, bind_pure, lookup, mirror, number,
       guard_bind, throw_bind, failure, compareInt, location, value, List.map_cons, List.map_nil, Option.map_some, Option.map_none,
       ↓reduceIte, true_and, false_and] <;> (try simp only [bind_assoc]) <;> rfl
 

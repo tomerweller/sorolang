@@ -326,7 +326,8 @@ contract Vault {
 
 The host checker covers modules with multiple public and private functions.
 Parameters are `u32`, with an optional `Address`, `Bytes` or `bool` in the first position and
-an optional `Bytes32` in the second. Results are `u32`, void or one of
+an optional `Bytes32` in the second. A sole `Bytes32` argument is also
+supported. Results are `u32`, void or one of
 the recoverable call results described below.
 The checker supports sequences of
 ordinary and scoped authorization, writes, deletes, TTL extensions,
@@ -345,6 +346,15 @@ the tag and interpret the payload as signed two's complement. The
 temporary extensions. Expiry, archival, renewal limits and the coupled
 instance/code lifetime follow the shared `renew` and `renewInstance`
 host model.
+
+An address parameter can initialize an unindexed address cell. The
+stored-authority path checks a required read, address tag validation,
+authorization of the loaded local and an optional migration that keeps
+an existing destination or defaults to that same authorized value.
+The `upgrade` examples exercise this path, including a one-argument
+hash length check and the host upgrade request. Their certificates
+apply to each version separately; the host model supplies the code
+registry and the authorization decision.
 `let` bindings can combine `read_or`, earlier locals, parameters and literals
 using checked `u32` arithmetic. Effects can occur between bindings.
 For a first `Bytes` argument, `len` and `byte_at` compose with arithmetic

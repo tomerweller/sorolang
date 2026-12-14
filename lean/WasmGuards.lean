@@ -14,7 +14,7 @@ abbrev GuardSlot := Nat × GuardKind
 
 def guardSlots (e : Entry) : List GuardSlot :=
   if !e.exported then [] else
-    (List.range (if e.hash then 1 else e.params.length)).map fun i =>
+    (List.range (if e.hash then hashSlot e.params.length else e.params.length)).map fun i =>
       (i, if e.address && i == 0 then .object 77
           else if e.bytes && i == 0 then .object 72
           else if e.boolean && i == 0 then .boolean else .u32)

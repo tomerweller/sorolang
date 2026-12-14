@@ -13,3 +13,5 @@ examples/math/math.soro
 examples/pause/pause.soro
 examples/tallies/tallies.soro
 examples/ttl/ttl.soro
+examples/upgrade/new_contract.soro
+examples/upgrade/old_contract.soro

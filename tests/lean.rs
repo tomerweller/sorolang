@@ -678,6 +678,21 @@ example : ((WasmDecode.parse {swapped:?}).bind fun m =>
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn stored_authority_binds_owner_and_migration_fallback() {
+    let src = include_str!("../examples/upgrade/new_contract.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for changed in [
+        src.replace("require next_owner", "require owner"),
+        src.replace("read_or(next_owner, admin)", "admin"),
+    ] {
+        reject_modified_module(&proof, &literal, &soro::compile(&changed).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn host_certificate_checks_child_receipts_and_upgrades() {
     for src in [
         r#"contract Queries {

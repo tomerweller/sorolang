@@ -40,7 +40,7 @@ impl Entry<'_> {
             return Some(".who".into());
         }
         if e.kind() == Kind::Value
-            && self.f.params.get(1).is_some_and(|p| e.op == p.0)
+            && self.f.params.iter().any(|p| e.op == p.0)
             && e.ty().as_str() == "Bytes32"
         {
             return Some(".hash".into());
@@ -219,6 +219,9 @@ impl Entry<'_> {
                     args.is_empty().then(|| ".auth".into())
                 }
             }
+            ("write", [v]) if self.principal(v) => {
+                Some(format!(".writeAddress {}", self.cell(name, &[])?))
+            }
             ("write", [v]) if v.kind() == Kind::Value && v.ty().as_str() == "i32" => {
                 let bits = v.op.trim_end_matches("i32").parse::<i32>().ok()? as u32;
                 Some(format!(
@@ -292,6 +295,40 @@ impl Entry<'_> {
             }
             let [e] = s.args.as_slice() else { return None };
             match s.op.as_str() {
+                "let" if e.kind() == Kind::Require && e.ty().as_str() == "Address" => {
+                    let [target] = e.args.as_slice() else {
+                        return None;
+                    };
+                    let (auth, rest) = body.split_first()?;
+                    let [who] = auth.args.as_slice() else {
+                        return None;
+                    };
+                    if auth.op != "auth"
+                        || auth.name == "scoped"
+                        || who.kind() != Kind::Value
+                        || who.op != s.name
+                    {
+                        return None;
+                    }
+                    let k = self.cell(target.op.trim_start_matches('#'), &target.args)?;
+                    *next += 3;
+                    *body = rest;
+                    let mut dest = "none".to_owned();
+                    if let Some((write, remaining)) = rest.split_first()
+                        && write.op == "write"
+                        && let [rhs] = write.args.as_slice()
+                        && rhs.kind() == Kind::Default
+                        && let [cell, fallback] = rhs.args.as_slice()
+                        && cell.op.trim_start_matches('#') == write.name
+                        && fallback.kind() == Kind::Value
+                        && fallback.op == s.name
+                    {
+                        dest = format!("(some {})", self.cell(&write.name, &cell.args)?);
+                        *next += 2;
+                        *body = remaining;
+                    }
+                    parts.push(format!(".authStored {k} {} {dest}", self.failure(&e.op)?));
+                }
                 "let" => {
                     let t = self.term(e, next)?;
                     parts.push(format!(".save {next} {t}"));
@@ -402,6 +439,8 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     let mut mirror = String::new();
     let mut flag_lookup = String::new();
     let mut flag_mirror = String::new();
+    let mut address_lookup = String::new();
+    let mut address_mirror = String::new();
     let mut errors = Vec::new();
     let mut events = Vec::new();
     for (name, event) in &c.events {
@@ -447,7 +486,7 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
                     && st.indices.is_empty()
                     && st.ty != "bool")
             || !(st.ty == "u32"
-                || matches!(st.ty.as_str(), "bool" | "i32") && st.indices.is_empty())
+                || matches!(st.ty.as_str(), "bool" | "i32" | "Address") && st.indices.is_empty())
             || !(st.indices.is_empty() || st.indices == ["Address"])
         {
             return None;
@@ -456,7 +495,10 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             "if k.name = \"{}\" ∧ k.durability = {} then ",
             st.key, st.class
         );
-        if st.ty == "bool" {
+        if st.ty == "Address" {
+            write!(address_lookup, "{cond}s.s_{name} else ").ok()?;
+            write!(address_mirror, "{cond}{{s with s_{name} := some v}} else ").ok()?;
+        } else if st.ty == "bool" {
             write!(flag_lookup, "{cond}s.s_{name} else ").ok()?;
             write!(
                 flag_mirror,
@@ -540,6 +582,8 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             .replace("@MIRROR@", &mirror)
             .replace("@FLAG_LOOKUP@", &flag_lookup)
             .replace("@FLAG_MIRROR@", &flag_mirror)
+            .replace("@ADDRESS_LOOKUP@", &address_lookup)
+            .replace("@ADDRESS_MIRROR@", &address_mirror)
             .replace("@FAILURE@", &failure)
             .replace("@ERRORS@", &format!("[{}]", errors.join(", ")))
             .replace("@EVENTS@", &format!("[{}]", events.join(", ")))
@@ -588,8 +632,8 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
                 scope.push(format!(".text \"Address\" {x}"));
                 "Address"
             }
-            (1, "Bytes32") => {
-                hash = "x1";
+            (0 | 1, "Bytes32") if i == 1 || f.params.len() == 1 => {
+                hash = if i == 0 { "x0" } else { "x1" };
                 guards.push(format!("if {x}.length != 32 then throw .decode"));
                 scope.push(format!(".bytes \"Bytes\" {x}"));
                 "Soro.Bytes"
@@ -667,7 +711,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             .replace("@BINDERS@", &binders.join(" "))
             .replace("@ARGS@", &args.join(" "))
             .replace("@ADDRESS@", if who == "x0" { "true" } else { "false" })
-            .replace("@HASH@", if hash == "x1" { "true" } else { "false" })
+            .replace("@HASH@", if hash != "[]" { "true" } else { "false" })
             .replace("@HAS_BYTES@", if data == "x0" { "true" } else { "false" })
             .replace("@BOOLEAN@", if flag == "x0" { "true" } else { "false" })
             .replace("@RESULT@", result)

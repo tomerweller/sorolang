@@ -52,6 +52,7 @@ private theorem write_back (h : decodeWrite hash k v = some e) :
     request e = .host .write [k.arg,.scalar v,.scalar (.word k.durability)] := by
   unfold decodeWrite at h
   split at h
+  · cases h; rfl
   · split at h
     · cases h
       rename_i w hw
