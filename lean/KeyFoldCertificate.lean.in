@@ -1,0 +1,94 @@
+open Soro Soro_@CONTRACT@ WasmKeyFold
+namespace KeyFoldCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmExpr.Bytes := @BYTES@
+def names : Names := ⟨@NAMES@⟩
+def decoded := WasmKeyFold.read names wasm
+theorem recovered : decoded = some ⟨1,0,2,32⟩ := by decide +kernel
+
+def verify (p k s : Soro.Bytes) : SoroM Bool := do
+  let some r := decoded | throw .decode
+  if k.length != 32 then throw .decode
+  if s.length != 64 then throw .decode
+  modify fun st => {st with
+    entry := "@VERIFY@",
+    scope := [.bytes "Bytes" p,.bytes "Bytes" k,.bytes "Bytes" s],
+    pending := [],active := if st.ancestors.isEmpty then [] else st.active}
+  let arg := fun i : Nat => [p,k,s][i]?.getD []
+  let key := arg r.key
+  let msg := arg r.payload
+  let sig := arg r.sig
+  let reply ← dispatch "@verify_ed25519" [.bytes "Bytes" key,.bytes "Bytes" msg,.bytes "Bytes" sig]
+    (fun st => st.hooks.host_verify_ed25519_Bytes32_Bytes_Bytes64 st.toHostState key msg sig)
+  let _ ← ordinary reply
+  pure true
+
+def canonical (k : Soro.Bytes) : SoroM Soro.Bytes := do
+  let some r := decoded | throw .decode
+  if k.length != r.width then throw .decode
+  modify fun st => {st with
+    entry := "@SINGLE@",scope := [.bytes "Bytes" k],
+    pending := [],active := if st.ancestors.isEmpty then [] else st.active}
+  pure k
+
+def batch (xs : List Soro.Bytes) : SoroM (List Soro.Bytes) := do
+  let some r := decoded | throw .decode
+  modify fun st => {st with
+    entry := "@BATCH@",
+    scope := [.vector (xs.map fun x => .bytes "Bytes" x)],pending := [],
+    active := if st.ancestors.isEmpty then [] else st.active}
+  let some ys := loop r.width (WasmExpr.pack xs.length) xs (WasmExpr.pack 0) [] | throw .decode
+  pure ys
+
+theorem fold_eq (xs acc : List Soro.Bytes) (i : Nat) :
+    (xs.zipIdx i).foldlM (fun a p => f_@CALLBACK@ a p.1 p.2) acc = pure (acc ++ xs) := by
+  induction xs generalizing i acc with
+  | nil => simp
+  | cons x xs ih =>
+    rw [List.zipIdx_cons,List.foldlM_cons]
+    change (pure (acc ++ [x]) >>= fun a =>
+      (xs.zipIdx (i+1)).foldlM (fun a p => f_@CALLBACK@ a p.1 p.2) a) = _
+    rw [pure_bind,ih]
+    simp
+
+theorem batch_eq (xs : List Soro.Bytes) (len : xs.length < 2^32)
+    (valid : xs.all (fun x => x.length == 32) = true) :
+    entry_@BATCH@ xs = batch xs := by
+  simp only [entry_@BATCH@,f_@BATCH@,Soro_@CONTRACT@.foldM,fold_eq,batch,recovered,
+    loop_correct xs 0 xs.length [] (by omega) len,valid,List.nil_append,ite_true,pure_bind]
+  <;> rfl
+
+def Agrees (a b : SoroM α) : Prop :=
+  ∀ st, step a st = step b st ∧ SoroM.attempted a st = SoroM.attempted b st ∧
+    ∀ e, b.run st = .error e → step a st = (.error e,st)
+
+theorem agrees {a b : SoroM α} (h : a = b) : Agrees a b := by
+  subst a
+  intro st
+  refine ⟨rfl,rfl,?_⟩
+  intro e run
+  rw [step,run]
+
+theorem transfer :
+    decoded = some ⟨1,0,2,32⟩ ∧
+    (∀ p k s, Agrees (entry_@VERIFY@ p k s) (verify p k s)) ∧
+    (∀ k, Agrees (entry_@SINGLE@ k) (canonical k)) ∧
+    ∀ xs : List Soro.Bytes, xs.length < 2^32 →
+      xs.all (fun x => x.length == 32) = true → Agrees (entry_@BATCH@ xs) (batch xs) := by
+  refine ⟨recovered,?_,?_,fun xs h v => agrees (batch_eq xs h v)⟩
+  · intro p k s
+    apply agrees
+    rw [verify,recovered]
+    rfl
+  · intro k
+    apply agrees
+    rw [canonical,recovered]
+    rfl
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end KeyFoldCertificate

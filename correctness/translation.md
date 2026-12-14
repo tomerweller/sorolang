@@ -247,6 +247,22 @@ and zero. Dividing by zero traps. The mapping from helper instruction
 blocks to these logical operations remains trusted, as does the object
 representation. The proof does not cover forged handles.
 
+### Fixed-width key batches
+
+For the OpenZeppelin Ed25519 verifier, `WasmKeyFold.read` checks the
+imports, all four bodies (including the private callback), three export
+indices and ABI metadata. It recovers the verification operands and key
+width. The verifier compares the request, including argument order and
+host failure, assuming the host implements Ed25519 verification.
+
+The batch proof applies to ABI-valid vectors of fewer than 2³² keys,
+each exactly 32 bytes. `loop_correct` proves that the tagged cursor
+advances without wrapping, stops at the vector bound, and appends keys
+in order. The decoded loop is interpreted as a block over the unread
+suffix, assuming faithful vector length, lookup and push. `fold_eq`
+proves the corresponding result for the checked model's indexed fold.
+Malformed vector elements are outside the typed entry theorem.
+
 ### Two-field record storage
 
 The [record reader](../lean/WasmRecord.lean) handles a getter with a

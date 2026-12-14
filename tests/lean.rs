@@ -512,6 +512,32 @@ fn memory_certificates_bind_literal_and_log_slot() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn key_fold_checks_signature_order_and_loop_exit() {
+    let src = include_str!("../examples/openzeppelin/multisig_smart_account/ed25519_verifier.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    assert_eq!(wasm, source.compile(30).unwrap());
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for (pattern, offset, replacement) in [
+        // Pass the payload as the public key.
+        ([32, 1, 32, 0, 32, 2, 16, 1].as_slice(), 1, 0),
+        // Exit only after reading past the last element.
+        ([32, 3, 32, 4, 90, 13, 1].as_slice(), 4, 86),
+        // Redirect the fold callback to the three-argument verifier.
+        ([32, 5, 32, 3, 16, 8, 33, 2].as_slice(), 5, 6),
+    ] {
+        let mut changed = wasm.clone();
+        let i = changed
+            .windows(pattern.len())
+            .position(|w| w == pattern)
+            .unwrap();
+        changed[i + offset] = replacement;
+        reject_modified_module(&proof, &literal, &changed);
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn record_certificate_binds_defaults_projection_and_written_fields() {
     let src = include_str!("../examples/custom_types/custom_types.soro");
     let source = soro::Source::new(src, std::path::Path::new("."));
