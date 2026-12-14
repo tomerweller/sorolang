@@ -16,6 +16,56 @@ contract Limits {
 }
 ```
 
+## Native specifications
+
+Put one optional `spec` block inside the root contract. It describes successful calls. `check` and `build` validate its syntax and types, then omit it from the WASM. Use executable `check` statements to reject inputs.
+
+```soro
+contract Score {
+    error TooHigh = 1
+    instance best: u32
+    pub fn submit(n: u32) -> u32 {
+        check n <= 100 else TooHigh
+        if n > read_or(best, 0) { write best = n }
+        return read_or(best, 0)
+    }
+    spec {
+        invariant read_or(best, 0) <= 100
+        submit(n) {
+            ensures result >= n
+            ensures result >= old(read_or(best, 0))
+        }
+    }
+}
+
+test "a lower score cannot replace the best" {
+    assert submit(9) == 9
+    assert submit(2) == 9
+    assert env::fails(submit(101)) == env::error(TooHigh)
+}
+```
+
+- Each `invariant` must hold after successful initialization and after every successful public method, including views. With no constructor the initial proof starts with empty storage.
+- Name each specified public method once. Repeat its parameter names in order, without types, and write one or more Boolean `ensures` clauses. All must hold. You cannot specify `init` or `__constructor` this way. Use an invariant for initial state and a test for constructor arguments and errors.
+- Inside `ensures`, `result` names the return value and is reserved. Reads use the post-state unless wrapped in `old(...)`. You cannot nest `old` or use `result` or `authorized(...)` inside it. `authorized(a)` asks whether the call requested authorization from `a`, not which arguments were signed.
+- Expressions support mathematical integers, `bool` and `Address`, comparisons, `+`, `-`, `*`, `!`, `&&` and `||`. You must list a `MuxedAddress` parameter but cannot use its value in a native expression. [Test muxed IDs directly](/testing/#values-and-assertions) or use Lean.
+- Use `read_or` for instance and persistent storage. A public getter that returns `read_or` with its parameters as keys and a literal default can stand for the read. The observer reads snapshots without executing the getter or renewing TTL. A stored address may also appear in `authorized(old(owner))`; absence fails that condition. Use Lean for temporary storage and expiry.
+
+The generated `.spec.lock` is a report. Its `spec Name` header, inferred clauses and policy annotations are not source syntax. See [runtime checks](/testing/#check-the-same-requirement-on-wasm-and-in-lean) and [model proofs](/verification/).
+
+For example, the method can extract an address from a muxed destination, but the specification cannot compare the destination directly:
+
+```soro compile_fail unsupported specification type MuxedAddress
+contract Recipient {
+    pub fn recipient(to: MuxedAddress) -> Address { return address(to) }
+    spec { recipient(to) { ensures result == to } }
+}
+```
+
+## Parameterized tests
+
+After the contract or in its companion, put typed parameters after the test name: `test "positive" (n: u32) { … }`. Only parameterized tests allow `assume`. A false Boolean assumption discards that attempt, while a false `assert` fails the test. See the [executable property example](/testing/#turn-an-example-into-a-property).
+
 ## Tokens
 
 Names are case-sensitive. Start with an ASCII letter or `_`, then use ASCII letters, digits or `_`, up to 32 characters. Function parameters, record and event fields, and variants of plain `enum` declarations are limited to 30. Numeric `enum …: u32` and `union` variants use the 32-character limit. Function names beginning with `__` are reserved except for `__check_auth`.

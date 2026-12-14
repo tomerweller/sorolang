@@ -22,11 +22,11 @@ const pending = ['stellar', 'oz'].flatMap(suite =>
       {' · '}<a href={`${repo}/actions/runs/${GITHUB_RUN_ID}`}>CI run and logs</a></p>
     <ul>
       <li>{models.count} example contracts compiled to WASM and checked as Lean models.</li>
-      <li>{models.specs.length} Lean specification files checked.</li>
+      <li>{models.specs.length} handwritten Lean files checked (example companions and shared host specifications).</li>
       <li>{evidence.tests.length} release tests passed, covering differential execution, correctness and translation.</li>
       <li>{evidence.mutants} compiler mutations detected by the expected tests.</li>
     </ul>
-    <details><summary>Checked specifications</summary><ul>
+    <details><summary>Handwritten Lean files</summary><ul>
       {models.specs.map((file: string) => <li><a href={`${repo}/blob/${GITHUB_SHA}/${file}`}>{file}</a></li>)}
     </ul></details>
     <details><summary>Passing release tests</summary><ul>

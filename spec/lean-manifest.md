@@ -7,6 +7,25 @@ for separate evidence about execution.
 
 ## Evidence
 
+The [published results](https://tomerweller.com/sorolang/verification/status/)
+count three handwritten companions (Swap, SingleOffer and PausableToken)
+plus `lean/NetworkSpec.lean`. Separately, `python3 lean/check.py` runs
+the full generated checker for examples with native specifications or
+locks and compares the six checked-in baselines:
+[Counter](../examples/counter/counter.spec.lock),
+[MintLock](../examples/mint_lock/mint_lock.spec.lock),
+[PausableToken](../examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lock),
+[Swap](../examples/swap/swap.spec.lock),
+[Tallies](../examples/tallies/tallies.spec.lock) and
+[Old](../examples/upgrade/old_contract.spec.lock).
+It checks reachable module guards even outside that set. Elaborating the
+other models does not discharge all generated standard obligations.
+
+The [proofs job](../.github/workflows/ci.yml) also runs host comparisons
+and `soro verify examples/tallies/tallies.soro --deep --cases 12`.
+Checking a baseline alone does not run the host suite, contract mutants
+or [translation certificates](../correctness/translation.md).
+
 | Check | What it establishes |
 | --- | --- |
 | [Model and proof runner](../lean/check.py) | Every example generates a model that Lean accepts with the shared host. Companion proofs import freshly generated models. Elaboration alone proves no contract property. |
