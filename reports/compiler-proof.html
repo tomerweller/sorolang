@@ -49,18 +49,18 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T22:25Z">14 Dec 2026 · 22:25 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T22:39Z">14 Dec 2026 · 22:39 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>14 complete contracts checked. 111 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
+<p class="lead"><strong>17 complete contracts checked. 108 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
 <div class="score">
-<article class="card"><h3>Whole examples certified</h3><strong>14 <span>/ 125 · 11.2%</span></strong><meter min="0" max="125" value="14">14 of 125</meter>
-<p>9 on main. 10 when the corpus goal was set. <b>4 newly certified:</b> pause, hello_world, logging and deep_contract_auth/b.</p></article>
-<article class="card"><h3>Next checkpoint</h3><strong>11 <span>more to reach 25</span></strong>
+<article class="card"><h3>Whole examples certified</h3><strong>17 <span>/ 125 · 13.6%</span></strong><meter min="0" max="125" value="17">17 of 125</meter>
+<p>9 on main. 10 when the corpus goal was set. <b>7 newly certified</b> including all four TTL exports and both upgrade contracts.</p></article>
+<article class="card"><h3>Next checkpoint</h3><strong>8 <span>more to reach 25</span></strong>
 <p>Then 50, 75, 100 and 125. Each contract counts once, regardless of complexity. This measures coverage, not effort.</p></article>
 <article class="card"><h3>Named operations</h3><strong>29 <span>/ 109</span></strong><meter min="0" max="109" value="29">29 of 109</meter>
 <p>29 have at least one supported form. 80 have no dedicated proof path yet. The contract count above determines completion.</p></article>
 </div>
-<p><strong>What counts?</strong> All exports must be covered. A normal build and a certified build must produce identical bytes. A separate checker must replay the certificate against the source and artifact at protocol 30. See the <a href="https://github.com/tomerweller/sorolang/blob/proof/memory-literals/correctness/translation.md">platform assumptions</a> for the logical host, memory, object representation and resources.</p>
+<p><strong>What counts?</strong> All exports must be covered. A normal build and a certified build must produce identical bytes. A separate checker must replay the certificate against the source and artifact at protocol 30. See the <a href="https://github.com/tomerweller/sorolang/blob/85ab4a4/correctness/translation.md">platform assumptions</a> for the logical host, memory, object representation and resources.</p>
 <details><summary><b>Which contracts passed, and how can I reproduce it?</b></summary><div>
 <ul id="certified">
 <li><code>alloc/alloc.soro</code></li><li><code>counter/counter.soro</code></li>
@@ -72,10 +72,13 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <li><code>hello_world/hello_world.soro</code> · initialized memory and string vector</li>
 <li><code>logging/logging.soro</code> · symbol tags, memory store and log observation</li>
 <li><code>deep_contract_auth/b.soro</code> · authorization and long method symbol from memory</li>
+<li><code>ttl/ttl.soro</code> · signed writes and three storage classes</li>
+<li><code>upgrade/old_contract.soro</code> · stored authority and code replacement request</li>
+<li><code>upgrade/new_contract.soro</code> · owner migration and upgraded entry points</li>
 </ul>
 <p>All non-test <code>.soro</code> files under <code>examples/</code> at <code>6a7b493</code>. Run from the latest proof branch with Lean 4.36.0 on PATH. Compare the source tree to the baseline and inspect the per-path results.</p>
 <pre>cargo build --locked
-git diff --exit-code 6a7b493 -- examples/
+sha256sum --quiet -c lean/example-corpus.sha256
 python3 lean/translation.py
 cat target/verification/translation.json</pre>
 <p class="muted">This measures the example corpus, not a random sample of all programs or a percentage of total proof work.</p>
@@ -105,8 +108,8 @@ cat target/verification/translation.json</pre>
 <p><strong>Bug found and fixed:</strong> a successful nested <code>check</code> could skip later writes in the generated Lean model. <a href="https://github.com/tomerweller/sorolang/pull/32">#32</a> fixed the generator. Regenerate affected models and rerun proofs.</p></article>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
-<p id="current">The new memory interpreter checks a one-page memory, initialized data, literal reads and a single diagnostic argument store. The boolean storage proof checks both the default read and setter in pause.</p>
-<p id="next"><strong>Next:</strong> certify all four TTL exports, including signed writes and renewals across three storage classes.</p>
+<p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
+<p id="next"><strong>Next:</strong> extend stored authority to deployment, including two fixed-length byte arguments and a vector of constructor values.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -216,13 +219,15 @@ cat target/verification/translation.json</pre>
 </section>
 <section id="review">
 <div class="row"><h2>Pull requests</h2><div id="filters"><button aria-pressed="true" data-filter="all">All</button> <button aria-pressed="false" data-filter="open">Review queue</button> <button aria-pressed="false" data-filter="merged">Merged</button></div></div>
-<p><b id="merged">9</b> merged · <b id="pending">24</b> awaiting review. Review in ascending order. The <a href="https://github.com/tomerweller/sorolang/pull/40">report itself (#40)</a> is separate. Links show live checks and diffs on GitHub.</p>
+<p><b id="merged">9</b> merged · <b id="pending">27</b> awaiting review. Review in ascending order. The <a href="https://github.com/tomerweller/sorolang/pull/40">report itself (#40)</a> is separate. Links show live checks and diffs on GitHub.</p>
 <div class="sheet"><table><thead><tr><th>PR</th><th>Result</th><th>Status</th><th>CI snapshot</th></tr></thead><tbody id="changes"></tbody></table></div>
 </section>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #58</h3>
+<article class="card"><h3>Last completed local run · #62</h3>
+<p>At <code>85ab4a4</code>, formatting, Clippy, locked Rust tests, shared Lean checks and 36 opt-in Lean tests passed. Changing the authorizing owner or removing the migration fallback broke replay.</p>
+<p>At <code>9211a1b</code>, 35 opt-in tests passed, including rejection of altered storage class, key shape and signed value. Both versions at <code>85ab4a4</code> independently replayed with identical ordinary and certified bytes (454 and 715 bytes).</p>
 <p>Commit <code>4111723</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code>, example replay and all 34 opt-in Lean tests passed. Changing a literal or moving the diagnostic write broke replay.</p>
 <p>At <code>b6c8365</code>, both previously rejected fixtures passed <code>check-translation</code>: the 351-byte header reader and 470-byte accumulator. Changing the byte-read import broke replay. Lean reported only <code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code> for <code>bytes_correct</code> and <code>transfer</code>.</p>
 <pre>cargo test --locked --test lean \
@@ -286,7 +291,10 @@ const changes=[
  [56,"Byte reads and checked arithmetic inside storage updates","Draft","Passed"],
  [57,"Boolean reads and writes for pause","Draft","Running"],
  [58,"Initialized memory for hello_world and logging","Draft","Running"],
- [59,"Authorization and child call routing from initialized memory","Draft","Running"]
+ [59,"Authorization and child call routing from initialized memory","Draft","Running"],
+ [60,"Signed storage and all TTL exports","Draft","Running"],
+ [61,"Pin 125 original example paths and contents","Draft","Running"],
+ [62,"Stored authorization and owner migration in both upgrade examples","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
