@@ -48,6 +48,19 @@ private theorem cell_back (h : decodeCell dict d a = some k) :
     obtain ⟨s,hs,rfl⟩ := Option.map_eq_some_iff.mp h
     simp [Cell.arg,symbol_back hs]
 
+private theorem write_back (h : decodeWrite hash k v = some e) :
+    request e = .host .write [k.arg,.scalar v,.scalar (.word k.durability)] := by
+  unfold decodeWrite at h
+  split at h
+  · split at h
+    · cases h
+      rename_i w hw
+      simp [request, show w / 2^32 * 2^32 + 5 = w by omega]
+    · obtain ⟨_,hv,rfl⟩ := Option.map_eq_some_iff.mp h
+      simp [request,num_back hv]
+  · obtain ⟨_,hv,rfl⟩ := Option.map_eq_some_iff.mp h
+    simp [request,num_back hv]
+
 -- Every accepted effect preserves the exact symbolic import and operand
 -- list. This includes dictionary lookups, even for an untrusted dictionary.
 theorem decode_sound (h : decode hash dict r = some e) : request e = r := by
@@ -57,8 +70,8 @@ theorem decode_sound (h : decode hash dict r = some e) : request e = r := by
   · subst e; rfl
   · obtain ⟨_,vs,rfl⟩ := h
     simp [request,map_back value_back vs]
-  · obtain ⟨_,k,_,v,rfl⟩ := h
-    simp [request,(cell_back k).1,(cell_back k).2,num_back v]
+  · obtain ⟨_,k,v⟩ := h
+    rw [write_back v,(cell_back k).1,(cell_back k).2]
   · obtain ⟨_,k,rfl⟩ := h
     simp [request,(cell_back k).1,(cell_back k).2]
   · obtain ⟨_,k,_,a,_,b,rfl⟩ := h

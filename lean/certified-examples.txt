@@ -12,3 +12,4 @@ examples/logging/logging.soro
 examples/math/math.soro
 examples/pause/pause.soro
 examples/tallies/tallies.soro
+examples/ttl/ttl.soro

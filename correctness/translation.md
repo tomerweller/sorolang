@@ -327,6 +327,14 @@ An unindexed `bool` cell also supports writes from the first argument and
 `get` and `write` imports, key and durability, and the tag check on
 returned storage values. The entry guard accepts only the words 0 and 1.
 Both exports of `examples/pause/pause.soro` use this path.
+Numeric cells may also use a one-element vector containing a short
+symbol. The decoder distinguishes that vector from the symbol alone
+and checks the durability independently. Literal `i32` writes recover
+the tag and interpret the payload as signed two's complement. The
+`ttl` example combines these writes with persistent, instance and
+temporary extensions. Expiry, archival, renewal limits and the coupled
+instance/code lifetime follow the shared `renew` and `renewInstance`
+host model.
 `let` bindings can combine `read_or`, earlier locals, parameters and literals
 using checked `u32` arithmetic. Effects can occur between bindings.
 For a first `Bytes` argument, `len` and `byte_at` compose with arithmetic

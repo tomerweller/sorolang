@@ -65,10 +65,11 @@ impl Entry<'_> {
             return None;
         }
         Some(format!(
-            "(Cell.mk \"{}\" {} {})",
-            st.key,
+            "(Cell.mk \"{}\" {} {} {})",
+            st.key.trim_start_matches('#'),
             st.class,
-            !indices.is_empty()
+            !indices.is_empty(),
+            st.key.starts_with('#')
         ))
     }
 
@@ -217,6 +218,13 @@ impl Entry<'_> {
                 } else {
                     args.is_empty().then(|| ".auth".into())
                 }
+            }
+            ("write", [v]) if v.kind() == Kind::Value && v.ty().as_str() == "i32" => {
+                let bits = v.op.trim_end_matches("i32").parse::<i32>().ok()? as u32;
+                Some(format!(
+                    ".writeI32 {} ⟨{bits}, by decide⟩",
+                    self.cell(name, &[])?
+                ))
             }
             ("write", [idx @ .., v]) => Some(format!(
                 ".write {} {}",
@@ -434,14 +442,18 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     }
     for (name, st) in &c.storage {
         if !valid_symbol(name)
-            || !small(&st.key)
-            || !(st.ty == "u32" || st.ty == "bool" && st.indices.is_empty())
+            || !(small(&st.key)
+                || st.key.strip_prefix('#').is_some_and(small)
+                    && st.indices.is_empty()
+                    && st.ty != "bool")
+            || !(st.ty == "u32"
+                || matches!(st.ty.as_str(), "bool" | "i32") && st.indices.is_empty())
             || !(st.indices.is_empty() || st.indices == ["Address"])
         {
             return None;
         }
         let cond = format!(
-            "if k.key = \"{}\" ∧ k.durability = {} then ",
+            "if k.name = \"{}\" ∧ k.durability = {} then ",
             st.key, st.class
         );
         if st.ty == "bool" {

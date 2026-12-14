@@ -22,7 +22,7 @@ def value (p : Inputs) : WasmHost.Value → Val
   | .sym s => .text "Symbol" s
 
 def location (p : Inputs) (k : Cell) : Location :=
-  ⟨k.durability, k.key, if k.indexed then [.text "Address" p.who] else []⟩
+  ⟨k.durability, k.name, if k.indexed then [.text "Address" p.who] else []⟩
 
 -- The typed fields mirror the cells in the shared host world.
 def lookup (p : Inputs) (k : Cell) (s : State) : Option Int :=
@@ -80,6 +80,10 @@ def perform (p : Inputs) : Effect → SoroM Unit
   | .auth => do authorize p.who false (← get).scope
   | .scoped xs => authorize p.who true (xs.map (value p))
   | .write k n => update p k (some (number p n))
+  | .writeI32 k bits => do
+    let n := Int.bmod bits.val (2^32)
+    storageWrite (location p k) (some (.number "i32" n))
+    modify (mirror p k (some n))
   | .remove k => update p k none
   | .extend k a b => renew (location p k) (number p a) (number p b)
   | .instanceTTL a b => renewInstance (number p a) (number p b)

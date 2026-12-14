@@ -449,6 +449,25 @@ fn host_certificate_checks_storage_keys_and_effect_order() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn signed_storage_binds_key_shape_and_durability() {
+    let src = r#"contract Signed {
+        persistent count: i32 key ['Count']
+        pub fn setup() { write count = -2147483648i32 }
+    }"#;
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for other in [
+        src.replace("['Count']", "'Count'"),
+        src.replace("persistent", "temporary"),
+        src.replace("-2147483648", "0"),
+    ] {
+        reject_modified_module(&proof, &literal, &soro::compile(&other).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn memory_certificates_bind_literal_and_log_slot() {
     for (src, pattern, offset) in [
         // Redirect the child call to the authorizer, retaining a valid module.

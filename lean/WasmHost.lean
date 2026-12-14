@@ -57,7 +57,10 @@ structure Cell where
   key : String
   durability : Nat
   indexed : Bool
+  singleton : Bool
   deriving DecidableEq
+
+def Cell.name (k : Cell) := if k.singleton then "#" ++ k.key else k.key
 
 inductive Instr where
   | loadBytes
@@ -112,12 +115,13 @@ def Value.atom : Value → Atom
 
 def Cell.arg (k : Cell) : Arg :=
   let key := Atom.word (symbol k.key)
-  if k.indexed then .vector [key, .principal] else .scalar key
+  if k.indexed then .vector [key, .principal] else if k.singleton then .vector [key] else .scalar key
 
 inductive Effect where
   | auth
   | scoped (args : List Value)
   | write (k : Cell) (n : Num)
+  | writeI32 (k : Cell) (bits : Fin (2^32))
   | remove (k : Cell)
   | extend (k : Cell) (threshold target : Num)
   | instanceTTL (threshold target : Num)
@@ -130,6 +134,7 @@ def request : Effect → Request
   | .auth => .host .auth [.scalar .principal]
   | .scoped xs => .host .scoped [.scalar .principal, .vector (xs.map Value.atom)]
   | .write k v => .host .write [k.arg, .scalar v.atom, .scalar (.word k.durability)]
+  | .writeI32 k v => .host .write [k.arg, .scalar (.word (v.val * 2^32 + 5)), .scalar (.word k.durability)]
   | .remove k => .host .remove [k.arg, .scalar (.word k.durability)]
   | .extend k a b => .host .extend [k.arg, .scalar (.word k.durability), .scalar a.atom, .scalar b.atom]
   | .instanceTTL a b => .host .instanceTTL [.scalar a.atom, .scalar b.atom]
@@ -144,7 +149,7 @@ def symbols (es : List Effect) : List String :=
   let names := fun (vs : List Value) => vs.filterMap fun v =>
     match v with | .sym s => some s | _ => none
   es.flatMap fun e => match e with
-    | .write k _ | .remove k | .extend k _ _ => [k.key]
+    | .write k _ | .writeI32 k _ | .remove k | .extend k _ _ => [k.key]
     | .event ts v => names (v::ts)
     | .scoped xs => names xs
     | _ => []
@@ -167,16 +172,24 @@ def decodeValue (hash : Bool) (dict : List String) : Atom → Option Value
     else Value.num <$> decodeNum hash (.word w)
 
 def decodeCell (dict : List String) (d : Nat) : Arg → Option Cell
-  | .scalar (.word w) => (fun s => ⟨s,d,false⟩) <$> decodeSymbol dict w
-  | .vector [.word w,.principal] => (fun s => ⟨s,d,true⟩) <$> decodeSymbol dict w
+  | .scalar (.word w) => (fun s => ⟨s,d,false,false⟩) <$> decodeSymbol dict w
+  | .vector [.word w] => (fun s => ⟨s,d,false,true⟩) <$> decodeSymbol dict w
+  | .vector [.word w,.principal] => (fun s => ⟨s,d,true,false⟩) <$> decodeSymbol dict w
   | _ => none
+
+def decodeWrite (hash : Bool) (k : Cell) (v : Atom) : Option Effect :=
+  match v with
+  | .word w =>
+    if h : w / 2^32 < 2^32 ∧ w % 2^32 = 5 then some (.writeI32 k ⟨w / 2^32,h.1⟩)
+    else Effect.write k <$> decodeNum hash v
+  | _ => Effect.write k <$> decodeNum hash v
 
 def decode (hash : Bool) (dict : List String) : Request → Option Effect
   | .host .auth [.scalar .principal] => some .auth
   | .host .scoped [.scalar .principal, .vector vs] =>
     Effect.scoped <$> vs.mapM (decodeValue hash dict)
   | .host .write [k, .scalar v, .scalar (.word d)] => do
-    return .write (← decodeCell dict d k) (← decodeNum hash v)
+    decodeWrite hash (← decodeCell dict d k) v
   | .host .remove [k, .scalar (.word d)] => Effect.remove <$> decodeCell dict d k
   | .host .extend [k, .scalar (.word d), .scalar a, .scalar b] => do
     return .extend (← decodeCell dict d k) (← decodeNum hash a) (← decodeNum hash b)
@@ -786,7 +799,7 @@ def decodeFlow (ctx : Context) :
   | i, live, .boolWrite k rest, (66,key)::(32,0)::(66,d)::(16,h)::(26,0)::c => do
     guard (ctx.boolean && ctx.imports[h]? == some .write && symbol k.key == key)
     let (j,ls,r,c) ← decodeFlow ctx i live rest c
-    return (j,ls,.boolWrite ⟨k.key,d,false⟩ r,c)
+    return (j,ls,.boolWrite ⟨k.key,d,false,false⟩ r,c)
   | _, _, .boolWrite .., _ => none
   | i, live, .actions es rest, c => do
     let len := (ctx.project (effectCode es)).length
@@ -868,7 +881,7 @@ def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
     guard (n + locals == i+2 && a == i && b == i && x == i && y == i+1 &&
       z == y && r == y && d == d' && symbol k.key == key && v ≤ 1 &&
       imports[has]? == some .has && imports[get]? == some .get)
-    return (flow,.boolRead ⟨k.key,d,false⟩ (v == 1))
+    return (flow,.boolRead ⟨k.key,d,false,false⟩ (v == 1))
   | .child method _ | .optionalChild method _ | .childSucceeded method _ =>
     guard (n + locals == i+1)
     return (flow,← readChild ctx live method i c)
