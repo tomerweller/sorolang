@@ -501,6 +501,40 @@ fn memory_certificates_bind_literal_and_log_slot() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn record_certificate_binds_defaults_projection_and_written_fields() {
+    let src = include_str!("../examples/custom_types/custom_types.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let env = Env::default();
+    let id = env.register(wasm.as_slice(), ());
+    let op = Symbol::new(&env, "increment");
+    assert_eq!(
+        env.invoke_contract::<u32>(&id, &op, (u32::MAX,).into_val(&env)),
+        u32::MAX
+    );
+    assert!(
+        env.try_invoke_contract::<u32, soroban_sdk::Error>(&id, &op, (1u32,).into_val(&env))
+            .is_err()
+    );
+    let state = env.invoke_contract::<soroban_sdk::Map<Symbol, u32>>(
+        &id,
+        &Symbol::new(&env, "get_state"),
+        ().into_val(&env),
+    );
+    assert_eq!(state.get(Symbol::new(&env, "count")), Some(u32::MAX));
+    assert_eq!(state.get(Symbol::new(&env, "last_incr")), Some(u32::MAX));
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for changed in [
+        src.replace("count: 0", "count: 1"),
+        src.replace("get_state().count", "get_state().last_incr"),
+        src.replace("last_incr: incr", "last_incr: next"),
+    ] {
+        reject_modified_module(&proof, &literal, &soro::compile(&changed).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn abi_words_check_length_bounds_and_wrapping_fallback() {
     use soroban_sdk::Bytes;
     let src = include_str!("../examples/eth_abi/eth_abi.soro");

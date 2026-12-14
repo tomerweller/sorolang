@@ -247,6 +247,21 @@ and zero. Dividing by zero traps. The mapping from helper instruction
 blocks to these logical operations remains trusted, as does the object
 representation. The proof does not cover forged handles.
 
+### Two-field record storage
+
+The [record reader](../lean/WasmRecord.lean) handles a getter with a
+literal default and an update through a local call, as in `custom_types`.
+Both fields are `u32` with short symbol names. It checks the getter index,
+map construction, field lookup, checked addition, write operands and
+return local. The binary equality includes the record declaration, field
+order and public signatures. The getter and updater are compared with the
+generated entries for both committed state and attempted observations.
+
+The host relation requires stored records to be canonical maps containing
+both correctly tagged fields. The WASM getter checks the map tag, whereas
+the typed model decodes both fields. The claim about host behavior does
+not cover forged records, missing fields or extra map entries.
+
 ### Literal strings and diagnostics
 
 The [memory interpreter](../lean/WasmMemory.lean) checks one exported

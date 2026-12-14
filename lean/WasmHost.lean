@@ -7,6 +7,7 @@ namespace WasmHost
 open WasmExpr
 
 inductive Import where
+  | emptyMap | mapPut | mapGet
   | slice | fromBE | toBE | concat | tryAdd | limbs | sub256
   | current | deploy
   | verifyEd | verifyMl | emptyBytes
@@ -15,6 +16,9 @@ inductive Import where
   deriving DecidableEq
 
 def signature : Import → UInt8 × UInt8 × Nat
+  | .emptyMap    => (109,95,0)
+  | .mapPut      => (109,48,3)
+  | .mapGet      => (109,49,2)
   | .slice       => (98,102,3)
   | .fromBE      => (105,97,1)
   | .toBE        => (105,98,1)
@@ -589,10 +593,13 @@ def Entry.spec (e : Entry) : Bytes :=
         | .values => [0,0,3,234,0,0,0,0]
         | .u32 => [0,0,0,4]) ++ result
 
-def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent) : Bytes :=
+def metadata (spec : Bytes) : Bytes :=
   [0,30,17,99,111,110,116,114,97,99,116,101,110,118,109,101,116,97,118,48,
    0,0,0,0,0,0,0,30,0,0,0,0,0] ++
-  sized ([14,99,111,110,116,114,97,99,116,115,112,101,99,118,48] ++ errors es ++
+  sized ([14,99,111,110,116,114,97,99,116,115,112,101,99,118,48] ++ spec)
+
+def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent) : Bytes :=
+  metadata (errors es ++
     events.flatMap SingleEvent.spec ++ (entries.filter (·.exported)).flatMap Entry.spec)
 
 def childArgs (method : String) (args : List Num) : List Instr :=
@@ -701,22 +708,26 @@ def importTable (bodies : List (Nat × List Instr)) : List Import :=
     | .guard _ (some _) | .abort (some _) => some .fail
     | _ => none).eraseDups
 
-def binary (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent)
-    (hs : List Op) : Bytes :=
-  let bodies := entries.map (Entry.body hs)
+def assemble (bodies : List (Nat × List Instr)) (params : List Nat)
+    (publicFns : List (Bytes × Nat)) (hs : List Op) (custom : Bytes) : Bytes :=
   let imports := importTable bodies
-  let arities := entries.map (·.params.length) ++ List.replicate hs.length 2
+  let arities := params ++ List.replicate hs.length 2
   let types := (imports.map arity ++ arities).eraseDups
   let code := bodies.flatMap fun (n,program) =>
     let decl : Bytes := if n = 0 then [0] else [1] ++ leb n ++ [126]
-    sized (decl ++ program.flatMap (encode imports entries.length) ++ [11])
-  let publicFns := entries.zipIdx.filter (·.1.exported)
-  let exports := publicFns.flatMap fun (e,i) => sized e.name ++ [0] ++ leb (imports.length+i)
+    sized (decl ++ program.flatMap (encode imports params.length) ++ [11])
+  let exports := publicFns.flatMap fun (name,i) => sized name ++ [0] ++ leb (imports.length+i)
   [0,97,115,109,1,0,0,0,1] ++ sized (leb types.length ++ types.flatMap funcType) ++
     [2] ++ sized (leb imports.length ++ imports.flatMap (binding types)) ++
     [3] ++ sized (leb arities.length ++ arities.flatMap fun a => leb (types.idxOf a)) ++
     [7] ++ sized (leb publicFns.length ++ exports) ++
-    [10] ++ sized (leb arities.length ++ code ++ hs.flatMap helper) ++ contractMeta entries es events
+    [10] ++ sized (leb arities.length ++ code ++ hs.flatMap helper) ++ custom
+
+def binary (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent)
+    (hs : List Op) : Bytes :=
+  let exports := (entries.zipIdx.filter (·.1.exported)).map fun (e,i) => (e.name,i)
+  assemble (entries.map (Entry.body hs)) (entries.map (·.params.length)) exports hs
+    (contractMeta entries es events)
 
 def ops (imports : List Import) (count : Nat) : Instr → Ops
   | .loadBytes => [(32,0)]
@@ -772,7 +783,8 @@ def resolveImport (binding : WasmDecode.Import) : Option Import := do
   let ([m],[f],a) := binding | none
   [.auth,.scoped,.write,.remove,.extend,.instanceTTL,.event,.upgrade,.empty,
     .append,.has,.get,.invoke,.tryInvoke,.length,.byteAt,.fail,.current,.deploy,
-    .verifyEd,.verifyMl,.emptyBytes,.slice,.fromBE,.toBE,.concat,.tryAdd,.limbs,.sub256].find? fun h =>
+    .verifyEd,.verifyMl,.emptyBytes,.slice,.fromBE,.toBE,.concat,.tryAdd,.limbs,.sub256,
+    .emptyMap,.mapPut,.mapGet].find? fun h =>
       signature h == (m,f,a)
 
 def comparisonAt : UInt8 → Option Cmp

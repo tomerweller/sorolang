@@ -14,6 +14,7 @@ use wasmparser::{Parser, Payload, Validator};
 mod data;
 mod effects;
 mod memory;
+mod record;
 
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
 const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
@@ -463,15 +464,17 @@ pub(super) fn certificate(
         );
         (combined.as_str(), bridge)
     } else if protocol == 30
-        && let Some(bridge) = effects::witness(&ir.contract, wasm)
+        && let Some(bridge) =
+            effects::witness(&ir.contract, wasm).or_else(|| record::witness(&ir.contract, wasm))
     {
         combined = format!(
-            "{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}",
             include_str!("../../../lean/WasmExpr.lean"),
             include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
             include_str!("../../../lean/WasmHostSound.lean")
                 .trim_start_matches("import WasmHost\n"),
-            include_str!("../../../lean/WasmGuards.lean").trim_start_matches("import WasmHost\n")
+            include_str!("../../../lean/WasmGuards.lean").trim_start_matches("import WasmHost\n"),
+            include_str!("../../../lean/WasmRecord.lean").trim_start_matches("import WasmHost\n")
         );
         (combined.as_str(), bridge)
     } else {
