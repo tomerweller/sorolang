@@ -49,16 +49,16 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T22:39Z">14 Dec 2026 · 22:39 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T22:50Z">14 Dec 2026 · 22:50 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>17 complete contracts checked. 108 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
+<p class="lead"><strong>18 complete contracts checked. 107 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
 <div class="score">
-<article class="card"><h3>Whole examples certified</h3><strong>17 <span>/ 125 · 13.6%</span></strong><meter min="0" max="125" value="17">17 of 125</meter>
-<p>9 on main. 10 when the corpus goal was set. <b>7 newly certified</b> including all four TTL exports and both upgrade contracts.</p></article>
-<article class="card"><h3>Next checkpoint</h3><strong>8 <span>more to reach 25</span></strong>
+<article class="card"><h3>Whole examples certified</h3><strong>18 <span>/ 125 · 14.4%</span></strong><meter min="0" max="125" value="18">18 of 125</meter>
+<p>9 on main. 10 when the corpus goal was set. <b>8 newly certified</b> including the deployer and both upgrade contracts.</p></article>
+<article class="card"><h3>Next checkpoint</h3><strong>7 <span>more to reach 25</span></strong>
 <p>Then 50, 75, 100 and 125. Each contract counts once, regardless of complexity. This measures coverage, not effort.</p></article>
-<article class="card"><h3>Named operations</h3><strong>29 <span>/ 109</span></strong><meter min="0" max="109" value="29">29 of 109</meter>
-<p>29 have at least one supported form. 80 have no dedicated proof path yet. The contract count above determines completion.</p></article>
+<article class="card"><h3>Named operations</h3><strong>30 <span>/ 109</span></strong><meter min="0" max="109" value="30">30 of 109</meter>
+<p>30 have at least one supported form. 79 have no dedicated proof path yet. The contract count above determines completion.</p></article>
 </div>
 <p><strong>What counts?</strong> All exports must be covered. A normal build and a certified build must produce identical bytes. A separate checker must replay the certificate against the source and artifact at protocol 30. See the <a href="https://github.com/tomerweller/sorolang/blob/85ab4a4/correctness/translation.md">platform assumptions</a> for the logical host, memory, object representation and resources.</p>
 <details><summary><b>Which contracts passed, and how can I reproduce it?</b></summary><div>
@@ -75,6 +75,7 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <li><code>ttl/ttl.soro</code> · signed writes and three storage classes</li>
 <li><code>upgrade/old_contract.soro</code> · stored authority and code replacement request</li>
 <li><code>upgrade/new_contract.soro</code> · owner migration and upgraded entry points</li>
+<li><code>deployer/deployer.soro</code> · hash, salt and constructor argument order</li>
 </ul>
 <p>All non-test <code>.soro</code> files under <code>examples/</code> at <code>6a7b493</code>. Run from the latest proof branch with Lean 4.36.0 on PATH. Compare the source tree to the baseline and inspect the per-path results.</p>
 <pre>cargo build --locked
@@ -109,7 +110,7 @@ cat target/verification/translation.json</pre>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
-<p id="next"><strong>Next:</strong> extend stored authority to deployment, including two fixed-length byte arguments and a vector of constructor values.</p>
+<p id="next"><strong>Running:</strong> full replay for the Ed25519 and ML-DSA-65 account contracts. Both passed individual artifact checks and their five example tests. The count above uses the last completed corpus run.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -140,7 +141,7 @@ cat target/verification/translation.json</pre>
 <h3>Selected forms on main</h3>
 <p><code>host::upgrade is_some</code></p>
 <h3>Selected forms under review</h3>
-<p><code>bit_and bit_xor bit_or repeat byte_at concat contains empty_bytes empty_map empty_vec erase get index_of keccak256 keys len log prepend push put remove set_byte sha256 slice vec vec_set</code></p>
+<p><code>bit_and bit_xor bit_or repeat byte_at concat contains empty_bytes empty_map empty_vec erase get host::deploy index_of keccak256 keys len log prepend push put remove set_byte sha256 slice vec vec_set</code></p>
 <h3>Nested defaults</h3>
 <p><code>lookup</code></p>
 <h3>Remaining numeric operations</h3>
@@ -148,7 +149,7 @@ cat target/verification/translation.json</pre>
 <h3>Remaining data operations and iteration</h3>
 <p><code>base64url32 bytes decode fold from_be from_xdr hex is_bool is_i128 is_map none optional present repeat_while reverse some to_be to_xdr unit unwrap utf8 values void_val</code></p>
 <h3>Remaining host, identity and ledger operations</h3>
-<p><code>address authorize_calls delegate_auth delegated_signers host::deploy deployed_address contract_id invoke muxed_id strkey ledger_timestamp network_id self ledger_sequence max_live_until_ledger</code></p>
+<p><code>address authorize_calls delegate_auth delegated_signers deployed_address contract_id invoke muxed_id strkey ledger_timestamp network_id self ledger_sequence max_live_until_ledger</code></p>
 <h3>Remaining cryptographic operations</h3>
 <p><code>bls_hash_g2 bls_mds3 bls_pairing bls_rounds3 bn_diag4 bn_fr_add bn_fr_inv bn_fr_mul bn_fr_sub bn_pairing bn_rounds4 g1_add g1_mul g1_neg poseidon poseidon2 verify_ed25519 verify_ml_dsa_65 verify_secp256r1</code></p>
 </div></details>
@@ -225,7 +226,8 @@ cat target/verification/translation.json</pre>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #62</h3>
+<article class="card"><h3>Last completed local run · #63</h3>
+<p>At <code>5b3e230</code> all 37 opt-in tests passed, including a mutation that swaps the hash and salt. The 481-byte deployment artifact matched the ordinary build.</p>
 <p>At <code>85ab4a4</code>, formatting, Clippy, locked Rust tests, shared Lean checks and 36 opt-in Lean tests passed. Changing the authorizing owner or removing the migration fallback broke replay.</p>
 <p>At <code>9211a1b</code>, 35 opt-in tests passed, including rejection of altered storage class, key shape and signed value. Both versions at <code>85ab4a4</code> independently replayed with identical ordinary and certified bytes (454 and 715 bytes).</p>
 <p>Commit <code>4111723</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code>, example replay and all 34 opt-in Lean tests passed. Changing a literal or moving the diagnostic write broke replay.</p>
@@ -289,12 +291,13 @@ const changes=[
  [54,"Whole-example CI coverage and replay","Draft","Passed"],
  [55,"Vector literals with nested element reads","Draft","Passed"],
  [56,"Byte reads and checked arithmetic inside storage updates","Draft","Passed"],
- [57,"Boolean reads and writes for pause","Draft","Running"],
- [58,"Initialized memory for hello_world and logging","Draft","Running"],
- [59,"Authorization and child call routing from initialized memory","Draft","Running"],
- [60,"Signed storage and all TTL exports","Draft","Running"],
+ [57,"Boolean reads and writes for pause","Draft","Passed"],
+ [58,"Initialized memory for hello_world and logging","Draft","Passed"],
+ [59,"Authorization and child call routing from initialized memory","Draft","Passed"],
+ [60,"Signed storage and all TTL exports","Draft","Passed"],
  [61,"Pin 125 original example paths and contents","Draft","Running"],
- [62,"Stored authorization and owner migration in both upgrade examples","Draft","Running"]
+ [62,"Stored authorization and owner migration in both upgrade examples","Draft","Running"],
+ [63,"Deployment from typed ABI parameters","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
