@@ -1,8 +1,9 @@
 import data from '../../../conformance/benchmarks.json';
 import status from '../../../conformance/status.json';
+import { ms } from '../../../conformance/build_times.json';
 
 export const labels = {
-  modules: 'WASM bytes', lines: 'Source lines', cpu: 'CPU instructions',
+  modules: 'WASM bytes', rebuild: 'Warm rebuild (ms)', lines: 'Source lines', cpu: 'CPU instructions',
   memory: 'Memory bytes', reads: 'Ledger reads', writes: 'Ledger writes',
 };
 export const names = {
@@ -22,10 +23,13 @@ type Metric = keyof typeof labels;
 type Case = keyof typeof names;
 const last = {
   auth: 'increment', contract_b: 'add_with', custom_types: 'get_state', errors: 'increment (rejected)',
-  events: 'increment', hello_world: 'hello', increment: 'increment', ttl: 'final check',
+  events: 'increment', hello_world: 'hello', increment: 'increment',
 };
 
 export function rows(metric: Metric) {
+  if (metric === 'rebuild') {
+    return Object.entries(ms).map(([key, values]) => ({ name: names[key as Case], values }));
+  }
   if (metric === 'modules' || metric === 'lines') {
     return Object.entries(status[metric]).map(([key, values]) => ({
       name: key.replace(/^examples\//, 'OZ / '),

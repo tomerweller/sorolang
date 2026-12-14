@@ -7,7 +7,8 @@ from statistics import median
 import subprocess
 import sys
 
-from upstream import REPOS, ROOT, ensure_source, source_size, rust_sources
+from build_times import SNAPSHOT, summarize
+from upstream import REPOS, ROOT, EXTRA_EXPORTS, ensure_source, source_size, rust_sources
 
 
 def contract(case, sources, crate, size):
@@ -97,7 +98,9 @@ for key in REPOS:
         files = [Path("examples", source)]
         if case == "deep_contract_auth":
             files = list(Path("examples/deep_contract_auth").glob("?.soro"))
-        contract(case, files, repo / case, sizes.pop(case))
+        pair = sizes.pop(case)
+        if case not in EXTRA_EXPORTS:
+            contract(case, files, repo / case, pair)
 if sizes:
     raise SystemExit(f"Unexpected sizes: {list(sizes)}")
 blend()
@@ -117,6 +120,10 @@ for metric, rows in metrics.items():
         if soro > rust:
             raise SystemExit(f"{case} {metric}: Soro {soro} exceeds Rust {rust}")
 summary = {key: reduction(rows) for key, rows in metrics.items()}
+timings = json.loads(SNAPSHOT.read_text())
+builds = summarize(timings)
+if any(timings.get(key) != value for key, value in builds.items()):
+    raise SystemExit("Build-time summary does not match paired samples")
 data = dict(modules=modules, lines=counts, blendCpu=cpu, blendMemory=memory,
             nativeCpu=worst, nativeCount=len(native), summary=summary)
 Path("conformance/status.json").write_text(json.dumps(data, indent=2) + "\n")
@@ -125,10 +132,26 @@ start, end = "<!-- benchmarks -->", "<!-- /benchmarks -->"
 before, rest = readme.read_text().split(start)
 _, after = rest.split(end)
 readme.write_text(before + start + f"""
-| Smaller WASM | Fewer CPU instructions | Fewer source lines |
-| ---: | ---: | ---: |
-| **{summary['modules']}** | **{summary['cpu']}** | **{summary['lines']}** |
+| Faster rebuilds | Smaller WASM | Fewer CPU instructions | Fewer source lines |
+| ---: | ---: | ---: | ---: |
+| **{builds['speedup']}** | **{summary['modules']}** | **{summary['cpu']}** | **{summary['lines']}** |
 
-Median reductions against Soroban Rust across {len(modules)} matched contracts and {len(metrics['cpu'])} metered calls.
+Medians vs. the Soroban Rust SDK: [warm CLI rebuilds after an export rename](conformance/README.md#contract-build-times) on {len(builds['ms'])} Stellar examples, WASM and source sizes for {len(modules)} cases with matching export names, and modeled CPU for {len(metrics['cpu']):,} paired calls.
 [Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
 """ + end + after)
+
+guide = Path("conformance/README.md")
+before, rest = guide.read_text().split("<!-- build-times -->")
+_, after = rest.split("<!-- /build-times -->")
+rows = [
+    f"Median Rust/Soro rebuild time: **{builds['speedup']}** across {len(builds['ms'])} Stellar examples.",
+    f"Measured [Soro `{timings['soroRevision'][:7]}`](https://github.com/tomerweller/sorolang/tree/{timings['soroRevision']}) "
+    f"on {timings['system']} ({timings['cpu']}), Rust {timings['rustc'].split()[1]}, "
+    f"Stellar CLI {timings['stellar'].split()[1]} and Soroban SDK 30.0.0.",
+    "",
+    "| Contract | Renamed export | Soro (ms) | Rust SDK (ms) | Rust / Soro |",
+    "| --- | --- | ---: | ---: | ---: |",
+]
+for case, (s, r) in builds["ms"].items():
+    rows.append(f"| {case} | `{timings['cases'][case]['method']}` | {s:.3f} | {r:.3f} | {r/s:.0f}× |")
+guide.write_text(before + "<!-- build-times -->\n" + "\n".join(rows) + "\n<!-- /build-times -->" + after)

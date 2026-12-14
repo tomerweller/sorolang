@@ -61,6 +61,8 @@ Follow the [full comparison refresh](../conformance/README.md#refresh-the-compar
 `report.py` updates the Stellar traces; `status.py` uses the replay log to
 update the cross-suite results and root README. Commit the snapshots together.
 The site builds from these files without fetching upstream code.
+The [warm rebuild snapshot](../conformance/build_times.json) is measured
+[separately](../conformance/README.md#contract-build-times) on an idle workstation.
 The five Rust examples are from Stellar's Apache-2.0-licensed
 [soroban-examples](https://github.com/stellar/soroban-examples); the JSON
 records the revision, and the site links to the corresponding sources.

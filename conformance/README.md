@@ -28,12 +28,17 @@ Review and commit the generated files together:
 ## Current measurements
 
 See the [published comparison](https://tomerweller.com/sorolang/compare/)
-for current measurements. Each headline is the median of the individual
-percentage reductions. These are upstream cases, not unique binaries: some workspaces reuse the
+for current measurements. For size, source and CPU, take the median of
+`(Rust − Soro) / Rust` across pairs. [Rebuilds](#contract-build-times) use a separate sample and ratio.
+These are upstream cases, not unique binaries: some workspaces reuse the
 same contract. Deep authorization counts three Soro modules together.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
 no matched pair. Sizes include embedded specs; documentation and event
-metadata are not identical across all pairs.
+metadata are not identical across all pairs. The size and source headlines
+exclude Stellar `auth` and OpenZeppelin `examples/rwa/identity-registry`:
+both Soro contracts expose additional functions. Replay checks exported
+function names before adding test helpers. Equal names alone do not prove
+equivalent semantics. We retain calls to shared methods in the CPU comparison.
 
 Source counts cover the inventory's `.soro` file and the corresponding
 crate's Rust `src` files, excluding separate tests, comments, blank lines
@@ -54,8 +59,9 @@ hash; upgrade destinations are checked separately. A failed call must leave
 contract data unchanged on each host. Code entries and diagnostic logs are
 outside the snapshot. CPU comparisons exclude constructors and identical
 fixture binaries. Test-only profiles are excluded from the paired run.
-Dependencies and mocks are held fixed. The logging assertion and token's
-raw allowance accessor are Soro-only checks. The Arkworks fixture lifts
+Dependencies and mocks are held fixed. Optimized Rust omits debug logging,
+so the paired run skips the log assertion. The token's test-only accessor
+is absent from both production artifacts. The Arkworks fixture lifts
 resource limits for both sides, as the Rust contract exceeds them.
 
 The [site data](status.json) retains each entry point's highest Soro/Rust CPU
@@ -67,50 +73,55 @@ cargo test --locked --lib paired_invocations -- --ignored --nocapture
 
 ## Contract build times
 
-After renaming an exported function, Soro produced a new WASM file about
-**400× faster** than the Rust SDK in this sample. The median of the five
-per-contract speedups was 396×. Each row compares median wall-clock times
-with dependencies already built.
+<!-- build-times -->
+Median Rust/Soro rebuild time: **243×** across 5 Stellar examples.
+Measured [Soro `268be4d`](https://github.com/tomerweller/sorolang/tree/268be4d7c8c0411c4f0b8593d9ea3b5f2e03d455) on Linux (AMD Ryzen 9 9950X 16-Core Processor), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
 
-| Contract | `soro build` | `stellar contract build` (Rust SDK) | Rust time / Soro time |
-| --- | ---: | ---: | ---: |
-| Counter | 0.408 ms | 161.751 ms | 396× |
-| Atomic swap | 0.511 ms | 175.793 ms | 344× |
-| Smart account | 0.559 ms | 268.958 ms | 481× |
-| Token | 0.682 ms | 289.633 ms | 425× |
-| Liquidity pool | 0.696 ms | 265.462 ms | 381× |
+| Contract | Renamed export | Soro (ms) | Rust SDK (ms) | Rust / Soro |
+| --- | --- | ---: | ---: | ---: |
+| increment | `increment` | 0.697 | 153.913 | 221× |
+| atomic_swap | `swap` | 0.788 | 173.127 | 220× |
+| token | `mint` | 1.072 | 278.502 | 260× |
+| liquidity_pool | `deposit` | 1.066 | 259.039 | 243× |
+| timelock | `claim` | 0.827 | 231.116 | 279× |
+<!-- /build-times -->
 
-**Clean build.** The first counter build took 0.64 ms with Soro and 13.98 s
-with Rust. This was one observation with an empty Cargo target directory and
-dependencies already downloaded. The other contracts shared that directory,
-so their first builds are excluded from the clean comparison.
+Each row compares the median wall time of **12 identical export renames per
+language**, alternating which CLI runs first. The headline takes the median of
+the unrounded row ratios. [Raw pairs](build_times.json) are `[Soro, Rust]` in
+nanoseconds, with baseline WASM hashes and tool versions.
 
-**Unchanged source.** Running the same commands again without editing took
-0.38–0.75 ms for Soro and 77–98 ms for Rust (range of five-run medians).
+We timed `soro build main.soro` and `stellar contract build --locked -q`
+from process launch through exit, including writing deployable WASM.
+Soro emits WASM directly. Stellar invokes Cargo in release mode and runs its
+default optimizer. Both tools are installed and warmed up, with Cargo offline.
+Edits, installation, compiling the Soro CLI and output checks are outside
+the timer. This measures the edit-to-WASM workflow on one workstation,
+not compiler internals, clean builds, unchanged inputs or execution speed.
 
-**Method.** We measured [Soro `288ab24`](https://github.com/tomerweller/sorolang/tree/288ab24)
-on Linux with an AMD Ryzen 9 9950X, Rust 1.95.0 for the SDK contracts,
-Soroban SDK 30.0.0 and Stellar CLI 30.0.1 with default optimization.
-The release Soro CLI emits WASM directly. The Stellar CLI invokes Cargo and
-optimizes the result. Timing starts before launching each CLI and ends when
-it exits, including WASM output. Tool installation, building the Soro CLI,
-editing source and checking output are outside the timer. These figures
-depend on the machine, toolchain and edit; they measure the complete build
-commands, not contract execution or individual compiler stages.
+Before timing, both outputs must match the exact binaries from the
+[differential scenarios](RESULTS.md) byte for byte. Both must export the
+same functions, parameter names, input types and output types. This excludes
+the account example: its `__check_auth` uses different context and return
+types. After every edit, `wasm-tools` validates each binary
+and the script checks that exactly the requested export was renamed.
+The scenarios test selected behavior; the edited binaries are not replayed.
 
-To repeat the benchmark, run `python3 conformance/build.py` once to fetch
-the pinned examples and cache dependencies, then:
+CI also checks the measured binaries' SHA-256 hashes. To refresh on an idle
+machine, first run `build.py` and `report.py` as above. If `report.py` stops
+with “Stale Stellar build-time snapshot”, it has already produced the new
+baseline binaries. Then run:
 
 ```sh
 cargo build --release --locked
 python3 conformance/build_times.py
+python3 conformance/report.py
 ```
 
-Both scripts accept a local checkout of the pinned Stellar examples as their
-first argument. [The timing script](build_times.py) works on temporary copies
-with Cargo offline. It makes 31 edits per Soro contract and 7 per Rust
-contract, checking that each edit changes the WASM bytes. Run it on an idle
-machine for more consistent results.
+Continue with `blend.py`, `replay.py` and `status.py` as above.
+Commit `build_times.json` with the updated tables. CI recomputes the summary
+from the recorded samples rather than timing shared runners. Machine, software
+versions, cache state and edit choice affect the result.
 
 ## Soroswap and Aquarius
 

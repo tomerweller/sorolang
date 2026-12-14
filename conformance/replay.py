@@ -16,7 +16,7 @@ from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
-from upstream import ROOT, REFERENCE as OUT, PINS, REPOS, extract_archive, tool_stamp
+from upstream import ROOT, REFERENCE as OUT, PINS, REPOS, EXTRA_EXPORTS, exports, extract_archive, tool_stamp
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
@@ -308,9 +308,12 @@ def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
     run("wasm-tools", "validate", reference)
     for wasm in {binary, *bindings.values()}:
         run("wasm-tools", "validate", wasm)
-    a = binary.stat().st_size
-    if case == "deep_contract_auth":
-        a = sum(p.stat().st_size for p in bindings.values())
+    production = list(bindings.values()) if case == "deep_contract_auth" else [binary]
+    actual = set().union(*(exports(path) for path in production))
+    expected = exports(reference)
+    if not expected or not expected <= actual or (actual != expected) != (case in EXTRA_EXPORTS):
+        raise SystemExit(f"{case}: review mismatched exports: {actual ^ expected}")
+    a = sum(p.stat().st_size for p in production)
     b = reference.stat().st_size
     if a > b:
         raise SystemExit(f"{case}: Soro {a} > Rust {b}")
