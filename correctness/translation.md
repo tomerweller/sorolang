@@ -65,6 +65,21 @@ template screen for the two exact sources. Protocol 28 has no
 translation theorem. A missing or failed proof for a recognized program
 fails full verification. `soro build` does not require a proof.
 
+## Reading the emitted bytes
+
+The expression and host certificates require two checks on the same byte
+list. The structured witness must re-encode to the entire file, and the
+independent [binary reader](../lean/WasmDecode.lean) must decode the file
+to the expected module. The reader follows length prefixes, resolves type
+indices, reads imports and exports, and checks the local count, opcodes
+and immediate values in every function. It decodes signed constants to
+their unsigned bit patterns. It also checks the protocol-30 environment
+section and rejects trailing bytes. Contract XDR is compared by exact
+re-encoding, not parsed by this reader.
+
+The reader accepts a subset of WASM. It does not validate stack types or
+implement instantiation. The build still runs the WASM validator.
+
 ## What Lean establishes for expressions
 
 [WasmExpr.expression](../lean/WasmExpr.lean) proves by structural induction
@@ -86,9 +101,12 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
   arithmetic failure for every initial state and both inputs. On failure
   `step` rolls back to the initial state. On success only the call frame
   changes. Since these modules have no host imports there are no ledger
-  effects. The target semantics uses structured blocks for argument checks,
-  scratch-local arithmetic, comparisons and calls. Their correspondence to
-  the WASM instruction sequences is trusted.
+  effects. `guard_execution` proves the `u32` argument guards, and
+  `arithmetic_execution` proves the decoded instruction sequence for each
+  operation, including its scratch local, overflow branch and result tag.
+  `invoke_eq` connects this instruction execution to the induction proof.
+  Sequencing, branches, calls and the isolation of scratch locals still
+  use structured semantics whose correspondence to the VM is trusted.
 
 ## What Lean establishes for host operations
 
@@ -146,7 +164,7 @@ It checks scratch allocation and rejects references to unsaved locals in
 expressions. `fuse_correct` proves the `local.set`/`local.get` replacement
 by `local.tee` preserves the stack and locals for any interpretation of the
 remaining instructions. The read and arithmetic blocks use structured
-semantics; this does not prove a general WASM decoder correct.
+semantics in the host proof.
 
 [HostCertificate.transfer](../lean/HostCertificate.lean.in) checks that
 executing this schedule and the return block agrees with the generated

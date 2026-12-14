@@ -183,7 +183,11 @@ fn prove(model: &str, semantics: &str, bridge: &str) -> Result<String> {
     let model = model
         .strip_prefix("import SoroHost\n")
         .ok_or("unexpected shared model header")?;
-    let semantics = semantics.trim_start_matches("import Std\n");
+    let semantics = semantics.trim_start_matches("import Std\n").replacen(
+        "import WasmDecode\n",
+        include_str!("../../../lean/WasmDecode.lean").trim_start_matches("import Std\n"),
+        1,
+    );
     let proof = format!(
         "import Lean\n{}\n{semantics}\n{model}\n{bridge}",
         crate::lean_host()

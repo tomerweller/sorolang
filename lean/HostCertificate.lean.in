@@ -184,8 +184,9 @@ end Export@INDEX@
 
 theorem transfer :
     wasm = WasmHost.binary entries errorTable helpers ∧
+    WasmDecode.parse wasm = some (WasmHost.decoded entries helpers) ∧
     entries.length = @COUNT@ ∧ @CLAIMS@ := by
-  exact ⟨by decide +kernel, rfl, @PROOFS@⟩
+  exact ⟨by decide +kernel, by decide +kernel, rfl, @PROOFS@⟩
 
 #eval show Lean.CoreM Unit from do
   for ax in ← Lean.collectAxioms ``transfer do
