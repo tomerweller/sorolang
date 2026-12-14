@@ -42,13 +42,13 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T21:31Z">14 Dec 2026 · 21:31 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T21:40Z">14 Dec 2026 · 21:40 UTC</time></small></div>
 <h1>Soro compiler proof</h1>
 <p class="lead">Lean checks selected translations from checked Soro programs to Soroban WASM. The proof for every supported program is still open.</p>
 <div class="metrics">
 <div class="card"><b id="merged">9</b>Merged PRs</div>
-<div class="card"><b id="pending">11</b>Awaiting review</div>
-<div class="card"><b>29 / 29</b>Local Lean tests · #46</div>
+<div class="card"><b id="pending">12</b>Awaiting review</div>
+<div class="card"><b>29 / 29</b>Local Lean tests · #47</div>
 <div class="card"><b>28, 30</b>Partial protocol coverage</div>
 </div>
 <div class="note"><strong>Manual review required.</strong> Automatic merging is stopped. Hold all open compiler-proof PRs until the owner explicitly approves them, even when CI passes.</div>
@@ -179,8 +179,9 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #46</h3>
-<p>Commit <code>349f239</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code> and all 29 opt-in Lean tests passed. The docs check and build also passed.</p>
+<article class="card"><h3>Last completed local run · #47</h3>
+<p>Commit <code>29fc736</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code> and all 29 opt-in Lean tests passed. The docs check and build passed on #46.</p>
+<p>For #47, Lean reported only <code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code> for the deterministic execution theorem.</p>
 <p>For #46, Lean rejected substituting protocol 30 bytes into a protocol 28 arithmetic certificate. Protocol 28 support is limited to pure 32-bit expressions and bounded repeat.</p>
 <p>For #45, Lean rejected replacing a variable byte index with zero in the typed source tree while keeping the stack witness and binary intact.</p>
 <p>For #43, a redirected private call in the source table failed proof replay with the WASM and lowering witness unchanged.</p>
@@ -222,8 +223,9 @@ const changes=[
  [42,"Eager map lookup and nested fallback evaluation","Draft","Passed"],
  [43,"Independent source call table and finite evaluation","Draft","Passed"],
  [44,"Bounded iteration over source callback references","Draft","Passed"],
- [45,"Typed source expressions for collections","Draft","Running"],
- [46,"Protocol 28 word expressions and cross-target rejection","Draft","Running"]
+ [45,"Typed source expressions for collections","Draft","Passed"],
+ [46,"Protocol 28 word expressions and cross-target rejection","Draft","Passed"],
+ [47,"Unique result and deterministic unsigned execution","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
