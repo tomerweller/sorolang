@@ -1479,6 +1479,20 @@ def trace : SoroM (List Int) := do
 #[ignore = "requires Lean 4"]
 fn swap() {
     let src = include_str!("../examples/swap/swap.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    assert_eq!(wasm, source.compile(30).unwrap());
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for changed in [
+        src.replace(
+            "auth a for (token_a, token_b",
+            "auth a for (token_b, token_a",
+        ),
+        src.replace("settle(token_b, b, a", "settle(token_b, a, b"),
+        src.replace("offered - due", "due - offered"),
+    ] {
+        reject_modified_module(&proof, &literal, &soro::compile(&changed).unwrap());
+    }
     let e = Env::default();
     e.mock_all_auths();
     let a = Address::generate(&e);
@@ -1489,7 +1503,24 @@ fn swap() {
     let ty = token::StellarAssetClient::new(&e, &y);
     tx.mint(&a, &1000);
     ty.mint(&b, &5000);
-    let id = e.register(soro::compile(src).unwrap().as_slice(), ());
+    let id = e.register(wasm.as_slice(), ());
+    // A valid first settlement is followed by a debit exceeding B's balance.
+    assert!(
+        e.try_invoke_contract::<(), soroban_sdk::Error>(
+            &id,
+            &Symbol::new(&e, "swap"),
+            (&a, &b, &x, &y, 1000i128, 4500i128, 5001i128, 950i128).into_val(&e),
+        )
+        .is_err()
+    );
+    assert_eq!(
+        (tx.balance(&a), tx.balance(&b), tx.balance(&id)),
+        (1000, 0, 0)
+    );
+    assert_eq!(
+        (ty.balance(&a), ty.balance(&b), ty.balance(&id)),
+        (0, 5000, 0)
+    );
     e.invoke_contract::<()>(
         &id,
         &Symbol::new(&e, "swap"),

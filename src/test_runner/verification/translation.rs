@@ -17,6 +17,7 @@ mod effects;
 mod key_fold;
 mod memory;
 mod record;
+mod settlement;
 
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
 const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
@@ -467,6 +468,18 @@ pub(super) fn certificate(
         combined = format!(
             "{expr}\n{}\n{source_semantics}\n{execution}\n{extension}",
             machine.trim_start_matches("import WasmExpr\n")
+        );
+        (combined.as_str(), bridge)
+    } else if protocol == 30
+        && let Some(bridge) = settlement::witness(&ir.contract, wasm)
+    {
+        combined = format!(
+            "{}\n{}\n{}\n{}",
+            include_str!("../../../lean/WasmExpr.lean"),
+            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmWide.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmSettlement.lean")
+                .trim_start_matches("import WasmHost\nimport WasmWide\n")
         );
         (combined.as_str(), bridge)
     } else if protocol == 30

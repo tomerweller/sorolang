@@ -263,6 +263,21 @@ suffix, assuming faithful vector length, lookup and push. `fold_eq`
 proves the corresponding result for the checked model's indexed fold.
 Malformed vector elements are outside the typed entry theorem.
 
+### Scoped token settlement
+
+`WasmSettlement` checks the `swap` module, including both scoped
+authorizations, the local settlement function, signed widening and
+narrowing helpers, and the three transfer calls in each leg. It reads
+the two rejection codes and both sets of five settlement arguments.
+The immediate signed comparison preserves order because both payloads
+carry the same tag. The difference of two `i128` values fits in `i256`;
+the high-limb test implements the `i128` range check before refunding.
+
+The object branch assumes signed numeric comparison and faithful limb
+conversion and subtraction by the host. Child transfers use the modeled
+token replies, including rejection and rollback. The host regression
+checks that failure of the second leg restores the first asset's balances.
+
 ### Forwarded upgrades
 
 For the OpenZeppelin upgrader, the host checker binds the owner read
