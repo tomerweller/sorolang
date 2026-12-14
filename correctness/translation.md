@@ -109,20 +109,29 @@ contract Vault {
 }
 ```
 
-The fragment covers one public function with no arguments, an `Address`,
-or an `Address` followed by `u32` or `Bytes32`, and a `u32` or void result.
-It supports sequences of
+The host checker covers modules with multiple public and private functions.
+Parameters are `u32`, with an optional `Address` in the first position and
+an optional `Bytes32` in the second. Results are `u32` or void.
+The checker supports sequences of
 ordinary and scoped authorization, writes, deletes, TTL extensions,
 raw events, upgrades and comparison checks with traps or contract errors.
 Storage holds `u32` at short symbol keys, optionally indexed by the address.
 `let` bindings can combine `read_or`, earlier locals, parameters and literals
 using checked `u32` arithmetic. Effects can occur between bindings.
-Operands include these values and small symbols. The final value
-can be a number, a `read_or` or an ordinary call to the address with one
-`u32` argument and a `u32` response. This excludes general expressions,
+Operands include these values and small symbols. Returns may use the same
+arithmetic, a `read_or` or an ordinary call to the address with `u32`
+arguments and a `u32` response. Local calls may target single-expression
+unary `u32` functions or a single-address reader with a literal fallback.
+This excludes general control flow,
 recoverable calls, named event declarations and documentation metadata.
 For complete examples, try `soro build examples/counter/counter.soro --prove-translation`
-or `soro build examples/errors/errors.soro --prove-translation`.
+or `soro build examples/tallies/tallies.soro --prove-translation`.
+
+Every function has a descriptor at its original index. The certificate
+checks the shared import and type tables, exports, function bodies, helper
+indices and public specifications together. A local call uses the indexed
+body without starting a new invocation. `transfer` includes a claim for
+each function; a single unsupported function prevents certification.
 
 [WasmHost](../lean/WasmHost.lean) encodes a structured instruction witness
 and checks the entire module, including compact import names, signatures,

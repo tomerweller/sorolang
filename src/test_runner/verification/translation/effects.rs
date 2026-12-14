@@ -17,7 +17,12 @@ struct Entry<'a> {
 
 impl Entry<'_> {
     fn principal(&self, e: &Expr) -> bool {
-        e.kind() == Kind::Value && self.f.params.first().is_some_and(|p| e.op == p.0)
+        e.kind() == Kind::Value
+            && self
+                .f
+                .params
+                .first()
+                .is_some_and(|p| p.1 == "Address" && e.op == p.0)
     }
 
     fn number(&self, e: &Expr) -> Option<String> {
@@ -26,9 +31,6 @@ impl Entry<'_> {
         }
         if let Some(i) = self.locals.get(&e.op) {
             return Some(format!("(.slot {i})"));
-        }
-        if self.f.params.get(1).is_some_and(|p| e.op == p.0) {
-            return Some(".input".into());
         }
         Some(format!("(.lit ⟨{}, by decide⟩)", e.op.parse::<u32>().ok()?))
     }
@@ -76,6 +78,42 @@ impl Entry<'_> {
         }
         match (e.kind(), e.args.as_slice()) {
             (Kind::Value, []) => Some(format!("(.num {})", self.number(e)?)),
+            (Kind::LocalCall, [arg]) => {
+                let (i, f) = self
+                    .contract
+                    .functions
+                    .iter()
+                    .enumerate()
+                    .find(|(_, f)| e.op.get(1..) == Some(f.name.as_str()))?;
+                let [s] = f.body.as_slice() else { return None };
+                let [ret] = s.args.as_slice() else {
+                    return None;
+                };
+                if s.op != "return" || f.params.len() != 1 {
+                    return None;
+                }
+                let mut reader = Entry {
+                    contract: self.contract,
+                    f,
+                    locals: Default::default(),
+                    helpers: self.helpers.clone(),
+                };
+                if f.params[0].1 == "u32" {
+                    reader.locals.insert(f.params[0].0.clone(), 0);
+                    let x = self.term(arg, next)?;
+                    let body = reader.term(ret, &mut 1)?;
+                    return Some(format!("(.unary {i} {x} {body})"));
+                }
+                if !self.principal(arg) || ret.kind() != Kind::Default {
+                    return None;
+                }
+                let [target, default] = ret.args.as_slice() else {
+                    return None;
+                };
+                let k = reader.cell(target.op.trim_start_matches('#'), &target.args)?;
+                let n = default.op.parse::<u32>().ok()?;
+                Some(format!("(.reader {i} {k} ⟨{n}, by decide⟩)"))
+            }
             (Kind::Default, [target, default]) => {
                 let cell = self.cell(target.op.trim_start_matches('#'), &target.args)?;
                 *next += 2;
@@ -149,47 +187,41 @@ impl Entry<'_> {
 
     fn exit(&self, ret: &Expr, child: &mut String) -> Option<String> {
         match (ret.kind(), ret.args.as_slice()) {
-            (Kind::Value, []) => Some(format!(".value {}", self.number(ret)?)),
-            (Kind::Default, [target, default]) => {
-                let cell = self.cell(target.op.trim_start_matches('#'), &target.args)?;
-                Some(format!(".readOr {cell} {}", self.number(default)?))
-            }
-            (Kind::Call, [to, v]) if self.principal(to) => {
+            (Kind::Call, [to, vs @ ..]) if self.principal(to) => {
                 let (interface, method) = ret.op.split_once('.')?;
                 if !valid_symbol(interface) || !small(method) {
                     return None;
                 }
                 let hook = ret.op.replace('_', "ₘ").replace('.', "_");
+                let nums = vs
+                    .iter()
+                    .map(|v| self.number(v))
+                    .collect::<Option<Vec<_>>>()?
+                    .join(", ");
+                let xs = (0..vs.len()).map(|i| format!("x{i}")).collect::<Vec<_>>();
+                let pattern = xs.join(", ");
+                let args = xs.join(" ");
                 *child = format!(
                     r#"do
       if method != "{method}" then throw .decode
-      let x := number p n
-      ordinary (← dispatch "call:{interface}.{method}" [.text "Address" p.who, .number "u32" x]
-        (fun s => s.hooks.call_{hook} s.toHostState p.who x))"#
+      let values := args.map (number p)
+      let [{pattern}] := values | throw .decode
+      ordinary (← dispatch "call:{interface}.{method}" (.text "Address" p.who :: values.map (.number "u32" ·))
+        (fun s => s.hooks.call_{hook} s.toHostState p.who {args}))"#
                 );
-                Some(format!(".child \"{method}\" {}", self.number(v)?))
+                Some(format!(".child \"{method}\" [{nums}]"))
             }
-            _ => None,
+            _ => Some(format!(".result {}", self.term(ret, &mut 0)?)),
         }
     }
 }
 
 pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
-    let [f] = c.functions.as_slice() else {
-        return None;
-    };
-    if !f.public
-        || f.imported
+    if c.functions.is_empty()
         || !valid_symbol(&c.name)
-        || !valid_symbol(&f.name)
         || !c.docs.is_empty()
         || !c.events.is_empty()
         || !c.modules.is_empty()
-        || f.params.len() > 2
-        || f.params.first().is_some_and(|p| p.1 != "Address")
-        || f.params
-            .get(1)
-            .is_some_and(|p| !matches!(p.1.as_str(), "u32" | "Bytes32"))
     {
         return None;
     }
@@ -236,26 +268,118 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
         for a in &e.args {
             collect(a, ops);
         }
-        if e.kind() == Kind::Checked
+        if e.info
+            .as_ref()
+            .is_some_and(|info| info.kind == Kind::Checked)
             && let Some(op) = super::arithmetic(e)
         {
             ops.push(op);
         }
     }
     let mut ops = Vec::new();
-    for s in &f.body {
-        if s.op == "let" {
+    for s in c.functions.iter().flat_map(|f| &f.body) {
+        if matches!(s.op.as_str(), "let" | "return") {
             for e in &s.args {
                 collect(e, &mut ops);
             }
         }
     }
+    let helpers = super::shared_ops(&ops);
+    let (header, rest) =
+        include_str!("../../../../lean/HostCertificate.lean.in").split_once("@BEGIN_ENTRY@")?;
+    let (template, footer) = rest.split_once("@END_ENTRY@")?;
+    let mut definitions = String::new();
+    let mut proofs = String::new();
+    let mut entries = vec![];
+    let mut claims = vec![];
+    let mut evidence = vec![];
+    for (i, f) in c.functions.iter().enumerate() {
+        let text = function(c, f, &helpers, template)?.replace("@INDEX@", &i.to_string());
+        let (descriptor, proof) = text.split_once("@BEGIN_PROOF@")?;
+        definitions.push_str(descriptor);
+        proofs.push_str(proof);
+        entries.push(format!("Export{i}.descriptor"));
+        claims.push(format!("Export{i}.Agrees"));
+        evidence.push(format!("Export{i}.agrees"));
+    }
+    writeln!(
+        definitions,
+        "def entries : List WasmHost.Entry := [{}]",
+        entries.join(", ")
+    )
+    .ok()?;
+    Some(
+        format!("{header}{definitions}{proofs}{footer}")
+            .replace("@CONTRACT@", &c.name)
+            .replace(
+                "@UNFOLD@",
+                &c.functions
+                    .iter()
+                    .map(|f| {
+                        if f.public {
+                            format!("entry_{}, f_{}", f.name, f.name)
+                        } else {
+                            format!("f_{}", f.name)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )
+            .replace("@LOOKUP@", &lookup)
+            .replace("@MIRROR@", &mirror)
+            .replace("@FAILURE@", &failure)
+            .replace("@ERRORS@", &format!("[{}]", errors.join(", ")))
+            .replace("@BYTES@", &format!("{wasm:?}"))
+            .replace("@HELPERS@", &format!("[{}]", helpers.join(", ")))
+            .replace("@COUNT@", &entries.len().to_string())
+            .replace("@CLAIMS@", &claims.join(" ∧ "))
+            .replace("@PROOFS@", &evidence.join(", ")),
+    )
+}
+
+fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) -> Option<String> {
+    if f.imported || !valid_symbol(&f.name) {
+        return None;
+    }
     let mut entry = Entry {
         contract: c,
         f,
         locals: Default::default(),
-        helpers: super::shared_ops(&ops),
+        helpers: helpers.to_vec(),
     };
+    let mut binders = Vec::new();
+    let mut args = Vec::new();
+    let mut guards = Vec::new();
+    let mut scope = Vec::new();
+    let mut locals = String::new();
+    let mut who = "\"\"";
+    let mut hash = "[]";
+    for (i, (name, ty)) in f.params.iter().enumerate() {
+        let x = format!("x{i}");
+        let t = match (i, ty.as_str()) {
+            (0, "Address") => {
+                who = "x0";
+                scope.push(format!(".text \"Address\" {x}"));
+                "Address"
+            }
+            (1, "Bytes32") => {
+                hash = "x1";
+                guards.push(format!("if {x}.length != 32 then throw .decode"));
+                scope.push(format!(".bytes \"Bytes\" {x}"));
+                "Soro.Bytes"
+            }
+            (_, "u32") => {
+                guards.push(format!("if !(inRange 32 false {x}) then throw .decode"));
+                scope.push(format!(".number \"u32\" {x}"));
+                write!(locals, "if i = {i} then {x} else ").ok()?;
+                entry.locals.insert(name.clone(), i);
+                "Int"
+            }
+            _ => return None,
+        };
+        binders.push(format!("({x} : {t})"));
+        args.push(x);
+    }
     let mut terms = Vec::new();
     let mut next = f.params.len();
     let mut effects = Vec::new();
@@ -294,56 +418,32 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
         effects.push(entry.effect(s)?);
     }
     let params = f.params.iter().map(|p| p.0.as_bytes()).collect::<Vec<_>>();
-    let hash = f.params.get(1).is_some_and(|p| p.1 == "Bytes32");
-    let (binders, args, guard, scope, inputs) = if params.is_empty() {
-        ("", "", "", "[]", "{who := \"\", amount := 0, hash := []}")
-    } else if params.len() == 1 {
-        (
-            "(who : Address)",
-            "who",
-            "",
-            "[.text \"Address\" who]",
-            "{who := who, amount := 0, hash := []}",
-        )
-    } else if hash {
-        (
-            "(who : Address) (x : Soro.Bytes)",
-            "who x",
-            "if x.length != 32 then throw .decode",
-            "[.text \"Address\" who, .bytes \"Bytes\" x]",
-            "{who := who, amount := 0, hash := x}",
-        )
+    let inputs = format!("{{who := {who}, hash := {hash}, locals := fun i => {locals}0}}");
+    let (before, rest) = template.split_once("@BEGIN_PUBLIC@")?;
+    let (header, after) = rest.split_once("@END_PUBLIC@")?;
+    let (header, prefix) = if f.public {
+        (header, "entry")
     } else {
-        (
-            "(who : Address) (x : Int)",
-            "who x",
-            "if !(inRange 32 false x) then throw .decode",
-            "[.text \"Address\" who, .number \"u32\" x]",
-            "{who := who, amount := x, hash := []}",
-        )
+        ("", "f")
     };
     Some(
-        include_str!("../../../../lean/HostCertificate.lean.in")
-            .replace("@CONTRACT@", &c.name)
+        format!("{before}{header}{after}")
+            .replace("@SOURCE@", &format!("{prefix}_{}", f.name))
+            .replace("@PUBLIC@", if f.public { "true" } else { "false" })
             .replace("@FUNCTION@", &f.name)
-            .replace("@LOOKUP@", &lookup)
-            .replace("@MIRROR@", &mirror)
-            .replace("@FAILURE@", &failure)
-            .replace("@ERRORS@", &format!("[{}]", errors.join(", ")))
             .replace("@EFFECTS@", &format!("[{}]", effects.join(", ")))
             .replace("@EXIT@", &exit)
             .replace("@CHILD@", &child)
-            .replace("@BYTES@", &format!("{wasm:?}"))
             .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
             .replace("@PARAMS@", &format!("{params:?}"))
             .replace("@TERMS@", &format!("[{}]", terms.join(", ")))
-            .replace("@HELPERS@", &format!("[{}]", entry.helpers.join(", ")))
-            .replace("@BINDERS@", binders)
-            .replace("@ARGS@", args)
-            .replace("@HASH@", if hash { "true" } else { "false" })
+            .replace("@BINDERS@", &binders.join(" "))
+            .replace("@ARGS@", &args.join(" "))
+            .replace("@ADDRESS@", if who == "x0" { "true" } else { "false" })
+            .replace("@HASH@", if hash == "x1" { "true" } else { "false" })
             .replace("@RESULT@", result)
-            .replace("@GUARD@", guard)
-            .replace("@SCOPE@", scope)
-            .replace("@INPUTS@", inputs),
+            .replace("@GUARD@", &guards.join("\n  "))
+            .replace("@SCOPE@", &format!("[{}]", scope.join(", ")))
+            .replace("@INPUTS@", &inputs),
     )
 }

@@ -198,6 +198,25 @@ fn host_certificate_checks_local_dataflow() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn host_certificate_links_all_exports_and_local_calls() {
+    for src in [
+        include_str!("../examples/math/math.soro"),
+        include_str!("../examples/tallies/tallies.soro"),
+        include_str!("../examples/cross_contract/contract_b.soro"),
+    ] {
+        let source = soro::Source::new(src, std::path::Path::new("."));
+        let (wasm, _) = soro::verification::compile_certified(&source, 30).unwrap();
+        assert_eq!(wasm, source.compile(30).unwrap());
+    }
+    let src = "contract Mixed { pub fn ok() -> u32 { return 1 }
+        pub fn other(x: String) -> String { return x } }";
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    source.compile(30).unwrap();
+    assert!(soro::verification::compile_certified(&source, 30).is_err());
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn host_certificate_checks_child_receipts_and_upgrades() {
     for src in [
         "contract Forward { interface Other { fn get(x: u32) -> u32 } pub fn fetch(to: Address, n: u32) -> u32 { auth to; return call Other(to).get(n) } }",
