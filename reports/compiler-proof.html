@@ -49,36 +49,40 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T22:00Z">14 Dec 2026 · 22:00 UTC</time></small></div>
-<h1>Soro compiler proof</h1>
-<p class="lead"><strong>Working proofs for selected programs. Most of the compiler is still outside coverage.</strong> A developer can check specific compiled artifacts today. An ordinary successful build does not guarantee that a proved contract property carries over to the deployed WASM.</p>
+<small>Snapshot · <time datetime="2026-12-14T22:25Z">14 Dec 2026 · 22:25 UTC</time></small></div>
+<h1>Certify all 125 Soro examples</h1>
+<p class="lead"><strong>14 complete contracts checked. 111 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
 <div class="score">
-<article class="card"><h3>Whole examples certified</h3><strong>10 <span>/ 125 · 8%</span></strong><meter min="0" max="125" value="10">10 of 125</meter>
-<p><b>115 still unsupported.</b> All 125 build normally. Main: 9 (7.2%). With the pending proofs: 10 (8%). The new example is <code>events</code>.</p></article>
-<article class="card"><h3>Named operations</h3><strong>27 <span>/ 109</span></strong><meter min="0" max="109" value="27">27 of 109</meter>
-<p>27 have at least one supported form through #50. <b>82 have no dedicated proof path yet.</b> This counts names, not type combinations, statements or compiler optimizations.</p></article>
-<article class="card"><h3>Issue #25 milestones</h3><strong>1 <span>/ 6 complete</span></strong><meter min="0" max="6" value="1">1 of 6</meter>
-<p>Four are partially met. The final compiler-wide theorem is open. These milestones differ greatly in size, so this is not a percentage of effort.</p></article>
+<article class="card"><h3>Whole examples certified</h3><strong>14 <span>/ 125 · 11.2%</span></strong><meter min="0" max="125" value="14">14 of 125</meter>
+<p>9 on main. 10 when the corpus goal was set. <b>4 newly certified:</b> pause, hello_world, logging and deep_contract_auth/b.</p></article>
+<article class="card"><h3>Next checkpoint</h3><strong>11 <span>more to reach 25</span></strong>
+<p>Then 50, 75, 100 and 125. Each contract counts once, regardless of complexity. This measures coverage, not effort.</p></article>
+<article class="card"><h3>Named operations</h3><strong>29 <span>/ 109</span></strong><meter min="0" max="109" value="29">29 of 109</meter>
+<p>29 have at least one supported form. 80 have no dedicated proof path yet. The contract count above determines completion.</p></article>
 </div>
-<p><strong>Why only one more example?</strong> A single unsupported feature can block an entire contract. The events example already had proofs for its counter update and event call. It also needed a check for the event declaration and documentation embedded in the WASM. Other drafts strengthen guarantees, such as uniqueness of loop results, without changing this count.</p>
-<details><summary><b>Which ten passed, and how was this measured?</b></summary><div>
-<p>Each file below passed a normal build, a certified build, byte-for-byte comparison and a separate Lean replay. All except the marked addition also passed on main.</p>
+<p><strong>What counts?</strong> All exports must be covered. A normal build and a certified build must produce identical bytes. A separate checker must replay the certificate against the source and artifact at protocol 30. See the <a href="https://github.com/tomerweller/sorolang/blob/proof/memory-literals/correctness/translation.md">platform assumptions</a> for the logical host, memory, object representation and resources.</p>
+<details><summary><b>Which contracts passed, and how can I reproduce it?</b></summary><div>
 <ul id="certified">
 <li><code>alloc/alloc.soro</code></li><li><code>counter/counter.soro</code></li>
 <li><code>cross_contract/contract_a.soro</code></li><li><code>cross_contract/contract_b.soro</code></li>
 <li><code>deep_contract_auth/c.soro</code></li><li><code>deployer/contract.soro</code></li>
 <li><code>errors/errors.soro</code></li><li><code>math/math.soro</code></li><li><code>tallies/tallies.soro</code></li>
 <li><code>events/events.soro</code> · new in <code>06cb6db</code></li>
+<li><code>pause/pause.soro</code> · boolean storage and both exports</li>
+<li><code>hello_world/hello_world.soro</code> · initialized memory and string vector</li>
+<li><code>logging/logging.soro</code> · symbol tags, memory store and log observation</li>
+<li><code>deep_contract_auth/b.soro</code> · authorization and long method symbol from memory</li>
 </ul>
-<p>Protocol 30 · all non-test <code>.soro</code> files under <code>examples/</code>, following <code>tests/examples.rs</code>. The baseline used <code>135ba0b</code>, identical to main <code>6a7b493</code> outside reports. Draft #49 also passed nine. The event changes brought this to ten. No failed proofs, replay failures or mismatches occurred. The 115 exclusions were explicit coverage rejections.</p>
-<p>Run the <a href="https://github.com/tomerweller/sorolang/blob/proof/progress-report/reports/measure-translation.py">measurement script</a> from the revision being measured with Lean 4.36.0 on PATH:</p>
+<p>All non-test <code>.soro</code> files under <code>examples/</code> at <code>6a7b493</code>. Run from the latest proof branch with Lean 4.36.0 on PATH. Compare the source tree to the baseline and inspect the per-path results.</p>
 <pre>cargo build --locked
-python3 reports/measure-translation.py &gt; coverage.json</pre>
+git diff --exit-code 6a7b493 -- examples/
+python3 lean/translation.py
+cat target/verification/translation.json</pre>
 <p class="muted">This measures the example corpus, not a random sample of all programs or a percentage of total proof work.</p>
 </div></details>
 </section>
 <section id="milestones">
-<h2>What it takes to finish</h2>
+<h2>Broader research goal · beyond the 125 examples</h2>
 <p>Assessment against the six items in <a href="https://github.com/tomerweller/sorolang/issues/25">the original issue</a>. The largest remaining tasks are making the proofs work together across the language and connecting both ends to actual execution.</p>
 <div class="card">
 <div class="checkpoint"><span class="tag work">Partial</span><p><b>1 · Define what must agree.</b> The proof compares results, traps and selected effects. Still needed: one source and target semantics covering the full language, host objects, resources and external behavior.</p></div>
@@ -88,7 +92,7 @@ python3 reports/measure-translation.py &gt; coverage.json</pre>
 <div class="checkpoint"><span class="tag">Open</span><p><b>5 · Establish the universal guarantee.</b> Prove the checker sound for the complete compiler and require evidence for every successful compilation. Show that the target rules agree with the VM and host under stated assumptions.</p></div>
 <div class="checkpoint"><span class="tag work">Partial</span><p><b>6 · Enforce and report in CI.</b> Draft #54 checks the entire example list and fails if any previously certified path loses coverage. The examples cover only part of the language. Other compilation paths still need checks.</p></div>
 </div>
-<p class="muted">A useful next milestone: certify a contract that combines typed collections, arithmetic and storage in one entry, then verify that modifying any one of those steps breaks replay.</p>
+<p><strong>First combined entry checked.</strong> The byte-count expression from <code>privacy_pools</code> now runs inside a certified storage update. The complete privacy pool still needs records and cryptography. The extracted function and test contract do not increase the whole-example count.</p>
 </section>
 <section>
 <div class="note"><strong>Manual review required.</strong> Automatic merging is stopped. Hold all open compiler-proof PRs until the owner explicitly approves them, even when CI passes.</div>
@@ -101,8 +105,8 @@ python3 reports/measure-translation.py &gt; coverage.json</pre>
 <p><strong>Bug found and fixed:</strong> a successful nested <code>check</code> could skip later writes in the generated Lean model. <a href="https://github.com/tomerweller/sorolang/pull/32">#32</a> fixed the generator. Regenerate affected models and rerun proofs.</p></article>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
-<p id="current">The latest proofs cover symbolic host request order and raw entry tags before the first object-dependent check. Draft #54 compares ordinary and certified builds, rechecks supplied artifacts and records each example’s status in <code>target/verification/translation.json</code>.</p>
-<p id="next"><strong>Next:</strong> expand the set of complete examples that pass. The projection of checked Rust IR into Lean and correspondence to production WASM execution remain trusted.</p>
+<p id="current">The new memory interpreter checks a one-page memory, initialized data, literal reads and a single diagnostic argument store. The boolean storage proof checks both the default read and setter in pause.</p>
+<p id="next"><strong>Next:</strong> certify all four TTL exports, including signed writes and renewals across three storage classes.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -133,15 +137,15 @@ python3 reports/measure-translation.py &gt; coverage.json</pre>
 <h3>Selected forms on main</h3>
 <p><code>host::upgrade is_some</code></p>
 <h3>Selected forms under review</h3>
-<p><code>bit_and bit_xor bit_or repeat byte_at concat contains empty_bytes empty_map empty_vec erase get index_of keccak256 keys len prepend push put remove set_byte sha256 slice vec_set</code></p>
+<p><code>bit_and bit_xor bit_or repeat byte_at concat contains empty_bytes empty_map empty_vec erase get index_of keccak256 keys len log prepend push put remove set_byte sha256 slice vec vec_set</code></p>
 <h3>Nested defaults</h3>
 <p><code>lookup</code></p>
 <h3>Remaining numeric operations</h3>
 <p><code>as_u128 as_i128 as_u256 as_i256 narrow_u128 narrow_i128 as_u64 as_i64 as_i32 as_u32 bit_not fixed leading_zeros mul_div mul_rem plus_seconds shift_right shift_left shl256 shr256 sqrt wide wrapping_add</code></p>
 <h3>Remaining data operations and iteration</h3>
-<p><code>base64url32 bytes decode fold from_be from_xdr hex is_bool is_i128 is_map none optional present repeat_while reverse some to_be to_xdr unit unwrap utf8 values vec void_val</code></p>
+<p><code>base64url32 bytes decode fold from_be from_xdr hex is_bool is_i128 is_map none optional present repeat_while reverse some to_be to_xdr unit unwrap utf8 values void_val</code></p>
 <h3>Remaining host, identity and ledger operations</h3>
-<p><code>address authorize_calls delegate_auth delegated_signers host::deploy deployed_address contract_id invoke log muxed_id strkey ledger_timestamp network_id self ledger_sequence max_live_until_ledger</code></p>
+<p><code>address authorize_calls delegate_auth delegated_signers host::deploy deployed_address contract_id invoke muxed_id strkey ledger_timestamp network_id self ledger_sequence max_live_until_ledger</code></p>
 <h3>Remaining cryptographic operations</h3>
 <p><code>bls_hash_g2 bls_mds3 bls_pairing bls_rounds3 bn_diag4 bn_fr_add bn_fr_inv bn_fr_mul bn_fr_sub bn_pairing bn_rounds4 g1_add g1_mul g1_neg poseidon poseidon2 verify_ed25519 verify_ml_dsa_65 verify_secp256r1</code></p>
 </div></details>
@@ -212,14 +216,17 @@ python3 reports/measure-translation.py &gt; coverage.json</pre>
 </section>
 <section id="review">
 <div class="row"><h2>Pull requests</h2><div id="filters"><button aria-pressed="true" data-filter="all">All</button> <button aria-pressed="false" data-filter="open">Review queue</button> <button aria-pressed="false" data-filter="merged">Merged</button></div></div>
-<p><b id="merged">9</b> merged · <b id="pending">19</b> awaiting review. Review in ascending order. The <a href="https://github.com/tomerweller/sorolang/pull/40">report itself (#40)</a> is separate. Links show live checks and diffs on GitHub.</p>
+<p><b id="merged">9</b> merged · <b id="pending">24</b> awaiting review. Review in ascending order. The <a href="https://github.com/tomerweller/sorolang/pull/40">report itself (#40)</a> is separate. Links show live checks and diffs on GitHub.</p>
 <div class="sheet"><table><thead><tr><th>PR</th><th>Result</th><th>Status</th><th>CI snapshot</th></tr></thead><tbody id="changes"></tbody></table></div>
 </section>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #53 and #54</h3>
-<p>Commit <code>405647b</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code> and all 32 opt-in Lean tests passed. The docs check and build passed on #46.</p>
+<article class="card"><h3>Last completed local run · #58</h3>
+<p>Commit <code>4111723</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code>, example replay and all 34 opt-in Lean tests passed. Changing a literal or moving the diagnostic write broke replay.</p>
+<p>At <code>b6c8365</code>, both previously rejected fixtures passed <code>check-translation</code>: the 351-byte header reader and 470-byte accumulator. Changing the byte-read import broke replay. Lean reported only <code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code> for <code>bytes_correct</code> and <code>transfer</code>.</p>
+<pre>cargo test --locked --test lean \
+  checked_bytes_arithmetic_and_storage_compose -- --ignored</pre>
 <p>For #54, <code>python3 lean/translation.py</code> reported 10 of 125 certified, no losses and no additions relative to the new baseline. A simulated replacement of one certified path by another failed the check even though the count stayed the same.</p>
 <p>Lean rejected a changed event name and altered function documentation in #51. In #50 it rejected a changed tag after XOR.</p>
 <p>For #49, the host returned zero for the minimum signed 128-bit integer modulo −1 and rejected a zero divisor. #48 proved deterministic execution of the bounded loop and its callbacks.</p>
@@ -270,11 +277,16 @@ const changes=[
  [47,"Unique result and deterministic unsigned execution","Draft","Passed"],
  [48,"Deterministic bounded-loop execution","Draft","Passed"],
  [49,"Wide division and signed remainder bounds","Draft","Passed"],
- [50,"Tagged u32 AND, OR and XOR","Draft","Running"],
- [51,"Single-value event declarations and function documentation","Draft","Running"],
- [52,"Preserve import operands and order through symbolic decoding","Draft","Running"],
- [53,"Decoded host entry tag checks","Draft","Running"],
- [54,"Whole-example CI coverage and replay","Draft","Running"]
+ [50,"Tagged u32 AND, OR and XOR","Draft","Passed"],
+ [51,"Single-value event declarations and function documentation","Draft","Passed"],
+ [52,"Preserve import operands and order through symbolic decoding","Draft","Passed"],
+ [53,"Decoded host entry tag checks","Draft","Passed"],
+ [54,"Whole-example CI coverage and replay","Draft","Passed"],
+ [55,"Vector literals with nested element reads","Draft","Passed"],
+ [56,"Byte reads and checked arithmetic inside storage updates","Draft","Passed"],
+ [57,"Boolean reads and writes for pause","Draft","Running"],
+ [58,"Initialized memory for hello_world and logging","Draft","Running"],
+ [59,"Authorization and child call routing from initialized memory","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
