@@ -53,7 +53,7 @@ cp examples/tallies/tallies.soro target/proof/main.soro
 soro verify target/proof/main.soro --lock
 ```
 
-Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Lean can prove the new sum, but verification fails because it differs from `main.spec.lock`. Review the diff before using `--lock` to accept a change. The comparison covers the generated statements, so a parameter rename can also trigger a diff. It cannot detect behavior outside those statements.
+Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Lean can prove the new sum, but verification fails because it differs from `main.spec.lock`. The [report](/testing/#read-the-report-and-retain-failures) shows `proof: checked` and `spec_lock: changed`. A failed proof would leave the lock `not checked`. Review the diff before using `--lock` to accept a change. The comparison covers the generated statements, so a parameter rename can also trigger a diff. It cannot detect behavior outside those statements.
 
 ## 4. Read the assumptions
 

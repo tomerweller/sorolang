@@ -8,6 +8,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | Target | What it checks |
 | --- | --- |
 | `contract`, `--lib translation`, `verification` | Host execution, exported signatures, independent arithmetic translation checks and unified verification |
+| `mutation` | Contract mutation reports: test and native spec detections, inferred-only observations, discarded properties and the shared budget for root code, imports and policy guards |
 | `syntax`, `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
 | `tools`, `examples` | Formatter and runner behavior; deterministic compilation, WASM validation and rejection of inline tests in example contracts |
 | `token`, `nft`, `identity`, `compliance` | Contract behavior and interactions on the host |
@@ -26,6 +27,7 @@ Start with `cargo test --locked`. Add the relevant rows below from the repositor
 | Change | Additional checks |
 | --- | --- |
 | Rust | `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` |
+| Unified verification or `.spec.lock` changes | With Lean 4.36.0 on `PATH`, run `cargo build --locked` then `python3 tests/verify_ci.py` for [locked contracts and failure reports](../spec/lean-manifest.md#evidence) |
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
 | Checked IR, Lean semantics or proofs | [Regenerate models and compare with the host](../lean/README.md#run-the-checks) |

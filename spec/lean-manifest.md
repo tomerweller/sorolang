@@ -21,10 +21,15 @@ locks and compares the six checked-in baselines:
 It checks reachable module guards even outside that set. Elaborating the
 other models does not discharge all generated standard obligations.
 
-The [proofs job](../.github/workflows/ci.yml) also runs host comparisons
-and `soro verify examples/tallies/tallies.soro --deep --cases 12`.
-Checking a baseline alone does not run the host suite, contract mutants
-or [translation certificates](../correctness/translation.md).
+The [proofs job](../.github/workflows/ci.yml) runs even for lock-only
+changes under `examples/` or `packages/`. Before the model-wide checks,
+[unified verification](../tests/verify_ci.py) discovers locks in both trees
+and runs `soro verify` on each contract. Tallies always runs with
+`--deep --cases 12`; the other five use the default profile. Only Tallies
+gets [contract mutations](https://tomerweller.com/sorolang/testing/#interpret-contract-mutations)
+in this suite. The job also compares selected host and model traces.
+Checking a baseline alone establishes neither host coverage nor a
+[translation certificate](../correctness/translation.md).
 
 | Check | What it establishes |
 | --- | --- |

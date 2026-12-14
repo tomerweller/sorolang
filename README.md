@@ -68,7 +68,9 @@ Run `soro --help` for commands and flags, or read the [CLI reference](https://to
 
 ## Testing contracts
 
-Start with `soro verify examples/tallies/tallies.soro --quick`. Open `target/verification/Tallies/report.html` to review examples, boundary calls and advisory static findings. Omit `--quick` to add randomized histories, Lean proofs and `.spec.lock` comparison. See the [testing guide](https://tomerweller.com/sorolang/testing/) for property tests, contract mutation testing and deployment checks.
+Start with `soro verify examples/tallies/tallies.soro --quick`. Open `target/verification/Tallies/report.html` to review examples, boundary calls and advisory static findings. Omit `--quick` to add randomized histories, Lean proofs and `.spec.lock` comparison. The [report](https://tomerweller.com/sorolang/testing/#read-the-report-and-retain-failures) distinguishes a changed baseline from a failed proof.
+
+Use `--deep` for [contract mutation testing](https://tomerweller.com/sorolang/testing/#interpret-contract-mutations). Root functions, imported code and policy guards share 24 attempts. Review test and native specification detections separately from changes caught only by inference.
 
 `soro test examples/tallies/tallies.soro` runs the [tests beside the contract](examples/tallies/tallies.test.soro). Pass the contract path, not the `.test.soro` file. Tests can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage and check events. The runner also checks observable [native specifications](https://tomerweller.com/sorolang/language/syntax/#native-specifications) on the calls it records, without Lean.
 

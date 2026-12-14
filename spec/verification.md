@@ -29,6 +29,13 @@ soro verify main.soro --lock
 soro verify main.soro
 ```
 
+In the unified report, `proof: checked` with `spec_lock: changed` means
+the new obligations passed but the comparison failed. Review the diff;
+the existing lock remains intact. A failed proof or missing Lean instead
+reports `incomplete` and `not checked`. Both failures return nonzero and
+retain completed host results. The [CI regression suite](../tests/verify_ci.py)
+checks these cases separately.
+
 `--infer` prints the same `spec ContractName { ... }` text that `--lock`
 saves. The lock is a generated report, not another source file to maintain.
 For example, `ensures unchanged_except(totals, user)` means all other
