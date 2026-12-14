@@ -37,6 +37,52 @@ fn compare(src: &str, vector: &str, observed: &[i128]) {
 
 #[test]
 #[ignore = "requires Lean 4 and Python 3"]
+fn arithmetic_certificates_bind_the_compiled_module() {
+    let root = std::env::temp_dir().join(format!("soro-calc-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    for op in ["+", "-"] {
+        let src = format!(
+            "contract Arithmetic {{ pub fn calc(a: u32, b: u32) -> u32 {{ return a {op} b }} }}"
+        );
+        let wasm = soro::compile(&src).unwrap();
+        std::fs::write(root.join("main.soro"), src).unwrap();
+        std::fs::write(root.join("calc.wasm"), &wasm).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&root)
+            .args(["verify", "--artifact", "calc.wasm"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let dir = root.join("target/verification/Arithmetic");
+        let report: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("report.json")).unwrap()).unwrap();
+        let certificate = dir.join(report["artifacts"]["certificate"].as_str().unwrap());
+        let proof = std::fs::read_to_string(certificate).unwrap();
+        let literal = format!("def bytes : List UInt8 := {wasm:?}");
+        assert!(proof.contains(&literal));
+        // Alter only the artifact in the certificate, bypassing the Rust
+        // template checker. Swap the opcode or replace unreachable with nop.
+        let mut mutant = wasm;
+        if op == "+" {
+            mutant[71] = 0x7d;
+        } else {
+            mutant[83] = 0x01;
+        }
+        let tampered = proof.replace(&literal, &format!("def bytes : List UInt8 := {mutant:?}"));
+        std::fs::write(root.join("Tampered.lean"), tampered).unwrap();
+        let result = Command::new("lean")
+            .current_dir(&root)
+            .arg("Tampered.lean")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stdout).contains("decide"));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
 fn guards_and_upgrade_authority_are_checked_independently() {
     let root = std::env::temp_dir().join(format!("soro-policy-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
