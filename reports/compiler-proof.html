@@ -42,7 +42,7 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T21:02Z">14 Dec 2026 · 21:02 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T21:09Z">14 Dec 2026 · 21:09 UTC</time></small></div>
 <h1>Soro compiler proof</h1>
 <p class="lead">Lean checks selected translations from checked Soro programs to Soroban WASM. The proof for every supported program is still open.</p>
 <div class="metrics">
@@ -61,8 +61,8 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 <p><strong>Bug found and fixed:</strong> a successful nested <code>check</code> could skip later writes in the generated Lean model. <a href="https://github.com/tomerweller/sorolang/pull/32">#32</a> fixed the generator. Regenerate affected models and rerun proofs.</p></article>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
-<p id="current">Decoding collection operations on <code>proof/collection-operations</code>. The Lean instruction reader compiles. The entry-model bridge and witness generator are unfinished.</p>
-<p id="next"><strong>Next:</strong> connect byte, vector and map calls to their entry models, test altered imports and exercise failing accesses. Then extend composition across functions, data types and effects.</p>
+<p id="current">On <code>proof/collection-operations</code>, Lean now checks selected byte, vector and map expressions against the generated entries. The targeted test passed: the host returned 255 at index zero and failed past the end. Lean rejected a valid WASM module with the byte read redirected to a vector read.</p>
+<p id="next"><strong>Next:</strong> finish the full regression run, then cover map lookups with defaults. The collection proof assumes well-formed objects, canonical map keys, host import contracts and sufficient resources.</p>
 </article></div>
 <p class="muted">Counts describe delivered changes and test runs. There is no defensible percentage for compiler-wide proof coverage yet.</p>
 </section>
@@ -77,7 +77,7 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 <tr><td>Host effects</td><td>Selected authorization, storage, TTL, events, upgrades, lazy reads, early exits, child calls, attempted observations and rollback.</td><td>#36 reads effects and child arguments from decoded instructions. Object tables, general receipts and production-host refinement remain.</td></tr>
 <tr><td>Iteration</td><td>No general loop proof.</td><td>#37 covers a bounded <code>repeat</code> template with a two-argument unsigned callback. General folds and predicate-controlled loops remain.</td></tr>
 <tr><td>Wide integers</td><td>No general wide-integer proof.</td><td>#38 checks selected signed and unsigned 64-, 128- and 256-bit trees. Host conversions, allocation and arithmetic contracts need refinement.</td></tr>
-<tr><td>Other values</td><td>Selected address, symbol, hash, option and vector uses inside the host fragment.</td><td>Collections, arbitrary records, unions, tuples, nested options, generic values, serialization, cryptography and other builtins.</td></tr>
+<tr><td>Other values</td><td>Selected address, symbol, hash, option and vector uses inside the host fragment.</td><td>Local proofs for selected collection expressions and digest calls. Arbitrary records, unions, tuples, nested options, generic values, serialization, cryptographic implementations and other builtins remain.</td></tr>
 <tr><td>End-to-end guarantee</td><td>Replayable per-artifact evidence in supported cases. Normal builds may emit unproved programs.</td><td>All successful compilations, all supported protocols, related environments, resource bounds and production execution.</td></tr>
 </tbody></table></div>
 </section>
@@ -146,7 +146,7 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 </section>
 <section id="review">
 <div class="row"><h2>Pull requests</h2><div id="filters"><button aria-pressed="true" data-filter="all">All</button> <button aria-pressed="false" data-filter="open">Review queue</button> <button aria-pressed="false" data-filter="merged">Merged</button></div></div>
-<p class="muted">Review in ascending order. Each open change builds on the preceding one. Links show live checks and diffs on GitHub.</p>
+<p class="muted">Review the proof changes in ascending order. The <a href="https://github.com/tomerweller/sorolang/pull/40">report itself (#40)</a> is a separate draft against main and excluded from the proof counts. Links show live checks and diffs on GitHub.</p>
 <div class="sheet"><table><thead><tr><th>PR</th><th>Result</th><th>Status</th><th>CI snapshot</th></tr></thead><tbody id="changes"></tbody></table></div>
 </section>
 <section id="checks">
@@ -183,8 +183,8 @@ const changes=[
  [34,"Signed i32 arithmetic over decoded bodies","Merged"],
  [35,"Decoded control flow and private call frames","Review","Passed"],
  [36,"Effect operands and child arguments from actual imports","Review","Passed"],
- [37,"Bounded repeat and callback traps","Review","Running"],
- [38,"Wide arithmetic helpers and host conversions","Review","Running"],
+ [37,"Bounded repeat and callback traps","Review","Passed"],
+ [38,"Wide arithmetic helpers and host conversions","Review","Passed"],
  [39,"Replay supplied source, WASM and certificate","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
