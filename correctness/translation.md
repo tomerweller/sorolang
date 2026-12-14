@@ -194,8 +194,12 @@ This interpretation assumes related, well-formed host objects, sorted
 unique map keys, valid `u32` elements, sufficient allocation and size
 limits, and imports implementing the corresponding Lean operations.
 It does not prove the host implementation of hashing or model forged
-object handles. Map lookups with defaults and nested element types are
-outside this fragment.
+object handles. Nested element types are outside this fragment.
+
+For `lookup`, the checker tracks the locals holding the map, key and
+default, including nested lookups. It checks the `map_has` branch,
+`map_get` arguments, fallback and result guard. The default is evaluated
+before the membership test: a failing default aborts even on a hit.
 
 ## What Lean establishes for host operations
 

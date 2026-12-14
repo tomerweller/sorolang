@@ -19,7 +19,8 @@ inductive Action where
   | load (i : Nat) | lit (n : Nat)
   | emptyVec | push | prepend | get | remove | set | size | slice | indexOf | present
   | emptyBytes | append | setByte | byteAt | length | cut | sha | keccak
-  | emptyMap | put | erase | keys | count
+  | emptyMap | put | erase | keys | count | hasKey | mapGet
+  | save (slot : Nat) | lookup (m k d : Nat) | checkedGet (slot : Nat)
   deriving DecidableEq
 
 def resolve : WasmDecode.Import → Option Action
@@ -45,6 +46,8 @@ def resolve : WasmDecode.Import → Option Action
   | ([109],[50],2) => some .erase
   | ([109],[55],1) => some .keys
   | ([109],[51],1) => some .count
+  | ([109],[52],2) => some .hasKey
+  | ([109],[49],2) => some .mapGet
   | _ => none
 
 def guardOps (imports : List Action) (i : Nat) : Ty → Ops
@@ -56,6 +59,15 @@ def guardOps (imports : List Action) (i : Nat) : Ty → Ops
 
 def scan (imports : List Action) (params locals : Nat) : Nat → Nat → Ops → Option (List Action)
   | _,0,[(11,0)] => some []
+  | n+1,k,(33,i)::rest => do
+    guard (params ≤ i && i < params + locals && k > 0)
+    return .save i :: (← scan imports params locals n (k-1) rest)
+  | n+1,k,(32,m)::(32,key)::(16,h)::(167,0)::(4,126)::(32,x)::(32,y)::(16,g)::
+      (5,0)::(32,d)::(11,0)::(34,t)::(167,0)::(65,4)::(71,0)::(4,64)::(0,0)::
+      (11,0)::(32,r)::rest => do
+    guard (imports[h]? == some .hasKey && imports[g]? == some .mapGet &&
+      x == m && y == key && t == d && r == d)
+    return .lookup m key d :: (← scan imports params locals n k rest)
   | n+1,k,(32,i)::rest => do
     guard (i < params)
     return .load i :: (← scan imports params locals n k rest)
@@ -66,10 +78,11 @@ def scan (imports : List Action) (params locals : Nat) : Nat → Nat → Ops →
     return .lit (v / 2^32) :: (← scan imports params locals n k rest)
   | n+1,k,(16,j)::rest => do
     let action ← imports[j]?
+    guard (action != .hasKey && action != .mapGet)
     if action == .get then
       let (34,i)::(167,0)::(65,4)::(71,0)::(4,64)::(0,0)::(11,0)::(32,d)::c := rest | none
       guard (i == d && params ≤ i && i < params + locals && k > 0)
-      return action :: (← scan imports params locals n (k-1) c)
+      return .checkedGet i :: (← scan imports params locals n (k-1) c)
     return action :: (← scan imports params locals n k rest)
   | _,_,_ => none
 

@@ -14,10 +14,20 @@ fn ty(t: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-fn actions(f: &Func, e: &Expr, plan: &mut Vec<String>) -> Option<()> {
+fn actions(f: &Func, e: &Expr, plan: &mut Vec<String>, next: &mut usize) -> Option<()> {
     ty(e.ty().as_str())?;
+    if e.kind() == Kind::Builtin(Op::Lookup) {
+        let m = *next;
+        *next += 3;
+        for (i, arg) in e.args.iter().enumerate() {
+            actions(f, arg, plan, next)?;
+            plan.push(format!(".save {}", m + i));
+        }
+        plan.push(format!(".lookup {m} {} {}", m + 1, m + 2));
+        return Some(());
+    }
     for arg in &e.args {
-        actions(f, arg, plan)?;
+        actions(f, arg, plan, next)?;
     }
     let op = match e.kind() {
         Kind::Value => {
@@ -36,7 +46,11 @@ fn actions(f: &Func, e: &Expr, plan: &mut Vec<String>) -> Option<()> {
         Op::EmptyVec => "emptyVec",
         Op::Push => "push",
         Op::Prepend => "prepend",
-        Op::Get => "get",
+        Op::Get => {
+            plan.push(format!(".checkedGet {next}"));
+            *next += 1;
+            return Some(());
+        }
         Op::Remove => "remove",
         Op::VecSet => "set",
         Op::IndexOf => "indexOf",
@@ -88,7 +102,7 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     }
     let (output, result) = ty(&f.output)?;
     let mut plan = vec![];
-    actions(f, e, &mut plan)?;
+    actions(f, e, &mut plan, &mut f.params.len())?;
     let mut params = vec![];
     let mut binders = vec![];
     let mut args = vec![];

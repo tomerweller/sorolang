@@ -41,10 +41,22 @@ def applyAction (args : List Item) : Action → List Item → SoroM (List Item)
   | .count, .dict m::s => pure (.num m.length::s)
   | _,_ => throw .decode
 
-def run (args : List Item) : List Action → List Item → SoroM @RESULT@
-  | [], [.@OUTPUT@ v] => pure v
-  | a::actions, s => do run args actions (← applyAction args a s)
-  | _,_ => throw .decode
+-- A lookup evaluates all three arguments before testing membership.
+-- Saved locals must be fresh even during a nested default expression.
+def run (args : List Item) : List Action → List Item → List (Nat × Item) → SoroM @RESULT@
+  | [], [.@OUTPUT@ v], [] => pure v
+  | .save i::actions, v::s, slots => do
+    if slots.any (fun p => p.1 == i) then throw .decode
+    run args actions s ((i,v)::slots)
+  | .checkedGet i::actions, s, slots => do
+    if slots.any (fun p => p.1 == i) then throw .decode
+    run args actions (← applyAction args .get s) slots
+  | .lookup m k d::actions, s, (z,.num fallback)::(y,.num key)::(x,.dict dict)::slots => do
+    if x != m || y != k || z != d then throw .decode
+    let value := (List.lookup key dict).getD fallback
+    run args actions (.num value::s) slots
+  | a::actions, s, slots => do run args actions (← applyAction args a s) slots
+  | _,_,_ => throw .decode
 
 def wasm : WasmExpr.Bytes := @BYTES@
 def name : WasmExpr.Bytes := @EXPORT@
@@ -62,7 +74,7 @@ def execute @BINDERS@ : SoroM @RESULT@ := do
     pending := []
     active := if s.ancestors.isEmpty then [] else s.active}
   let some actions := WasmData.read wasm name params | throw .decode
-  run @INPUTS@ actions []
+  run @INPUTS@ actions [] []
 
 theorem membership (xs : List Int) (n : Int) :
     ((xs.findIdx? (· == n)).map Int.ofNat).isSome = xs.contains n := by
@@ -76,7 +88,9 @@ theorem membership (xs : List Int) (n : Int) :
 theorem entry_eq @BINDERS@ : entry_@FUNCTION@ @ARGS@ = execute @ARGS@ := by
   set_option linter.unusedSimpArgs false in
     simp only [entry_@FUNCTION@, f_@FUNCTION@, execute, parsed, plan, run, applyAction,
-      List.getElem?_cons_zero, List.getElem?_cons_succ, bind_assoc, pure_bind, bind_pure, membership] <;> rfl
+      List.getElem?_cons_zero, List.getElem?_cons_succ, bind_assoc, pure_bind, bind_pure, membership,
+      List.any_cons, List.any_nil, Nat.reduceBEq, Nat.reduceBNe, Bool.false_or,
+      Bool.false_eq_true, ↓reduceIte] <;> rfl
 
 theorem transfer :
     WasmDecode.parse wasm = some code ∧

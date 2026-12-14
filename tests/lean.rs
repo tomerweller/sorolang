@@ -126,6 +126,41 @@ fn bounded_loop_certifies_exit_and_callback_traps() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn lookup_checks_eager_nested_defaults_and_live_locals() {
+    let src = "contract Data {
+        pub fn op(m: Map<u32,u32>, i: u32, xs: Vec<u32>) -> u32 {
+            return lookup(m,i,lookup(m,1,get(xs,i)))
+        }
+    }";
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (mut wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let env = Env::default();
+    let id = env.register(wasm.as_slice(), ());
+    let op = Symbol::new(&env, "op");
+    let m = soroban_sdk::Map::from_array(&env, [(1u32, 12u32), (2u32, 34u32)]);
+    let xs = soroban_sdk::Vec::from_array(&env, [5u32, 6, 7]);
+    let args = |i: u32| (m.clone(), i, xs.clone()).into_val(&env);
+    assert_eq!(env.invoke_contract::<u32>(&id, &op, args(0)), 12);
+    assert_eq!(env.invoke_contract::<u32>(&id, &op, args(2)), 34);
+    let empty = soroban_sdk::Vec::<u32>::new(&env);
+    // Even a hit must evaluate the default before membership is tested.
+    assert!(
+        env.try_invoke_contract::<u32, soroban_sdk::Error>(
+            &id,
+            &op,
+            (m, 2u32, empty).into_val(&env)
+        )
+        .is_err()
+    );
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    // Overwrite the live outer key with the inner key.
+    let pos = wasm.windows(2).position(|w| w == [33, 7]).unwrap();
+    wasm[pos + 1] = 4;
+    reject_modified_module(&proof, &literal, &wasm);
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn collection_certificates_check_imports_and_index_failures() {
     for function in [
         "op(xs: Vec<u32>, i: u32) -> u32 { return get(vec_set(push(xs,i),0,i),i) }",
