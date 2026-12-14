@@ -83,6 +83,30 @@ fn arithmetic_certificates_bind_the_compiled_module() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn protocol_28_checks_the_binary_target_and_rejects_cross_replay() {
+    let src = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 28).unwrap();
+    assert_eq!(wasm, source.compile(28).unwrap());
+    soro::verification::check_translation(&source, 28, &wasm, &proof).unwrap();
+    assert!(soro::verification::check_translation(&source, 30, &wasm, &proof).is_err());
+    let other = source.compile(30).unwrap();
+    assert_ne!(wasm, other);
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    reject_modified_module(&proof, &literal, &other);
+    let host = soro::Source::new(
+        "contract Data { pub fn op(xs: Bytes) -> u32 { return len(xs) } }",
+        std::path::Path::new("."),
+    );
+    assert!(
+        soro::verification::compile_certified(&host, 28)
+            .unwrap_err()
+            .contains("outside translation proof coverage")
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn wide_certificates_resolve_helpers_and_host_operations() {
     for t in ["u64", "i64", "u128", "i128", "u256", "i256"] {
         let src = format!(

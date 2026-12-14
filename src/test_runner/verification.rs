@@ -307,29 +307,34 @@ fn validate_artifacts(p: &Program, o: &Options) -> Result<Json> {
 /// Return the exact bytes and replayable proof only after Lean has checked
 /// translation. No contract-specific postconditions are required here.
 pub fn compile_certified(source: &Source<'_>, protocol: u32) -> Result<(Vec<u8>, String)> {
-    if protocol != 30 {
-        return Err("translation proofs require protocol 30".into());
+    if !matches!(protocol, 28 | 30) {
+        return Err("unsupported translation protocol".into());
     }
     source.process(|ir| {
         let wasm = crate::backend::emit(ir, protocol)?;
         wasmparser::Validator::new()
             .validate_all(&wasm)
             .map_err(|e| (0, e.to_string()))?;
-        let proof = translation::certificate(ir, &wasm, source.text, None)
+        let proof = translation::certificate(ir, protocol, &wasm, source.text, None)
             .map_err(|e| (0, e))?
             .ok_or_else(|| (0, "program outside translation proof coverage".into()))?;
         Ok((wasm, proof))
     })
 }
 
-/// Check a supplied protocol-30 artifact and certificate without running
+/// Check a supplied artifact and certificate without running
 /// WASM lowering or serialization. The source is parsed and checked afresh.
-pub fn check_translation(source: &Source<'_>, wasm: &[u8], certificate: &str) -> Result<()> {
+pub fn check_translation(
+    source: &Source<'_>,
+    protocol: u32,
+    wasm: &[u8],
+    certificate: &str,
+) -> Result<()> {
     wasmparser::Validator::new()
         .validate_all(wasm)
         .map_err(err)?;
     source.process(|ir| {
-        translation::certificate(ir, wasm, source.text, Some(certificate))
+        translation::certificate(ir, protocol, wasm, source.text, Some(certificate))
             .map_err(|e| (0, e))?
             .ok_or_else(|| (0, "program outside translation proof coverage".into()))?;
         Ok(())
@@ -398,20 +403,20 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
             if let Some(op) = template {
                 data["artifacts"]["template"] = json!(op);
             }
-            if !o.quick
-                && let Some(proof) = source.process(|ir| {
-                    translation::certificate(ir, &p.wasm, &text, None).map_err(|e| (0, e))
-                })?
-            {
-                let file = format!("calc-{}.lean", hex_hash(&e.hash));
-                fs::write(out.join(&file), &proof).map_err(err)?;
-                data["artifacts"]["certificate_sha256"] =
-                    json!(hex_hash(&digest(proof.as_bytes())));
-                data["artifacts"]["source_sha256"] = json!(hex_hash(&digest(text.as_bytes())));
-                data["artifacts"]["semantic_equivalence"] =
-                    json!("Lean checked: protocol 30 translation fragment");
-                data["artifacts"]["certificate"] = json!(file);
-            }
+        }
+        if !o.quick
+            && let Some(proof) = source.process(|ir| {
+                translation::certificate(ir, protocol, &p.wasm, &text, None).map_err(|e| (0, e))
+            })?
+        {
+            let file = format!("calc-{}.lean", hex_hash(&e.hash));
+            fs::write(out.join(&file), &proof).map_err(err)?;
+            data["artifacts"]["certificate_sha256"] = json!(hex_hash(&digest(proof.as_bytes())));
+            data["artifacts"]["source_sha256"] = json!(hex_hash(&digest(text.as_bytes())));
+            data["artifacts"]["semantic_equivalence"] = json!(format!(
+                "Lean checked: protocol {protocol} translation fragment"
+            ));
+            data["artifacts"]["certificate"] = json!(file);
         }
         let reference = if let Some(file) = &o.reference {
             data["reference"] = json!("incomplete");

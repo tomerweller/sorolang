@@ -1,6 +1,7 @@
 import Std
+import WasmTarget
 
-/- Binary reader for the protocol-30 certificate subset. All reads are
+/- Binary reader for the certificate subset. All reads are
    bounded by the enclosing section/body. Unknown sections and opcodes
    fail closed. No encoder or compiler layout offsets are used here. -/
 namespace WasmDecode
@@ -135,7 +136,7 @@ def parse : Bytes → Option Module
     let (spec,[]) ← readSection 0 bs | none
     let (name,version) ← chunk env
     guard (name == "contractenvmetav0".toList.map (·.toNat.toUInt8))
-    guard (version == [0,0,0,0,0,0,0,30,0,0,0,0])
+    guard (version == [0,0,0,0,0,0,0,WasmTarget.protocol,0,0,0,0])
     let (name,_) ← chunk spec
     guard (name == "contractspecv0".toList.map (·.toNat.toUInt8))
     return ⟨imports,arities,exports,bodies⟩

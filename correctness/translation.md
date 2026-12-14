@@ -8,7 +8,16 @@ allows programs outside coverage and reports `not established` for them.
 There are separate checkers for [arithmetic expressions](#what-lean-establishes-for-expressions)
 and [host operations](#what-lean-establishes-for-host-operations).
 
-The expression checker works from protocol-30 checked IR. It covers one
+Protocol 30 is the default. The pure `u32` expression, `i32` arithmetic
+and bounded `repeat` checkers also accept `--protocol 28`. Pass the same
+target to `build` and `check-translation`. Lean checks the target in the
+environment metadata, including the zero pre-release field. The protocol
+28 proofs use the same integer and tag semantics and require no host
+imports. They do not change the installed host or the logical model used
+for contract proofs. The separate raw arithmetic interpreter, wide,
+collection and effect checkers remain specific to protocol 30.
+
+The unsigned expression checker works from checked IR. It covers one
 public entry and private helpers with two `u32` parameters and a `u32`
 result each. Bodies consist of a single return expression with parameters,
 constants, `+`, `-`, `*`, `/`, `%`, private calls and `if` expressions

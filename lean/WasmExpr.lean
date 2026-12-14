@@ -284,7 +284,7 @@ def xdrName (n : Bytes) : Bytes :=
 def entryMetadata (name : Bytes) (params : List (Bytes × Bytes)) (result : Bytes) : Bytes :=
   let param := fun (n,t) => [0,0,0,0] ++ xdrName n ++ t
   [0,30,17,99,111,110,116,114,97,99,116,101,110,118,109,101,116,97,118,48,
-   0,0,0,0,0,0,0,30,0,0,0,0,0] ++
+   0,0,0,0,0,0,0,WasmTarget.protocol,0,0,0,0,0] ++
   sized ([14,99,111,110,116,114,97,99,116,115,112,101,99,118,48,0,0,0,0,0,0,0,0] ++
     xdrName name ++ [0,0,0,params.length.toUInt8] ++ params.flatMap param ++ [0,0,0,1] ++ result)
 

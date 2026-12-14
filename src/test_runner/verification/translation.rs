@@ -323,6 +323,7 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
 }
 
 fn prove(
+    protocol: u32,
     source: &str,
     wasm: &[u8],
     model: &str,
@@ -338,13 +339,20 @@ fn prove(
     let model = model
         .strip_prefix("import SoroHost\n")
         .ok_or("unexpected shared model header")?;
-    let semantics = semantics.trim_start_matches("import Std\n").replacen(
-        "import WasmDecode\n",
-        include_str!("../../../lean/WasmDecode.lean").trim_start_matches("import Std\n"),
-        1,
-    );
+    let semantics = semantics
+        .trim_start_matches("import Std\n")
+        .replacen(
+            "import WasmDecode\n",
+            include_str!("../../../lean/WasmDecode.lean").trim_start_matches("import Std\n"),
+            1,
+        )
+        .replacen(
+            "import WasmTarget\n",
+            &format!("def WasmTarget.protocol : UInt8 := {protocol}\n"),
+            1,
+        );
     let proof = format!(
-        "-- Soro translation: protocol 30\n-- source-sha256: {}\n-- shared-model-sha256: {model_hash}\n-- wasm-sha256: {}\nimport Lean\n{}\n{semantics}\n{model}\n{bridge}",
+        "-- Soro translation: protocol {protocol}\n-- source-sha256: {}\n-- shared-model-sha256: {model_hash}\n-- wasm-sha256: {}\nimport Lean\n{}\n{semantics}\n{model}\n{bridge}",
         hex_hash(&digest(source.as_bytes())),
         hex_hash(&digest(wasm)),
         crate::lean_host()
@@ -370,11 +378,18 @@ fn prove(
 
 pub(super) fn certificate(
     ir: &crate::ir::Typed,
+    protocol: u32,
     wasm: &[u8],
     source: &str,
     supplied: Option<&str>,
 ) -> Result<Option<String>> {
-    let template = validate(source, wasm)?;
+    // The original raw-byte interpreter is specific to protocol 30.
+    // On 28 use the general expression derivation for those two programs.
+    let template = match protocol {
+        30 => validate(source, wasm)?,
+        28 => None,
+        _ => return Err("unsupported translation protocol".into()),
+    };
     let combined;
     let (semantics, bridge) = if let Some(op) = template {
         let bridge = include_str!("../../../lean/CalcCertificate.lean.in")
@@ -382,6 +397,9 @@ pub(super) fn certificate(
             .replace("@BYTES@", &format!("{wasm:?}"));
         (include_str!("../../../lean/WasmCalc.lean"), bridge)
     } else if let Some((kind, bridge)) = witness(ir, wasm) {
+        if protocol == 28 && matches!(kind, Machine::Wide | Machine::Data) {
+            return Ok(None);
+        }
         let expr = include_str!("../../../lean/WasmExpr.lean");
         let machine = match kind {
             Machine::Signed => include_str!("../../../lean/WasmSigned.lean"),
@@ -404,7 +422,9 @@ pub(super) fn certificate(
             machine.trim_start_matches("import WasmExpr\n")
         );
         (combined.as_str(), bridge)
-    } else if let Some(bridge) = effects::witness(&ir.contract, wasm) {
+    } else if protocol == 30
+        && let Some(bridge) = effects::witness(&ir.contract, wasm)
+    {
         combined = format!(
             "{}\n{}",
             include_str!("../../../lean/WasmExpr.lean"),
@@ -419,7 +439,7 @@ pub(super) fn certificate(
         "@ARITHMETIC@",
         include_str!("../../../lean/ArithmeticBridge.lean.in"),
     );
-    prove(source, wasm, &model, semantics, &bridge, supplied).map(Some)
+    prove(protocol, source, wasm, &model, semantics, &bridge, supplied).map(Some)
 }
 
 fn accepts(source: &str, wasm: &[u8]) -> bool {

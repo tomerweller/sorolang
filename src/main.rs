@@ -8,8 +8,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
-        "check-translation [FILE.soro] --artifact FILE.wasm [--certificate FILE.lean]",
-        "Replay a protocol-30 translation certificate without recompiling WASM.",
+        "check-translation [FILE.soro] --artifact FILE.wasm [--certificate FILE.lean] [--protocol 28|30]",
+        "Replay a translation certificate without recompiling WASM.",
     ),
     (
         "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30]",
@@ -137,7 +137,10 @@ fn run() -> Result<(), String> {
             "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
             "--shared" if cmd == "emit-lean" && !shared && !proofs => shared = true,
             "--proofs" if cmd == "emit-lean" && !shared && !proofs => proofs = true,
-            "--protocol" if matches!(cmd.as_str(), "build" | "verify") && protocol.is_none() => {
+            "--protocol"
+                if matches!(cmd.as_str(), "build" | "verify" | "check-translation")
+                    && protocol.is_none() =>
+            {
                 let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
                 if !matches!(p, 28 | 30) {
                     return Err("supported target protocols: 28, 30".into());
@@ -228,8 +231,12 @@ fn run() -> Result<(), String> {
         let wasm = fs::read(&artifact).map_err(|e| format!("{}: {e}", artifact.display()))?;
         let proof = fs::read_to_string(&certificate)
             .map_err(|e| format!("{}: {e}", certificate.display()))?;
-        soro::verification::check_translation(&source, &wasm, &proof)?;
-        println!("Translation checked: {} (protocol 30)", artifact.display());
+        let protocol = protocol.unwrap_or(30);
+        soro::verification::check_translation(&source, protocol, &wasm, &proof)?;
+        println!(
+            "Translation checked: {} (protocol {protocol})",
+            artifact.display()
+        );
         return Ok(());
     }
     if cmd == "fmt" {
