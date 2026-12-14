@@ -166,8 +166,12 @@ derives a finite execution by induction on the remaining count. The
 tagged index increases without wrapping, even at the maximum count.
 Each iteration requires a decoded call derivation at the actual callback
 index. A trap stops the loop, and a count of zero returns the initial
-accumulator. The block, loop and branch instructions use a specialized
-rule for this template. Execution assumes sufficient budget for all
+accumulator. The [loop interpreter](../lean/WasmRepeatExecute.lean)
+executes the decoded block, loop, conditional exit and back-edge. It
+retains the loop continuation and dispatches calls through the decoded
+function table. `verify` proves convergence and uniqueness, including
+malformed tags. This interpreter handles one block around a single loop,
+not arbitrary nested labels. Execution assumes sufficient budget for all
 iterations; the theorem does not say that the network affords that budget.
 
 ### Signed expressions

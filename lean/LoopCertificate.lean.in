@@ -48,14 +48,14 @@ theorem fold_eq (n i : Nat) (a : U) (h : i+n < 2^32) :
 theorem transfer :
     wasm = WasmLoop.binary exportName argA argB helpers preceding following callback ∧
     (∀ a b, a % 2^32 ≠ 4 ∨ b % 2^32 ≠ 4 →
-      WasmLoop.Invokes wasm exportName a b .trap) ∧
+      WasmRepeatExecute.Verified wasm exportName a b .trap) ∧
     ∀ (s : State) (x y : U) (fuel : Nat), CheckedCalls.depth program ≤ fuel →
       sourceRun (fuel+1) x y = some (WasmLoop.fold program x.val 0 y) ∧
       step (entry_@FUNCTION@ x.val y.val) s =
         (match WasmLoop.fold program x.val 0 y with
          | none => (.error .arithmetic,s)
          | some n => (.ok (↑n.val : Int), frame s x.val y.val)) ∧
-      WasmLoop.Invokes wasm exportName (pack x.val) (pack y.val)
+      WasmRepeatExecute.Verified wasm exportName (pack x.val) (pack y.val)
         (push (encoded (WasmLoop.fold program x.val 0 y)) []) := by
   have parsed : WasmDecode.parse wasm = some code := by decide +kernel
   have header : code.imports = [] ∧ code.arities = List.replicate code.bodies.length 2 ∧
@@ -64,6 +64,7 @@ theorem transfer :
     by decide +kernel
   refine ⟨by decide +kernel,?_,?_⟩
   · intro a b bad
+    apply WasmRepeatExecute.verify
     refine ⟨_,parsed,header.1,header.2.1,_,_,header.2.2.1,header.2.2.2,?_⟩
     rw [ite_eq_right (by omega)]
   intro s x y fuel h
@@ -73,6 +74,7 @@ theorem transfer :
     simp only [entry_@FUNCTION@, valid, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       f_@FUNCTION@, repeatSteps, Int.toNat_natCast, bind_pure, fold_eq x.val 0 y (by omega)]
     cases WasmLoop.fold program x.val 0 y <;> rfl
-  · refine ⟨_,parsed,header.1,header.2.1,_,_,header.2.2.1,header.2.2.2,?_⟩
+  · apply WasmRepeatExecute.verify
+    refine ⟨_,parsed,header.1,header.2.1,_,_,header.2.2.1,header.2.2.2,?_⟩
     rw [ite_eq_left (by unfold pack; omega)]
     exact WasmLoop.loop_correct _ _ _ _ _ cb x x.val 0 y (by omega)

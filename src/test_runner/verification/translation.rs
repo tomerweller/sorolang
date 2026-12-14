@@ -412,15 +412,25 @@ pub(super) fn certificate(
         } else {
             ""
         };
-        let extension = match kind {
-            Machine::Expression => include_str!("../../../lean/WasmExecute.lean")
-                .trim_start_matches("import WasmControl\n"),
-            Machine::Loop => include_str!("../../../lean/WasmLoop.lean")
-                .trim_start_matches("import WasmControl\n"),
-            _ => "",
+        let execution = if matches!(kind, Machine::Expression | Machine::Loop) {
+            include_str!("../../../lean/WasmExecute.lean")
+                .trim_start_matches("import WasmControl\n")
+        } else {
+            ""
+        };
+        let extension = if matches!(kind, Machine::Loop) {
+            format!(
+                "{}\n{}",
+                include_str!("../../../lean/WasmLoop.lean")
+                    .trim_start_matches("import WasmControl\n"),
+                include_str!("../../../lean/WasmRepeatExecute.lean")
+                    .trim_start_matches("import WasmLoop\nimport WasmExecute\n")
+            )
+        } else {
+            String::new()
         };
         combined = format!(
-            "{expr}\n{}\n{source_semantics}\n{extension}",
+            "{expr}\n{}\n{source_semantics}\n{execution}\n{extension}",
             machine.trim_start_matches("import WasmExpr\n")
         );
         (combined.as_str(), bridge)
