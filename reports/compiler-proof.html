@@ -49,16 +49,16 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T22:50Z">14 Dec 2026 · 22:50 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T22:52Z">14 Dec 2026 · 22:52 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>18 complete contracts checked. 107 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
+<p class="lead"><strong>20 complete contracts checked. 105 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
 <div class="score">
-<article class="card"><h3>Whole examples certified</h3><strong>18 <span>/ 125 · 14.4%</span></strong><meter min="0" max="125" value="18">18 of 125</meter>
-<p>9 on main. 10 when the corpus goal was set. <b>8 newly certified</b> including the deployer and both upgrade contracts.</p></article>
-<article class="card"><h3>Next checkpoint</h3><strong>7 <span>more to reach 25</span></strong>
+<article class="card"><h3>Whole examples certified</h3><strong>20 <span>/ 125 · 16%</span></strong><meter min="0" max="125" value="20">20 of 125</meter>
+<p>9 on main. 10 when the corpus goal was set. <b>10 newly certified</b> including the deployer and two signature accounts.</p></article>
+<article class="card"><h3>Next checkpoint</h3><strong>5 <span>more to reach 25</span></strong>
 <p>Then 50, 75, 100 and 125. Each contract counts once, regardless of complexity. This measures coverage, not effort.</p></article>
-<article class="card"><h3>Named operations</h3><strong>30 <span>/ 109</span></strong><meter min="0" max="109" value="30">30 of 109</meter>
-<p>30 have at least one supported form. 79 have no dedicated proof path yet. The contract count above determines completion.</p></article>
+<article class="card"><h3>Named operations</h3><strong>33 <span>/ 109</span></strong><meter min="0" max="109" value="33">33 of 109</meter>
+<p>33 have at least one supported form. 76 have no dedicated proof path yet. The contract count above determines completion.</p></article>
 </div>
 <p><strong>What counts?</strong> All exports must be covered. A normal build and a certified build must produce identical bytes. A separate checker must replay the certificate against the source and artifact at protocol 30. See the <a href="https://github.com/tomerweller/sorolang/blob/85ab4a4/correctness/translation.md">platform assumptions</a> for the logical host, memory, object representation and resources.</p>
 <details><summary><b>Which contracts passed, and how can I reproduce it?</b></summary><div>
@@ -76,6 +76,8 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <li><code>upgrade/old_contract.soro</code> · stored authority and code replacement request</li>
 <li><code>upgrade/new_contract.soro</code> · owner migration and upgraded entry points</li>
 <li><code>deployer/deployer.soro</code> · hash, salt and constructor argument order</li>
+<li><code>simple_account/simple_account.soro</code> · key initialization and Ed25519 request</li>
+<li><code>ml_dsa_account/ml_dsa_account.soro</code> · ML-DSA-65 request with empty context</li>
 </ul>
 <p>All non-test <code>.soro</code> files under <code>examples/</code> at <code>6a7b493</code>. Run from the latest proof branch with Lean 4.36.0 on PATH. Compare the source tree to the baseline and inspect the per-path results.</p>
 <pre>cargo build --locked
@@ -110,7 +112,7 @@ cat target/verification/translation.json</pre>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
-<p id="next"><strong>Running:</strong> full replay for the Ed25519 and ML-DSA-65 account contracts. Both passed individual artifact checks and their five example tests. The count above uses the last completed corpus run.</p>
+<p id="next"><strong>Next:</strong> validate a boolean child call before a counter write and lifetime extension in <code>increment_with_pause</code>.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -141,17 +143,17 @@ cat target/verification/translation.json</pre>
 <h3>Selected forms on main</h3>
 <p><code>host::upgrade is_some</code></p>
 <h3>Selected forms under review</h3>
-<p><code>bit_and bit_xor bit_or repeat byte_at concat contains empty_bytes empty_map empty_vec erase get host::deploy index_of keccak256 keys len log prepend push put remove set_byte sha256 slice vec vec_set</code></p>
+<p><code>bit_and bit_xor bit_or repeat byte_at concat contains empty_bytes empty_map empty_vec erase get host::deploy index_of keccak256 keys len log prepend present push put remove set_byte sha256 slice vec vec_set verify_ed25519 verify_ml_dsa_65</code></p>
 <h3>Nested defaults</h3>
 <p><code>lookup</code></p>
 <h3>Remaining numeric operations</h3>
 <p><code>as_u128 as_i128 as_u256 as_i256 narrow_u128 narrow_i128 as_u64 as_i64 as_i32 as_u32 bit_not fixed leading_zeros mul_div mul_rem plus_seconds shift_right shift_left shl256 shr256 sqrt wide wrapping_add</code></p>
 <h3>Remaining data operations and iteration</h3>
-<p><code>base64url32 bytes decode fold from_be from_xdr hex is_bool is_i128 is_map none optional present repeat_while reverse some to_be to_xdr unit unwrap utf8 values void_val</code></p>
+<p><code>base64url32 bytes decode fold from_be from_xdr hex is_bool is_i128 is_map none optional repeat_while reverse some to_be to_xdr unit unwrap utf8 values void_val</code></p>
 <h3>Remaining host, identity and ledger operations</h3>
 <p><code>address authorize_calls delegate_auth delegated_signers deployed_address contract_id invoke muxed_id strkey ledger_timestamp network_id self ledger_sequence max_live_until_ledger</code></p>
 <h3>Remaining cryptographic operations</h3>
-<p><code>bls_hash_g2 bls_mds3 bls_pairing bls_rounds3 bn_diag4 bn_fr_add bn_fr_inv bn_fr_mul bn_fr_sub bn_pairing bn_rounds4 g1_add g1_mul g1_neg poseidon poseidon2 verify_ed25519 verify_ml_dsa_65 verify_secp256r1</code></p>
+<p><code>bls_hash_g2 bls_mds3 bls_pairing bls_rounds3 bn_diag4 bn_fr_add bn_fr_inv bn_fr_mul bn_fr_sub bn_pairing bn_rounds4 g1_add g1_mul g1_neg poseidon poseidon2 verify_secp256r1</code></p>
 </div></details>
 </section>
 <section id="plan">
@@ -226,7 +228,8 @@ cat target/verification/translation.json</pre>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #63</h3>
+<article class="card"><h3>Last completed local run · #64</h3>
+<p>At <code>74adda2</code> all 38 opt-in tests and five account example tests passed. The two accounts matched ordinary builds and passed separate replay. The proof checks the cryptographic requests; the host supplies the verification result.</p>
 <p>At <code>5b3e230</code> all 37 opt-in tests passed, including a mutation that swaps the hash and salt. The 481-byte deployment artifact matched the ordinary build.</p>
 <p>At <code>85ab4a4</code>, formatting, Clippy, locked Rust tests, shared Lean checks and 36 opt-in Lean tests passed. Changing the authorizing owner or removing the migration fallback broke replay.</p>
 <p>At <code>9211a1b</code>, 35 opt-in tests passed, including rejection of altered storage class, key shape and signed value. Both versions at <code>85ab4a4</code> independently replayed with identical ordinary and certified bytes (454 and 715 bytes).</p>
@@ -297,7 +300,8 @@ const changes=[
  [60,"Signed storage and all TTL exports","Draft","Passed"],
  [61,"Pin 125 original example paths and contents","Draft","Running"],
  [62,"Stored authorization and owner migration in both upgrade examples","Draft","Running"],
- [63,"Deployment from typed ABI parameters","Draft","Running"]
+ [63,"Deployment from typed ABI parameters","Draft","Running"],
+ [64,"Key initialization and Ed25519 and ML-DSA-65 requests","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
