@@ -49,16 +49,16 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T22:58Z">14 Dec 2026 · 22:58 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T23:09Z">14 Dec 2026 · 23:09 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>21 complete contracts checked. 104 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
+<p class="lead"><strong>23 complete contracts checked. 102 remaining.</strong> The goal is independent replay from checked IR to the exact WASM for every original example. No source simplifications, exclusions or partial credit for individual functions.</p>
 <div class="score">
-<article class="card"><h3>Whole examples certified</h3><strong>21 <span>/ 125 · 16.8%</span></strong><meter min="0" max="125" value="21">21 of 125</meter>
-<p>9 on main. 10 when the corpus goal was set. <b>11 newly certified</b> including the deployer, two signature accounts and increment_with_pause.</p></article>
-<article class="card"><h3>Next checkpoint</h3><strong>4 <span>more to reach 25</span></strong>
+<article class="card"><h3>Whole examples certified</h3><strong>23 <span>/ 125 · 18.4%</span></strong><meter min="0" max="125" value="23">23 of 125</meter>
+<p>9 on main. 10 when the corpus goal was set. <b>13 newly certified</b> including eth_abi and custom_types.</p></article>
+<article class="card"><h3>Next checkpoint</h3><strong>2 <span>more to reach 25</span></strong>
 <p>Then 50, 75, 100 and 125. Each contract counts once, regardless of complexity. This measures coverage, not effort.</p></article>
-<article class="card"><h3>Named operations</h3><strong>33 <span>/ 109</span></strong><meter min="0" max="109" value="33">33 of 109</meter>
-<p>33 have at least one supported form. 76 have no dedicated proof path yet. The contract count above determines completion.</p></article>
+<article class="card"><h3>Named operations</h3><strong>36 <span>/ 109</span></strong><meter min="0" max="109" value="36">36 of 109</meter>
+<p>36 have at least one supported form. 73 have no dedicated proof path yet. The contract count above determines completion.</p></article>
 </div>
 <p><strong>What counts?</strong> All exports must be covered. A normal build and a certified build must produce identical bytes. A separate checker must replay the certificate against the source and artifact at protocol 30. See the <a href="https://github.com/tomerweller/sorolang/blob/85ab4a4/correctness/translation.md">platform assumptions</a> for the logical host, memory, object representation and resources.</p>
 <details><summary><b>Which contracts passed, and how can I reproduce it?</b></summary><div>
@@ -79,6 +79,8 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <li><code>simple_account/simple_account.soro</code> · key initialization and Ed25519 request</li>
 <li><code>ml_dsa_account/ml_dsa_account.soro</code> · ML-DSA-65 request with empty context</li>
 <li><code>increment_with_pause/increment_with_pause.soro</code> · boolean child check, counter write and TTL renewal</li>
+<li><code>eth_abi/eth_abi.soro</code> · guarded byte slices and wrapping U256 addition</li>
+<li><code>custom_types/custom_types.soro</code> · two-field record storage, projection and checked update</li>
 </ul>
 <p>All non-test <code>.soro</code> files under <code>examples/</code> at <code>6a7b493</code>. Run from the latest proof branch with Lean 4.36.0 on PATH. Compare the source tree to the baseline and inspect the per-path results.</p>
 <pre>cargo build --locked
@@ -113,7 +115,7 @@ cat target/verification/translation.json</pre>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
-<p id="next"><strong>Running:</strong> boundary and overflow checks for <code>eth_abi</code>. Its first 424-byte certificate matched the ordinary build and replayed separately.</p>
+<p id="next"><strong>Running:</strong> corpus replay for <code>deep_contract_auth/a</code>. The 501-byte artifact matched the ordinary build and replayed separately. The checker recovers the authorization subtree and child arguments from the module.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -144,13 +146,14 @@ cat target/verification/translation.json</pre>
 <h3>Selected forms on main</h3>
 <p><code>host::upgrade is_some</code></p>
 <h3>Selected forms under review</h3>
+<p><code>from_be to_be wrapping_add</code></p>
 <p><code>bit_and bit_xor bit_or repeat byte_at concat contains empty_bytes empty_map empty_vec erase get host::deploy index_of keccak256 keys len log prepend present push put remove set_byte sha256 slice vec vec_set verify_ed25519 verify_ml_dsa_65</code></p>
 <h3>Nested defaults</h3>
 <p><code>lookup</code></p>
 <h3>Remaining numeric operations</h3>
-<p><code>as_u128 as_i128 as_u256 as_i256 narrow_u128 narrow_i128 as_u64 as_i64 as_i32 as_u32 bit_not fixed leading_zeros mul_div mul_rem plus_seconds shift_right shift_left shl256 shr256 sqrt wide wrapping_add</code></p>
+<p><code>as_u128 as_i128 as_u256 as_i256 narrow_u128 narrow_i128 as_u64 as_i64 as_i32 as_u32 bit_not fixed leading_zeros mul_div mul_rem plus_seconds shift_right shift_left shl256 shr256 sqrt wide</code></p>
 <h3>Remaining data operations and iteration</h3>
-<p><code>base64url32 bytes decode fold from_be from_xdr hex is_bool is_i128 is_map none optional repeat_while reverse some to_be to_xdr unit unwrap utf8 values void_val</code></p>
+<p><code>base64url32 bytes decode fold from_xdr hex is_bool is_i128 is_map none optional repeat_while reverse some to_xdr unit unwrap utf8 values void_val</code></p>
 <h3>Remaining host, identity and ledger operations</h3>
 <p><code>address authorize_calls delegate_auth delegated_signers deployed_address contract_id invoke muxed_id strkey ledger_timestamp network_id self ledger_sequence max_live_until_ledger</code></p>
 <h3>Remaining cryptographic operations</h3>
@@ -229,7 +232,9 @@ cat target/verification/translation.json</pre>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #65</h3>
+<article class="card"><h3>Last completed local run · #70</h3>
+<p>At <code>31c0294</code>, the 513-byte record module matched its ordinary build. The proof assumes canonical stored maps. After an initial coverage rejection, the record test passed in a clean checkout; the other 40 tests passed together.</p>
+<p>At <code>4adf960</code>, 40 opt-in tests passed, including checks at lengths 95, 96, 128 and 129 and U256 overflow. The 424-byte eth_abi artifact passed independent replay.</p>
 <p>At <code>49b98bf</code>, 39 opt-in tests and all three increment_with_pause example tests passed. Its 534-byte artifact matched the ordinary build and passed independent replay.</p>
 <p>At <code>74adda2</code> all 38 opt-in tests and five account example tests passed. The two accounts matched ordinary builds and passed separate replay. The proof checks the cryptographic requests; the host supplies the verification result.</p>
 <p>At <code>5b3e230</code> all 37 opt-in tests passed, including a mutation that swaps the hash and salt. The 481-byte deployment artifact matched the ordinary build.</p>
@@ -302,9 +307,11 @@ const changes=[
  [60,"Signed storage and all TTL exports","Draft","Passed"],
  [61,"Pin 125 original example paths and contents","Draft","Passed"],
  [62,"Stored authorization and owner migration in both upgrade examples","Draft","Passed"],
- [63,"Deployment from typed ABI parameters","Draft","Running"],
+ [63,"Deployment from typed ABI parameters","Draft","Passed"],
  [64,"Key initialization and Ed25519 and ML-DSA-65 requests","Draft","Running"],
- [65,"Boolean child reply before counter update and renewal","Draft","Running"]
+ [65,"Boolean child reply before counter update and renewal","Draft","Running"],
+ [66,"Guarded slices and wrapping U256 addition","Draft","Running"],
+ [70,"Two-field record storage and local getter calls","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
