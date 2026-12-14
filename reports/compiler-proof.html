@@ -42,14 +42,14 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T21:26Z">14 Dec 2026 · 21:26 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T21:31Z">14 Dec 2026 · 21:31 UTC</time></small></div>
 <h1>Soro compiler proof</h1>
 <p class="lead">Lean checks selected translations from checked Soro programs to Soroban WASM. The proof for every supported program is still open.</p>
 <div class="metrics">
 <div class="card"><b id="merged">9</b>Merged PRs</div>
-<div class="card"><b id="pending">10</b>Awaiting review</div>
-<div class="card"><b>28 / 28</b>Local Lean tests · #45</div>
-<div class="card"><b>30</b>Default protocol</div>
+<div class="card"><b id="pending">11</b>Awaiting review</div>
+<div class="card"><b>29 / 29</b>Local Lean tests · #46</div>
+<div class="card"><b>28, 30</b>Partial protocol coverage</div>
 </div>
 <div class="note"><strong>Manual review required.</strong> Automatic merging is stopped. Hold all open compiler-proof PRs until the owner explicitly approves them, even when CI passes.</div>
 </section>
@@ -59,10 +59,10 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 <h2>What works today</h2>
 <p>Certified builds reject unsupported programs before writing WASM. Lean checks the emitted bytes, guards and selected arithmetic, plus a structured model of conditional host effects and rollback.</p>
 <p><strong>Bug found and fixed:</strong> a successful nested <code>check</code> could skip later writes in the generated Lean model. <a href="https://github.com/tomerweller/sorolang/pull/32">#32</a> fixed the generator. Regenerate affected models and rerun proofs.</p></article>
-<article class="card"><span class="tag review">Draft #45</span>
+<article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
-<p id="current">A typed evaluator connects collection expressions to the generated entry and the decoded operand stack. Lean rejected a source-only change from a variable byte index to zero. The protocol 28 arithmetic replay test also passed locally, including rejection of protocol 30 bytes.</p>
-<p id="next"><strong>Next:</strong> prove that the finite execution derivations agree with a deterministic interpreter of decoded instructions. The projection of checked Rust IR into Lean is still trusted.</p>
+<p id="current">Lean proved that the decoded unsigned 32-bit execution rules give a unique result. A deterministic interpreter reaches the same result for every sufficiently large evaluation depth. The private-call and branch regression passed.</p>
+<p id="next"><strong>Next:</strong> extend deterministic execution to bounded loops. The projection of checked Rust IR into Lean and correspondence to production WASM execution remain trusted.</p>
 </article></div>
 <p class="muted">Counts describe delivered changes and test runs. There is no defensible percentage for compiler-wide proof coverage yet.</p>
 </section>
@@ -179,8 +179,10 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #45</h3>
-<p>Commit <code>597f884</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code> and all 28 opt-in Lean tests passed. The docs check and build also passed for the protocol changes.</p>
+<article class="card"><h3>Last completed local run · #46</h3>
+<p>Commit <code>349f239</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code> and all 29 opt-in Lean tests passed. The docs check and build also passed.</p>
+<p>For #46, Lean rejected substituting protocol 30 bytes into a protocol 28 arithmetic certificate. Protocol 28 support is limited to pure 32-bit expressions and bounded repeat.</p>
+<p>For #45, Lean rejected replacing a variable byte index with zero in the typed source tree while keeping the stack witness and binary intact.</p>
 <p>For #43, a redirected private call in the source table failed proof replay with the WASM and lowering witness unchanged.</p>
 <p>For #42, the host evaluated a nested default even when the key was present. Lean rejected an altered local assignment that overwrote the outer key.</p>
 <p>For #41, the host returned 255 at byte index zero and failed past the end. Lean rejected a byte read redirected to a vector read with the same WASM signature.</p>
@@ -219,8 +221,9 @@ const changes=[
  [41,"Collection operations and digest imports","Draft","Passed"],
  [42,"Eager map lookup and nested fallback evaluation","Draft","Passed"],
  [43,"Independent source call table and finite evaluation","Draft","Passed"],
- [44,"Bounded iteration over source callback references","Draft","Running"],
- [45,"Typed source expressions for collections","Draft","Running"]
+ [44,"Bounded iteration over source callback references","Draft","Passed"],
+ [45,"Typed source expressions for collections","Draft","Running"],
+ [46,"Protocol 28 word expressions and cross-target rejection","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
