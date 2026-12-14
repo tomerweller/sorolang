@@ -178,6 +178,25 @@ budget. The interpretation of template blocks, including division and
 the signed remainder expansion, remains trusted. The proof does not
 establish behavior on forged object handles.
 
+### Collection expressions
+
+The [collection checker](../lean/WasmData.lean) covers a single export
+returning an expression over `Bytes`, `Vec<u32>`, `Map<u32,u32>` and
+`u32`. It resolves imports by module, name and arity. It checks parameter
+guards, indexed loads, tagged constants, function metadata and the result
+guard after vector access. The [entry proof](../lean/DataCertificate.lean.in)
+executes the recovered actions on a logical operand stack. It checks order,
+results and rollback for reads, updates, lengths, slices, concatenation,
+vector membership and index search, map insertion, deletion and keys,
+SHA-256 and Keccak-256.
+
+This interpretation assumes related, well-formed host objects, sorted
+unique map keys, valid `u32` elements, sufficient allocation and size
+limits, and imports implementing the corresponding Lean operations.
+It does not prove the host implementation of hashing or model forged
+object handles. Map lookups with defaults and nested element types are
+outside this fragment.
+
 ## What Lean establishes for host operations
 
 For example, the following entry may reject after an attempted write.

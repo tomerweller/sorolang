@@ -159,23 +159,8 @@ def read (wasm name : Bytes) (f : Format) : Option Tree := do
   else guard (f.bits == 256 && m.bodies.length == 1)
   recover m f c.length 4 (c.drop start.length) []
 
-def encodeOp : WasmDecode.Instruction → Bytes
-  | (66,n) => const64 n
-  | (4,n) => [4,n.toUInt8]
-  | (op,i) => if [16,32,33,34].contains op then op::leb i else [op]
-
 def encodeModule (m : WasmDecode.Module) (name a b : Bytes) (f : Format) : Bytes :=
-  let types := (m.imports.map (·.2.2) ++ m.arities).eraseDups
-  let sigs := types.flatMap fun n => [96] ++ leb n ++ List.replicate n 126 ++ [1,126]
-  let imports := m.imports.flatMap fun (modul,fn,n) =>
-    sized modul ++ sized fn ++ [0] ++ leb (types.idxOf n)
-  let code := m.bodies.flatMap fun (locals,ops) =>
-    sized ([1] ++ leb locals ++ [126] ++ ops.flatMap encodeOp)
-  [0,97,115,109,1,0,0,0,1] ++ sized (leb types.length ++ sigs) ++
-    [2] ++ sized (leb m.imports.length ++ imports) ++
-    [3] ++ sized (leb m.arities.length ++ m.arities.flatMap fun n => leb (types.idxOf n)) ++
-    [7] ++ sized ([1] ++ sized name ++ [0] ++ leb m.imports.length) ++
-    [10] ++ sized (leb m.bodies.length ++ code) ++ metadata name a b f.tag.toUInt8
+  singleExport m name (metadata name a b f.tag.toUInt8)
 
 -- The helpers compare the high half with zero or the sign extension of
 -- the retained low half. Interpret the pair of high limbs as one integer.

@@ -11,6 +11,7 @@ use soroban_env_common::{
     xdr::{Limits, ReadXdr, ScSpecEntry, ScSpecTypeDef},
 };
 use wasmparser::{Parser, Payload, Validator};
+mod data;
 mod effects;
 
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
@@ -126,6 +127,7 @@ enum Machine {
     Signed,
     Loop,
     Wide,
+    Data,
 }
 
 fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
@@ -138,6 +140,9 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
         || !crate::syntax::valid_symbol(&c.name)
     {
         return None;
+    }
+    if let Some(bridge) = data::witness(c, wasm) {
+        return Some((Machine::Data, bridge));
     }
     let mut ops = Vec::new();
     let mut bodies = Vec::new();
@@ -335,6 +340,7 @@ pub(super) fn certificate(
         let machine = match kind {
             Machine::Signed => include_str!("../../../lean/WasmSigned.lean"),
             Machine::Wide => include_str!("../../../lean/WasmWide.lean"),
+            Machine::Data => include_str!("../../../lean/WasmData.lean"),
             _ => include_str!("../../../lean/WasmControl.lean"),
         };
         let loops = if matches!(kind, Machine::Loop) {

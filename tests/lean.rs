@@ -126,6 +126,42 @@ fn bounded_loop_certifies_exit_and_callback_traps() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn collection_certificates_check_imports_and_index_failures() {
+    for function in [
+        "op(xs: Vec<u32>, i: u32) -> u32 { return get(vec_set(push(xs,i),0,i),i) }",
+        "op(xs: Vec<u32>, i: u32) -> bool { return contains(xs,i) }",
+        "op(m: Map<u32,u32>, k: u32) -> Vec<u32> { return keys(erase(put(m,k,1),k)) }",
+        "op(xs: Bytes) -> Bytes32 { return sha256(slice(xs,0,len(xs))) }",
+    ] {
+        let src = format!("contract Data {{ pub fn {function} }}");
+        let source = soro::Source::new(&src, std::path::Path::new("."));
+        soro::verification::compile_certified(&source, 30).unwrap();
+    }
+    let src = "contract Data { pub fn op(xs: Bytes,i:u32) -> u32 { return byte_at(xs,i) } }";
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (mut wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let env = Env::default();
+    let id = env.register(wasm.as_slice(), ());
+    let args = |i: u32| (soroban_sdk::Bytes::from_slice(&env, &[255]), i).into_val(&env);
+    let op = Symbol::new(&env, "op");
+    assert_eq!(env.invoke_contract::<u32>(&id, &op, args(0)), 255);
+    assert!(
+        env.try_invoke_contract::<u32, soroban_sdk::Error>(&id, &op, args(1))
+            .is_err()
+    );
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    // Redirect bytes.get to vec.get, retaining the exact same signature.
+    let pos = wasm
+        .windows(4)
+        .position(|w| w == [1, b'b', 1, b'6'])
+        .unwrap();
+    wasm[pos + 1] = b'v';
+    wasm[pos + 3] = b'1';
+    reject_modified_module(&proof, &literal, &wasm);
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn signed_certificate_executes_decoded_words() {
     let src = r#"contract Signed {
         pub fn calculate(x: i32, y: i32) -> i32 {
@@ -138,8 +174,12 @@ fn signed_certificate_executes_decoded_words() {
     // A logical instead of arithmetic right shift is still valid WASM.
     let pos = wasm.windows(3).position(|w| w == [66, 32, 135]).unwrap();
     wasm[pos + 2] = 136;
-    wasmparser::Validator::new().validate_all(&wasm).unwrap();
-    let altered = proof.replace(&literal, &format!("def wasm : WasmExpr.Bytes := {wasm:?}"));
+    reject_modified_module(&proof, &literal, &wasm);
+}
+
+fn reject_modified_module(proof: &str, literal: &str, wasm: &[u8]) {
+    wasmparser::Validator::new().validate_all(wasm).unwrap();
+    let altered = proof.replace(literal, &format!("def wasm : WasmExpr.Bytes := {wasm:?}"));
     let mut lean = Command::new("lean")
         .arg("--stdin")
         .stdin(Stdio::piped())

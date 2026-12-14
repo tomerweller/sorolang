@@ -281,12 +281,36 @@ theorem expression (hs : List Op) (x y : U) (e : Expr) (i : Nat) (s : List Nat) 
 def xdrName (n : Bytes) : Bytes :=
   [0,0,0,n.length.toUInt8] ++ n ++ List.replicate ((4 - n.length % 4) % 4) 0
 
-def metadata (name a b : Bytes) (tag : UInt8 := 4) : Bytes :=
-  let param := fun n => [0,0,0,0] ++ xdrName n ++ [0,0,0,tag]
+def entryMetadata (name : Bytes) (params : List (Bytes × Bytes)) (result : Bytes) : Bytes :=
+  let param := fun (n,t) => [0,0,0,0] ++ xdrName n ++ t
   [0,30,17,99,111,110,116,114,97,99,116,101,110,118,109,101,116,97,118,48,
    0,0,0,0,0,0,0,30,0,0,0,0,0] ++
   sized ([14,99,111,110,116,114,97,99,116,115,112,101,99,118,48,0,0,0,0,0,0,0,0] ++
-    xdrName name ++ [0,0,0,2] ++ param a ++ param b ++ [0,0,0,1,0,0,0,tag])
+    xdrName name ++ [0,0,0,params.length.toUInt8] ++ params.flatMap param ++ [0,0,0,1] ++ result)
+
+def metadata (name a b : Bytes) (tag : UInt8 := 4) : Bytes :=
+  let t := [0,0,0,tag]
+  entryMetadata name [(a,t),(b,t)] t
+
+def encodeOp : WasmDecode.Instruction → Bytes
+  | (66,n) => const64 n
+  | (65,n) => 65 :: signed (Int.bmod n (2^32)) 5
+  | (op,n) => if [2,3,4].contains op then [op,n.toUInt8]
+    else if [12,13,16,32,33,34].contains op then op::leb n else [op]
+
+def singleExport (m : WasmDecode.Module) (name custom : Bytes) : Bytes :=
+  let types := (m.imports.map (·.2.2) ++ m.arities).eraseDups
+  let sigs := types.flatMap fun n => [96] ++ leb n ++ List.replicate n 126 ++ [1,126]
+  let imports := m.imports.flatMap fun (modul,fn,n) =>
+    sized modul ++ sized fn ++ [0] ++ leb (types.idxOf n)
+  let code := m.bodies.flatMap fun (locals,ops) =>
+    let decl := if locals = 0 then [0] else [1] ++ leb locals ++ [126]
+    sized (decl ++ ops.flatMap encodeOp)
+  [0,97,115,109,1,0,0,0,1] ++ sized (leb types.length ++ sigs) ++
+    [2] ++ sized (leb m.imports.length ++ imports) ++
+    [3] ++ sized (leb m.arities.length ++ m.arities.flatMap fun n => leb (types.idxOf n)) ++
+    [7] ++ sized ([1] ++ sized name ++ [0] ++ leb m.imports.length) ++
+    [10] ++ sized (leb m.bodies.length ++ code) ++ custom
 
 def functionBytes (base locals : Nat) (body : Code) (entry : Bool) : Bytes :=
   let decl : Bytes := if locals = 0 then [0] else [1] ++ leb locals ++ [126]
