@@ -288,7 +288,15 @@ reads the long method symbol from the initialized segment and checks
 the import sequence and signatures. Both address guards and the unit
 receipt check have raw word execution proofs. The logical host supplies
 authorization decisions and child replies, including rejections and
-malformed returns. The certificate for `deep_contract_auth/b.soro`
+malformed returns. For `deep_contract_auth/a.soro`, the symbolic stack
+in `WasmAuthorization` reconstructs the nested authorization and child
+call from imports, locals and initialized memory. It checks the current
+address, both destinations, method names, argument order and empty
+subtree. `authorizeCalls` records the grant before dispatch. This assumes
+canonical host map ordering, faithful current-address lookup and the
+modeled host rules for consuming pending authorizations.
+
+The certificate for `deep_contract_auth/b.soro`
 does not assume the caller or the child passes authorization.
 
 ### Collection expressions

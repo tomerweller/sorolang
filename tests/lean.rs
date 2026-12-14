@@ -470,6 +470,17 @@ fn signed_storage_binds_key_shape_and_durability() {
 #[ignore = "requires Lean 4"]
 fn memory_certificates_bind_literal_and_log_slot() {
     for (src, pattern, offset) in [
+        (
+            include_str!("../examples/deep_contract_auth/a.soro"),
+            b"authorized_fn_c".as_slice(),
+            14,
+        ),
+        // Change only the principal in the grant, leaving the call intact.
+        (
+            include_str!("../examples/deep_contract_auth/a.soro"),
+            [32, 1, 16, 1, 66].as_slice(),
+            1,
+        ),
         // Redirect the child call to the authorizer, retaining a valid module.
         (
             include_str!("../examples/deep_contract_auth/b.soro"),

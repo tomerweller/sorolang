@@ -447,7 +447,11 @@ pub(super) fn certificate(
         } else {
             ""
         };
-        let extension = if matches!(kind, Machine::Loop) {
+        let extension = if matches!(kind, Machine::Memory) {
+            include_str!("../../../lean/WasmAuthorization.lean")
+                .trim_start_matches("import WasmMemoryCall\n")
+                .to_owned()
+        } else if matches!(kind, Machine::Loop) {
             format!(
                 "{}\n{}",
                 include_str!("../../../lean/WasmLoop.lean")

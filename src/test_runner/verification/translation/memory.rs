@@ -5,23 +5,13 @@ fn authorized_call(c: &Contract, f: &super::Func, wasm: &[u8]) -> Option<String>
     let [(first, a), (second, b)] = f.params.as_slice() else {
         return None;
     };
-    let [auth, invoke] = f.body.as_slice() else {
-        return None;
-    };
-    let [who] = auth.args.as_slice() else {
-        return None;
-    };
+    let (invoke, prefix) = f.body.split_last()?;
     let [call] = invoke.args.as_slice() else {
-        return None;
-    };
-    let [target, arg] = call.args.as_slice() else {
         return None;
     };
     if a != "Address"
         || b != "Address"
         || f.output != "void"
-        || auth.op != "auth"
-        || auth.name == "scoped"
         || invoke.op != "do"
         || call.kind() != Kind::Call
         || c.interfaces.get(&call.op)?.output != "void"
@@ -40,16 +30,72 @@ fn authorized_call(c: &Contract, f: &super::Func, wasm: &[u8]) -> Option<String>
         s if s == second => Some("1"),
         _ => None,
     };
+    let template = match (prefix, call.args.as_slice()) {
+        ([auth], [target, arg]) if auth.op == "auth" && auth.name != "scoped" => {
+            let [who] = auth.args.as_slice() else {
+                return None;
+            };
+            include_str!("../../../../lean/MemoryCallCertificate.lean.in")
+                .replace("@AUTH@", index(who)?)
+                .replace("@TARGET@", index(target)?)
+                .replace("@ARG@", index(arg)?)
+        }
+        ([bind, grant], [target, principal, child]) if bind.op == "let" && grant.op == "do" => {
+            let [ctx] = bind.args.as_slice() else {
+                return None;
+            };
+            let [dest, name, args] = ctx.args.as_slice() else {
+                return None;
+            };
+            let [who] = args.args.as_slice() else {
+                return None;
+            };
+            let [auth] = grant.args.as_slice() else {
+                return None;
+            };
+            let [outer] = auth.args.as_slice() else {
+                return None;
+            };
+            let [entry] = outer.args.as_slice() else {
+                return None;
+            };
+            let [tag, sub] = entry.args.as_slice() else {
+                return None;
+            };
+            let [local, children] = sub.args.as_slice() else {
+                return None;
+            };
+            let nested = name.op.strip_prefix('\'')?.strip_suffix('\'')?;
+            if ctx.kind() != Kind::Construct
+                || dest.op != child.op
+                || !crate::syntax::valid_symbol(nested)
+                || who.kind() != Kind::Builtin(Op::SelfAddress)
+                || principal.kind() != Kind::Builtin(Op::SelfAddress)
+                || auth.kind() != Kind::Builtin(Op::AuthorizeCalls)
+                || tag.op != "'Contract'"
+                || sub.kind() != Kind::Construct
+                || local.op != bind.name
+                || !children.args.is_empty()
+                || [args, outer, entry, children]
+                    .iter()
+                    .any(|e| e.kind() != Kind::Builtin(Op::Values))
+            {
+                return None;
+            }
+            include_str!("../../../../lean/AuthorizationCertificate.lean.in")
+                .replace("@TO@", index(target)?)
+                .replace("@CHILD@", index(child)?)
+                .replace("@NESTED@", nested)
+        }
+        _ => return None,
+    };
     Some(
-        include_str!("../../../../lean/MemoryCallCertificate.lean.in")
+        template
             .replace("@CONTRACT@", &c.name)
             .replace("@FUNCTION@", &f.name)
             .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
             .replace("@FIRST@", &format!("{:?}", first.as_bytes()))
             .replace("@SECOND@", &format!("{:?}", second.as_bytes()))
-            .replace("@AUTH@", index(who)?)
-            .replace("@TARGET@", index(target)?)
-            .replace("@ARG@", index(arg)?)
             .replace("@METHOD@", method)
             .replace("@INTERFACE@", interface)
             .replace("@HOOK@", &call.op.replace('_', "ₘ").replace('.', "_"))

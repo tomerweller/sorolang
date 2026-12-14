@@ -51,12 +51,7 @@ def signature : Import → UInt8 × UInt8 × Nat
 
 def arity (h : Import) := (signature h).2.2
 
-def symbol (s : String) : Nat :=
-  let digit (c : Char) :=
-    let n := c.toNat
-    if n = 95 then 1 else if n ≤ 57 then n - 48 + 2
-    else if n ≤ 90 then n - 65 + 12 else n - 97 + 38
-  s.toList.foldl (fun a c => a * 64 + digit c) 0 * 256 + 14
+export WasmExpr (shortSymbol)
 
 inductive Atom where
   | principal | argument | word (n : Nat) | slot (i : Nat)
@@ -131,10 +126,10 @@ def Value.atom : Value → Atom
   | .who => .principal
   | .hash => .argument
   | .num n => n.atom
-  | .sym s => .word (symbol s)
+  | .sym s => .word (shortSymbol s)
 
 def Cell.arg (k : Cell) : Arg :=
-  let key := Atom.word (symbol k.key)
+  let key := Atom.word (shortSymbol k.key)
   if k.indexed then .vector [key, .principal] else if k.singleton then .vector [key] else .scalar key
 
 inductive Effect where
@@ -177,7 +172,7 @@ def symbols (es : List Effect) : List String :=
     | _ => []
 
 def decodeSymbol (dict : List String) (word : Nat) :=
-  dict.find? fun s => symbol s == word
+  dict.find? fun s => shortSymbol s == word
 
 def decodeNum (_hash : Bool) : Atom → Option Num
   | .slot i => some (.slot i)
@@ -416,7 +411,7 @@ def bindings (hs : List Op) : Nat → Flow → Nat × List Instr
     (j,inputSlice lo hi ++ [.call .fromBE,.save d] ++ c)
   | i, .rejectChild k method err rest =>
     let (j,c) := bindings hs (i+3) rest
-    (j,readBlock i k (.checkTag 77) ++ [.abort none,.endIf,.load (.word (symbol method)),
+    (j,readBlock i k (.checkTag 77) ++ [.abort none,.endIf,.load (.word (shortSymbol method)),
       .call .empty,.call .invoke,.tee (i+2),.checkBool,.load (.slot (i+2)),.ifTrue,.abort err,.endIf] ++ c)
   | i, .storeBytes k fresh rest =>
     let (j,c) := bindings hs (i+fresh.toNat) rest
@@ -603,7 +598,7 @@ def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) (events : Lis
     events.flatMap SingleEvent.spec ++ (entries.filter (·.exported)).flatMap Entry.spec)
 
 def childArgs (method : String) (args : List Num) : List Instr :=
-  [.load .principal, .load (.word (symbol method))] ++ vector (args.map Num.atom)
+  [.load .principal, .load (.word (shortSymbol method))] ++ vector (args.map Num.atom)
 
 def attemptedChild (i : Nat) (method : String) (args : List Num) : List Instr :=
   childArgs method args ++ [.call .tryInvoke, .tee i, .ifError, .load (.word 2),
@@ -986,7 +981,7 @@ def decodeFlow (ctx : Context) :
   | i, live, .rejectChild k method _ rest, c => do
     let c ← consume (ctx.project (readBlock i k (.checkTag 77) ++ [.abort none,.endIf])) c
     let (66,w)::(16,empty)::(16,call)::(33,j)::(32,x)::c := c | none
-    guard (w == symbol method && ctx.imports[empty]? == some .empty &&
+    guard (w == shortSymbol method && ctx.imports[empty]? == some .empty &&
       ctx.imports[call]? == some .invoke && j == i+2 && x == j)
     let c ← consume (ctx.project [.checkBool,.load (.slot j),.ifTrue]) c
     let (err,c) ← guardTail ctx.imports c
@@ -1001,7 +996,7 @@ def decodeFlow (ctx : Context) :
     let (j,ls,r,c) ← decodeFlow ctx (i + if dest.isSome then 5 else 3) live rest c
     return (j,ls,.authStored k err dest r,c)
   | i, live, .boolWrite k rest, (66,key)::(32,0)::(66,d)::(16,h)::(26,0)::c => do
-    guard (ctx.boolean && ctx.imports[h]? == some .write && symbol k.key == key)
+    guard (ctx.boolean && ctx.imports[h]? == some .write && shortSymbol k.key == key)
     let (j,ls,r,c) ← decodeFlow ctx i live rest c
     return (j,ls,.boolWrite ⟨k.key,d,false,false⟩ r,c)
   | _, _, .boolWrite .., _ => none
@@ -1047,7 +1042,7 @@ def readChildArgs (ctx : Context) (live : List Nat) :
 def readChild (ctx : Context) (live : List Nat) (method : String) (i : Nat)
     (code : Ops) : Option Exit := do
   let (32,0)::(66,w)::(16,j)::rest := code | none
-  guard (ctx.address && symbol method == w && ctx.imports[j]? == some .empty)
+  guard (ctx.address && shortSymbol method == w && ctx.imports[j]? == some .empty)
   let (args,h,c) ← readChildArgs ctx live rest
   let (33,d)::(32,v)::c := c | none
   guard (d == i && v == i)
@@ -1118,7 +1113,7 @@ def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
          (32,x),(66,d'),(16,get),(33,y),(32,z),(66,1),(86,0),(4,64),(0,0),(11,0),
          (32,r),(5,0),(66,v),(11,0),(11,0)] := c | none
     guard (n + locals == i+2 && a == i && b == i && x == i && y == i+1 &&
-      z == y && r == y && d == d' && symbol k.key == key && v ≤ 1 &&
+      z == y && r == y && d == d' && shortSymbol k.key == key && v ≤ 1 &&
       imports[has]? == some .has && imports[get]? == some .get)
     return (flow,.boolRead ⟨k.key,d,false,false⟩ (v == 1))
   | .child method _ | .optionalChild method _ | .childSucceeded method _ =>

@@ -35,14 +35,14 @@ theorem transfer :
     decoded = some ⟨@AUTH@,@TARGET@,method,@ARG@⟩ ∧
     (∀ l, WasmDecode.block prefixOps [] l =
       if l 0 % 256 = 77 ∧ l 1 % 256 = 77 then .ok [] l else .trap) ∧
-    (∀ l w, WasmDecode.block receipt [w] l =
+    (∀ l w, WasmDecode.block (receiptAt 2) [w] l =
       if w = 2 then .ok [w] (WasmDecode.update l 2 w) else .trap) ∧
     ∀ (s : State) (x y : Address),
       step (entry_@FUNCTION@ x y) s = step (invoke x y) s ∧
       SoroM.attempted (entry_@FUNCTION@ x y) s = SoroM.attempted (invoke x y) s ∧
       (∀ reason, (invoke x y).run s = .error reason →
         step (entry_@FUNCTION@ x y) s = (.error reason,s)) := by
-  refine ⟨recovered,?_,receipt_guard,?_⟩
+  refine ⟨recovered,?_,receipt_guard 2,?_⟩
   · intro l
     rw [prefixOps,address_guard,← List.append_nil (addressGuard 1),address_guard]
     split <;> simp_all <;> rfl

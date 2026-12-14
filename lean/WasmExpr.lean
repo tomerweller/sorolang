@@ -5,6 +5,14 @@ namespace WasmExpr
 
 abbrev U := Fin (2^32)
 abbrev Bytes := List UInt8
+
+def shortSymbol (s : String) : Nat :=
+  let digit (c : Char) :=
+    let n := c.toNat
+    if n = 95 then 1 else if n ≤ 57 then n - 48 + 2
+    else if n ≤ 90 then n - 65 + 12 else n - 97 + 38
+  s.toList.foldl (fun a c => a * 64 + digit c) 0 * 256 + 14
+
 inductive Op where | add | sub | mul | div | rem
   deriving DecidableEq
 inductive Cmp where | eq | ne | lt | le | gt | ge

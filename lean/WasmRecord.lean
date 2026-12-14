@@ -27,14 +27,14 @@ def spec (s : Schema) : Bytes :=
     be32 0 ++ be32 1 ++ be32 2000 ++ xdrName s.record ++ writer.spec)
 
 def construct (s : Schema) (a b : Atom) : List Instr :=
-  [.call .emptyMap,.load (.word (symbol s.first)),.load a,.call .mapPut,
-    .load (.word (symbol s.second)),.load b,.call .mapPut]
+  [.call .emptyMap,.load (.word (shortSymbol s.first)),.load a,.call .mapPut,
+    .load (.word (shortSymbol s.second)),.load b,.call .mapPut]
 
 def binary (s : Schema) (p : Plan) : Bytes :=
   let get := readBlock 0 s.cell (.checkTag 76) ++
     construct s (.word (pack p.a)) (.word (pack p.b)) ++ [.endIf]
   let write := guards [(s.param,.u32)] ++
-    [.localCall 0,.load (.word (symbol s.first)),.call .mapGet,.tee 1,.checkU32,
+    [.localCall 0,.load (.word (shortSymbol s.first)),.call .mapGet,.tee 1,.checkU32,
       .load (.slot 1),.unpack,.load (.slot 0),.unpack,.arithmetic .add 2,.save 3] ++
     argument s.cell.arg ++ construct s (.slot 3) (.slot 0) ++
     [.load (.word s.cell.durability),.call .write,.drop,.load (.slot 3)]
@@ -49,7 +49,7 @@ def read (s : Schema) (bs : Bytes) : Option Plan := do
   let [(16,m0),(66,k),(66,x),(16,p),(66,l),(66,y),(16,q),(11,0),(11,0)] ←
     consume (code (readBlock 0 s.cell (.checkTag 76))) get | none
   guard (hs[m0]? == some .emptyMap && hs[p]? == some .mapPut && p == q &&
-    k == symbol s.first && l == symbol s.second && x % 2^32 == 4 && y % 2^32 == 4)
+    k == shortSymbol s.first && l == shortSymbol s.second && x % 2^32 == 4 && y % 2^32 == 4)
   let (16,g)::(66,key)::(16,field)::tail ← consume (u32Guard 0) write | none
   guard (g == hs.length && key == k && hs[field]? == some .mapGet)
   let tail ← consume (code [.tee 1,.checkU32,.load (.slot 1),.unpack,.load (.slot 0),.unpack]) tail

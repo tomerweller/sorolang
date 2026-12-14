@@ -12,8 +12,8 @@ private theorem map_back {f : α → Option β} {g : β → α}
     obtain ⟨v,hv,vs,hvs,rfl⟩ := h
     simp [back hv,ih hvs]
 
-private theorem symbol_back (h : decodeSymbol dict w = some s) : symbol s = w :=
-  eq_of_beq (List.find?_some (p := fun t => symbol t == w) h)
+private theorem symbol_back (h : decodeSymbol dict w = some s) : shortSymbol s = w :=
+  eq_of_beq (List.find?_some (p := fun t => shortSymbol t == w) h)
 
 variable {hash : Bool}
 
