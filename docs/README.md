@@ -1,6 +1,6 @@
 # The Soro Reference
 
-[Read the published reference](https://tomerweller.com/sorolang/) · [Ledger Ink brand guide](BRAND.md)
+[Read the published reference](https://tomerweller.com/sorolang/) · [Tile Mode brand guide](BRAND.md)
 
 From the repository root with stable Rust, Node 24 and npm:
 
@@ -53,7 +53,7 @@ or `soro --help testing`. Document generic and overloaded compiler operations
 by hand when the CLI lists only a name. Checks require coverage of the
 compiler and test runner inventories. They do not check the meaning of prose.
 `src/soro.tmLanguage.json` supplies the TextMate grammar. The site adds
-compiler-derived built-in scopes and Ledger Ink token colors for both themes.
+compiler-derived built-in scopes and Tile Mode token colors for both themes.
 
 ## Updating Soro vs. Rust
 

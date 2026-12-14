@@ -1,0 +1,66 @@
+@import '@fontsource-variable/jetbrains-mono/index.css';
+
+:root {
+  --sl-font: 'JetBrains Mono Variable', monospace;
+  --sl-font-mono: var(--sl-font);
+  --sl-sidebar-width: 17rem;
+  --sl-color-bg: #111412;
+  --sl-color-bg-nav: #1b211d;
+  --sl-color-bg-sidebar: #1b211d;
+  --sl-color-white: #edf2df;
+  --sl-color-text: #dfe6dc;
+  --sl-color-gray-2: #c5d1c7;
+  --sl-color-gray-3: #a3b1a6;
+  --sl-color-gray-5: #364338;
+  --sl-color-gray-6: #222b24;
+  --sl-color-hairline: #364338;
+  --sl-color-hairline-shade: var(--sl-color-hairline);
+  --sl-color-hairline-light: var(--sl-color-hairline);
+  --sl-color-accent-low: #34431c;
+  --sl-color-accent: #d4fa68;
+  --sl-color-accent-high: #e0ffa0;
+  --sl-color-text-accent: var(--sl-color-accent);
+  --sl-color-text-invert: var(--sl-color-bg);
+  --violet: #c5adff;
+}
+:root[data-theme='light'] {
+  --sl-color-bg: #f6f9ef;
+  --sl-color-bg-nav: #edf2e5;
+  --sl-color-bg-sidebar: #edf2e5;
+  --sl-color-white: #111412;
+  --sl-color-text: #1b211d;
+  --sl-color-gray-2: #344338;
+  --sl-color-gray-3: #536457;
+  --sl-color-gray-5: #c5d1c7;
+  --sl-color-gray-6: #e4eadc;
+  --sl-color-hairline: #c5d1c7;
+  --sl-color-accent-low: #e0f3b5;
+  --sl-color-accent: #426000;
+  --sl-color-accent-high: #2c4100;
+  --violet: #60429a;
+}
+.site-title { color: var(--sl-color-white); font-size: 1.85rem; letter-spacing: -.05em; font-weight: 700; gap: .35em; }
+.site-title img { width: 1.15em; }
+.sidebar-content a, site-search button[data-open-modal], .pagination-links a { border-radius: 0; }
+.sidebar-content .large { font-size: .95rem; }
+.sidebar-content summary .large { color: var(--violet); font-size: .85rem; text-transform: uppercase; }
+.sidebar-content a[aria-current='page']::before { content: '> '; }
+.sidebar-content .top-level > li + li { margin-top: .4rem; }
+h1, h2, h3 { letter-spacing: -.04em; }
+.sl-markdown-content a { text-underline-offset: .2em; }
+.sl-markdown-content td { vertical-align: top; }
+.sl-markdown-content mark { background: var(--violet); color: var(--sl-color-bg); padding: .12em .45em; }
+.expressive-code { --ec-brdRad: 0px; --ec-brdCol: var(--sl-color-hairline); }
+
+html:has(.overview) { --sl-content-width: 65rem; }
+main:has(.overview) h1 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .5rem;
+  margin: 0;
+  font-size: .94rem;
+  letter-spacing: normal;
+  color: var(--sl-color-text-accent);
+}
+main:has(.overview) h1::after { content: '● Soroban'; color: var(--violet); }

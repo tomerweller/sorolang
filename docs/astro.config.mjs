@@ -19,7 +19,7 @@ export default defineConfig({
     logo: { src: './src/soro.svg' },
     favicon: '/soro.svg',
     social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/tomerweller/sorolang' }],
-    customCss: ['./src/ledger.css'],
+    customCss: ['./src/tile.css'],
     expressiveCode: {
       shiki: { langs: [soro] },
       themes: ['github-dark', 'github-light'],

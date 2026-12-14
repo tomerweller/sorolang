@@ -1,0 +1,80 @@
+---
+const letters: Record<string, string[]> = {
+  S: ['01111', '11000', '01110', '00011', '11110'],
+  O: ['01110', '11011', '11011', '11011', '01110'],
+  R: ['11110', '11001', '11110', '11100', '11011'],
+};
+---
+<div class="overview not-content">
+  <div class="intro">
+    <svg viewBox="0 0 229 49" role="img" aria-label="Soro" fill="currentColor">
+      {['S', 'O', 'R', 'O'].map((letter, i) =>
+        letters[letter].map((row, y) => [...row].map((pixel, x) =>
+          pixel === '1' && <rect x={60 * i + 10 * x} y={10 * y} width="9" height="9" />
+        ))
+      )}
+    </svg>
+    <p>A small, statically typed language for Stellar smart contracts. Compiles directly to Soroban WebAssembly.</p>
+    <div class="commands">
+      <div>soro new demo</div>
+      <div>soro test demo/main.soro</div>
+    </div>
+    <a href="/sorolang/start/">Build your first contract →</a>
+  </div>
+  <div class="editor">
+    <span>[ main.soro ]</span>
+    <slot />
+    <div class="status">✓ increments persist <span>1 passed</span></div>
+  </div>
+</div>
+<style>
+  .overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 2.5rem;
+    margin: 1rem 0 2rem;
+  }
+  @media (min-width: 70rem) {
+    .overview { grid-template-columns: 2fr 3fr; }
+  }
+  .intro, .editor { min-width: 0; }
+  svg { width: min(100%, 14.3125rem); color: var(--sl-color-text-accent); }
+  p { margin: 2rem 0; max-width: 42ch; }
+  .commands { color: var(--violet); margin-bottom: 1rem; font-size: .94rem; }
+  .commands div::before { content: '$ '; }
+  .editor { position: relative; border: 1px solid var(--sl-color-hairline); }
+  .editor > span {
+    position: absolute;
+    left: 1rem;
+    top: -.9em;
+    padding-inline: .5rem;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text-accent);
+    z-index: 1;
+  }
+  .editor :global(.expressive-code) {
+    --ec-brdWd: 0px;
+    --ec-codeFontSize: .875rem;
+    margin: .75rem 0 0;
+    counter-reset: line;
+  }
+  .editor :global(.ec-line)::before {
+    counter-increment: line;
+    content: counter(line);
+    flex: 0 0 2.5em;
+    text-align: right;
+    color: var(--sl-color-gray-3);
+    user-select: none;
+  }
+  .status {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    border-top: 1px solid var(--sl-color-hairline);
+    padding: .6rem 1rem;
+    font-size: .875rem;
+    color: var(--sl-color-text-accent);
+  }
+  .status span { color: var(--sl-color-gray-3); }
+</style>
