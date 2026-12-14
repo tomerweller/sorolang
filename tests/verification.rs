@@ -41,6 +41,26 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn reads_use_the_state_after_the_index_is_evaluated() {
+    let src = r#"contract Example {
+        persistent x[Address]: u32
+        persistent y[Address]: Address
+        fn seed(a: Address) -> Address { write x[a] = 1; return a }
+        fn set(a: Address) -> Address { write y[a] = a; return a }
+        pub fn get(a: Address) -> u32 { return read_or(x[seed(a)], 0) }
+        pub fn lookup(a: Address) -> Address { return require y[set(a)] else trap }
+    }
+    test "initializing keys" {
+        let a = env::address(1)
+        assert get(a) == 1
+        assert lookup(a) == a
+    }"#;
+    soro::run_tests(src).unwrap();
+    let report = Project::new("indices", src).check(&[], true);
+    assert_eq!(report["partial"], serde_json::json!(["get", "lookup"]));
+}
+
+#[test]
 fn evaluated_operands_cannot_hide_helper_writes() {
     let src = r#"contract Example {
         interface Other { fn send(n: u32) }

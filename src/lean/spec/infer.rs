@@ -257,7 +257,9 @@ impl Summary {
         let field = c.storage.get(field)?.path.as_str();
         match keys {
             [] => Some((access, field.into(), None)),
-            [k] if typ(k) == "Address" => {
+            // Locations are projected from the pre-state. Computing an index
+            // must not change that state before a read or consume a write.
+            [k] if typ(k) == "Address" && skippable(k) => {
                 let key = self.expr(c, env, k)?;
                 Some((
                     format!("{access} {}", key.lean),
