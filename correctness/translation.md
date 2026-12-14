@@ -6,7 +6,7 @@ outside coverage. This checks compilation, not a user-specified invariant.
 `soro verify` checks the same fragment alongside the contract proofs, but
 allows programs outside coverage and reports `not established` for them.
 There are separate checkers for [arithmetic expressions](#what-lean-establishes-for-expressions)
-and [straight-line host operations](#what-lean-establishes-for-host-operations).
+and [host operations](#what-lean-establishes-for-host-operations).
 
 The expression checker works from protocol-30 checked IR. It covers one
 public entry and private helpers with two `u32` parameters and a `u32`
@@ -129,19 +129,26 @@ contract Vault {
 
 The host checker covers modules with multiple public and private functions.
 Parameters are `u32`, with an optional `Address` in the first position and
-an optional `Bytes32` in the second. Results are `u32` or void.
+an optional `Bytes32` in the second. Results are `u32`, void or one of
+the recoverable call results described below.
 The checker supports sequences of
 ordinary and scoped authorization, writes, deletes, TTL extensions,
 raw events, upgrades and comparison checks with traps or contract errors.
 Storage holds `u32` at short symbol keys, optionally indexed by the address.
 `let` bindings can combine `read_or`, earlier locals, parameters and literals
-using checked `u32` arithmetic. Effects can occur between bindings.
+using checked `u32` arithmetic. Effects can occur between bindings. A
+`u32` comparison can select an expression or a statement block, including
+branch-local bindings and early returns. `read_or` evaluates its fallback
+only on absence; `require` can trap or raise a contract error.
 Operands include these values and small symbols. Returns may use the same
 arithmetic, a `read_or` or an ordinary call to the address with `u32`
-arguments and a `u32` response. Local calls may target single-expression
+arguments and a `u32` response. Entries can also return `try call` as
+`Option<u32>` or test its success with `is_some`. Rejected and failed
+invocations yield absence; an unreadable success fails decoding.
+Local calls may target single-expression
 unary `u32` functions or a single-address reader with a literal fallback.
-This excludes general control flow,
-recoverable calls, named event declarations and documentation metadata.
+This excludes loops, pattern matching, named event declarations and
+documentation metadata.
 For complete examples, try `soro build examples/counter/counter.soro --prove-translation`
 or `soro build examples/tallies/tallies.soro --prove-translation`.
 
@@ -155,8 +162,9 @@ each function; a single unsupported function prevents certification.
 and checks the entire module, including compact import names, signatures,
 call indices, guards, key encodings and error codes. A symbolic stack
 interpreter reconstructs import operands, including vectors, in order.
-It rejects malformed effect sequences. The schedule includes guards:
-only the prefix up to the first failure executes.
+It rejects malformed effect sequences. The control-flow tree keeps
+branch-local slots out of scope at the join. Execution visits only the
+selected arm and stops at a return or the first failure.
 
 For each binding, `recover` checks the operand stack, distinguishing tagged
 words from unpacked payloads, and resolves arithmetic helper indices.

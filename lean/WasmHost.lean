@@ -8,7 +8,7 @@ open WasmExpr
 
 inductive Import where
   | auth | scoped | write | remove | extend | instanceTTL | event | upgrade
-  | empty | append | has | get | invoke | length | fail
+  | empty | append | has | get | invoke | tryInvoke | length | fail
   deriving DecidableEq
 
 def signature : Import → UInt8 × UInt8 × Nat
@@ -25,6 +25,7 @@ def signature : Import → UInt8 × UInt8 × Nat
   | .has         => (108,48,2)
   | .get         => (108,49,2)
   | .invoke      => (100,95,3)
+  | .tryInvoke   => (100,48,3)
   | .length      => (98,56,1)
   | .fail        => (120,53,1)
 
@@ -63,12 +64,17 @@ inductive Instr where
   | tee (i : Nat)
   | helperCall (index : Nat)
   | localCall (index : Nat)
-  | readBlock (i : Nat) (k : Cell) (fallback : Num)
+  | readBlock (i : Nat) (k : Cell)
+  | branch (cmp : Cmp)
+  | ifStmt (cmp : Cmp)
+  | ret
+  | abort (err : Option Nat)
   | unpack
   | arithmetic (op : Op) (i : Nat)
   | call (h : Import)
   | drop
   | checkAddress | checkLength | checkU32 | ifPresent | otherwise | endIf
+  | ifError | isSome
   | guard (cmp : Cmp) (failure : Option Nat)
 
 inductive Request where
@@ -197,7 +203,9 @@ def schedule (hash : Bool) (dict : List String) (code : List Instr) : Option (Li
 
 inductive Term where
   | num (n : Num)
-  | readOr (k : Cell) (fallback : Num)
+  | readOr (k : Cell) (fallback : Term)
+  | abort (err : Option Nat)
+  | branch (cmp : Cmp) (a b yes no : Term)
   | reader (index : Nat) (k : Cell) (fallback : U)
   | unary (index : Nat) (arg body : Term)
   | bin (op : Op) (a b : Term)
@@ -206,6 +214,9 @@ inductive Term where
 inductive Exit where
   | result (t : Term)
   | child (method : String) (args : List Num)
+  | optionalChild (method : String) (args : List Num)
+  | childSucceeded (method : String) (args : List Num)
+  | unreachableTail
   | unit
   deriving DecidableEq
 
@@ -224,12 +235,18 @@ def guards (count : Nat) (address hash : Bool) : List Instr :=
 
 -- Fixed return blocks: has/get with a lazy fallback, or an ordinary
 -- child call. The success arm checks the returned u32 tag in both cases.
-def readBlock (i : Nat) (k : Cell) (n : Num) : List Instr :=
+def readBlock (i : Nat) (k : Cell) : List Instr :=
     argument k.arg ++ [.tee i, .load (.word k.durability), .call .has,
       .ifPresent, .load (.slot i), .load (.word k.durability), .call .get,
-      .tee (i+1), .checkU32, .load (.slot (i+1)), .otherwise, .load n.atom, .endIf]
+      .tee (i+1), .checkU32, .load (.slot (i+1)), .otherwise]
 
-abbrev Stage := List Effect × Term
+inductive Flow where
+  | done
+  | actions (es : List Effect) (rest : Flow)
+  | save (dest : Nat) (t : Term) (rest : Flow)
+  | branch (cmp : Cmp) (a b : Term) (hasElse : Bool) (yes no rest : Flow)
+  | early (t : Term)
+  deriving DecidableEq
 
 def effectCode (es : List Effect) := (es.map request).flatMap emitRequest
 
@@ -237,7 +254,16 @@ def effectCode (es : List Effect) := (es.map request).flatMap emitRequest
 -- local. Later terms can only reference previously saved results.
 def lowerTerm (hs : List Op) (i : Nat) : Term → Nat × List Instr
   | .num n => (i, [.load n.atom])
-  | .readOr k n => (i+2, [.readBlock i k n])
+  | .readOr k fallback =>
+    let (j,c) := lowerTerm hs (i+2) fallback
+    (j, .readBlock i k :: c ++ [.endIf])
+  | .abort err => (i, [.abort err])
+  | .branch cmp a b yes no =>
+    let (j,l) := lowerTerm hs i a
+    let (k,r) := lowerTerm hs j b
+    let (u,t) := lowerTerm hs k yes
+    let (v,f) := lowerTerm hs u no
+    (v, l ++ r ++ [.branch cmp] ++ t ++ [.otherwise] ++ f ++ [.endIf])
   | .reader j _ _ => (i, [.load .principal, .localCall j])
   | .unary j a _ =>
     let (k,code) := lowerTerm hs i a
@@ -251,6 +277,9 @@ def lowerTerm (hs : List Op) (i : Nat) : Term → Nat × List Instr
 inductive Operand where
   | tagged (t : Term)
   | payload (t : Term)
+  | fallback (k : Cell)
+  | yes (cmp : Cmp) (a b : Term)
+  | no (cmp : Cmp) (a b t : Term)
 
 -- Reconstruct the expression from the stack, checking the calling convention
 -- and allocating scratch locals monotonically above all saved values.
@@ -260,7 +289,7 @@ def recover (readers : Readers) (hash : Bool) (hs : List Op) (live : List Nat) :
     List Instr → Nat → List Operand → Option (Nat × Term)
   | [], i, [.tagged t] => some (i,t)
   | .load .principal :: .localCall j :: rest, i, s => do
-    let (true,.readOr k (.lit n)) ← readers j | none
+    let (true,.readOr k (.num (.lit n))) ← readers j | none
     recover readers hash hs live rest i (.tagged (.reader j k n) :: s)
   | .localCall j :: rest, i, .tagged a :: s => do
     let (false,body) ← readers j | none
@@ -269,10 +298,19 @@ def recover (readers : Readers) (hash : Bool) (hs : List Op) (live : List Nat) :
     let n ← decodeNum hash a
     if let .slot j := n then guard (live.contains j)
     recover readers hash hs live rest i (.tagged (.num n) :: s)
-  | .readBlock j k n :: rest, i, s => do
+  | .readBlock j k :: rest, i, s => do
     guard (i == j)
-    if let .slot v := n then guard (live.contains v)
-    recover readers hash hs live rest (i+2) (.tagged (.readOr k n) :: s)
+    recover readers hash hs live rest (i+2) (.fallback k :: s)
+  | .abort err :: rest, i, s =>
+    recover readers hash hs live rest i (.tagged (.abort err) :: s)
+  | .endIf :: rest, i, .tagged t :: .fallback k :: s =>
+    recover readers hash hs live rest i (.tagged (.readOr k t) :: s)
+  | .branch cmp :: rest, i, .tagged b :: .tagged a :: s =>
+    recover readers hash hs live rest i (.yes cmp a b :: s)
+  | .otherwise :: rest, i, .tagged t :: .yes cmp a b :: s =>
+    recover readers hash hs live rest i (.no cmp a b t :: s)
+  | .endIf :: rest, i, .tagged f :: .no cmp a b t :: s =>
+    recover readers hash hs live rest i (.tagged (.branch cmp a b t f) :: s)
   | .unpack :: rest, i, .tagged t :: s =>
     recover readers hash hs live rest i (.payload t :: s)
   | .arithmetic op j :: rest, i, .payload b :: .payload a :: s => do
@@ -283,22 +321,58 @@ def recover (readers : Readers) (hash : Bool) (hs : List Op) (live : List Nat) :
     recover readers hash hs live rest i (.tagged (.bin op a b) :: s)
   | _, _, _ => none
 
-def decodeStages (readers : Readers) (hash : Bool) (hs : List Op) :
-    Nat → List Nat → List Stage → Option (List Stage)
-  | _, _, [] => some []
-  | i, live, (es,t)::ts => do
-    let actions ← schedule hash (symbols es) (effectCode es)
-    let (j,c) := lowerTerm hs i t
-    let (dest,v) ← recover readers hash hs live c i []
-    guard (dest == j)
-    return (actions,v) :: (← decodeStages readers hash hs (dest+1) (dest::live) ts)
+def recoverTerm (readers : Readers) (hash : Bool) (hs : List Op) (live : List Nat)
+    (i : Nat) (t : Term) : Option (Nat × Term) := do
+  let (j,c) := lowerTerm hs i t
+  let (dest,v) ← recover readers hash hs live c i []
+  guard (dest == j)
+  return (dest,v)
 
-def bindings (hs : List Op) : Nat → List Stage → Nat × List Instr
-  | i, [] => (i, [])
-  | i, (es,t)::ts =>
+-- Both arms allocate disjoint scratch ranges. Only locals saved before
+-- the branch are in scope at the join.
+def decodeFlow (readers : Readers) (hash : Bool) (hs : List Op) :
+    Nat → List Nat → Flow → Option (Nat × List Nat × Flow)
+  | i, live, .done => some (i,live,.done)
+  | i, live, .actions es rest => do
+    let actions ← schedule hash (symbols es) (effectCode es)
+    let (j,ls,r) ← decodeFlow readers hash hs i live rest
+    return (j,ls,.actions actions r)
+  | i, live, .save dest t rest => do
+    let (j,v) ← recoverTerm readers hash hs live i t
+    guard (j == dest)
+    let (k,ls,r) ← decodeFlow readers hash hs (j+1) (j::live) rest
+    return (k,ls,.save j v r)
+  | i, live, .early t => do
+    let (j,v) ← recoverTerm readers hash hs live i t
+    return (j,live,.early v)
+  | i, live, .branch cmp a b hasElse yes no rest => do
+    let (j,x) ← recoverTerm readers hash hs live i a
+    let (k,y) ← recoverTerm readers hash hs live j b
+    let (u,_,t) ← decodeFlow readers hash hs k live yes
+    let (v,_,f) ← decodeFlow readers hash hs u live no
+    guard (hasElse || f == .done)
+    let (w,ls,r) ← decodeFlow readers hash hs v live rest
+    return (w,ls,.branch cmp x y hasElse t f r)
+
+def bindings (hs : List Op) : Nat → Flow → Nat × List Instr
+  | i, .done => (i, [])
+  | i, .actions es rest =>
+    let (j,c) := bindings hs i rest
+    (j,effectCode es ++ c)
+  | i, .save dest t rest =>
     let (j,c) := lowerTerm hs i t
-    let (k,d) := bindings hs (j+1) ts
-    (k, effectCode es ++ c ++ [.save j] ++ d)
+    let (k,d) := bindings hs (j+1) rest
+    (k, c ++ [.save dest] ++ d)
+  | i, .early t =>
+    let (j,c) := lowerTerm hs i t
+    (j,c ++ [.ret])
+  | i, .branch cmp a b hasElse yes no rest =>
+    let (j,x) := lowerTerm hs i a
+    let (k,y) := lowerTerm hs j b
+    let (u,t) := bindings hs k yes
+    let (v,f) := bindings hs u no
+    let (w,r) := bindings hs v rest
+    (w,x ++ y ++ [.ifStmt cmp] ++ t ++ (if hasElse then .otherwise::f else []) ++ [.endIf] ++ r)
 
 def fuse : List Instr → List Instr
   | .save i :: .load (.slot j) :: rest =>
@@ -346,12 +420,19 @@ def encode (imports : List Import) (functions : Nat) : Instr → Bytes
   | .localCall j => 16 :: leb (imports.length + j)
   | .unpack => [66,32,136]
   | .arithmetic op i => WasmExpr.finish op i
-  | .readBlock _ _ _ => [] -- expanded before import resolution
+  | .readBlock _ _ => [] -- expanded before import resolution
+  | .branch c => [comparison c,4,126]
+  | .ifStmt c => [comparison c,4,64]
+  | .ret => [15]
+  | .abort none => [0]
+  | .abort (some n) => const64 (n * 2^32 + 3) ++ [16] ++ leb (imports.idxOf .fail) ++ [0]
   | .load (.word n) => const64 n
   | .call h => 16 :: leb (imports.idxOf h)
   | .drop => [26]
   | .checkAddress => [66,255,1,131,66,205,0,82,4,64,0,11]
   | .checkLength => [82,4,64,0,11]
+  | .ifError => [66,255,1,131,66,3,81,4,126]
+  | .isSome => [66,2,82,173]
   | .checkU32 => validateU32
   | .ifPresent => [167,4,126]
   | .otherwise => [5]
@@ -383,30 +464,37 @@ structure Entry where
   params : List Bytes
   address : Bool
   hash : Bool
-  stages : List Stage
-  effects : List Effect
+  flow : Flow
   ret : Exit
 
 -- A local call runs the body without resetting the current invocation.
 -- Recover a summary only from the body at the actual function index.
 def readers (entries : List Entry) : Readers := fun j => do
   let e ← entries[j]?
-  guard (e.params.length == 1 && e.stages.isEmpty && e.effects.isEmpty)
+  guard (e.params.length == 1 && e.flow == .done)
   let .result t := e.ret | none
   return (e.address,t)
 
-def decodeExit (entries : List Entry) (hs : List Op) (e : Entry) : Option Exit := do
-  let .result t := e.ret | some e.ret
-  let (i,live) := e.stages.foldl (fun (i,live) (_,rhs) =>
-    let j := (lowerTerm hs i rhs).1
-    (j+1, j::live)) (e.params.length, numericSlots e.params.length e.address e.hash)
-  let (j,c) := lowerTerm hs i t
-  let (dest,v) ← recover (readers entries) e.hash hs live c i []
-  guard (dest == j)
-  return .result v
+def Flow.returns : Flow → Bool
+  | .done => false
+  | .early _ => true
+  | .save _ _ r | .actions _ r => r.returns
+  | .branch _ _ _ _ t f r => (t.returns && f.returns) || r.returns
+
+def decodeBody (entries : List Entry) (hs : List Op) (e : Entry) : Option (Flow × Exit) := do
+  let slots := numericSlots e.params.length e.address e.hash
+  let (i,live,flow) ← decodeFlow (readers entries) e.hash hs e.params.length slots e.flow
+  if e.ret == .unreachableTail then guard flow.returns
+  let .result t := e.ret | some (flow,e.ret)
+  let (_,v) ← recoverTerm (readers entries) e.hash hs live i t
+  return (flow,.result v)
 
 def Entry.spec (e : Entry) : Bytes :=
-  let result : Bytes := match e.ret with | .unit => [0,0,0,0] | _ => [0,0,0,1,0,0,0,4]
+  let result : Bytes := match e.ret with
+    | .unit => [0,0,0,0]
+    | .optionalChild .. => [0,0,0,1,0,0,3,232,0,0,0,4]
+    | .childSucceeded .. => [0,0,0,1,0,0,0,1]
+    | _ => [0,0,0,1,0,0,0,4]
   [0,0,0,0,0,0,0,0] ++ xdrName e.name ++ be32 e.params.length ++
     (e.params.zipIdx.flatMap fun (p,i) =>
       [0,0,0,0] ++ xdrName p ++
@@ -419,27 +507,35 @@ def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) : Bytes :=
   sized ([14,99,111,110,116,114,97,99,116,115,112,101,99,118,48] ++ errors es ++
     (entries.filter (·.exported)).flatMap Entry.spec)
 
+def childArgs (method : String) (args : List Num) : List Instr :=
+  [.load .principal, .load (.word (symbol method))] ++ vector (args.map Num.atom)
+
+def attemptedChild (i : Nat) (method : String) (args : List Num) : List Instr :=
+  childArgs method args ++ [.call .tryInvoke, .tee i, .ifError, .load (.word 2),
+    .otherwise, .load (.slot i), .checkU32, .load (.slot i), .endIf]
+
 def finish (hs : List Op) (i : Nat) : Exit → Nat × List Instr
-  | .unit => (i, [.load (.word 2)])
+  | .unit | .unreachableTail => (i, [.load (.word 2)])
   | .result t => lowerTerm hs i t
   | .child method args =>
-    (i+1, [.load .principal, .load (.word (symbol method))] ++ vector (args.map Num.atom) ++
-      [.call .invoke, .tee i, .checkU32, .load (.slot i)])
+    (i+1, childArgs method args ++ [.call .invoke, .tee i, .checkU32, .load (.slot i)])
+  | .optionalChild method args => (i+1, attemptedChild i method args)
+  | .childSucceeded method args => (i+1, attemptedChild i method args ++ [.isSome])
 
 def Entry.body (hs : List Op) (e : Entry) : Nat × List Instr :=
   let count := e.params.length
-  let (i, init) := bindings hs count e.stages
+  let (i, init) := bindings hs count e.flow
   let (endSlot, tail) := finish hs i e.ret
   let start := if e.exported then guards count e.address e.hash else []
-  let program := (init ++ effectCode e.effects ++ tail).flatMap fun instr => match instr with
-    | .readBlock j k n => readBlock j k n
+  let program := (init ++ tail).flatMap fun instr => match instr with
+    | .readBlock j k => readBlock j k
     | _ => [instr]
   (endSlot - count, fuse (start ++ program))
 
 def importTable (bodies : List (Nat × List Instr)) : List Import :=
   ((bodies.flatMap Prod.snd).filterMap fun i => match i with
     | .call h => some h
-    | .guard _ (some _) => some .fail
+    | .guard _ (some _) | .abort (some _) => some .fail
     | _ => none).eraseDups
 
 def binary (entries : List Entry) (es : List (Bytes × Nat)) (hs : List Op) : Bytes :=
@@ -471,9 +567,16 @@ def ops (imports : List Import) (count : Nat) : Instr → Ops
   | .drop => [(26,0)]
   | .unpack => [(66,32),(136,0)]
   | .arithmetic op i => arithmeticOps op i
-  | .readBlock _ _ _ => [(255,0)] -- impossible in a decoded body
+  | .readBlock _ _ => [(255,0)] -- impossible in a decoded body
+  | .branch c => [(comparison c,0),(4,126)]
+  | .ifStmt c => [(comparison c,0),(4,64)]
+  | .ret => [(15,0)]
+  | .abort none => [(0,0)]
+  | .abort (some n) => [(66,n * 2^32 + 3),(16,imports.idxOf .fail),(0,0)]
   | .checkAddress => [(66,255),(131,0),(66,77),(82,0),(4,64),(0,0),(11,0)]
   | .checkLength => [(82,0),(4,64),(0,0),(11,0)]
+  | .ifError => [(66,255),(131,0),(66,3),(81,0),(4,126)]
+  | .isSome => [(66,2),(82,0),(173,0)]
   | .checkU32 => [(167,0),(65,4),(71,0),(4,64),(0,0),(11,0)]
   | .ifPresent => [(167,0),(4,126)]
   | .otherwise => [(5,0)]

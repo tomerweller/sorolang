@@ -82,8 +82,8 @@ def immediate (op : UInt8) : Parser Nat := fun bs => do
     let b::rest := bs | none
     guard (b == 64 || b == 126)
     return (b.toNat,rest)
-  | 0 | 5 | 11 | 26 | 69 | 71 | 81 | 82 | 84 | 86 | 88 | 90
-  | 124 | 125 | 126 | 128 | 130 | 131 | 132 | 134 | 136 | 167 => return (0,bs)
+  | 0 | 5 | 11 | 15 | 26 | 69 | 71 | 81 | 82 | 84 | 86 | 88 | 90
+  | 124 | 125 | 126 | 128 | 130 | 131 | 132 | 134 | 136 | 167 | 173 => return (0,bs)
   | _ => none
 
 def instructions : Nat → Bytes → Option (List Instruction)
