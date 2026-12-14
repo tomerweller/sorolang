@@ -286,7 +286,7 @@ contract Vault {
 ```
 
 The host checker covers modules with multiple public and private functions.
-Parameters are `u32`, with an optional `Address` in the first position and
+Parameters are `u32`, with an optional `Address` or `Bytes` in the first position and
 an optional `Bytes32` in the second. Results are `u32`, void or one of
 the recoverable call results described below.
 The checker supports sequences of
@@ -294,8 +294,27 @@ ordinary and scoped authorization, writes, deletes, TTL extensions,
 raw events, upgrades and comparison checks with traps or contract errors.
 Storage holds `u32` at short symbol keys, optionally indexed by the address.
 `let` bindings can combine `read_or`, earlier locals, parameters and literals
-using checked `u32` arithmetic. Effects can occur between bindings. A
-`u32` comparison can select an expression or a statement block, including
+using checked `u32` arithmetic. Effects can occur between bindings.
+For a first `Bytes` argument, `len` and `byte_at` compose with arithmetic
+in a straight-line term. Save a ledger read, branch or local call in an
+earlier binding to use its result in that term.
+
+`readBytes` takes a slice of decoded instructions, resolves imports and
+arithmetic helpers, and checks live slots, tag conversions and scratch
+indices. A second pass extracts logical stack operations. The Lean
+theorem `bytes_correct` proves agreement between this stack program and
+the typed byte expression for every starting stack and continuation.
+`byte_agreement` connects the theorem to successful decoding. The enclosing
+entry proof checks the order of reads and writes, attempted effects and
+rollback. This assumes related host byte objects, a representable length
+and the logical semantics of byte access and arithmetic helpers.
+
+The regression `checked_bytes_arithmetic_and_storage_compose` takes the
+four-byte count expression from `examples/privacy_pools/privacy_pools.soro`.
+It certifies the extracted function and a storage accumulator using that
+expression, not the surrounding privacy pool contract.
+
+A `u32` comparison can select an expression or a statement block, including
 branch-local bindings and early returns. `read_or` evaluates its fallback
 only on absence; `require` can trap or raise a contract error.
 Operands include these values and small symbols. Returns may use the same
@@ -321,7 +340,7 @@ each function; a single unsupported function prevents certification.
 
 [Guard execution](../lean/WasmGuards.lean) checks the raw prefix of
 each exported body up to the first object-dependent check. For every
-initial stack and local assignment, a wrong address tag or `u32` tag
+initial stack and local assignment, a wrong address, byte object or `u32` tag
 in that prefix traps; passing all guards preserves the stack and locals
 for the continuation. An address tag alone does not validate its handle.
 For entries taking `Bytes32`, the prefix stops before `bytes_len`.

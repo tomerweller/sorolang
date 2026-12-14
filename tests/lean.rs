@@ -449,6 +449,78 @@ fn host_certificate_checks_storage_keys_and_effect_order() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn checked_bytes_arithmetic_and_storage_compose() {
+    // Use the actual big-endian expression without claiming the rest of
+    // the privacy pool's records and cryptography are covered.
+    let pool = include_str!("../examples/privacy_pools/privacy_pools.soro");
+    let (_, count) = pool
+        .split_once("view fn count(data: Bytes, offset: u32) -> u32 {")
+        .unwrap();
+    let expr = count
+        .split_once('}')
+        .unwrap()
+        .0
+        .trim()
+        .strip_prefix("return ")
+        .unwrap();
+    let isolated = format!(
+        "contract Header {{ pub view fn count(data: Bytes, offset: u32) -> u32 {{ return {expr} }} }}"
+    );
+    let header = soro::Source::new(&isolated, std::path::Path::new("."));
+    let (bytes, cert) = soro::verification::compile_certified(&header, 30).unwrap();
+    soro::verification::check_translation(&header, 30, &bytes, &cert).unwrap();
+    let src = format!(
+        r#"contract Accumulator {{
+        instance total: u32 key 'Total'
+        pub fn add(data: Bytes, offset: u32) -> u32 {{
+            let prior = read_or(total, 0)
+            let size = len(data)
+            write total = size
+            let amount = {expr}
+            let next = prior + amount
+            write total = next
+            return next
+        }}
+    }}"#
+    );
+    let source = soro::Source::new(&src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let env = Env::default();
+    let id = env.register(wasm.as_slice(), ());
+    let op = Symbol::new(&env, "add");
+    let args = |data: &[u8], offset: u32| {
+        (soroban_sdk::Bytes::from_slice(&env, data), offset).into_val(&env)
+    };
+    assert_eq!(
+        env.invoke_contract::<u32>(&id, &op, args(&[99, 1, 2, 3, 4], 1)),
+        0x01020304
+    );
+    for data in [&[1, 2, 3][..], &[255; 4]] {
+        assert!(
+            env.try_invoke_contract::<u32, soroban_sdk::Error>(&id, &op, args(data, 0))
+                .is_err()
+        );
+        env.as_contract(&id, || {
+            assert_eq!(
+                env.storage()
+                    .instance()
+                    .get::<_, u32>(&Symbol::new(&env, "Total")),
+                Some(0x01020304)
+            )
+        });
+    }
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    let mut altered = wasm.clone();
+    let pos = altered
+        .windows(4)
+        .position(|w| w == [1, b'b', 1, b'6'])
+        .unwrap();
+    altered[pos + 3] = b'5';
+    reject_modified_module(&proof, &literal, &altered);
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn host_certificate_binds_named_event_and_function_docs() {
     let src = include_str!("../examples/events/events.soro");
     let source = soro::Source::new(src, std::path::Path::new("."));

@@ -5,6 +5,7 @@ set_option maxRecDepth 8192
 set_option linter.unusedVariables false
 
 structure Inputs where
+  data : Soro.Bytes
   who : Address
   hash : Soro.Bytes
   locals : Nat → Int := fun _ => 0
@@ -85,6 +86,8 @@ def load (p : Inputs) (k : Cell) (fallback : SoroM Int) : SoroM Int := do
 @ARITHMETIC@
 
 def term (p : Inputs) : Term → SoroM Int
+  | .byteLength => pure (Int.ofNat p.data.length)
+  | .byteAt index => do return Int.ofNat (← atIndex p.data (← term p index)).toNat
   | .num n => pure (number p n)
   | .readOr k fallback => load p k (term p fallback)
   | .reader _ k n => load p k (pure n.val)
@@ -97,6 +100,43 @@ def term (p : Inputs) : Term → SoroM Int
     let x ← term p a
     term {p with locals := fun i => if i = 0 then x else 0} body
   | .bin op l r => do operate op (← term p l) (← term p r)
+
+def byteRun (p : Inputs) : List ByteStep → List Int → SoroM (List Int)
+  | [], s => pure s
+  | .num n :: c, s => byteRun p c (number p n :: s)
+  | .length :: c, s => byteRun p c (Int.ofNat p.data.length :: s)
+  | .get :: c, i :: s => do
+    let b ← atIndex p.data i
+    byteRun p c (Int.ofNat b.toNat :: s)
+  | .bin op :: c, b :: a :: s => do
+    let v ← operate op a b
+    byteRun p c (v :: s)
+  | _, _ => throw .decode
+
+-- Arbitrary suffixes include later failures. Equality in SoroM preserves
+-- attempted observations and state, not just successful return values.
+theorem bytes_correct (p : Inputs) (e : ByteExpr) (tail : List ByteStep) (s : List Int) :
+    byteRun p (e.steps ++ tail) s =
+      (do let v ← term p e.term; byteRun p tail (v :: s)) := by
+  induction e generalizing tail s with
+  | num | length => rfl
+  | get _ ih =>
+    simp only [ByteExpr.steps, ByteExpr.term, List.append_assoc, ih, term,
+      List.cons_append, List.nil_append, byteRun, bind_assoc, pure_bind]
+  | bin _ _ _ ia ib =>
+    simp only [ByteExpr.steps, ByteExpr.term, List.append_assoc, ia, ib, term,
+      List.cons_append, List.nil_append, byteRun, bind_assoc]
+
+def ByteAgreement : Prop :=
+  ∀ (p : Inputs) (e : ByteExpr) ctx live i code j,
+    readBytes ctx live i code = some (j,e) →
+    ∀ tail s, byteRun p (((byteProgram ctx code.length code).bind (byteSteps ctx.hs)).getD [] ++ tail) s =
+      (do let v ← term p e.term; byteRun p tail (v :: s))
+
+theorem byte_agreement : ByteAgreement := by
+  intro p e ctx live i code j h tail s
+  rw [readBytes_steps h]
+  exact bytes_correct p e tail s
 
 def runList (p : Inputs) (tail : SoroM α) : List Effect → SoroM α
   | [] => tail
@@ -137,7 +177,7 @@ namespace Export@INDEX@
 def flow : Flow := @FLOW@
 def params : List WasmExpr.Bytes := @PARAMS@
 def exitBlock : WasmHost.Exit := @EXIT@
-def descriptor : WasmHost.Entry := ⟨@EXPORT@, @DOC@, @PUBLIC@, params, @ADDRESS@, @HASH@, flow, exitBlock⟩
+def descriptor : WasmHost.Entry := ⟨@EXPORT@, @DOC@, @PUBLIC@, params, @ADDRESS@, @HASH@, @HAS_BYTES@, flow, exitBlock⟩
 end Export@INDEX@
 @BEGIN_PROOF@
 namespace Export@INDEX@
@@ -205,8 +245,8 @@ end Export@INDEX@
 theorem transfer :
     wasm = WasmHost.binary entries errorTable eventTable helpers ∧
     WasmDecode.parse wasm = some (WasmHost.decoded entries helpers) ∧
-    WasmHost.FaithfulRequests ∧ entries.length = @COUNT@ ∧ @CLAIMS@ := by
-  exact ⟨by decide +kernel, by decide +kernel, WasmHost.faithful, rfl, @PROOFS@⟩
+    WasmHost.FaithfulRequests ∧ ByteAgreement ∧ entries.length = @COUNT@ ∧ @CLAIMS@ := by
+  exact ⟨by decide +kernel, by decide +kernel, WasmHost.faithful, byte_agreement, rfl, @PROOFS@⟩
 
 #eval show Lean.CoreM Unit from do
   for ax in ← Lean.collectAxioms ``transfer do

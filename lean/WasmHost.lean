@@ -8,7 +8,7 @@ open WasmExpr
 
 inductive Import where
   | auth | scoped | write | remove | extend | instanceTTL | event | upgrade
-  | empty | append | has | get | invoke | tryInvoke | length | fail
+  | empty | append | has | get | invoke | tryInvoke | length | byteAt | fail
   deriving DecidableEq
 
 def signature : Import → UInt8 × UInt8 × Nat
@@ -27,6 +27,7 @@ def signature : Import → UInt8 × UInt8 × Nat
   | .invoke      => (100,95,3)
   | .tryInvoke   => (100,48,3)
   | .length      => (98,56,1)
+  | .byteAt      => (98,54,2)
   | .fail        => (120,53,1)
 
 def arity (h : Import) := (signature h).2.2
@@ -59,6 +60,7 @@ structure Cell where
   deriving DecidableEq
 
 inductive Instr where
+  | loadBytes
   | load (v : Atom)
   | save (i : Nat)
   | tee (i : Nat)
@@ -73,7 +75,8 @@ inductive Instr where
   | arithmetic (op : Op) (i : Nat)
   | call (h : Import)
   | drop
-  | checkAddress | checkLength | checkU32 | ifPresent | otherwise | endIf
+  | checkTag (tag : Nat)
+  | checkLength | checkU32 | ifPresent | otherwise | endIf
   | ifError | isSome
   | guard (cmp : Cmp) (failure : Option Nat)
 
@@ -185,6 +188,8 @@ def decode (hash : Bool) (dict : List String) : Request → Option Effect
   | _ => none
 
 inductive Term where
+  | byteAt (index : Term)
+  | byteLength
   | num (n : Num)
   | readOr (k : Cell) (fallback : Term)
   | abort (err : Option Nat)
@@ -210,9 +215,10 @@ def validateU32 : Bytes := [167,65,4,71,4,64,0,11]
 def numericSlots (count : Nat) (address hash : Bool) : List Nat :=
   (List.range count).filter fun i => !(address && i == 0 || hash && i == 1)
 
-def guards (count : Nat) (address hash : Bool) : List Instr :=
+def guards (count : Nat) (address hash bytes : Bool) : List Instr :=
   (List.range count).flatMap fun i =>
-    if address && i == 0 then [.load .principal, .checkAddress]
+    if address && i == 0 then [.load .principal, .checkTag 77]
+    else if bytes && i == 0 then [.loadBytes, .checkTag 72]
     else if hash && i == 1 then [.load .argument, .call .length, .load (.word (pack 32)), .checkLength]
     else [.load (.slot i), .checkU32]
 
@@ -236,6 +242,10 @@ def effectCode (es : List Effect) := (es.map request).flatMap emitRequest
 -- Allocate scratch space in evaluation order, then reserve the result
 -- local. Later terms can only reference previously saved results.
 def lowerTerm (hs : List Op) (i : Nat) : Term → Nat × List Instr
+  | .byteLength => (i, [.loadBytes,.call .length])
+  | .byteAt index =>
+    let (j,c) := lowerTerm hs i index
+    (j,.loadBytes :: c ++ [.call .byteAt])
   | .num n => (i, [.load n.atom])
   | .readOr k fallback =>
     let (j,c) := lowerTerm hs (i+2) fallback
@@ -258,6 +268,7 @@ def lowerTerm (hs : List Op) (i : Nat) : Term → Nat × List Instr
     else (k+1, l ++ [.unpack] ++ r ++ [.unpack, .arithmetic op k])
 
 inductive Operand where
+  | bytes
   | tagged (t : Term)
   | payload (t : Term)
   | fallback (k : Cell)
@@ -271,6 +282,12 @@ abbrev Readers := Nat → Option (Bool × Term)
 def recover (readers : Readers) (hash : Bool) (hs : List Op) (live : List Nat) :
     List Instr → Nat → List Operand → Option (Nat × Term)
   | [], i, [.tagged t] => some (i,t)
+  | .loadBytes :: rest, i, s =>
+    recover readers hash hs live rest i (.bytes :: s)
+  | .call .length :: rest, i, .bytes :: s =>
+    recover readers hash hs live rest i (.tagged .byteLength :: s)
+  | .call .byteAt :: rest, i, .tagged index :: .bytes :: s =>
+    recover readers hash hs live rest i (.tagged (.byteAt index) :: s)
   | .load .principal :: .localCall j :: rest, i, s => do
     let (true,.readOr k (.num (.lit n))) ← readers j | none
     recover readers hash hs live rest i (.tagged (.reader j k n) :: s)
@@ -368,6 +385,7 @@ theorem fuse_correct (other : Instr → Frame → Option Frame) (xs : List Instr
   | case4 => rfl
 
 def encode (imports : List Import) (functions : Nat) : Instr → Bytes
+  | .loadBytes => [32,0]
   | .load .principal => [32,0]
   | .load .argument => [32,1]
   | .load (.slot i) => 32 :: leb i
@@ -386,7 +404,7 @@ def encode (imports : List Import) (functions : Nat) : Instr → Bytes
   | .load (.word n) => const64 n
   | .call h => 16 :: leb (imports.idxOf h)
   | .drop => [26]
-  | .checkAddress => [66,255,1,131,66,205,0,82,4,64,0,11]
+  | .checkTag tag => [66,255,1,131] ++ const64 tag ++ [82,4,64,0,11]
   | .checkLength => [82,4,64,0,11]
   | .ifError => [66,255,1,131,66,3,81,4,126]
   | .isSome => [66,2,82,173]
@@ -422,6 +440,7 @@ structure Entry where
   params : List Bytes
   address : Bool
   hash : Bool
+  bytes : Bool
   flow : Flow
   ret : Exit
 
@@ -466,6 +485,7 @@ def Entry.spec (e : Entry) : Bytes :=
     (e.params.zipIdx.flatMap fun (p,i) =>
       [0,0,0,0] ++ xdrName p ++
         if e.address && i == 0 then [0,0,0,19]
+        else if e.bytes && i == 0 then [0,0,0,14]
         else if e.hash && i == 1 then [0,0,3,238,0,0,0,32] else [0,0,0,4]) ++ result
 
 def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent) : Bytes :=
@@ -493,7 +513,7 @@ def Entry.body (hs : List Op) (e : Entry) : Nat × List Instr :=
   let count := e.params.length
   let (i, init) := bindings hs count e.flow
   let (endSlot, tail) := finish hs i e.ret
-  let start := if e.exported then guards count e.address e.hash else []
+  let start := if e.exported then guards count e.address e.hash e.bytes else []
   let program := (init ++ tail).flatMap fun instr => match instr with
     | .readBlock j k => readBlock j k
     | _ => [instr]
@@ -523,6 +543,7 @@ def binary (entries : List Entry) (es : List (Bytes × Nat)) (events : List Sing
     [10] ++ sized (leb arities.length ++ code ++ hs.flatMap helper) ++ contractMeta entries es events
 
 def ops (imports : List Import) (count : Nat) : Instr → Ops
+  | .loadBytes => [(32,0)]
   | .load .principal => [(32,0)]
   | .load .argument => [(32,1)]
   | .load (.slot i) => [(32,i)]
@@ -541,7 +562,7 @@ def ops (imports : List Import) (count : Nat) : Instr → Ops
   | .ret => [(15,0)]
   | .abort none => [(0,0)]
   | .abort (some n) => [(66,n * 2^32 + 3),(16,imports.idxOf .fail),(0,0)]
-  | .checkAddress => [(66,255),(131,0),(66,77),(82,0),(4,64),(0,0),(11,0)]
+  | .checkTag tag => [(66,255),(131,0),(66,tag),(82,0),(4,64),(0,0),(11,0)]
   | .checkLength => [(82,0),(4,64),(0,0),(11,0)]
   | .ifError => [(66,255),(131,0),(66,3),(81,0),(4,126)]
   | .isSome => [(66,2),(82,0),(173,0)]
@@ -572,7 +593,7 @@ def decoded (entries : List Entry) (hs : List Op) : WasmDecode.Module :=
 def resolveImport (binding : WasmDecode.Import) : Option Import := do
   let ([m],[f],a) := binding | none
   [.auth,.scoped,.write,.remove,.extend,.instanceTTL,.event,.upgrade,.empty,
-    .append,.has,.get,.invoke,.tryInvoke,.length,.fail].find? fun h =>
+    .append,.has,.get,.invoke,.tryInvoke,.length,.byteAt,.fail].find? fun h =>
       signature h == (m,f,a)
 
 def comparisonAt : UInt8 → Option Cmp
@@ -586,6 +607,7 @@ structure Context where
   hs : List Op
   address : Bool
   hash : Bool
+  bytes : Bool
 
 -- The instruction count is a decreasing bound, not a host budget.
 -- Dispatch on decoded opcodes, consume exactly the import's arguments
@@ -634,8 +656,111 @@ def consume (expected code : Ops) : Option Ops := do
   guard (code.take expected.length == expected)
   return code.drop expected.length
 
+-- Decode byte expressions from the actual instructions. The caller
+-- supplies a boundary but no expression tree or import positions.
+def byteProgram (ctx : Context) : Nat → Ops → Option (List Instr)
+  | _, [] => some []
+  | n+1, (32,i)::c => do
+    let load := if i == 0 then Instr.loadBytes else .load (.slot i)
+    return load :: (← byteProgram ctx n c)
+  | n+1, (66,32)::(136,0)::c => do
+    return .unpack :: (← byteProgram ctx n c)
+  | n+1, (66,w)::c => do
+    return .load (.word w) :: (← byteProgram ctx n c)
+  | n+1, (16,j)::c => do
+    let call ← if j < ctx.imports.length then do
+        match ← ctx.imports[j]? with
+        | .byteAt => some (Instr.call .byteAt)
+        | .length => some (.call .length)
+        | _ => none
+      else do
+        let base := ctx.imports.length + ctx.entries.length
+        guard (base ≤ j && j - base < ctx.hs.length)
+        some (.helperCall (j - base))
+    return call :: (← byteProgram ctx n c)
+  | n+1, (op,0)::(33,i)::c => do
+    let a ← [Op.add,.sub,.mul,.div,.rem].find? fun a => opcode a == op
+    let tail := ((arithmeticOps a i).flatMap expandTee).drop 2
+    let rest ← consume tail c
+    return .arithmetic a i :: (← byteProgram ctx n rest)
+  | _, _ => none
+
+def Term.usesBytes : Term → Bool
+  | .byteAt _ | .byteLength => true
+  | .bin _ a b => a.usesBytes || b.usesBytes
+  | .readOr _ t | .unary _ t _ => t.usesBytes
+  | .branch _ a b t f => a.usesBytes || b.usesBytes || t.usesBytes || f.usesBytes
+  | _ => false
+
+-- A typed expression and a separate, untyped logical stack after
+-- checking tag conversions, scratch slots and helper conventions.
+inductive ByteExpr where
+  | num (n : Num)
+  | length
+  | get (index : ByteExpr)
+  | bin (op : Op) (a b : ByteExpr)
+
+def ByteExpr.term : ByteExpr → Term
+  | .num n => .num n
+  | .length => .byteLength
+  | .get i => .byteAt i.term
+  | .bin op a b => .bin op a.term b.term
+
+def byteExpr : Term → Option ByteExpr
+  | .num n => some (.num n)
+  | .byteLength => some .length
+  | .byteAt i => do return .get (← byteExpr i)
+  | .bin op a b => do return .bin op (← byteExpr a) (← byteExpr b)
+  | _ => none
+
+inductive ByteStep where
+  | num (n : Num)
+  | length | get
+  | bin (op : Op)
+  deriving DecidableEq
+
+def ByteExpr.steps : ByteExpr → List ByteStep
+  | .num n => [.num n]
+  | .length => [.length]
+  | .get i => i.steps ++ [.get]
+  | .bin op a b => a.steps ++ b.steps ++ [.bin op]
+
+def byteSteps (hs : List Op) : List Instr → Option (List ByteStep)
+  | [] => some []
+  | .loadBytes :: c | .unpack :: c => byteSteps hs c
+  | .load a :: c => do return .num (← decodeNum false a) :: (← byteSteps hs c)
+  | .call .length :: c => do return .length :: (← byteSteps hs c)
+  | .call .byteAt :: c => do return .get :: (← byteSteps hs c)
+  | .helperCall j :: c => do return .bin (← hs[j]?) :: (← byteSteps hs c)
+  | .arithmetic op _ :: c => do return .bin op :: (← byteSteps hs c)
+  | _ => none
+
+def readBytes (ctx : Context) (live : List Nat) (i : Nat) (code : Ops) :
+    Option (Nat × ByteExpr) := do
+  guard ctx.bytes
+  let program ← byteProgram ctx code.length code
+  let (j,v) ← recover (readers ctx.entries) ctx.hash ctx.hs live program i []
+  let expr ← byteExpr v
+  guard (byteSteps ctx.hs program == some expr.steps)
+  return (j,expr)
+
+theorem readBytes_steps (h : readBytes ctx live i code = some (j,e)) :
+    (byteProgram ctx code.length code).bind (byteSteps ctx.hs) = some e.steps := by
+  simp [readBytes, Option.bind_eq_some_iff] at h
+  obtain ⟨_,program,hp,_,_,_,_,_,⟨_,hg⟩,_,rfl⟩ := h
+  rw [hp]
+  unfold guard at hg
+  split at hg
+  · assumption
+  · contradiction
+
 def readTerm (ctx : Context) (live : List Nat) (i : Nat) (t : Term) (code : Ops) :
     Option (Nat × Term × Ops) := do
+  if t.usesBytes then
+    let size := (ctx.project (lowerTerm ctx.hs i t).2).length
+    guard (size ≤ code.length)
+    let (j,expr) ← readBytes ctx live i (code.take size)
+    return (j,expr.term,code.drop size)
   let (j,v) ← recoverTerm (readers ctx.entries) ctx.hash ctx.hs live i t
   let rest ← consume (ctx.project (lowerTerm ctx.hs i t).2) code
   return (j,v,rest)
@@ -709,14 +834,14 @@ def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
     (index : Nat) : Option (Flow × Exit) := do
   let e ← entries[index]?
   let imports ← m.imports.mapM resolveImport
-  let ctx : Context := ⟨imports,entries,hs,e.address,e.hash⟩
+  let ctx : Context := ⟨imports,entries,hs,e.address,e.hash,e.bytes⟩
   let (locals,raw) ← m.bodies[index]?
   let n := e.params.length
   guard (m.arities[index]? == some n)
   if e.exported then guard (m.exports.contains (e.name,imports.length + index))
-  let start := if e.exported then guards n e.address e.hash else []
+  let start := if e.exported then guards n e.address e.hash e.bytes else []
   let c ← consume (ctx.project start) (raw.flatMap expandTee)
-  let (i,live,flow,c) ← decodeFlow ctx n (numericSlots n e.address e.hash) e.flow c
+  let (i,live,flow,c) ← decodeFlow ctx n (numericSlots n (e.address || e.bytes) e.hash) e.flow c
   match e.ret with
   | .child method _ | .optionalChild method _ | .childSucceeded method _ =>
     guard (n + locals == i+1)

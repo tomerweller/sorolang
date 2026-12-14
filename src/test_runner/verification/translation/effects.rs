@@ -73,10 +73,49 @@ impl Entry<'_> {
     }
 
     fn term(&self, e: &Expr, next: &mut usize) -> Option<String> {
+        // A byte expression is straight-line. Ledger reads, branches and
+        // private calls may feed it through an earlier saved binding.
+        fn shape(e: &Expr) -> (bool, bool) {
+            let Some(info) = &e.info else {
+                return (false, false);
+            };
+            let bytes = matches!(
+                info.kind,
+                Kind::Builtin(crate::ir::Op::ByteAt | crate::ir::Op::Len)
+            );
+            let straight = bytes || matches!(info.kind, Kind::Value | Kind::Checked);
+            e.args
+                .iter()
+                .map(shape)
+                .fold((bytes, straight), |(a, b), (c, d)| (a || c, b && d))
+        }
+        if self.f.params.first().is_some_and(|(_, ty)| ty == "Bytes") && shape(e) == (true, false) {
+            return None;
+        }
+        self.term_inner(e, next)
+    }
+
+    fn term_inner(&self, e: &Expr, next: &mut usize) -> Option<String> {
         if e.ty().as_str() != "u32" {
             return None;
         }
         match (e.kind(), e.args.as_slice()) {
+            (Kind::Builtin(op), [data, rest @ ..])
+                if data.kind() == Kind::Value
+                    && self
+                        .f
+                        .params
+                        .first()
+                        .is_some_and(|(name, ty)| ty == "Bytes" && *name == data.op) =>
+            {
+                match (op, rest) {
+                    (crate::ir::Op::Len, []) => Some(".byteLength".into()),
+                    (crate::ir::Op::ByteAt, [index]) => {
+                        Some(format!("(.byteAt {})", self.term_inner(index, next)?))
+                    }
+                    _ => None,
+                }
+            }
             (Kind::Value, []) => Some(format!("(.num {})", self.number(e)?)),
             (Kind::LocalCall, [arg]) => {
                 let (i, f) = self
@@ -139,8 +178,8 @@ impl Entry<'_> {
                 Some(format!("(.branch {cmp} {a} {b} {yes} {no})"))
             }
             (Kind::Checked, [a, b]) => {
-                let l = self.term(a, next)?;
-                let r = self.term(b, next)?;
+                let l = self.term_inner(a, next)?;
+                let r = self.term_inner(b, next)?;
                 let op = super::arithmetic(e)?;
                 *next += usize::from(!self.helpers.contains(&op));
                 Some(format!("(.bin {op} {l} {r})"))
@@ -484,9 +523,15 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let mut locals = String::new();
     let mut who = "\"\"";
     let mut hash = "[]";
+    let mut data = "[]";
     for (i, (name, ty)) in f.params.iter().enumerate() {
         let x = format!("x{i}");
         let t = match (i, ty.as_str()) {
+            (0, "Bytes") => {
+                data = "x0";
+                scope.push(format!(".bytes \"Bytes\" {x}"));
+                "Soro.Bytes"
+            }
             (0, "Address") => {
                 who = "x0";
                 scope.push(format!(".text \"Address\" {x}"));
@@ -543,7 +588,8 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
         None => ".unreachableTail".into(),
     };
     let params = f.params.iter().map(|p| p.0.as_bytes()).collect::<Vec<_>>();
-    let inputs = format!("{{who := {who}, hash := {hash}, locals := fun i => {locals}0}}");
+    let inputs =
+        format!("{{data := {data}, who := {who}, hash := {hash}, locals := fun i => {locals}0}}");
     let (before, rest) = template.split_once("@BEGIN_PUBLIC@")?;
     let (header, after) = rest.split_once("@END_PUBLIC@")?;
     let (header, prefix) = if f.public {
@@ -570,6 +616,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             .replace("@ARGS@", &args.join(" "))
             .replace("@ADDRESS@", if who == "x0" { "true" } else { "false" })
             .replace("@HASH@", if hash == "x1" { "true" } else { "false" })
+            .replace("@HAS_BYTES@", if data == "x0" { "true" } else { "false" })
             .replace("@RESULT@", result)
             .replace("@GUARD@", &guards.join("\n  "))
             .replace("@SCOPE@", &format!("[{}]", scope.join(", ")))

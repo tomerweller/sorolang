@@ -6,21 +6,23 @@ open WasmExpr WasmDecode
 -- The first host call (bytes_len for Bytes32) needs an object table.
 -- Check all argument guards preceding it directly on raw machine words.
 inductive GuardKind where
-  | address | u32
+  | object (tag : Nat)
+  | u32
 
 abbrev GuardSlot := Nat × GuardKind
 
 def guardSlots (e : Entry) : List GuardSlot :=
   if !e.exported then [] else
     (List.range (if e.hash then 1 else e.params.length)).map fun i =>
-      (i, if e.address && i == 0 then .address else .u32)
+      (i, if e.address && i == 0 then .object 77
+          else if e.bytes && i == 0 then .object 72 else .u32)
 
 def guardCode : GuardSlot → Ops
-  | (i,.address) => [(32,i),(66,255),(131,0),(66,77),(82,0),(4,64),(0,0),(11,0)]
+  | (i,.object tag) => [(32,i),(66,255),(131,0),(66,tag),(82,0),(4,64),(0,0),(11,0)]
   | (i,.u32) => u32Guard i
 
 def validWord (l : Locals) : GuardSlot → Bool
-  | (i,.address) => l i % 256 == 77
+  | (i,.object tag) => l i % 256 == tag
   | (i,.u32) => l i % 2^32 == 4
 
 theorem guard_one (g : GuardSlot) (tail : Ops) (s : List Nat) (l : Locals) :
@@ -28,11 +30,11 @@ theorem guard_one (g : GuardSlot) (tail : Ops) (s : List Nat) (l : Locals) :
       if validWord l g then block tail s l else .trap := by
   obtain ⟨i,k⟩ := g
   cases k with
-  | address =>
-    change (if (if l i &&& 255 = 77 then 0 else 1 : Nat) = 0 then block tail s l else .trap) = _
+  | object tag =>
+    change (if (if l i &&& 255 = tag then 0 else 1 : Nat) = 0 then block tail s l else .trap) = _
     have mask : l i &&& 255 = l i % 256 := Nat.and_two_pow_sub_one_eq_mod _ 8
     rw [mask]
-    by_cases h : l i % 256 = 77 <;> simp [h,validWord]
+    by_cases h : l i % 256 = tag <;> simp [h,validWord]
   | u32 =>
     change (if (if l i % 2^32 = 4 then 0 else 1 : Nat) = 0 then block tail s l else .trap) = _
     by_cases h : l i % 2^32 = 4 <;> simp [validWord] <;> omega
