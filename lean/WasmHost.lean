@@ -68,7 +68,7 @@ inductive Instr where
   | arithmetic (op : Op) (i : Nat)
   | call (h : Import)
   | drop
-  | raw (xs : Bytes)
+  | checkAddress | checkLength | checkU32 | ifPresent | otherwise | endIf
   | guard (cmp : Cmp) (failure : Option Nat)
 
 inductive Request where
@@ -218,16 +218,16 @@ def numericSlots (count : Nat) (address hash : Bool) : List Nat :=
 
 def guards (count : Nat) (address hash : Bool) : List Instr :=
   (List.range count).flatMap fun i =>
-    if address && i == 0 then [.load .principal, .raw [66,255,1,131,66,205,0,82,4,64,0,11]]
-    else if hash && i == 1 then [.load .argument, .call .length, .load (.word (pack 32)), .raw [82,4,64,0,11]]
-    else [.load (.slot i), .raw validateU32]
+    if address && i == 0 then [.load .principal, .checkAddress]
+    else if hash && i == 1 then [.load .argument, .call .length, .load (.word (pack 32)), .checkLength]
+    else [.load (.slot i), .checkU32]
 
 -- Fixed return blocks: has/get with a lazy fallback, or an ordinary
 -- child call. The success arm checks the returned u32 tag in both cases.
 def readBlock (i : Nat) (k : Cell) (n : Num) : List Instr :=
-    argument k.arg ++ [.raw (34 :: leb i), .load (.word k.durability), .call .has,
-      .raw [167,4,126], .load (.slot i), .load (.word k.durability), .call .get,
-      .raw (34 :: leb (i+1) ++ validateU32), .load (.slot (i+1)), .raw [5], .load n.atom, .raw [11]]
+    argument k.arg ++ [.tee i, .load (.word k.durability), .call .has,
+      .ifPresent, .load (.slot i), .load (.word k.durability), .call .get,
+      .tee (i+1), .checkU32, .load (.slot (i+1)), .otherwise, .load n.atom, .endIf]
 
 abbrev Stage := List Effect × Term
 
@@ -350,7 +350,12 @@ def encode (imports : List Import) (functions : Nat) : Instr → Bytes
   | .load (.word n) => const64 n
   | .call h => 16 :: leb (imports.idxOf h)
   | .drop => [26]
-  | .raw b => b
+  | .checkAddress => [66,255,1,131,66,205,0,82,4,64,0,11]
+  | .checkLength => [82,4,64,0,11]
+  | .checkU32 => validateU32
+  | .ifPresent => [167,4,126]
+  | .otherwise => [5]
+  | .endIf => [11]
   | .guard c err =>
     let fail : Bytes := match err with
       | none => []
@@ -419,7 +424,7 @@ def finish (hs : List Op) (i : Nat) : Exit → Nat × List Instr
   | .result t => lowerTerm hs i t
   | .child method args =>
     (i+1, [.load .principal, .load (.word (symbol method))] ++ vector (args.map Num.atom) ++
-      [.call .invoke, .raw (34 :: leb i ++ validateU32), .load (.slot i)])
+      [.call .invoke, .tee i, .checkU32, .load (.slot i)])
 
 def Entry.body (hs : List Op) (e : Entry) : Nat × List Instr :=
   let count := e.params.length
@@ -431,12 +436,15 @@ def Entry.body (hs : List Op) (e : Entry) : Nat × List Instr :=
     | _ => [instr]
   (endSlot - count, fuse (start ++ program))
 
-def binary (entries : List Entry) (es : List (Bytes × Nat)) (hs : List Op) : Bytes :=
-  let bodies := entries.map (Entry.body hs)
-  let imports := ((bodies.flatMap Prod.snd).filterMap fun i => match i with
+def importTable (bodies : List (Nat × List Instr)) : List Import :=
+  ((bodies.flatMap Prod.snd).filterMap fun i => match i with
     | .call h => some h
     | .guard _ (some _) => some .fail
     | _ => none).eraseDups
+
+def binary (entries : List Entry) (es : List (Bytes × Nat)) (hs : List Op) : Bytes :=
+  let bodies := entries.map (Entry.body hs)
+  let imports := importTable bodies
   let arities := entries.map (·.params.length) ++ List.replicate hs.length 2
   let types := (imports.map arity ++ arities).eraseDups
   let code := bodies.flatMap fun (n,program) =>
@@ -449,5 +457,44 @@ def binary (entries : List Entry) (es : List (Bytes × Nat)) (hs : List Op) : By
     [3] ++ sized (leb arities.length ++ arities.flatMap fun a => leb (types.idxOf a)) ++
     [7] ++ sized (leb publicFns.length ++ exports) ++
     [10] ++ sized (leb arities.length ++ code ++ hs.flatMap helper) ++ contractMeta entries es
+
+def ops (imports : List Import) (count : Nat) : Instr → Ops
+  | .load .principal => [(32,0)]
+  | .load .argument => [(32,1)]
+  | .load (.slot i) => [(32,i)]
+  | .load (.word n) => [(66,n)]
+  | .save i => [(33,i)]
+  | .tee i => [(34,i)]
+  | .helperCall j => [(16,imports.length + count + j)]
+  | .localCall j => [(16,imports.length + j)]
+  | .call h => [(16,imports.idxOf h)]
+  | .drop => [(26,0)]
+  | .unpack => [(66,32),(136,0)]
+  | .arithmetic op i => arithmeticOps op i
+  | .readBlock _ _ _ => [(255,0)] -- impossible in a decoded body
+  | .checkAddress => [(66,255),(131,0),(66,77),(82,0),(4,64),(0,0),(11,0)]
+  | .checkLength => [(82,0),(4,64),(0,0),(11,0)]
+  | .checkU32 => [(167,0),(65,4),(71,0),(4,64),(0,0),(11,0)]
+  | .ifPresent => [(167,0),(4,126)]
+  | .otherwise => [(5,0)]
+  | .endIf => [(11,0)]
+  | .guard c err =>
+    let fail : Ops := match err with
+      | none => []
+      | some n => [(66,n * 2^32 + 3),(16,imports.idxOf .fail)]
+    [(comparison c,0),(69,0),(4,64)] ++ fail ++ [(0,0),(11,0)]
+
+def decoded (entries : List Entry) (hs : List Op) : WasmDecode.Module :=
+  let bodies := entries.map (Entry.body hs)
+  let imports := importTable bodies
+  let bindings := imports.map fun h =>
+    let (m,f,n) := signature h
+    ([m],[f],n)
+  let arities := entries.map (·.params.length) ++ List.replicate hs.length 2
+  let exports := entries.zipIdx.filterMap fun (e,i) =>
+    if e.exported then some (e.name,imports.length+i) else none
+  let code := bodies.map fun (n,program) =>
+    (n, program.flatMap (ops imports entries.length) ++ [(11,0)])
+  ⟨bindings,arities,exports,code ++ hs.map helperBody⟩
 
 end WasmHost

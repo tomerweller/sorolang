@@ -64,7 +64,8 @@ def argA : WasmExpr.Bytes := @ARG_A@
 def argB : WasmExpr.Bytes := @ARG_B@
 
 theorem binary : Preserves wasm exportName argA argB program :=
-  preservation _ _ _ _ helpers preceding following _ (by decide +kernel) (by decide +kernel)
+  preservation _ _ _ _ helpers preceding following _ (by decide +kernel)
+    (by decide +kernel) (by decide +kernel)
 
 def frame (s : State) (a b : Int) : State :=
   {s with
@@ -79,14 +80,15 @@ theorem body (x y : Int) : f_@FUNCTION@ x y = model x y program := by
 
 theorem transfer :
     ∃ m : WasmExpr.Module, wasm = m.binary exportName argA argB ∧
+      WasmDecode.parse wasm = some (m.decoded exportName) ∧
       m.linked m.locals m.code = true ∧
       ∀ (s : State) (x y : U),
         (step (entry_@FUNCTION@ x.val y.val) s, invoke m.hs m.code (pack x.val) (pack y.val)) =
           match eval x y program with
           | none => ((.error .arithmetic, s), .trap)
           | some n => ((.ok (↑n.val : Int), frame s x.val y.val), .ok [pack n.val]) := by
-  obtain ⟨m, cert, links, run, _⟩ := binary
-  refine ⟨m, cert, links, ?_⟩
+  obtain ⟨m, cert, parsed, links, run, _⟩ := binary
+  refine ⟨m, cert, parsed, links, ?_⟩
   intro s x y
   have valid (v : U) : inRange 32 false v.val = true := by
     simp [inRange]; omega

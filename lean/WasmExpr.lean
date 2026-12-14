@@ -1,4 +1,5 @@
 import Std
+import WasmDecode
 
 namespace WasmExpr
 
@@ -104,7 +105,7 @@ def bytes (base : Nat) : Code → Bytes
 def alu (op : Op) (a b : Nat) : Option Nat :=
   match op with
   | .add => some ((a + b) % 2^64)
-  | .sub => some ((a + 2^64 - b) % 2^64)
+  | .sub => some (WasmDecode.sub64 a b)
   | .mul => some ((a * b) % 2^64)
   | .div => if b = 0 then none else some (a / b)
   | .rem => if b = 0 then none else some (a % b)
@@ -127,28 +128,32 @@ def push (v : Option Nat) (s : List Nat) : Result :=
   | some n => .ok (n::s)
   | none => .trap
 
-def exec (hs : List Op) (x y : Nat) : Code → List Nat → Result
+abbrev Arithmetic := Op → Nat → Nat → Nat → List Nat → Result
+
+def fast : Arithmetic := fun op _ a b s => push (checkedWord op a b) s
+
+def runCode (applyOp : Arithmetic) (hs : List Op) (x y : Nat) : Code → List Nat → Result
   | .getFirst, s => .ok (x::s)
   | .getSecond, s => .ok (y::s)
   | .const n, s => .ok (n::s)
   | .unpack, a::s => .ok ((a >>> 32)::s)
-  | .arithmetic op _, b::a::s => push (checkedWord op a b) s
+  | .arithmetic op i, b::a::s => applyOp op (i+2) a b s
   | .call i, b::a::s =>
     match hs[i]? with
-    | some op => push (checkedWord op (a >>> 32) (b >>> 32)) s
+    | some op => applyOp op 2 (a >>> 32) (b >>> 32) s
     | none => .invalid
   | .enter _ _ body, b::a::s =>
-    match exec hs a b body [] with
+    match runCode applyOp hs a b body [] with
     | .ok [v] => .ok (v::s)
     | .trap => .trap
     | _ => .invalid
   | .seq l r, s =>
-    match exec hs x y l s with
-    | .ok t => exec hs x y r t
+    match runCode applyOp hs x y l s with
+    | .ok t => runCode applyOp hs x y r t
     | .trap => .trap
     | .invalid => .invalid
   | .branch c yes no, b::a::s =>
-    if test c a b then exec hs x y yes s else exec hs x y no s
+    if test c a b then runCode applyOp hs x y yes s else runCode applyOp hs x y no s
   | _, _ => .invalid
 
 -- Select a helper only by looking up its actual function index.
@@ -203,14 +208,14 @@ theorem checked_correct (op : Op) (a b : U) :
     checkedWord op a.val b.val = encoded (arith op a b) := by
   have prod := Nat.mul_le_mul (Nat.le_of_lt_succ (show a.val < 4294967295 + 1 from a.isLt))
     (Nat.le_of_lt_succ (show b.val < 4294967295 + 1 from b.isLt))
-  cases op <;> simp only [checkedWord, alu, arith]
+  cases op <;> simp only [checkedWord, alu, arith, WasmDecode.sub64]
   · rw [Nat.mod_eq_of_lt (by omega), ← Int.natCast_add, narrowNat]
   · by_cases h : a.val < b.val
     · rw [Nat.mod_eq_of_lt (by omega), box, ite_eq_left (by omega)]
       unfold encoded narrow
       rw [dite_eq_right (by omega)]
       rfl
-    · rw [show a.val + 2^64 - b.val = a.val - b.val + 2^64 by omega, Nat.add_mod_right,
+    · rw [show 2^64 + a.val - b.val = a.val - b.val + 2^64 by omega, Nat.add_mod_right,
           Nat.mod_eq_of_lt (by omega), ← Int.ofNat_sub (by omega), narrowNat]
   · rw [Nat.mod_eq_of_lt (by omega), ← Int.natCast_mul, narrowNat]
   all_goals
@@ -231,18 +236,18 @@ set_option maxHeartbeats 1000000
 
 private theorem inline (hs : List Op) (x y : Nat) (l r : Code) (op : Op) (i : Nat)
     (s : List Nat) (a b : Option U)
-    (hl : exec hs x y l s = push (encoded a) s)
-    (hr : ∀ t, exec hs x y r t = push (encoded b) t) :
-    exec hs x y (.seq l (.seq .unpack (.seq r (.seq .unpack (.arithmetic op i))))) s =
+    (hl : runCode fast hs x y l s = push (encoded a) s)
+    (hr : ∀ t, runCode fast hs x y r t = push (encoded b) t) :
+    runCode fast hs x y (.seq l (.seq .unpack (.seq r (.seq .unpack (.arithmetic op i))))) s =
       push (encoded (do arith op (← a) (← b))) s := by
   cases a <;> cases b <;>
-    simp only [exec, hl, hr, encoded, push, Option.map_some, Option.map_none,
+    simp only [runCode, hl, hr, encoded, push, Option.map_some, Option.map_none,
       Option.bind_eq_bind, Option.bind_none, Option.bind_some]
-  rw [unpack, unpack, checked_correct]
+  rw [fast, unpack, unpack, checked_correct]
   rfl
 
 theorem expression (hs : List Op) (x y : U) (e : Expr) (i : Nat) (s : List Nat) :
-    exec hs (pack x.val) (pack y.val) (lower hs e i) s = push (encoded (eval x y e)) s := by
+    runCode fast hs (pack x.val) (pack y.val) (lower hs e i) s = push (encoded (eval x y e)) s := by
   induction e generalizing x y i s with
   | first | second | lit => rfl
   | bin op l r il ir =>
@@ -256,19 +261,19 @@ theorem expression (hs : List Op) (x y : U) (e : Expr) (i : Nat) (s : List Nat) 
           rw [List.getElem?_eq_getElem (by assumption), List.getElem_idxOf (by assumption)]
         · contradiction
       cases hl : eval x y l <;> cases hr : eval x y r <;>
-        simp [exec, il, ir, hl, hr, encoded, push, hj, unpack]
-      rw [checked_correct]
+        simp [runCode, il, ir, hl, hr, encoded, push, hj, unpack]
+      rw [fast, checked_correct]
       rfl
     | none =>
       exact inline _ _ _ _ _ _ _ _ _ _ (il _ _ _ _) (ir _ _ _)
   | applyFn j l r body il ir ib =>
     cases hl : eval x y l <;> cases hr : eval x y r <;>
-      simp [lower, eval, exec, il, ir, hl, hr, push, encoded]
+      simp [lower, eval, runCode, il, ir, hl, hr, push, encoded]
     rw [ib]
     cases eval _ _ body <;> rfl
   | branch c l r yes no il ir iy ino =>
     cases hl : eval x y l <;> cases hr : eval x y r <;>
-      simp [eval, lower, exec, il, ir, hl, hr, encoded, push, compare_pack]
+      simp [eval, lower, runCode, il, ir, hl, hr, encoded, push, compare_pack]
     split <;> first | apply iy | apply ino
 
 -- Exact module framing. The host metadata has XDR strings padded to four
@@ -325,13 +330,116 @@ def Module.binary (m : Module) (name a b : Bytes) : Bytes :=
     sized ([1] ++ sized name ++ [0] ++ leb m.before.length) ++ [10] ++
     sized (count ++ m.bodies.flatten ++ m.hs.flatMap helper) ++ metadata name a b
 
+-- Predicate on *decoded* instructions. Independent of signed LEB, section
+-- framing and instruction boundaries used by the encoder.
+abbrev Ops := List WasmDecode.Instruction
+
+def arithmeticOps (op : Op) (i : Nat) : Ops :=
+  [(opcode op,0),(34,i),(66,4294967295),(86,0),(4,64),(0,0),(11,0),
+   (32,i),(66,32),(134,0),(66,4),(132,0)]
+
+def helperBody (op : Op) : WasmDecode.Body :=
+  (1, [(32,0),(66,32),(136,0),(32,1),(66,32),(136,0)] ++ arithmeticOps op 2 ++ [(11,0)])
+
+def u32Guard (i : Nat) : Ops := [(32,i),(167,0),(65,4),(71,0),(4,64),(0,0),(11,0)]
+
+theorem guard_execution (i : Nat) (s : List Nat) (l : WasmDecode.Locals) :
+    WasmDecode.block (u32Guard i) s l =
+      if l i % 2^32 = 4 then .ok s l else .trap := by
+  change (if (if l i % 2^32 = 4 then 0 else 1 : Nat) = 0 then
+    WasmDecode.Outcome.ok s l else .trap) = _
+  split <;> rfl
+
+private theorem finishBlock (i : Nat) (s : List Nat) (l : WasmDecode.Locals) (v : Nat) :
+      WasmDecode.block (arithmeticOps .add i).tail (v::s) l =
+        match box v with
+        | none => .trap
+        | some word => .ok (word::s) (WasmDecode.update l i v) := by
+    change (if (if v > 4294967295 then 1 else 0 : Nat) = 0 then
+      WasmDecode.Outcome.ok ((((WasmDecode.update l i v i <<< 32) % 2^64) ||| 4)::s) (WasmDecode.update l i v)
+      else .trap) = _
+    rw [show WasmDecode.update l i v i = v by simp [WasmDecode.update]]
+    unfold box
+    split <;> rfl
+
+private theorem alu_step (op : Op) (c : Ops) (a b : Nat) (s : List Nat) (l : WasmDecode.Locals) :
+    WasmDecode.block ((opcode op,0)::c) (b::a::s) l =
+      match alu op a b with
+      | none => .trap
+      | some v => WasmDecode.block c (v::s) l := by
+  cases op
+  · rfl
+  · rfl
+  · rfl
+  · change (if b = 0 then WasmDecode.Outcome.trap else WasmDecode.block c (a/b::s) l) = _
+    unfold alu
+    split <;> rfl
+  · change (if b = 0 then WasmDecode.Outcome.trap else WasmDecode.block c (a%b::s) l) = _
+    unfold alu
+    split <;> rfl
+
+theorem arithmetic_execution (op : Op) (i a b : Nat) (s : List Nat) (l : WasmDecode.Locals) :
+    WasmDecode.block (arithmeticOps op i) (b::a::s) l =
+      match alu op a b with
+      | none => .trap
+      | some v => match box v with
+        | none => .trap
+        | some word => .ok (word::s) (WasmDecode.update l i v) := by
+  change WasmDecode.block ((opcode op,0)::(arithmeticOps .add i).tail) (b::a::s) l = _
+  rw [alu_step]
+  cases alu op a b with
+  | none => rfl
+  | some v => exact finishBlock i s l v
+
+def instructions (base : Nat) : Code → Ops
+  | .getFirst => [(32,0)]
+  | .getSecond => [(32,1)]
+  | .const n => [(66,n)]
+  | .unpack => [(66,32),(136,0)]
+  | .arithmetic op i => arithmeticOps op (i+2)
+  | .call j => [(16,base+j)]
+  | .enter i _ _ => [(16,i)]
+  | .seq l r => instructions base l ++ instructions base r
+  | .branch c yes no => [(comparison c,0),(4,126)] ++ instructions base yes ++
+      [(5,0)] ++ instructions base no ++ [(11,0)]
+
+def Module.decoded (m : Module) (name : Bytes) : WasmDecode.Module :=
+  let privateFn := fun e => (slots m.hs e, instructions m.base (lower m.hs e 0) ++ [(11,0)])
+  let entry := (m.locals, u32Guard 0 ++ u32Guard 1 ++ instructions m.base m.code ++ [(11,0)])
+  ⟨[], List.replicate (m.base + m.hs.length) 2, [(name,m.before.length)],
+    m.before.map privateFn ++ [entry] ++ m.after.map privateFn ++ m.hs.map helperBody⟩
+
+def machineArithmetic : Arithmetic := fun op i a b s =>
+  match WasmDecode.block (arithmeticOps op i) (b::a::s) (fun _ => 0) with
+  | .ok t _ => .ok t
+  | .trap => .trap
+  | .invalid => .invalid
+
+theorem machine_eq : machineArithmetic = fast := by
+  funext op i a b s
+  rw [machineArithmetic, arithmetic_execution, fast, checkedWord]
+  cases alu op a b with
+  | none => rfl
+  | some v => cases h : box v <;> simp [h, push]
+
 def invoke (hs : List Op) (code : Code) (x y : Nat) : Result :=
-  if x % 2^32 = 4 ∧ y % 2^32 = 4 then exec hs x y code [] else .trap
+  let l := fun (i : Nat) => if i = 0 then x else y
+  match WasmDecode.block (u32Guard 0) [] l, WasmDecode.block (u32Guard 1) [] l with
+  | .ok [] _, .ok [] _ => runCode machineArithmetic hs x y code []
+  | .trap, _ | _, .trap => .trap
+  | _, _ => .invalid
+
+theorem invoke_eq (hs : List Op) (code : Code) (x y : Nat) :
+    invoke hs code x y =
+      if x % 2^32 = 4 ∧ y % 2^32 = 4 then runCode fast hs x y code [] else .trap := by
+  by_cases hx : x % 2^32 = 4 <;> by_cases hy : y % 2^32 = 4 <;>
+    simp [invoke, guard_execution, hx, hy, machine_eq]
 
 -- A binary witness is a structured decoding of the *whole* module. Its
 -- encoding must coincide with the input bytes, including every helper.
 def Preserves (wasm name a b : Bytes) (e : Expr) : Prop :=
-  ∃ m : Module, wasm = m.binary name a b ∧ m.linked m.locals m.code = true ∧
+  ∃ m : Module, wasm = m.binary name a b ∧ WasmDecode.parse wasm = some (m.decoded name) ∧
+    m.linked m.locals m.code = true ∧
     (∀ x y : U, invoke m.hs m.code (pack x.val) (pack y.val) =
       push (encoded (eval x y e)) []) ∧
     (∀ x y, x % 2^32 ≠ 4 ∨ y % 2^32 ≠ 4 → invoke m.hs m.code x y = .trap)
@@ -341,13 +449,14 @@ def compile (hs : List Op) (before after : List Expr) (e : Expr) : Module :=
 
 theorem preservation (wasm name a b : Bytes) (hs : List Op) (before after : List Expr) (e : Expr)
     (cert : wasm = (compile hs before after e).binary name a b)
+    (parsed : WasmDecode.parse wasm = some ((compile hs before after e).decoded name))
     (links : (compile hs before after e).linked (slots hs e) (lower hs e 0) = true) :
     Preserves wasm name a b e := by
-  refine ⟨compile hs before after e, cert, links, ?_, ?_⟩
+  refine ⟨compile hs before after e, cert, parsed, links, ?_, ?_⟩
   · intro x y
-    rw [invoke, ite_eq_left (by unfold pack; omega)]
+    rw [invoke_eq, ite_eq_left (by unfold pack; omega)]
     exact expression hs x y e 0 []
   · intro x y h
-    rw [invoke, ite_eq_right (by omega)]
+    rw [invoke_eq, ite_eq_right (by omega)]
 
 end WasmExpr
