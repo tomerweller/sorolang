@@ -7,6 +7,7 @@ abbrev Bytes := List UInt8
 inductive Op where | add | sub | mul | div | rem
   deriving DecidableEq
 inductive Cmp where | eq | ne | lt | le | gt | ge
+  deriving DecidableEq
 inductive Expr where
   | first | second | lit (n : U)
   | bin (op : Op) (l r : Expr)
@@ -222,7 +223,7 @@ private theorem unpack (n : Nat) : pack n >>> 32 = n := by
   unfold pack
   omega
 
-private theorem compare_pack (c : Cmp) (a b : Nat) :
+theorem compare_pack (c : Cmp) (a b : Nat) :
     test c (pack a) (pack b) = test c a b := by
   cases c <;> simp [test, pack] <;> omega
 

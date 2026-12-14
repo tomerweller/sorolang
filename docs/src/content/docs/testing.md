@@ -115,7 +115,7 @@ soro verify --protocol 30 --deployment instance.xdr --contract-id "$CONTRACT_ID"
 
 `--artifact` requires byte equality with the fresh build. By default the compiler targets protocol 30 or the companion's protocol directive. `--protocol 28` or `--protocol 30` overrides that target; it doesn't switch the installed host or Lean model.
 
-For [supported protocol-30 arithmetic expressions](https://github.com/tomerweller/sorolang/blob/main/correctness/translation.md), full verification also produces a Lean certificate comparing the generated entry model with the emitted WASM. Look for `artifacts.certificate` in `report.json`. Quick mode skips Lean.
+For [supported protocol-30 arithmetic expressions and straight-line host operations](https://github.com/tomerweller/sorolang/blob/main/correctness/translation.md), full verification also produces a Lean certificate comparing the generated entry model with the emitted WASM. Look for `artifacts.certificate` in `report.json`. Quick mode skips Lean.
 
 Use `soro build --prove-translation --out reviewed.wasm` to require a translation proof before writing the artifact. Replay it with `lean -DwarningAsError=true reviewed.wasm.lean`. This mode rejects programs outside coverage. It checks compilation separately from contract-specific claims. General compiler correctness is unproved.
 
