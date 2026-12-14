@@ -1,6 +1,29 @@
 def callback := @CALLBACK_INDEX@
 def base := preceding.length + 1 + following.length
 def code := (WasmDecode.parse wasm).getD ⟨[],[],[],[]⟩
+def sourceTable : List CheckedCalls.Term := @TERMS@
+
+def sourceRun (fuel : Nat) (x y : U) : CheckedCalls.Outcome := do
+  let entry ← sourceTable[preceding.length]?
+  CheckedCalls.run sourceTable fuel x y entry
+
+theorem source_loop (fuel : Nat) (h : CheckedCalls.depth program ≤ fuel) (x y : U) :
+    sourceRun (fuel+1) x y = some (WasmLoop.fold program x.val 0 y) := by
+  have entry : sourceTable[preceding.length]? = some (.repeatCall callback) := by decide +kernel
+  have callee : sourceTable[callback]? = some (CheckedCalls.erase program) := by decide +kernel
+  have links : CheckedCalls.linked sourceTable program = true := by decide +kernel
+  simp only [sourceRun, entry, Option.bind_eq_bind, Option.bind_some, CheckedCalls.run, callee]
+  simp only [CheckedCalls.resolves sourceTable program links _ _ fuel h]
+  generalize x.val = n
+  generalize 0 = i
+  induction n generalizing y i with
+  | zero => rfl
+  | succ n ih =>
+    rw [CheckedCalls.iterate, WasmLoop.fold]
+    simp only [Option.bind_eq_bind, Option.bind_some]
+    cases eval y ⟨i % 2^32, Nat.mod_lt _ (by decide)⟩ program
+    · rfl
+    · exact ih _ _
 
 theorem cb : WasmLoop.Callback code.bodies base callback helpers program :=
   ⟨by decide +kernel, by decide +kernel⟩
@@ -26,7 +49,8 @@ theorem transfer :
     wasm = WasmLoop.binary exportName argA argB helpers preceding following callback ∧
     (∀ a b, a % 2^32 ≠ 4 ∨ b % 2^32 ≠ 4 →
       WasmLoop.Invokes wasm exportName a b .trap) ∧
-    ∀ (s : State) (x y : U),
+    ∀ (s : State) (x y : U) (fuel : Nat), CheckedCalls.depth program ≤ fuel →
+      sourceRun (fuel+1) x y = some (WasmLoop.fold program x.val 0 y) ∧
       step (entry_@FUNCTION@ x.val y.val) s =
         (match WasmLoop.fold program x.val 0 y with
          | none => (.error .arithmetic,s)
@@ -42,7 +66,8 @@ theorem transfer :
   · intro a b bad
     refine ⟨_,parsed,header.1,header.2.1,_,_,header.2.2.1,header.2.2.2,?_⟩
     rw [ite_eq_right (by omega)]
-  intro s x y
+  intro s x y fuel h
+  refine ⟨source_loop fuel h x y, ?_⟩
   constructor
   · have valid (v : U) : inRange 32 false v.val = true := by simp [inRange]; omega
     simp only [entry_@FUNCTION@, valid, Bool.not_true, Bool.false_eq_true, ↓reduceIte,

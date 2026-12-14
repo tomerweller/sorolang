@@ -106,7 +106,10 @@ fn bounded_loop_certifies_exit_and_callback_traps() {
         }
     }"#;
     let source = soro::Source::new(src, std::path::Path::new("."));
-    let (wasm, _) = soro::verification::compile_certified(&source, 30).unwrap();
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let recursive = proof.replace("(.repeatCall 1)", "(.repeatCall 0)");
+    assert_ne!(recursive, proof);
+    reject_proof(&recursive);
     let env = Env::default();
     let id = env.register(wasm.as_slice(), ());
     let sum = |n: u32, x: u32| {

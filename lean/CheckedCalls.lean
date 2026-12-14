@@ -11,6 +11,7 @@ inductive Term where
   | bin (op : Op) (l r : Term)
   | branch (c : Cmp) (l r yes no : Term)
   | call (index : Nat) (l r : Term)
+  | repeatCall (index : Nat)
   deriving DecidableEq
 
 def erase : Expr → Term
@@ -39,11 +40,22 @@ def operands (left right : Outcome) (k : U → U → Outcome) : Outcome :=
     | some none => some none
     | some (some b) => k a b
 
+def iterate (step : U → U → Outcome) : Nat → Nat → U → Outcome
+  | 0,_,a => some (some a)
+  | n+1,i,a => do
+    let result ← step a ⟨i % 2^32, Nat.mod_lt _ (by decide)⟩
+    match result with
+    | none => some none
+    | some v => iterate step n (i+1) v
+
 def run (table : List Term) : Nat → U → U → Term → Outcome
   | 0,_,_,_ => none
   | _+1,x,_,.first => some (some x)
   | _+1,_,y,.second => some (some y)
   | _+1,_,_,.lit v => some (some v)
+  | n+1,x,y,.repeatCall j => do
+    let body ← table[j]?
+    iterate (fun a i => run table n a i body) x.val 0 y
   | n+1,x,y,.bin op l r =>
     operands (run table n x y l) (run table n x y r) fun a b => some (arith op a b)
   | n+1,x,y,.branch c l r yes no =>

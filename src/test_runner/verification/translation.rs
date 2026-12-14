@@ -142,6 +142,12 @@ fn source_term(c: &Contract, f: &Func, e: &Expr) -> Option<String> {
             _ => return None,
         },
         (Kind::Checked, [l, r]) => format!("(.bin {} {} {})", arithmetic(e)?, child(l)?, child(r)?),
+        (Kind::Builtin(crate::ir::Op::Repeat), [limit, init, step])
+            if child(limit)? == ".first" && child(init)? == ".second" =>
+        {
+            let index = c.functions.iter().position(|g| g.name == step.op)?;
+            format!("(.repeatCall {index})")
+        }
         (Kind::LocalCall, [l, r]) => {
             let name = e.op.get(1..)?;
             let index = c.functions.iter().position(|g| g.name == name)?;
@@ -286,15 +292,13 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
         Some((j, name)) => include_str!("../../../lean/LoopCertificate.lean.in")
             .replace("@CALLBACK_INDEX@", &j.to_string())
             .replace("@CALLBACK@", name),
-        None => {
-            let terms = c
-                .functions
-                .iter()
-                .map(|g| source_term(c, g, &g.body[0].args[0]))
-                .collect::<Option<Vec<_>>>()?;
-            proof.replace("@TERMS@", &format!("[{}]", terms.join(",")))
-        }
+        None => proof.to_string(),
     };
+    let terms = c
+        .functions
+        .iter()
+        .map(|g| source_term(c, g, &g.body[0].args[0]))
+        .collect::<Option<Vec<_>>>()?;
     Some((
         if callback.is_some() {
             Machine::Loop
@@ -302,6 +306,7 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
             Machine::Expression
         },
         format!("{common}{proof}{end}")
+            .replace("@TERMS@", &format!("[{}]", terms.join(",")))
             .replace("@CONTRACT@", &c.name)
             .replace("@FUNCTION@", &f.name)
             .replace("@EXPR@", &names[index])
@@ -384,15 +389,18 @@ pub(super) fn certificate(
             Machine::Data => include_str!("../../../lean/WasmData.lean"),
             _ => include_str!("../../../lean/WasmControl.lean"),
         };
+        let source_semantics = if matches!(kind, Machine::Expression | Machine::Loop) {
+            include_str!("../../../lean/CheckedCalls.lean").trim_start_matches("import WasmExpr\n")
+        } else {
+            ""
+        };
         let extension = match kind {
             Machine::Loop => include_str!("../../../lean/WasmLoop.lean")
                 .trim_start_matches("import WasmControl\n"),
-            Machine::Expression => include_str!("../../../lean/CheckedCalls.lean")
-                .trim_start_matches("import WasmExpr\n"),
             _ => "",
         };
         combined = format!(
-            "{expr}\n{}\n{extension}",
+            "{expr}\n{}\n{source_semantics}\n{extension}",
             machine.trim_start_matches("import WasmExpr\n")
         );
         (combined.as_str(), bridge)

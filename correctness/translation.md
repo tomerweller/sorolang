@@ -103,7 +103,11 @@ measures the source derivation, not Soroban budget.
 Lean checks that the expanded witness agrees with the source table at
 the entry and every reachable call, including calls in unselected arms.
 The Rust projection from typed IR into this table remains trusted. The
-table does not describe stateful entries or loop callbacks.
+table also covers bounded `repeat`: the source entry names its callback
+by index, and each iteration evaluates the callback through the table.
+The derivation depth bounds each individual callback. A separate induction
+on the iteration count handles termination and early traps. Stateful
+entries still use a separate semantics.
 
 [WasmExpr.expression](../lean/WasmExpr.lean) proves by structural induction
 that evaluating the lowered stack code for **any expression** either pushes
