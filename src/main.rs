@@ -8,6 +8,10 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
+        "check-translation [FILE.soro] --artifact FILE.wasm [--certificate FILE.lean]",
+        "Replay a protocol-30 translation certificate without recompiling WASM.",
+    ),
+    (
         "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30]",
         "Run tests, generated traces, audit and proofs, or inspect/save a proof baseline.",
     ),
@@ -92,6 +96,7 @@ fn run() -> Result<(), String> {
     let mut mode = None;
     let mut output = None;
     let mut prove_translation = false;
+    let mut certificate = None;
     let mut protocol = None;
     let mut verify = soro::verification::Options::default();
     while let Some(arg) = args.next() {
@@ -113,8 +118,14 @@ fn run() -> Result<(), String> {
             "--reference" if cmd == "verify" => {
                 verify.reference = Some(args.next().ok_or(usage)?.into())
             }
-            "--artifact" if cmd == "verify" => {
+            "--artifact"
+                if matches!(cmd.as_str(), "verify" | "check-translation")
+                    && verify.artifact.is_none() =>
+            {
                 verify.artifact = Some(args.next().ok_or(usage)?.into())
+            }
+            "--certificate" if cmd == "check-translation" && certificate.is_none() => {
+                certificate = Some(PathBuf::from(args.next().ok_or(usage)?))
             }
             "--deployment" if cmd == "verify" => {
                 verify.deployment = Some(args.next().ok_or(usage)?.into())
@@ -154,6 +165,7 @@ fn run() -> Result<(), String> {
         cmd.as_str(),
         "build"
             | "check"
+            | "check-translation"
             | "analyze"
             | "audit"
             | "emit-lean"
@@ -210,6 +222,16 @@ fn run() -> Result<(), String> {
     }
     let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let source = soro::Source::new(&src, path.parent().unwrap());
+    if cmd == "check-translation" {
+        let artifact = verify.artifact.ok_or(usage)?;
+        let certificate = certificate.unwrap_or_else(|| artifact.with_extension("wasm.lean"));
+        let wasm = fs::read(&artifact).map_err(|e| format!("{}: {e}", artifact.display()))?;
+        let proof = fs::read_to_string(&certificate)
+            .map_err(|e| format!("{}: {e}", certificate.display()))?;
+        soro::verification::check_translation(&source, &wasm, &proof)?;
+        println!("Translation checked: {} (protocol 30)", artifact.display());
+        return Ok(());
+    }
     if cmd == "fmt" {
         let text = source
             .format()

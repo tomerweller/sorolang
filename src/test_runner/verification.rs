@@ -315,10 +315,24 @@ pub fn compile_certified(source: &Source<'_>, protocol: u32) -> Result<(Vec<u8>,
         wasmparser::Validator::new()
             .validate_all(&wasm)
             .map_err(|e| (0, e.to_string()))?;
-        let proof = translation::certificate(ir, &wasm, None)
+        let proof = translation::certificate(ir, &wasm, source.text, None)
             .map_err(|e| (0, e))?
             .ok_or_else(|| (0, "program outside translation proof coverage".into()))?;
         Ok((wasm, proof))
+    })
+}
+
+/// Check a supplied protocol-30 artifact and certificate without running
+/// WASM lowering or serialization. The source is parsed and checked afresh.
+pub fn check_translation(source: &Source<'_>, wasm: &[u8], certificate: &str) -> Result<()> {
+    wasmparser::Validator::new()
+        .validate_all(wasm)
+        .map_err(err)?;
+    source.process(|ir| {
+        translation::certificate(ir, wasm, source.text, Some(certificate))
+            .map_err(|e| (0, e))?
+            .ok_or_else(|| (0, "program outside translation proof coverage".into()))?;
+        Ok(())
     })
 }
 
@@ -386,11 +400,14 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
             }
             if !o.quick
                 && let Some(proof) = source.process(|ir| {
-                    translation::certificate(ir, &p.wasm, template).map_err(|e| (0, e))
+                    translation::certificate(ir, &p.wasm, &text, None).map_err(|e| (0, e))
                 })?
             {
                 let file = format!("calc-{}.lean", hex_hash(&e.hash));
-                fs::write(out.join(&file), proof).map_err(err)?;
+                fs::write(out.join(&file), &proof).map_err(err)?;
+                data["artifacts"]["certificate_sha256"] =
+                    json!(hex_hash(&digest(proof.as_bytes())));
+                data["artifacts"]["source_sha256"] = json!(hex_hash(&digest(text.as_bytes())));
                 data["artifacts"]["semantic_equivalence"] =
                     json!("Lean checked: protocol 30 translation fragment");
                 data["artifacts"]["certificate"] = json!(file);

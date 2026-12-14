@@ -1,7 +1,7 @@
 //! Translation certificates for checked IR and a separate two-program screen.
 //! The template screen is independent of the compiler. The Lean certificate
 //! additionally checks the generated model against the serialized bytes.
-use super::{Result, err};
+use super::{Result, digest, err, hex_hash};
 use crate::{
     ir::Kind,
     syntax::{Contract, Expr, Func},
@@ -271,11 +271,19 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
     ))
 }
 
-fn prove(model: &str, semantics: &str, bridge: &str) -> Result<String> {
+fn prove(
+    source: &str,
+    wasm: &[u8],
+    model: &str,
+    semantics: &str,
+    bridge: &str,
+    supplied: Option<&str>,
+) -> Result<String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
     // One replayable file, without project imports or proof companions.
+    let model_hash = hex_hash(&digest(model.as_bytes()));
     let model = model
         .strip_prefix("import SoroHost\n")
         .ok_or("unexpected shared model header")?;
@@ -285,9 +293,16 @@ fn prove(model: &str, semantics: &str, bridge: &str) -> Result<String> {
         1,
     );
     let proof = format!(
-        "import Lean\n{}\n{semantics}\n{model}\n{bridge}",
+        "-- Soro translation: protocol 30\n-- source-sha256: {}\n-- shared-model-sha256: {model_hash}\n-- wasm-sha256: {}\nimport Lean\n{}\n{semantics}\n{model}\n{bridge}",
+        hex_hash(&digest(source.as_bytes())),
+        hex_hash(&digest(wasm)),
         crate::lean_host()
     );
+    // Lean files can execute commands. Only the locally reconstructed
+    // certificate is ever sent to Lean, after exact comparison.
+    if supplied.is_some_and(|s| s != proof) {
+        return Err("certificate does not match source, WASM or checker revision".into());
+    }
     let mut lean = Command::new("lean")
         .args(["-DwarningAsError=true", "--stdin"])
         .stdin(Stdio::piped())
@@ -305,8 +320,10 @@ fn prove(model: &str, semantics: &str, bridge: &str) -> Result<String> {
 pub(super) fn certificate(
     ir: &crate::ir::Typed,
     wasm: &[u8],
-    template: Option<&str>,
+    source: &str,
+    supplied: Option<&str>,
 ) -> Result<Option<String>> {
+    let template = validate(source, wasm)?;
     let combined;
     let (semantics, bridge) = if let Some(op) = template {
         let bridge = include_str!("../../../lean/CalcCertificate.lean.in")
@@ -345,7 +362,7 @@ pub(super) fn certificate(
         "@ARITHMETIC@",
         include_str!("../../../lean/ArithmeticBridge.lean.in"),
     );
-    prove(&model, semantics, &bridge).map(Some)
+    prove(source, wasm, &model, semantics, &bridge, supplied).map(Some)
 }
 
 fn accepts(source: &str, wasm: &[u8]) -> bool {

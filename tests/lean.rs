@@ -178,12 +178,29 @@ fn certified_build_checks_branch_targets_and_private_calls() {
     let mut wasm = std::fs::read(root.join("main.wasm")).unwrap();
     assert_eq!(wasm, soro::compile(src).unwrap());
     let proof = std::fs::read_to_string(root.join("main.wasm.lean")).unwrap();
+    let replay = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&root)
+            .args(["check-translation", "--artifact", "main.wasm"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let checked = replay(&[]);
+    assert!(checked.status.success(), "{checked:?}");
+    std::fs::write(root.join("other.soro"), format!("{src}\n")).unwrap();
+    // Same checked program and artifact, but different original source bytes.
+    assert!(!replay(&["other.soro"]).status.success());
+    std::fs::write(root.join("empty.lean"), "example : True := trivial\n").unwrap();
+    assert!(!replay(&["--certificate", "empty.lean"]).status.success());
     let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
     assert!(proof.contains(&literal));
     // Redirect reduce to scale: same WASM signature, different behavior.
     let at = wasm.windows(3).position(|b| b == [16, 0, 5]).unwrap();
     wasm[at + 1] = 2;
     wasmparser::Validator::new().validate_all(&wasm).unwrap();
+    std::fs::write(root.join("main.wasm"), &wasm).unwrap();
+    assert!(!replay(&[]).status.success());
     let tampered = proof.replace(&literal, &format!("def wasm : WasmExpr.Bytes := {wasm:?}"));
     std::fs::write(root.join("Redirected.lean"), tampered).unwrap();
     let replay = Command::new("lean")

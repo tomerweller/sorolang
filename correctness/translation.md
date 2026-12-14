@@ -42,15 +42,24 @@ cargo build --locked
 mkdir -p target/calc
 echo 'contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }' > target/calc/main.soro
 target/debug/soro build target/calc/main.soro --prove-translation --out target/calc/add.wasm
+target/debug/soro check-translation target/calc/main.soro --artifact target/calc/add.wasm
 lean -DwarningAsError=true target/calc/add.wasm.lean
 target/debug/soro verify target/calc/main.soro --artifact target/calc/add.wasm
 hash=$(sha256sum target/calc/add.wasm | cut -d' ' -f1)
 lean -DwarningAsError=true "target/verification/Arithmetic/calc-$hash.lean"
 ```
 
+`check-translation` reads the supplied WASM and its sibling `.wasm.lean`
+file, or a file selected with `--certificate`. It parses and checks the
+source and reconstructs the certificate without running the WASM backend.
+It requires an exact match before sending the reconstructed text to Lean.
+Use the same checker revision and source bytes, including whitespace.
+The header records SHA-256 digests of the root source, shared Lean model
+and WASM. The full model binds the meanings of expanded imports.
+
 Both `lean` commands replay self-contained certificates without running Soro.
 For independent review, compare `ExprCertificate.wasm`, `HostCertificate.wasm`
-or `CalcCertificate.bytes` with the file (e.g.
+`SignedCertificate.wasm`, `WideCertificate.wasm` or `CalcCertificate.bytes` with the file (e.g.
 `python3 -c 'print(list(open("target/calc/add.wasm","rb").read()))'`), check
 the operation and entry definition, and compare the semantics and theorem
 statements with the sources below. A filename alone authenticates nothing.

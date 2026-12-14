@@ -117,7 +117,7 @@ soro verify --protocol 30 --deployment instance.xdr --contract-id "$CONTRACT_ID"
 
 For [supported protocol-30 arithmetic expressions and host operations](https://github.com/tomerweller/sorolang/blob/main/correctness/translation.md), full verification also produces a Lean certificate comparing the generated entry model with the emitted WASM. Look for `artifacts.certificate` in `report.json`. Quick mode skips Lean.
 
-Use `soro build --prove-translation --out reviewed.wasm` to require a translation proof before writing the artifact. Replay it with `lean -DwarningAsError=true reviewed.wasm.lean`. This mode rejects programs outside coverage. It checks compilation separately from contract-specific claims. General compiler correctness is unproved.
+Use `soro build --prove-translation --out reviewed.wasm` to require a translation proof before writing the artifact. Run `soro check-translation --artifact reviewed.wasm` to check the supplied bytes, source and certificate without rebuilding the WASM. Replay the self-contained proof alone with `lean -DwarningAsError=true reviewed.wasm.lean`. Certified builds reject programs outside coverage. They check compilation separately from contract-specific claims. General compiler correctness is unproved.
 
 `--deployment` reads a **binary XDR `LedgerEntry`** for the persistent contract instance. It checks the expected contract ID and compares the installed executable hash with the SHA-256 of the build. Obtain a trusted snapshot for the intended network and ledger. This offline comparison doesn't authenticate the snapshot, check freshness, verify dependency deployments or write to a network.
 

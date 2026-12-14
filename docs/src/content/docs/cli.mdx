@@ -33,6 +33,16 @@ Pass the contract file to `soro test`. [No test blocks](/testing/#test-discovery
 
 ## Formal verification
 
+```sh
+soro build main.soro --prove-translation --out reviewed.wasm
+soro check-translation main.soro --artifact reviewed.wasm
+```
+
+`check-translation` checks a protocol-30 artifact against the source and
+`reviewed.wasm.lean`. Use `--certificate PATH` for a different certificate
+location. Supply the original source bytes and checker revision. This
+command requires Lean and does not invoke WASM lowering.
+
 `soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [proofs](/verification/) using Python 3 and Lean 4.36.0. `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots. The proof-only `--infer` prints checked guarantees in Soro notation; `--lock` saves or replaces the matching `.spec.lock` baseline. Unresolved proofs and unexpected baseline changes return a nonzero exit code.
 
 `emit-lean`, `lean-host` and `lean-assumptions` print to standard output without invoking Lean. `emit-lean --proofs` prints the generated proof body for inspection.
