@@ -49,27 +49,28 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T21:49Z">14 Dec 2026 · 21:49 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T21:55Z">14 Dec 2026 · 21:55 UTC</time></small></div>
 <h1>Soro compiler proof</h1>
 <p class="lead"><strong>Working proofs for selected programs. Most of the compiler is still outside coverage.</strong> A developer can check specific compiled artifacts today. An ordinary successful build does not guarantee that a proved contract property carries over to the deployed WASM.</p>
 <div class="score">
-<article class="card"><h3>Whole examples certified</h3><strong>9 <span>/ 125 · 7.2%</span></strong><meter min="0" max="125" value="9">9 of 125</meter>
-<p><b>116 still unsupported.</b> All 125 build normally. The same nine passed on main and through draft #49. No additional complete example passed on the draft.</p></article>
-<article class="card"><h3>Named operations</h3><strong>24 <span>/ 109</span></strong><meter min="0" max="109" value="24">24 of 109</meter>
-<p>24 have at least one supported form through #49. <b>85 have no dedicated proof path yet.</b> This counts names, not type combinations, statements or compiler optimizations.</p></article>
+<article class="card"><h3>Whole examples certified</h3><strong>10 <span>/ 125 · 8%</span></strong><meter min="0" max="125" value="10">10 of 125</meter>
+<p><b>115 still unsupported.</b> All 125 build normally. Main: 9 (7.2%). With the pending proofs: 10 (8%). The new example is <code>events</code>.</p></article>
+<article class="card"><h3>Named operations</h3><strong>27 <span>/ 109</span></strong><meter min="0" max="109" value="27">27 of 109</meter>
+<p>27 have at least one supported form through #50. <b>82 have no dedicated proof path yet.</b> This counts names, not type combinations, statements or compiler optimizations.</p></article>
 <article class="card"><h3>Issue #25 milestones</h3><strong>1 <span>/ 6 complete</span></strong><meter min="0" max="6" value="1">1 of 6</meter>
 <p>Four are partially met. The final compiler-wide theorem is open. These milestones differ greatly in size, so this is not a percentage of effort.</p></article>
 </div>
-<p><strong>Why hasn’t the example count moved?</strong> The drafts prove stronger facts about programs already covered, including that decoded loops finish with a unique result. They also cover isolated operations, but one unsupported expression can prevent certification of a whole contract.</p>
-<details><summary><b>Which nine passed, and how was this measured?</b></summary><div>
-<p>Each file below passed a normal build, a certified build, byte-for-byte comparison and a separate Lean replay on both revisions.</p>
+<p><strong>Why only one more example?</strong> A single unsupported feature can block an entire contract. The events example already had proofs for its counter update and event call. It also needed a check for the event declaration and documentation embedded in the WASM. Other drafts strengthen guarantees, such as uniqueness of loop results, without changing this count.</p>
+<details><summary><b>Which ten passed, and how was this measured?</b></summary><div>
+<p>Each file below passed a normal build, a certified build, byte-for-byte comparison and a separate Lean replay. All except the marked addition also passed on main.</p>
 <ul id="certified">
 <li><code>alloc/alloc.soro</code></li><li><code>counter/counter.soro</code></li>
 <li><code>cross_contract/contract_a.soro</code></li><li><code>cross_contract/contract_b.soro</code></li>
 <li><code>deep_contract_auth/c.soro</code></li><li><code>deployer/contract.soro</code></li>
 <li><code>errors/errors.soro</code></li><li><code>math/math.soro</code></li><li><code>tallies/tallies.soro</code></li>
+<li><code>events/events.soro</code> · new in <code>06cb6db</code></li>
 </ul>
-<p>Protocol 30 · all non-test <code>.soro</code> files under <code>examples/</code>, following <code>tests/examples.rs</code>. The baseline used <code>135ba0b</code>, identical to main <code>6a7b493</code> outside reports. The draft used <code>c01bd05</code>. No failed proofs, replay failures or mismatches occurred. The 116 exclusions were explicit coverage rejections.</p>
+<p>Protocol 30 · all non-test <code>.soro</code> files under <code>examples/</code>, following <code>tests/examples.rs</code>. The baseline used <code>135ba0b</code>, identical to main <code>6a7b493</code> outside reports. Draft #49 also passed nine. The event changes brought this to ten. No failed proofs, replay failures or mismatches occurred. The 115 exclusions were explicit coverage rejections.</p>
 <p>Run the <a href="https://github.com/tomerweller/sorolang/blob/proof/progress-report/reports/measure-translation.py">measurement script</a> from the revision being measured with Lean 4.36.0 on PATH:</p>
 <pre>cargo build --locked
 python3 reports/measure-translation.py &gt; coverage.json</pre>
@@ -100,7 +101,7 @@ python3 reports/measure-translation.py &gt; coverage.json</pre>
 <p><strong>Bug found and fixed:</strong> a successful nested <code>check</code> could skip later writes in the generated Lean model. <a href="https://github.com/tomerweller/sorolang/pull/32">#32</a> fixed the generator. Regenerate affected models and rerun proofs.</p></article>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
-<p id="current">The latest drafts prove unique execution for selected unsigned expressions and bounded loops, plus wide division and remainder bounds. Bitwise expressions are in progress.</p>
+<p id="current">The drafts cover tagged AND, OR and XOR. The events example now passes. A new Lean theorem proves that decoding a list of symbolic host requests preserves all operands and their order, even with an untrusted symbol dictionary.</p>
 <p id="next"><strong>Next:</strong> expand the set of complete examples that pass. The projection of checked Rust IR into Lean and correspondence to production WASM execution remain trusted.</p>
 </article></div>
 </section>
@@ -132,11 +133,11 @@ python3 reports/measure-translation.py &gt; coverage.json</pre>
 <h3>Selected forms on main</h3>
 <p><code>host::upgrade is_some</code></p>
 <h3>Selected forms under review</h3>
-<p><code>repeat byte_at concat contains empty_bytes empty_map empty_vec erase get index_of keccak256 keys len prepend push put remove set_byte sha256 slice vec_set</code></p>
+<p><code>bit_and bit_xor bit_or repeat byte_at concat contains empty_bytes empty_map empty_vec erase get index_of keccak256 keys len prepend push put remove set_byte sha256 slice vec_set</code></p>
 <h3>Nested defaults</h3>
 <p><code>lookup</code></p>
 <h3>Remaining numeric operations</h3>
-<p><code>as_u128 as_i128 as_u256 as_i256 narrow_u128 narrow_i128 as_u64 as_i64 as_i32 as_u32 bit_and bit_xor bit_not bit_or fixed leading_zeros mul_div mul_rem plus_seconds shift_right shift_left shl256 shr256 sqrt wide wrapping_add</code></p>
+<p><code>as_u128 as_i128 as_u256 as_i256 narrow_u128 narrow_i128 as_u64 as_i64 as_i32 as_u32 bit_not fixed leading_zeros mul_div mul_rem plus_seconds shift_right shift_left shl256 shr256 sqrt wide wrapping_add</code></p>
 <h3>Remaining data operations and iteration</h3>
 <p><code>base64url32 bytes decode fold from_be from_xdr hex is_bool is_i128 is_map none optional present repeat_while reverse some to_be to_xdr unit unwrap utf8 values vec void_val</code></p>
 <h3>Remaining host, identity and ledger operations</h3>
@@ -211,14 +212,15 @@ python3 reports/measure-translation.py &gt; coverage.json</pre>
 </section>
 <section id="review">
 <div class="row"><h2>Pull requests</h2><div id="filters"><button aria-pressed="true" data-filter="all">All</button> <button aria-pressed="false" data-filter="open">Review queue</button> <button aria-pressed="false" data-filter="merged">Merged</button></div></div>
-<p><b id="merged">9</b> merged · <b id="pending">14</b> awaiting review. Review in ascending order. The <a href="https://github.com/tomerweller/sorolang/pull/40">report itself (#40)</a> is separate. Links show live checks and diffs on GitHub.</p>
+<p><b id="merged">9</b> merged · <b id="pending">16</b> awaiting review. Review in ascending order. The <a href="https://github.com/tomerweller/sorolang/pull/40">report itself (#40)</a> is separate. Links show live checks and diffs on GitHub.</p>
 <div class="sheet"><table><thead><tr><th>PR</th><th>Result</th><th>Status</th><th>CI snapshot</th></tr></thead><tbody id="changes"></tbody></table></div>
 </section>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #49</h3>
-<p>Commit <code>c01bd05</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code> and all 30 opt-in Lean tests passed. The docs check and build passed on #46.</p>
+<article class="card"><h3>Last completed local run · #51</h3>
+<p>Commit <code>06cb6db</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code> and all 32 opt-in Lean tests passed. The docs check and build passed on #46.</p>
+<p>Lean rejected a changed event name and altered function documentation in #51. In #50 it rejected a changed tag after XOR.</p>
 <p>For #49, the host returned zero for the minimum signed 128-bit integer modulo −1 and rejected a zero divisor. #48 proved deterministic execution of the bounded loop and its callbacks.</p>
 <p>For #47, Lean reported only <code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code> for the deterministic execution theorem.</p>
 <p>For #46, Lean rejected substituting protocol 30 bytes into a protocol 28 arithmetic certificate. Protocol 28 support is limited to pure 32-bit expressions and bounded repeat.</p>
@@ -265,8 +267,10 @@ const changes=[
  [45,"Typed source expressions for collections","Draft","Passed"],
  [46,"Protocol 28 word expressions and cross-target rejection","Draft","Passed"],
  [47,"Unique result and deterministic unsigned execution","Draft","Passed"],
- [48,"Deterministic bounded-loop execution","Draft","Running"],
- [49,"Wide division and signed remainder bounds","Draft","Running"]
+ [48,"Deterministic bounded-loop execution","Draft","Passed"],
+ [49,"Wide division and signed remainder bounds","Draft","Passed"],
+ [50,"Tagged u32 AND, OR and XOR","Draft","Running"],
+ [51,"Single-value event declarations and function documentation","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
