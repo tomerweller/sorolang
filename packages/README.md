@@ -3,8 +3,11 @@
 Each library is a `.soro` file. Copy the files your project uses into `packages/`, or check out a Git submodule there. Commit the source or the submodule revision with your project. Soro reads files during compilation and never fetches dependencies.
 
 - [OpenZeppelin](openzeppelin/): contracts and extensions adapted from OpenZeppelin Stellar Contracts v0.8.0 ([MIT license](../examples/openzeppelin/LICENSE)).
-- [Soro](soro/): a fungible token and pause control, composed in [Harbor](../examples/harbor/harbor.soro).
-- [Stellar](../stdlib/stellar/): standard interfaces and authentication schemas shipped with the compiler.
+- [Soro](soro/): a fungible token and pause control, composed in [Harbor](../examples/harbor/harbor.soro), plus a [nested authorization fragment](soro/invocation.soro).
+- [Soroswap](soroswap/) and [Aquarius](aquarius/): [market maker fragments](../docs/src/content/docs/library/amm.md) for pools, routing and rewards.
+- [Reflector](reflector/) and [Governor](governor/): [oracle and voting fragments](../docs/src/content/docs/library/protocols.md).
+
+The compiler embeds [Stellar](../stdlib/stellar/) interfaces and authentication schemas. Run `soro modules` to list them. Imports beginning with `stellar/` always use these built-ins.
 
 ## Write a library
 

@@ -70,12 +70,10 @@ fn reject_incomplete_policies_and_hidden_access() {
         HARBOR.replace("always: approve", "always: burn, approve"),
         HARBOR.replace("export mint", "export issue"),
         HARBOR.replace("export mint", "export burn"),
-        HARBOR
-            .replace(
-                "export mint",
-                "instance theft: i128 key 'token_balances' export mint",
-            )
-            .replace("instance theft", "persistent theft"),
+        HARBOR.replace(
+            "export mint",
+            "persistent theft: i128 key 'token_balances' export mint",
+        ),
         HARBOR.replace(
             "export mint",
             "pub fn bypass() { token.issue(self, 100i128) } export mint",
@@ -190,7 +188,15 @@ fn extensions_share_hooks_but_reject_collisions() {
 #[test]
 fn project_sources_resolve_from_entry_and_importer_without_registration() {
     use std::{fs, process::Command};
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
     let root = std::env::temp_dir().join(format!("soro-imports-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let _cleanup = Cleanup(root.clone());
     let lib = root.join("packages/local-math");
     let app = root.join("src");
     fs::create_dir_all(&lib).unwrap();
@@ -305,5 +311,55 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
             .unwrap_err()
             .contains("invalid import path")
     );
-    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn module_hygiene_shared_imports_and_32_char_vector_keys() {
+    use std::fs;
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let root = std::env::temp_dir().join(format!("soro-hygiene-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    let _cleanup = Cleanup(root.clone());
+    fs::write(
+        root.join("child.soro"),
+        r#"contract Child {
+            use "stellar/token"
+            instance long_key: u32 key ['abcdefghijklmnopqrstuvwxyz123456']
+            instance step: u32
+            pub view fn inc(amount: u32) -> u32 {
+                let next = amount + 1
+                return repeat(2, next, add_one)
+            }
+            view fn add_one(acc: u32, i: u32) -> u32 { return acc + i }
+            pub fn bump() -> u32 {
+                let v = read_or(long_key, 0) + 1
+                write long_key = v
+                return v
+            }
+        }"#,
+    )
+    .unwrap();
+    let parent = r#"contract Parent {
+        use "stellar/token"
+        const next = 99
+        instance amount: u32
+        module m = "./child"()
+        policy m { always: bump }
+        export inc, bump from m
+        pub view fn parent_next() -> u32 { return next }
+    }
+    test "hygiene" {
+        assert inc(10) == 12
+        assert bump() == 1
+        assert parent_next() == 99
+    }"#;
+    let main = root.join("main.soro");
+    fs::write(&main, parent).unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
 }

@@ -2,12 +2,7 @@
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/timelock-controller
 contract TimelockController {
     module types = "openzeppelin/account_types"()
-    module roles = "openzeppelin/access"()
-    policy roles {
-        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
-            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
-    }
-    export AccessControl from roles
+    use "openzeppelin/access_control"
     enum OperationState { Unset, Waiting, Ready, Done }
     struct OperationMeta { predecessor: Bytes32, salt: Bytes32, executor: Option<Address> }
     struct DelayChange { old_delay: u32, new_delay: u32 }

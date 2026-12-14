@@ -46,7 +46,6 @@ try {
         missing.delete(meta.slice(4));
         return;
       }
-      if (meta === 'fragment' && !/\bcontract\s+\w+\s*\{/.test(code)) return;
       const failure = meta.match(/^compile_fail (.+)$/)?.[1];
       rmSync(companion, { force: true });
       const isCompanion = meta === 'companion' || meta.startsWith('companion=') || (meta.startsWith('example=') && meta.endsWith('.test.soro'));

@@ -177,7 +177,7 @@ pub(super) fn reserved(n: &str) -> bool {
             | "max_live_until_ledger"
     )
 }
-pub(super) fn integer(t: &str) -> bool {
+pub fn integer(t: &str) -> bool {
     matches!(
         t,
         "u32" | "i32" | "u64" | "i64" | "u128" | "i128" | "u256" | "i256"

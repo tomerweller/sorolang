@@ -168,19 +168,45 @@ def inRange (width : Nat) (signed : Bool) (n : Int) : Bool :=
   let limit : Int := 2^(if signed then width - 1 else width)
   decide ((if signed then -limit else 0) ≤ n ∧ n < limit)
 
--- Optional example assumption; never selected by interface name.
-def trustedTransfer (s : HostState) (asset src dst : Address) (amount : Int) : Reply Unit :=
-  if src != s.self && !s.allowed.contains src then .invocation
-  else if amount < 0 || s.funds asset src < amount then .rejection 1
-  else
-    let credit := s.funds asset dst + (if src == dst then 0 else amount)
-    if credit ≥ 2^127 then .rejection 2
-    else .ok () { s.toWorld with
-      funds := fun a u => if a != asset then s.funds a u
-        else if u == dst then credit
-        else if u == src then s.funds a u - amount else s.funds a u
-      transfers := s.transfers ++ [(asset,src,dst,amount)] }
+def asI128 : Val → Option Int
+  | .number "i128" n => if inRange 128 true n then some n else none
+  | _ => none
+
+def matchesBool : Val → Bool
+  | .boolean _ => true
+  | _ => false
+
+def lifetime (loc : Location) : Location :=
+  if loc.durability == 2 then ⟨2,"instance",[]⟩ else loc
+
+def mapPut [BEq κ] (xs : List (κ × α)) (k : κ) (x : α) (lt : κ → κ → Bool) :=
+  ((k,x) :: xs.filter (fun p => p.1 != k)).mergeSort (fun a b => lt a.1 b.1)
+
+def beBytes (n : Int) : Bytes :=
+  (List.range 32).reverse.map fun i => UInt8.ofNat (n.toNat >>> (8*i))
+
+def base64url32 (data : Bytes) : Bytes :=
+  let alphabet := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".toUTF8.data
+  (List.range 43).map fun i =>
+    let bit := i * 6
+    let j := bit / 8
+    let word := (data[j]?.getD 0).toNat * 256 + (data[j+1]?.getD 0).toNat
+    alphabet[(word / 2^(10 - bit % 8)) % 64]!
 
 inductive Receipt where
   | c_Ok | c_ContractError | c_InvokeError | c_DecodeError
   deriving Repr, DecidableEq
+
+def Receipt.toVal : Receipt → Val
+  | .c_Ok => Val.vector [.text "Symbol" "Ok"]
+  | .c_ContractError => Val.vector [.text "Symbol" "ContractError"]
+  | .c_InvokeError => Val.vector [.text "Symbol" "InvokeError"]
+  | .c_DecodeError => Val.vector [.text "Symbol" "DecodeError"]
+
+def Receipt.fromVal (v : Val) : Option Receipt :=
+  match v.elements with
+  | some [.text "Symbol" "Ok"] => some .c_Ok
+  | some [.text "Symbol" "ContractError"] => some .c_ContractError
+  | some [.text "Symbol" "InvokeError"] => some .c_InvokeError
+  | some [.text "Symbol" "DecodeError"] => some .c_DecodeError
+  | _ => none

@@ -43,7 +43,7 @@ pub view fn assets() -> Vec<Asset> { return read_or(feeds,empty_vec::<Asset>()) 
 pub view fn resolution() -> u32 { return (require tick else trap)/1000 }
 pub view fn cache_size() -> u32 { return read_or(capacity,2) }
 pub view fn fee_config() -> FeeConfig { return read_or(fees,FeeConfig.None) }
-view fn seconds(ms: u64) -> u64 { return as_u64(wide(ms)/1000i128) }
+view fn seconds(ms: u64) -> u64 { return ms/1000u64 }
 view fn now() -> i128 { return wide(ledger_timestamp)*1000i128 }
 view fn step() -> i128 { return wide(require tick else trap) }
 pub view fn last_timestamp() -> u64 { return seconds(read_or(last,0u64)) }

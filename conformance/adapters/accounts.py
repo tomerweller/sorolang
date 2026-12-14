@@ -1,5 +1,6 @@
 """Run the private smart-account storage suites with the SDK's original types."""
 import re
+import subprocess
 
 
 def account_storage_tests(package, helper, run, root):
@@ -77,5 +78,5 @@ fn in_frame<T>(e: &Env, account: &Address, f: impl FnOnce() -> T) -> T {
         path.write_text(text)
     result = run("cargo", "test", "--locked", "--manifest-path", package / "Cargo.toml",
                "--lib", "--", "smart_account::test::context_rules::", "smart_account::test::signers_and_policies::",
-               "--include-ignored", stdout=-1)
+               "--include-ignored", stdout=subprocess.PIPE)
     return result.stdout

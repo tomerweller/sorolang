@@ -16,7 +16,7 @@ from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
-from upstream import ROOT, REFERENCE as OUT, REPOS, ensure_source, tool_stamp
+from upstream import ROOT, REFERENCE as OUT, PINS, REPOS, extract_archive, tool_stamp
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
@@ -131,18 +131,6 @@ def run(*cmd, **kw):
         if error.stdout:
             print(error.stdout)
         raise
-
-
-def checkout(key, source, tree):
-    _, rev = REPOS[key]
-    source = ensure_source(key, source)
-    shutil.rmtree(tree, ignore_errors=True)
-    tree.mkdir(parents=True)
-    # Never patch the developer's checkout or bring in untracked test sources.
-    with tempfile.TemporaryFile() as archive:
-        run("git", "-C", source, "archive", rev, stdout=archive)
-        archive.seek(0)
-        run("tar", "-x", "-C", tree, stdin=archive)
 
 
 def ed25519_tests(tree, binary):
@@ -466,7 +454,7 @@ def replay_suite(tree, key, rebuild_reference=False):
     os.environ.setdefault("CARGO_PROFILE_TEST_DEBUG", "0")
     os.environ.setdefault("CARGO_INCREMENTAL", "0")
     stamp_path = OUT / "matched" / f".stamp-{key}"
-    stamp = tool_stamp(REPOS[key][1])
+    stamp = tool_stamp(PINS[key][1])
     cached = not rebuild_reference and stamp_path.exists() and stamp_path.read_text() == stamp
     packages = set()
     results = {}
@@ -518,10 +506,11 @@ if __name__ == "__main__":
     update = "--update" in sys.argv[1:]
     rebuild_reference = "--rebuild-reference" in sys.argv[1:]
     for key in [arg for arg in sys.argv[1:] if arg not in flags] or REPOS:
-        source = Path(os.getenv(key.upper() + "_SOURCE", OUT / ("upstream" if key == "stellar" else key)))
-        tree = OUT / "replay-tree" / key
-        try:
-            checkout(key, source, tree)
+        if key not in REPOS:
+            raise SystemExit(f"Unknown replay suite: {key}")
+        with tempfile.TemporaryDirectory(dir=OUT) as tmp:
+            tree = Path(tmp)
+            extract_archive(key, tree)
             # Never read stale local WASMs or overwrite a developer's build.
             for folder in ("examples", "packages"):
                 shutil.copytree(ROOT / folder, tree / "soro" / folder,
@@ -536,5 +525,3 @@ if __name__ == "__main__":
                 path.write_text(report)
             elif report != path.read_text():
                 raise SystemExit(f"{key}: upstream coverage changed; review before --update")
-        finally:
-            shutil.rmtree(tree, ignore_errors=True)

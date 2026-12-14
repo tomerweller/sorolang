@@ -39,7 +39,7 @@ impl Lower<'_> {
                 self.host("deserialize_from_bytes");
             }
             B::Hex => {
-                let digits = a[0].op.trim_matches('"');
+                let digits = &a[0].op[1..a[0].op.len() - 1];
                 self.byte_literal(
                     (0..digits.len())
                         .step_by(2)
@@ -126,18 +126,13 @@ impl Lower<'_> {
                     I::I64GeU,
                 ]);
                 self.trap_if();
-                self.seq([
-                    I::LocalGet(count),
-                    if op == B::ShiftLeft {
-                        I::I64Shl
-                    } else {
-                        I::I64ShrU
-                    },
-                    I::I64Const(-4294967296),
-                    I::I64And,
-                    I::I64Const(4),
-                    I::I64Or,
-                ]);
+                self.push(I::LocalGet(count));
+                if op == B::ShiftLeft {
+                    self.push(I::I64Shl);
+                } else {
+                    self.seq([I::I64ShrU, I::I64Const(-4294967296), I::I64And]);
+                }
+                self.seq([I::I64Const(4), I::I64Or]);
             }
             B::IsMap => {
                 self.expr(&a[0])?;
@@ -193,22 +188,9 @@ impl Lower<'_> {
                     self.host("obj_from_i128_pieces");
                 } else {
                     let v = self.slot();
+                    self.push(I::LocalSet(v));
+                    self.unbox_word(v, false);
                     self.seq([
-                        I::LocalTee(v),
-                        I::I64Const(255),
-                        I::I64And,
-                        I::I64Const(6),
-                        I::I64Eq,
-                        I::If(BlockType::Result(I64)),
-                        I::LocalGet(v),
-                        I::I64Const(8),
-                        I::I64ShrU,
-                        I::Else,
-                        I::LocalGet(v),
-                    ]);
-                    self.host("obj_to_u64");
-                    self.seq([
-                        I::End,
                         I::LocalTee(v),
                         I::I64Const(1 << 55),
                         I::I64LtU,
@@ -397,27 +379,24 @@ impl Lower<'_> {
                 self.trap_if();
                 self.push(I::LocalGet(v));
                 self.host("obj_to_i128_lo64");
-                self.seq([
-                    I::LocalTee(v),
-                    I::I64Const(1 << 56),
-                    I::I64LtU,
-                    I::If(BlockType::Result(I64)),
-                    I::LocalGet(v),
-                    I::I64Const(8),
-                    I::I64Shl,
-                    I::I64Const(6),
-                    I::I64Or,
-                    I::Else,
-                    I::LocalGet(v),
-                ]);
-                self.host("obj_from_u64");
-                self.seq([I::End, I::End]);
+                self.push(I::LocalSet(v));
+                self.box_u64(v);
+                self.push(I::End);
             }
             B::EmptyVec => self.host("vec_new"),
             B::EmptyMap => self.host("map_new"),
-            B::Project(index) if let crate::ir::Shape::Tuple(fields) = &a[0].ty().shape => {
+            B::Project(index) => {
                 // A host tuple is a vector. Check its arity and all fields,
                 // including those the caller does not project.
+                let fields: Vec<String> = if let crate::ir::Shape::Tuple(fs) = &a[0].ty().shape {
+                    fs.iter().map(|t| t.as_str().into()).collect()
+                } else if let Some(Schema::Tuple(fs)) =
+                    self.contract.schemas.get(a[0].ty().as_str())
+                {
+                    fs.clone()
+                } else {
+                    unreachable!()
+                };
                 let v = self.slot();
                 self.expr(&a[0])?;
                 self.push(I::LocalTee(v));
@@ -440,21 +419,9 @@ impl Lower<'_> {
             B::PlusSeconds => {
                 let (time, sum) = (self.slot(), self.slot());
                 self.expr(&a[0])?;
-                self.seq([
-                    I::LocalTee(time),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(6),
-                    I::I64Eq,
-                    I::If(BlockType::Result(I64)),
-                    I::LocalGet(time),
-                    I::I64Const(8),
-                    I::I64ShrU,
-                    I::Else,
-                    I::LocalGet(time),
-                ]);
-                self.host("obj_to_u64");
-                self.seq([I::End, I::LocalTee(time)]);
+                self.push(I::LocalSet(time));
+                self.unbox_word(time, false);
+                self.push(I::LocalTee(time));
                 self.expr(&a[1])?;
                 self.seq([
                     I::I64Const(32),
@@ -465,21 +432,7 @@ impl Lower<'_> {
                     I::I64LtU,
                 ]);
                 self.trap_if();
-                self.seq([
-                    I::LocalGet(sum),
-                    I::I64Const(1 << 56),
-                    I::I64LtU,
-                    I::If(BlockType::Result(I64)),
-                    I::LocalGet(sum),
-                    I::I64Const(8),
-                    I::I64Shl,
-                    I::I64Const(6),
-                    I::I64Or,
-                    I::Else,
-                    I::LocalGet(sum),
-                ]);
-                self.host("obj_from_u64");
-                self.push(I::End);
+                self.box_u64(sum);
             }
             B::Bytes => {
                 self.expr(&a[0])?;
@@ -552,6 +505,30 @@ impl Lower<'_> {
                 self.validate(e.ty());
                 self.push(I::LocalGet(v))
             }
+            B::Address | B::MuxedId => {
+                self.expr(&a[0])?;
+                let v = self.slot();
+                self.seq([
+                    I::LocalTee(v),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(78),
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                    I::LocalGet(v),
+                ]);
+                if op == B::Address {
+                    self.host("get_address_from_muxed_address");
+                    self.seq([I::Else, I::LocalGet(v)]);
+                } else {
+                    self.host("get_id_from_muxed_address");
+                    self.seq([I::Else, I::I64Const(2)]);
+                }
+                self.push(I::End);
+            }
+            B::SelfAddress => self.host("get_current_contract_address"),
+            B::LedgerSequence => self.host("get_ledger_sequence"),
+            B::MaxLiveUntilLedger => self.host("get_max_live_until_ledger"),
             B::Timestamp => self.host("get_ledger_timestamp"),
             B::Network => self.host("get_ledger_network_id"),
             B::Unit | B::VoidVal => self.push(I::I64Const(2)),
@@ -564,7 +541,7 @@ impl Lower<'_> {
             }
             B::Present | B::Optional => {
                 let name = a[0].op.trim_start_matches('#');
-                self.key(name, &a[0].args, e.at)?;
+                self.key(name, &a[0].args)?;
                 let k = self.slot();
                 self.push(I::LocalTee(k));
                 self.push(I::I64Const(self.contract.storage[name].class));
@@ -648,7 +625,6 @@ impl Lower<'_> {
                     I::LocalGet(acc),
                 ]);
             }
-            B::I32(v) => self.push(I::I64Const(((v as i64) << 32) | 5)),
             op => {
                 if matches!(op, B::Deploy | B::DeployedAddress) {
                     self.host("get_current_contract_address")
@@ -657,7 +633,7 @@ impl Lower<'_> {
                     self.expr(arg)?;
                 }
                 self.host(match op {
-                    B::Get | B::Project(_) => "vec_get",
+                    B::Get => "vec_get",
                     B::Poseidon => "poseidon_permutation",
                     B::Poseidon2 => "poseidon2_permutation",
                     B::BnFrAdd => "bn254_fr_add",
@@ -714,7 +690,7 @@ impl Lower<'_> {
                 if op == B::Contains {
                     self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U])
                 }
-                if matches!(op, B::Get | B::Project(_)) {
+                if op == B::Get {
                     let v = self.slot();
                     self.push(I::LocalTee(v));
                     self.validate(e.ty());

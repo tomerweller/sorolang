@@ -92,9 +92,8 @@ contract Backstop {
         return require last else trap
     }
     fn recent() -> bool {
-        let t = if present(last) { wide(last_time()) } else { 0i128 }
-        check wide(ledger_timestamp) >= 3600i128 else trap
-        return t >= wide(ledger_timestamp) - 3600i128
+        let t = if present(last) { last_time() } else { 0u64 }
+        return t >= ledger_timestamp - 3600u64
     }
     struct Filter { exclude: Address, list: Vec<Address> }
     view fn keep(f: Filter, pool: Address, i: u32) -> Filter {
@@ -149,7 +148,7 @@ contract Backstop {
         return amount
     }
     fn pending(pool: Address) -> RzEmissions {
-        return if present(accrued[pool]) { require accrued[pool] else trap } else { RzEmissions(accrued: 0i128, last_time: as_u64(0i128)) }
+        return if present(accrued[pool]) { require accrued[pool] else trap } else { RzEmissions(accrued: 0i128, last_time: 0u64) }
     }
     fn set_pending(pool: Address, data: RzEmissions) {
         write accrued[pool] = data
@@ -211,7 +210,7 @@ contract Backstop {
         let end = if ledger_timestamp > old.expiration { old.expiration } else { ledger_timestamp }
         let shares = p.shares - p.q4w
         check shares >= 0i128 else NegativeAmountError
-        return if old.last_time >= old.expiration || old.last_time == ledger_timestamp || wide(old.eps) == 0i128 || p.shares == 0i128 {
+        return if old.last_time >= old.expiration || old.last_time == ledger_timestamp || old.eps == 0u64 || p.shares == 0i128 {
             old
         } else { save_stream(pool, BackstopEmissionData(expiration: old.expiration, eps: old.eps, index: old.index +
             (if shares == 0i128 { 0i128 } else { (wide(end) - wide(old.last_time)) * wide(old.eps) * 10000000i128 / shares }), last_time: ledger_timestamp)) }
@@ -222,21 +221,20 @@ contract Backstop {
         call Token(token).approve(self, pool, allowed + portion, ledger_sequence + 2073600)
         set_pending(pool, RzEmissions(accrued: 0i128, last_time: ledger_timestamp))
         let data = if present(stream[pool]) { advance(pool, p) } else {
-            BackstopEmissionData(expiration: ledger_timestamp, eps: as_u64(0i128), index: 0i128, last_time: ledger_timestamp)
+            BackstopEmissionData(expiration: ledger_timestamp, eps: 0u64, index: 0i128, last_time: ledger_timestamp)
         }
         let left = if data.expiration > ledger_timestamp {
             wide(data.eps) * (wide(data.expiration) - wide(ledger_timestamp)) / 10000000i128
         } else { 0i128 }
         let eps = as_u64((amount + left) * 10000000i128 / 604800i128)
-        let saved = save_stream(pool, BackstopEmissionData(expiration: plus_seconds(ledger_timestamp, 604800), eps: eps, index: data.index, last_time: ledger_timestamp))
+        let saved = save_stream(pool, BackstopEmissionData(expiration: ledger_timestamp + 604800u64, eps: eps, index: data.index, last_time: ledger_timestamp))
     }
     pub fn gulp_emissions(pool: Address) -> i128 {
         renew()
         auth pool
         let p = balance(pool)
         let data = pending(pool)
-        check wide(ledger_timestamp) >= 86400i128 else trap
-        check wide(data.last_time) <= wide(ledger_timestamp) - 86400i128 else BadRequest
+        check data.last_time <= ledger_timestamp - 86400u64 else BadRequest
         let amount = data.accrued * 7000000i128 / 10000000i128
         let portion = data.accrued * 3000000i128 / 10000000i128
         if data.accrued > 0i128 { schedule(pool, p, amount, portion) }
@@ -274,8 +272,7 @@ contract Backstop {
         if amount > 0i128 { compound(pool, c.user, amount) }
         return c
     }
-    struct ContractContext { contract: Address, fn_name: Symbol, args: Vec<Val> }
-    struct SubContractInvocation { context: ContractContext, sub_invocations: Vec<Val> }
+    use "soro/invocation"
     fn convert(c: Claims, list: Vec<Address>, minimum: i128) -> i128 {
         let token = require blnd else trap
         let comet = backstop_token()
@@ -372,7 +369,7 @@ contract Backstop {
         let due = reward(pool_address, from, p, u, false)
         check u.shares >= amount else BalanceError
         check len(u.q4w) < 20 else TooManyQ4WEntries
-        let entry = Q4W(amount: amount, exp: plus_seconds(ledger_timestamp, 1468800))
+        let entry = Q4W(amount: amount, exp: ledger_timestamp + 1468800u64)
         save_user(pool_address, from, UserBalance(shares: u.shares - amount, q4w: push(u.q4w, entry)))
         save_pool(pool_address, PoolBalance(shares: p.shares, tokens: p.tokens, q4w: p.q4w + amount))
         emit(topics: ['queue_withdrawal', pool_address, from], data: tuple(amount, entry.exp))

@@ -12,9 +12,11 @@ contract Account {
     instance limits[Address]: i128 key 'SpendLimit'
 
     init(keys: Vec<Bytes32>) {
+        check len(keys) > 0 else NotEnoughSigners
         write count = fold(keys, 0, register)
     }
     fn register(n: u32, key: Bytes32, index: u32) -> u32 {
+        if present(signers[key]) { return n }
         write signers[key] = unit
         return n + 1
     }
@@ -23,6 +25,7 @@ contract Account {
         write limits[token] = limit
     }
     pub fn __check_auth(signature_payload: Bytes32, signatures: Vec<AccSignature>, auth_context: Vec<Val>) {
+        check len(signatures) > 0 else NotEnoughSigners
         let verified = fold(signatures, Verification(payload: signature_payload, signatures: signatures), verify)
         let all = len(verified.signatures) == (require count else trap)
         _ = if all { empty_map::<Address,i128>() } else { fold(auth_context, empty_map::<Address,i128>(), authorize) }
@@ -40,8 +43,9 @@ contract Account {
         check call_ctx.contract != self else NotEnoughSigners
         let method = call_ctx.fn_name
         let spend = method == 'transfer' || method == 'approve' || method == 'burn'
+        let arg = if method == 'burn' { 1 } else { 2 }
         return if spend && present(limits[call_ctx.contract]) {
-            charge(left, call_ctx.contract, decode::<i128>(get(call_ctx.args, 2)))
+            charge(left, call_ctx.contract, decode::<i128>(get(call_ctx.args, arg)))
         } else { left }
     }
     fn charge(left: Map<Address,i128>, token: Address, spent: i128) -> Map<Address,i128> {

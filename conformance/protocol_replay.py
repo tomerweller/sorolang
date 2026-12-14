@@ -1,15 +1,14 @@
 """Run the pinned SDK workspaces with the public contracts registered as Soro WASM."""
-import io
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 
-from protocols import PINS, REF, ROOT, ROWS, source
+from protocols import SUITES, inventory
+from upstream import REFERENCE as REF, ROOT, extract_archive
 
 
 def adapt(tree, suite, wasm):
@@ -30,9 +29,7 @@ def adapt(tree, suite, wasm):
 
     # SDK 20 contractimport! reads these paths relative to the crate manifest.
     legacy = tree / "target/wasm32-unknown-unknown"
-    for case, _, artifact in ROWS:
-        if not case.startswith("governor_"):
-            continue
+    for case, _, artifact in inventory(suite):
         dest = legacy / ("release" if case == "governor_subcall" else "optimized")
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wasm / f"{case}.wasm", dest / f"{artifact}.wasm")
@@ -56,11 +53,10 @@ def adapt(tree, suite, wasm):
 
 
 def replay(suite):
-    archive = subprocess.check_output(["git", "archive", PINS[suite][1]], cwd=source(suite))
+    REF.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=REF) as tmp:
         tree = Path(tmp)
-        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-            tar.extractall(tree, filter="data")
+        extract_archive(suite, tree)
         adapt(tree, suite, ROOT / "target/protocol-replay")
         env = dict(os.environ, CARGO_PROFILE_TEST_DEBUG="0",
                    CARGO_TARGET_DIR=str(REF / f"replay-build-{suite}"))
@@ -79,7 +75,10 @@ def replay(suite):
 
 
 if __name__ == "__main__":
+    suites = sys.argv[1:] or SUITES
+    for name in suites:
+        inventory(name)
     subprocess.run(["cargo", "test", "--locked", "--lib", "protocol_replay_wasms",
                     "--", "--ignored"], check=True, cwd=ROOT)
-    for name in sys.argv[1:] or PINS:
+    for name in suites:
         replay(name)

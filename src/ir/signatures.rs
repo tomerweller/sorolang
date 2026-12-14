@@ -3,7 +3,7 @@
 macro_rules! operations {
     ($($variant:ident => $name:literal),* $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum Builtin { $($variant,)* I32(i32), Project(usize) }
+        pub enum Builtin { $($variant,)* Project(usize) }
         impl Builtin {
             pub(super) const ALL: &'static [(&'static str, Self)] = &[$(($name, Self::$variant),)*];
             pub fn parse(name: &str) -> Option<Self> {
@@ -16,6 +16,7 @@ macro_rules! operations {
     };
 }
 operations! {
+    Address => "@address",
     AsU128 => "@as_u128",
     AsI128 => "@as_i128",
     AsU256 => "@as_u256",
@@ -80,6 +81,7 @@ operations! {
     Lookup => "@lookup",
     MulDiv => "@mul_div",
     MulRem => "@mul_rem",
+    MuxedId => "@muxed_id",
     None => "@none",
     Optional => "@optional",
     PlusSeconds => "@plus_seconds",
@@ -120,6 +122,9 @@ operations! {
     Timestamp => "ledger_timestamp",
     Network => "network_id",
     Unit => "unit",
+    SelfAddress => "self",
+    LedgerSequence => "ledger_sequence",
+    MaxLiveUntilLedger => "max_live_until_ledger",
 }
 use Builtin as B;
 
@@ -129,8 +134,17 @@ type Signature = (&'static [&'static str], &'static str, Option<&'static str>);
 
 pub(super) fn signature(op: B) -> Option<Signature> {
     let arithmetic = Some("trap:arithmetic");
+    let bounds = Some("trap:bounds");
+    let host = Some("trap:host");
     Some(match op {
-        B::BnFrInv => (&["u256"], "u256", None),
+        B::Address => (&["MuxedAddress"], "Address", None),
+        B::MuxedId => (&["MuxedAddress"], "Option<u64>", None),
+        B::Timestamp => (&[], "u64", Some("read:timestamp")),
+        B::Network => (&[], "Bytes32", Some("read:network")),
+        B::Unit => (&[], "Unit", None),
+        B::SelfAddress => (&[], "Address", None),
+        B::LedgerSequence | B::MaxLiveUntilLedger => (&[], "u32", Some("read:sequence")),
+        B::BnFrInv => (&["u256"], "u256", arithmetic),
         B::BnFrMul | B::BnFrSub | B::BnFrAdd => (&["u256", "u256"], "u256", None),
         B::BlsMds3 | B::BlsRounds3 | B::BnDiag4 | B::BnRounds4 => (&[], "Vec<Val>", None),
         B::Poseidon | B::Poseidon2 => (
@@ -145,10 +159,15 @@ pub(super) fn signature(op: B) -> Option<Signature> {
                 "Vec<Val>",
             ],
             "Vec<u256>",
-            None,
+            host,
         ),
         B::DelegatedSigners => (&[], "Vec<Address>", Some("read:delegates")),
         B::DelegateAuth => (&["Address"], "void", Some("delegate_auth")),
+        B::VerifySecp256r1 => (
+            &["Bytes65", "Bytes32", "Bytes64"],
+            "void",
+            Some("trap:signature"),
+        ),
         B::VerifyMlDsa65 => (
             &["Bytes1952", "Bytes32", "Bytes3309", "Bytes"],
             "void",
@@ -185,14 +204,14 @@ pub(super) fn signature(op: B) -> Option<Signature> {
         B::Sha256 | B::Keccak256 => (&["Bytes"], "Bytes32", None),
         B::Reverse => (&["Bytes"], "Bytes", None),
         B::Base64url32 => (&["Bytes32"], "Bytes", None),
-        B::ByteAt => (&["Bytes", "u32"], "u32", None),
-        B::SetByte => (&["Bytes", "u32", "u32"], "Bytes", None),
-        B::FromBe => (&["Bytes"], "u256", None),
+        B::ByteAt => (&["Bytes", "u32"], "u32", bounds),
+        B::SetByte => (&["Bytes", "u32", "u32"], "Bytes", bounds),
+        B::FromBe => (&["Bytes"], "u256", Some("trap:decode")),
         B::ToBe => (&["u256"], "Bytes", None),
         B::WrappingAdd => (&["u256", "u256"], "u256", None),
-        B::BlsHashG2 => (&["Bytes", "Bytes"], "Bytes192", None),
-        B::BlsPairing => (&["Vec<Bytes96>", "Vec<Bytes192>"], "bool", None),
-        B::BnPairing => (&["Vec<Bytes64>", "Vec<Bytes128>"], "bool", None),
+        B::BlsHashG2 => (&["Bytes", "Bytes"], "Bytes192", host),
+        B::BlsPairing => (&["Vec<Bytes96>", "Vec<Bytes192>"], "bool", host),
+        B::BnPairing => (&["Vec<Bytes64>", "Vec<Bytes128>"], "bool", host),
         B::Upgrade => (&["Bytes32"], "void", Some("upgrade")),
         B::Strkey => (&["Address"], "String", None),
         B::Concat => (&["Bytes", "Bytes"], "Bytes", None),

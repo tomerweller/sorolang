@@ -1,11 +1,11 @@
 """Fetch the official optimized Blend v2.0.0 release artifacts, never rebuild HEAD."""
 from hashlib import sha256
-from pathlib import Path
 from urllib.request import urlopen
 
-out = Path("target/reference")
+from upstream import PINS, REFERENCE as out
+
 out.mkdir(parents=True, exist_ok=True)
-base = "https://github.com/blend-capital/blend-contracts-v2/releases/download"
+base = f"https://github.com/{PINS['blend'][0]}/releases/download"
 for name, digest in {
     "pool-factory": "31328050548831f63d2b72e37bcfd0bb7371b7907135755dbe09ed434d755ca9",
     "pool": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",

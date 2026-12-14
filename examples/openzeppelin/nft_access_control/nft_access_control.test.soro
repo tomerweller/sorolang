@@ -25,6 +25,30 @@ test "examples/nft-access-control::test::admin_transfer_works" {
     assert grant_role(env::address(4), 'minter', env::address(3)) == unit
 }
 
+test "local::token URI includes zero and all ten digits of the largest ID" {
+    env::mock_auth()
+    let admin = env::address(1)
+    let minter = env::address(2)
+    assert env::init("uri/", "Token", "TKN", admin) == unit
+    assert grant_role(minter, 'minter', admin) == unit
+    assert mint(minter, 0, minter) == unit
+    assert token_uri(0) == "uri/0"
+    assert mint(minter, 4294967295, minter) == unit
+    assert token_uri(4294967295) == "uri/4294967295"
+}
+
+test "local::removing the last member preserves the order of other roles" {
+    env::mock_auth()
+    let admin = env::address(1)
+    let member = env::address(2)
+    assert env::init("uri", "Token", "TKN", admin) == unit
+    assert grant_role(member, 'first', admin) == unit
+    assert grant_role(member, 'middle', admin) == unit
+    assert grant_role(member, 'last', admin) == unit
+    assert revoke_role(member, 'middle', admin) == unit
+    assert get_existing_roles() == env::vec('first', 'last')
+}
+
 test "examples/nft-access-control::test::burner_admin_can_revoke_role" {
     env::mock_auth()
     assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit

@@ -39,13 +39,14 @@ def permute (v2 : Bool) (xs : List Int) (field : String) (width degree fullRound
     | "BN254" => some bn
     | "BLS12_381" => some bls
     | _ => none
-  guard (width == xs.length && width > 0 && degree == 5 && fullRounds % 2 == 0)
+  guard (width == xs.length && width > 0 && degree == 5 && fullRounds ≥ 0 && partialRounds ≥ 0 && fullRounds % 2 == 0)
   guard (fullRounds + partialRounds == constants.length && params.length == xs.length)
   let rounds ← matrix constants
   let m ← if v2 then some [] else matrix params
   let diag ← if v2 then params.mapM scalar else some []
   guard (m.all (fun row => row.length == xs.length))
   guard (!v2 || [2,3,4,8,12,16,20,24].contains xs.length)
+  let xs := xs.map (· % p)
   let mut state := if v2 then mix p xs else xs
   for (rc,i) in rounds.zipIdx do
     let middle := fullRounds/2 ≤ (i : Int) && (i : Int) < fullRounds/2 + partialRounds

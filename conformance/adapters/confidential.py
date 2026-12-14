@@ -1,5 +1,6 @@
 """Replay the confidential package's token and compliance test hosts."""
 import re
+import subprocess
 
 
 def confidential_tests(tree, src, root, run):
@@ -65,4 +66,4 @@ def confidential_tests(tree, src, root, run):
     path.write_text(text + bindings + "\n#[contract] struct Frame;\n")
     return run("cargo", "test", "--locked", "--manifest-path", package / "Cargo.toml",
                "--lib", "--", "test::", "compliance::test::", "--include-ignored", "--skip", "auditor::",
-               "--skip", "verifier::", stdout=-1).stdout
+               "--skip", "verifier::", stdout=subprocess.PIPE).stdout

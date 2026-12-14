@@ -8,8 +8,8 @@ import sys
 
 from upstream import ROOT as project, STELLAR_MODULES, source_tree, source_size, rust_sources
 
-os.chdir(project)
 src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
+os.chdir(project)
 env = dict(os.environ, SORO_DIFFERENTIAL="1")
 test = subprocess.run(
     ["cargo", "test", "--locked", "--test", "conformance", "--", "--show-output"],

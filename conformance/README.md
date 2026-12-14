@@ -8,16 +8,15 @@ From the repository root, with Python 3.11+, Git, Stellar CLI 30.0.1, wasm-tools
 python3 conformance/build.py
 python3 conformance/report.py
 python3 conformance/blend.py
-git clone --depth=1 --branch v2.0.0 https://github.com/blend-capital/blend-contracts-v2.git target/reference/blend-v2
 python3 conformance/replay.py > target/replay.log
 python3 conformance/status.py target/replay.log
 ```
 
-Run from a fresh checkout, stopping on any error. Skip the clone if the pinned
-Blend checkout already exists. The build caches SDK artifacts under
-`target/reference/`. To reuse local [pinned sources](upstream.py), pass the
-Stellar directory to `build.py` and set `STELLAR_SOURCE`, `OZ_SOURCE` and
-`BLEND_SOURCE` for reporting and replay.
+Run from a fresh checkout, stopping on any error. The scripts fetch missing
+[pinned checkouts](upstream.py) and cache artifacts under `target/reference/`.
+To reuse local checkouts, set `STELLAR_SOURCE`, `OZ_SOURCE` and `BLEND_SOURCE`
+to clean Git working trees at the exact pinned revisions. `blend.py` downloads
+published binaries; `status.py` uses the Blend checkout for source counts.
 
 Review and commit the generated files together:
 
@@ -115,7 +114,7 @@ machine for more consistent results.
 
 ## Soroswap and Aquarius
 
-Build the pinned Rust contracts with Rust 1.95.0 and `wasm32v1-none`, then
+Use the [comparison toolchain](#refresh-the-comparison), including `wasm-tools` for validation. Build the pinned Rust contracts, then
 run the comparisons from the repository root:
 
 ```sh
@@ -125,7 +124,7 @@ cargo test --locked --lib amm_invocations -- --ignored --nocapture
 ```
 
 The [inventory](amm-tests.txt) lists the case, Soro example and Rust artifact.
-The builder caches release WASMs by source revision, inventory and build script.
+The builder caches release WASMs by source revision, tool versions, inventory and build script.
 It supplies legacy import filenames, caps lints for old SDK macros and makes
 the Aquarius upgrade `DataKey` private to avoid a duplicate spec export.
 
@@ -145,7 +144,7 @@ use different dependency binaries and compare observable behavior separately.
 
 ## Reflector and Soroban Governor
 
-The [reference builder](protocols.py) pins Reflector 7.1.0 and Soroban
+The [source inventory](upstream.py) pins Reflector 7.1.0 and Soroban
 Governor 1.1.1. The [inventory](protocol-tests.txt) includes Pulse, Beam,
 Governor, bonding, SEP-41 and clawback Votes, and a nested-call fixture.
 Use the same tools as above:
@@ -238,7 +237,7 @@ SDK-only checks and newly generated property-test inputs.
 Run `python3 conformance/replay.py` with the same tools, or pass `stellar` or
 `oz` for just one suite. Pass `--rebuild-reference` to force rebuilding cached
 upstream reference WASMs (`build.py` and `correctness/generate.py` accept `--force`). `STELLAR_SOURCE` and `OZ_SOURCE` can point to local
-Git clones containing the pinned revisions. The runner extracts clean archives,
+clean Git checkouts at the pinned revisions. The runner extracts clean archives,
 builds each optimized Rust reference, checks the Soro size ceiling, then runs
 the original Rust clients and tests with Soro WASM registrations and imports.
 The [package adapters](adapters/) and the replay driver work in a disposable

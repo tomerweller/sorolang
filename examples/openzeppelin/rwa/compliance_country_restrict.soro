@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/compliance-country-restrict
 contract CountryRestrict {
-    module roles = "openzeppelin/access"()
-    policy roles {
-        always: has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin,
-            grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin
-    }
-    export AccessControl from roles
+    use "openzeppelin/access_control"
     module countries = "openzeppelin/countries"()
     policy countries {
         always: get_compliance_address, set_controller, set_registry, is_country_allowed, is_country_restricted,

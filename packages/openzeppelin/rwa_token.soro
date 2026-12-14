@@ -136,16 +136,14 @@
         manager(operator)
         destroy(user_address, amount)
     }
-    fn plain(from: Address, to: Address, amount: i128) {
-        emit(topics: ['transfer', from, to], data: amount)
-    }
-    fn muxed(from: Address, to: Address, amount: i128, id: Option<u64>) {
-        emit(topics: ['transfer', from, to], data: Payment(amount: amount, to_muxed_id: id))
-    }
     fn move(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, spender: Option<Address>, id: Option<u64>) {
         token.move_authorized(from.address, to.address, amount, spender)
         call Compliance(compliance()).transferred(from, to, amount, kind, self)
-        if !is_some(id) { plain(from.address, to.address, amount) } else { muxed(from.address, to.address, amount, id) }
+        if is_some(id) {
+            emit(topics: ['transfer', from.address, to.address], data: Payment(amount: amount, to_muxed_id: id))
+        } else {
+            emit(topics: ['transfer', from.address, to.address], data: amount)
+        }
     }
     fn standard(from: Address, to: Address, amount: i128, spender: Option<Address>, batch: bool, id: Option<u64>) {
         let src = snapshot(from)

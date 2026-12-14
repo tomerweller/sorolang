@@ -18,12 +18,12 @@ helpers! {
     vec("…"), tuple("…"), map("'key', value, …"), get("items, i"), len("items"),
     unordered("items"), fails("call(…)"), error("n"), try_call("'method', …"),
     collect("n, i, expression"), sample_i128("seed, index"),
-    mock_auth(""), no_auth(""), auth_entries("hex(…), …"), auths(""), events(""),
+    mock_auth(""), no_auth(""), auth_entries("entry_bytes, …"), auths(""), events(""),
     debug(""), logs(""), diagnostic("\"text\""),
     store("kind, key, value"), erase("kind, key"), has("kind, key"), read("kind, key"),
     entry_bytes("key"), ledger("sequence, timestamp"), ttl_limits("persistent, temporary, maximum"),
     ttl("", "kind, key"), resources("field"), unlimited(""), reset(""),
-    mock("id, 'method', vec(args…), result"), init("args…"), init_at("id, args…"),
+    mock("id, 'method', args_vec, result"), init("args…"), init_at("id, args…"),
     target("id"), deploy("id, \"other.soro\", args…"), invoke_at("id, 'method', args…"),
     wasm_hash("\"other.soro\""), asset("bytes", "bytes, flags"),
 }
@@ -49,13 +49,23 @@ fn err(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
 }
 fn hex(text: &str) -> Result<Vec<u8>> {
-    if !text.is_ascii() || !text.len().is_multiple_of(2) {
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("invalid hex".into());
     }
     (0..text.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(err))
         .collect()
+}
+fn reserved_var(name: &str) -> bool {
+    matches!(name, "true" | "false" | "unit" | "self")
+}
+fn instance_key(id: &ContractId) -> Rc<LedgerKey> {
+    Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
+        contract: ScAddress::Contract(id.clone()),
+        key: ScVal::LedgerKeyContractInstance,
+        durability: ContractDataDurability::Persistent,
+    }))
 }
 fn address(id: &ContractId) -> ScVal {
     ScVal::Address(ScAddress::Contract(id.clone()))
@@ -143,6 +153,13 @@ impl ContractFunctionSet for Mock {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CallMode {
+    Normal,
+    ExpectFail,
+    Try,
+}
+
 struct Test<'a> {
     #[cfg(test)]
     calls: Vec<meter::Call>,
@@ -156,8 +173,38 @@ struct Test<'a> {
     current: ContractId,
     deployed: bool,
     events: Vec<ScVal>,
+    resources: Option<soroban_env_host::InvocationResources>,
 }
-impl Test<'_> {
+impl<'a> Test<'a> {
+    fn new(
+        wasm: &'a [u8],
+        schema: &'a syntax::Contract,
+        root: &'a Path,
+        protocol: u32,
+    ) -> Result<Self> {
+        Ok(Self {
+            #[cfg(test)]
+            calls: vec![],
+            h: fresh()?,
+            protocol,
+            root,
+            wasm,
+            schema,
+            current: contract([0xff; 32]),
+            vars: BTreeMap::new(),
+            mocks: BTreeMap::new(),
+            deployed: false,
+            events: vec![],
+            resources: None,
+        })
+    }
+    fn has_instance(&self, id: &ContractId) -> Result<bool> {
+        Ok(self
+            .h
+            .get_ledger_entry(&instance_key(id))
+            .map_err(err)?
+            .is_some())
+    }
     fn install(
         &self,
         id: &ContractId,
@@ -171,26 +218,21 @@ impl Test<'_> {
         let mut bytes = [0; 32];
         h.bytes_copy_to_slice(hash, 0.into(), &mut bytes)
             .map_err(err)?;
-        let key = LedgerKeyContractData {
-            contract: ScAddress::Contract(id.clone()),
-            key: ScVal::LedgerKeyContractInstance,
-            durability: ContractDataDurability::Persistent,
-        };
+        let key = instance_key(id);
         let entry = LedgerEntry {
             ext: LedgerEntryExt::V0,
             last_modified_ledger_seq: 0,
             data: LedgerEntryData::ContractData(ContractDataEntry {
                 ext: ExtensionPoint::V0,
-                contract: key.contract.clone(),
-                key: key.key.clone(),
-                durability: key.durability,
+                contract: ScAddress::Contract(id.clone()),
+                key: ScVal::LedgerKeyContractInstance,
+                durability: ContractDataDurability::Persistent,
                 val: ScVal::ContractInstance(ScContractInstance {
                     executable: ContractExecutable::Wasm(Hash(bytes)),
                     storage: None,
                 }),
             }),
         };
-        let key = Rc::new(LedgerKey::ContractData(key));
         let old = h.get_ledger_entry(&key).map_err(err)?;
         let args = values(h, args)?;
         let ttl = h
@@ -219,7 +261,7 @@ impl Test<'_> {
         id: &ContractId,
         name: &str,
         args: &[ScVal],
-        catch: bool,
+        mode: CallMode,
     ) -> Result<ScVal> {
         let h = &self.h;
         #[cfg(test)]
@@ -239,6 +281,11 @@ impl Test<'_> {
                 h.call(target, Symbol::try_from_val(h, &name).map_err(err)?, args)
             }
         };
+        self.resources = if name == "__constructor" {
+            None
+        } else {
+            h.get_last_invocation_resources()
+        };
         self.events.clear();
         for e in h.get_contract_events().map_err(err)?.0 {
             if e.failed_call || e.event.type_ != ContractEventType::Contract {
@@ -257,9 +304,7 @@ impl Test<'_> {
             let cpu = if name == "__constructor" {
                 0
             } else {
-                h.get_last_invocation_resources()
-                    .ok_or("missing meter")?
-                    .instructions
+                self.resources.as_ref().ok_or("missing meter")?.instructions
             };
             let after = meter::snapshot(h, id)?;
             if result.is_err()
@@ -292,16 +337,21 @@ impl Test<'_> {
                 cpu,
             });
         }
-        match result {
-            Err(e) if catch => ScVal::try_from_val(h, &Val::from(e.error)).map_err(err),
-            Err(e) => Err(format!("{name}: {:?}", e.error)),
-            Ok(_) if catch => Err(format!("{name} succeeded, expected failure")),
-            Ok(v) => ScVal::try_from_val(h, &v).map_err(err),
+        match (result, mode) {
+            (Err(e), CallMode::ExpectFail | CallMode::Try) => {
+                ScVal::try_from_val(h, &Val::from(e.error)).map_err(err)
+            }
+            (Err(e), CallMode::Normal) => Err(format!("{name}: {:?}", e.error)),
+            (Ok(_), CallMode::ExpectFail) => Err(format!("{name} succeeded, expected failure")),
+            (Ok(v), CallMode::Normal | CallMode::Try) => ScVal::try_from_val(h, &v).map_err(err),
         }
     }
     fn step(&mut self, s: &Expr) -> Result<()> {
         let e = &s.args[0];
         if let Some(index) = s.op.strip_prefix("for:") {
+            if reserved_var(index) || self.vars.contains_key(index) {
+                return Err(format!("duplicate or reserved binding {index}"));
+            }
             let ScVal::U32(n @ 1..=10000) = self.eval(e, false)? else {
                 return Err("test loop count must be 1..10000".into());
             };
@@ -329,8 +379,8 @@ impl Test<'_> {
         }
         let v = self.eval(e, false)?;
         if let Some(name) = s.op.strip_prefix("let:") {
-            if self.vars.insert(name.into(), v).is_some() {
-                return Err(format!("duplicate binding {name}"));
+            if reserved_var(name) || self.vars.insert(name.into(), v).is_some() {
+                return Err(format!("duplicate or reserved binding {name}"));
             }
         } else if s.op == "assert" && v != ScVal::Bool(true) {
             return Err(format!("assertion failed: {v:?}"));
@@ -426,24 +476,10 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
                 .get(&key)
                 .ok_or_else(|| format!("unknown fixture {key}"))?,
         };
-        let h = fresh()?;
-        let mut t = Test {
-            #[cfg(test)]
-            calls: vec![],
-            h,
-            protocol,
-            root,
-            wasm: &wasm.wasm,
-            schema: &wasm.schema,
-            current: contract([0xff; 32]),
-            vars: BTreeMap::new(),
-            mocks: BTreeMap::new(),
-            deployed: false,
-            events: vec![],
-        };
+        let mut t = Test::new(&wasm.wasm, &wasm.schema, root, protocol)?;
         let result = checks.iter().try_for_each(|s| {
-            t.step(s)
-                .map_err(|e| format!("{name} line {}: {e}", src[..s.at].lines().count()))
+            let line = src[..s.at].bytes().filter(|&b| b == b'\n').count() + 1;
+            t.step(s).map_err(|e| format!("{name} line {line}: {e}"))
         });
         if let Err(e) = result {
             errors.push(e);

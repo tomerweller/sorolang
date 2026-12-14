@@ -76,8 +76,8 @@ contract StableSwap {
     }
     pub fn ramp_a(admin: Address, future_a: u128, future_time: u64) {
         operate(admin)
-        check ledger_timestamp >= plus_seconds(require start_time else trap,86400) else RampTooEarly
-        check future_time >= plus_seconds(ledger_timestamp,86400) else RampTooShort
+        check ledger_timestamp >= (require start_time else trap) + 86400u64 else RampTooEarly
+        check future_time >= ledger_timestamp + 86400u64 else RampTooShort
         check future_a > 0u128 && future_a < 1000000u128 else RampOverMax
         let old = a()
         check future_a <= old*10u128 && future_a*10u128 >= old else RampTooFast
@@ -96,7 +96,7 @@ contract StableSwap {
         operate(admin)
         check read_or(fee_end,0u64) == 0u64 else AnotherActionActive
         check new_fee < 10000 else FeeOutOfBounds
-        write fee_end = plus_seconds(ledger_timestamp,259200)
+        write fee_end = ledger_timestamp + 259200u64
         write next_fee = new_fee
         emit(topics: ['commit_new_fee'],data: vec(new_fee))
     }

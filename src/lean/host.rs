@@ -111,7 +111,7 @@ impl Emitter<'_> {
             convert(format!("s.invoke p0 {} {call_args}", quoted(method)))
         } else {
             match name {
-                "deploy" => {
+                "host::deploy" => {
                     self.assumptions.insert("lifecycle: uploaded code, network ID, deployer StrKey and constructor model".into());
                     let vs = observe(self.c, typ(&e.args[2]), "p2");
                     format!(

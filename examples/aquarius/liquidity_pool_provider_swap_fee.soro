@@ -5,8 +5,7 @@ contract ProviderSwapFee {
         fn swap_chained(user: Address, swaps_chain: Vec<Tuple<Vec<Address>,Bytes32,Address>>, token_in: Address, in_amount: u128, out_min: u128) -> u128
         fn swap_chained_strict_receive(user: Address, swaps_chain: Vec<Tuple<Vec<Address>,Bytes32,Address>>, token_in: Address, out_amount: u128, in_max: u128) -> u128
     }
-    struct ContractContext { contract: Address, fn_name: Symbol, args: Vec<Val> }
-    struct SubContractInvocation { context: ContractContext, sub_invocations: Vec<Val> }
+    use "soro/invocation"
     instance route: Address key ['Router']
     instance account: Address key ['Operator']
     instance destination: Address key ['FeeDestination']

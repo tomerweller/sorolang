@@ -42,8 +42,7 @@ pub fn swap(user: Address, tokens: Vec<Address>, token_in: Address, token_out: A
     emit(topics: ['swap',tokens,user],data: tuple(pool,token_in,token_out,in_amount,out))
     return out
 }
-struct ContractContext { contract: Address, fn_name: Symbol, args: Vec<Val> }
-struct SubContractInvocation { context: ContractContext, sub_invocations: Vec<Val> }
+use "soro/invocation"
 struct Route { user: Address, token: Address, amount: u128, limit: u128, length: u32, required: Vec<u128> }
 fn hop(r: Route, step: Tuple<Vec<Address>,Bytes32,Address>, i: u32) -> Route {
     let tokens = get(step,0)

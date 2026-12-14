@@ -4,7 +4,7 @@ impl Lower<'_> {
     pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) -> Result<()> {
         let f = &self.contract.interfaces[&e.op];
         self.expr(&e.args[0])?;
-        self.symbol(&f.name, e.at)?;
+        self.symbol(&f.name);
         self.host("vec_new");
         for arg in &e.args[1..] {
             self.expr(arg)?;
@@ -55,21 +55,20 @@ impl Lower<'_> {
             I::I32Eq,
             I::If(BlockType::Result(I64)),
         ]);
-        let variant = |lower: &mut Self, name: &str| -> Result<()> {
+        let variant = |lower: &mut Self, name: &str| {
             if immediate_match {
                 let index = lower.contract.enums["Outcome"]
                     .iter()
                     .position(|n| n == name)
                     .unwrap();
                 lower.push(I::I64Const(index as i64));
-                Ok(())
             } else {
-                lower.symbol(name, e.at)
+                lower.symbol(name);
             }
         };
-        variant(self, "ContractError")?;
+        variant(self, "ContractError");
         self.push(I::Else);
-        variant(self, "InvokeError")?;
+        variant(self, "InvokeError");
         self.seq([
             I::End,
             I::Else,
@@ -78,9 +77,9 @@ impl Lower<'_> {
             I::I64Eq,
             I::If(BlockType::Result(I64)),
         ]);
-        variant(self, "Ok")?;
+        variant(self, "Ok");
         self.push(I::Else);
-        variant(self, "DecodeError")?;
+        variant(self, "DecodeError");
         self.seq([I::End, I::End]);
         if !immediate_match {
             self.host("vec_push_back");

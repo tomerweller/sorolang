@@ -684,8 +684,8 @@ fn union_match_checks_exhaustiveness_and_payload_shape() {
     }";
     for invalid in [
         src.replace(", Value(n) => n", ""),
-        src.replace("Value(n)", "Value(n, m)"),
-        src.replace("Value(n)", "Value(x)"),
+        src.replacen("Value(n)", "Value(n, m)", 1),
+        src.replacen("Value(n)", "Value(x)", 1),
         src.replace("Empty => 0", "Empty => n"),
         src.replace("Empty => 0", "Empty(n) => n"),
         src.replace("union U", "union Outcome"),
@@ -946,5 +946,109 @@ fn reports_source_errors() {
         ))
         .unwrap_err();
         assert!(msg.starts_with("2:") && msg.contains(err), "{msg}");
+    }
+}
+
+#[test]
+fn symbol_ordering_unit_comparisons_empty_string_and_tuple_enum_validation() {
+    // Empty string literal with no other literals must still emit WASM memory.
+    let empty = Contract::new(r#"contract Empty { pub view fn s() -> String { return "" } }"#);
+    assert!(empty.call("s", &[]).is_ok());
+
+    // SymbolSmall ordering matches Soroban ASCII lexicographical order, Unit comparisons work,
+    // local shadowing an enum reads the record field, and else-if postfix `.field` binds outside.
+    let src = r#"contract Audit {
+        enum Color { Red, Blue }
+        struct Paint { Red: Color, v: u32 }
+        struct Pair(u32, bool)
+        pub view fn sym_lt(a: Symbol, b: Symbol) -> bool { return a < b }
+        pub view fn unit_eq() -> bool { return unit == unit && !(unit < unit) && unit <= unit }
+        pub view fn shadow(Color: Paint) -> Color { return Color.Red }
+        pub view fn else_if_field(a: bool, b: bool) -> u32 {
+            return if a { Paint(Red: Color.Red, v: 1) }
+                else if b { Paint(Red: Color.Blue, v: 2) }
+                else { Paint(Red: Color.Red, v: 3) }.v
+        }
+        pub view fn first(p: Pair) -> u32 { return get(p, 0) }
+        pub view fn tag(c: Color) -> u32 { return match c { Red => 1, Blue => 2 } }
+        pub fn scoped_auth(who: Address, n: i32) {
+            auth who for (n, -1i32, true, 'ok', "hi")
+        }
+    }"#;
+    let c = Contract::new(src);
+    let pairs = [
+        ("", "a"),
+        ("a", "aa"),
+        ("b", "aa"),
+        ("_", "0"),
+        ("_", "A"),
+        ("_", "a"),
+        ("0", "A"),
+        ("Z", "_"),
+        ("b", "long_symbol_name"),
+        ("long_symbol_name", "z"),
+        ("abc", "abc"),
+    ];
+    for (x, y) in pairs {
+        let sx = Symbol::try_from_val(&c.0, &x).unwrap().into();
+        let sy = Symbol::try_from_val(&c.0, &y).unwrap().into();
+        let got = bool::try_from_val(&c.0, &c.call("sym_lt", &[sx, sy]).unwrap()).unwrap();
+        assert_eq!(got, x < y, "{x:?} < {y:?}");
+    }
+    assert!(bool::try_from_val(&c.0, &c.call("unit_eq", &[]).unwrap()).unwrap());
+    assert_eq!(c.number("else_if_field", &[true.into(), false.into()]), 1);
+    assert_eq!(c.number("else_if_field", &[false.into(), true.into()]), 2);
+    assert_eq!(c.number("else_if_field", &[false.into(), false.into()]), 3);
+    let blue =
+        c.0.vec_new_from_slice(&[Symbol::try_from_val(&c.0, &"Blue").unwrap().into()])
+            .unwrap();
+    let vals = vec![blue.into(), 9u32.into()];
+    let paint = c.0.map_new_from_slices(&["Red", "v"], &vals).unwrap();
+    let shadowed = c.call("shadow", &[paint.into()]).unwrap();
+    assert_eq!(c.number("tag", &[shadowed]), 2);
+
+    // Named tuple struct projection must validate arity and sibling field types.
+    let good_pair = c.0.vec_new_from_slice(&[7u32.into(), true.into()]).unwrap();
+    assert_eq!(c.number("first", &[good_pair.into()]), 7);
+    let bad_len =
+        c.0.vec_new_from_slice(&[7u32.into(), true.into(), 9u32.into()])
+            .unwrap();
+    assert!(c.call("first", &[bad_len.into()]).is_err());
+    let bad_sibling =
+        c.0.vec_new_from_slice(&[7u32.into(), 99u32.into()])
+            .unwrap();
+    assert!(c.call("first", &[bad_sibling.into()]).is_err());
+
+    // Unit enum match must reject extra vector elements.
+    let bad_enum =
+        c.0.vec_new_from_slice(&[
+            Symbol::try_from_val(&c.0, &"Red").unwrap().into(),
+            1u32.into(),
+        ])
+        .unwrap();
+    assert!(c.call("tag", &[bad_enum.into()]).is_err());
+
+    // Negative compiler checks for audit fixes.
+    for invalid in [
+        "contract C { instance x: Option<u32>; pub view fn f() -> Option<Option<u32>> { return optional(x) } }",
+        "contract C { instance x: Unit; pub view fn f() -> Option<Unit> { return optional(x) } }",
+        "contract C { fn g() {} pub view fn f() -> bool { return g() == g() } }",
+        "contract C { pub view fn f(a: Val, b: Val) -> bool { return a < b } }",
+        "contract C { fn g() {} pub fn f() { emit(topics: [g()]) } }",
+        "contract C { fn g() {} pub fn f() { log(\"m\", g()) } }",
+        "contract C { fn g() {} pub view fn f() -> Bytes { return to_xdr(g()) } }",
+        "contract C { pub view fn f() -> Bytes1 { return hex(\"\\\"ff\\\"\") } }",
+        "contract C { struct Vec { x: u32 } pub view fn f() -> u32 { return 1 } }",
+        "contract C { struct Option { x: u32 } pub view fn f() -> u32 { return 1 } }",
+        "contract C { struct Tuple { x: u32 } pub view fn f() -> u32 { return 1 } }",
+        "contract C { pub view fn f() -> u32 { return 0_x10 } }",
+        "contract C { pub view fn f() -> u32 { return 1_u_3_2 } }",
+        "contract C { pub view fn f() -> Symbol { return 'bad-sym!' } }",
+        "contract C { init view () {} pub view fn f() -> u32 { return 1 } }",
+        "contract C { group G { missing } pub view fn f() -> u32 { return 1 } }",
+        "contract C { pub fn f() { emit(topics: ) } }",
+        "contract C { union U { Big(u32,u32,u32,u32,u32,u32,u32,u32,u32,u32,u32,u32,u32) } pub view fn f(u: U) -> u32 { return 0 } }",
+    ] {
+        assert!(soro::compile(invalid).is_err(), "{invalid}");
     }
 }

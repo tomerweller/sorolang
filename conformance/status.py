@@ -21,19 +21,27 @@ def blend():
         ["cargo", "test", "--locked", "--test", "correctness", "blend::", "--",
          "--ignored", "--nocapture", "--test-threads=1"],
         env=dict(os.environ, SORO_TRACE_METER="1"), text=True)
+    labels = {"factory_parity": "factory", "pool_setup": "pool", "backstop_lifecycle": "backstop"}
     traces = {}
+    name = None
     for line in log.splitlines():
-        match = re.search(r"blend::(\w+?)_\w+ .*BLEND_SIZE,(\d+),(\d+)", line)
+        test = re.search(r"\bblend::(\w+)", line)
+        if test:
+            name = labels.get(test[1])
+        match = re.search(r"BLEND_SIZE,(\d+),(\d+)", line)
         if match:
-            name = match[1]
+            if name is None or name in traces:
+                raise SystemExit(f"Unexpected Blend size: {line}")
             traces[name] = {}
             contract("blend/" + name, [Path(f"examples/blend/{name}.soro")],
                      root / ("pool-factory" if name == "factory" else name),
-                     [int(match[2]), int(match[3])])
+                     [int(match[1]), int(match[2])])
         if line.startswith("TRACE_METER,"):
+            if name not in traces:
+                raise SystemExit(f"Unexpected Blend trace: {line}")
             _, digest, op, ok, instructions, mem = line.split(",")
             traces[name].setdefault(digest, []).append((op, ok, int(instructions), int(mem)))
-    if set(traces) != {"factory", "pool", "backstop"}:
+    if set(traces) != set(labels.values()):
         raise SystemExit("Incomplete Blend measurements")
     for name, implementations in traces.items():
         rust, soro = implementations.values()
@@ -70,16 +78,16 @@ def native_calls():
         calls[f"{key} {test}"] = pair
         if key not in worst or pair[0] * worst[key][1] > worst[key][0] * pair[1]:
             worst[key] = pair
-    if len(calls) < 3395 or f"Measured {len(calls)} calls, 0 regressions" not in run.stdout:
+    if len(calls) < 3596 or f"Measured {len(calls)} calls, 0 regressions" not in run.stdout:
         raise SystemExit("Incomplete paired native test measurements")
     print("Native calls", len(calls), "entry points", len(worst))
     return calls, worst
 
 
-os.chdir(ROOT)
 modules, counts, cpu, memory = {}, {}, {}, {}
 sizes = {case: [int(a), int(b)] for case, a, b in re.findall(
     r"^SIZE (\S+) (\d+) (\d+)$", Path(sys.argv[1]).read_text(), re.M)}
+os.chdir(ROOT)
 for key in REPOS:
     repo = ensure_source(key)
     for line in Path(f"conformance/{key}-tests.txt").read_text().splitlines():

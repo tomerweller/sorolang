@@ -42,19 +42,18 @@ pub fn set_reward_boost_config(admin: Address, reward_boost_token: Address, rewa
 // have fixed length; higher levels grow one cell at a time.
 view fn pad(v: Vec<u128>, i: u32) -> Vec<u128> { return push(v,0u128) }
 struct Update { block: i128, delta: u128, limit: i128 }
+view fn more_levels(u: Update, level: u32) -> bool { return u.limit > 0i128 }
 fn add_cell(u: Update, level: u32) -> Update {
-    if u.limit > 0i128 {
-        let page = u.block/100i128
-        let slot = as_u32(u.block-page*100i128)
-        let id = as_u64(page)
-        let old = read_or(history[level,id],empty_vec::<u128>())
-        let cells = if level == 0 { repeat(100-len(old),old,pad) } else { old }
-        write history[level,id] = if slot == len(cells) { push(cells,u.delta) } else {
-            vec_set(cells,slot,get(cells,slot)+u.delta)
-        }
-        extend history[level,id](threshold: 2592000, to: 3110400)
+    let page = u.block/100i128
+    let slot = as_u32(u.block-page*100i128)
+    let id = as_u64(page)
+    let old = read_or(history[level,id],empty_vec::<u128>())
+    let cells = if level == 0 { repeat(100-len(old),old,pad) } else { old }
+    write history[level,id] = if slot == len(cells) { push(cells,u.delta) } else {
+        vec_set(cells,slot,get(cells,slot)+u.delta)
     }
-    return Update(block: u.block/100i128,limit: u.limit/100i128, ..u)
+    extend history[level,id](threshold: 2592000, to: 3110400)
+    return Update(block: page,limit: u.limit/100i128, ..u)
 }
 struct SliceSum { cells: Vec<u128>, start: u32, sum: u128 }
 view fn add_slot(s: SliceSum, i: u32) -> SliceSum {
@@ -67,25 +66,26 @@ view fn subtotal(level: u32, page: i128, first: i128, end: i128) -> u128 {
 // Sum the partial pages at either end of [first,end), carrying only
 // complete pages into the next level. A u64 has at most ten base-100 digits.
 struct Interval { first: i128, end: i128, sum: u128 }
+view fn nonempty(r: Interval, level: u32) -> bool { return r.first < r.end }
 view fn tally(r: Interval, level: u32) -> Interval {
     let a = r.first/100i128
     let b = r.end/100i128
     let lo = r.first-a*100i128
     let hi = r.end-b*100i128
-    let left = if r.first >= r.end || (lo == 0i128 && a != b) { 0u128 } else {
+    let left = if lo == 0i128 && a != b { 0u128 } else {
         subtotal(level,a,lo,if a == b { hi } else { 100i128 })
     }
-    let right = if a == b || hi == 0i128 || r.first >= r.end { 0u128 } else { subtotal(level,b,0i128,hi) }
+    let right = if a == b || hi == 0i128 { 0u128 } else { subtotal(level,b,0i128,hi) }
     return Interval(first: if lo == 0i128 { a } else { a+1i128 },end: b,sum: r.sum+left+right)
 }
 fn advance(now: u64, delta: u128) {
     let old = pool_now()
-    let n = plus_seconds(old.block,1)
+    let n = old.block + 1u64
     let total = read_or(weight,0u128)
     let reward_per_share = if total == 0u128 { 0u128 } else { ratio(delta,10000000000000000000000u128,total) }
     write pool_data = PoolReward(block: n,accumulated: old.accumulated+delta,last_time: now, ..old)
     let start = Update(block: wide(n),delta: reward_per_share,limit: (wide(n)+1i128)*100i128)
-    _ = repeat(if n < 99u64 { 2 } else { 11 },start,add_cell)
+    _ = repeat_while(11,start,more_levels,add_cell)
 }
 fn accrue() {
     if !present(weight) { write weight = get_total_shares() }
@@ -94,7 +94,7 @@ fn accrue() {
     let now = if end < ledger_timestamp { end } else { ledger_timestamp }
     let prev = pool_now().last_time
     if ledger_timestamp <= end || now > prev {
-        advance(now,as_u128(wide(now)-wide(prev))*config.tps)
+        advance(now,as_u128(wide(now-prev))*config.tps)
     }
 }
 pub fn set_rewards_config(admin: Address, expired_at: u64, tps: u128) {
@@ -118,9 +118,7 @@ fn checkpoint(user: Address, shares: u128) {
     if !present(accounts[user]) || old.pool_accumulated != pool.accumulated {
         let balance = read_or(weights[user],shares)
         let interval = Interval(first: wide(old.last_block)+1i128,end: wide(pool.block)+1i128,sum: 0u128)
-        let delta = if balance == 0u128 || old.last_block == pool.block { 0u128 } else {
-            if interval.first/100i128 == interval.end/100i128 { tally(interval,0).sum } else { repeat(10,interval,tally).sum }
-        }
+        let delta = if balance == 0u128 { 0u128 } else { repeat_while(10,interval,nonempty,tally).sum }
         let earned = ratio(delta,balance,10000000000000000000000u128)
         write accounts[user] = UserReward(to_claim: old.to_claim+earned, ..blank)
     }
@@ -154,7 +152,7 @@ pub fn get_total_accumulated_reward() -> u128 { accrue(); return pool_now().accu
 pub fn get_total_configured_reward() -> u128 {
     let total = get_total_accumulated_reward()
     let end = config_now().expired_at
-    return if end <= ledger_timestamp { total } else { total + as_u128(wide(end)-wide(ledger_timestamp))*config_now().tps }
+    return if end <= ledger_timestamp { total } else { total + as_u128(wide(end-ledger_timestamp))*config_now().tps }
 }
 pub fn get_total_claimed_reward() -> u128 { accrue(); return pool_now().claimed }
 pub fn get_user_reward(user: Address) -> u128 {

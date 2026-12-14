@@ -42,12 +42,13 @@ from Rust to Soro. Both sources carry the same [Apache 2.0 license](../docs/publ
 | How do I combine several modules? | [Composition guide](../docs/src/content/docs/composition.md), [voting token](composition/governance.soro), [capped token](composition/capped.soro) | Choosing which methods to wrap, forward or keep internal |
 | What happens during an upgrade? | [Original](upgrade/old_contract.soro), [replacement](upgrade/new_contract.soro), [test](upgrade/old_contract.test.soro) | Code upload, replacement and storage migration |
 | How do I check a proof? | [Groth16 verifiers](groth16/), [Privacy Pools](privacy_pools/privacy_pools.soro) | Curve selection, field encoding and proof inputs |
+| How do I publish prices or vote on proposals? | [Reflector](reflector/), [Governor](governor/) | Oracle updates, vote snapshots and [Rust comparisons](../conformance/README.md#reflector-and-soroban-governor) |
 
 For larger applications, see [OpenZeppelin ports](openzeppelin/) and
 [Blend lending contracts](blend/). The benchmark uses
 [`reference_token.soro`](reference_token/reference_token.soro) to match the Rust ledger layout;
-[`token.soro`](token/token.soro) links to the [local Fungible source](../packages/soro/fungible.soro)
-and also tracks supply. Edit the package file to change both.
+[`token.soro`](token/token.soro) is a standalone implementation that also tracks supply.
+[Harbor](harbor/harbor.soro) imports the reusable [Fungible module](../packages/soro/fungible.soro).
 
 ## Add a contract
 

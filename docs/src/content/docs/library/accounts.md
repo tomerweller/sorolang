@@ -9,6 +9,13 @@ title: Accounts and compliance
 ```soro api=stellar/auth
 ```
 
+## Nested call authorization
+
+`use "soro/invocation"` imports `stellar/auth` and adds `SubContractInvocation` for `authorize_calls`. The context identifies the contract, method and arguments. Set `sub_invocations` to `values()` for a leaf, as in [the nested authorization example](https://github.com/tomerweller/sorolang/blob/main/examples/deep_contract_auth/a.soro).
+
+```soro api=soro/invocation
+```
+
 ## OzAccountTypes
 
 `module types = "openzeppelin/account_types"()` imports the SDK authentication schemas. It requires no constructor, exports or policy. A delegated signer names an address; an external signer also supplies bytes. Match `Context` to distinguish a call from deployment with or without constructor arguments.

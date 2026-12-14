@@ -14,12 +14,7 @@ impl Parser<'_> {
                 else {
                     return Err((self.at(), "expected event prefix symbol".into()));
                 };
-                if prefix.len() == 2
-                    || symbol.len() > 32
-                    || !symbol
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                {
+                if prefix.len() == 2 || !valid_symbol(symbol) {
                     return Err((
                         self.at(),
                         "expected at most two valid event prefix symbols".into(),
@@ -167,14 +162,8 @@ impl Parser<'_> {
                     return Err((at, "expected integer constant".into()));
                 }
                 let mut value = expressions::literal(token, at)?;
-                if negative {
-                    if !["i32", "i64", "i128", "i256"]
-                        .iter()
-                        .any(|t| value.ends_with(t))
-                    {
-                        return Err((at, "negative constant requires a signed suffix".into()));
-                    }
-                    value.insert(0, '-');
+                if negative && !expressions::negate_signed(&mut value) {
+                    return Err((at, "negative constant requires a signed suffix".into()));
                 }
                 self.pos += 1;
                 if c.constants.insert(name, value).is_some() {
@@ -274,6 +263,7 @@ impl Parser<'_> {
                         output,
                         view: false,
                         public: false,
+                        imported: false,
                         body: vec![],
                         at,
                     };
@@ -303,18 +293,20 @@ impl Parser<'_> {
                 continue;
             }
             if matches!(self.token(), "struct" | "enum" | "union") {
-                let record = self.eat("struct");
-                let union = !record && self.eat("union");
-                if !record && !union {
-                    self.need("enum")?
-                }
+                let kind = self.token();
+                self.pos += 1;
+                let record = kind == "struct";
+                let union = kind == "union";
                 let n = self.ident()?;
                 self.document(c, doc, format!("type {n}"))?;
                 if c.records.contains_key(&n)
                     || c.enums.contains_key(&n)
                     || c.schemas.contains_key(&n)
                     || crate::ir::builtin_type(&n)
-                    || matches!(n.as_str(), "Map" | "Outcome" | "Error" | "void")
+                    || matches!(
+                        n.as_str(),
+                        "Map" | "Vec" | "Option" | "Tuple" | "Outcome" | "Error" | "void"
+                    )
                 {
                     return Err((at, "duplicate or reserved type".into()));
                 }
@@ -433,9 +425,9 @@ impl Parser<'_> {
                     if !indices.is_empty() {
                         return Err((at, "string keys cannot be indexed".into()));
                     }
-                    let text = self.token();
+                    let lit = expressions::literal(self.token(), self.at())?;
                     self.pos += 1;
-                    format!("\"{}", &text[1..text.len() - 1])
+                    lit[..lit.len() - 1].to_owned()
                 } else if explicit_key
                     && self
                         .token()
@@ -500,7 +492,7 @@ impl Parser<'_> {
             }
             let init = self.eat("init");
             let public = init || self.eat("pub");
-            let view = self.eat("view");
+            let view = !init && self.eat("view");
             let name = if init {
                 "__constructor".into()
             } else {
@@ -528,6 +520,7 @@ impl Parser<'_> {
                 name,
                 public,
                 view,
+                imported: false,
                 params,
                 output,
                 body,

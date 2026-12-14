@@ -61,19 +61,7 @@ fn measure(
     schema: &syntax::Contract,
     checks: &[Expr],
 ) -> Result<Vec<Call>> {
-    let mut test = Test {
-        schema,
-        calls: vec![],
-        h: fresh()?,
-        protocol,
-        root,
-        wasm,
-        current: contract([0xff; 32]),
-        vars: BTreeMap::new(),
-        mocks: BTreeMap::new(),
-        deployed: false,
-        events: vec![],
-    };
+    let mut test = Test::new(wasm, schema, root, protocol)?;
     if case == "import_ark_bn254" {
         // The SDK fixture exceeds the default per-invocation budget.
         // Meter both sides without a ceiling, as in its upstream test.
@@ -175,7 +163,9 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
             ));
             let start = work.len();
             for (name, fixture, checks) in tests {
-                if (enforce_cost && !name.trim_matches('"').starts_with(&prefix))
+                let label = name.trim_matches('"');
+                if label.starts_with("local::")
+                    || (enforce_cost && !label.starts_with(&prefix))
                     || fixture.is_some()
                 {
                     continue;

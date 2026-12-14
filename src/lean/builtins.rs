@@ -16,7 +16,12 @@ impl Emitter<'_> {
                 self.c.interfaces[op].output.as_str(),
             )
         } else {
-            let types = e.args.iter().map(typ).collect::<Vec<_>>().join("_");
+            let ret = typ(e);
+            let types = if e.kind() == Kind::Builtin(B::Decode) {
+                ret.to_owned()
+            } else {
+                e.args.iter().map(typ).collect::<Vec<_>>().join("_")
+            };
             let suffix = id(&types).replace(['<', '>', ','], "_");
             (
                 format!(
@@ -24,7 +29,7 @@ impl Emitter<'_> {
                     op.trim_start_matches('@').replace(['$', ':'], "_"),
                     suffix
                 ),
-                typ(e),
+                ret,
             )
         };
         write!(
@@ -91,7 +96,7 @@ impl Emitter<'_> {
             (x, y)
         };
         let lt = format!(
-            "(← ordered {} {})",
+            "(Wire.lt {} {})",
             observe(self.c, t, lhs),
             observe(self.c, t, rhs)
         );
@@ -109,6 +114,11 @@ impl Emitter<'_> {
         let x = xs.first().map_or("", String::as_str);
         let y = xs.get(1).map_or("", String::as_str);
         Ok(match op {
+            B::Address => format!("{x}.1"),
+            B::MuxedId => format!("{x}.2.map Int.ofNat"),
+            B::SelfAddress => "(← get).self".into(),
+            B::LedgerSequence => "(← get).sequence".into(),
+            B::MaxLiveUntilLedger => "(← get).maxLive".into(),
             B::Timestamp => "(← get).timestamp".into(),
             B::Network => "(← get).network".into(),
             B::Unit => "()".into(),
@@ -119,20 +129,11 @@ impl Emitter<'_> {
             B::Unwrap => format!("(← readM {x} (throw .trap))"),
             B::IsBool => format!("matchesBool {x}"),
             B::IsMap => format!("{x}.isMap"),
-            B::Decode if t == "Map<Symbol,Val>" => format!("(← readM {x}.fields (throw .decode))"),
-            B::Decode if t == "Bytes" => format!("(← readM {x}.rawBytes (throw .decode))"),
             B::IsI128 => format!("(asI128 {x}).isSome"),
-            B::Decode if t == "i128" => format!("(← readM (asI128 {x}) (throw .decode))"),
-            B::Decode if t == "Symbol" => format!("(← readM (asSymbol {x}) (throw .decode))"),
-            B::Decode if t == "Vec<Val>" => format!("(← readM {x}.elements (throw .decode))"),
             B::Values => observations(self.c, a, xs),
             B::Vec => format!("[{}]", xs.join(", ")),
             B::Project(i) if let crate::ir::Shape::Tuple(fields) = &a[0].ty().shape => {
-                format!(
-                    "{x}{}{}",
-                    ".2".repeat(i),
-                    if i + 1 == fields.len() { "" } else { ".1" }
-                )
+                tuple_proj(x, i, fields.len())
             }
             B::EmptyBytes => "[]".into(),
             B::EmptyVec | B::EmptyMap => "[]".into(),
@@ -151,22 +152,23 @@ impl Emitter<'_> {
             B::Erase => format!("(← mapErase {args})"),
             B::Put => {
                 let (k, _) = map_types(t).unwrap();
-                let lt = match k {
-                    "Address" => "Wire.addressLT",
-                    "Symbol" | "String" | "i32" | "i64" | "i128" | "i256" | "u32" | "u64"
-                    | "u128" | "u256" | "bool" | "Bytes" => "(fun a b => decide (a < b))",
-                    _ => {
-                        return Ok(format!(
-                            "mapPut {args} (fun l r => Wire.lt {} {})",
-                            observe(self.c, k, "l"),
-                            observe(self.c, k, "r")
-                        ));
-                    }
+                let lt = if crate::ir::integer(k)
+                    || matches!(k, "Symbol" | "String" | "bool" | "Bytes")
+                {
+                    "(fun a b => decide (a < b))"
+                } else if k == "Address" {
+                    "Wire.addressLT"
+                } else {
+                    return Ok(format!(
+                        "mapPut {args} (fun l r => Wire.lt {} {})",
+                        observe(self.c, k, "l"),
+                        observe(self.c, k, "r")
+                    ));
                 };
                 format!("mapPut {args} {lt}")
             }
             B::Hex => {
-                let digits = a[0].op.trim_matches('"');
+                let digits = &a[0].op[1..a[0].op.len() - 1];
                 let bytes = (0..digits.len())
                     .step_by(2)
                     .map(|i| format!("0x{}", &digits[i..i + 2]))
@@ -208,10 +210,10 @@ impl Emitter<'_> {
             B::BitXor => format!("Int.ofNat ({x}.toNat ^^^ {y}.toNat)"),
             B::BitNot => format!("4294967295 - {x}"),
             B::ShiftLeft => format!(
-                "(← chooseM (decide ({y} < 32)) (pure (Int.ofNat (({x}.toNat <<< {y}.toNat) % (2^32)))) (throw .arithmetic))"
+                "(← chooseM (decide (0 ≤ {y} ∧ {y} < 32)) (pure (Int.ofNat (({x}.toNat <<< {y}.toNat) % (2^32)))) (throw .arithmetic))"
             ),
             B::ShiftRight => format!(
-                "(← chooseM (decide ({y} < 32)) (pure (Int.ofNat ({x}.toNat >>> {y}.toNat))) (throw .arithmetic))"
+                "(← chooseM (decide (0 ≤ {y} ∧ {y} < 32)) (pure (Int.ofNat ({x}.toNat >>> {y}.toNat))) (throw .arithmetic))"
             ),
             B::WrappingAdd => format!("({x} + {y}) % (2^256)"),
             B::Shl256 | B::Shr256 => {
@@ -221,10 +223,9 @@ impl Emitter<'_> {
                     ">>>"
                 };
                 format!(
-                    "(← chooseM (decide ({y} < 256)) (pure (Int.ofNat (({x}.toNat {shift} {y}.toNat) % (2^256)))) (throw .arithmetic))"
+                    "(← chooseM (decide (0 ≤ {y} ∧ {y} < 256)) (pure (Int.ofNat (({x}.toNat {shift} {y}.toNat) % (2^256)))) (throw .arithmetic))"
                 )
             }
-            B::I32(n) => n.to_string(),
             B::Log => format!(
                 "(← recordObs (.host \"log\" {}))",
                 observations(self.c, a, xs)
@@ -263,6 +264,11 @@ impl Emitter<'_> {
             B::DeployedAddress => {
                 format!("(← readM (Network.predicted (← get).toFrame {x}) (throw .decode))")
             }
+            B::ContractId => {
+                format!(
+                    "(← readM (Network.predicted {{ (← get).toFrame with self := {x} }} {y}) (throw .decode))"
+                )
+            }
             B::Upgrade => {
                 self.assumptions
                     .insert("lifecycle: uploaded code and compatible storage layout".into());
@@ -272,7 +278,6 @@ impl Emitter<'_> {
             | B::VerifyMlDsa65
             | B::Invoke
             | B::Deploy
-            | B::ContractId
             | B::VerifyEd25519
             | B::BlsHashG2
             | B::BlsPairing

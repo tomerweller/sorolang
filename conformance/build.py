@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tomllib
 
-from upstream import REFERENCE as ROOT, REPOS, STELLAR_MODULES, ensure_source, tool_stamp
+from upstream import REFERENCE as ROOT, PINS, STELLAR_MODULES, ensure_source, tool_stamp
 
 force = "--force" in sys.argv[1:]
 args = [a for a in sys.argv[1:] if a != "--force"]
@@ -19,7 +19,7 @@ def run(*args):
 
 ROOT.mkdir(parents=True, exist_ok=True)
 stamp_path = ROOT / ".stellar-build-stamp"
-stamp = tool_stamp(REPOS["stellar"][1], *STELLAR_MODULES)
+stamp = tool_stamp(PINS["stellar"][1], *STELLAR_MODULES)
 outputs = [ROOT / (case.split("/")[-1] + ".wasm") for case in STELLAR_MODULES]
 if not force and stamp_path.exists() and stamp_path.read_text() == stamp and all(p.exists() for p in outputs):
     sys.exit(0)
@@ -30,7 +30,9 @@ for case in STELLAR_MODULES:
     run("stellar", "contract", "build", "--locked", "--manifest-path", manifest, "--out-dir", ROOT, "-q")
     wasm = ROOT / (package + ".wasm")
     run("wasm-tools", "validate", wasm)
-    shutil.copyfile(wasm, ROOT / (case.split("/")[-1] + ".wasm"))
+    output = ROOT / (Path(case).name + ".wasm")
+    if wasm != output:
+        shutil.copyfile(wasm, output)
     # Some contractimport! paths are relative to the original crate.
     if case in {"atomic_swap", "cross_contract/contract_a", "deployer/contract"}:
         dest = manifest.parent / "target/wasm32v1-none/release"

@@ -9,16 +9,30 @@ fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
     if e.op == "match:" {
         rename(&mut e.args[0], names, at);
         for arm in &mut e.args[1..] {
+            arm.at = at;
             rename(&mut arm.args[0], names, at);
+            for binder in &mut arm.args[1..] {
+                binder.at = at;
+            }
         }
         return;
     }
-    if matches!(e.op.as_str(), "@fold" | "@repeat" | "@repeat_while") {
-        for callback in e.args.iter_mut().skip(2) {
+    if !names.contains_key(&e.op)
+        && matches!(
+            (e.op.as_str(), e.args.len()),
+            ("@fold" | "@repeat", 3) | ("@repeat_while", 4)
+        )
+    {
+        for arg in &mut e.args[..2] {
+            rename(arg, names, at);
+        }
+        for callback in &mut e.args[2..] {
+            callback.at = at;
             if let Some(mapped) = names.get(&format!("@{}", callback.op)) {
                 callback.op = mapped[1..].into();
             }
         }
+        return;
     }
     if let Some(n) = names.get(&e.op) {
         e.op = n.clone()
@@ -72,11 +86,24 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
     let mut predicates = Vec::new();
     let parent_count = c.functions.len();
     for (alias, (mut m, at, existing)) in std::mem::take(&mut c.modules) {
+        if c.records.contains_key(&alias)
+            || c.enums.contains_key(&alias)
+            || c.schemas.contains_key(&alias)
+            || c.storage.contains_key(&alias)
+            || c.constants.contains_key(&alias)
+            || c.events.contains_key(&alias)
+        {
+            return Err((
+                at,
+                format!("module alias `{alias}` conflicts with declaration"),
+            ));
+        }
         expand_scope(&mut m).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
         // Check in the defining scope before merging names. Parent declarations
         // must never supply an undeclared dependency or mask a bad binding.
         crate::ir::check(m.clone()).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
         c.has_auth_context |= m.has_auth_context;
+        c.merge_declarations(&mut m, at)?;
         // Pure libraries need no empty policy block. Every mutating method
         // is still checked individually below, even when it isn't exported.
         let mut rules = c.policies.remove(&alias).unwrap_or_default();
@@ -131,7 +158,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 st.key = format!("{alias}_{}", st.key);
             }
             st.at = at;
-            if (!st.key.starts_with('"') && st.key.len() > 32)
+            if !valid_storage_key(&st.key)
                 || c.storage
                     .values()
                     .any(|s| s.class == st.class && s.key == st.key)
@@ -144,17 +171,6 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 return Err((at, "module storage collision".into()));
             }
         }
-        for (n, interface) in m.interfaces {
-            if c.interfaces.insert(n, interface).is_some() {
-                return Err((at, "module interface collision".into()));
-            }
-        }
-        for (n, mut event) in m.events {
-            event.at = at;
-            if c.events.insert(n, event).is_some() {
-                return Err((at, "module event collision".into()));
-            }
-        }
         for (key, doc) in m.docs {
             if let Some(method) = key.strip_prefix("fn ")
                 && !exports.contains(method.split('.').next().unwrap())
@@ -162,35 +178,6 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 continue;
             }
             c.docs.insert(key, doc);
-        }
-        for (name, variants) in m.enums {
-            if c.records.contains_key(&name)
-                || c.schemas.contains_key(&name)
-                || c.enums.insert(name, variants).is_some()
-            {
-                return Err((at, "module enum collision".into()));
-            }
-        }
-        for (n, schema) in m.schemas {
-            if c.enums.contains_key(&n)
-                || c.records.contains_key(&n)
-                || c.schemas.insert(n, schema).is_some()
-            {
-                return Err((at, "module schema collision".into()));
-            }
-        }
-        for (n, fields) in m.records {
-            if c.enums.contains_key(&n)
-                || c.schemas.contains_key(&n)
-                || c.records.insert(n, fields).is_some()
-            {
-                return Err((at, "module schema collision".into()));
-            }
-        }
-        for (n, code) in m.errors {
-            if c.errors.values().any(|&v| v == code) || c.errors.insert(n, code).is_some() {
-                return Err((at, "module error collision".into()));
-            }
         }
         for f in &m.functions {
             let n = &f.name;
@@ -262,6 +249,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 }
             }
             f.public = exports.contains(&original);
+            f.imported = true;
             if c.functions.iter().any(|g| g.name == f.name) {
                 return Err((at, "module name collision".into()));
             }
@@ -278,6 +266,17 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             .any(|g| g.view && g.params.is_empty() && predicate == format!("@{}", g.name))
         {
             return Err((at, "guard needs a zero-argument view predicate".into()));
+        }
+    }
+    for (group, members) in &c.groups {
+        let mut seen = BTreeSet::new();
+        for member in members {
+            if !seen.insert(member.as_str())
+                || member == "__constructor"
+                || !c.functions.iter().any(|f| f.name == *member && f.public)
+            {
+                return Err((0, format!("invalid member `{member}` in group `{group}`")));
+            }
         }
     }
     if !c.policies.is_empty() || !c.exports.is_empty() {

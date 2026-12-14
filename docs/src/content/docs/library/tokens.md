@@ -59,6 +59,11 @@ When verifying a caller, [choose a token model by address](/verification/host/#e
 ```soro api=openzeppelin/nft
 ```
 
+The parent must supply a unique ID to `mint_with_id`. The NFT and consecutive-mint modules share a helper that appends the decimal token ID to the URI prefix.
+
+```soro api=openzeppelin/nft_uri
+```
+
 ### Sequential IDs
 
 ```soro example=openzeppelin/nft_sequential_minting/nft_sequential_minting.soro

@@ -1,11 +1,13 @@
 """Generate paired entry programs outside the compiler and build the SDK side."""
 from hashlib import sha256
+import os
 from pathlib import Path
 import random
 import subprocess
 import shutil
 import sys
 
+os.chdir(Path(__file__).resolve().parents[1])
 root = Path("target/generated")
 root.mkdir(parents=True, exist_ok=True)
 expected = ["primitives", *(f"batch{batch}" for batch in range(100))]
@@ -25,7 +27,52 @@ if (
     sys.exit(0)
 
 members = []
-ops = {"+": "add", "-": "sub", "*": "mul", "/": "div"}
+ops = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem"}
+# Keep the host's u32 ABI. The 256-bit cases use at most two operations on
+# u32-sized operands, so even a triple product fits the native Rust oracle.
+conversions = {
+    "u32": ("{}", "{}"),
+    "i32": ("as_i32(wide({}))", "as_u32(wide({}))"),
+    "u64": ("as_u64(wide({}))", "as_u32(wide({}))"),
+    "i64": ("as_i64(wide({}))", "as_u32(wide({}))"),
+    "u128": ("as_u128(wide({}))", "as_u32(as_i128({}))"),
+    "i128": ("wide({})", "as_u32({})"),
+    "u256": ("as_u256(as_u128(wide({})))", "as_u32(as_i128(narrow_u128({})))"),
+    "i256": ("as_i256(wide({}))", "as_u32(narrow_i128({}))"),
+}
+
+
+def program(seed, seen):
+    rng = random.Random(seed)
+    # Four sets of typed probes per module; the rest exercise the u32 ABI directly.
+    slot = seed % 25
+    ty = tuple(conversions)[slot] if slot < len(conversions) else "u32"
+    widen, narrow = conversions[ty]
+    native = ty.replace("256", "128")
+    while True:
+        first = rng.choice("ab")
+        expr = widen.format(first)
+        reference = first if ty == "u32" else f"{native}::try_from({first}).unwrap()"
+        depth = 2 if ty.endswith("256") else rng.randrange(2, 5)
+        for _ in range(depth):
+            op = rng.choice(list(ops))
+            rhs = rng.choice(["a", "b", str(rng.randrange(1, 101))])
+            operand = widen.format(rhs) if rhs.isalpha() else rhs + ty
+            arg = f"{native}::try_from({rhs}).unwrap()" if rhs.isalpha() and ty != "u32" else rhs
+            expr = f"({expr} {op} {operand})"
+            reference = f"{reference}.checked_{ops[op]}({arg}).unwrap()"
+        if expr not in seen:
+            seen.add(expr)
+            break
+    expr = narrow.format(expr)
+    if ty != "u32":
+        reference = f"u32::try_from({reference}).unwrap()"
+    if seed % 10 == 0:
+        expr = f"repeat(a % 5, {expr}, step)"
+        reference = f"{{ let mut n = {reference}; for i in 0..a % 5 {{ n = n.checked_add(i).unwrap(); }} n }}"
+    return (f"p{seed % 100}", "u32",
+            f"if a < b {{ {expr} }} else {{ {seed} }}",
+            f"if a < b {{ {reference} }} else {{ {seed} }}")
 
 
 def package(name, programs):
@@ -44,6 +91,8 @@ soroban-sdk = "=30.0.0"
 """)
     rust = "#![no_std]\n#[soroban_sdk::contract] pub struct Pair;\n#[soroban_sdk::contractimpl] impl Pair {\n"
     soro = "contract Pair {\n"
+    if name != "primitives":
+        soro += "view fn step(n: u32, i: u32) -> u32 { return n + i }\n"
     for fn, ty, expr, reference in programs:
         signature = f"pub fn {fn}(a: {ty}, b: {ty}) -> {ty}"
         rust += f"{signature} {{ {reference} }}\n"
@@ -54,23 +103,11 @@ soroban-sdk = "=30.0.0"
 
 package("primitives", [
     (method + ty, ty, f"a {op} b", f"a.checked_{method}(b).unwrap()")
-    for ty in ("u32", "i128") for op, method in ops.items()
+    for ty in ("u32", "i128") for op, method in ops.items() if op != "%"
 ])
+seen = set()
 for batch in range(100):
-    programs = []
-    for i in range(100):
-        seed = batch * 100 + i
-        rng = random.Random(seed)
-        expr = reference = rng.choice(["a", "b"])
-        for _ in range(rng.randrange(1, 5)):
-            op = rng.choice(list(ops))
-            rhs = rng.choice(["a", "b", str(rng.randrange(1, 101))])
-            expr = f"({expr} {op} {rhs})"
-            reference = f"{reference}.checked_{ops[op]}({rhs}).unwrap()"
-        programs.append((f"p{i}", "u32",
-                         f"if a < b {{ {expr} }} else {{ {seed} }}",
-                         f"if a < b {{ {reference} }} else {{ {seed} }}"))
-    package(f"batch{batch}", programs)
+    package(f"batch{batch}", [program(batch * 100 + i, seen) for i in range(100)])
 
 (root / "Cargo.toml").write_text(f"""[workspace]
 resolver = "2"

@@ -1,5 +1,6 @@
 // Soro original: https://github.com/tomerweller/sorolang/blob/75bd620ad6e9da0e6818e5a8dfe1212d92f9dba0/examples/token.soro
 contract Token {
+    group SEP41 { allowance, approve, balance, transfer, transfer_from, burn, burn_from, decimals, name, symbol }
     struct Grant { amount: i128, expires: u32 }
     struct Payment { amount: i128, to_muxed_id: Option<u64> }
     struct PlainPayment { amount: i128 }

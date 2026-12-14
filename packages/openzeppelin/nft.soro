@@ -7,7 +7,7 @@ contract OzNft {
     struct ApprovalData { approved: Address, live_until_ledger: u32 }
     struct OperatorData { operator: Address, live_until_ledger: u32 }
     struct TokenData { token_id: u32 }
-    struct Digits { remaining: u32, text: Bytes, start: u32 }
+    use "./nft_uri"
     error NonExistentToken = 200
     error IncorrectOwner = 201
     error InsufficientApproval = 202
@@ -41,18 +41,6 @@ contract OzNft {
     }
     pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
     pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
-    // A u32 needs at most ten decimal digits, including zero itself.
-    view fn digit(d: Digits, i: u32) -> Digits {
-        let q = d.remaining / 10
-        let ascii = 48 + (d.remaining - q * 10)
-        return if i > 0 && d.remaining == 0 { d } else {
-            Digits(remaining: q, text: set_byte(d.text, d.start - 1, ascii), start: d.start - 1)
-        }
-    }
-    view fn compose(prefix: Bytes, id: u32) -> String {
-        let digits = repeat(10, Digits(remaining: id, text: bytes("0000000000"), start: 10), digit)
-        return utf8(concat(prefix, slice(digits.text, digits.start, 10)))
-    }
     pub fn token_uri(token_id: u32) -> String {
         let owner = owner_of(token_id)
         let prefix = bytes((require metadata else UnsetMetadata).base_uri)
@@ -116,6 +104,7 @@ contract OzNft {
         write balances[to] = n + 1
         write owners[id] = to
     }
+    // As in Base::mint_with_id, callers must guarantee token ID uniqueness.
     pub fn mint_with_id(to: Address, token_id: u32) {
         credit(to, token_id)
         emit(topics: ['mint', to], data: TokenData(token_id: token_id))
