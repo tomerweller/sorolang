@@ -251,7 +251,8 @@ the difference between a digest and arbitrary bytes. The
 generated entry and this source evaluation, then equality with execution
 of recovered actions on a logical operand stack. It checks order,
 results and rollback for reads, updates, lengths, slices, concatenation,
-vector membership, index search and option presence, map insertion, deletion and keys,
+`vec` literals of `u32` elements, vector membership, index search and
+option presence, map insertion, deletion and keys,
 SHA-256 and Keccak-256.
 
 This interpretation assumes related, well-formed host objects, sorted

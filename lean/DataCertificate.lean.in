@@ -96,12 +96,14 @@ theorem entry_eq @BINDERS@ :
     entry_@FUNCTION@ @ARGS@ = enter @ARGS@ (evaluate (source @ARGS@)) := by
   set_option linter.unusedSimpArgs false in
     simp only [entry_@FUNCTION@, f_@FUNCTION@, enter, evaluate, source,
+      vectorLiteral, List.foldl_cons, List.foldl_nil,
       bind_assoc, pure_bind, bind_pure] <;> rfl
 
 theorem source_eq @BINDERS@ :
     enter @ARGS@ (evaluate (source @ARGS@)) = execute @ARGS@ := by
   set_option linter.unusedSimpArgs false in
     simp only [source, evaluate, execute, parsed, plan, run, applyAction,
+      vectorLiteral, List.foldl_cons, List.foldl_nil,
       List.getElem?_cons_zero, List.getElem?_cons_succ, bind_assoc, pure_bind, bind_pure, membership,
       List.any_cons, List.any_nil, Nat.reduceBEq, Nat.reduceBNe, Bool.false_or,
       Bool.false_eq_true, ↓reduceIte] <;> rfl

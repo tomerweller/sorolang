@@ -17,6 +17,14 @@ fn ty(t: &str) -> Option<(&'static str, &'static str)> {
 fn expression(f: &Func, e: &Expr, plan: &mut Vec<String>, next: &mut usize) -> Option<String> {
     ty(e.ty().as_str())?;
     let mut children = Vec::new();
+    if e.kind() == Kind::Builtin(Op::Vec) {
+        plan.push(".emptyVec".into());
+        for arg in &e.args {
+            children.push(expression(f, arg, plan, next)?);
+            plan.push(".push".into());
+        }
+        return Some(format!("(vectorLiteral [{}])", children.join(", ")));
+    }
     if e.kind() == Kind::Builtin(Op::Lookup) {
         let m = *next;
         *next += 3;

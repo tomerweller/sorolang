@@ -249,6 +249,7 @@ fn lookup_checks_eager_nested_defaults_and_live_locals() {
 #[ignore = "requires Lean 4"]
 fn collection_certificates_check_imports_and_index_failures() {
     for function in [
+        "op(xs: Vec<u32>, i: u32) -> Vec<u32> { return vec(i,get(xs,i),0) }",
         "op(xs: Vec<u32>, i: u32) -> u32 { return get(vec_set(push(xs,i),0,i),i) }",
         "op(xs: Vec<u32>, i: u32) -> bool { return contains(xs,i) }",
         "op(xs: Vec<u32>, i: u32) -> bool { return is_some(index_of(xs,i)) }",

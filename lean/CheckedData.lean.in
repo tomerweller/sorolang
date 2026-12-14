@@ -37,6 +37,9 @@ inductive Term : Ty → Type where
   | keys : Term .dict → Term .vec
   | count : Term .dict → Term .num
 
+def vectorLiteral (items : List (Term .num)) : Term .vec :=
+  items.foldl Term.push .emptyVec
+
 def evaluate : {t : Ty} → Term t → SoroM (Value t)
   | _, .input v => pure v
   | _, .lit n => pure (Int.ofNat n.val)
