@@ -105,8 +105,15 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
   `arithmetic_execution` proves the decoded instruction sequence for each
   operation, including its scratch local, overflow branch and result tag.
   `invoke_eq` connects this instruction execution to the induction proof.
-  Sequencing, branches, calls and the isolation of scratch locals still
-  use structured semantics whose correspondence to the VM is trusted.
+  [WasmControl.simulate](../lean/WasmControl.lean) lifts the structured
+  calculation to a finite execution derivation over decoded instructions.
+  It threads locals and the operand stack through sequences, compares
+  operands by opcode and executes the selected branch. Calls look up the
+  decoded body at the instruction's index, run it with fresh locals and
+  restore the caller's locals. `transfer` requires such a derivation from
+  the actual export for both valid arguments and malformed tags.
+  The derivation rules are a specification for this subset. Their
+  correspondence to the production VM is still assumed.
 
 ### Signed expressions
 

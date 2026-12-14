@@ -63,9 +63,30 @@ def exportName : WasmExpr.Bytes := @EXPORT@
 def argA : WasmExpr.Bytes := @ARG_A@
 def argB : WasmExpr.Bytes := @ARG_B@
 
-theorem binary : Preserves wasm exportName argA argB program :=
-  preservation _ _ _ _ helpers preceding following _ (by decide +kernel)
-    (by decide +kernel) (by decide +kernel)
+def compiled := WasmExpr.compile helpers preceding following program
+
+theorem binary : wasm = compiled.binary exportName argA argB ∧
+    WasmDecode.parse wasm = some (compiled.decoded exportName) ∧
+    compiled.linked compiled.locals compiled.code = true :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+theorem resolved : WasmControl.resolved compiled exportName = true := by decide +kernel
+
+theorem decoded_execution (a b : Nat) (bounded : a < 2^64 ∧ b < 2^64) :
+    WasmControl.Invokes wasm exportName a b (invoke compiled.hs compiled.code a b) := by
+  apply WasmControl.invoke_correct binary.2.1 resolved
+  rw [invoke_eq]
+  split
+  · rename_i h
+    have packed (x : Nat) (tag : x % 2^32 = 4) (bound : x < 2^64) :
+        ∃ n : U, x = pack n.val := by
+      exact ⟨⟨x / 2^32, by omega⟩, by change x = x / 2^32 * 2^32 + 4; omega⟩
+    obtain ⟨x,rfl⟩ := packed a h.1 bounded.1
+    obtain ⟨y,rfl⟩ := packed b h.2 bounded.2
+    change runCode fast helpers _ _ (lower helpers program 0) [] ≠ .invalid
+    rw [expression]
+    cases eval x y program <;> intro eq <;> cases eq
+  · intro eq; cases eq
 
 def frame (s : State) (a b : Int) : State :=
   {s with
@@ -79,22 +100,32 @@ theorem body (x y : Int) : f_@FUNCTION@ x y = model x y program := by
     simp only [@UNFOLD@, program, model, operate, cmp, bind_assoc, pure_bind, bind_pure] <;> rfl
 
 theorem transfer :
-    ∃ m : WasmExpr.Module, wasm = m.binary exportName argA argB ∧
-      WasmDecode.parse wasm = some (m.decoded exportName) ∧
-      m.linked m.locals m.code = true ∧
-      ∀ (s : State) (x y : U),
-        (step (entry_@FUNCTION@ x.val y.val) s, invoke m.hs m.code (pack x.val) (pack y.val)) =
-          match eval x y program with
-          | none => ((.error .arithmetic, s), .trap)
-          | some n => ((.ok (↑n.val : Int), frame s x.val y.val), .ok [pack n.val]) := by
-  obtain ⟨m, cert, parsed, links, run, _⟩ := binary
-  refine ⟨m, cert, parsed, links, ?_⟩
+    wasm = compiled.binary exportName argA argB ∧
+    WasmDecode.parse wasm = some (compiled.decoded exportName) ∧
+    compiled.linked compiled.locals compiled.code = true ∧
+    (∀ a b, a < 2^64 → b < 2^64 → a % 2^32 ≠ 4 ∨ b % 2^32 ≠ 4 →
+      WasmControl.Invokes wasm exportName a b .trap) ∧
+    ∀ (s : State) (x y : U),
+      match eval x y program with
+      | none => step (entry_@FUNCTION@ x.val y.val) s = (.error .arithmetic,s) ∧
+          WasmControl.Invokes wasm exportName (pack x.val) (pack y.val) .trap
+      | some n => step (entry_@FUNCTION@ x.val y.val) s =
+          (.ok (↑n.val : Int), frame s x.val y.val) ∧
+          WasmControl.Invokes wasm exportName (pack x.val) (pack y.val) (.ok [pack n.val]) := by
+  refine ⟨binary.1, binary.2.1, binary.2.2, ?_, ?_⟩
+  · intro a b ha hb bad
+    have run := decoded_execution a b ⟨ha,hb⟩
+    rw [invoke_eq, ite_eq_right (by omega)] at run
+    exact run
   intro s x y
+  have run := decoded_execution (pack x.val) (pack y.val) (by unfold pack; constructor <;> omega)
+  rw [invoke_eq, ite_eq_left (by unfold pack; omega)] at run
+  change WasmControl.Invokes _ _ _ _ (runCode fast helpers _ _ (lower helpers program 0) []) at run
+  rw [expression] at run
   have valid (v : U) : inRange 32 false v.val = true := by
     simp [inRange]; omega
-  rw [run, entry_@FUNCTION@]
-  simp only [valid, Bool.not_true, Bool.false_eq_true, ↓reduceIte, body, model_eq]
-  cases eval x y program <;> rfl
+  simp only [entry_@FUNCTION@, valid, Bool.not_true, Bool.false_eq_true, ↓reduceIte, body, model_eq]
+  cases e : eval x y program <;> rw [e] at run <;> exact ⟨rfl,run⟩
 
 #eval show Lean.CoreM Unit from do
   for ax in ← Lean.collectAxioms ``transfer do

@@ -235,16 +235,16 @@ pub(super) fn certificate(
         (include_str!("../../../lean/WasmCalc.lean"), bridge)
     } else if let Some(bridge) = witness(ir, wasm) {
         let expr = include_str!("../../../lean/WasmExpr.lean");
-        if ir.contract.functions[0].output == "i32" {
-            combined = format!(
-                "{expr}\n{}",
-                include_str!("../../../lean/WasmSigned.lean")
-                    .trim_start_matches("import WasmExpr\n")
-            );
-            (combined.as_str(), bridge)
+        let machine = if ir.contract.functions[0].output == "i32" {
+            include_str!("../../../lean/WasmSigned.lean")
         } else {
-            (expr, bridge)
-        }
+            include_str!("../../../lean/WasmControl.lean")
+        };
+        combined = format!(
+            "{expr}\n{}",
+            machine.trim_start_matches("import WasmExpr\n")
+        );
+        (combined.as_str(), bridge)
     } else if let Some(bridge) = effects::witness(&ir.contract, wasm) {
         combined = format!(
             "{}\n{}",
