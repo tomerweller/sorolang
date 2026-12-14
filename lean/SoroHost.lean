@@ -164,6 +164,42 @@ abbrev Contract := Router → Frame → Reply Val
 structure HostState extends Frame where
   route : Router := fun _ _ _ _ => .unmodeled
 
+namespace Proof
+abbrev Action (σ ε α : Type) := ExceptT ε (StateM σ) α
+
+def outcome (m : Action σ ε α) (s : σ) : Except ε (α × σ) :=
+  match (ExceptT.run m).run s with
+  | (.ok x,t) => .ok (x,t)
+  | (.error e,_) => .error e
+
+def Ensures (s : σ) (m : Action σ ε α) (p : α → σ → Prop) :=
+  ∀ x t, outcome m s = .ok (x,t) → p x t
+
+-- Specialize arguments by closing over them. The frame describes allowed
+-- changes independently of the method's result. Never collapse missing
+-- semantics, bad receipts and contract rejections into one failure.
+structure Method (α : Type) where
+  pre : HostState → Prop
+  post : HostState → α → World → Prop
+  frame : World → World → Prop
+  rejects : HostState → Int → Prop := fun _ _ => True
+  invocation : HostState → Prop := fun _ => True
+  abort : HostState → Prop := fun _ => True
+  unreadable : HostState → World → Prop := fun _ _ => True
+  missing : HostState → Prop := fun _ => True
+
+def Method.holds (m : Method α) (s : HostState) : Reply α → Prop
+  | .ok x w => m.post s x w ∧ m.frame s.toWorld w
+  | .rejection n => m.rejects s n
+  | .invocation => m.invocation s
+  | .abort => m.abort s
+  | .unreadable w => m.unreadable s w
+  | .unmodeled => m.missing s
+
+def Method.models (m : Method α) (call : HostState → Reply α) :=
+  ∀ s, m.pre s → m.holds s (call s)
+end Proof
+
 def inRange (width : Nat) (signed : Bool) (n : Int) : Bool :=
   let limit : Int := 2^(if signed then width - 1 else width)
   decide ((if signed then -limit else 0) ≤ n ∧ n < limit)

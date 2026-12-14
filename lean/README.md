@@ -9,6 +9,8 @@ and proof in a companion module so regeneration cannot overwrite them.
 | Prove a property of a public entry point | [Tallies](../examples/tallies/tallies.soro) and [its authorization and rollback theorems](../examples/tallies/tallies.spec.lean) |
 | Prove a supply invariant | [OpenZeppelin's pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) |
 | Reuse a proof across contracts | [Swap](../examples/swap/swap.spec.lean) and its [transfer interface](Interfaces/Fungible.lean) |
+| Apply an assumed method guarantee | [SingleOffer.withdraw](../examples/single_offer/single_offer.spec.lean) |
+| Prove that an installed hash selects verified code | [Deployment bindings](Proofs/Binding.lean) |
 | Connect several contracts | [NetworkSpec](NetworkSpec.lean), including credential replay and token allowance checks |
 | Inspect assumptions and failure modes | [Host semantics](../spec/verification.md#interpreting-soroban) |
 | Compare Lean with the official host | [Rust integration tests](../tests/lean.rs) and [coverage notes](../spec/lean-manifest.md) |
@@ -34,6 +36,24 @@ If an import is missing, check `LEAN_PATH` and the case of the module name.
 If a property still passes after the contract changes, regenerate the `.olean`
 files before trusting that result. `#guard` checks one computation; `theorem`
 checks a proposition for all inputs satisfying its hypotheses.
+
+## Inspect a checked proof
+
+The checker writes `target/lean/proofs.json`. The proofs job also publishes
+it as `lean-proof-dependencies`. For example:
+
+```sh
+jq '.[] | select(.name == "Swap.network_exchange")' target/lean/proofs.json
+```
+
+`statement` is the Lean type. `premises` lists its propositional inputs,
+including successful execution when required. `uses` lists direct project
+theorem references in the checked proof term; follow the names to see the
+chain through private lemmas. `axioms` is transitive. Compare `Swap.fair_exchange`
+with `Swap.network_exchange`: the latter uses `OzFungible.Linked.conforms`
+and `Soro.Fungible.routed_spec` to discharge the two transfer laws.
+Model definitions and their interpretation still matter. For the source
+contract's host operations, also run `soro lean-assumptions PATH`.
 
 ## Where the definitions come from
 

@@ -28,82 +28,29 @@ def scope (sell buy : Address) (offer minimum : Int) : List Val :=
 -- Exact net effects, including the refund of each unused offer. Quantifying
 -- over every asset and account also covers unrelated balances and escrow.
 def Fair (book : Book) (q : Trade) (s t : State) : Prop :=
+  t.self = s.self ∧ t.route = s.route ∧ t.hooks = s.hooks ∧
+  deployment t.toWorld = deployment s.toWorld ∧
   0 ≤ q.minA ∧ q.minA ≤ q.offerA ∧ 0 ≤ q.minB ∧ q.minB ≤ q.offerB ∧
   t.auth = s.auth ++ [(q.a,scope q.x q.y q.offerA q.minB),(q.b,scope q.y q.x q.offerB q.minA)] ∧
   ∀ asset account, book t.cells asset account = book s.cells asset account +
     delta q.x q.a q.b q.minA asset account + delta q.y q.b q.a q.minB asset account
 
-private theorem run_eq (m : SoroM α) (s : State) : m.run s = outcome m s := by
-  unfold SoroM.run outcome
-  cases (ExceptT.run m).run s with | mk r t => cases r <;> rfl
-
 theorem atomic (q : Trade) (s : State) (reason : Failure)
     (failed : q.action.run s = .error reason) : (step q.action s).2 = s :=
   failed_step_preserves _ _ _ failed
 
-macro "swap_steps" : tactic => `(tactic|
-  with_reducible repeat' first
-  | apply bind_rule
-  | apply pure_rule
-  | apply get_rule
-  | apply modify_rule
-  | apply throw_rule
-  | (apply if_rule <;> intro))
-
-private theorem payment {s : State} {book : Book} {token src dst : Address} {n : Int}
-    {observed : List Val} {next : Unit → SoroM α} {p : α → State → Prop}
-    (spec : Spec book s.hooks.call_Token_transfer token) (plain : Plain dst)
-    (h : ∀ w : World, ∀ pending, 0 ≤ n → n ≤ book s.cells token src →
-      (∀ asset account, book w.cells asset account =
-        book s.cells asset account + delta token src dst n asset account) →
-      Ensures {s with
-        toWorld := w, pending := pending
-        trace := s.trace ++ [.host "call:Token.transfer" observed]} (next ()) p) :
-    Ensures s (dispatch "call:Token.transfer" observed
-      (fun u => u.hooks.call_Token_transfer u.toHostState token src dst n) >>=
-      fun r => ordinary r >>= next) p := by
-  let obs := Observation.host "call:Token.transfer" observed
-  let frame := {s.toHostState with trace := s.trace ++ [obs], history := s.history ++ [obs]}
-  cases reply : s.hooks.call_Token_transfer frame token src dst n with
-  | ok u w =>
-    cases u
-    obtain ⟨pos,funded,effect,_⟩ := spec.success frame src dst n w plain reply
-    unfold dispatch recordObs
-    apply bind_rule
-    apply bind_rule
-    apply modify_rule
-    apply bind_rule
-    apply get_rule
-    dsimp only
-    unfold frame obs at reply
-    rw [reply]
-    simp only [ordinary]
-    swap_steps
-    all_goals exact h w _ pos funded effect
-  | _ =>
-    unfold dispatch recordObs
-    apply bind_rule
-    apply bind_rule
-    apply modify_rule
-    apply bind_rule
-    apply get_rule
-    dsimp only
-    unfold frame obs at reply
-    rw [reply]
-    simp only [ordinary]
-    swap_steps
-
 private theorem checked_rule {s : State} {n : Int} {p : Int → State → Prop}
     (h : p n s) : Ensures s (checked 128 true n) p := by
   unfold checked
-  swap_steps
+  soro_steps
   exact h
 
 private theorem settle {s : State} {book : Book} {token seller buyer : Address}
     {offer due : Int} {p : Unit → State → Prop}
-    (spec : Spec book s.hooks.call_Token_transfer token)
+    {d : Deployment} (hd : deployment s.toWorld = d)
+    (spec : Spec book s.hooks.call_Token_transfer token d s.route)
     (ps : Plain seller) (pb : Plain buyer) (pe : Plain s.self)
-    (h : ∀ w : World, ∀ tr pending, 0 ≤ due → due ≤ offer →
+    (h : ∀ w : World, ∀ tr pending, deployment w = d → 0 ≤ due → due ≤ offer →
       (∀ asset account, book w.cells asset account =
         book s.cells asset account + delta token seller buyer due asset account) →
       p () {s with toWorld := w, trace := tr, pending := pending}) :
@@ -111,63 +58,55 @@ private theorem settle {s : State} {book : Book} {token seller buyer : Address}
   unfold f_settle
   apply bind_rule
   apply get_rule
-  dsimp only
-  refine payment spec pe ?_
-  intro w _ _ _ hw
+  soro_call ordinary_rule using (spec seller s.self offer _ ⟨pe,hd,rfl⟩)
+  rintro _ w _ _ ⟨dw,hw⟩
   apply bind_rule
   apply get_rule
-  dsimp only
-  refine payment (book := book) (by exact spec) pb ?_
-  intro v _ pos _ hv
+  soro_call ordinary_rule using (spec s.self buyer due _ ⟨pb,dw,rfl⟩)
+  rintro _ v _ ⟨pos,_⟩ ⟨dv,hv⟩
   apply bind_rule
   apply get_rule
   apply bind_rule
   apply checked_rule
-  dsimp only
-  refine payment (book := book) (by exact spec) ps ?_
-  intro u pending refund _ hu
+  soro_call ordinary_rule using (spec s.self seller (offer-due) _ ⟨ps,dv,rfl⟩)
+  rintro _ u pending ⟨refund,_⟩ ⟨du,hu⟩
   apply pure_rule
-  refine h u _ pending pos (by omega) ?_
+  refine h u _ pending du pos (by omega) ?_
   intro asset account
-  dsimp only at hu hv hw
+  dsimp only [observed] at hu hv hw
   rw [hu,hv,hw]
   exact escrow_net _ _ _ _ _ _ _ _ _
 
 private theorem consent {s : State} {who : Address} {params : List Val}
     {p : Unit → State → Prop}
-    (h : ∀ (w : World) tr, w.cells = s.cells →
+    (h : ∀ (w : World) tr, w.cells = s.cells → deployment w = deployment s.toWorld →
       p () {s with toWorld := w, trace := tr, auth := s.auth ++ [(who,params)]}) :
     Ensures s (authorize who true params) p := by
-  unfold authorize
-  apply bind_rule
-  apply get_rule
-  dsimp only
-  split
-  · rename_i w hw
-    apply modify_rule
-    exact h w _ (auth_effect hw).1
-  · apply throw_rule
+  apply authorize_rule
+  intro w hw
+  obtain ⟨c,_,i,a⟩ := auth_effect hw
+  exact h w _ c (by unfold deployment; rw [i,a])
 
 theorem fair_exchange (q : Trade) (s : State) (book : Book)
     (pa : Plain q.a) (pb : Plain q.b) (pe : Plain s.self)
-    (x : Spec book s.hooks.call_Token_transfer q.x)
-    (y : Spec book s.hooks.call_Token_transfer q.y) :
+    (x : Spec book s.hooks.call_Token_transfer q.x (deployment s.toWorld) s.route)
+    (y : Spec book s.hooks.call_Token_transfer q.y (deployment s.toWorld) s.route) :
     Ensures s q.action fun _ t => Fair book q s t := by
   unfold Trade.action entry_swap f_swap
-  swap_steps
+  soro_steps
   apply consent
-  intro u _ cu
-  swap_steps
+  intro u _ cu du
+  soro_steps
   apply consent
-  intro v _ cv
-  swap_steps
-  refine settle (book := book) (by exact x) pa pb pe ?_
-  intro w _ _ posA boundA hw
-  swap_steps
-  refine settle (book := book) (by exact y) pb pa pe ?_
-  intro z _ _ posB boundB hz
+  intro v _ cv dv
+  soro_steps
+  refine settle (book := book) (dv.trans du) (by exact x) pa pb pe ?_
+  intro w _ _ dw posA boundA hw
+  soro_steps
+  refine settle (book := book) dw (by exact y) pb pa pe ?_
+  intro z _ _ dz posB boundB hz
   apply pure_rule
-  refine ⟨posA,boundA,posB,boundB,?_,?_⟩
+  refine ⟨rfl,rfl,rfl,dz,posA,boundA,posB,boundB,?_,?_⟩
   · simp [scope]
   intro asset account
   dsimp only at cu cv hw hz ⊢
@@ -181,13 +120,52 @@ def linked (s : State) : State :=
 theorem openzeppelin (q : Trade) (s t : State)
     (pa : Plain q.a) (pb : Plain q.b) (pe : Plain s.self)
     (ok : q.action.run (linked s) = .ok ((),t)) :
-    Fair OzFungible.Linked.book q s t := by
-  rw [run_eq] at ok
+    Fair OzFungible.Linked.book q (linked s) t := by
   exact fair_exchange q (linked s) _ pa pb pe
-    (OzFungible.Linked.conforms q.x) (OzFungible.Linked.conforms q.y) () t ok
+    (OzFungible.Linked.conforms q.x _ _) (OzFungible.Linked.conforms q.y _ _) () t ok
 
 #print axioms openzeppelin
 #print axioms atomic
+
+-- The default generated token hooks invoke the real router. A code upload
+-- only counts when the installed hash selects the verified implementation.
+def deployed (net : Network) (depth : Nat) (s : State) : State :=
+  {s with hooks := {}, route := net.route (depth+1)}
+
+theorem network_exchange (q : Trade) (s t : State) (net : Network) (depth : Nat)
+    (pa : Plain q.a) (pb : Plain q.b) (pe : Plain s.self)
+    (x : (deployment s.toWorld).bound net q.x Soro_PausableToken.contractModel)
+    (y : (deployment s.toWorld).bound net q.y Soro_PausableToken.contractModel)
+    (ok : q.action.run (deployed net depth s) = .ok ((),t)) :
+    Fair OzFungible.Linked.book q (deployed net depth s) t :=
+  fair_exchange q (deployed net depth s) _ pa pb pe
+    (routed_spec depth x (OzFungible.Linked.conforms q.x _ _))
+    (routed_spec depth y (OzFungible.Linked.conforms q.y _ _)) () t ok
+
+#print axioms network_exchange
+
+-- A second trade can reuse the first trade's bindings without assuming
+-- that either trade succeeds or that the ledger is unchanged.
+def Ready (book : Book) (q : Trade) (s : State) :=
+  Plain s.self ∧
+  Spec book s.hooks.call_Token_transfer q.x (deployment s.toWorld) s.route ∧
+  Spec book s.hooks.call_Token_transfer q.y (deployment s.toWorld) s.route
+
+theorem preserves_ready (book : Book) (q : Trade) (pa : Plain q.a) (pb : Plain q.b) :
+    Preserves (Ready book q) q.action := by
+  rintro s ⟨pe,x,y⟩ u t ok
+  obtain ⟨addr,route,hooks,dep,_⟩ := fair_exchange q s book pa pb pe x y u t ok
+  unfold Ready
+  rw [addr,route,hooks,dep]
+  exact ⟨pe,x,y⟩
+
+theorem repeat_ready (book : Book) (q : Trade) (pa : Plain q.a) (pb : Plain q.b)
+    (s : State) (initial : Ready book q s) :
+    Ready book q (step (q.action >>= fun _ => q.action) s).2 := by
+  have once := preserves_ready book q pa pb
+  have done := (once.bind (fun _ => once)).commit initial
+  unfold step SoroM.run
+  cases h : outcome (q.action >>= fun _ => q.action) s <;> rw [h] at done <;> exact done
 
 namespace Witness
 open OzFungible.Linked
@@ -225,5 +203,21 @@ def dishonest : State :=
       (fun s _ _ _ _ => .ok () s.toWorld)}}
 
 #guard receipt dishonest == (true,3,7,0,8)
+
+def net : Network :=
+  ((Network.register {} "X" Soro_PausableToken.contractModel).register
+    "Y" Soro_PausableToken.contractModel).upload [1] Soro_PausableToken.contractModel
+
+def upgraded (hash : Bytes) : State :=
+  {market with toWorld := Network.install market.toWorld "Y" hash}
+
+#guard receipt (deployed net 0 market) == (true,3,7,5,3)
+#guard receipt (deployed net 0 (upgraded [1])) == (true,3,7,5,3)
+#guard (step trade.action (deployed net 0 (upgraded [2]))).1 ==
+  .error (.unmodeled "call:Token.transfer")
+
+-- The registered contract no longer justifies the payment after this upgrade.
+def compromised := net.upload [2] (fun _ s => .ok .unit s.toWorld)
+#guard receipt (deployed compromised 0 (upgraded [2])) == (true,3,7,0,8)
 end Witness
 end Swap

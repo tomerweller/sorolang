@@ -91,7 +91,7 @@ For the corresponding host tests use `soro test examples/openzeppelin/fungible_p
 [Swap](../examples/swap/swap.soro) makes six transfers. Each seller
 deposits an offer, the buyer gets their minimum, and the seller gets the
 remainder back. A successful call alone doesn't tell us what a token did.
-[The Swap proof](../examples/swap/swap.spec.lean) separates three cases:
+[The Swap proof](../examples/swap/swap.spec.lean) separates four cases:
 
 * **Arbitrary tokens.** `Swap.atomic` proves that failure restores the
   entire pre-state, even on the last call. A successful trade can still
@@ -108,9 +108,16 @@ remainder back. A successful call alone doesn't tell us what a token did.
   rule from the generated pausable token's ABI decoder and transfer body
   using shared ledger cells. `Swap.openzeppelin` binds both addresses to
   that implementation with `via`, which enters a child frame directly.
-  The proof assumes fixed code, not dynamic network resolution or upgrades.
+  This version uses fixed code.
   The checked example gives Alice 5 Y for 7 X; pausing Y restores both
   original balances.
+* **Network selection.** `Swap.network_exchange` uses the default generated
+  hooks and `Network.route`. Both addresses must resolve to the verified
+  contract, without an asset override. An installed hash takes precedence
+  over registration. `upgrade_bound` reduces the new proof obligation to
+  looking up the uploaded implementation and excluding an asset override.
+  An unknown hash gives `.unmodeled`; the checked dishonest upgrade shows
+  why a previous registration alone is insufficient.
 
 On success, `Fair` gives both scoped authorization records, bounds on
 both payments and the exact net change for every asset and account.
@@ -124,6 +131,34 @@ and companions in import order. To reuse a companion, import its path
 with the dotted filename quoted, for example
 `import examples.openzeppelin.fungible_pausable.«fungible_pausable.spec»`.
 Rerun the checker after changing an imported proof to refresh its `.olean`.
+
+### Reusing the rules
+
+1. Define a `Soro.Proof.Method α` in Lean for the result type `α`. Close
+   over the method arguments. `pre` describes the required caller state;
+   `post` describes a successful reply; `frame` constrains the changes to
+   the world. Split failure policies by rejection code, invocation failure,
+   host abort, unreadable receipt and missing interpretation. The defaults
+   permit each failure, so a success proof alone says nothing about liveness.
+2. Prove `Method.models` for a particular hook, or take it as an explicit
+   premise. `soro_steps` handles ordinary monadic steps. At an external
+   call use `soro_call ordinary_rule using ...` with the specialized law
+   and proof of its precondition. The continuation gets the result, child
+   world, pending calls, postcondition and frame. See
+   [SingleOffer.withdraw](../examples/single_offer/single_offer.spec.lean).
+   The rule is for ordinary calls only: a caught unreadable reply can retain
+   writes and requires separate reasoning.
+3. For linked storage, define a [View](../lean/Proofs/Storage.lean) with
+   distinct keys, decoder and default. `View.read_write` requires successful
+   decoding. `View.disjoint` protects unrelated keys and contracts;
+   `View.update` carries a typed-field correspondence through a write.
+   The observation does not grant access to archived data.
+4. Express a state invariant with `Preserves`. `Preserves.bind` passes it
+   through a sequence and `Preserves.commit` covers rollback.
+   `Swap.repeat_ready` shows that the same transfer laws remain applicable
+   across two trades even when one fails. Inspect the
+   [proof report](../lean/README.md#inspect-a-checked-proof) to see which
+   obligations remain assumptions.
 
 ## Execution
 

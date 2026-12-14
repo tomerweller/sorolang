@@ -46,9 +46,22 @@ def check_proofs(specs):
         print(f"Checking {path}", flush=True)
         subprocess.run(["lean", "-DwarningAsError=true", f"--root={base}", "-o", obj, path],
                        check=True)
+    # Force each path component to be one Lean identifier, even "x.spec".
+    imports = ["import " + ".".join(f"«{p}»" for p in obj.relative_to(ROOT).with_suffix("").parts)
+               for obj in modules]
+    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"], cwd=ROOT, check=True,
+                   input="\n".join(imports) + '\n#eval Soro.Report.generate "proofs.json"\n',
+                   text=True)
+    report = ROOT / "proofs.json"
+    rows = json.loads(report.read_text())
+    missing = {dep for row in rows for dep in row["uses"]} - {row["name"] for row in rows}
+    if missing:
+        raise SystemExit(f"Unresolved proof dependencies: {sorted(missing)}")
+    print(f"Proof dependencies and assumptions: {report}")
 
 
 def main():
+    (ROOT / "proofs.json").unlink(missing_ok=True)
     sources = sorted(p for p in EXAMPLES.rglob("*.soro") if not p.name.endswith(".test.soro"))
     if not sources:
         raise SystemExit("No example contracts found; run from the repository root")

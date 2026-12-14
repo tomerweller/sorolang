@@ -18,17 +18,14 @@ abbrev SoroM (α : Type) := ExceptT Failure (StateM State) α
 def SoroM.attempted (action : SoroM α) (pre : State) : List Observation :=
   ((ExceptT.run action).run pre).2.trace.drop pre.trace.length
 
-def SoroM.run (action : SoroM α) (pre : State) : Except Failure (α × State) :=
-  match (ExceptT.run action).run pre with
-  | (.ok x, post) => .ok (x, post)
-  | (.error reason, _) => .error reason
+def SoroM.run (action : SoroM α) (pre : State) := Proof.outcome action pre
 
 -- Reduction rules for proofs written against the rollback-aware interface.
 theorem SoroM.run_bind (m : SoroM α) (f : α → SoroM β) (s : State) :
     (m >>= f).run s = match m.run s with
       | .ok (x, t) => (f x).run t
       | .error e => .error e := by
-  unfold SoroM.run
+  unfold SoroM.run Proof.outcome
   rw [ExceptT.run_bind, StateT.run_bind]
   cases (ExceptT.run m).run s with
   | mk r t => cases r <;> rfl
@@ -60,6 +57,21 @@ def authorize (principal : Address) (isScoped : Bool) (args : List Val) : SoroM 
   let some w := Auth.check s.toFrame principal isScoped args | throw .unauthorized
   let obs := Observation.auth s.self s.entry principal isScoped args
   modify fun t => {t with toWorld := w, trace := t.trace ++ [obs], auth := t.auth ++ [(principal,args)]}
+
+theorem authorize_rule {s : State} {who : Address} {sc : Bool} {params : List Val}
+    {p : Unit → State → Prop}
+    (h : ∀ w, Auth.check s.toFrame who sc params = some w →
+      p () {s with
+        toWorld := w, auth := s.auth ++ [(who,params)]
+        trace := s.trace ++ [.auth s.self s.entry who sc params]}) :
+    Proof.Ensures s (authorize who sc params) p := by
+  intro x t ok
+  change SoroM.run _ s = .ok (x,t) at ok
+  unfold authorize at ok
+  cases check : Auth.check s.toFrame who sc params <;>
+    simp only [SoroM.run_bind,SoroM.run_get,check,SoroM.run_modify,SoroM.run_throw] at ok
+  · cases ok
+  · cases ok; exact h _ check
 
 def authorizeCalls (args : List Val) : SoroM Unit := do
   let some paths := args.mapM (Auth.paths 100) | throw .decode
@@ -103,6 +115,32 @@ def ordinary (r : Reply α) : SoroM α :=
   | .invocation => throw .invocation
   | .unreadable _ => throw .decode
   | .abort => throw .host
+
+-- Only ordinary calls have this rule: a recovered unreadable receipt can
+-- commit a child world. Match the exact nested binds emitted by the compiler.
+def observed (s : State) (name : String) (args : List Val) : State :=
+  {s with trace := s.trace ++ [.host name args], history := s.history ++ [.host name args]}
+
+theorem ordinary_rule {s : State} {name : String} {args : List Val}
+    {call : State → Reply α} {next : α → SoroM β} {p : β → State → Prop}
+    (m : Proof.Method α)
+    (law : m.holds (observed s name args).toHostState (call (observed s name args)))
+    (h : ∀ x w pending, m.post (observed s name args).toHostState x w →
+      m.frame (observed s name args).toWorld w →
+      Proof.Ensures {(observed s name args) with toWorld := w, pending := pending} (next x) p) :
+    Proof.Ensures s (dispatch name args call >>= fun r => ordinary r >>= next) p := by
+  intro y t ok
+  change SoroM.run _ s = .ok (y,t) at ok
+  unfold dispatch recordObs at ok
+  simp only [SoroM.run_bind,SoroM.run_modify,SoroM.run_get] at ok
+  unfold observed at law
+  by_cases clear : (name.startsWith "call:" || name.startsWith "try:" ||
+      name == "@invoke" || name == "@host::deploy") = true <;>
+    cases reply : call (observed s name args) <;>
+    unfold observed at reply <;> rw [reply] at law <;>
+    simp only [clear,↓reduceIte,reply,ordinary,SoroM.run_bind,SoroM.run_modify,
+      SoroM.run_throw,SoroM.run_pure] at ok
+  all_goals first | cases ok | exact h _ _ _ law.1 law.2 y t ok
 
 def recover (r : Reply α) : SoroM (Option α) :=
   match r with
