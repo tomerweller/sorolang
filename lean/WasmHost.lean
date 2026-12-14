@@ -38,7 +38,7 @@ def symbol (s : String) : Nat :=
   s.toList.foldl (fun a c => a * 64 + digit c) 0 * 256 + 14
 
 inductive Atom where
-  | principal | argument | word (n : Nat)
+  | principal | argument | word (n : Nat) | slot (i : Nat)
   deriving DecidableEq
 
 inductive Arg where
@@ -46,8 +46,26 @@ inductive Arg where
   | vector (vs : List Atom)
   deriving DecidableEq
 
+inductive Num where
+  | input
+  | slot (i : Nat)
+  | lit (n : U)
+  deriving DecidableEq
+
+structure Cell where
+  key : String
+  durability : Nat
+  indexed : Bool
+  deriving DecidableEq
+
 inductive Instr where
   | load (v : Atom)
+  | save (i : Nat)
+  | tee (i : Nat)
+  | helperCall (index : Nat)
+  | readBlock (i : Nat) (k : Cell) (fallback : Num)
+  | unpack
+  | arithmetic (op : Op) (i : Nat)
   | call (h : Import)
   | drop
   | raw (xs : Bytes)
@@ -82,17 +100,13 @@ def trace : List Instr → List Arg → Option (List Request)
     (.guard cmp err a b :: ·) <$> trace c s
   | _, _ => none
 
-inductive Num where
-  | input
-  | lit (n : U)
-  deriving DecidableEq
-
 inductive Value where
   | who | hash | num (n : Num) | sym (s : String)
   deriving DecidableEq
 
 def Num.atom : Num → Atom
   | .input => .argument
+  | .slot i => .slot i
   | .lit n => .word (pack n.val)
 
 def Value.atom : Value → Atom
@@ -100,12 +114,6 @@ def Value.atom : Value → Atom
   | .hash => .argument
   | .num n => n.atom
   | .sym s => .word (symbol s)
-
-structure Cell where
-  key : String
-  durability : Nat
-  indexed : Bool
-  deriving DecidableEq
 
 def Cell.arg (k : Cell) : Arg :=
   let key := Atom.word (symbol k.key)
@@ -150,12 +158,14 @@ def decodeSymbol (dict : List String) (word : Nat) :=
   dict.find? fun s => symbol s == word
 
 def decodeNum (hash : Bool) : Atom → Option Num
+  | .slot i => some (.slot i)
   | .argument => if hash then none else some .input
   | .word w =>
     if h : w / 2^32 < 2^32 ∧ w % 2^32 = 4 then some (.lit ⟨w / 2^32, h.1⟩) else none
   | _ => none
 
 def decodeValue (hash : Bool) (dict : List String) : Atom → Option Value
+  | .slot i => some (.num (.slot i))
   | .principal => some .who
   | .argument => some (if hash then .hash else .num .input)
   | .word w =>
@@ -197,27 +207,137 @@ def validateU32 : Bytes := [167,65,4,71,4,64,0,11]
 
 -- Unboxed address handles are related to the same logical principal
 -- through the host object table. Length checking for Bytes32 is a host call.
-def guards (hash : Bool) : List Instr :=
-  [.load .principal, .raw [66,255,1,131,66,205,0,82,4,64,0,11], .load .argument] ++
-  if hash then [.call .length, .load (.word (pack 32)), .raw [82,4,64,0,11]]
-  else [.raw validateU32]
+def guards (count : Nat) (hash : Bool) : List Instr :=
+  if count = 0 then [] else
+  [.load .principal, .raw [66,255,1,131,66,205,0,82,4,64,0,11]] ++
+  if count = 1 then [] else [.load .argument] ++
+    if hash then [.call .length, .load (.word (pack 32)), .raw [82,4,64,0,11]]
+    else [.raw validateU32]
 
 -- Fixed return blocks: has/get with a lazy fallback, or an ordinary
 -- child call. The success arm checks the returned u32 tag in both cases.
-def finish : Exit → Nat × List Instr
+def finish (i : Nat) : Exit → Nat × List Instr
   | .unit => (0, [.load (.word 2)])
   | .value n => (0, [.load n.atom])
   | .readOr k n =>
-    (2, argument k.arg ++ [.raw [34,2], .load (.word k.durability), .call .has,
-      .raw [167,4,126,32,2], .load (.word k.durability), .call .get,
-      .raw ([34,3] ++ validateU32 ++ [32,3,5]), .load n.atom, .raw [11]])
+    (2, argument k.arg ++ [.raw (34 :: leb i), .load (.word k.durability), .call .has,
+      .raw [167,4,126], .load (.slot i), .load (.word k.durability), .call .get,
+      .raw (34 :: leb (i+1) ++ validateU32), .load (.slot (i+1)), .raw [5], .load n.atom, .raw [11]])
   | .child method n =>
     (1, [.load .principal, .load (.word (symbol method))] ++ vector [n.atom] ++
-      [.call .invoke, .raw ([34,2] ++ validateU32 ++ [32,2])])
+      [.call .invoke, .raw (34 :: leb i ++ validateU32), .load (.slot i)])
+
+inductive Term where
+  | num (n : Num)
+  | readOr (k : Cell) (fallback : Num)
+  | bin (op : Op) (a b : Term)
+  deriving DecidableEq
+
+abbrev Stage := List Effect × Term
+
+def effectCode (es : List Effect) := (es.map request).flatMap emitRequest
+
+-- Allocate scratch space in evaluation order, then reserve the result
+-- local. Later terms can only reference previously saved results.
+def lowerTerm (hs : List Op) (i : Nat) : Term → Nat × List Instr
+  | .num n => (i, [.load n.atom])
+  | .readOr k n => (i+2, [.readBlock i k n])
+  | .bin op a b =>
+    let (j,l) := lowerTerm hs i a
+    let (k,r) := lowerTerm hs j b
+    if hs.contains op then (k, l ++ r ++ [.helperCall (hs.idxOf op)])
+    else (k+1, l ++ [.unpack] ++ r ++ [.unpack, .arithmetic op k])
+
+inductive Operand where
+  | tagged (t : Term)
+  | payload (t : Term)
+
+-- Reconstruct the expression from the stack, checking the calling convention
+-- and allocating scratch locals monotonically above all saved values.
+def recover (hash : Bool) (hs : List Op) (live : List Nat) :
+    List Instr → Nat → List Operand → Option (Nat × Term)
+  | [], i, [.tagged t] => some (i,t)
+  | .load a :: rest, i, s => do
+    let n ← decodeNum hash a
+    if let .slot j := n then guard (live.contains j)
+    recover hash hs live rest i (.tagged (.num n) :: s)
+  | .readBlock j k n :: rest, i, s => do
+    guard (i == j)
+    if let .slot v := n then guard (live.contains v)
+    recover hash hs live rest (i+2) (.tagged (.readOr k n) :: s)
+  | .unpack :: rest, i, .tagged t :: s =>
+    recover hash hs live rest i (.payload t :: s)
+  | .arithmetic op j :: rest, i, .payload b :: .payload a :: s => do
+    guard (i == j)
+    recover hash hs live rest (i+1) (.tagged (.bin op a b) :: s)
+  | .helperCall j :: rest, i, .tagged b :: .tagged a :: s => do
+    let op ← hs[j]?
+    recover hash hs live rest i (.tagged (.bin op a b) :: s)
+  | _, _, _ => none
+
+def decodeStages (hash : Bool) (hs : List Op) :
+    Nat → List Nat → List Stage → Option (List Stage)
+  | _, _, [] => some []
+  | i, live, (es,t)::ts => do
+    let actions ← schedule hash (symbols es) (effectCode es)
+    let (j,c) := lowerTerm hs i t
+    let (dest,v) ← recover hash hs live c i []
+    guard (dest == j)
+    return (actions,v) :: (← decodeStages hash hs (dest+1) (dest::live) ts)
+
+def bindings (hs : List Op) : Nat → List Stage → Nat × List Instr
+  | i, [] => (i, [])
+  | i, (es,t)::ts =>
+    let (j,c) := lowerTerm hs i t
+    let (k,d) := bindings hs (j+1) ts
+    (k, effectCode es ++ c ++ [.save j] ++ d)
+
+def fuse : List Instr → List Instr
+  | .save i :: .load (.slot j) :: rest =>
+    if i = j then .tee i :: fuse rest else .save i :: .load (.slot j) :: fuse rest
+  | h::t => h :: fuse t
+  | [] => []
+
+-- Semantics of local operations, parametric in the rest of the machine.
+structure Frame where
+  stack : List Nat
+  locals : Nat → Nat
+
+def localStep (other : Instr → Frame → Option Frame) (instr : Instr) (f : Frame) : Option Frame :=
+  match instr with
+  | .load (.slot i) => some {f with stack := f.locals i :: f.stack}
+  | .save i | .tee i => do
+    let v::s := f.stack | none
+    let stack := match instr with | .save _ => s | _ => f.stack
+    return ⟨stack, fun k => if k = i then v else f.locals k⟩
+  | _ => other instr f
+
+def runFrame (other : Instr → Frame → Option Frame) : List Instr → Frame → Option Frame
+  | [], f => some f
+  | h::t, f => (localStep other h f).bind (runFrame other t)
+
+theorem fuse_correct (other : Instr → Frame → Option Frame) (xs : List Instr) :
+    runFrame other (fuse xs) = runFrame other xs := by
+  induction xs using fuse.induct with
+  | case1 i rest ih =>
+    funext f
+    cases f with
+    | mk stack locals =>
+      cases stack <;> simp [fuse, runFrame, localStep, ih]
+  | case2 i j rest h ih => simp [fuse, h, runFrame, ih]
+  | case3 h t _ ih => simp only [fuse, runFrame, ih]
+  | case4 => rfl
 
 def encode (imports : List Import) : Instr → Bytes
   | .load .principal => [32,0]
   | .load .argument => [32,1]
+  | .load (.slot i) => 32 :: leb i
+  | .save i => 33 :: leb i
+  | .tee i => 34 :: leb i
+  | .helperCall j => 16 :: leb (imports.length + 1 + j)
+  | .unpack => [66,32,136]
+  | .arithmetic op i => WasmExpr.finish op i
+  | .readBlock _ _ _ => [] -- expanded before import resolution
   | .load (.word n) => const64 n
   | .call h => 16 :: leb (imports.idxOf h)
   | .drop => [26]
@@ -243,30 +363,37 @@ def errors (es : List (Bytes × Nat)) : Bytes :=
     [0,0,0,4,0,0,0,0,0,0,0,0] ++ xdrName [69,114,114,111,114] ++ be32 es.length ++
     es.flatMap fun (name,n) => [0,0,0,0] ++ xdrName name ++ be32 n
 
-def contractMeta (name a b : Bytes) (hash void : Bool) (es : List (Bytes × Nat)) : Bytes :=
+def contractMeta (name : Bytes) (params : List Bytes) (hash void : Bool) (es : List (Bytes × Nat)) : Bytes :=
   let second : Bytes := if hash then [0,0,3,238,0,0,0,32] else [0,0,0,4]
   let result : Bytes := if void then [0,0,0,0] else [0,0,0,1,0,0,0,4]
   [0,30,17,99,111,110,116,114,97,99,116,101,110,118,109,101,116,97,118,48,
    0,0,0,0,0,0,0,30,0,0,0,0,0] ++
   sized ([14,99,111,110,116,114,97,99,116,115,112,101,99,118,48] ++ errors es ++ [0,0,0,0,0,0,0,0] ++
-    xdrName name ++ [0,0,0,2,0,0,0,0] ++ xdrName a ++ [0,0,0,19,0,0,0,0] ++
-    xdrName b ++ second ++ result)
+    xdrName name ++ be32 params.length ++ (params.zipIdx.flatMap fun (p,i) =>
+      [0,0,0,0] ++ xdrName p ++ if i = 0 then [0,0,0,19] else second) ++ result)
 
-def binary (name a b : Bytes) (hash : Bool) (es : List (Bytes × Nat)) (code : List Instr) (ret : Exit) : Bytes :=
-  let (n, tail) := finish ret
-  let program := guards hash ++ code ++ tail
+def binary (name : Bytes) (params : List Bytes) (hash : Bool) (es : List (Bytes × Nat))
+    (hs : List Op) (terms : List Stage) (code : List Instr) (ret : Exit) : Bytes :=
+  let count := params.length
+  let (i, init) := bindings hs count terms
+  let (extra, tail) := finish i ret
+  let n := i - count + extra
+  let program := guards count hash ++ (init.flatMap fun instr => match instr with
+    | .readBlock j k n => (finish j (.readOr k n)).2
+    | _ => [instr]) ++ code ++ tail
   let imports := (program.filterMap fun i => match i with
     | .call h => some h
     | .guard _ (some _) => some .fail
     | _ => none).eraseDups
-  let types := (imports.map arity ++ [2]).eraseDups
+  let arities := count :: List.replicate hs.length 2
+  let types := (imports.map arity ++ arities).eraseDups
   let decl : Bytes := if n = 0 then [0] else [1] ++ leb n ++ [126]
-  let body := decl ++ program.flatMap (encode imports) ++ [11]
+  let body := decl ++ (fuse program).flatMap (encode imports) ++ [11]
   let void := match ret with | .unit => true | _ => false
   [0,97,115,109,1,0,0,0,1] ++ sized (leb types.length ++ types.flatMap funcType) ++
     [2] ++ sized (leb imports.length ++ imports.flatMap (binding types)) ++
-    [3] ++ sized ([1] ++ leb (types.idxOf 2)) ++
+    [3] ++ sized (leb arities.length ++ arities.flatMap fun a => leb (types.idxOf a)) ++
     [7] ++ sized ([1] ++ sized name ++ [0] ++ leb imports.length) ++
-    [10] ++ sized ([1] ++ sized body) ++ contractMeta name a b hash void es
+    [10] ++ sized (leb arities.length ++ sized body ++ hs.flatMap helper) ++ contractMeta name params hash void es
 
 end WasmHost

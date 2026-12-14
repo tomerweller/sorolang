@@ -109,15 +109,20 @@ contract Vault {
 }
 ```
 
-The fragment covers one public function with an `Address` followed by
-`u32` or `Bytes32` and a `u32` or void result. It supports sequences of
+The fragment covers one public function with no arguments, an `Address`,
+or an `Address` followed by `u32` or `Bytes32`, and a `u32` or void result.
+It supports sequences of
 ordinary and scoped authorization, writes, deletes, TTL extensions,
 raw events, upgrades and comparison checks with traps or contract errors.
 Storage holds `u32` at short symbol keys, optionally indexed by the address.
-Operands are parameters, `u32` literals and small symbols. The final value
+`let` bindings can combine `read_or`, earlier locals, parameters and literals
+using checked `u32` arithmetic. Effects can occur between bindings.
+Operands include these values and small symbols. The final value
 can be a number, a `read_or` or an ordinary call to the address with one
 `u32` argument and a `u32` response. This excludes general expressions,
-locals, recoverable calls, named event declarations and documentation metadata.
+recoverable calls, named event declarations and documentation metadata.
+For complete examples, try `soro build examples/counter/counter.soro --prove-translation`
+or `soro build examples/errors/errors.soro --prove-translation`.
 
 [WasmHost](../lean/WasmHost.lean) encodes a structured instruction witness
 and checks the entire module, including compact import names, signatures,
@@ -125,6 +130,14 @@ call indices, guards, key encodings and error codes. A symbolic stack
 interpreter reconstructs import operands, including vectors, in order.
 It rejects malformed effect sequences. The schedule includes guards:
 only the prefix up to the first failure executes.
+
+For each binding, `recover` checks the operand stack, distinguishing tagged
+words from unpacked payloads, and resolves arithmetic helper indices.
+It checks scratch allocation and rejects references to unsaved locals in
+expressions. `fuse_correct` proves the `local.set`/`local.get` replacement
+by `local.tee` preserves the stack and locals for any interpretation of the
+remaining instructions. The read and arithmetic blocks use structured
+semantics; this does not prove a general WASM decoder correct.
 
 [HostCertificate.transfer](../lean/HostCertificate.lean.in) checks that
 executing this schedule and the return block agrees with the generated

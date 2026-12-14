@@ -173,6 +173,31 @@ fn host_certificate_checks_storage_keys_and_effect_order() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn host_certificate_checks_local_dataflow() {
+    for src in [
+        include_str!("../examples/counter/counter.soro"),
+        include_str!("../examples/errors/errors.soro"),
+        include_str!("../examples/deep_contract_auth/c.soro"),
+        r#"contract Flow {
+            persistent count[Address]: u32
+            pub fn add(who: Address, x: u32) -> u32 {
+                auth who
+                let a = read_or(count[who], x) + 2
+                write count[who] = a
+                let b = a + x
+                write count[who] = b
+                return b
+            }
+        }"#,
+    ] {
+        let source = soro::Source::new(src, std::path::Path::new("."));
+        let (wasm, _) = soro::verification::compile_certified(&source, 30).unwrap();
+        assert_eq!(wasm, source.compile(30).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn host_certificate_checks_child_receipts_and_upgrades() {
     for src in [
         "contract Forward { interface Other { fn get(x: u32) -> u32 } pub fn fetch(to: Address, n: u32) -> u32 { auth to; return call Other(to).get(n) } }",

@@ -1,0 +1,36 @@
+open WasmExpr
+def liftValue : Option U → SoroM Int
+  | none => throw .arithmetic
+  | some n => pure n.val
+
+def operate (op : Op) (x y : Int) : SoroM Int := do
+  match op with
+  | .add => checked 32 false (x + y)
+  | .sub => checked 32 false (x - y)
+  | .mul => checked 32 false (x * y)
+  | .div => checked 32 false (← quotient x y)
+  | .rem => checked 32 false (x - (← quotient x y) * y)
+
+theorem checked_eq (n : Int) : checked 32 false n = liftValue (narrow n) := by
+  by_cases h : 0 ≤ n ∧ n < 2^32
+  · have hr : inRange 32 false n = true := decide_eq_true h
+    simp only [checked, hr, narrow, dite_eq_left h, liftValue, Int.toNat_of_nonneg h.1]
+    rfl
+  · have hr : inRange 32 false n = false := decide_eq_false h
+    simp only [checked, hr, narrow, dite_eq_right h, liftValue]
+    rfl
+
+theorem calc_eq (op : Op) (a b : U) :
+    operate op a.val b.val = liftValue (arith op a b) := by
+  cases op <;> simp only [operate, arith]
+  · exact checked_eq _
+  · exact checked_eq _
+  · exact checked_eq _
+  all_goals
+    by_cases h : b.val = 0
+    · simp only [h]; rfl
+    · have hn : (↑b.val == (0 : Int)) = false := by simp [h]
+      simp only [quotient, hn, Bool.false_eq_true, ↓reduceIte, pure_bind,
+        ite_eq_right h, ← Int.ofNat_tdiv, checked_eq]
+      all_goals
+        rw [Nat.mod_eq_sub_div_mul, Int.ofNat_sub (Nat.div_mul_le_self _ _), Int.natCast_mul]
