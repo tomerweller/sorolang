@@ -1,4 +1,4 @@
-"""Measure whole-example certification. Run from a Soro checkout with Lean on PATH."""
+"""Measure artifact identity and structural replay, not execution preservation."""
 import argparse
 import collections
 import concurrent.futures
@@ -27,12 +27,13 @@ def measure(source, executable, protocol):
         if normal.read_bytes() != certified.read_bytes():
             return "byte mismatch", ""
         replay = subprocess.run(
-            ["lean", "-DwarningAsError=true", certified.with_suffix(".wasm.lean")],
+            [executable, "check-translation", source, "--protocol", str(protocol),
+             "--artifact", certified],
             text=True, capture_output=True
         )
         if replay.returncode:
             return "replay failed", replay.stdout + replay.stderr
-        return "certified", ""
+        return "replayed", ""
 
 
 if __name__ == "__main__":
@@ -54,5 +55,5 @@ if __name__ == "__main__":
         "files": {str(p): {"status": status, "error": error}
                   for p, (status, error) in zip(files, results)}
     }, indent=2))
-    if set(counts) - {"certified", "unsupported"}:
+    if set(counts) - {"replayed", "unsupported"}:
         raise SystemExit(1)
