@@ -5,6 +5,7 @@ set_option maxRecDepth 8192
 set_option linter.unusedVariables false
 
 structure Inputs where
+  signatureBytes : Soro.Bytes := []
   salt : Soro.Bytes := []
   constructorArgs : List Val := []
   flag : Bool
@@ -58,6 +59,21 @@ def storedAddress (p : Inputs) (k : Cell) (fallback : SoroM Address) : SoroM Add
 def writeAddress (p : Inputs) (k : Cell) (v : Address) : SoroM Unit := do
   storageWrite (location p k) (some (.text "Address" v))
   modify fun s => @ADDRESS_MIRROR@ s
+
+def keyBytes (k : Cell) (s : State) : Option Soro.Bytes := @KEY_LOOKUP@ none
+
+def putKey (p : Inputs) (k : Cell) (fresh : Bool) : SoroM Unit := do
+  if fresh then
+    let found ← storageRead (location p k) (fun s => (keyBytes k s).map (fun _ => ()))
+      true (some fun _ => some ())
+    if !(!found.isSome) then throw .trap
+  storageWrite (location p k) (some (.bytes "Bytes" p.data))
+  modify fun s => @KEY_MIRROR@ s
+
+def readKey (p : Inputs) (k : Cell) (size : Nat) : SoroM Soro.Bytes := do
+  let raw ← storageRead (location p k) (fun s => keyBytes k s) false
+    (some fun v => v.rawBytes.filter (fun bs => bs.length == size))
+  readM raw (throw .trap)
 
 def compareInt (c : WasmExpr.Cmp) (x y : Int) : Bool :=
   match c with
@@ -172,6 +188,7 @@ def helpers : List Op := @HELPERS@
 
 def runFlow (early : Int → SoroM α) (p : Inputs) : Flow → (Inputs → SoroM α) → SoroM α
   | .done, k => k p
+  | .storeBytes cell fresh rest, k => do putKey p cell fresh; runFlow early p rest k
   | .authStored cell err dest rest, k => do
     let a ← storedAddress p cell (throw (failure err))
     authorize a false (← get).scope
@@ -201,7 +218,7 @@ def errorTable : List (WasmExpr.Bytes × Nat) := @ERRORS@
 def eventTable : List WasmHost.SingleEvent := @EVENTS@
 def ResultType : WasmHost.Exit → Type
   | .deploy .. => Address
-  | .unit => Unit
+  | .unit | .verify .. => Unit
   | .optionalChild .. => Option Int
   | .childSucceeded .. | .boolRead .. => Bool
   | _ => Int
@@ -220,6 +237,15 @@ def child (p : Inputs) (method : String) (args : List WasmHost.Num) (kind : Stri
     SoroM (Reply Int) := @CHILD@
 
 def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
+  | .verify scheme k => do
+    let key ← readKey p k scheme.keySize
+    let payload := p.hash
+    let sig := p.signatureBytes
+    let args := [Val.bytes "Bytes" key,.bytes "Bytes" payload,.bytes "Bytes" sig]
+    let _ : Unit ← match scheme with
+    | .ed25519 => @ED_VERIFY@
+    | .mlDsa65 => @ML_VERIFY@
+    pure ()
   | .deploy h s => @DEPLOY@
   | .boolRead k d => readFlag p k d
   | .result t => term p t
@@ -254,7 +280,7 @@ theorem actions @BINDERS@ :
     simp +decide only [@UNFOLD@, flow, runFlow, runList, perform,
       choose_bind, ite_bind, term, operate, pure_bind,
       update, exitBlock, returning, child, ResultType, load, readFlag, writeFlag, storedAddress, writeAddress,
-      bind_assoc, bind_pure, lookup, mirror, number,
+      bind_assoc, bind_pure, lookup, mirror, number, putKey, readKey, keyBytes, Scheme.keySize,
       guard_bind, throw_bind, failure, compareInt, location, value, List.map_cons, List.map_nil, Option.map_some, Option.map_none,
       ↓reduceIte, true_and, false_and] <;> (try simp only [bind_assoc]) <;> rfl
 

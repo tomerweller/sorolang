@@ -678,6 +678,35 @@ example : ((WasmDecode.parse {swapped:?}).bind fun m =>
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn account_certificates_bind_initialization_and_signature_operands() {
+    let input = include_str!("../examples/simple_account/simple_account.soro");
+    let source = soro::Source::new(input, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for changed in [
+        input.replace("check !present(owner) else trap", ""),
+        input.replace(
+            "require owner else trap, signature_payload",
+            "signature_payload, require owner else trap",
+        ),
+    ] {
+        reject_modified_module(&proof, &literal, &soro::compile(&changed).unwrap());
+    }
+    let input = include_str!("../examples/ml_dsa_account/ml_dsa_account.soro");
+    let source = soro::Source::new(input, std::path::Path::new("."));
+    let (mut wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    // Preserve the WASM types while sending the payload as the signature.
+    let pos = wasm
+        .windows(8)
+        .position(|w| w == [32, 0, 32, 1, 16, 6, 16, 7])
+        .unwrap();
+    wasm[pos + 3] = 0;
+    reject_modified_module(&proof, &literal, &wasm);
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn deployment_distinguishes_hash_and_salt() {
     let src = include_str!("../examples/deployer/deployer.soro");
     let source = soro::Source::new(src, std::path::Path::new("."));

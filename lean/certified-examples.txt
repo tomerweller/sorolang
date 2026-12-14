@@ -11,7 +11,9 @@ examples/events/events.soro
 examples/hello_world/hello_world.soro
 examples/logging/logging.soro
 examples/math/math.soro
+examples/ml_dsa_account/ml_dsa_account.soro
 examples/pause/pause.soro
+examples/simple_account/simple_account.soro
 examples/tallies/tallies.soro
 examples/ttl/ttl.soro
 examples/upgrade/new_contract.soro

@@ -1,6 +1,7 @@
 //! Witnesses for effectful entries. Only serialize typed
 //! operands here: the import table and all instruction bytes come from Lean.
 use super::{Contract, Expr, Func, Kind};
+use crate::ir::{Op, byte_length};
 use crate::syntax::{Stmt, valid_symbol};
 use std::fmt::Write;
 
@@ -258,6 +259,91 @@ impl Entry<'_> {
         }
     }
 
+    fn key_write(&self) -> Option<String> {
+        let [(arg, ty)] = self.f.params.as_slice() else {
+            return None;
+        };
+        byte_length(ty)?;
+        let (write, checks) = self.f.body.split_last()?;
+        let [value] = write.args.as_slice() else {
+            return None;
+        };
+        if write.op != "write" || value.op != *arg || value.kind() != Kind::Value {
+            return None;
+        }
+        let fresh = match checks {
+            [] => false,
+            [check] if check.op == "check" && check.name == "trap" => {
+                let [not] = check.args.as_slice() else {
+                    return None;
+                };
+                let [present] = not.args.as_slice() else {
+                    return None;
+                };
+                let [target] = present.args.as_slice() else {
+                    return None;
+                };
+                if not.op != "!"
+                    || present.kind() != Kind::Builtin(Op::Present)
+                    || target.op.trim_start_matches('#') != write.name
+                {
+                    return None;
+                }
+                true
+            }
+            _ => return None,
+        };
+        Some(format!(
+            "(.storeBytes {} {fresh} .done)",
+            self.cell(&write.name, &[])?
+        ))
+    }
+
+    fn verification(&self) -> Option<(&'static str, String)> {
+        let [(payload, t), (signature, s), (_, v)] = self.f.params.as_slice() else {
+            return None;
+        };
+        let [stmt] = self.f.body.as_slice() else {
+            return None;
+        };
+        let [call] = stmt.args.as_slice() else {
+            return None;
+        };
+        if !matches!(stmt.op.as_str(), "do" | "discard")
+            || t != "Bytes32"
+            || v != "Vec<Val>"
+            || self.f.output != "void"
+        {
+            return None;
+        }
+        let [key, msg, sig, context @ ..] = call.args.as_slice() else {
+            return None;
+        };
+        let [target] = key.args.as_slice() else {
+            return None;
+        };
+        if key.kind() != Kind::Require
+            || key.op != "trap"
+            || msg.op != *payload
+            || sig.op != *signature
+        {
+            return None;
+        }
+        let scheme = match (call.kind(), s.as_str(), context) {
+            (Kind::Builtin(Op::VerifyEd25519), "Bytes64", []) => "ed25519",
+            (Kind::Builtin(Op::VerifyMlDsa65), "Bytes3309", [e])
+                if e.kind() == Kind::Builtin(Op::EmptyBytes) =>
+            {
+                "mlDsa65"
+            }
+            _ => return None,
+        };
+        Some((
+            scheme,
+            self.cell(target.op.trim_start_matches('#'), &target.args)?,
+        ))
+    }
+
     fn flow(&mut self, body: &mut &[Stmt], next: &mut usize) -> Option<String> {
         let mut parts = vec![];
         let mut effects = vec![];
@@ -441,6 +527,8 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     let mut flag_mirror = String::new();
     let mut address_lookup = String::new();
     let mut address_mirror = String::new();
+    let mut key_lookup = String::new();
+    let mut key_mirror = String::new();
     let mut errors = Vec::new();
     let mut events = Vec::new();
     for (name, event) in &c.events {
@@ -486,7 +574,9 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
                     && st.indices.is_empty()
                     && st.ty != "bool")
             || !(st.ty == "u32"
-                || matches!(st.ty.as_str(), "bool" | "i32" | "Address") && st.indices.is_empty())
+                || (matches!(st.ty.as_str(), "bool" | "i32" | "Address")
+                    || byte_length(&st.ty).is_some())
+                    && st.indices.is_empty())
             || !(st.indices.is_empty() || st.indices == ["Address"])
         {
             return None;
@@ -495,7 +585,10 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             "if k.name = \"{}\" ∧ k.durability = {} then ",
             st.key, st.class
         );
-        if st.ty == "Address" {
+        if byte_length(&st.ty).is_some() {
+            write!(key_lookup, "{cond}s.s_{name} else ").ok()?;
+            write!(key_mirror, "{cond}{{s with s_{name} := some p.data}} else ").ok()?;
+        } else if st.ty == "Address" {
             write!(address_lookup, "{cond}s.s_{name} else ").ok()?;
             write!(address_mirror, "{cond}{{s with s_{name} := some v}} else ").ok()?;
         } else if st.ty == "bool" {
@@ -584,6 +677,8 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             .replace("@FLAG_MIRROR@", &flag_mirror)
             .replace("@ADDRESS_LOOKUP@", &address_lookup)
             .replace("@ADDRESS_MIRROR@", &address_mirror)
+            .replace("@KEY_LOOKUP@", &key_lookup)
+            .replace("@KEY_MIRROR@", &key_mirror)
             .replace("@FAILURE@", &failure)
             .replace("@ERRORS@", &format!("[{}]", errors.join(", ")))
             .replace("@EVENTS@", &format!("[{}]", events.join(", ")))
@@ -615,6 +710,8 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let mut data = "[]";
     let mut flag = "false";
     let mut params = Vec::new();
+    let verification = entry.verification();
+    let key_write = entry.key_write();
     let deploy = f.output == "Address"
         && f.params
             .iter()
@@ -622,6 +719,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             .eq(["Bytes32", "Bytes32", "Vec<Val>"]);
     for (i, (name, ty)) in f.params.iter().enumerate() {
         let x = format!("x{i}");
+        let fixed;
         let (t, abi) = match (i, ty.as_str()) {
             (0, "bool") => {
                 flag = "x0";
@@ -638,13 +736,27 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
                 scope.push(format!(".text \"Address\" {x}"));
                 ("Address", ".address")
             }
+            (0 | 1, _)
+                if (verification.is_some() || key_write.is_some()) && byte_length(ty).is_some() =>
+            {
+                let size = byte_length(ty)?;
+                if key_write.is_some() {
+                    data = "x0"
+                } else {
+                    hash = "x0"
+                }
+                guards.push(format!("if {x}.length != {size} then throw .decode"));
+                scope.push(format!(".bytes \"Bytes\" {x}"));
+                fixed = format!(".fixed {size}");
+                ("Soro.Bytes", fixed.as_str())
+            }
             (0 | 1, "Bytes32") if i == 1 || f.params.len() == 1 || deploy => {
                 hash = if i == 0 || deploy { "x0" } else { "x1" };
                 guards.push(format!("if {x}.length != 32 then throw .decode"));
                 scope.push(format!(".bytes \"Bytes\" {x}"));
                 ("Soro.Bytes", ".fixed 32")
             }
-            (2, "Vec<Val>") if deploy => {
+            (2, "Vec<Val>") if deploy || verification.is_some() => {
                 scope.push(format!(".vector ({x}.map (fun item => item))"));
                 ("List Val", ".values")
             }
@@ -686,7 +798,15 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
         }
         _ => return None,
     };
-    let flow = entry.flow(&mut body, &mut next)?;
+    let flow = if let Some(write) = key_write {
+        body = &[];
+        write
+    } else if verification.is_some() {
+        body = &[];
+        ".done".into()
+    } else {
+        entry.flow(&mut body, &mut next)?
+    };
     if !body.is_empty() {
         return None;
     }
@@ -709,11 +829,14 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             format!(".deploy {} {}", slot(h)?, slot(s)?)
         }
         Some(e) => entry.exit(e, &mut child)?,
+        None if let Some((scheme, k)) = &verification => format!(".verify .{scheme} {k}"),
         None if f.output == "void" => ".unit".into(),
         None => ".unreachableTail".into(),
     };
     let extra = if deploy {
         "salt := x1, constructorArgs := x2, "
+    } else if verification.is_some() {
+        "signatureBytes := x1, "
     } else {
         ""
     };
@@ -752,6 +875,10 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             )
             .replace("@PARAMS@", &format!("[{}]", params.join(", ")))
             .replace("@DEPLOY@", deployment)
+            .replace("@ED_VERIFY@", if matches!(verification,Some(("ed25519",_))) {r#"ordinary (← dispatch "@verify_ed25519" args
+        (fun t => t.hooks.host_verify_ed25519_Bytes32_Bytes32_Bytes64 t.toHostState key payload sig))"#} else {"throw .decode"})
+            .replace("@ML_VERIFY@", if matches!(verification,Some(("mlDsa65",_))) {r#"ordinary (← dispatch "@verify_ml_dsa_65" (args ++ [.bytes "Bytes" []])
+        (fun t => t.hooks.host_verify_ml_dsa_65_Bytes1952_Bytes32_Bytes3309_Bytes t.toHostState key payload sig []))"#} else {"throw .decode"})
             .replace("@BINDERS@", &binders.join(" "))
             .replace("@ARGS@", &args.join(" "))
             .replace("@RESULT@", result)

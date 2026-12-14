@@ -364,6 +364,15 @@ from the vector slot. The entry theorem compares the deployment request,
 returned address, errors, attempted observations and committed world
 for every modeled host reply. The host supplies the current identity,
 address derivation and constructor execution.
+
+The `simple_account` and `ml_dsa_account` examples check a fixed-length
+public key write, with an optional absence check, and a key read that
+traps on absence. The verifier checks the key, payload and signature
+lengths, vector tag, operand order and the resolved Ed25519 or ML-DSA-65
+import. ML-DSA-65 also requires creation of an empty context. The proof
+preserves the verification request and modeled host reply, including
+failure and rollback. Cryptographic correctness and the platform's
+choice of authentication payload are host assumptions.
 `let` bindings can combine `read_or`, earlier locals, parameters and literals
 using checked `u32` arithmetic. Effects can occur between bindings.
 For a first `Bytes` argument, `len` and `byte_at` compose with arithmetic

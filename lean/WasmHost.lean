@@ -8,6 +8,7 @@ open WasmExpr
 
 inductive Import where
   | current | deploy
+  | verifyEd | verifyMl | emptyBytes
   | auth | scoped | write | remove | extend | instanceTTL | event | upgrade
   | empty | append | has | get | invoke | tryInvoke | length | byteAt | fail
   deriving DecidableEq
@@ -15,6 +16,9 @@ inductive Import where
 def signature : Import → UInt8 × UInt8 × Nat
   | .current     => (120,55,0)
   | .deploy      => (108,101,4)
+  | .verifyEd    => (99,48,3)
+  | .verifyMl    => (99,66,4)
+  | .emptyBytes  => (98,52,0)
   | .auth        => (97,48,1)
   | .scoped      => (97,95,2)
   | .write       => (108,95,3)
@@ -83,6 +87,7 @@ inductive Instr where
   | drop
   | checkTag (tag : Nat)
   | checkBool
+  | checkAbsent
   | checkLength | checkU32 | ifPresent | otherwise | endIf
   | ifError | isSome
   | guard (cmp : Cmp) (failure : Option Nat)
@@ -219,7 +224,16 @@ inductive Term where
   | bin (op : Op) (a b : Term)
   deriving DecidableEq
 
+inductive Scheme where
+  | ed25519 | mlDsa65
+  deriving DecidableEq
+
+def Scheme.keySize : Scheme → Nat
+  | .ed25519 => 32
+  | .mlDsa65 => 1952
+
 inductive Exit where
+  | verify (scheme : Scheme) (key : Cell)
   | deploy (hash salt : Nat)
   | boolRead (k : Cell) (fallback : Bool)
   | result (t : Term)
@@ -257,6 +271,7 @@ def readBlock (i : Nat) (k : Cell) (check : Instr := .checkU32) : List Instr :=
 
 inductive Flow where
   | done
+  | storeBytes (key : Cell) (fresh : Bool) (rest : Flow)
   | authStored (k : Cell) (err : Option Nat) (migration : Option Cell) (rest : Flow)
   | boolWrite (k : Cell) (rest : Flow)
   | actions (es : List Effect) (rest : Flow)
@@ -364,8 +379,17 @@ def storedAuth (i : Nat) (k : Cell) (err : Option Nat) (migration : Option Cell)
     argument dest.arg ++ readBlock (i+3) dest (.checkTag 77) ++
       [.load (.slot (i+2)),.endIf,.load (.word dest.durability),.call .write,.drop]
 
+def storeBytes (i : Nat) (k : Cell) (fresh : Bool) : List Instr :=
+  let key := argument k.arg
+  let d := Instr.load (.word k.durability)
+  (if fresh then key ++ [.tee i,d,.call .has,.checkAbsent] else []) ++
+    key ++ [.load (.slot 0),d,.call .write,.drop]
+
 def bindings (hs : List Op) : Nat → Flow → Nat × List Instr
   | i, .done => (i, [])
+  | i, .storeBytes k fresh rest =>
+    let (j,c) := bindings hs (i+fresh.toNat) rest
+    (j,storeBytes i k fresh ++ c)
   | i, .authStored k err dest rest =>
     let (j,c) := bindings hs (i + if dest.isSome then 5 else 3) rest
     (j,storedAuth i k err dest ++ c)
@@ -452,6 +476,7 @@ def encode (imports : List Import) (functions : Nat) : Instr → Bytes
   | .isSome => [66,2,82,173]
   | .checkU32 => validateU32
   | .checkBool => [66,1,86,4,64,0,11]
+  | .checkAbsent => [80,69,4,64,0,11]
   | .ifPresent => [167,4,126]
   | .otherwise => [5]
   | .endIf => [11]
@@ -498,7 +523,7 @@ def readers (entries : List Entry) : Readers := fun j => do
 def Flow.returns : Flow → Bool
   | .done => false
   | .early _ => true
-  | .save _ _ r | .actions _ r | .boolWrite _ r | .authStored _ _ _ r => r.returns
+  | .save _ _ r | .actions _ r | .boolWrite _ r | .authStored _ _ _ r | .storeBytes _ _ r => r.returns
   | .branch _ _ _ _ t f r => (t.returns && f.returns) || r.returns
 
 def docBytes (doc : Bytes) : Bytes :=
@@ -521,7 +546,7 @@ def SingleEvent.spec (e : SingleEvent) : Bytes :=
 def Entry.spec (e : Entry) : Bytes :=
   let result : Bytes := match e.ret with
     | .deploy .. => [0,0,0,1,0,0,0,19]
-    | .unit => [0,0,0,0]
+    | .unit | .verify .. => [0,0,0,0]
     | .optionalChild .. => [0,0,0,1,0,0,3,232,0,0,0,4]
     | .childSucceeded .. | .boolRead .. => [0,0,0,1,0,0,0,1]
     | _ => [0,0,0,1,0,0,0,4]
@@ -548,7 +573,18 @@ def attemptedChild (i : Nat) (method : String) (args : List Num) : List Instr :=
   childArgs method args ++ [.call .tryInvoke, .tee i, .ifError, .load (.word 2),
     .otherwise, .load (.slot i), .checkU32, .load (.slot i), .endIf]
 
+def verificationKey (i : Nat) (k : Cell) (size : Nat) : List Instr :=
+  argument k.arg ++ [.tee i,.load (.word k.durability),.call .has,.ifPresent,
+    .load (.slot i),.load (.word k.durability),.call .get,.tee (i+1),.call .length,
+    .load (.word (pack size)),.checkLength,.load (.slot (i+1)),.otherwise,.abort none,.endIf]
+
 def finish (hs : List Op) (i : Nat) : Exit → Nat × List Instr
+  | .verify scheme key =>
+    let calls : List Instr := match scheme with
+      | .ed25519 => [.call .verifyEd]
+      | .mlDsa65 => [.call .emptyBytes,.call .verifyMl]
+    (i+2,verificationKey i key scheme.keySize ++ [.load (.slot 0),.load (.slot 1)] ++
+      calls ++ [.drop,.load (.word 2)])
   | .deploy h s => (i,[.call .current,.load (.slot h),.load (.slot s),.load (.slot 2),.call .deploy])
   | .boolRead k d => (i+2,readBlock i k .checkBool ++ [.load (.word d.toNat),.endIf])
   | .unit | .unreachableTail => (i, [.load (.word 2)])
@@ -618,6 +654,7 @@ def ops (imports : List Import) (count : Nat) : Instr → Ops
   | .isSome => [(66,2),(82,0),(173,0)]
   | .checkU32 => [(167,0),(65,4),(71,0),(4,64),(0,0),(11,0)]
   | .checkBool => [(66,1),(86,0),(4,64),(0,0),(11,0)]
+  | .checkAbsent => [(80,0),(69,0),(4,64),(0,0),(11,0)]
   | .ifPresent => [(167,0),(4,126)]
   | .otherwise => [(5,0)]
   | .endIf => [(11,0)]
@@ -644,7 +681,8 @@ def decoded (entries : List Entry) (hs : List Op) : WasmDecode.Module :=
 def resolveImport (binding : WasmDecode.Import) : Option Import := do
   let ([m],[f],a) := binding | none
   [.auth,.scoped,.write,.remove,.extend,.instanceTTL,.event,.upgrade,.empty,
-    .append,.has,.get,.invoke,.tryInvoke,.length,.byteAt,.fail,.current,.deploy].find? fun h =>
+    .append,.has,.get,.invoke,.tryInvoke,.length,.byteAt,.fail,.current,.deploy,
+    .verifyEd,.verifyMl,.emptyBytes].find? fun h =>
       signature h == (m,f,a)
 
 def comparisonAt : UInt8 → Option Cmp
@@ -823,6 +861,10 @@ def readTerm (ctx : Context) (live : List Nat) (i : Nat) (t : Term) (code : Ops)
 def decodeFlow (ctx : Context) :
     Nat → List Nat → Flow → Ops → Option (Nat × List Nat × Flow × Ops)
   | i, live, .done, c => some (i,live,.done,c)
+  | i, live, .storeBytes k fresh rest, c => do
+    let c ← consume (ctx.project (storeBytes i k fresh)) c
+    let (j,ls,r,c) ← decodeFlow ctx (i+fresh.toNat) live rest c
+    return (j,ls,.storeBytes k fresh r,c)
   | i, live, .authStored k err dest rest, c => do
     let c ← consume (ctx.project (storedAuth i k err dest)) c
     let (j,ls,r,c) ← decodeFlow ctx (i + if dest.isSome then 5 else 3) live rest c
@@ -907,6 +949,21 @@ def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
   let numeric := e.params.zipIdx.filterMap fun ((_,t),i) => if t == .u32 then some i else none
   let (i,live,flow,c) ← decodeFlow ctx n numeric e.flow c
   match e.ret with
+  | .verify scheme k =>
+    guard (n + locals == i+2)
+    let c ← consume (ctx.project (verificationKey i k scheme.keySize)) c
+    let (32,0)::(32,1)::c := c | none
+    let recovered ← match c with
+      | [(16,v),(26,0),(66,2),(11,0)] => do
+        guard (imports[v]? == some .verifyEd)
+        pure Scheme.ed25519
+      | [(16,b),(16,v),(26,0),(66,2),(11,0)] => do
+        guard (imports[b]? == some .emptyBytes && imports[v]? == some .verifyMl)
+        pure Scheme.mlDsa65
+      | _ => none
+    let size := if recovered == .ed25519 then 64 else 3309
+    guard (e.params.map Prod.snd == [.fixed 32,.fixed size,.values])
+    return (flow,.verify recovered k)
   | .deploy .. =>
     let [(16,self),(32,h),(32,s),(32,2),(16,create),(11,0)] := c | none
     guard (n + locals == i && e.params.map Prod.snd == [.fixed 32,.fixed 32,.values] &&
