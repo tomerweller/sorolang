@@ -17,6 +17,7 @@
 //! ```
 
 mod abi;
+mod audit;
 mod backend;
 mod ir;
 mod lean;
@@ -74,6 +75,10 @@ impl<'a> Source<'a> {
     /// Report effects after expanding imports and checking the contract.
     pub fn analyze(&self) -> std::result::Result<String, String> {
         self.process(|ir| Ok(ir.report()))
+    }
+    /// Review possible effects and authority flows without invoking a prover.
+    pub fn audit(&self) -> std::result::Result<String, String> {
+        self.process(|ir| Ok(audit::report(ir, self.text)))
     }
     /// Emit a standalone Lean model with the logical host included.
     pub fn emit_lean(&self) -> std::result::Result<String, String> {

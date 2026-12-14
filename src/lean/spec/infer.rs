@@ -38,7 +38,8 @@ struct Summary {
     auth: Vec<String>,
     write: Option<String>,
     budget: usize,
-    events: bool,
+    events: usize,
+    event_topics: Vec<String>,
     external: bool,
     stored: Option<(usize, String, String, String)>,
     monotone: bool,
@@ -270,7 +271,15 @@ impl Summary {
                     self.stored = Some((index, label, after, x.lean));
                     self.write = Some(n.clone());
                 }
-                "emit" => self.events = true,
+                "emit" => {
+                    self.events += 1;
+                    if let [topic, _] = a.as_slice()
+                        && typ(topic) == "Symbol"
+                        && topic.op.starts_with('\'')
+                    {
+                        self.event_topics.push(topic.op.clone());
+                    }
+                }
                 "extend" if n == "instance" && a.iter().all(|x| x.kind() == Kind::Value) => {}
                 "do" | "discard" if a[0].kind() == Kind::LocalCall => {
                     self.expr(c, &env, &a[0])?;
@@ -344,8 +353,22 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
         format!("auth_count() == {count}"),
         format!("t.auth = s.auth ++ [{}]", summary.auth.join(", ")),
     );
-    if !summary.events {
+    if summary.events == 0 {
         summary.fact("event_count() == 0".into(), "t.events = s.events".into());
+    } else {
+        summary.fact(
+            format!("event_count() == {}", summary.events),
+            format!("t.events.length = s.events.length + {}", summary.events),
+        );
+        if summary.events == 1
+            && let Some(topic) = summary.event_topics.first()
+        {
+            let symbol = quoted(topic.trim_matches('\''));
+            summary.fact(
+                format!("single_event_topics({topic})"),
+                format!("(∃ data, t.events = s.events ++ [([.text \"Symbol\" {symbol}],data)])"),
+            );
+        }
     }
     if !summary.external {
         summary.fact(
@@ -470,6 +493,61 @@ fn requirements(out: &mut String, prefix: &str, terms: &[Term], explicit: usize)
     }
 }
 
+// Check the function itself, not just its public wrapper. This covers every
+// helper path to the operation and starts after any earlier caller effects.
+fn policies(ir: &Typed, out: &mut String) -> Result<()> {
+    let c = &ir.contract;
+    for (key, chain) in &c.boundaries {
+        let mut state = "s".to_string();
+        let mut pre = String::new();
+        let mut rules = String::new();
+        for (i, (path, rule)) in chain.iter().enumerate() {
+            let Some(f) = c.functions.iter().find(|f| &f.name == key) else {
+                writeln!(out, "-- lock     policy {path} unreachable // static").unwrap();
+                continue;
+            };
+            let Some(check) = rule else {
+                writeln!(out, "-- lock     static policy {path} always").unwrap();
+                continue;
+            };
+            let e = &check.args[0];
+            let neg = e.op == "!";
+            let predicate = if neg { &e.args[0] } else { e };
+            let pred = predicate.op.trim_start_matches('@');
+            let name = id(key);
+            let (params, args) = params(c, f)?;
+            let err = failure(&check.name);
+            let label = if err == ".trap" { "trap" } else { &check.name };
+            let sign = if neg { "!" } else { "" };
+            let test = id(pred);
+            let display = pred.trim_start_matches('$').replace('$', ".");
+            writeln!(out,"-- lock     policy {path} when {sign}{display}() else {label}
+theorem inferred_policy_{i}_{name} (s : State){params}{pre} :
+    match f_{test}.run {state} with
+    | .error reason => (f_{name}{args}).run s = .error reason
+    | .ok (b, _) => b = {neg} → (f_{name}{args}).run s = .error {err} := by
+  cases h : f_{test}.run {state} with
+  | error e => simp only [f_{name}, SoroM.run_bind{rules}, h, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte] <;> rfl
+  | ok pair =>
+    rcases pair with ⟨b,t⟩
+    intro bad
+    subst b
+    simp only [f_{name}, SoroM.run_bind{rules}, h, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    <;> rfl
+#eval checkNative ``inferred_policy_{i}_{name}").unwrap();
+            write!(
+                pre,
+                " (s{i} : State) (h{i} : f_{test}.run {state} = .ok ({}, s{i}))",
+                !neg
+            )
+            .unwrap();
+            write!(rules, ", h{i}").unwrap();
+            state = format!("s{i}");
+        }
+    }
+    Ok(())
+}
+
 // Emit the review surface alongside its proof, so both always describe the
 // same checked IR. Lock-only clauses are data, never executable input.
 pub(super) fn emit(ir: &Typed, defs: &str, out: &mut String) -> Result<()> {
@@ -477,7 +555,12 @@ pub(super) fn emit(ir: &Typed, defs: &str, out: &mut String) -> Result<()> {
     writeln!(
         out,
         "-- lock // {} guarantees for standalone execution.\n-- lock spec {} {{",
-        if c.spec.is_some() || ir.spec.fungible {
+        if c.spec.is_some()
+            || ir.spec.fungible
+            || c.functions
+                .iter()
+                .any(|f| profiles::select(ir, f).is_some())
+        {
             "Checked"
         } else {
             "Inferred"
@@ -485,6 +568,9 @@ pub(super) fn emit(ir: &Typed, defs: &str, out: &mut String) -> Result<()> {
         c.name
     )
     .unwrap();
+    out.push_str("-- lock     standard Core_v1\n-- lock     on_failure rollback\n");
+    policies(ir, out)?;
+    out.push_str("-- end policy proofs\n");
     if ir.spec.fungible {
         out.push_str("-- lock     standard Fungible\n");
     }
@@ -521,9 +607,21 @@ pub(super) fn emit(ir: &Typed, defs: &str, out: &mut String) -> Result<()> {
         } else {
             &f.name
         };
-        writeln!(out,"-- lock\n-- lock     {method}({params}){result} {{\n-- lock         on_failure rollback").unwrap();
+        writeln!(out, "-- lock\n-- lock     {method}({params}){result} {{").unwrap();
+        if f.view {
+            out.push_str("-- lock         view\n");
+        }
+        for line in crate::audit::effects(ir, f) {
+            writeln!(out, "-- lock         static {line}").unwrap();
+        }
         writeln!(out,"theorem rollback_{name} (s : State){p} (reason : Failure)\n    (failed : {call}.run s = .error reason) : (step {call} s).2 = s := by\n  simp [step, failed]\n#eval checkNative ``rollback_{name}").unwrap();
         let post = ir.spec.methods.get(&f.name);
+        let profile = profiles::select(ir, f);
+        if let Some(profile) = &profile {
+            for (text, _) in &profile.facts {
+                writeln!(out, "-- lock         ensures {text} // {}", profile.name).unwrap();
+            }
+        }
         if let Some(terms) = post {
             let explicit = c
                 .spec
@@ -533,7 +631,7 @@ pub(super) fn emit(ir: &Typed, defs: &str, out: &mut String) -> Result<()> {
             requirements(out, "    ensures", terms, explicit);
         }
         let Some(summary) = summary else {
-            if post.is_none() {
+            if post.is_none() && profile.is_none() {
                 out.push_str("-- lock         partial // No inferred success guarantees.\n");
             }
             out.push_str("-- lock     }\n");
@@ -571,6 +669,12 @@ theorem inferred_denial_{name} (s : State){p}{valid}
 #eval checkNative ``inferred_denial_{name}").unwrap();
         }
         for (text, _) in &summary.facts {
+            if profile
+                .as_ref()
+                .is_some_and(|p| p.facts.iter().any(|(label, _)| label == text))
+            {
+                continue;
+            }
             writeln!(out, "-- lock         ensures {text}").unwrap();
         }
         out.push_str("-- lock     }\n");

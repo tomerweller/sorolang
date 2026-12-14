@@ -24,6 +24,8 @@ soro build examples/counter/counter.soro --out target/counter.wasm
 
 ## Develop
 
+`soro audit examples/upgrade/old_contract.soro` shows possible storage changes, authorization scopes, TTL renewals, events, external calls and upgrades. `review` lines are questions for the author. The command needs no Lean installation and exits successfully on findings; source errors still fail. Use `soro analyze` for the compact effect sets, including private helpers.
+
 `soro new DIR` fails if the directory already exists. Project dependencies are [local files](/language/modules/#package-imports).
 Pass the contract file to `soro test`. [No test blocks](/testing/#test-discovery) is an error.
 

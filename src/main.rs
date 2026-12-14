@@ -1,6 +1,10 @@
 use std::{env, fs, path::PathBuf, process::ExitCode};
 
 const COMMANDS: &[(&str, &str)] = &[
+    (
+        "audit [FILE.soro]",
+        "Review possible effects, authority and security concerns.",
+    ),
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
@@ -119,6 +123,7 @@ fn run() -> Result<(), String> {
         "build"
             | "check"
             | "analyze"
+            | "audit"
             | "emit-lean"
             | "lean-assumptions"
             | "fmt"
@@ -162,8 +167,13 @@ fn run() -> Result<(), String> {
         }
         return Ok(());
     }
-    if matches!(cmd.as_str(), "analyze" | "emit-lean" | "lean-assumptions") {
-        let text = if cmd == "analyze" {
+    if matches!(
+        cmd.as_str(),
+        "audit" | "analyze" | "emit-lean" | "lean-assumptions"
+    ) {
+        let text = if cmd == "audit" {
+            source.audit()
+        } else if cmd == "analyze" {
             source.analyze()
         } else if shared {
             source.emit_shared_lean()

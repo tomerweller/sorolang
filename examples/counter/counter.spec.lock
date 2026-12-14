@@ -1,9 +1,13 @@
 // Inferred guarantees for standalone execution.
 spec Counter {
+    standard Core_v1
+    on_failure rollback
     invariant read_or(count, 0) >= 0
 
     increment() -> u32 {
-        on_failure rollback
+        static may { read(count), trap(arithmetic), ttl(instance), write(count) }
+        static write count after no local auth
+        static renew instance threshold 50 target 100
         ensures fits(u32, (old(read_or(count, 0)) + 1))
         ensures count == result
         ensures count >= old(read_or(count, 0))

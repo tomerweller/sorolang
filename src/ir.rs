@@ -62,7 +62,7 @@ pub struct Typed {
     pub contract: Contract,
     pub spec: crate::spec::Checked,
     pub order: Vec<String>,
-    effects: Map<String, Set<String>>,
+    pub effects: Map<String, Set<String>>,
 }
 impl Typed {
     pub fn report(&self) -> String {

@@ -51,17 +51,27 @@ def check_proofs(specs, sources):
         # Model coverage is broader than the proof suite. A source spec or
         # checked-in baseline opts an example into automatic proof checking.
         model = (ROOT / source.with_suffix(".lean")).read_text()
-        if not source.with_suffix(".spec.lock").exists() and "\n-- explicit Soro spec\n" not in model:
+        full = source.with_suffix(".spec.lock").exists() or "\n-- explicit Soro spec\n" in model
+        script = checker("target/debug/soro", source, source)
+        if not full:
             if "\nnamespace Native\n" in model:
                 print(f"{source}: standard obligations generated, not checked (no spec or lock)")
-            continue
-        script = checker("target/debug/soro", source, source)
+            # Every reachable guard is checked, including internal module calls,
+            # even for examples without a baseline or a handwritten proof.
+            if "theorem inferred_policy_" not in script:
+                continue
+            prefix, marker, _ = script.partition("\n-- end policy proofs\n")
+            if not marker or "theorem inferred_policy_" not in prefix:
+                raise ValueError(f"{source}: missing policy proof section")
+            script = prefix + "\n" + script.splitlines()[-1] + "\n"
+            print("Module policies only:", end=" ")
         if script:
             path = source.with_suffix(".checked.lean")
             print(f"Verifying {source}", flush=True)
             (ROOT / path).write_text(script)
             compile_lean(ROOT, path)
-            baseline(source, script, model)
+            if full:
+                baseline(source, script, model)
             modules[ROOT / path.with_suffix(".olean")] = path, ROOT
     imports = ["import " + module(obj.relative_to(ROOT)) for obj in modules]
     subprocess.run(["lean", "-DwarningAsError=true", "--stdin"], cwd=ROOT, check=True,

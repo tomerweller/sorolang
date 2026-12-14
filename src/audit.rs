@@ -1,0 +1,580 @@
+//! The checked call graph supplies the conservative effect set. A separate,
+//! bounded traversal explains individual sites; it never certifies authority.
+use crate::{
+    ir::{Kind, Op, Typed},
+    syntax::*,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write,
+};
+
+type Env = BTreeMap<String, String>;
+
+fn field(c: &Contract, n: &str) -> String {
+    c.storage
+        .get(n)
+        .map_or_else(|| n.into(), |s| s.path.clone())
+}
+
+fn site(c: &Contract, n: &str, keys: &[String]) -> String {
+    let path = field(c, n);
+    if keys.is_empty() {
+        path
+    } else {
+        format!("{path}[{}]", keys.join(", "))
+    }
+}
+
+fn footprint(ir: &Typed, f: &Func) -> String {
+    let mut groups: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for effect in &ir.effects[&f.name] {
+        let (kind, value) = effect.split_once(':').unwrap_or((effect, ""));
+        let values = groups.entry(kind).or_default();
+        if !value.is_empty() {
+            values.push(if matches!(kind, "read" | "write" | "delete" | "ttl") {
+                field(&ir.contract, value)
+            } else {
+                value.into()
+            });
+        }
+    }
+    let list = groups
+        .into_iter()
+        .map(|(k, v)| {
+            if v.is_empty() {
+                k.into()
+            } else {
+                format!("{k}({})", v.join(", "))
+            }
+        })
+        .collect::<Vec<_>>();
+    if list.is_empty() {
+        "may {}".into()
+    } else {
+        format!("may {{ {} }}", list.join(", "))
+    }
+}
+
+#[derive(Default, Clone)]
+struct Context {
+    vars: Env,
+    auth: Vec<String>,
+    checks: Vec<String>,
+    loops: Vec<String>,
+}
+impl Context {
+    fn authority(&self) -> String {
+        if self.auth.is_empty() {
+            "unknown (no preceding local auth established)".into()
+        } else {
+            self.auth.join(", ")
+        }
+    }
+}
+
+struct Review<'a> {
+    ir: &'a Typed,
+    entry: &'a Func,
+    details: Vec<String>,
+    findings: BTreeSet<String>,
+    budget: usize,
+    counts: BTreeMap<&'static str, BTreeMap<String, usize>>,
+}
+
+impl Review<'_> {
+    fn count(&mut self, kind: &'static str, ctx: &Context) {
+        let factor = ctx.loops.join(" * ");
+        *self
+            .counts
+            .entry(kind)
+            .or_default()
+            .entry(factor)
+            .or_default() += 1;
+    }
+    fn note(&mut self, line: String) {
+        self.details.push(line.replace(['\r', '\n'], " "));
+    }
+    fn review(&mut self, rule: &str, msg: impl AsRef<str>) {
+        self.findings.insert(format!("{rule}: {}", msg.as_ref()));
+    }
+    fn expr(&mut self, e: &Expr, ctx: &mut Context) -> String {
+        if self.budget == 0 {
+            return "?".into();
+        }
+        self.budget -= 1;
+        let Some(info) = &e.info else {
+            return "?".into();
+        };
+        let op = e.op.trim_start_matches('@');
+        if matches!(
+            info.kind,
+            Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile)
+        ) {
+            let n = self.expr(&e.args[0], ctx);
+            self.expr(&e.args[1], ctx);
+            let bound = if op == "fold" { format!("len({n})") } else { n };
+            self.note(format!("iterations <= {bound} per {op}"));
+            let nested = !ctx.loops.is_empty();
+            if bound.parse::<u32>().is_err() || nested {
+                self.review(
+                    "resource-growth",
+                    format!("check work per iteration and nesting: {bound}"),
+                );
+            }
+            for cb in &e.args[2..] {
+                let mut inner = ctx.clone();
+                inner.loops.push(bound.clone());
+                self.expr(cb, &mut inner);
+            }
+            return "?".into();
+        }
+        let conditional = matches!(info.kind, Kind::Branch | Kind::Logic | Kind::Match);
+        let mut args = vec![];
+        for arg in &e.args {
+            args.push(if conditional {
+                self.expr(arg, &mut ctx.clone())
+            } else {
+                self.expr(arg, ctx)
+            });
+        }
+        let joined = args.join(", ");
+        let result = match info.kind {
+            Kind::Value => ctx.vars.get(op).cloned().unwrap_or_else(|| op.into()),
+            Kind::Read => {
+                self.count("reads", ctx);
+                let path = site(&self.ir.contract, op.trim_start_matches('#'), &args);
+                self.note(format!("read {path}"));
+                format!("stored({path})")
+            }
+            Kind::Field => format!("{}.{}", args[0], op.trim_start_matches('.')),
+            Kind::Require => args[0].clone(),
+            Kind::Builtin(Op::AuthorizeCalls | Op::DelegateAuth) => {
+                self.note(format!("{op}({joined})"));
+                self.review(
+                    "delegated-authority",
+                    "review principal and authorized child calls",
+                );
+                "unit".into()
+            }
+            Kind::LocalCall => {
+                let Some(f) = self.ir.contract.functions.iter().find(|f| f.name == op) else {
+                    return "?".into();
+                };
+                let mut local = ctx.clone();
+                local.vars = f
+                    .params
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (p, _))| {
+                        (
+                            p.clone(),
+                            args.get(i).cloned().unwrap_or_else(|| "?".into()),
+                        )
+                    })
+                    .collect();
+                let value = self.walk(f, &mut local);
+                // A bare LocalCall is an iteration callback, possibly run zero times.
+                if e.op.starts_with('@') && !f.body.iter().any(|s| s.op == "$if" || s.op == "$else")
+                {
+                    ctx.auth = local.auth;
+                    ctx.checks = local.checks;
+                }
+                value
+            }
+            Kind::Call | Kind::TryCall | Kind::Builtin(Op::Invoke) => {
+                self.count("calls", ctx);
+                let mode = if info.kind == Kind::TryCall {
+                    "recover"
+                } else {
+                    "propagate"
+                };
+                let target = &args[0];
+                let origin = if self.entry.params.iter().any(|(name, _)| name == target) {
+                    "parameter"
+                } else if target.starts_with("stored(") {
+                    "storage"
+                } else {
+                    "unknown"
+                };
+                self.note(format!(
+                    "call {op} target {target} ({origin}) args ({}) failure {mode}",
+                    args[1..].join(", ")
+                ));
+                self.review(
+                    "external-dependency",
+                    format!("{op}: {origin} target, behavior unverified"),
+                );
+                if op.ends_with(".transfer_from")
+                    && args
+                        .get(2)
+                        .is_some_and(|x| self.entry.params.iter().any(|(n, _)| n == x))
+                {
+                    self.review(
+                        "delegated-source",
+                        "check caller control of the debited address and spender allowance",
+                    );
+                }
+                "external_result".into()
+            }
+            Kind::Builtin(Op::Upgrade) => {
+                self.note(format!("upgrade {joined} after {}", ctx.authority()));
+                if !ctx.checks.is_empty() {
+                    self.note(format!("preceding checks {}", ctx.checks.join(", ")))
+                }
+                if ctx.auth.is_empty() {
+                    self.review(
+                        "upgrade-authority",
+                        "unknown; check governance or missing authorization",
+                    )
+                } else if !ctx
+                    .auth
+                    .iter()
+                    .any(|x| x.starts_with("stored(") && x.ends_with(" for invocation"))
+                {
+                    self.review(
+                        "upgrade-authority",
+                        "check principal provenance and hash scope",
+                    );
+                }
+                "unit".into()
+            }
+            Kind::Builtin(Op::Deploy) => {
+                self.note(format!("deploy ({joined}) after {}", ctx.authority()));
+                self.review("deployment", "review code hash, salt and initialization");
+                "deployed_address".into()
+            }
+            Kind::Checked | Kind::Compare if args.len() == 2 => {
+                if op == "*" && args.iter().any(|x| x.contains(" / ")) {
+                    self.review("rounding", "division before multiplication")
+                }
+                if op == "/" {
+                    self.review("division", "check denominator, rounding and zero output")
+                }
+                format!("({} {op} {})", args[0], args[1])
+            }
+            _ => format!("{op}({joined})"),
+        };
+        if result.len() > 180 {
+            "?".into()
+        } else {
+            result
+        }
+    }
+
+    fn walk(&mut self, f: &Func, ctx: &mut Context) -> String {
+        let mut stack = vec![];
+        let mut result = "unit".to_string();
+        let mut branch_return = false;
+        for s in &f.body {
+            if self.budget == 0 {
+                return "?".into();
+            }
+            self.budget -= 1;
+            let a = s.args.iter().map(|e| self.expr(e, ctx)).collect::<Vec<_>>();
+            let n = &s.name;
+            match s.op.as_str() {
+                "$if" => stack.push(ctx.clone()),
+                "$else" => *ctx = stack.last().unwrap().clone(),
+                "$end" => *ctx = stack.pop().unwrap(),
+                "let" => {
+                    ctx.vars.insert(n.clone(), a[0].clone());
+                }
+                "return" => {
+                    branch_return |= !stack.is_empty();
+                    result = a[0].clone();
+                }
+                "check" => {
+                    if ctx.checks.len() < 12 {
+                        ctx.checks.push(a[0].clone());
+                    }
+                    if a[0].contains("stored(") && a[0].contains(" == ") {
+                        self.note(format!("check {}", a[0]));
+                    }
+                }
+                "auth" => {
+                    let scope = if n == "scoped" {
+                        let excluded = self
+                            .entry
+                            .params
+                            .iter()
+                            .map(|(p, _)| p)
+                            .filter(|p| !a[1..].contains(p))
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        self.review(
+                            "authorization-scope",
+                            format!("{}: inputs not listed directly [{}]; check influence on protected effects", a[0],excluded.join(", ")),
+                        );
+                        format!("({})", a[1..].join(", "))
+                    } else {
+                        "invocation".into()
+                    };
+                    let principal = format!("{} for {scope}", a[0]);
+                    self.note(format!("auth {principal}"));
+                    ctx.auth.push(principal);
+                }
+                "write" | "delete" => {
+                    self.count(if s.op == "write" { "writes" } else { "deletes" }, ctx);
+                    let keys = &a[..a.len() - usize::from(s.op == "write")];
+                    let path = site(&self.ir.contract, n, keys);
+                    let init = self.entry.name == "__constructor";
+                    let authority = if init {
+                        "construction".into()
+                    } else if !self.ir.effects[&self.entry.name]
+                        .iter()
+                        .any(|effect| effect.starts_with("auth:"))
+                    {
+                        "no local auth".into()
+                    } else {
+                        ctx.authority()
+                    };
+                    self.note(format!("{} {path} after {authority}", s.op));
+                    if !keys.is_empty() && s.op == "write" {
+                        self.count(
+                            if self.ir.contract.storage[n].class == 0 {
+                                "temporary_keys"
+                            } else {
+                                "persistent_keys"
+                            },
+                            ctx,
+                        );
+                    }
+                    if !init && ctx.auth.is_empty() {
+                        self.review(
+                            "public-mutation",
+                            format!("{path}: review permissionless or conditional access"),
+                        );
+                    }
+                    if !init
+                        && !keys.is_empty()
+                        && keys
+                            .iter()
+                            .any(|k| self.entry.params.iter().any(|(p, _)| p == k))
+                        && !keys
+                            .iter()
+                            .any(|k| ctx.auth.contains(&format!("{k} for invocation")))
+                    {
+                        self.review(
+                            "mapping-authority",
+                            format!("{path}: check delegated or third-party access"),
+                        );
+                    }
+                    let storage = &self.ir.contract.storage[n];
+                    if !init
+                        && storage.ty == "Address"
+                        && matches!(
+                            storage.path.rsplit('.').next(),
+                            Some("admin" | "owner" | "next_owner")
+                        )
+                    {
+                        if !ctx.auth.contains(&format!("stored({path}) for invocation")) {
+                            self.review(
+                                "admin-authority",
+                                format!("{path}: check outgoing authority or pending handover"),
+                            );
+                        }
+                        if s.op == "delete" {
+                            self.review(
+                                "admin-removal",
+                                format!("{path}: check recovery or intentional renunciation"),
+                            );
+                        } else if !ctx
+                            .auth
+                            .contains(&format!("{} for invocation", a.last().unwrap()))
+                        {
+                            self.review(
+                                "admin-acceptance",
+                                format!("{path}: check incoming acceptance or two-step handover"),
+                            );
+                        }
+                    }
+                }
+                "extend" => {
+                    let i = a.len() - 2;
+                    let path = site(&self.ir.contract, n, &a[..i]);
+                    self.note(format!(
+                        "renew {path} threshold {} target {}",
+                        a[i],
+                        a[i + 1]
+                    ));
+                    let number = |v: &str| v.trim_end_matches("u32").parse::<u32>();
+                    match (number(&a[i]), number(&a[i + 1])) {
+                        (Ok(t), Ok(u)) if t >= u => self.review("ineffective-ttl", path),
+                        (Ok(_), Ok(_)) => (),
+                        _ => {
+                            self.review("dynamic-ttl", format!("{path}: check threshold < target"))
+                        }
+                    }
+                }
+                "emit" => {
+                    self.count("events", ctx);
+                    self.note(format!("emit ({})", a.join(", ")))
+                }
+                "discard" if s.args[0].kind() == Kind::TryCall => {
+                    self.review("ignored-outcome", "recoverable call result discarded")
+                }
+                _ => (),
+            }
+        }
+        if branch_return { "?".into() } else { result }
+    }
+}
+
+fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
+    let mut review = Review {
+        ir,
+        entry: f,
+        details: vec![footprint(ir, f)],
+        findings: BTreeSet::new(),
+        budget: 32768,
+        counts: BTreeMap::new(),
+    };
+    let mut ctx = Context::default();
+    review.walk(f, &mut ctx);
+    if review.budget == 0 {
+        review.note("partial_sites // traversal limit; remaining authority unknown".into());
+        review.review("coverage", "site limit reached; inspect transitive effects");
+    } else if review
+        .details
+        .iter()
+        .any(|line| line.starts_with("iterations "))
+    {
+        for (kind, terms) in &review.counts {
+            let sum = terms
+                .iter()
+                .map(|(k, n)| {
+                    if k.is_empty() {
+                        n.to_string()
+                    } else {
+                        format!("{n} * {k}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" + ");
+            review.details.push(format!("local {kind} <= {sum}"));
+        }
+    }
+    let fx = &ir.effects[&f.name];
+    let writes = fx
+        .iter()
+        .any(|x| x.starts_with("write:") || x.starts_with("delete:"));
+    if writes && f.name != "__constructor" {
+        if !fx.contains("emit") {
+            review.review("storage-events", "no local event site")
+        }
+        if f.name.starts_with("init") {
+            review.review(
+                "public-initialization",
+                "check first caller and repeatability",
+            )
+        }
+    }
+    if fx.contains("upgrade") {
+        review.review(
+            "Upgradeable",
+            "review authority changes and migration compatibility",
+        )
+    }
+    if matches!(f.name.as_str(), "pause" | "unpause") {
+        review.review("Pausable", "check authority and guarded operations")
+    }
+    if matches!(
+        f.name.as_str(),
+        "set_admin" | "transfer_ownership" | "accept_ownership"
+    ) {
+        review.review("Ownable", "check outgoing authority and successor")
+    }
+    if ir.contract.exports_sep41
+        && matches!(
+            f.name.as_str(),
+            "transfer" | "transfer_from" | "approve" | "burn" | "burn_from" | "mint"
+        )
+    {
+        review.review(
+            "Fungible",
+            "check event topics and payload against accounting",
+        );
+        if f.name.ends_with("_from") {
+            review.review(
+                "delegated-spending",
+                "check spender, live allowance and independent execution without owner",
+            )
+        }
+    }
+    review
+}
+
+pub fn effects(ir: &Typed, f: &Func) -> Vec<String> {
+    // The may-set already lists scalar reads. Keep the first occurrence of
+    // each indexed read; the audit retains the full sequence of sites.
+    let mut reads = BTreeSet::new();
+    let mut details = inspect(ir, f).details;
+    details.retain(|line| {
+        !line.starts_with("read ") || line.contains('[') && reads.insert(line.clone())
+    });
+    details
+}
+
+pub fn report(ir: &Typed, source: &str) -> String {
+    let mut out = format!(
+        "{} — static review, not proofs. Sites may be conditional; ? means unknown.\n",
+        ir.contract.name
+    );
+    for (n, st) in &ir.contract.storage {
+        let mut writers = vec![];
+        let mut renewed = false;
+        for f in ir.contract.functions.iter().filter(|f| f.public) {
+            let fx = &ir.effects[&f.name];
+            if fx.contains(&format!("write:{n}")) || fx.contains(&format!("delete:{n}")) {
+                writers.push(f.name.as_str());
+            }
+            renewed |= fx.contains(&format!(
+                "ttl:{}",
+                if st.class == 2 { "instance" } else { n }
+            ));
+        }
+        let class = match st.class {
+            0 => "temporary",
+            1 => "persistent",
+            _ => "instance",
+        };
+        writeln!(
+            out,
+            "{class} {}: possible mutations [{}], renewal site {renewed}",
+            st.path,
+            writers.join(", ")
+        )
+        .unwrap();
+        if st.class == 0 && st.ty == "Address" {
+            writeln!(
+                out,
+                "  review temporary-authority: check behavior after expiry"
+            )
+            .unwrap();
+        }
+        if !renewed && st.class != 2 && !writers.is_empty() {
+            writeln!(
+                out,
+                "  review lifetime: check external renewal, restoration or intended expiry"
+            )
+            .unwrap();
+        }
+    }
+    for f in ir.contract.functions.iter().filter(|f| f.public) {
+        let review = inspect(ir, f);
+        writeln!(
+            out,
+            "\n{}",
+            crate::format_error(source, f.at, format!("entry {}", f.name))
+        )
+        .unwrap();
+        for line in review.details {
+            writeln!(out, "  {line}").unwrap();
+        }
+        for finding in review.findings {
+            writeln!(out, "  review {finding}").unwrap();
+        }
+    }
+    out
+}

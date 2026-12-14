@@ -754,6 +754,46 @@ end OzFungible
 namespace Soro_PausableToken.Native
 open OzFungible
 
+theorem prove_profile_mint : profile_mint := by
+  intro s dst n hs x t run
+  obtain ⟨_,pos,_,_,_,_,event⟩ := mint_spec s dst n hs x t run
+  exact ⟨pos,event⟩
+
+theorem prove_profile_transfer : profile_transfer := by
+  intro s src dst n hs x t run
+  obtain ⟨_,pos,_,_,_,event⟩ := transfer_spec s src dst n hs x t run
+  exact ⟨pos,event⟩
+
+theorem prove_profile_approve : profile_approve := by
+  intro s owner spender n expiry _ x t run
+  obtain ⟨pos,_,_,_,auth,event⟩ := approve_spec s owner spender n expiry x t run
+  exact ⟨by simp [auth],pos,event⟩
+
+theorem prove_profile_burn : profile_burn := by
+  intro s src n hs x t run
+  obtain ⟨_,pos,_,_,post,auth,event⟩ := burn_spec s src n hs x t run
+  exact ⟨by simp [auth],pos,congrArg Ledger.supply post,event⟩
+
+theorem prove_profile_transfer_from : profile_transfer_from := by
+  intro s who src dst n hs x t run
+  obtain ⟨_,pos,_,limit,post,auth,event⟩ := transfer_from_spec s who src dst n hs x t run
+  refine ⟨by simp [auth],pos,?_,event,limit,?_⟩
+  · change (ledger t).supply = (ledger s).supply
+    rw [post]; unfold spend; split <;> rfl
+  · have h := congrArg (fun l => l.grants ⟨src,who⟩) post
+    by_cases pos : 0 < n <;>
+      simpa [ledger,Ledger.move,Ledger.change,spend,Ledger.approve,allowanceData,pos] using h
+
+theorem prove_profile_burn_from : profile_burn_from := by
+  intro s who src n hs x t run
+  obtain ⟨_,pos,_,_,limit,post,auth,event⟩ := burn_from_spec s who src n hs x t run
+  refine ⟨by simp [auth],pos,?_,event,limit,?_⟩
+  · change (ledger t).supply = (ledger s).supply - n
+    rw [post]; unfold spend; split <;> rfl
+  · have h := congrArg (fun l => l.grants ⟨src,who⟩) post
+    by_cases pos : 0 < n <;>
+      simpa [ledger,Ledger.burn,Ledger.change,spend,Ledger.approve,allowanceData,pos] using h
+
 theorem prove_post_mint : post_mint := by
   intro s to n hs x t run
   obtain ⟨live,_,post,owner,admin,auth,_⟩ := mint_spec s to n hs x t run

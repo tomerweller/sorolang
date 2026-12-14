@@ -2,6 +2,7 @@
 use super::*;
 use crate::spec::Term;
 mod infer;
+mod profiles;
 
 fn term(e: &Term) -> String {
     match e {
@@ -63,7 +64,13 @@ fn params(c: &Contract, f: &Func) -> Result<(String, String)> {
 
 pub(super) fn declarations(ir: &Typed, out: &mut String) -> Result<()> {
     let c = &ir.contract;
-    if c.spec.is_none() && !ir.spec.fungible {
+    if c.spec.is_none()
+        && !ir.spec.fungible
+        && !c
+            .functions
+            .iter()
+            .any(|f| profiles::select(ir, f).is_some())
+    {
         return Ok(());
     }
     let inv = !ir.spec.invariants.is_empty();
@@ -99,6 +106,19 @@ pub(super) fn declarations(ir: &Typed, out: &mut String) -> Result<()> {
         let (p, a) = params(c, f)?;
         let pre = format!("∀ (s : State){p}, s.linked = false →");
         let run = format!("Proof.Ensures s (entry_{name}{a})");
+        if let Some(profile) = profiles::select(ir, f) {
+            writeln!(
+                out,
+                "def profile_{name} : Prop := {pre}\n  {run} fun result t =>\n    {}",
+                profile
+                    .facts
+                    .iter()
+                    .map(|(_, p)| p.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ∧\n    ")
+            )
+            .unwrap();
+        }
         if let Some(xs) = ir.spec.methods.get(&f.name) {
             writeln!(
                 out,
@@ -139,6 +159,8 @@ pub(crate) fn proofs(ir: &Typed) -> Result<String> {
             "modifyLog",
             "recordObs",
             "renewInstance",
+            "upgradeCode",
+            "Network.install",
         ]
         .map(String::from),
     );
@@ -175,6 +197,9 @@ pub(crate) fn proofs(ir: &Typed) -> Result<String> {
         .filter(|f| f.public && f.name != "__constructor")
     {
         let name = id(&f.name);
+        if profiles::select(ir, f).is_some() {
+            goal(&format!("profile_{name}"), Some(&name));
+        }
         if ir.spec.methods.contains_key(&f.name) {
             goal(&format!("post_{name}"), Some(&name));
         }

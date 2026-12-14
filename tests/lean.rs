@@ -37,6 +37,67 @@ fn compare(src: &str, vector: &str, observed: &[i128]) {
 
 #[test]
 #[ignore = "requires Lean 4 and Python 3"]
+fn guards_and_upgrade_authority_are_checked_independently() {
+    let root = std::env::temp_dir().join(format!("soro-policy-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let verify = |src: &str| {
+        std::fs::write(root.join("main.soro"), src).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&root)
+            .args(["verify", "--infer"])
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        root.join("inner.soro"),
+        "contract Inner { instance active: bool pub fn enable() { write active = true } }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("middle.soro"),
+        r#"contract Middle {
+        module inner = "./inner"()
+        view fn allowed() -> bool { return true }
+        policy inner { when allowed() else trap: enable }
+        export enable from inner
+    }"#,
+    )
+    .unwrap();
+    let out = verify(
+        r#"contract App {
+        module middle = "./middle"()
+        error Disabled = 2
+        view fn blocked() -> bool { return false }
+        policy middle { when !blocked() else Disabled: enable }
+        pub fn via() { middle.enable() }
+    }"#,
+    );
+    assert!(out.status.success(), "{out:?}");
+    let lock = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        lock.contains("policy middle.enable when !blocked() else Disabled")
+            && lock.contains("policy middle.inner.enable when")
+    );
+    let upgrade = include_str!("../examples/upgrade/old_contract.soro");
+    for bad in [
+        upgrade.replace("auth admin", ""),
+        upgrade.replace("auth admin", "").replace(
+            "host::upgrade(new_wasm_hash)",
+            "host::upgrade(new_wasm_hash); auth admin",
+        ),
+    ] {
+        let out = verify(&bad);
+        assert!(
+            !out.status.success()
+                && String::from_utf8_lossy(&out.stderr).contains("verification incomplete"),
+            "{out:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
 fn native_verification_rejects_mutations_and_axioms() {
     let root = std::env::temp_dir().join(format!("soro-native-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();

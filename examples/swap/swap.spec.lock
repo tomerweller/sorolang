@@ -1,8 +1,18 @@
 // Inferred guarantees for standalone execution.
 spec Swap {
+    standard Core_v1
+    on_failure rollback
 
     swap(a: Address, b: Address, token_a: Address, token_b: Address, amount_a: i128, min_b_for_a: i128, amount_b: i128, min_a_for_b: i128) {
-        on_failure rollback
+        static may { auth(scoped), call(Token.transfer), fail(TooLittleA, TooLittleB), trap(arithmetic) }
+        static auth a for (token_a, token_b, amount_a, min_b_for_a)
+        static auth b for (token_b, token_a, amount_b, min_a_for_b)
+        static call Token.transfer target token_a (parameter) args (a, self(), amount_a) failure propagate
+        static call Token.transfer target token_a (parameter) args (self(), b, min_a_for_b) failure propagate
+        static call Token.transfer target token_a (parameter) args (self(), a, (amount_a - min_a_for_b)) failure propagate
+        static call Token.transfer target token_b (parameter) args (b, self(), amount_b) failure propagate
+        static call Token.transfer target token_b (parameter) args (self(), a, min_b_for_a) failure propagate
+        static call Token.transfer target token_b (parameter) args (self(), b, (amount_b - min_b_for_a)) failure propagate
         ensures (amount_b >= min_b_for_a)
         ensures (amount_a >= min_a_for_b)
         ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a)

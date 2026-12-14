@@ -1,0 +1,33 @@
+// Checked guarantees for standalone execution.
+spec Old {
+    standard Core_v1
+    on_failure rollback
+
+    init(admin: Address) {
+        static may { write(owner) }
+        static write owner after construction
+        ensures owner == admin
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
+    }
+
+    version() -> u32 {
+        view
+        static may {}
+        ensures result == 1
+        ensures unchanged(owner)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
+    }
+
+    upgrade(new_wasm_hash: Bytes32) {
+        static may { auth(full), read(owner), trap(explicit), upgrade }
+        static auth stored(owner) for invocation
+        static upgrade new_wasm_hash after stored(owner) for invocation
+        ensures authorized(old(owner)) for invocation before upgrade // Upgradeable
+        ensures upgraded_to(new_wasm_hash) // Upgradeable
+    }
+}
+// obligations: sha256:28093ea427481b1ce5ed0fefa499d0cdd9b92eb90c78326db7a5339089643411

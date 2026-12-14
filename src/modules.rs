@@ -240,6 +240,10 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 let rule = rules
                     .remove(&original)
                     .ok_or((at, format!("unclassified operation {original}")))?;
+                c.boundaries
+                    .entry(f.name.clone())
+                    .or_default()
+                    .push((format!("{alias}.{original}"), rule.clone()));
                 if let Some(guard) = rule {
                     let expr = &guard.args[0];
                     let predicate = if expr.op == "!" { &expr.args[0] } else { expr };
@@ -248,6 +252,19 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                     }
                     predicates.push((at, predicate.op.clone()));
                     f.body.insert(0, guard);
+                }
+            }
+            // The outer guard runs first. Retain the inner declarations too,
+            // with their predicates specialized exactly like the body.
+            if let Some(inner) = m.boundaries.remove(&original) {
+                for (path, mut rule) in inner {
+                    if let Some(guard) = &mut rule {
+                        rename(&mut guard.args[0], &names, at);
+                    }
+                    c.boundaries
+                        .entry(f.name.clone())
+                        .or_default()
+                        .push((format!("{alias}.{path}"), rule));
                 }
             }
             f.public = exports.contains(&original);
