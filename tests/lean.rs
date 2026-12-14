@@ -168,6 +168,7 @@ fn collection_certificates_check_imports_and_index_failures() {
     for function in [
         "op(xs: Vec<u32>, i: u32) -> u32 { return get(vec_set(push(xs,i),0,i),i) }",
         "op(xs: Vec<u32>, i: u32) -> bool { return contains(xs,i) }",
+        "op(xs: Vec<u32>, i: u32) -> bool { return is_some(index_of(xs,i)) }",
         "op(m: Map<u32,u32>, k: u32) -> Vec<u32> { return keys(erase(put(m,k,1),k)) }",
         "op(xs: Bytes) -> Bytes32 { return sha256(slice(xs,0,len(xs))) }",
     ] {
@@ -188,6 +189,11 @@ fn collection_certificates_check_imports_and_index_failures() {
             .is_err()
     );
     let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    // Keep the entry definition and decoded program intact but change
+    // the source expression to read a constant index.
+    let wrong_source = proof.replace("(.input x1)", "(.lit ⟨0, by decide⟩)");
+    assert_ne!(wrong_source, proof);
+    reject_with(&wrong_source, "rfl");
     // Redirect bytes.get to vec.get, retaining the exact same signature.
     let pos = wasm
         .windows(4)
@@ -222,6 +228,10 @@ fn reject_modified_module(proof: &str, literal: &str, wasm: &[u8]) {
 }
 
 fn reject_proof(altered: &str) {
+    reject_with(altered, "decide");
+}
+
+fn reject_with(altered: &str, diagnostic: &str) {
     let mut lean = Command::new("lean")
         .arg("--stdin")
         .stdin(Stdio::piped())
@@ -235,7 +245,10 @@ fn reject_proof(altered: &str) {
         .unwrap();
     let out = lean.wait_with_output().unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("decide"));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains(diagnostic),
+        "{out:?}"
+    );
 }
 
 #[test]

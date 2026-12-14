@@ -202,10 +202,15 @@ The [collection checker](../lean/WasmData.lean) covers a single export
 returning an expression over `Bytes`, `Vec<u32>`, `Map<u32,u32>` and
 `u32`. It resolves imports by module, name and arity. It checks parameter
 guards, indexed loads, tagged constants, function metadata and the result
-guard after vector access. The [entry proof](../lean/DataCertificate.lean.in)
-executes the recovered actions on a logical operand stack. It checks order,
+guard after vector access. A [typed source evaluator](../lean/CheckedData.lean.in)
+evaluates expressions over logical arguments without stack positions or
+temporary locals. Lean checks the result type of every operation, including
+the difference between a digest and arbitrary bytes. The
+[entry proof](../lean/DataCertificate.lean.in) proves equality of the
+generated entry and this source evaluation, then equality with execution
+of recovered actions on a logical operand stack. It checks order,
 results and rollback for reads, updates, lengths, slices, concatenation,
-vector membership and index search, map insertion, deletion and keys,
+vector membership, index search and option presence, map insertion, deletion and keys,
 SHA-256 and Keccak-256.
 
 This interpretation assumes related, well-formed host objects, sorted

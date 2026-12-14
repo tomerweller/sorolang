@@ -1,0 +1,77 @@
+-- A typed expression tree over the logical values supplied at the entry.
+-- Local slots and parameter indices belong to the stack program only.
+abbrev Value : Ty → Type
+  | .num => Int
+  | .vec => List Int
+  | .bytes | .digest => Soro.Bytes
+  | .dict => List (Int × Int)
+  | .optional => Option Int
+  | .boolean => Bool
+
+inductive Term : Ty → Type where
+  | input (v : Value t) : Term t
+  | lit (n : Fin (2^32)) : Term .num
+  | emptyVec : Term .vec
+  | push : Term .vec → Term .num → Term .vec
+  | prepend : Term .vec → Term .num → Term .vec
+  | remove : Term .vec → Term .num → Term .vec
+  | get : Term .vec → Term .num → Term .num
+  | set : Term .vec → Term .num → Term .num → Term .vec
+  | slice : Term .vec → Term .num → Term .num → Term .vec
+  | size : Term .vec → Term .num
+  | indexOf : Term .vec → Term .num → Term .optional
+  | contains : Term .vec → Term .num → Term .boolean
+  | present : Term .optional → Term .boolean
+  | emptyBytes : Term .bytes
+  | append : Term .bytes → Term .bytes → Term .bytes
+  | byteAt : Term .bytes → Term .num → Term .num
+  | setByte : Term .bytes → Term .num → Term .num → Term .bytes
+  | cut : Term .bytes → Term .num → Term .num → Term .bytes
+  | length : Term .bytes → Term .num
+  | sha : Term .bytes → Term .digest
+  | keccak : Term .bytes → Term .digest
+  | emptyMap : Term .dict
+  | put : Term .dict → Term .num → Term .num → Term .dict
+  | lookup : Term .dict → Term .num → Term .num → Term .num
+  | erase : Term .dict → Term .num → Term .dict
+  | keys : Term .dict → Term .vec
+  | count : Term .dict → Term .num
+
+def evaluate : {t : Ty} → Term t → SoroM (Value t)
+  | _, .input v => pure v
+  | _, .lit n => pure (Int.ofNat n.val)
+  | _, .emptyVec => pure []
+  | _, .push xs n => do return (← evaluate xs) ++ [← evaluate n]
+  | _, .prepend xs n => do
+    let v ← evaluate xs
+    return (← evaluate n) :: v
+  | _, .get xs i => do atIndex (← evaluate xs) (← evaluate i)
+  | _, .remove xs i => do removeAt (← evaluate xs) (← evaluate i)
+  | _, .set xs i v => do setAt (← evaluate xs) (← evaluate i) (← evaluate v)
+  | _, .size xs => do return Int.ofNat (← evaluate xs).length
+  | _, .slice xs i j => do sliceM (← evaluate xs) (← evaluate i) (← evaluate j)
+  | _, .indexOf xs n => do
+    let v ← evaluate xs
+    let key ← evaluate n
+    return (v.findIdx? (· == key)).map Int.ofNat
+  | _, .contains xs n => do return (← evaluate xs).contains (← evaluate n)
+  | _, .present o => do return (← evaluate o).isSome
+  | _, .emptyBytes => pure []
+  | _, .append x y => do return (← evaluate x) ++ (← evaluate y)
+  | _, .setByte x i v => do setByte (← evaluate x) (← evaluate i) (← evaluate v)
+  | _, .byteAt x i => do return Int.ofNat (← atIndex (← evaluate x) (← evaluate i)).toNat
+  | _, .length x => do return Int.ofNat (← evaluate x).length
+  | _, .cut x i j => do sliceM (← evaluate x) (← evaluate i) (← evaluate j)
+  | _, .sha x => do return Hash.sha256 (← evaluate x)
+  | _, .keccak x => do return Hash.keccak256 (← evaluate x)
+  | _, .emptyMap => pure []
+  | _, .put m k v => do
+    return mapPut (← evaluate m) (← evaluate k) (← evaluate v) (fun a b => decide (a < b))
+  | _, .lookup m k d => do
+    let dict ← evaluate m
+    let key ← evaluate k
+    let fallback ← evaluate d
+    return (List.lookup key dict).getD fallback
+  | _, .erase m k => do mapErase (← evaluate m) (← evaluate k)
+  | _, .keys m => do return (← evaluate m).map Prod.fst
+  | _, .count m => do return Int.ofNat (← evaluate m).length

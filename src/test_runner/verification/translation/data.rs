@@ -14,30 +14,32 @@ fn ty(t: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-fn actions(f: &Func, e: &Expr, plan: &mut Vec<String>, next: &mut usize) -> Option<()> {
+fn expression(f: &Func, e: &Expr, plan: &mut Vec<String>, next: &mut usize) -> Option<String> {
     ty(e.ty().as_str())?;
+    let mut children = Vec::new();
     if e.kind() == Kind::Builtin(Op::Lookup) {
         let m = *next;
         *next += 3;
         for (i, arg) in e.args.iter().enumerate() {
-            actions(f, arg, plan, next)?;
+            children.push(expression(f, arg, plan, next)?);
             plan.push(format!(".save {}", m + i));
         }
         plan.push(format!(".lookup {m} {} {}", m + 1, m + 2));
-        return Some(());
+        return Some(format!("(.lookup {})", children.join(" ")));
     }
     for arg in &e.args {
-        actions(f, arg, plan, next)?;
+        children.push(expression(f, arg, plan, next)?);
     }
     let op = match e.kind() {
         Kind::Value => {
             if let Some(i) = f.params.iter().position(|(n, _)| *n == e.op) {
                 plan.push(format!(".load {i}"));
+                return Some(format!("(.input x{i})"));
             } else {
                 let n = e.op.trim_end_matches("u32").parse::<u32>().ok()?;
                 plan.push(format!(".lit {n}"));
+                return Some(format!("(.lit ⟨{n}, by decide⟩)"));
             }
-            return Some(());
         }
         Kind::Builtin(op) => op,
         _ => return None,
@@ -49,15 +51,17 @@ fn actions(f: &Func, e: &Expr, plan: &mut Vec<String>, next: &mut usize) -> Opti
         Op::Get => {
             plan.push(format!(".checkedGet {next}"));
             *next += 1;
-            return Some(());
+            return Some(format!("(.get {})", children.join(" ")));
         }
         Op::Remove => "remove",
         Op::VecSet => "set",
         Op::IndexOf => "indexOf",
         Op::Contains => {
             plan.push(".indexOf".into());
-            "present"
+            plan.push(".present".into());
+            return Some(format!("(.contains {})", children.join(" ")));
         }
+        Op::IsSome => "present",
         Op::Len => match e.args.first()?.ty().as_str() {
             "Vec<u32>" => "size",
             "Map<u32,u32>" => "count",
@@ -79,7 +83,7 @@ fn actions(f: &Func, e: &Expr, plan: &mut Vec<String>, next: &mut usize) -> Opti
         _ => return None,
     };
     plan.push(format!(".{name}"));
-    Some(())
+    Some(format!("(.{name} {})", children.join(" ")))
 }
 
 pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
@@ -102,7 +106,7 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     }
     let (output, result) = ty(&f.output)?;
     let mut plan = vec![];
-    actions(f, e, &mut plan, &mut f.params.len())?;
+    let term = expression(f, e, &mut plan, &mut f.params.len())?;
     let mut params = vec![];
     let mut binders = vec![];
     let mut args = vec![];
@@ -130,6 +134,11 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     }
     Some(
         include_str!("../../../../lean/DataCertificate.lean.in")
+            .replace(
+                "@CHECKED_DATA@",
+                include_str!("../../../../lean/CheckedData.lean.in"),
+            )
+            .replace("@TERM@", &term)
             .replace("@CONTRACT@", &c.name)
             .replace("@FUNCTION@", &f.name)
             .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))

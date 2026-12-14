@@ -3,6 +3,8 @@ namespace DataCertificate
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
+@CHECKED_DATA@
+
 inductive Item where
   | num (n : Int)
   | vec (v : List Int)
@@ -66,13 +68,18 @@ def plan : List Action := @ACTIONS@
 
 theorem parsed : WasmData.read wasm name params = some plan := by decide +kernel
 
-def execute @BINDERS@ : SoroM @RESULT@ := do
+def source @BINDERS@ : Term @TY@ := @TERM@
+
+def enter @BINDERS@ (body : SoroM @RESULT@) : SoroM @RESULT@ := do
   @GUARDS@
   modify fun s => {s with
     entry := "@FUNCTION@"
     scope := @SCOPE@
     pending := []
     active := if s.ancestors.isEmpty then [] else s.active}
+  body
+
+def execute @BINDERS@ : SoroM @RESULT@ := enter @ARGS@ do
   let some actions := WasmData.read wasm name params | throw .decode
   run @INPUTS@ actions [] []
 
@@ -85,9 +92,16 @@ theorem membership (xs : List Int) (n : Int) :
   rw [beq_iff_eq, beq_iff_eq]
   exact eq_comm
 
-theorem entry_eq @BINDERS@ : entry_@FUNCTION@ @ARGS@ = execute @ARGS@ := by
+theorem entry_eq @BINDERS@ :
+    entry_@FUNCTION@ @ARGS@ = enter @ARGS@ (evaluate (source @ARGS@)) := by
   set_option linter.unusedSimpArgs false in
-    simp only [entry_@FUNCTION@, f_@FUNCTION@, execute, parsed, plan, run, applyAction,
+    simp only [entry_@FUNCTION@, f_@FUNCTION@, enter, evaluate, source,
+      bind_assoc, pure_bind, bind_pure] <;> rfl
+
+theorem source_eq @BINDERS@ :
+    enter @ARGS@ (evaluate (source @ARGS@)) = execute @ARGS@ := by
+  set_option linter.unusedSimpArgs false in
+    simp only [source, evaluate, execute, parsed, plan, run, applyAction,
       List.getElem?_cons_zero, List.getElem?_cons_succ, bind_assoc, pure_bind, bind_pure, membership,
       List.any_cons, List.any_nil, Nat.reduceBEq, Nat.reduceBNe, Bool.false_or,
       Bool.false_eq_true, ↓reduceIte] <;> rfl
@@ -98,12 +112,14 @@ theorem transfer :
       (WasmExpr.entryMetadata name (params.map fun (n,t) => (n,WasmData.spec t)) (WasmData.spec @TY@)) ∧
     WasmData.read wasm name params = some plan ∧
     ∀ (s : State) @BINDERS@,
+      entry_@FUNCTION@ @ARGS@ = enter @ARGS@ (evaluate (source @ARGS@)) ∧
       step (entry_@FUNCTION@ @ARGS@) s = step (execute @ARGS@) s ∧
       (∀ reason, (execute @ARGS@).run s = .error reason →
         step (entry_@FUNCTION@ @ARGS@) s = (.error reason,s)) := by
   refine ⟨by decide +kernel,by decide +kernel,parsed,?_⟩
   intro s @ARGS@
-  rw [entry_eq]
+  refine ⟨entry_eq @ARGS@, ?_⟩
+  rw [entry_eq, source_eq]
   refine ⟨rfl, ?_⟩
   intro reason h
   rw [step,h]
