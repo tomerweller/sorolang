@@ -219,6 +219,15 @@ fn host_certificate_links_all_exports_and_local_calls() {
 #[ignore = "requires Lean 4"]
 fn host_certificate_checks_child_receipts_and_upgrades() {
     for src in [
+        r#"contract Queries {
+            interface Peer { fn amount(x: u32) -> u32 }
+            pub fn fetch(to: Address, x: u32) -> Option<u32> {
+                return try call Peer(to).amount(x)
+            }
+            pub fn available(to: Address, x: u32) -> bool {
+                return is_some(try call Peer(to).amount(x))
+            }
+        }"#,
         "contract Forward { interface Other { fn get(x: u32) -> u32 } pub fn fetch(to: Address, n: u32) -> u32 { auth to; return call Other(to).get(n) } }",
         "contract Plan { pub fn apply(who: Address, hash: Bytes32) { auth who; host::upgrade(hash) } }",
     ] {
@@ -581,6 +590,9 @@ fn successful_nested_check_continues_the_branch() {
         }
     }"#;
     let env = Env::default();
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (certified, _) = soro::verification::compile_certified(&source, 30).unwrap();
+    assert_eq!(certified, source.compile(30).unwrap());
     let id = env.register(soro::compile(src).unwrap().as_slice(), ());
     let put =
         |x: u32| env.invoke_contract::<u32>(&id, &Symbol::new(&env, "put"), (x,).into_val(&env));
@@ -597,6 +609,27 @@ def sequenceOfWrites : SoroM (List Int) := do
 "#,
         &[put(3).into(), put(0).into(), put(9).into()],
     );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn host_certificate_checks_lazy_reads_and_early_returns() {
+    let src = r#"contract Conditional {
+        error Missing = 42
+        persistent count[Address]: u32
+        pub fn value(who: Address, x: u32) -> u32 {
+            if x == 0 { auth who; return 0 }
+            let z = if x > 1 { read_or(count[who], x / 2) } else { x }
+            if z > 5 { write count[who] = z } else { delete count[who] }
+            return require count[who] else Missing
+        }
+        pub fn limit(n: u32) -> u32 {
+            if n > 5 { return 5 } else { return n }
+        }
+    }"#;
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, _) = soro::verification::compile_certified(&source, 30).unwrap();
+    assert_eq!(wasm, source.compile(30).unwrap());
 }
 
 #[test]

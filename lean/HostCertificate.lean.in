@@ -76,18 +76,23 @@ def perform (p : Inputs) : Effect → SoroM Unit
   | .upgrade => upgradeCode p.hash
   | .guard c err a b => guardM (compareInt c (number p a) (number p b)) (failure err)
 
-def load (p : Inputs) (k : Cell) (fallback : WasmHost.Num) : SoroM Int := do
+def load (p : Inputs) (k : Cell) (fallback : SoroM Int) : SoroM Int := do
   let raw ← storageRead (location p k) (lookup p k) false (some fun v => match v with
     | .number "u32" n => if inRange 32 false n then some n else none
     | _ => none)
-  readM raw (pure (number p fallback))
+  readM raw fallback
 
 @ARITHMETIC@
 
 def term (p : Inputs) : Term → SoroM Int
   | .num n => pure (number p n)
-  | .readOr k n => load p k n
-  | .reader _ k n => load p k (.lit n)
+  | .readOr k fallback => load p k (term p fallback)
+  | .reader _ k n => load p k (pure n.val)
+  | .abort err => throw (failure err)
+  | .branch cmp a b yes no => do
+    let x ← term p a
+    let y ← term p b
+    chooseM (compareInt cmp x y) (term p yes) (term p no)
   | .unary _ a body => do
     let x ← term p a
     term {p with locals := fun i => if i = 0 then x else 0} body
@@ -99,42 +104,58 @@ def runList (p : Inputs) (tail : SoroM α) : List Effect → SoroM α
 
 def helpers : List Op := @HELPERS@
 
-def initLocals (p : Inputs) (i : Nat) : List Stage → SoroM Inputs
-  | [] => pure p
-  | (es,t)::ts => do
-    let v ← runList p (term p t) es
-    let j := (lowerTerm helpers i t).1
-    initLocals {p with locals := fun k => if k = j then v else p.locals k} (j+1) ts
+def runFlow (early : Int → SoroM α) (p : Inputs) : Flow → (Inputs → SoroM α) → SoroM α
+  | .done, k => k p
+  | .actions es rest, k => runList p (runFlow early p rest k) es
+  | .save j t rest, k => do
+    let v ← term p t
+    runFlow early {p with locals := fun i => if i = j then v else p.locals i} rest k
+  | .early t, _ => do early (← term p t)
+  | .branch cmp a b _ yes no rest, k => do
+    let x ← term p a
+    let y ← term p b
+    let join := fun _ : Inputs => runFlow early p rest k
+    chooseM (compareInt cmp x y) (runFlow early p yes join) (runFlow early p no join)
+
+theorem choose_bind (b : Bool) (x y : SoroM α) (k : α → SoroM β) :
+    (chooseM b x y >>= k) = chooseM b (x >>= k) (y >>= k) := by cases b <;> rfl
+
+theorem ite_bind (b : Bool) (x y : SoroM α) (k : α → SoroM β) :
+    ((if b then x else y) >>= k) = if b then x >>= k else y >>= k := by cases b <;> rfl
 
 def wasm : WasmExpr.Bytes := @BYTES@
 def errorTable : List (WasmExpr.Bytes × Nat) := @ERRORS@
 def ResultType : WasmHost.Exit → Type
   | .unit => Unit
+  | .optionalChild .. => Option Int
+  | .childSucceeded .. => Bool
   | _ => Int
 
 @BEGIN_ENTRY@
 namespace Export@INDEX@
-def effects : List Effect := @EFFECTS@
-def terms : List Stage := @TERMS@
+def flow : Flow := @FLOW@
 def params : List WasmExpr.Bytes := @PARAMS@
-def code : List Instr := effectCode effects
 def exitBlock : WasmHost.Exit := @EXIT@
-def slots := numericSlots params.length @ADDRESS@ @HASH@
-def descriptor : WasmHost.Entry := ⟨@EXPORT@, @PUBLIC@, params, @ADDRESS@, @HASH@, terms, effects, exitBlock⟩
+def descriptor : WasmHost.Entry := ⟨@EXPORT@, @PUBLIC@, params, @ADDRESS@, @HASH@, flow, exitBlock⟩
 end Export@INDEX@
 @BEGIN_PROOF@
 namespace Export@INDEX@
 
+def child (p : Inputs) (method : String) (args : List WasmHost.Num) (kind : String) :
+    SoroM (Reply Int) := @CHILD@
+
 def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
   | .result t => term p t
-  | .child method args => @CHILD@
+  | .unreachableTail => throw .decode
+  | .child method args => do ordinary (← child p method args "call:")
+  | .optionalChild method args => do Soro_@CONTRACT@.recover (← child p method args "try:")
+  | .childSucceeded method args => do
+    let v ← Soro_@CONTRACT@.recover (← child p method args "try:")
+    pure v.isSome
   | .unit => pure ()
 
 theorem decoded :
-    decodeStages (readers entries) @HASH@ helpers params.length slots terms = some terms ∧
-    schedule @HASH@ (symbols effects) code = some effects ∧
-    decodeExit entries helpers descriptor = some exitBlock := by
-  refine ⟨?_, ?_, ?_⟩ <;> decide +kernel
+    decodeBody entries helpers descriptor = some (flow,exitBlock) := by decide +kernel
 
 def execute @BINDERS@ : SoroM @RESULT@ := do
   @BEGIN_PUBLIC@
@@ -145,27 +166,23 @@ def execute @BINDERS@ : SoroM @RESULT@ := do
     pending := []
     active := if s.ancestors.isEmpty then [] else s.active}
   @END_PUBLIC@
-  let some stages := decodeStages (readers entries) @HASH@ helpers params.length slots terms | throw .decode
-  let p ← initLocals @INPUTS@ params.length stages
-  let some calls := schedule @HASH@ (symbols effects) code | throw .decode
-  runList p (returning p exitBlock) calls
+  let some (body,_) := decodeBody entries helpers descriptor | throw .decode
+  runFlow @EARLY@ @INPUTS@ body (fun p => returning p exitBlock)
 
 theorem actions @BINDERS@ :
     @SOURCE@ @ARGS@ = execute @ARGS@ := by
   set_option linter.unusedSimpArgs false in
-    simp only [execute, decoded.1, decoded.2.1]
-    simp +decide only [@UNFOLD@, effects, runList, perform,
-      initLocals, terms, params, helpers, List.length_cons, List.length_nil, lowerTerm, term, operate, pure_bind,
-      update, exitBlock, returning, ResultType, load, bind_assoc, bind_pure, lookup, mirror, number,
+    simp only [execute, decoded]
+    simp +decide only [@UNFOLD@, flow, runFlow, runList, perform,
+      choose_bind, ite_bind, term, operate, pure_bind,
+      update, exitBlock, returning, child, ResultType, load, bind_assoc, bind_pure, lookup, mirror, number,
       guard_bind, throw_bind, failure, compareInt, location, value, List.map_cons, List.map_nil, Option.map_some, Option.map_none,
       ↓reduceIte, true_and, false_and] <;> (try simp only [bind_assoc]) <;> rfl
 
 -- Both the committed state and attempted observations matter on failure.
 def Agrees : Prop :=
     entries[@INDEX@]? = some descriptor ∧
-    decodeStages (readers entries) @HASH@ helpers params.length slots terms = some terms ∧
-    schedule @HASH@ (symbols effects) code = some effects ∧
-    decodeExit entries helpers descriptor = some exitBlock ∧
+    decodeBody entries helpers descriptor = some (flow,exitBlock) ∧
     ∀ (s : State) @BINDERS@,
       step (@SOURCE@ @ARGS@) s = step (execute @ARGS@) s ∧
       SoroM.attempted (@SOURCE@ @ARGS@) s = SoroM.attempted (execute @ARGS@) s ∧
@@ -173,7 +190,7 @@ def Agrees : Prop :=
         step (@SOURCE@ @ARGS@) s = (.error reason, s))
 
 theorem agrees : Agrees := by
-  refine ⟨rfl, decoded.1, decoded.2.1, decoded.2.2, ?_⟩
+  refine ⟨rfl, decoded, ?_⟩
   intro s @ARGS@
   rw [actions]
   refine ⟨rfl, rfl, ?_⟩

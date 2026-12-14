@@ -1,4 +1,4 @@
-//! Witnesses for straight-line effectful entries. Only serialize typed
+//! Witnesses for effectful entries. Only serialize typed
 //! operands here: the import table and all instruction bytes come from Lean.
 use super::{Contract, Expr, Func, Kind};
 use crate::syntax::{Stmt, valid_symbol};
@@ -117,7 +117,26 @@ impl Entry<'_> {
             (Kind::Default, [target, default]) => {
                 let cell = self.cell(target.op.trim_start_matches('#'), &target.args)?;
                 *next += 2;
-                Some(format!("(.readOr {cell} {})", self.number(default)?))
+                Some(format!("(.readOr {cell} {})", self.term(default, next)?))
+            }
+            (Kind::Require, [target]) => {
+                let cell = self.cell(target.op.trim_start_matches('#'), &target.args)?;
+                *next += 2;
+                Some(format!(
+                    "(.readOr {cell} (.abort {}))",
+                    self.failure(&e.op)?
+                ))
+            }
+            (Kind::Branch, [test, yes, no]) => {
+                let [a, b] = test.args.as_slice() else {
+                    return None;
+                };
+                let cmp = super::comparison(test)?;
+                let a = self.term(a, next)?;
+                let b = self.term(b, next)?;
+                let yes = self.term(yes, next)?;
+                let no = self.term(no, next)?;
+                Some(format!("(.branch {cmp} {a} {b} {yes} {no})"))
             }
             (Kind::Checked, [a, b]) => {
                 let l = self.term(a, next)?;
@@ -130,6 +149,14 @@ impl Entry<'_> {
         }
     }
 
+    fn failure(&self, name: &str) -> Option<String> {
+        if name == "trap" {
+            Some("none".into())
+        } else {
+            Some(format!("(some {})", self.contract.errors.get(name)?))
+        }
+    }
+
     fn effect(&self, stmt: &Stmt) -> Option<String> {
         let name = stmt.name.as_str();
         match (stmt.op.as_str(), stmt.args.as_slice()) {
@@ -137,11 +164,7 @@ impl Entry<'_> {
                 let [a, b] = test.args.as_slice() else {
                     return None;
                 };
-                let err = if name == "trap" {
-                    "none".into()
-                } else {
-                    format!("(some {})", self.contract.errors.get(name)?)
-                };
+                let err = self.failure(name)?;
                 Some(format!(
                     ".guard {} {err} {} {}",
                     super::comparison(test)?,
@@ -185,9 +208,89 @@ impl Entry<'_> {
         }
     }
 
+    fn flow(&mut self, body: &mut &[Stmt], next: &mut usize) -> Option<String> {
+        let mut parts = vec![];
+        let mut effects = vec![];
+        let mut tail = ".done".to_string();
+        while let Some((s, rest)) = body.split_first() {
+            if matches!(s.op.as_str(), "$else" | "$end") {
+                break;
+            }
+            *body = rest;
+            if !matches!(s.op.as_str(), "let" | "$if" | "return") {
+                effects.push(self.effect(s)?);
+                continue;
+            }
+            if !effects.is_empty() {
+                parts.push(format!(".actions [{}]", effects.join(", ")));
+                effects.clear();
+            }
+            let [e] = s.args.as_slice() else { return None };
+            match s.op.as_str() {
+                "let" => {
+                    let t = self.term(e, next)?;
+                    parts.push(format!(".save {next} {t}"));
+                    self.locals.insert(s.name.clone(), *next);
+                    *next += 1;
+                }
+                "$if" => {
+                    let cmp = super::comparison(e)?;
+                    let [a, b] = e.args.as_slice() else {
+                        return None;
+                    };
+                    let a = self.term(a, next)?;
+                    let b = self.term(b, next)?;
+                    let outer = self.locals.clone();
+                    let yes = self.flow(body, next)?;
+                    self.locals.clone_from(&outer);
+                    let has_else = body.first()?.op == "$else";
+                    let no = if has_else {
+                        *body = &body[1..];
+                        self.flow(body, next)?
+                    } else {
+                        ".done".into()
+                    };
+                    self.locals = outer;
+                    if body.first()?.op != "$end" {
+                        return None;
+                    }
+                    *body = &body[1..];
+                    parts.push(format!(".branch {cmp} {a} {b} {has_else} {yes} {no}"));
+                }
+                _ => {
+                    if self.f.output != "u32" {
+                        return None;
+                    }
+                    tail = format!("(.early {})", self.term(e, next)?);
+                    break;
+                }
+            }
+        }
+        if !effects.is_empty() {
+            parts.push(format!(".actions [{}]", effects.join(", ")));
+        }
+        Some(
+            parts
+                .into_iter()
+                .rev()
+                .fold(tail, |tail, part| format!("({part} {tail})")),
+        )
+    }
+
     fn exit(&self, ret: &Expr, child: &mut String) -> Option<String> {
+        let (ret, mode) = match (ret.kind(), ret.args.as_slice()) {
+            (Kind::Builtin(crate::ir::Op::IsSome), [call]) if call.kind() == Kind::TryCall => {
+                (call, "childSucceeded")
+            }
+            (Kind::TryCall, _) => (ret, "optionalChild"),
+            (Kind::Call, _) => (ret, "child"),
+            _ => return Some(format!(".result {}", self.term(ret, &mut 0)?)),
+        };
+        if self.contract.interfaces.get(&ret.op)?.output != "u32" {
+            return None;
+        }
         match (ret.kind(), ret.args.as_slice()) {
-            (Kind::Call, [to, vs @ ..]) if self.principal(to) => {
+            (Kind::Call | Kind::TryCall, [to, vs @ ..]) if self.principal(to) => {
                 let (interface, method) = ret.op.split_once('.')?;
                 if !valid_symbol(interface) || !small(method) {
                     return None;
@@ -206,12 +309,12 @@ impl Entry<'_> {
       if method != "{method}" then throw .decode
       let values := args.map (number p)
       let [{pattern}] := values | throw .decode
-      ordinary (← dispatch "call:{interface}.{method}" (.text "Address" p.who :: values.map (.number "u32" ·))
-        (fun s => s.hooks.call_{hook} s.toHostState p.who {args}))"#
+      dispatch (kind ++ "{interface}.{method}") (.text "Address" p.who :: values.map (.number "u32" ·))
+        (fun s => s.hooks.call_{hook} s.toHostState p.who {args})"#
                 );
-                Some(format!(".child \"{method}\" [{nums}]"))
+                Some(format!(".{mode} \"{method}\" [{nums}]"))
             }
-            _ => Some(format!(".result {}", self.term(ret, &mut 0)?)),
+            _ => None,
         }
     }
 }
@@ -278,7 +381,7 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     }
     let mut ops = Vec::new();
     for s in c.functions.iter().flat_map(|f| &f.body) {
-        if matches!(s.op.as_str(), "let" | "return") {
+        if matches!(s.op.as_str(), "let" | "return" | "$if") {
             for e in &s.args {
                 collect(e, &mut ops);
             }
@@ -380,29 +483,13 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
         binders.push(format!("({x} : {t})"));
         args.push(x);
     }
-    let mut terms = Vec::new();
     let mut next = f.params.len();
-    let mut effects = Vec::new();
     let mut body = f.body.as_slice();
-    if let Some(i) = body.iter().rposition(|s| s.op == "let") {
-        for s in &body[..=i] {
-            if s.op == "let" {
-                let [e] = s.args.as_slice() else { return None };
-                let t = entry.term(e, &mut next)?;
-                terms.push(format!("([{}], {t})", effects.join(", ")));
-                effects.clear();
-                entry.locals.insert(s.name.clone(), next);
-                next += 1;
-            } else {
-                effects.push(entry.effect(s)?);
-            }
-        }
-        body = &body[i + 1..];
-    }
     let mut child = "throw .decode".to_string();
-    let (stmts, exit, result) = match f.output.as_str() {
-        "void" => (body, ".unit".into(), "Unit"),
-        "u32" => {
+    let (ret, result, early) = match f.output.as_str() {
+        "void" => (None, "Unit", "(fun _ => throw .decode)"),
+        "u32" if body.last()?.op == "$end" => (None, "Int", "pure"),
+        "u32" | "Option<u32>" | "bool" => {
             let (last, stmts) = body.split_last()?;
             let [ret] = last.args.as_slice() else {
                 return None;
@@ -410,13 +497,24 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             if last.op != "return" {
                 return None;
             }
-            (stmts, entry.exit(ret, &mut child)?, "Int")
+            body = stmts;
+            match f.output.as_str() {
+                "u32" => (Some(ret), "Int", "pure"),
+                "Option<u32>" => (Some(ret), "(Option Int)", "(fun _ => throw .decode)"),
+                _ => (Some(ret), "Bool", "(fun _ => throw .decode)"),
+            }
         }
         _ => return None,
     };
-    for s in stmts {
-        effects.push(entry.effect(s)?);
+    let flow = entry.flow(&mut body, &mut next)?;
+    if !body.is_empty() {
+        return None;
     }
+    let exit = match ret {
+        Some(e) => entry.exit(e, &mut child)?,
+        None if f.output == "void" => ".unit".into(),
+        None => ".unreachableTail".into(),
+    };
     let params = f.params.iter().map(|p| p.0.as_bytes()).collect::<Vec<_>>();
     let inputs = format!("{{who := {who}, hash := {hash}, locals := fun i => {locals}0}}");
     let (before, rest) = template.split_once("@BEGIN_PUBLIC@")?;
@@ -431,12 +529,12 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             .replace("@SOURCE@", &format!("{prefix}_{}", f.name))
             .replace("@PUBLIC@", if f.public { "true" } else { "false" })
             .replace("@FUNCTION@", &f.name)
-            .replace("@EFFECTS@", &format!("[{}]", effects.join(", ")))
+            .replace("@FLOW@", &flow)
+            .replace("@EARLY@", early)
             .replace("@EXIT@", &exit)
             .replace("@CHILD@", &child)
             .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
             .replace("@PARAMS@", &format!("{params:?}"))
-            .replace("@TERMS@", &format!("[{}]", terms.join(", ")))
             .replace("@BINDERS@", &binders.join(" "))
             .replace("@ARGS@", &args.join(" "))
             .replace("@ADDRESS@", if who == "x0" { "true" } else { "false" })
