@@ -108,6 +108,23 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
   Sequencing, branches, calls and the isolation of scratch locals still
   use structured semantics whose correspondence to the VM is trusted.
 
+### Signed expressions
+
+For a single export with two `i32` parameters and an `i32` result, the
+[signed certificate](../lean/SignedCertificate.lean.in) covers trees of
+constants, parameters and checked `+`, `-`, `*`, `/` and `%`. Its target
+[interpreter](../lean/WasmSigned.lean) runs the body read from the byte
+list. `run_emit` proves execution with arbitrary stack and continuation;
+`run_body` includes both argument guards. The proof bounds intermediate
+values in signed 64 bits, checks the wrap/sign-extension test against the
+signed 32-bit range, and uses truncating division and remainder. Dividing
+the minimum `i32` by `-1` fails the range check. Remainder in that case
+returns zero.
+
+This interpreter treats the guard and scratch-local sequences as blocks
+and represents a shift and tag insertion by their arithmetic meaning.
+The interpretation of those blocks still needs refinement to the VM.
+
 ## What Lean establishes for host operations
 
 For example, the following entry may reject after an attempted write.

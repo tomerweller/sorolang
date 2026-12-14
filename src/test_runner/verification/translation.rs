@@ -57,12 +57,16 @@ fn arithmetic(e: &Expr) -> Option<&'static str> {
 }
 
 fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> Option<String> {
-    if e.ty().as_str() != "u32" {
+    if e.ty().as_str() != f.output {
         return None;
     }
     match (e.kind(), e.args.as_slice()) {
         (Kind::Value, []) if e.op == f.params[0].0 => Some(".first".into()),
         (Kind::Value, []) if e.op == f.params[1].0 => Some(".second".into()),
+        (Kind::Value, []) if f.output == "i32" => {
+            let n = e.op.strip_suffix("i32")?.parse::<i32>().ok()?;
+            Some(format!("(.lit ⟨({n}), by unfold Fits; decide⟩)"))
+        }
         (Kind::Value, []) => Some(format!("(.lit ⟨{}, by decide⟩)", e.op.parse::<u32>().ok()?)),
         (Kind::Checked, [l, r]) => {
             let op = arithmetic(e)?;
@@ -71,7 +75,7 @@ fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> 
             ops.push(op);
             Some(format!("(.bin {op} {l} {r})"))
         }
-        (Kind::Branch, [test, yes, no]) if test.kind() == Kind::Compare => {
+        (Kind::Branch, [test, yes, no]) if f.output == "u32" => {
             let [l, r] = test.args.as_slice() else {
                 return None;
             };
@@ -82,7 +86,7 @@ fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> 
             let no = expression(c, f, no, ops)?;
             Some(format!("(.branch {cmp} {l} {r} {yes} {no})"))
         }
-        (Kind::LocalCall, [l, r]) => {
+        (Kind::LocalCall, [l, r]) if f.output == "u32" => {
             let index = c
                 .functions
                 .iter()
@@ -130,8 +134,8 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
         };
         if f.imported
             || f.params.len() != 2
-            || f.params.iter().any(|(_, t)| t != "u32")
-            || f.output != "u32"
+            || f.params.iter().any(|(_, t)| t != &f.output)
+            || !(f.output == "u32" || (f.output == "i32" && c.functions.len() == 1))
             || ret.op != "return"
             || !crate::syntax::valid_symbol(&f.name)
         {
@@ -141,6 +145,18 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
             return None;
         }
         let expr = expression(c, f, e, &mut ops)?;
+        if f.output == "i32" && f.public {
+            return Some(
+                include_str!("../../../lean/SignedCertificate.lean.in")
+                    .replace("@CONTRACT@", &c.name)
+                    .replace("@FUNCTION@", &f.name)
+                    .replace("@EXPR@", &expr)
+                    .replace("@BYTES@", &format!("{wasm:?}"))
+                    .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
+                    .replace("@ARG_A@", &format!("{:?}", f.params[0].0.as_bytes()))
+                    .replace("@ARG_B@", &format!("{:?}", f.params[1].0.as_bytes())),
+            );
+        }
         names.push(format!("expr{i}"));
         bodies.push(format!("def expr{i} : Expr := {expr}\n"));
         unfold.push(format!("expr{i}, f_{}", f.name));
@@ -211,21 +227,31 @@ pub(super) fn certificate(
     wasm: &[u8],
     template: Option<&str>,
 ) -> Result<Option<String>> {
-    let host_semantics;
+    let combined;
     let (semantics, bridge) = if let Some(op) = template {
         let bridge = include_str!("../../../lean/CalcCertificate.lean.in")
             .replace("@OP@", op)
             .replace("@BYTES@", &format!("{wasm:?}"));
         (include_str!("../../../lean/WasmCalc.lean"), bridge)
     } else if let Some(bridge) = witness(ir, wasm) {
-        (include_str!("../../../lean/WasmExpr.lean"), bridge)
+        let expr = include_str!("../../../lean/WasmExpr.lean");
+        if ir.contract.functions[0].output == "i32" {
+            combined = format!(
+                "{expr}\n{}",
+                include_str!("../../../lean/WasmSigned.lean")
+                    .trim_start_matches("import WasmExpr\n")
+            );
+            (combined.as_str(), bridge)
+        } else {
+            (expr, bridge)
+        }
     } else if let Some(bridge) = effects::witness(&ir.contract, wasm) {
-        host_semantics = format!(
+        combined = format!(
             "{}\n{}",
             include_str!("../../../lean/WasmExpr.lean"),
             include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n")
         );
-        (host_semantics.as_str(), bridge)
+        (combined.as_str(), bridge)
     } else {
         return Ok(None);
     };

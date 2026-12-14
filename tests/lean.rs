@@ -83,6 +83,38 @@ fn arithmetic_certificates_bind_the_compiled_module() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn signed_certificate_executes_decoded_words() {
+    let src = r#"contract Signed {
+        pub fn calculate(x: i32, y: i32) -> i32 {
+            return ((x + y) * (-3i32) - x) % (x / y)
+        }
+    }"#;
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (mut wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    // A logical instead of arithmetic right shift is still valid WASM.
+    let pos = wasm.windows(3).position(|w| w == [66, 32, 135]).unwrap();
+    wasm[pos + 2] = 136;
+    wasmparser::Validator::new().validate_all(&wasm).unwrap();
+    let altered = proof.replace(&literal, &format!("def wasm : WasmExpr.Bytes := {wasm:?}"));
+    let mut lean = Command::new("lean")
+        .arg("--stdin")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    lean.stdin
+        .take()
+        .unwrap()
+        .write_all(altered.as_bytes())
+        .unwrap();
+    let out = lean.wait_with_output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("decide"));
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn certified_build_checks_branch_targets_and_private_calls() {
     let root = std::env::temp_dir().join(format!("soro-expr-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();

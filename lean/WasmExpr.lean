@@ -281,12 +281,12 @@ theorem expression (hs : List Op) (x y : U) (e : Expr) (i : Nat) (s : List Nat) 
 def xdrName (n : Bytes) : Bytes :=
   [0,0,0,n.length.toUInt8] ++ n ++ List.replicate ((4 - n.length % 4) % 4) 0
 
-def metadata (name a b : Bytes) : Bytes :=
-  let param := fun n => [0,0,0,0] ++ xdrName n ++ [0,0,0,4]
+def metadata (name a b : Bytes) (tag : UInt8 := 4) : Bytes :=
+  let param := fun n => [0,0,0,0] ++ xdrName n ++ [0,0,0,tag]
   [0,30,17,99,111,110,116,114,97,99,116,101,110,118,109,101,116,97,118,48,
    0,0,0,0,0,0,0,30,0,0,0,0,0] ++
   sized ([14,99,111,110,116,114,97,99,116,115,112,101,99,118,48,0,0,0,0,0,0,0,0] ++
-    xdrName name ++ [0,0,0,2] ++ param a ++ param b ++ [0,0,0,1,0,0,0,4])
+    xdrName name ++ [0,0,0,2] ++ param a ++ param b ++ [0,0,0,1,0,0,0,tag])
 
 def functionBytes (base locals : Nat) (body : Code) (entry : Bool) : Bytes :=
   let decl : Bytes := if locals = 0 then [0] else [1] ++ leb locals ++ [126]
