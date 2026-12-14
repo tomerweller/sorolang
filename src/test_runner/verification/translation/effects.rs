@@ -261,6 +261,95 @@ impl Entry<'_> {
         }
     }
 
+    fn forward(&self) -> Option<(String, String, bool)> {
+        let [auth, invoke, tail @ ..] = self.f.body.as_slice() else {
+            return None;
+        };
+        let [owner] = auth.args.as_slice() else {
+            return None;
+        };
+        let [cell] = owner.args.as_slice() else {
+            return None;
+        };
+        let [call] = invoke.args.as_slice() else {
+            return None;
+        };
+        let [to, hash, operator] = call.args.as_slice() else {
+            return None;
+        };
+        if auth.op != "auth"
+            || auth.name == "scoped"
+            || owner.kind() != Kind::Require
+            || invoke.op != "do"
+            || call.kind() != Kind::Call
+            || self.contract.interfaces.get(&call.op)?.output != "void"
+            || self.f.output != "void"
+            || !self
+                .f
+                .params
+                .iter()
+                .take(3)
+                .map(|p| p.1.as_str())
+                .eq(["Address", "Address", "Bytes32"])
+            || [to, operator, hash]
+                .iter()
+                .zip(&self.f.params)
+                .any(|(e, p)| e.op != p.0)
+        {
+            return None;
+        }
+        let (interface, method) = call.op.split_once('.')?;
+        if !valid_symbol(interface) || !small(method) {
+            return None;
+        }
+        let k = self.cell(cell.op.trim_start_matches('#'), &cell.args)?;
+        let err = self.failure(&owner.op)?;
+        let migration = match tail {
+            [] if self.f.params.len() == 3 => "none".into(),
+            [bind, check] if self.f.params.len() == 4 && self.f.params[3].1 == "Vec<Val>" => {
+                let [dynamic] = bind.args.as_slice() else {
+                    return None;
+                };
+                let [target, symbol, data] = dynamic.args.as_slice() else {
+                    return None;
+                };
+                let [eq] = check.args.as_slice() else {
+                    return None;
+                };
+                let [result, unit] = eq.args.as_slice() else {
+                    return None;
+                };
+                let name = symbol.op.strip_prefix('\'')?.strip_suffix('\'')?;
+                if bind.op != "let"
+                    || dynamic.kind() != Kind::Builtin(Op::Invoke)
+                    || target.op != to.op
+                    || !small(name)
+                    || data.op != self.f.params[3].0
+                    || check.op != "check"
+                    || check.name != "trap"
+                    || eq.op != "=="
+                    || result.op != bind.name
+                    || unit.kind() != Kind::Builtin(Op::VoidVal)
+                {
+                    return None;
+                }
+                format!("(some \"{name}\")")
+            }
+            _ => return None,
+        };
+        let hook = call.op.replace('_', "ₘ").replace('.', "_");
+        let dispatch = format!(
+            r#"ordinary (← dispatch ("call:{interface}." ++ method)
+      [.text "Address" p.who,.bytes "Bytes" p.hash,.text "Address" p.operator]
+      (fun st => st.hooks.call_{hook} st.toHostState p.who p.hash p.operator))"#
+        );
+        Some((
+            format!(".forward {k} {err} \"{method}\" {migration}"),
+            dispatch,
+            !tail.is_empty(),
+        ))
+    }
+
     fn key_write(&self) -> Option<String> {
         let [(arg, ty)] = self.f.params.as_slice() else {
             return None;
@@ -830,6 +919,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let mut flag = "false";
     let mut params = Vec::new();
     let verification = entry.verification();
+    let forward = entry.forward();
     let key_write = entry.key_write();
     let deploy = f.output == "Address"
         && f.params
@@ -854,6 +944,20 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
                 who = "x0";
                 scope.push(format!(".text \"Address\" {x}"));
                 ("Address", ".address")
+            }
+            (1, "Address") if forward.is_some() => {
+                scope.push(format!(".text \"Address\" {x}"));
+                ("Address", ".address")
+            }
+            (2, "Bytes32") if forward.is_some() => {
+                hash = "x2";
+                guards.push(format!("if {x}.length != 32 then throw .decode"));
+                scope.push(format!(".bytes \"Bytes\" {x}"));
+                ("Soro.Bytes", ".fixed 32")
+            }
+            (3, "Vec<Val>") if forward.is_some() => {
+                scope.push(format!(".vector ({x}.map (fun item => item))"));
+                ("List Val", ".values")
             }
             (0 | 1, _)
                 if (verification.is_some() || key_write.is_some()) && byte_length(ty).is_some() =>
@@ -924,7 +1028,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let flow = if let Some(write) = key_write {
         body = &[];
         write
-    } else if verification.is_some() {
+    } else if verification.is_some() || forward.is_some() {
         body = &[];
         ".done".into()
     } else {
@@ -952,11 +1056,18 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             format!(".deploy {} {}", slot(h)?, slot(s)?)
         }
         Some(e) => entry.exit(e, &mut child)?,
+        None if let Some((exit, _, _)) = &forward => exit.clone(),
         None if let Some((scheme, k)) = &verification => format!(".verify .{scheme} {k}"),
         None if f.output == "void" => ".unit".into(),
         None => ".unreachableTail".into(),
     };
-    let extra = if deploy {
+    let extra = if let Some((_, _, migrate)) = &forward {
+        if *migrate {
+            "operator := x1, constructorArgs := x3, "
+        } else {
+            "operator := x1, "
+        }
+    } else if deploy {
         "salt := x1, constructorArgs := x2, "
     } else if verification.is_some() {
         "signatureBytes := x1, "
@@ -998,6 +1109,10 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             )
             .replace("@PARAMS@", &format!("[{}]", params.join(", ")))
             .replace("@DEPLOY@", deployment)
+            .replace("@FORWARD@",forward.as_ref().map_or("throw .decode",|(_,call,_)|call.as_str()))
+            .replace("@MIGRATE@",if matches!(forward,Some((_,_,true))) {r#"ordinary (← dispatch "@invoke"
+        [.text "Address" p.who,.text "Symbol" name,.vector (p.constructorArgs.map (fun item => item))]
+        (fun st => st.hooks.host_invoke_Address_Symbol_Vec_Val_ st.toHostState p.who name p.constructorArgs))"#}else{"throw .decode"})
             .replace("@ED_VERIFY@", if matches!(verification,Some(("ed25519",_))) {r#"ordinary (← dispatch "@verify_ed25519" args
         (fun t => t.hooks.host_verify_ed25519_Bytes32_Bytes32_Bytes64 t.toHostState key payload sig))"#} else {"throw .decode"})
             .replace("@ML_VERIFY@", if matches!(verification,Some(("mlDsa65",_))) {r#"ordinary (← dispatch "@verify_ml_dsa_65" (args ++ [.bytes "Bytes" []])

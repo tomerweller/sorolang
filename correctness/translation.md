@@ -263,6 +263,18 @@ suffix, assuming faithful vector length, lookup and push. `fold_eq`
 proves the corresponding result for the checked model's indexed fold.
 Malformed vector elements are outside the typed entry theorem.
 
+### Forwarded upgrades
+
+For the OpenZeppelin upgrader, the host checker binds the owner read
+and authorization, destination, hash and operator, then checks the
+optional dynamic invocation on that same destination. The migration
+arguments come from the fourth parameter. A non-void migration result
+traps and rolls back the preceding upgrade in the modeled world.
+`void_agreement` checks both comparison tails assuming immediate void
+is represented by 2 and host object comparison with void returns zero
+exactly for an equal value. The transfer uses the modeled child replies;
+it does not prove the behavior of arbitrary upgraded contracts.
+
 ### Delegated signers
 
 For `modular_account`, `WasmDelegates.read` checks constructor registration,

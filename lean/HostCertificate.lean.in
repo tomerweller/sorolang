@@ -5,6 +5,7 @@ set_option maxRecDepth 8192
 set_option linter.unusedVariables false
 
 structure Inputs where
+  operator : Address := ""
   signatureBytes : Soro.Bytes := []
   salt : Soro.Bytes := []
   constructorArgs : List Val := []
@@ -235,7 +236,7 @@ def eventTable : List WasmHost.SingleEvent := @EVENTS@
 def ResultType : WasmHost.Exit → Type
   | .concatSum .. => Soro.Bytes
   | .deploy .. => Address
-  | .unit | .verify .. => Unit
+  | .unit | .verify .. | .forward .. => Unit
   | .optionalChild .. => Option Int
   | .childSucceeded .. | .boolRead .. => Bool
   | _ => Int
@@ -254,6 +255,16 @@ def child (p : Inputs) (method : String) (args : List WasmHost.Num) (kind : Stri
     SoroM (Reply Int) := @CHILD@
 
 def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
+  | .forward owner err method migration => do
+    let a ← storedAddress p owner (throw (failure err))
+    authorize a false (← get).scope
+    let _ : Unit ← @FORWARD@
+    match migration with
+    | none => pure ()
+    | some name => do
+      let result : Val ← @MIGRATE@
+      if !(result == Val.unit) then throw .trap
+      pure ()
   | .concatSum lo hi x y => do
     let head ← sliceM p.data lo hi
     pure (head ++ beBytes (wrapSum (p.locals x) (p.locals y)))
@@ -328,8 +339,10 @@ end Export@INDEX@
 theorem transfer :
     wasm = WasmHost.binary entries errorTable eventTable helpers ∧
     WasmDecode.parse wasm = some (WasmHost.decoded entries helpers) ∧
-    WasmHost.FaithfulRequests ∧ ByteAgreement ∧ WordSafety ∧ entries.length = @COUNT@ ∧ @CLAIMS@ := by
-  exact ⟨by decide +kernel, by decide +kernel, WasmHost.faithful, byte_agreement, word_safe, rfl, @PROOFS@⟩
+    WasmHost.FaithfulRequests ∧ ByteAgreement ∧ WordSafety ∧ VoidAgreement ∧
+    entries.length = @COUNT@ ∧ @CLAIMS@ := by
+  exact ⟨by decide +kernel, by decide +kernel, WasmHost.faithful, byte_agreement, word_safe,
+    void_agreement, rfl, @PROOFS@⟩
 
 #eval show Lean.CoreM Unit from do
   for ax in ← Lean.collectAxioms ``transfer do

@@ -7,6 +7,7 @@ namespace WasmHost
 open WasmExpr
 
 inductive Import where
+  | objCmp
   | emptyMap | mapPut | mapGet
   | slice | fromBE | toBE | concat | tryAdd | limbs | sub256
   | current | deploy
@@ -16,6 +17,7 @@ inductive Import where
   deriving DecidableEq
 
 def signature : Import → UInt8 × UInt8 × Nat
+  | .objCmp      => (120,48,2)
   | .emptyMap    => (109,95,0)
   | .mapPut      => (109,48,3)
   | .mapGet      => (109,49,2)
@@ -96,6 +98,7 @@ inductive Instr where
   | checkBool
   | ifTrue
   | checkLength | checkU32 | ifPresent | otherwise | endIf
+  | immediateArm | equalWord | requireTrue
   | ifError | isSome
   | guard (cmp : Cmp) (failure : Option Nat)
 
@@ -240,6 +243,7 @@ def Scheme.keySize : Scheme → Nat
   | .mlDsa65 => 1952
 
 inductive Exit where
+  | forward (owner : Cell) (err : Option Nat) (method : String) (migration : Option String)
   | concatSum (lo hi x y : Nat)
   | verify (scheme : Scheme) (key : Cell)
   | deploy (hash salt : Nat)
@@ -498,6 +502,9 @@ def encode (imports : List Import) (functions : Nat) : Instr → Bytes
   | .drop => [26]
   | .checkTag tag => [66,255,1,131] ++ const64 tag ++ [82,4,64,0,11]
   | .checkLength => [82,4,64,0,11]
+  | .immediateArm => [66,192,0,131,80,4,127]
+  | .equalWord => [81]
+  | .requireTrue => [69,4,64,0,11]
   | .ifError => [66,255,1,131,66,3,81,4,126]
   | .isSome => [66,2,82,173]
   | .checkU32 => validateU32
@@ -574,7 +581,7 @@ def Entry.spec (e : Entry) : Bytes :=
   let result : Bytes := match e.ret with
     | .concatSum .. => [0,0,0,1,0,0,0,14]
     | .deploy .. => [0,0,0,1,0,0,0,19]
-    | .unit | .verify .. => [0,0,0,0]
+    | .unit | .verify .. | .forward .. => [0,0,0,0]
     | .optionalChild .. => [0,0,0,1,0,0,3,232,0,0,0,4]
     | .childSucceeded .. | .boolRead .. => [0,0,0,1,0,0,0,1]
     | _ => [0,0,0,1,0,0,0,4]
@@ -668,7 +675,47 @@ theorem wrapSum_correct (a b : Int) : wrapSum a b = (a+b) % 2^256 := by
   · rw [← Int.sub_emod_right,Int.emod_eq_of_lt (by omega) (by omega)]
     omega
 
+def voidCheck (j : Nat) : List Instr :=
+  [.tee j,.tee (j+1),.immediateArm,.load (.slot (j+1)),.load (.word 2),.equalWord,
+    .otherwise,.load (.slot (j+1)),.load (.word 2),.call .objCmp,.load (.word 0),.equalWord,
+    .endIf,.requireTrue]
+
+-- The immediate branch compares the receipt to Void directly. The object
+-- branch compares the host's ordering result to zero. Neither may commit
+-- a non-void return. The two implications are the host representation law.
+def VoidAgreement : Prop :=
+  ∀ (w cmp : Nat) (isVoid : Prop) [Decidable isVoid] (l : WasmDecode.Locals),
+    (w &&& 64 = 0 → (w = 2 ↔ isVoid)) →
+    (w &&& 64 ≠ 0 → (cmp = 0 ↔ isVoid)) →
+    (if w &&& 64 = 0 then
+      WasmDecode.block [(66,2),(81,0),(69,0),(4,64),(0,0),(11,0)] [w] l
+    else
+      WasmDecode.block [(66,0),(81,0),(69,0),(4,64),(0,0),(11,0)] [cmp] l) =
+        if isVoid then .ok [] l else .trap
+
+theorem void_agreement : VoidAgreement := by
+  intro w cmp isVoid inst l imm obj
+  have check (x y : Nat) (h : x = y ↔ isVoid) :
+      WasmDecode.block [(66,y),(81,0),(69,0),(4,64),(0,0),(11,0)] [x] l =
+        if isVoid then .ok [] l else .trap := by
+    by_cases e : x = y
+    · rw [ite_eq_left (h.mp e),e]; simp [WasmDecode.block,WasmDecode.next]
+    · rw [ite_eq_right (mt h.mpr e)]; simp [WasmDecode.block,WasmDecode.next,e]
+  split
+  · exact check w 2 (imm ‹_›)
+  · exact check cmp 0 (obj ‹_›)
+
 def finish (hs : List Op) (i : Nat) : Exit → Nat × List Instr
+  | .forward owner err method migration =>
+    let first := readBlock i owner (.checkTag 77) ++ [.abort err,.endIf,.call .auth,.drop,
+      .load (.slot 0),.load (.word (shortSymbol method)),.call .empty,
+      .load (.slot 2),.call .append,.load (.slot 1),.call .append,.call .invoke,
+      .tee (i+2),.load (.word 2),.checkLength,.load (.slot (i+2)),.drop]
+    let second := match migration with
+      | none => []
+      | some name => [.load (.slot 0),.load (.word (shortSymbol name)),.load (.slot 3),.call .invoke]
+          ++ voidCheck (i+3)
+    (i+3+2*migration.isSome.toNat,first ++ second ++ [.load (.word 2)])
   | .concatSum lo hi x y =>
     (i+3,inputSlice lo hi ++ [.load (.slot x),.tee i,.load (.slot y),.tee (i+1)] ++ sumTail i)
   | .verify scheme key =>
@@ -746,6 +793,9 @@ def ops (imports : List Import) (count : Nat) : Instr → Ops
   | .abort (some n) => [(66,n * 2^32 + 3),(16,imports.idxOf .fail),(0,0)]
   | .checkTag tag => [(66,255),(131,0),(66,tag),(82,0),(4,64),(0,0),(11,0)]
   | .checkLength => [(82,0),(4,64),(0,0),(11,0)]
+  | .immediateArm => [(66,64),(131,0),(80,0),(4,127)]
+  | .equalWord => [(81,0)]
+  | .requireTrue => [(69,0),(4,64),(0,0),(11,0)]
   | .ifError => [(66,255),(131,0),(66,3),(81,0),(4,126)]
   | .isSome => [(66,2),(82,0),(173,0)]
   | .checkU32 => [(167,0),(65,4),(71,0),(4,64),(0,0),(11,0)]
@@ -779,7 +829,7 @@ def resolveImport (binding : WasmDecode.Import) : Option Import := do
   [.auth,.scoped,.write,.remove,.extend,.instanceTTL,.event,.upgrade,.empty,
     .append,.has,.get,.invoke,.tryInvoke,.length,.byteAt,.fail,.current,.deploy,
     .verifyEd,.verifyMl,.emptyBytes,.slice,.fromBE,.toBE,.concat,.tryAdd,.limbs,.sub256,
-    .emptyMap,.mapPut,.mapGet].find? fun h =>
+    .emptyMap,.mapPut,.mapGet,.objCmp].find? fun h =>
       signature h == (m,f,a)
 
 def comparisonAt : UInt8 → Option Cmp
@@ -1082,6 +1132,22 @@ def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
   let numeric := e.params.zipIdx.filterMap fun ((_,t),i) => if t == .u32 then some i else none
   let (i,live,flow,c) ← decodeFlow ctx n numeric e.flow c
   match e.ret with
+  | .forward owner _ method migration =>
+    let c ← consume (ctx.project (readBlock i owner (.checkTag 77))) c
+    let (err,c) ← guardTail imports c
+    let (16,a)::(26,0)::(32,0)::(66,w)::(16,v)::(32,2)::(16,p)::(32,1)::(16,q)::(16,h)::c := c | none
+    guard (imports[a]? == some .auth && w == shortSymbol method && imports[v]? == some .empty &&
+      imports[p]? == some .append && p == q && imports[h]? == some .invoke)
+    let c ← consume (ctx.project [.tee (i+2),.load (.word 2),.checkLength,.load (.slot (i+2)),.drop]) c
+    let types := e.params.map Prod.snd
+    if c == [(66,2),(11,0)] then
+      guard (types == [.address,.address,.fixed 32] && n+locals == i+3)
+      return (flow,.forward owner err method none)
+    let name ← migration
+    let (32,0)::(66,m)::(32,3)::(16,h')::c := c | none
+    guard (types == [.address,.address,.fixed 32,.values] && n+locals == i+5 &&
+      m == shortSymbol name && h == h' && c == ctx.project (voidCheck (i+3)) ++ [(66,2),(11,0)])
+    return (flow,.forward owner err method (some name))
   | .concatSum .. =>
     let (lo,hi,(32,x)::(33,a)::(32,b)::(32,y)::(33,d)::(32,f)::c) ← readSlice ctx c | none
     guard (n + locals == i+3 && flow.wordSlots.contains x && flow.wordSlots.contains y &&

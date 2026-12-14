@@ -891,6 +891,23 @@ fn deployment_distinguishes_hash_and_salt() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn forwarding_binds_operator_migration_and_void_receipt() {
+    let src = include_str!("../examples/openzeppelin/upgradeable/upgrader.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    assert_eq!(wasm, source.compile(30).unwrap());
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for other in [
+        src.replace("wasm_hash, operator)", "wasm_hash, contract_address)"),
+        src.replace("'migrate'", "'migrate2'"),
+        src.replace("result == void_val()", "result != void_val()"),
+    ] {
+        reject_modified_module(&proof, &literal, &soro::compile(&other).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn stored_authority_binds_owner_and_migration_fallback() {
     let src = include_str!("../examples/upgrade/new_contract.soro");
     let source = soro::Source::new(src, std::path::Path::new("."));

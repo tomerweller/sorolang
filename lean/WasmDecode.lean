@@ -170,6 +170,7 @@ def next (k : Machine) : Instruction → Machine
   | (34,i), a::s, l => k (a::s) (update l i a)
   | (65,n), s, l | (66,n), s, l => k (n::s) l
   | (167,_), a::s, l => k (a % 2^32::s) l
+  | (69,_), a::s, l | (80,_), a::s, l => k ((if a = 0 then 1 else 0)::s) l
   | (81,_), b::a::s, l => k ((if a = b then 1 else 0)::s) l
   | (71,_), b::a::s, l | (82,_), b::a::s, l => k ((if a = b then 0 else 1)::s) l
   | (84,_), b::a::s, l => k ((if a < b then 1 else 0)::s) l
