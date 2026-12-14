@@ -303,6 +303,13 @@ indices and public specifications together. A local call uses the indexed
 body without starting a new invocation. `transfer` includes a claim for
 each function; a single unsupported function prevents certification.
 
+[Guard execution](../lean/WasmGuards.lean) checks the raw prefix of
+each exported body up to the first object-dependent check. For every
+initial stack and local assignment, a wrong address tag or `u32` tag
+in that prefix traps; passing all guards preserves the stack and locals
+for the continuation. An address tag alone does not validate its handle.
+For entries taking `Bytes32`, the prefix stops before `bytes_len`.
+
 [WasmHost](../lean/WasmHost.lean) encodes a structured instruction witness
 and checks the entire module, including compact import names, signatures,
 call indices, guards, key encodings and error codes. `decodeBody` starts

@@ -184,6 +184,7 @@ theorem actions @BINDERS@ :
 -- Both the committed state and attempted observations matter on failure.
 def Agrees : Prop :=
     entries[@INDEX@]? = some descriptor ∧
+    GuardsChecked wasm @INDEX@ descriptor ∧
     readBody = some (flow,exitBlock) ∧
     ∀ (s : State) @BINDERS@,
       step (@SOURCE@ @ARGS@) s = step (execute @ARGS@) s ∧
@@ -192,7 +193,7 @@ def Agrees : Prop :=
         step (@SOURCE@ @ARGS@) s = (.error reason, s))
 
 theorem agrees : Agrees := by
-  refine ⟨rfl, decoded, ?_⟩
+  refine ⟨rfl, check_guards (by decide +kernel), decoded, ?_⟩
   intro s @ARGS@
   rw [actions]
   refine ⟨rfl, rfl, ?_⟩
