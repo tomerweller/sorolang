@@ -116,6 +116,7 @@ jobs:
                   ".github/workflows/ci.yml",
                   "correctness/Primitives.lean",
                   "tests/lean.rs",
+                  "tests/verify_ci.py",
               }:
                   return True
               if p.suffix == ".md":
@@ -123,9 +124,11 @@ jobs:
               if p.parts[0] in {"src", "stdlib", "lean"}:
                   return True
               if p.parts[0] in {"examples", "packages"}:
-                  return p.suffix in {".soro", ".lean"}
+                  return p.suffix in {".soro", ".lean"} or path.endswith(".spec.lock")
               return False
 
+          assert needs_proofs("examples/nested/contract.spec.lock")
+          assert needs_proofs("packages/nested/contract.spec.lock")
           write(
               any(needs_differential(f) for f in files),
               any(needs_proofs(f) for f in files),
@@ -167,13 +170,17 @@ jobs:
             target/debug/.fingerprint
           key: cargo-proofs-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
       - run: lean-4.36.0-linux/bin/lean -DwarningAsError=true correctness/Primitives.lean
+      - name: Verify locked contracts and check failure reports
+        run: |
+          export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
+          cargo build --locked
+          python3 tests/verify_ci.py
       - name: Elaborate all Soro models and check handwritten specs and traces
         id: check
         run: |
           export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
           python3 lean/check.py
           cargo test --locked --test lean -- --ignored
-          target/debug/soro verify examples/tallies/tallies.soro --deep --cases 12
       - uses: actions/upload-artifact@v4
         if: always()
         with:
