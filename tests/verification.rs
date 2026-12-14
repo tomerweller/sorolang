@@ -41,6 +41,42 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn evaluated_operands_cannot_hide_helper_writes() {
+    let src = r#"contract Example {
+        interface Other { fn send(n: u32) }
+        persistent x: u32
+        fn bump() -> u32 { write x = 1; return 1 }
+        pub fn publish() { emit(topics: ['done'], data: bump()) }
+        pub fn send(to: Address) { call Other(to).send(bump() + 1) }
+        pub fn renew() {
+            if present(x) { extend x(threshold: bump(), to: 100) }
+        }
+        pub fn replace() { write x = bump() + 1 }
+    }
+    test "exercise operands" {
+        assert publish() == unit
+        let other = env::address(2)
+        env::mock(other, 'send', env::vec(2), unit)
+        assert send(other) == unit
+        assert renew() == unit
+        assert replace() == unit
+        assert env::read('Persistent', 'x') == 2
+    }"#;
+    soro::run_tests(src).unwrap();
+    let report = Project::new("operands", src).check(&[], true);
+    for name in ["publish", "send", "renew", "replace"] {
+        assert!(
+            report["partial"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == name),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn present_storage_skips_the_overflowing_default() {
     let src = r#"contract Example {
         instance x: u32

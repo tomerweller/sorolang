@@ -86,6 +86,27 @@ pub(crate) fn observations(ir: &Typed) -> BTreeMap<String, Vec<(String, Observat
         .collect()
 }
 
+// Only skip evaluated operands if the entire tree is locally effect-free.
+// Checked arithmetic can trap, but these summaries concern successful calls.
+fn skippable(e: &Expr) -> bool {
+    e.info.as_ref().is_some_and(|info| {
+        matches!(
+            info.kind,
+            Kind::Value
+                | Kind::Builtin(B::SelfAddress | B::EmptyMap | B::EmptyVec)
+                | Kind::Read
+                | Kind::Construct
+                | Kind::Field
+                | Kind::Variant
+                | Kind::Checked
+                | Kind::Compare
+                | Kind::Logic
+                | Kind::Default
+                | Kind::Require
+        )
+    }) && e.args.iter().all(skippable)
+}
+
 impl Summary {
     fn fact(&mut self, text: String, lean: String) {
         self.facts.push((text, lean));
@@ -253,7 +274,9 @@ impl Summary {
         if let [guard, renew, end, rest @ ..] = body
             && guard.op == "$if"
             && guard.args[0].op == "@present"
+            && guard.args[0].args.iter().all(skippable)
             && renew.op == "extend"
+            && renew.args.iter().all(skippable)
             && end.op == "$end"
         {
             body = rest;
@@ -311,6 +334,10 @@ impl Summary {
                     let (rhs, keys) = a.split_last()?;
                     let (before, label, key) = self.location(c, &env, n, keys)?;
                     let x = self.expr(c, &env, rhs)?;
+                    // A key or RHS helper may have used our single write slot.
+                    if self.write.is_some() {
+                        return None;
+                    }
                     let after = format!("t.{}", &before[2..]);
                     let index = self.facts.len();
                     self.runtime.insert(
@@ -369,7 +396,7 @@ impl Summary {
                     self.stored = Some((index, label, after, x.lean));
                     self.write = Some(n.clone());
                 }
-                "emit" => {
+                "emit" if a.iter().all(skippable) => {
                     self.events += 1;
                     if let [topic, _] = a.as_slice()
                         && typ(topic) == "Symbol"
@@ -384,7 +411,11 @@ impl Summary {
                 }
                 // An ordinary child may replace the shared world. We only
                 // summarize the caller's standalone storage and local logs.
-                "do" | "discard" if a[0].kind() == Kind::Call => self.external = true,
+                "do" | "discard"
+                    if a[0].kind() == Kind::Call && a[0].args.iter().all(skippable) =>
+                {
+                    self.external = true
+                }
                 _ => return None,
             }
         }
