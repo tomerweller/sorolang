@@ -4,8 +4,6 @@ spec MintLock {
     on_failure rollback
 
     init(admin: Address) {
-        static may { write(owner) }
-        static write owner after construction
         ensures owner == admin
         ensures unchanged(quotas)
         ensures unchanged(usage)
@@ -15,8 +13,6 @@ spec MintLock {
     }
 
     admin() -> Address {
-        view
-        static may { read(owner), trap(explicit) }
         ensures old(present(owner))
         ensures result == old(owner)
         ensures unchanged(owner)
@@ -28,9 +24,6 @@ spec MintLock {
     }
 
     set_admin(new_admin: Address) {
-        static may { auth(full), read(owner), trap(explicit), write(owner) }
-        static auth stored(owner) for invocation
-        static write owner after stored(owner) for invocation
         ensures authorized(old(owner)) for invocation // Ownable
         ensures owner == new_admin // Ownable
         ensures old(present(owner))
@@ -42,28 +35,14 @@ spec MintLock {
     }
 
     set_minter(contract: Address, minter: Address, config: MinterConfig) {
-        static may { auth(full), read(owner), trap(explicit), write(quotas) }
-        static auth stored(owner) for invocation
-        static write quotas[contract, minter] after stored(owner) for invocation
         partial // No inferred success guarantees.
     }
 
     minter(contract: Address, minter: Address) -> Tuple<MinterConfig,u32,MinterStats> {
-        view
-        static may { fail(NotAuthorizedMinter), read(quotas, sequence, usage), trap(arithmetic) }
-        static read quotas[contract, minter]
-        static read usage[contract, minter, stored(quotas[contract, minter]).epoch_length, (ledger_sequence() / stored(quotas[contract, minter]).epoch_length)]
         partial // No inferred success guarantees.
     }
 
     mint(contract: Address, minter: Address, to: Address, amount: i128) {
-        static may { auth(scoped), call(Token.mint), fail(DailyLimitInsufficient, NegativeAmount, NotAuthorizedMinter), read(owner, quotas, sequence, usage), trap(arithmetic, explicit), ttl(usage), write(usage) }
-        static auth minter for (contract, to, amount)
-        static read quotas[contract, minter]
-        static read usage[contract, minter, stored(quotas[contract, minter]).epoch_length, (ledger_sequence() / stored(quotas[contract, minter]).epoch_length)]
-        static write usage[contract, minter, stored(quotas[contract, minter]).epoch_length, (ledger_sequence() / stored(quotas[contract, minter]).epoch_length)] after minter for (contract, to, amount)
-        static renew usage[contract, minter, stored(quotas[contract, minter]).epoch_length, (ledger_sequence() / stored(quotas[contract, minter]).epoch_length)] threshold ((stored(quotas[contract, minter]).epoch_length * ((ledger_sequence() / stored(quotas[contract, minter]).epoch_length) + 1)) - 1) target ((stored(quotas[contract, minter]).epoch_length * ((ledger_sequence() / stored(quotas[contract, minter]).epoch_length) + 1)) - 1)
-        static call Token.mint target contract (parameter) args (to, amount) failure propagate
         partial // No inferred success guarantees.
     }
 }

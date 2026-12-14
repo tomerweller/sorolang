@@ -1,6 +1,41 @@
 use soro::Source;
 use std::path::Path;
 
+#[test]
+fn audit_lock_is_optional_and_independent_of_proofs() {
+    let dir = std::env::temp_dir().join(format!("soro-audit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = include_str!("../examples/counter/counter.soro");
+    let run = |text: &str, flags: &[&str]| {
+        std::fs::write(dir.join("main.soro"), text).unwrap();
+        std::process::Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&dir)
+            .arg("audit")
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let lock = dir.join("main.audit.lock");
+    assert!(run(src, &[]).status.success() && !lock.exists());
+    assert!(run(src, &["--lock"]).status.success());
+    assert!(!dir.join("main.spec.lock").exists());
+    assert!(run(&format!("\n{src}"), &[]).status.success());
+    let changed = src.replace("to: 100", "to: 150");
+    let diff = run(&changed, &[]);
+    assert!(!diff.status.success());
+    assert!(String::from_utf8_lossy(&diff.stderr).contains("target 150"));
+    assert!(
+        std::fs::read_to_string(&lock)
+            .unwrap()
+            .contains("target 100")
+    );
+    assert!(run(&changed, &["--lock"]).status.success());
+    assert!(run(&changed, &[]).status.success());
+    let proof = |text: &str| Source::new(text, Path::new(".")).emit_proofs().unwrap();
+    assert_eq!(proof(src), proof(&changed));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn audit(src: &str) -> String {
     Source::new(src, Path::new(".")).audit().unwrap()
 }

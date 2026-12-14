@@ -505,22 +505,26 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
     review
 }
 
-pub fn effects(ir: &Typed, f: &Func) -> Vec<String> {
-    // The may-set already lists scalar reads. Keep the first occurrence of
-    // each indexed read; the audit retains the full sequence of sites.
-    let mut reads = BTreeSet::new();
-    let mut details = inspect(ir, f).details;
-    details.retain(|line| {
-        !line.starts_with("read ") || line.contains('[') && reads.insert(line.clone())
-    });
-    details
-}
-
-pub fn report(ir: &Typed, source: &str) -> String {
+pub fn report(ir: &Typed, source: &str) -> (String, String) {
     let mut out = format!(
         "{} — static review, not proofs. Sites may be conditional; ? means unknown.\n",
         ir.contract.name
     );
+    // Snapshot facts, not source coordinates or advisory wording.
+    let mut baseline = format!("audit {} {{\n", ir.contract.name);
+    for (key, chain) in &ir.contract.boundaries {
+        for (path, rule) in chain {
+            let status = if !ir.effects.contains_key(key) {
+                "unreachable"
+            } else if rule.is_some() {
+                "guarded"
+            } else {
+                "always"
+            };
+            writeln!(out, "policy {path} {status}").unwrap();
+            writeln!(baseline, "    policy {path} {status}").unwrap();
+        }
+    }
     for (n, st) in &ir.contract.storage {
         let mut writers = vec![];
         let mut renewed = false;
@@ -539,6 +543,7 @@ pub fn report(ir: &Typed, source: &str) -> String {
             1 => "persistent",
             _ => "instance",
         };
+        writeln!(baseline, "    {class} {}: {}", st.path, st.ty).unwrap();
         writeln!(
             out,
             "{class} {}: possible mutations [{}], renewal site {renewed}",
@@ -563,6 +568,8 @@ pub fn report(ir: &Typed, source: &str) -> String {
     }
     for f in ir.contract.functions.iter().filter(|f| f.public) {
         let review = inspect(ir, f);
+        let view = if f.view { "view " } else { "" };
+        writeln!(baseline, "\n    {view}{} {{", f.name).unwrap();
         writeln!(
             out,
             "\n{}",
@@ -571,10 +578,13 @@ pub fn report(ir: &Typed, source: &str) -> String {
         .unwrap();
         for line in review.details {
             writeln!(out, "  {line}").unwrap();
+            writeln!(baseline, "        {line}").unwrap();
         }
+        writeln!(baseline, "    }}").unwrap();
         for finding in review.findings {
             writeln!(out, "  review {finding}").unwrap();
         }
     }
-    out
+    baseline.push_str("}\n");
+    (out, baseline)
 }

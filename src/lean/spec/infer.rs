@@ -503,11 +503,9 @@ fn policies(ir: &Typed, out: &mut String) -> Result<()> {
         let mut rules = String::new();
         for (i, (path, rule)) in chain.iter().enumerate() {
             let Some(f) = c.functions.iter().find(|f| &f.name == key) else {
-                writeln!(out, "-- lock     policy {path} unreachable // static").unwrap();
                 continue;
             };
             let Some(check) = rule else {
-                writeln!(out, "-- lock     static policy {path} always").unwrap();
                 continue;
             };
             let e = &check.args[0];
@@ -608,12 +606,6 @@ pub(super) fn emit(ir: &Typed, defs: &str, out: &mut String) -> Result<()> {
             &f.name
         };
         writeln!(out, "-- lock\n-- lock     {method}({params}){result} {{").unwrap();
-        if f.view {
-            out.push_str("-- lock         view\n");
-        }
-        for line in crate::audit::effects(ir, f) {
-            writeln!(out, "-- lock         static {line}").unwrap();
-        }
         writeln!(out,"theorem rollback_{name} (s : State){p} (reason : Failure)\n    (failed : {call}.run s = .error reason) : (step {call} s).2 = s := by\n  simp [step, failed]\n#eval checkNative ``rollback_{name}").unwrap();
         let post = ir.spec.methods.get(&f.name);
         let profile = profiles::select(ir, f);

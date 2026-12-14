@@ -82,21 +82,25 @@ do not have companion proofs discharging the fungible profile.
 
 ## Core guarantees and static review
 
-`standard Core_v1` combines the compiler's typed storage and key checks,
-checked fixed-width arithmetic, acyclic local calls, transitive `view` rules
-and effect reporting with a Lean rollback proof for **each** public entry.
+`standard Core_v1` records the common rollback guarantee, backed by a
+Lean proof for **each** public entry. The compiler separately checks
+storage types and keys, arithmetic, acyclic calls and transitive `view` rules.
 The common `on_failure rollback` line says `step` returns the pre-state on
 failure. It does not cover transaction fees, resource consumption or a
 successful caller that recovers from a child failure. Arithmetic can trap.
 These language checks are not a proof of the compiler or of arbitrary WASM.
 
-`static may` is the checked IR's transitive set of possible local effects.
+In `soro audit`, `may` is the checked IR's transitive set of possible local effects.
 It includes helpers, callbacks and guards, even on branches that may never
 run. It does not expand remote code, budget failures or all host errors.
-Other `static` lines explain individual sites; two listed events might be
+The following lines explain individual sites; two listed events might be
 mutually exclusive. A TTL renewal site is an attempt, not a promise that an
 entry survives. `stored(x)` refers to the read at that point, unlike `old(x)`.
-Static changes also trigger lock review.
+Static observations stay out of `.spec.lock`. To review changes to effect
+sites separately, opt in with `soro audit FILE --lock`. This saves a sibling
+`.audit.lock` without source coordinates or advisory messages. Subsequent
+`soro audit FILE` runs fail on a changed snapshot and show the first difference.
+Review the report before refreshing. `verify` neither reads nor writes this file.
 
 ```sh
 soro analyze examples/swap/swap.soro
@@ -104,7 +108,7 @@ soro audit examples/swap/swap.soro
 soro audit examples/upgrade/old_contract.soro
 ```
 
-The audit uses the same analysis as the lock. It lists possible writers and
+The audit lists possible writers and
 renewal sites, then reports each public entry at its declaration (the module
 import for expanded methods). It follows parameters through helpers and
 forgets conditional authorizations at joins. `after` lists preceding local

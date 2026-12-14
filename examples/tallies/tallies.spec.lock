@@ -5,9 +5,6 @@ spec Tallies {
     invariant forall account: Address => read_or(totals[account], 0) >= 0
 
     total(user: Address) -> u32 {
-        view
-        static may { read(totals) }
-        static read totals[user]
         ensures result == old(read_or(totals[user], 0))
         ensures unchanged(totals)
         ensures auth_count() == 0
@@ -16,10 +13,6 @@ spec Tallies {
     }
 
     increment(user: Address, value: u32) -> u32 {
-        static may { auth(full), read(totals), trap(arithmetic), write(totals) }
-        static auth user for invocation
-        static read totals[user]
-        static write totals[user] after user for invocation
         rejects Unauthorized when valid_args() && root_allowlist_denies(user) && no_credentials()
         ensures authorized(user) for invocation
         ensures fits(u32, (old(read_or(totals[user], 0)) + value))

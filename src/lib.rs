@@ -78,6 +78,10 @@ impl<'a> Source<'a> {
     }
     /// Review possible effects and authority flows without invoking a prover.
     pub fn audit(&self) -> std::result::Result<String, String> {
+        self.audit_with_baseline().map(|(report, _)| report)
+    }
+    /// Return the human review and the location-independent static baseline.
+    pub fn audit_with_baseline(&self) -> std::result::Result<(String, String), String> {
         self.process(|ir| Ok(audit::report(ir, self.text)))
     }
     /// Emit a standalone Lean model with the logical host included.

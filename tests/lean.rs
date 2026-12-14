@@ -130,6 +130,9 @@ fn native_verification_rejects_mutations_and_axioms() {
     assert!(report.contains("ensures unchanged_except(totals, user)"));
     let lock = std::fs::read_to_string(root.join("main.spec.lock")).unwrap();
     assert!(lock.contains("spec Tallies {") && !lock.contains("theorem "));
+    assert!(
+        !lock.contains("static ") && !lock.contains(" may {") && !lock.contains("\n        view\n")
+    );
     assert_eq!(verify(src, &["--infer"], true), lock);
     verify(&src.replace("next", "updated"), &[], true);
     verify(&src.replace("auth user", ""), &[], false);

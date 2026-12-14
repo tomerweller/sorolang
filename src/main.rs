@@ -2,8 +2,8 @@ use std::{env, fs, path::PathBuf, process::ExitCode};
 
 const COMMANDS: &[(&str, &str)] = &[
     (
-        "audit [FILE.soro]",
-        "Review possible effects, authority and security concerns.",
+        "audit [FILE.soro] [--lock]",
+        "Review possible effects and security concerns; optionally lock static effects.",
     ),
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
@@ -94,6 +94,7 @@ fn run() -> Result<(), String> {
     let mut protocol = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
             "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
             "--shared" if cmd == "emit-lean" && !shared && !proofs => shared = true,
             "--proofs" if cmd == "emit-lean" && !shared && !proofs => proofs = true,
@@ -167,13 +168,41 @@ fn run() -> Result<(), String> {
         }
         return Ok(());
     }
-    if matches!(
-        cmd.as_str(),
-        "audit" | "analyze" | "emit-lean" | "lean-assumptions"
-    ) {
-        let text = if cmd == "audit" {
-            source.audit()
-        } else if cmd == "analyze" {
+    if cmd == "audit" {
+        let (report, baseline) = source
+            .audit_with_baseline()
+            .map_err(|msg| format!("{}:{msg}", path.display()))?;
+        print!("{report}");
+        let lock = path.with_extension("audit.lock");
+        if mode.is_some() {
+            fs::write(&lock, baseline).map_err(|e| format!("{}: {e}", lock.display()))?;
+            println!("Saved {}", lock.display());
+        } else {
+            match fs::read_to_string(&lock) {
+                Ok(old) if old != baseline => {
+                    let common = old
+                        .lines()
+                        .zip(baseline.lines())
+                        .take_while(|(a, b)| a == b)
+                        .count();
+                    return Err(format!(
+                        "{}:{}: static effects changed; review before audit --lock\n- {}\n+ {}",
+                        lock.display(),
+                        common + 1,
+                        old.lines().nth(common).unwrap_or("<end>"),
+                        baseline.lines().nth(common).unwrap_or("<end>")
+                    ));
+                }
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("{}: {e}", lock.display()));
+                }
+                _ => (),
+            }
+        }
+        return Ok(());
+    }
+    if matches!(cmd.as_str(), "analyze" | "emit-lean" | "lean-assumptions") {
+        let text = if cmd == "analyze" {
             source.analyze()
         } else if shared {
             source.emit_shared_lean()

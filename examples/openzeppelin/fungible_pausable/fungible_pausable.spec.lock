@@ -6,43 +6,19 @@ spec PausableToken {
     policy token.burn_untracked when !paused() else EnforcedPause
     policy token.increase_supply when !paused() else EnforcedPause
     policy token.issue when !paused() else EnforcedPause
-    policy token.issue_shares unreachable // static
     policy token.issue_untracked when !paused() else EnforcedPause
-    policy token.move_authorized unreachable // static
-    policy token.redeem_shares unreachable // static
-    static policy token.set_metadata always
-    static policy token.approve always
-    static policy token.balance always
     policy token.burn when !paused() else EnforcedPause
     policy token.burn_from when !paused() else EnforcedPause
-    static policy token.total_supply always
     policy token.transfer when !paused() else EnforcedPause
     policy token.transfer_from when !paused() else EnforcedPause
     standard Fungible
     invariant total_supply() >= 0 // Fungible
 
     init(name: String, symbol: String, owner: Address, initial_supply: i128) {
-        static may { emit, fail(EnforcedPause, LessThanZero, MathOverflow), read(token.balances, token.supply, stopped), trap(arithmetic), ttl(token.balances, token.supply), write(token.balances, token.metadata, token.supply, admin) }
-        static write token.metadata after construction
-        static renew token.supply threshold 501120 target 518400
-        static write token.supply after construction
-        static read token.balances[owner]
-        static renew token.balances[owner] threshold 501120 target 518400
-        static write token.balances[owner] after construction
-        static emit ('mint', owner, Amount(initial_supply))
-        static write admin after construction
         partial // No inferred success guarantees.
     }
 
     mint(to: Address, amount: i128) {
-        static may { auth(full), emit, fail(EnforcedPause, LessThanZero, MathOverflow), read(token.balances, token.supply, admin, stopped), trap(arithmetic, explicit), ttl(token.balances, token.supply), write(token.balances, token.supply) }
-        static auth stored(admin) for invocation
-        static renew token.supply threshold 501120 target 518400
-        static write token.supply after stored(admin) for invocation
-        static read token.balances[to]
-        static renew token.balances[to] threshold 501120 target 518400
-        static write token.balances[to] after stored(admin) for invocation
-        static emit ('mint', to, Amount(amount))
         ensures amount >= 0 // Fungible
         ensures single_event(['mint', to], Amount(amount)) // Fungible
         ensures balance(to) == (old(balance(to)) + amount) // Fungible
@@ -52,8 +28,6 @@ spec PausableToken {
     }
 
     paused() -> bool {
-        view
-        static may { read(stopped) }
         ensures result == old(read_or(stopped, false))
         ensures unchanged(token.balances)
         ensures unchanged(token.grants)
@@ -67,11 +41,6 @@ spec PausableToken {
     }
 
     pause(caller: Address) {
-        static may { auth(full), emit, fail(EnforcedPause, Unauthorized), read(admin, stopped), trap(explicit), write(stopped) }
-        static auth caller for invocation
-        static check (caller == stored(admin))
-        static write stopped after caller for invocation
-        static emit ('paused', empty_map())
         ensures old(paused()) == false // Pausable
         ensures paused() == true // Pausable
         ensures authorized(caller) for invocation
@@ -91,11 +60,6 @@ spec PausableToken {
     }
 
     unpause(caller: Address) {
-        static may { auth(full), emit, fail(ExpectedPause, Unauthorized), read(admin, stopped), trap(explicit), write(stopped) }
-        static auth caller for invocation
-        static check (caller == stored(admin))
-        static write stopped after caller for invocation
-        static emit ('unpaused', empty_map())
         ensures old(paused()) == true // Pausable
         ensures paused() == false // Pausable
         ensures authorized(caller) for invocation
@@ -115,26 +79,18 @@ spec PausableToken {
     }
 
     decimals() -> u32 {
-        view
-        static may { fail(UnsetMetadata), read(token.metadata) }
         partial // No inferred success guarantees.
     }
 
     name() -> String {
-        view
-        static may { fail(UnsetMetadata), read(token.metadata) }
         partial // No inferred success guarantees.
     }
 
     symbol() -> String {
-        view
-        static may { fail(UnsetMetadata), read(token.metadata) }
         partial // No inferred success guarantees.
     }
 
     total_supply() -> i128 {
-        static may { read(token.supply), ttl(token.supply) }
-        static renew token.supply threshold 501120 target 518400
         ensures result == old(read_or(token.supply, 0))
         ensures unchanged(token.balances)
         ensures unchanged(token.grants)
@@ -148,9 +104,6 @@ spec PausableToken {
     }
 
     balance(account: Address) -> i128 {
-        static may { read(token.balances), ttl(token.balances) }
-        static read token.balances[account]
-        static renew token.balances[account] threshold 501120 target 518400
         ensures result == old(read_or(token.balances[account], 0))
         ensures unchanged(token.balances)
         ensures unchanged(token.grants)
@@ -164,34 +117,16 @@ spec PausableToken {
     }
 
     allowance(owner: Address, spender: Address) -> i128 {
-        view
-        static may { read(token.grants, sequence) }
-        static read token.grants[AllowanceKey(owner, spender)]
         partial // No inferred success guarantees.
     }
 
     approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
-        static may { auth(full), emit, fail(InvalidLiveUntilLedger, LessThanZero), read(sequence), trap(arithmetic), ttl(token.grants), write(token.grants) }
-        static auth owner for invocation
-        static write token.grants[AllowanceKey(owner, spender)] after owner for invocation
-        static renew token.grants[AllowanceKey(owner, spender)] threshold (live_until_ledger - ledger_sequence()) target (live_until_ledger - ledger_sequence())
-        static emit ('approve', owner, spender, AllowanceData(amount, live_until_ledger))
         ensures authorized(owner) // Fungible
         ensures amount >= 0 // Fungible
         ensures single_event(['approve', owner, spender], AllowanceData(amount, live_until_ledger)) // Fungible
     }
 
     transfer(from: Address, to: MuxedAddress, amount: i128) {
-        static may { auth(full), emit, fail(EnforcedPause, InsufficientBalance, LessThanZero, MathOverflow), read(token.balances, stopped), trap(arithmetic), ttl(token.balances), write(token.balances) }
-        static auth from for invocation
-        static read token.balances[from]
-        static renew token.balances[from] threshold 501120 target 518400
-        static write token.balances[from] after from for invocation
-        static read token.balances[address(to)]
-        static renew token.balances[address(to)] threshold 501120 target 518400
-        static write token.balances[address(to)] after from for invocation
-        static emit ('transfer', from, address(to), amount)
-        static emit ('transfer', from, address(to), Payment(amount, muxed_id(to)))
         ensures amount >= 0 // Fungible
         ensures single_event(['transfer', from, address(to)], payment(amount, muxed_id(to))) // Fungible
         ensures authorized(from) // Fungible
@@ -200,18 +135,6 @@ spec PausableToken {
     }
 
     transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
-        static may { auth(full), emit, fail(EnforcedPause, InsufficientAllowance, InsufficientBalance, InvalidLiveUntilLedger, LessThanZero, MathOverflow), read(token.balances, token.grants, sequence, stopped), trap(arithmetic), ttl(token.balances, token.grants), write(token.balances, token.grants) }
-        static auth spender for invocation
-        static read token.grants[AllowanceKey(from, spender)]
-        static write token.grants[AllowanceKey(from, spender)] after spender for invocation
-        static renew token.grants[AllowanceKey(from, spender)] threshold (?.live_until_ledger - ledger_sequence()) target (?.live_until_ledger - ledger_sequence())
-        static read token.balances[from]
-        static renew token.balances[from] threshold 501120 target 518400
-        static write token.balances[from] after spender for invocation
-        static read token.balances[to]
-        static renew token.balances[to] threshold 501120 target 518400
-        static write token.balances[to] after spender for invocation
-        static emit ('transfer', from, to, amount)
         ensures authorized(spender) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) // Fungible
@@ -220,14 +143,6 @@ spec PausableToken {
     }
 
     burn(from: Address, amount: i128) {
-        static may { auth(full), emit, fail(EnforcedPause, InsufficientBalance, LessThanZero, MathOverflow), read(token.balances, token.supply, stopped), trap(arithmetic), ttl(token.balances, token.supply), write(token.balances, token.supply) }
-        static auth from for invocation
-        static read token.balances[from]
-        static renew token.balances[from] threshold 501120 target 518400
-        static write token.balances[from] after from for invocation
-        static emit ('burn', from, Amount(amount))
-        static renew token.supply threshold 501120 target 518400
-        static write token.supply after from for invocation
         ensures authorized(from) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) - amount // Fungible
@@ -235,17 +150,6 @@ spec PausableToken {
     }
 
     burn_from(spender: Address, from: Address, amount: i128) {
-        static may { auth(full), emit, fail(EnforcedPause, InsufficientAllowance, InsufficientBalance, InvalidLiveUntilLedger, LessThanZero, MathOverflow), read(token.balances, token.grants, token.supply, sequence, stopped), trap(arithmetic), ttl(token.balances, token.grants, token.supply), write(token.balances, token.grants, token.supply) }
-        static auth spender for invocation
-        static read token.grants[AllowanceKey(from, spender)]
-        static write token.grants[AllowanceKey(from, spender)] after spender for invocation
-        static renew token.grants[AllowanceKey(from, spender)] threshold (?.live_until_ledger - ledger_sequence()) target (?.live_until_ledger - ledger_sequence())
-        static read token.balances[from]
-        static renew token.balances[from] threshold 501120 target 518400
-        static write token.balances[from] after spender for invocation
-        static emit ('burn', from, Amount(amount))
-        static renew token.supply threshold 501120 target 518400
-        static write token.supply after spender for invocation
         ensures authorized(spender) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) - amount // Fungible

@@ -39,7 +39,7 @@ soro verify examples/tallies/tallies.soro --infer
 
 The second command prints the generated `spec Tallies` block exactly as it appears in `tallies.spec.lock`. Look for `ensures authorized(user) for invocation`, `ensures unchanged_except(totals, user)` and `on_failure rollback`. The invariant at the top means every tally starts nonnegative and both methods preserve nonnegativity. The final checksum tracks the precise proof statements behind the Soro notation.
 
-`standard Core_v1` puts rollback at contract scope. Each method still has its own proof. Lines beginning with `static` are compiler observations. For example, `static write totals[user] after user for invocation` describes a possible write with a preceding authorization. The `ensures` lines are separate proofs about successful calls.
+`standard Core_v1` puts rollback at contract scope. Each method still has its own proof. The `.spec.lock` records proved guarantees and identifies gaps in coverage. Static observations live in `soro audit`. If you also want to track possible effects, `soro audit FILE --lock` saves a separate `.audit.lock`.
 
 Run `soro audit examples/tallies/tallies.soro` to see security questions alongside the static observations. A public counter can intentionally allow anyone to write; an upgrade with no established authority deserves closer inspection. `?` means the analysis lost track of a value. The audit never assigns a safety verdict.
 
