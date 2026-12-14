@@ -11,16 +11,26 @@ mod translation;
 mod values;
 use observe::observe;
 
+/// Host exploration, proof and comparison settings for [`verify`].
 #[derive(Default)]
 pub struct Options {
+    /// Run boundary sequences without invoking Lean.
     pub quick: bool,
+    /// Explore longer histories and replay them on contract mutations.
     pub deep: bool,
+    /// Deterministic input stream identifier.
     pub seed: u64,
+    /// Override attempts per property and the sequence budget.
     pub cases: Option<usize>,
+    /// WASM to execute independently on the generated histories.
     pub reference: Option<PathBuf>,
+    /// WASM that must match the compiled bytes exactly.
     pub artifact: Option<PathBuf>,
+    /// Binary XDR ledger entry for the deployed contract instance.
     pub deployment: Option<PathBuf>,
+    /// Expected Stellar contract address for the deployment snapshot.
     pub contract_id: Option<String>,
+    /// Compiler protocol override; defaults to the suite's target.
     pub protocol: Option<u32>,
 }
 #[derive(Default)]

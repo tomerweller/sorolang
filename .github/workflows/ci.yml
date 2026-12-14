@@ -187,7 +187,10 @@ jobs:
           if-no-files-found: error
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
-        run: find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
+        run: |
+          if [ -d target/debug/deps ]; then
+            find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
+          fi
 
   differential:
     needs: [changes]
