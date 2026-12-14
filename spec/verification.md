@@ -1,21 +1,234 @@
 # Formal verification with Lean 4
 
-Write specifications directly in Lean 4. Keep the generated model disposable and
-version the companion proof. No annotations or proof runtime are added to Soro.
-Place `NAME.spec.lean` beside `NAME.soro` and its optional `NAME.test.soro`.
+Start with the implementation alone. Use an optional `spec` block or
+`NAME.spec.lean` beside `NAME.soro` for additional requirements.
 From the repository root with Rust, Python 3 and Lean 4.36.0 on `PATH`:
 
 ```sh
+cargo run --locked -- verify examples/tallies/tallies.soro
 python3 lean/check.py
-# After editing just the proof, recheck it against the generated model:
-LEAN_PATH=target/lean lean -DwarningAsError=true examples/tallies/tallies.spec.lean
 ```
 
-[tallies.spec.lean](../examples/tallies/tallies.spec.lean) imports `examples.tallies.tallies` and opens
-`Soro` and `Soro_Tallies`. It proves denial for every in-range increment by a user
-outside the allow-list on a root call with no custom policy or credentials, and rollback for every failed
-increment. Regenerate the model and `.olean` whenever the source changes.
+## Inferred guarantees
+
+[Tallies](../examples/tallies/tallies.soro) has no handwritten specification.
+The compiler follows local variables, getter calls, checked arithmetic and
+storage updates. Lean checks the proof obligations against the generated model.
+The [baseline](../examples/tallies/tallies.spec.lock) shows the checked
+guarantees in Soro notation. To try this on another contract:
+
+```sh
+soro verify main.soro --infer
+soro verify main.soro --lock
+soro verify main.soro
+```
+
+`--infer` prints the same `spec ContractName { ... }` text that `--lock`
+saves. The lock is a generated report, not another source file to maintain.
+For example, `ensures unchanged_except(totals, user)` means all other
+addresses retain their stored entries, including absence. A direct comparison
+like `totals[user] == result` requires the entry to be present. `old(read_or(...))`
+can supply a default for a missing pre-state entry.
+
+Read the additional lock notation as follows:
+
+* `invariant` combines the empty-state check and preservation by every entry.
+  `forall` ranges over all keys of the specified type.
+* `on_failure rollback` applies on failure. `rejects ... when ...` names a
+  specific failure under explicit conditions. `root_allowlist_denies(user)`
+  requires a root call using the simple allow-list, without a custom policy.
+* `ensures` applies on success. `when` makes a clause conditional, and
+  `fits` checks a mathematical result against a machine integer range.
+* Inferred `authorized` clauses list local authorizations in order. An
+  explicit or standard `authorized(who)` requires a matching local request
+  without fixing the scope. `for invocation`
+  covers the full invocation; a tuple lists scoped arguments. Counts refer
+  to the current call's local log. `external_calls() == 0` means no external
+  dispatch appears in its trace.
+* `partial` marks methods without an automatic success summary or a checked
+  method postcondition. Contract invariants still apply. `// Fungible` marks
+  standard requirements and `// explicit` marks clauses from the source.
+
+These report forms extend the smaller set of expressions accepted in a
+handwritten `spec` block. The final checksum covers the underlying inferred
+theorem statements and native propositions, so a change can trigger review even if the shorthand stays
+the same. To inspect the proof code, use `soro emit-lean main.soro --proofs`.
+
+Review the statements before saving. An implementation that adds an extra unit
+can have a perfectly valid proof that it adds an extra unit. After locking,
+that change produces a diff and fails verification. `--lock` replaces the
+baseline only after checking the proofs. Commit the lock alongside the source.
+Comparison is textual on generated claims, not a semantic equivalence test:
+parameter renames can require review, and changes outside the recorded claims
+can pass. Lock contents are never executed or used as proof premises.
+
+The automatic fragment covers bounded straight-line summaries with local
+helpers, scalar or address-keyed reads and at most one write, simple guards,
+authorization and local events. Ordinary calls allow arbitrary child-world
+effects. For constructorless counters whose writers all increment by
+nonnegative amounts, the checker proves nonnegativity from empty storage
+and preservation by each entry. A leading full-argument authorization check
+can also yield a denial theorem under the root allow-list policy. Unsupported
+methods are marked partial and still get a rollback theorem. Successful-call
+claims alone do not imply that a call can succeed.
+
+The repository checker checks reachable guarded module boundaries across
+all examples. It runs the full generated checker for examples with locks or
+explicit blocks. It also checks adjacent Lean proofs. For other examples,
+it reports generated standard obligations as unchecked; invoke `soro verify`
+to attempt them. In particular, the larger CappedToken and Harbor examples
+do not have companion proofs discharging the fungible profile.
 `lean Model.lean` alone checks definitions, not properties of your contract.
+
+## Core guarantees and static review
+
+`standard Core_v1` records the common rollback guarantee, backed by a
+Lean proof for **each** public entry. The compiler separately checks
+storage types and keys, arithmetic, acyclic calls and transitive `view` rules.
+The common `on_failure rollback` line says `step` returns the pre-state on
+failure. It does not cover transaction fees, resource consumption or a
+successful caller that recovers from a child failure. Arithmetic can trap.
+These language checks are not a proof of the compiler or of arbitrary WASM.
+
+In `soro audit`, `may` is the checked IR's transitive set of possible local effects.
+It includes helpers, callbacks and guards, even on branches that may never
+run. It does not expand remote code, budget failures or all host errors.
+The following lines explain individual sites; two listed events might be
+mutually exclusive. A TTL renewal site is an attempt, not a promise that an
+entry survives. `stored(x)` refers to the read at that point, unlike `old(x)`.
+Static observations stay out of `.spec.lock`. To review changes to effect
+sites separately, opt in with `soro audit FILE --lock`. This saves a sibling
+`.audit.lock` without source coordinates or advisory messages. Subsequent
+`soro audit FILE` runs fail on a changed snapshot and show the first difference.
+Review the report before refreshing. Unified `verify` runs compare the snapshot;
+proof-only `--infer` and `--lock` ignore it. See the [testing guide](../docs/src/content/docs/testing.md)
+for host observations, generated scenarios and artifact checks.
+
+```sh
+soro analyze examples/swap/swap.soro
+soro audit examples/swap/swap.soro
+soro audit examples/upgrade/old_contract.soro
+```
+
+The audit lists possible writers and
+renewal sites, then reports each public entry at its declaration (the module
+import for expanded methods). It follows parameters through helpers and
+forgets conditional authorizations at joins. `after` lists preceding local
+requests, not proof of sufficient authority. A missing request may reflect
+permissionless design, governance, delegation or a missed check. `?` means
+unknown; `partial_sites` means the bounded explanation stopped. The `may`
+set survives truncation. A `try` site marked `recover` can recover some
+failures; it can still abort. No external behavior is assumed.
+
+Iteration estimates count local source operations, adding both branches and
+multiplying callback sites by their enclosing iteration limits. Key counts
+bound possible additions, not net growth. Unknown factors need manual review.
+They do not predict Soroban resource charges. Findings about TTL, rounding,
+initialization, handover, event coverage, spending and authority are advisory.
+The [Scout Soroban cases](https://github.com/CoinFabrik/scout-audit/tree/main/test-cases/soroban)
+inspired these checks. Findings do not fail `audit`; a source error does.
+
+## Module policies and standard profiles
+
+For `policy token.transfer when !paused() else EnforcedPause`, Lean checks
+the operation at its own boundary, including calls through local helpers.
+Predicate failure propagates; a disallowed result produces exactly
+`EnforcedPause`. Success therefore requires an allowed result. An outer
+guard may fail first, and argument validation precedes the operation.
+`always` imposes no guard. `unreachable` means the expanded operation was
+pruned from the public call graph. This does not rule out a different
+operation modifying the same storage.
+
+Profiles generate requirements independently of the body. When selected,
+they must be proved for `verify` to succeed:
+
+* `Ownable`: with a single non-temporary scalar address named `owner`,
+  `admin` or `next_owner`, `set_admin(Address)` and `set_owner(Address)`
+  must authorize the previous principal for the invocation and store the
+  successor. See [MintLock](../examples/mint_lock/mint_lock.spec.lock).
+* `Upgradeable`: with the same authority convention, `upgrade(Bytes32)`
+  must record full authorization before an upgrade of the supplied hash
+  and leave that hash installed. See [Old](../examples/upgrade/old_contract.spec.lock).
+  Other governance patterns remain subject to static review.
+* `Pausable`: for `paused()` projecting `read_or(flag, false)`, `pause`
+  and `unpause` with no arguments or one address must transition from
+  the opposite state. These three profiles match void mutations.
+* `Fungible`: in addition to the requirements below, compatible approvals,
+  transfers, burns and mints check nonnegative amounts and single-event
+  topics. `single_event` also requires the indicated payload for recognized
+  record shapes; `single_event_topics` leaves data unconstrained. Burns
+  subtract supply. Delegated operations require spender authorization;
+  delegated transfers preserve supply. For the OZ temporary allowance schema,
+  `spends_live_allowance` checks both storage expiry and the grant deadline,
+  sufficient allowance, and the stored decrement with unchanged deadline
+  for positive spending. Zero spending preserves the stored grant. This
+  does not prove an approved transaction will succeed.
+
+## Native specifications
+
+Use a block to state independent intent. For example, a tally capped at 100:
+
+```soro
+spec {
+    increment(user, value) { ensures result <= 100 }
+}
+```
+
+`check` and `build` validate syntax and types. A false but well-typed property
+still builds. The uncapped Tallies implementation fails this requirement.
+`verify` regenerates the model in a fresh
+directory, checks the optional companion and proves each obligation. Run it
+from the project root so Lean imports match source paths.
+An unresolved goal can mean either a defect or a limitation of automation.
+
+* Put one block in the root contract. Match public method parameter names
+  and order exactly. `ensures` clauses are conjoined and must hold on every
+  successful standalone call (`s.linked = false`), even in states that violate
+  the invariant. They do not establish reachability or an error policy.
+* `invariant` clauses are conjoined. Prove them after successful construction
+  from the default empty state (or directly there without a constructor), then
+  prove preservation from invariant states for every successful public method,
+  including views. Failure rollback follows separately from `step`. Upgrades,
+  linked storage and changes between invocations need separate reasoning.
+* `result` is the successful return value. `old` selects the pre-state;
+  observations otherwise use the post-state. Use integer, Boolean and address
+  values, comparisons, `!`, `&&`, `||`, `+`, `-` and `*`. Integers are
+  mathematical, including in expressions involving fixed-width arguments.
+* `read_or` projects typed instance or persistent storage with a default for
+  absence. A public getter returning such a read with a literal default and
+  parameters as keys can stand for the projection. An optional guarded TTL
+  renewal is ignored. Observations never run the getter, check host access or
+  extend lifetimes. Use Lean for temporary storage and expiry.
+* `authorized(a)` tests whether the local authorization log gained a record
+  for `a` during the call. `authorized(old(admin))` requires an existing
+  pre-state administrator. This does not specify scope, ordering, signatures
+  or how a missing credential fails.
+
+`soro emit-lean FILE --shared` exposes the propositions in
+`Soro_ContractName.Native`. `--proofs` prints the checker body. For each
+`post_METHOD`, `initial` or `keep_METHOD`, the checker tries the corresponding
+`prove_` theorem in that namespace, then automatic execution rules and
+arithmetic. It rejects transitive axioms outside `propext`, `Classical.choice`
+and `Quot.sound`. `python3 lean/check.py` includes these checked theorems in
+`target/lean/proofs.json`.
+
+[Swap](../examples/swap/swap.soro) proves its local amount checks and
+authorization records automatically without assuming honest tokens. Settlement
+needs the [companion's token laws](../examples/swap/swap.spec.lean).
+For fresh deployments exporting the `SEP41` group with a compatible transfer
+and observable `total_supply`, Soro generates obligations for sender
+authorization, transfer supply preservation and nonnegative supply. When the
+contract also exposes `mint(Address, i128)` returning no value and an observable
+`balance(Address) -> i128`, the fungible profile requires a successful mint to
+increase both the recipient balance and supply by the requested amount.
+This is an optional mint extension, not a SEP-41 requirement. The public
+signature selects the obligations independently of the mint implementation.
+The [pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.soro)
+specifies only administrator authorization and pause policy. Its
+[lock](../examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lock)
+shows these alongside the accounting requirements. Its ledger proofs discharge the two
+combined method specifications, initialization and fifteen preservation
+obligations. Pause, unpause and simple getter summaries are inferred directly.
 
 ## Adapt the example
 

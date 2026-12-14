@@ -7,7 +7,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 
 | Target | What it checks |
 | --- | --- |
-| `contract`, `translation` | Host execution and exported signatures; independent translation check for a small arithmetic subset |
+| `contract`, `--lib translation`, `verification` | Host execution, exported signatures, independent arithmetic translation checks and unified verification |
 | `syntax`, `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
 | `tools`, `examples` | Formatter and runner behavior; deterministic compilation, WASM validation and rejection of inline tests in example contracts |
 | `token`, `nft`, `identity`, `compliance` | Contract behavior and interactions on the host |
@@ -44,7 +44,9 @@ has an independent oracle, such as a Rust SDK contract or a Lean theorem.
   but are excluded from upstream name comparisons and paired Rust measurements.
 - Compiler diagnostics, malformed host values and call boundaries: the relevant
   Rust target above. Use `conformance` for comparisons with Rust SDK WASM.
-- Invariants: `examples/name/name.spec.lean`. For user-facing examples and expected
+- Inferred behavior: review `soro verify examples/name/name.soro --infer` and
+  save a regression baseline with `--lock`. Add independent requirements in a
+  `spec` block or `examples/name/name.spec.lean`. For user-facing examples and expected
   diagnostics, use [executable documentation](../docs/README.md#authoring).
 
 ## Reproduce a failure

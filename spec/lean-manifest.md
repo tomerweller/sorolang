@@ -10,7 +10,7 @@ for separate evidence about execution.
 | Check | What it establishes |
 | --- | --- |
 | [Model and proof runner](../lean/check.py) | Every example generates a model that Lean accepts with the shared host. Companion proofs import freshly generated models. Elaboration alone proves no contract property. |
-| [Tallies](../examples/tallies/tallies.spec.lean) | Unauthorized increments fail under the allow-list policy; a failed increment commits no state. |
+| [Tallies](../examples/tallies/tallies.spec.lock) | Inferred: authorization, exact increments, isolation, nonnegativity, denial under the allow-list policy and rollback. |
 | [Pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) | [Entry-point postconditions](verification.md#openzeppelin-fungible-token), authorization and event checks, and preservation of the sum-of-balances invariant. |
 | [NetworkSpec](../lean/NetworkSpec.lean) | Concrete examples of linked calls, descendant authorization, nonce replay, rollback and allowance expiry. |
 | [Rust integration tests](../tests/lean.rs) | Selected traces compared with Soroban, plus model tests for decoding, child outcomes, signatures and ledger semantics. |

@@ -23,7 +23,7 @@ The Python scripts in this directory resolve repository inputs and `target/` rel
 
 ## What Lean checks
 
-The [primitive proofs](Primitives.lean) cover specific integer representations and operations. Contract proofs have a different scope: they reason about the typed program before WASM lowering. For example, the [Tallies theorems](../examples/tallies/tallies.spec.lean) establish authorization failure under a stated policy and rollback on failure. Neither set of theorems establishes that every emitted module implements its model.
+The [primitive proofs](Primitives.lean) cover specific integer representations and operations. Contract proofs have a different scope: they reason about the typed program before WASM lowering. For example, the [inferred Tallies theorems](../examples/tallies/tallies.spec.lock) establish authorization failure under a stated policy and rollback on failure. Neither set of theorems establishes that every emitted module implements its model.
 
 See the [contract verification evidence](../spec/lean-manifest.md) and
 [run the Lean checks](../lean/README.md#run-the-checks) independently of the benchmark setup.
@@ -40,7 +40,7 @@ See the [contract verification evidence](../spec/lean-manifest.md) and
 | C6 | Curated mutants cover overflow, sign extension, comparison boundary, missing auth, reversed scope, reversed topics, TTL target, durability and receipt classification. Each site must match exactly once. The runner requires a passing baseline and the targeted behavioral failure in an isolated copy. The report checks every detection against the [mutation list](mutate.py). |
 | C7 | The differential, replay and benchmark jobs run on pushes to `main` and on PRs that change compiler, contract or differential test inputs for protocol 30. These gates do not cover the older protocol 28 target. |
 | C8 | Six Lean theorems: `u32` round-trip and canonical words, checked addition and subtraction, signed integer limb reconstruction and 56-bit immediate retagging. `#print axioms` exposes dependencies including native `bv_decide` evaluation. |
-| C9 | Independent byte-template checker for exactly `ADD` and `SUB` in [translation.rs](../tests/translation.rs). Validates the module, argument checks, operand order, opcodes, overflow trap, result encoding, export and XDR spec. Rejects mismatched source and every single-bit mutation of either artifact. |
+| C9 | Independent byte-template checker for exactly `ADD` and `SUB` in [translation.rs](../src/test_runner/verification/translation.rs). Validates the module, argument checks, operand order, opcodes, overflow trap, result encoding, export and XDR spec. Rejects mismatched source and every single-bit mutation of either artifact. |
 
 ### Replays and findings
 

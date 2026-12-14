@@ -13,7 +13,7 @@ soro build examples/counter/counter.soro
 [`counter.test.soro`](counter/counter.test.soro). A contract without inline tests or
 a companion can still be built and used by another contract.
 For properties beyond a fixed set of inputs, put a `name.spec.lean` proof
-beside the source, as in [Tallies](tallies/tallies.spec.lean). Run `python3 lean/check.py`
+beside the source, as in [Swap](swap/swap.spec.lean). Run `python3 lean/check.py`
 with [Lean installed](../lean/README.md#run-the-checks) to discover and check proofs.
 
 ## Automated market makers

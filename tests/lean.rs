@@ -36,6 +36,148 @@ fn compare(src: &str, vector: &str, observed: &[i128]) {
 }
 
 #[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn guards_and_upgrade_authority_are_checked_independently() {
+    let root = std::env::temp_dir().join(format!("soro-policy-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let verify = |src: &str| {
+        std::fs::write(root.join("main.soro"), src).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&root)
+            .args(["verify", "--infer"])
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        root.join("inner.soro"),
+        "contract Inner { instance active: bool pub fn enable() { write active = true } }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("middle.soro"),
+        r#"contract Middle {
+        module inner = "./inner"()
+        view fn allowed() -> bool { return true }
+        policy inner { when allowed() else trap: enable }
+        export enable from inner
+    }"#,
+    )
+    .unwrap();
+    let out = verify(
+        r#"contract App {
+        module middle = "./middle"()
+        error Disabled = 2
+        view fn blocked() -> bool { return false }
+        policy middle { when !blocked() else Disabled: enable }
+        pub fn via() { middle.enable() }
+    }"#,
+    );
+    assert!(out.status.success(), "{out:?}");
+    let lock = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        lock.contains("policy middle.enable when !blocked() else Disabled")
+            && lock.contains("policy middle.inner.enable when")
+    );
+    let upgrade = include_str!("../examples/upgrade/old_contract.soro");
+    for bad in [
+        upgrade.replace("auth admin", ""),
+        upgrade.replace("auth admin", "").replace(
+            "host::upgrade(new_wasm_hash)",
+            "host::upgrade(new_wasm_hash); auth admin",
+        ),
+    ] {
+        let out = verify(&bad);
+        assert!(
+            !out.status.success()
+                && String::from_utf8_lossy(&out.stderr).contains("verification incomplete"),
+            "{out:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "requires Lean 4 and Python 3"]
+fn symlink_uses_the_compilers_adjacent_baseline() {
+    let root = std::env::temp_dir().join(format!("soro-link-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("other")).unwrap();
+    std::fs::write(
+        root.join("other/source.soro"),
+        include_str!("../examples/tallies/tallies.soro"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("other/source.soro", root.join("main.soro")).unwrap();
+    std::fs::write(root.join("main.spec.lock"), "stale").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .arg("verify")
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(
+        !out.status.success()
+            && String::from_utf8_lossy(&out.stderr).contains("inferred guarantees changed"),
+        "{out:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn native_verification_rejects_mutations_and_axioms() {
+    let root = std::env::temp_dir().join(format!("soro-native-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let verify = |text: &str, mode: &[&str], expected: bool| {
+        std::fs::write(root.join("main.soro"), text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&root)
+            .arg("verify")
+            .args(mode)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), expected, "{output:?}");
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        if !expected && !text.contains("spec {") {
+            assert!(
+                diagnostics.contains("inferred guarantees changed")
+                    && diagnostics.contains("ensures")
+                    && !diagnostics.contains("theorem "),
+                "{output:?}"
+            );
+        }
+        if !expected {
+            return diagnostics.into_owned();
+        }
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let src = include_str!("../examples/tallies/tallies.soro");
+    let report = verify(src, &["--lock"], true);
+    assert!(report.contains("ensures totals[user] >= old(read_or(totals[user], 0))"));
+    assert!(report.contains("ensures unchanged_except(totals, user)"));
+    let lock = std::fs::read_to_string(root.join("main.spec.lock")).unwrap();
+    assert!(lock.contains("spec Tallies {") && !lock.contains("theorem "));
+    assert!(
+        !lock.contains("static ") && !lock.contains(" may {") && !lock.contains("\n        view\n")
+    );
+    assert_eq!(verify(src, &["--infer"], true), lock);
+    verify(&src.replace("next", "updated"), &[], true);
+    verify(&src.replace("auth user", ""), &[], false);
+    verify(
+        &src.replace("total(user) + value", "total(user) + value + 1"),
+        &[],
+        false,
+    );
+    let explicit = src.replace(
+        "contract Tallies {",
+        "contract Tallies {\n    spec { increment(user, value) { ensures authorized(user) } }",
+    );
+    std::fs::write(root.join("main.spec.lean"),
+        "import main\naxiom Soro_Tallies.Native.prove_post_increment : Soro_Tallies.Native.post_increment\n").unwrap();
+    assert!(verify(&explicit, &[], false).contains("unexpected axiom"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 #[ignore = "requires Lean 4"]
 fn signature_assumptions_are_exact() {
     let src = r#"contract Signed {

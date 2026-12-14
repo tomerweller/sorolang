@@ -9,3 +9,11 @@ test "auth::test::test" {
     assert increment(env::address(2), 3) == 10
     assert increment(env::address(3), 4) == 5
 }
+
+test "local::independent balances" (alice: Address, bob: Address, n: u32) {
+    assume alice != bob
+    env::mock_auth()
+    assert env::init() == unit
+    assert increment(alice, n) == n
+    assert total(bob) == 0
+}

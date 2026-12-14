@@ -36,8 +36,11 @@ two modules. The report shows the effects of the functions after expansion.
    [built-ins](backend/builtins.rs) lower operations and host calls.
 5. [lean.rs](lean.rs) independently translates the checked representation
    to a model. See [type mapping](lean/types.rs), [value codecs](lean/codec.rs),
-   [built-ins](lean/builtins.rs), [host assembly](lean/host.rs) and the
-   [Lean proof guide](../lean/). This path does not consume the emitted WASM.
+   [built-ins](lean/builtins.rs) and [host assembly](lean/host.rs).
+   [Inference](lean/spec/infer.rs) proposes statements from the checked IR;
+   [specification checking](spec.rs) translates source and standard requirements.
+   The [Lean proof runner](../lean/) checks both against the model. This path
+   does not consume the emitted WASM.
 
 Both emitters read [the same Poseidon tables](poseidon.rs). The standalone
 [constant emitter](backend/constant.rs) demonstrates the Rust API without the parser.
@@ -51,7 +54,7 @@ WASM under the same test steps. Use `run_tests` for strings, `run_test_file` for
 optional test companions and `run_named_tests` for inventory comparisons.
 String APIs resolve imports from the working directory. For a file in another
 directory, use `soro::Source::new(&text, directory).compile(30)` or call
-`analyze`, `format`, `emit_lean`, `emit_shared_lean` or `lean_assumptions`
+`analyze`, `format`, `emit_lean`, `emit_shared_lean`, `emit_proofs` or `lean_assumptions`
 on the same `Source`. Use `lean_host()` for the shared model's `SoroHost.lean`.
 
 ## Extending the language

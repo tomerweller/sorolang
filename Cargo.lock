@@ -1668,6 +1668,9 @@ name = "soro"
 version = "0.0.1"
 dependencies = [
  "ed25519-dalek",
+ "num-bigint",
+ "serde_json",
+ "sha2",
  "soroban-env-common",
  "soroban-env-host",
  "soroban-sdk",

@@ -68,6 +68,8 @@ Run `soro --help` for commands and flags, or read the [CLI reference](https://to
 
 ## Testing contracts
 
+Start with `soro verify examples/tallies/tallies.soro --quick`. Open `target/verification/Tallies/report.html` to review examples, generated calls and static findings. Omit `--quick` to check Lean proofs and reviewed guarantees. See the [unified testing guide](docs/src/content/docs/testing.md) for property tests, stateful exploration, mutation testing and deployment checks.
+
 `soro test examples/tallies/tallies.soro` runs the [tests beside the contract](examples/tallies/tallies.test.soro). Pass the contract path, not the `.test.soro` file. [Native Soro tests](docs/src/content/docs/testing.md) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage, and check events.
 
 Run `cargo test --locked --test upstream` to execute the [imported cases](conformance/README.md#native-soro-tests) without downloading upstream projects.
@@ -88,12 +90,13 @@ Browse [all examples](examples/) and [source packages](packages/). Use `use "ste
 
 ## Formal verification with Lean
 
-Can an unauthorized caller change a tally? Soro generates an executable model from the checked contract. Write properties in a separate Lean 4 file, without adding annotations to the contract. Lean is optional for ordinary builds.
+Can an unauthorized caller change a tally? `soro audit` traces possible effects and flags security questions without proof tools. `soro verify` infers and proves guarantees from the implementation. Save a [reviewed baseline](spec/verification.md#inferred-guarantees) with `--lock`. Express additional requirements in an optional `spec` block or Lean 4. Ordinary builds need no proof tools.
 
-Keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. The [Tallies proof](examples/tallies/tallies.spec.lean) checks authorization and rollback. The [OpenZeppelin token proof](examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) checks that all balances sum to total supply. To discover and check the proofs, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
+The [Tallies baseline](examples/tallies/tallies.spec.lock) includes authorization and rollback. The [OpenZeppelin token proof](examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) checks that all balances sum to total supply. To discover and check the proofs, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
 
 ```sh
 soro lean-assumptions examples/tallies/tallies.soro
+soro verify examples/tallies/tallies.soro
 python3 lean/check.py
 ```
 

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import os
 import subprocess
+from verify import baseline, checker, compile_lean, module
 
 
 ROOT = Path("target/lean").resolve()
@@ -28,7 +29,7 @@ def check(source):
         return f"{source}: {result.stdout}{result.stderr}"
 
 
-def check_proofs(specs):
+def check_proofs(specs, sources):
     # Ask Lean for direct imports, so a consumer can import another checked
     # proof without relying on the order in which files happen to be found.
     modules = {}
@@ -46,9 +47,33 @@ def check_proofs(specs):
         print(f"Checking {path}", flush=True)
         subprocess.run(["lean", "-DwarningAsError=true", f"--root={base}", "-o", obj, path],
                        check=True)
-    # Force each path component to be one Lean identifier, even "x.spec".
-    imports = ["import " + ".".join(f"«{p}»" for p in obj.relative_to(ROOT).with_suffix("").parts)
-               for obj in modules]
+    for source in sources:
+        # Model coverage is broader than the proof suite. A source spec or
+        # checked-in baseline opts an example into automatic proof checking.
+        model = (ROOT / source.with_suffix(".lean")).read_text()
+        full = source.with_suffix(".spec.lock").exists() or "\n-- explicit Soro spec\n" in model
+        script = checker("target/debug/soro", source, source)
+        if not full:
+            if "\nnamespace Native\n" in model:
+                print(f"{source}: standard obligations generated, not checked (no spec or lock)")
+            # Every reachable guard is checked, including internal module calls,
+            # even for examples without a baseline or a handwritten proof.
+            if "theorem inferred_policy_" not in script:
+                continue
+            prefix, marker, _ = script.partition("\n-- end policy proofs\n")
+            if not marker or "theorem inferred_policy_" not in prefix:
+                raise ValueError(f"{source}: missing policy proof section")
+            script = prefix + "\n" + script.splitlines()[-1] + "\n"
+            print("Module policies only:", end=" ")
+        if script:
+            path = source.with_suffix(".checked.lean")
+            print(f"Verifying {source}", flush=True)
+            (ROOT / path).write_text(script)
+            compile_lean(ROOT, path)
+            if full:
+                baseline(source, script, model)
+            modules[ROOT / path.with_suffix(".olean")] = path, ROOT
+    imports = ["import " + module(obj.relative_to(ROOT)) for obj in modules]
     subprocess.run(["lean", "-DwarningAsError=true", "--stdin"], cwd=ROOT, check=True,
                    input="\n".join(imports) + '\n#eval Soro.Report.generate "proofs.json"\n',
                    text=True)
@@ -66,7 +91,7 @@ def main():
     if not sources:
         raise SystemExit("No example contracts found; run from the repository root")
     specs = sorted(EXAMPLES.rglob("*.spec.lean"))
-    for spec in specs:
+    for spec in specs + sorted(EXAMPLES.rglob("*.spec.lock")):
         source = spec.with_suffix("").with_suffix(".soro")
         if source not in sources:
             raise SystemExit(f"{spec}: no matching contract {source}")
@@ -87,7 +112,7 @@ def main():
     if failures:
         raise SystemExit("\n".join(failures))
     checks = specs + sorted(Path("lean").glob("*Spec.lean"))
-    check_proofs(checks)
+    check_proofs(checks, sources)
     if output := os.getenv("GITHUB_OUTPUT"):
         with open(output, "a") as out:
             print("models=" + json.dumps({"count": len(sources), "specs": list(map(str, checks))}), file=out)

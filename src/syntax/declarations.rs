@@ -103,12 +103,17 @@ impl Parser<'_> {
         }
         Ok(c)
     }
-    pub(super) fn test_case(&mut self) -> Result<(String, Option<String>, Vec<Expr>)> {
+    pub(super) fn test_case(&mut self) -> Result<TestCase> {
         let name = self.token();
         if !name.starts_with('"') {
             return Err((self.at(), "expected test title".into()));
         }
         self.pos += 1;
+        let params = if self.token() == "(" {
+            self.params(&mut Contract::default(), "test")?
+        } else {
+            vec![]
+        };
         let fixture = if self.eat("with") {
             Some(self.ident()?)
         } else {
@@ -120,7 +125,15 @@ impl Parser<'_> {
         if !asserted {
             return Err((self.at(), "test needs an assertion".into()));
         }
-        Ok((name.to_string(), fixture, checks))
+        if params.is_empty() && checks.iter().any(|s| s.op == "assume") {
+            return Err((self.at(), "assume requires test parameters".into()));
+        }
+        Ok(TestCase {
+            name: name.to_string(),
+            params,
+            fixture,
+            checks,
+        })
     }
 
     pub(super) fn finish(&self) -> Result<()> {
@@ -128,6 +141,47 @@ impl Parser<'_> {
             return Err((self.at(), "unexpected tokens after contract".into()));
         }
         Ok(())
+    }
+
+    fn specification(&mut self) -> Result<Spec> {
+        self.need("{")?;
+        let mut spec = Spec::default();
+        while !self.eat("}") {
+            if self.eat("invariant") {
+                spec.invariants.push(self.expr(0)?);
+                self.terminate()?;
+                continue;
+            }
+            let at = self.at();
+            let name = self.ident()?;
+            self.need("(")?;
+            let mut params = vec![];
+            if !self.eat(")") {
+                loop {
+                    params.push(self.ident()?);
+                    if self.list_end(")")? {
+                        break;
+                    }
+                }
+            }
+            self.need("{")?;
+            let mut clauses = vec![];
+            while !self.eat("}") {
+                self.need("ensures")?;
+                clauses.push(self.expr(0)?);
+                self.terminate()?;
+            }
+            if clauses.is_empty() {
+                return Err((at, "expected at least one ensures clause".into()));
+            }
+            if spec.methods.insert(name, (at, params, clauses)).is_some() {
+                return Err((at, "duplicate method specification".into()));
+            }
+        }
+        if spec.methods.is_empty() && spec.invariants.is_empty() {
+            return Err((self.at(), "empty spec block".into()));
+        }
+        Ok(spec)
     }
 
     pub(super) fn members(
@@ -151,6 +205,16 @@ impl Parser<'_> {
                     .ok_or_else(|| (at, format!("unknown test export {name}")))?;
                 f.public = true;
                 self.eat(";");
+                continue;
+            }
+            if self.eat("spec") {
+                if profile.is_some() || !imports.is_root() {
+                    return Err((at, "spec belongs in the root contract".into()));
+                }
+                if c.spec.is_some() {
+                    return Err((at, "duplicate spec block".into()));
+                }
+                c.spec = Some(self.specification()?);
                 continue;
             }
             if self.eat("const") {
@@ -477,8 +541,9 @@ impl Parser<'_> {
                     return Err((at, "duplicate storage name or key".into()));
                 }
                 c.storage.insert(
-                    name,
+                    name.clone(),
                     Storage {
+                        path: name,
                         explicit_key,
                         class: class as i64,
                         key,

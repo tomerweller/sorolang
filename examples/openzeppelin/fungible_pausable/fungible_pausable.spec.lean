@@ -749,3 +749,149 @@ theorem conforms (token : Address) (d : Deployment) (r : Router) :
 #print axioms conforms
 end Linked
 end OzFungible
+
+-- Connect the source claims to the stronger ledger theorems above.
+namespace Soro_PausableToken.Native
+open OzFungible
+
+theorem prove_profile_mint : profile_mint := by
+  intro s dst n hs x t run
+  obtain ⟨_,pos,_,_,_,_,event⟩ := mint_spec s dst n hs x t run
+  exact ⟨pos,event⟩
+
+theorem prove_profile_transfer : profile_transfer := by
+  intro s src dst n hs x t run
+  obtain ⟨_,pos,_,_,_,event⟩ := transfer_spec s src dst n hs x t run
+  exact ⟨pos,event⟩
+
+theorem prove_profile_approve : profile_approve := by
+  intro s owner spender n expiry _ x t run
+  obtain ⟨pos,_,_,_,auth,event⟩ := approve_spec s owner spender n expiry x t run
+  exact ⟨by simp [auth],pos,event⟩
+
+theorem prove_profile_burn : profile_burn := by
+  intro s src n hs x t run
+  obtain ⟨_,pos,_,_,post,auth,event⟩ := burn_spec s src n hs x t run
+  exact ⟨by simp [auth],pos,congrArg Ledger.supply post,event⟩
+
+theorem prove_profile_transfer_from : profile_transfer_from := by
+  intro s who src dst n hs x t run
+  obtain ⟨_,pos,_,limit,post,auth,event⟩ := transfer_from_spec s who src dst n hs x t run
+  refine ⟨by simp [auth],pos,?_,event,limit,?_⟩
+  · change (ledger t).supply = (ledger s).supply
+    rw [post]; unfold spend; split <;> rfl
+  · have h := congrArg (fun l => l.grants ⟨src,who⟩) post
+    by_cases pos : 0 < n <;>
+      simpa [ledger,Ledger.move,Ledger.change,spend,Ledger.approve,allowanceData,pos] using h
+
+theorem prove_profile_burn_from : profile_burn_from := by
+  intro s who src n hs x t run
+  obtain ⟨_,pos,_,_,limit,post,auth,event⟩ := burn_from_spec s who src n hs x t run
+  refine ⟨by simp [auth],pos,?_,event,limit,?_⟩
+  · change (ledger t).supply = (ledger s).supply - n
+    rw [post]; unfold spend; split <;> rfl
+  · have h := congrArg (fun l => l.grants ⟨src,who⟩) post
+    by_cases pos : 0 < n <;>
+      simpa [ledger,Ledger.burn,Ledger.change,spend,Ledger.approve,allowanceData,pos] using h
+
+theorem prove_post_mint : post_mint := by
+  intro s to n hs x t run
+  obtain ⟨live,_,post,owner,admin,auth,_⟩ := mint_spec s to n hs x t run
+  have bal := congrArg (fun l => l.balance to) post
+  have supply := congrArg Ledger.supply post
+  simp [ledger,Ledger.issue,Ledger.change] at live bal supply
+  simp [live,auth,admin,bal,supply]
+
+theorem prove_post_transfer : post_transfer := by
+  intro s src dst n hs x t run
+  obtain ⟨live,_,_,post,auth,_⟩ := transfer_spec s src dst n hs x t run
+  have supply := congrArg Ledger.supply post
+  simp [ledger,Ledger.move,Ledger.change] at live supply
+  simp [auth,live,supply]
+
+private theorem nonnegative (s : State) : invariant s ↔ 0 ≤ (ledger s).supply := by
+  simp [invariant,ledger]
+
+theorem prove_initial : initial := by
+  intro name symbol owner n x t run
+  obtain ⟨pos,le⟩ := (deployment_sound name symbol owner n x t run).bounds owner
+  exact (nonnegative t).2 (Int.le_trans pos le)
+
+theorem prove_keep_mint : keep_mint := by
+  intro s to n hs h x t run
+  obtain ⟨_,hn,post,_⟩ := mint_spec s to n hs x t run
+  rw [nonnegative,post]
+  exact Int.add_nonneg ((nonnegative s).1 h) hn
+
+theorem prove_keep_burn : keep_burn := by
+  intro s src n hs _ x t run
+  obtain ⟨_,_,_,limit,post,_⟩ := burn_spec s src n hs x t run
+  rw [nonnegative,post]
+  exact Int.sub_nonneg_of_le limit
+
+theorem prove_keep_burn_from : keep_burn_from := by
+  intro s who src n hs _ x t run
+  obtain ⟨_,_,_,limit,_,post,_⟩ := burn_from_spec s who src n hs x t run
+  rw [nonnegative,post]
+  unfold spend
+  split <;> exact Int.sub_nonneg_of_le limit
+
+private theorem unchanged {s t : State} (h : invariant s)
+    (same : (ledger t).supply = (ledger s).supply) : invariant t := by
+  rw [nonnegative,same]
+  exact (nonnegative s).1 h
+
+theorem prove_keep_transfer : keep_transfer := by
+  intro s src dst n hs h x t run
+  obtain ⟨_,_,_,post,_⟩ := transfer_spec s src dst n hs x t run
+  exact unchanged h (by rw [post]; rfl)
+
+theorem prove_keep_transfer_from : keep_transfer_from := by
+  intro s who src dst n hs h x t run
+  obtain ⟨_,_,_,_,post,_⟩ := transfer_from_spec s who src dst n hs x t run
+  apply unchanged h
+  rw [post]
+  unfold spend
+  split <;> rfl
+
+theorem prove_keep_approve : keep_approve := by
+  intro s owner spender n expiry _ h x t run
+  obtain ⟨_,_,_,post,_⟩ := approve_spec s owner spender n expiry x t run
+  exact unchanged h (by rw [post]; rfl)
+
+theorem prove_keep_pause : keep_pause := by
+  intro s who hs h x t run
+  exact unchanged h (by rw [(pause_spec s who hs x t run).2.2.1])
+
+theorem prove_keep_unpause : keep_unpause := by
+  intro s who hs h x t run
+  exact unchanged h (by rw [(unpause_spec s who hs x t run).2.2.1])
+
+theorem prove_keep_balance : keep_balance := by
+  intro s a hs h x t run
+  exact unchanged h (congrArg Ledger.supply (balance_spec s a hs x t run).2)
+
+theorem prove_keep_allowance : keep_allowance := by
+  intro s a b hs h x t run
+  exact unchanged h (congrArg Ledger.supply (allowance_spec s a b hs x t run).2)
+
+theorem prove_keep_total_supply : keep_total_supply := by
+  intro s hs h x t run
+  exact unchanged h (congrArg Ledger.supply (supply_spec s hs x t run).2)
+
+theorem prove_keep_paused : keep_paused := by
+  intro s hs h x t run
+  exact unchanged h (congrArg Ledger.supply (paused_spec s hs x t run).2)
+
+theorem prove_keep_decimals : keep_decimals := by
+  intro s hs h x t run
+  exact unchanged h (congrArg Ledger.supply ((metadata_spec s hs).1 x t run).1)
+
+theorem prove_keep_name : keep_name := by
+  intro s hs h x t run
+  exact unchanged h (congrArg Ledger.supply ((metadata_spec s hs).2.1 x t run).1)
+
+theorem prove_keep_symbol : keep_symbol := by
+  intro s hs h x t run
+  exact unchanged h (congrArg Ledger.supply ((metadata_spec s hs).2.2 x t run).1)
+end Soro_PausableToken.Native

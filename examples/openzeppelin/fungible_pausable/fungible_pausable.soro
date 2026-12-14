@@ -42,4 +42,14 @@ contract PausableToken {
         write stopped = false
         emit(topics: ['unpaused'])
     }
+
+    spec {
+        mint(to, amount) {
+            ensures authorized(old(admin))
+            ensures !old(paused())
+        }
+        transfer(from, to, amount) {
+            ensures !old(paused())
+        }
+    }
 }

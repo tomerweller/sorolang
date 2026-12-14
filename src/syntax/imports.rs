@@ -24,6 +24,10 @@ pub(super) struct Imports {
 }
 
 impl Imports {
+    pub(super) fn is_root(&self) -> bool {
+        self.active.is_empty()
+    }
+
     pub(super) fn new(dir: &Path) -> Self {
         Self {
             packages: None,

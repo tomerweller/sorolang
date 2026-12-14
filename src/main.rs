@@ -1,8 +1,16 @@
 use std::{env, fs, path::PathBuf, process::ExitCode};
 
 const COMMANDS: &[(&str, &str)] = &[
+    (
+        "audit [FILE.soro] [--lock]",
+        "Review possible effects and security concerns; optionally lock static effects.",
+    ),
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
+    (
+        "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30]",
+        "Run tests, generated traces, audit and proofs, or inspect/save a proof baseline.",
+    ),
     (
         "test [FILE.soro]",
         "Run inline and companion tests on the local host.",
@@ -21,7 +29,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Print inferred effects, including effects inherited from helpers.",
     ),
     (
-        "emit-lean [FILE.soro] [--shared]",
+        "emit-lean [FILE.soro] [--shared|--proofs]",
         "Print a Lean model, optionally importing SoroHost.",
     ),
     ("lean-host", "Print the shared SoroHost module."),
@@ -80,12 +88,44 @@ fn run() -> Result<(), String> {
     }
     let mut path = None;
     let mut shared = false;
+    let mut proofs = false;
+    let mut mode = None;
     let mut output = None;
     let mut protocol = None;
+    let mut verify = soro::verification::Options::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--shared" if cmd == "emit-lean" && !shared => shared = true,
-            "--protocol" if cmd == "build" && protocol.is_none() => {
+            "--quick" | "--deep" if cmd == "verify" && !verify.quick && !verify.deep => {
+                verify.quick = arg == "--quick";
+                verify.deep = arg == "--deep";
+            }
+            "--seed" if cmd == "verify" => {
+                verify.seed = args.next().ok_or(usage)?.parse().map_err(|_| usage)?
+            }
+            "--cases" if cmd == "verify" => {
+                let n = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
+                if !(1..=10000).contains(&n) {
+                    return Err("cases must be 1..10000".into());
+                }
+                verify.cases = Some(n);
+            }
+            "--reference" if cmd == "verify" => {
+                verify.reference = Some(args.next().ok_or(usage)?.into())
+            }
+            "--artifact" if cmd == "verify" => {
+                verify.artifact = Some(args.next().ok_or(usage)?.into())
+            }
+            "--deployment" if cmd == "verify" => {
+                verify.deployment = Some(args.next().ok_or(usage)?.into())
+            }
+            "--contract-id" if cmd == "verify" => {
+                verify.contract_id = Some(args.next().ok_or(usage)?)
+            }
+            "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
+            "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
+            "--shared" if cmd == "emit-lean" && !shared && !proofs => shared = true,
+            "--proofs" if cmd == "emit-lean" && !shared && !proofs => proofs = true,
+            "--protocol" if matches!(cmd.as_str(), "build" | "verify") && protocol.is_none() => {
                 let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
                 if !matches!(p, 28 | 30) {
                     return Err("supported target protocols: 28, 30".into());
@@ -108,10 +148,56 @@ fn run() -> Result<(), String> {
     let path = path.unwrap_or_else(|| PathBuf::from("main.soro"));
     if !matches!(
         cmd.as_str(),
-        "build" | "check" | "analyze" | "emit-lean" | "lean-assumptions" | "fmt" | "test"
+        "build"
+            | "check"
+            | "analyze"
+            | "audit"
+            | "emit-lean"
+            | "lean-assumptions"
+            | "fmt"
+            | "test"
+            | "verify"
     ) || path.extension().is_none_or(|e| e != "soro")
     {
         return Err(usage.into());
+    }
+    if cmd == "verify" {
+        verify.protocol = protocol;
+        if verify.deployment.is_some() != verify.contract_id.is_some()
+            || mode.is_some()
+                && (verify.quick
+                    || verify.deep
+                    || verify.seed != 0
+                    || verify.cases.is_some()
+                    || verify.protocol.is_some()
+                    || verify.deployment.is_some()
+                    || verify.reference.is_some()
+                    || verify.artifact.is_some())
+        {
+            return Err(usage.into());
+        }
+        let proof = || {
+            let output = std::process::Command::new("python3")
+                .args(["-c", include_str!("../lean/verify.py")])
+                .arg(env::current_exe().map_err(|e| e.to_string())?)
+                .arg(&path)
+                .arg(mode.as_deref().unwrap_or("--infer"))
+                .env(
+                    "SORO_EXECUTION",
+                    include_str!("../lean/Proofs/Execution.lean"),
+                )
+                .output()
+                .map_err(|e| format!("cannot run python3: {e}"))?;
+            if !output.status.success() {
+                return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+            }
+            String::from_utf8(output.stdout).map_err(|e| e.to_string())
+        };
+        if mode.is_some() {
+            print!("{}", proof()?);
+            return Ok(());
+        }
+        return soro::verification::verify(&path, &verify, proof);
     }
     if cmd == "test" {
         let count = soro::run_test_file(&path)?;
@@ -129,11 +215,46 @@ fn run() -> Result<(), String> {
         }
         return Ok(());
     }
+    if cmd == "audit" {
+        let (report, baseline) = source
+            .audit_with_baseline()
+            .map_err(|msg| format!("{}:{msg}", path.display()))?;
+        print!("{report}");
+        let lock = path.with_extension("audit.lock");
+        if mode.is_some() {
+            fs::write(&lock, baseline).map_err(|e| format!("{}: {e}", lock.display()))?;
+            println!("Saved {}", lock.display());
+        } else {
+            match fs::read_to_string(&lock) {
+                Ok(old) if old != baseline => {
+                    let common = old
+                        .lines()
+                        .zip(baseline.lines())
+                        .take_while(|(a, b)| a == b)
+                        .count();
+                    return Err(format!(
+                        "{}:{}: static effects changed; review before audit --lock\n- {}\n+ {}",
+                        lock.display(),
+                        common + 1,
+                        old.lines().nth(common).unwrap_or("<end>"),
+                        baseline.lines().nth(common).unwrap_or("<end>")
+                    ));
+                }
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("{}: {e}", lock.display()));
+                }
+                _ => (),
+            }
+        }
+        return Ok(());
+    }
     if matches!(cmd.as_str(), "analyze" | "emit-lean" | "lean-assumptions") {
         let text = if cmd == "analyze" {
             source.analyze()
         } else if shared {
             source.emit_shared_lean()
+        } else if proofs {
+            source.emit_proofs()
         } else if cmd == "lean-assumptions" {
             source.lean_assumptions()
         } else {

@@ -17,11 +17,13 @@
 //! ```
 
 mod abi;
+mod audit;
 mod backend;
 mod ir;
 mod lean;
 mod modules;
 mod poseidon;
+mod spec;
 mod syntax;
 mod test_runner;
 mod tooling;
@@ -29,6 +31,7 @@ pub use backend::constant_contract;
 pub use ir::builtin_signatures;
 use std::path::Path;
 pub use syntax::STANDARD;
+pub use test_runner::verification;
 pub use test_runner::{TEST_HELPERS, run_named_tests, run_test_file, run_tests};
 pub use tooling::format_source;
 type Result<T> = std::result::Result<T, (usize, String)>;
@@ -74,6 +77,14 @@ impl<'a> Source<'a> {
     pub fn analyze(&self) -> std::result::Result<String, String> {
         self.process(|ir| Ok(ir.report()))
     }
+    /// Review possible effects and authority flows without invoking a prover.
+    pub fn audit(&self) -> std::result::Result<String, String> {
+        self.audit_with_baseline().map(|(report, _)| report)
+    }
+    /// Return the human review and the location-independent static baseline.
+    pub fn audit_with_baseline(&self) -> std::result::Result<(String, String), String> {
+        self.process(|ir| Ok(audit::report(ir, self.text)))
+    }
     /// Emit a standalone Lean model with the logical host included.
     pub fn emit_lean(&self) -> std::result::Result<String, String> {
         self.process(lean::emit)
@@ -81,6 +92,10 @@ impl<'a> Source<'a> {
     /// Emit a Lean model that imports the shared `SoroHost` module.
     pub fn emit_shared_lean(&self) -> std::result::Result<String, String> {
         self.process(lean::shared)
+    }
+    /// Proof obligations for the generated shared model, checked by `soro verify`.
+    pub fn emit_proofs(&self) -> std::result::Result<String, String> {
+        self.process(lean::spec::proofs)
     }
     /// List static assumptions of the expanded Lean model.
     pub fn lean_assumptions(&self) -> std::result::Result<String, String> {

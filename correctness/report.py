@@ -17,13 +17,15 @@ def run(*cmd):
 os.environ["SORO_DIFFERENTIAL"] = "1"
 revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 lines = run("cargo", "test", "--locked", "--release", "--test", "conformance",
-            "--test", "correctness", "--test", "translation", "--", "--include-ignored")
+            "--test", "correctness", "--", "--include-ignored")
+translation = "test_runner::verification::translation::translation"
+lines += run("cargo", "test", "--locked", "--release", "--lib", "--", "--exact", translation)
 passed = [line.split()[1] for line in lines if line.startswith("test ") and line.endswith(" ... ok")]
 required = {"blend::factory_parity", "blend::pool_setup", "blend::backstop_lifecycle",
             "amm::interfaces", "amm::aquarius_permissions", "amm::soroswap_round_trip",
             "amm::aquarius_round_trip", "protocol_interfaces",
             "critical", "trace_examples", "signed_swaps", "token_model", "stateful",
-            "generated_programs", "primitives", "translation"}
+            "generated_programs", "primitives", translation}
 required.update(json.loads((root / "conformance/benchmarks.json").read_text())["lines"])
 if missing := required.difference(passed):
     raise SystemExit(f"missing expected tests: {sorted(missing)}")

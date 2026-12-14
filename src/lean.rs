@@ -3,6 +3,7 @@
 mod builtins;
 mod codec;
 mod host;
+pub(crate) mod spec;
 mod types;
 use crate::ir::Op as B;
 use crate::{
@@ -536,6 +537,7 @@ fn render(ir: &Typed, shared: bool, report: bool) -> Result<String> {
     out += include_str!("../lean/Operations.lean");
     out += &body;
     out += &adapter;
+    spec::declarations(ir, &mut out)?;
     writeln!(out, "\nend {ns}\nopen {ns}").unwrap();
     Ok(out)
 }

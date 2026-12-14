@@ -84,13 +84,30 @@ pub fn valid_storage_key(key: &str) -> bool {
 }
 
 #[derive(Default, Clone)]
+pub struct Spec {
+    pub invariants: Vec<Expr>,
+    pub methods: BTreeMap<String, (usize, Vec<String>, Vec<Expr>)>,
+}
+
+#[derive(Default, Clone)]
+pub struct TestCase {
+    pub name: String,
+    pub params: Vec<(String, String)>,
+    pub fixture: Option<String>,
+    pub checks: Vec<Expr>,
+}
+
+#[derive(Default, Clone)]
 pub struct Contract {
+    pub boundaries: BTreeMap<String, Vec<(String, Option<Stmt>)>>,
+    pub spec: Option<Spec>,
+    pub exports_sep41: bool,
     pub constants: BTreeMap<String, String>,
     pub name: String,
     pub docs: BTreeMap<String, Doc>,
     pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
-    pub tests: Vec<(String, Option<String>, Vec<Expr>)>,
+    pub tests: Vec<TestCase>,
     pub modules: BTreeMap<String, (Contract, usize, bool)>,
     pub groups: BTreeMap<String, Vec<String>>,
     imported: std::collections::BTreeSet<std::path::PathBuf>,
@@ -209,6 +226,7 @@ impl Schema {
 
 #[derive(Clone)]
 pub struct Storage {
+    pub path: String,
     pub explicit_key: bool,
     pub key: String,
     pub class: i64,
@@ -493,6 +511,8 @@ impl<'a> Parser<'a> {
                 let name = self.ident()?;
                 self.need("=")?;
                 format!("let:{name}")
+            } else if self.eat("assume") {
+                "assume".into()
             } else if self.eat("assert") {
                 *asserted = true;
                 "assert".into()

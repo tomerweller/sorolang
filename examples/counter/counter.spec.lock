@@ -1,0 +1,18 @@
+// Inferred guarantees for standalone execution.
+spec Counter {
+    standard Core_v1
+    on_failure rollback
+    invariant read_or(count, 0) >= 0
+
+    increment() -> u32 {
+        ensures fits(u32, (old(read_or(count, 0)) + 1))
+        ensures count == result
+        ensures count >= old(read_or(count, 0))
+        ensures count > old(read_or(count, 0))
+        ensures result == (old(read_or(count, 0)) + 1)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
+    }
+}
+// obligations: sha256:100ac426be6e538de54276fbc5367b07f5d6adccdf3bfb36be9a75fec48ffdf8

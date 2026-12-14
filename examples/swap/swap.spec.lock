@@ -1,0 +1,15 @@
+// Inferred guarantees for standalone execution.
+spec Swap {
+    standard Core_v1
+    on_failure rollback
+
+    swap(a: Address, b: Address, token_a: Address, token_b: Address, amount_a: i128, min_b_for_a: i128, amount_b: i128, min_a_for_b: i128) {
+        ensures (amount_b >= min_b_for_a)
+        ensures (amount_a >= min_a_for_b)
+        ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a)
+        ensures authorized(b) for (token_b, token_a, amount_b, min_a_for_b)
+        ensures auth_count() == 2
+        ensures event_count() == 0
+    }
+}
+// obligations: sha256:b5391a1f4e277680f329dcc682a3482e6963b02dc7a6135dc9731601d88ad91c

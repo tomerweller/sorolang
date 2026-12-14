@@ -1,0 +1,49 @@
+// Checked guarantees for standalone execution.
+spec MintLock {
+    standard Core_v1
+    on_failure rollback
+
+    init(admin: Address) {
+        ensures owner == admin
+        ensures unchanged(quotas)
+        ensures unchanged(usage)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
+    }
+
+    admin() -> Address {
+        ensures old(present(owner))
+        ensures result == old(owner)
+        ensures unchanged(owner)
+        ensures unchanged(quotas)
+        ensures unchanged(usage)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
+    }
+
+    set_admin(new_admin: Address) {
+        ensures authorized(old(owner)) for invocation // Ownable
+        ensures owner == new_admin // Ownable
+        ensures old(present(owner))
+        ensures unchanged(quotas)
+        ensures unchanged(usage)
+        ensures auth_count() == 1
+        ensures event_count() == 0
+        ensures external_calls() == 0
+    }
+
+    set_minter(contract: Address, minter: Address, config: MinterConfig) {
+        partial // No inferred success guarantees.
+    }
+
+    minter(contract: Address, minter: Address) -> Tuple<MinterConfig,u32,MinterStats> {
+        partial // No inferred success guarantees.
+    }
+
+    mint(contract: Address, minter: Address, to: Address, amount: i128) {
+        partial // No inferred success guarantees.
+    }
+}
+// obligations: sha256:4f1ac0bd11677d5aad702f8d96052b0f9e098cfac42c3900eecd8ef222043125

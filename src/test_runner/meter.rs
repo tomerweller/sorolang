@@ -2,7 +2,7 @@
 //! test setup. Fixture profiles have no corresponding upstream artifact.
 use super::*;
 
-type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
+pub(super) type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
 
 pub(super) struct Snapshot {
     pub implementation: Option<Hash>,
@@ -10,6 +10,11 @@ pub(super) struct Snapshot {
 }
 
 pub(super) struct Call {
+    pub id: ContractId,
+    pub before: Storage,
+    pub success: bool,
+    pub ledger: u32,
+    pub memory: i64,
     pub upgrade: Option<Hash>,
     pub implementation: Option<Hash>,
     pub name: String,
@@ -53,6 +58,7 @@ pub(super) fn snapshot(h: &Host, id: &ContractId) -> Result<Snapshot> {
     })
 }
 
+#[cfg(test)]
 fn measure(
     wasm: &[u8],
     root: &Path,
@@ -62,6 +68,7 @@ fn measure(
     checks: &[Expr],
 ) -> Result<Vec<Call>> {
     let mut test = Test::new(wasm, schema, root, protocol)?;
+    test.paired_meter = true;
     if case == "import_ark_bn254" {
         // The SDK fixture exceeds the default per-invocation budget.
         // Meter both sides without a ceiling, as in its upstream test.
@@ -124,6 +131,7 @@ fn protocol_replay_wasms() {
     }
 }
 
+#[cfg(test)]
 fn compare(inventories: &[&str], enforce_cost: bool) {
     use std::sync::{
         Mutex,
@@ -159,11 +167,18 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                 rust,
             ));
             let start = work.len();
-            for (name, fixture, checks) in tests {
+            for syntax::TestCase {
+                name,
+                fixture,
+                checks,
+                params,
+            } in tests
+            {
                 let label = name.trim_matches('"');
                 if label.starts_with("local::")
                     || (enforce_cost && !label.starts_with(&prefix))
                     || fixture.is_some()
+                    || !params.is_empty()
                 {
                     continue;
                 }
