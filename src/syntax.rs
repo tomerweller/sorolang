@@ -92,6 +92,7 @@ pub struct Spec {
 #[derive(Default, Clone)]
 pub struct Contract {
     pub spec: Option<Spec>,
+    pub exports_sep41: bool,
     pub constants: BTreeMap<String, String>,
     pub name: String,
     pub docs: BTreeMap<String, Doc>,

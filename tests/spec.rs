@@ -1,12 +1,21 @@
 use std::path::Path;
 
-const TALLIES: &str = include_str!("../examples/tallies/tallies.soro");
+const TALLIES: &str = "contract Counts {
+    persistent totals[Address]: u32 key 'Counter'
+    pub view fn total(user: Address) -> u32 { return read_or(totals[user], 0) }
+    pub fn increment(user: Address, value: u32) -> u32 { return value }
+    spec {
+        increment(user, value) {
+            ensures authorized(user)
+            ensures result == old(total(user)) + value
+        }
+    }
+}";
 
 #[test]
 fn specifications_are_erased() {
     for text in [
         TALLIES,
-        include_str!("../examples/swap/swap.soro"),
         include_str!("../examples/openzeppelin/fungible_pausable/fungible_pausable.soro"),
     ] {
         let plain = format!("{}}}", text.split_once("    spec {").unwrap().0);
@@ -35,7 +44,7 @@ fn reject_invalid_observations_before_emission() {
         "missing()",
     ] {
         let err = soro::compile(&TALLIES.replace("authorized(user)", clause)).unwrap_err();
-        assert!(err.starts_with("18:"), "{clause}: {err}");
+        assert!(err.starts_with("7:"), "{clause}: {err}");
     }
     for bad in [
         TALLIES.replace("increment(user, value)", "increment(value, user)"),

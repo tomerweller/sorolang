@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import os
 import subprocess
-from verify import checker, compile_lean, module
+from verify import baseline, checker, compile_lean, module
 
 
 ROOT = Path("target/lean").resolve()
@@ -48,12 +48,20 @@ def check_proofs(specs, sources):
         subprocess.run(["lean", "-DwarningAsError=true", f"--root={base}", "-o", obj, path],
                        check=True)
     for source in sources:
+        # Model coverage is broader than the proof suite. A source spec or
+        # checked-in baseline opts an example into automatic proof checking.
+        model = (ROOT / source.with_suffix(".lean")).read_text()
+        if not source.with_suffix(".spec.lock").exists() and "\n-- explicit Soro spec\n" not in model:
+            if "\nnamespace Native\n" in model:
+                print(f"{source}: standard obligations generated, not checked (no spec or lock)")
+            continue
         script = checker("target/debug/soro", source, source)
         if script:
             path = source.with_suffix(".checked.lean")
             print(f"Verifying {source}", flush=True)
             (ROOT / path).write_text(script)
             compile_lean(ROOT, path)
+            baseline(source, script)
             modules[ROOT / path.with_suffix(".olean")] = path, ROOT
     imports = ["import " + module(obj.relative_to(ROOT)) for obj in modules]
     subprocess.run(["lean", "-DwarningAsError=true", "--stdin"], cwd=ROOT, check=True,
@@ -73,7 +81,7 @@ def main():
     if not sources:
         raise SystemExit("No example contracts found; run from the repository root")
     specs = sorted(EXAMPLES.rglob("*.spec.lean"))
-    for spec in specs:
+    for spec in specs + sorted(EXAMPLES.rglob("*.spec.lock")):
         source = spec.with_suffix("").with_suffix(".soro")
         if source not in sources:
             raise SystemExit(f"{spec}: no matching contract {source}")

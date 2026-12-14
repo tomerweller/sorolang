@@ -1,0 +1,57 @@
+Standalone successful calls and failed-step rollback
+-- claim initial: totals starts nonnegative
+theorem inferred_initial_totals (account : Address) :
+    0 ≤ (({} : State).s_totals account).getD 0
+-- claim total: failed step restores the initial state
+theorem rollback_total (s : State) (v_user : Address) (reason : Failure)
+    (failed : (entry_total v_user).run s = .error reason) : (step (entry_total v_user) s).2 = s
+-- claim total: result = old(read_or(totals[user], 0))
+-- claim total: totals unchanged
+-- claim total: 0 local authorization records
+-- claim total: no local events
+-- claim total: no external dispatch
+-- claim total: preserves nonnegative totals
+theorem inferred_total (s : State) (v_user : Address) (hs : s.linked = false) :
+  Ensures s (entry_total v_user) fun result t =>
+    result = ((s.s_totals v_user).getD (0 : Int)) ∧
+    t.s_totals = s.s_totals ∧
+    t.auth = s.auth ++ [] ∧
+    t.events = s.events ∧
+    (∀ name args, Observation.host name args ∉ t.trace.drop s.trace.length) ∧
+    (∀ (account : Address), 0 ≤ (s.s_totals account).getD 0 → 0 ≤ (t.s_totals account).getD 0)
+-- claim increment: failed step restores the initial state
+theorem rollback_increment (s : State) (v_user : Address) (v_value : Int) (reason : Failure)
+    (failed : (entry_increment v_user v_value).run s = .error reason) : (step (entry_increment v_user v_value) s).2 = s
+-- claim increment: valid arguments, root allow-list denial of user without credentials implies unauthorized
+theorem inferred_denial_increment (s : State) (v_user : Address) (v_value : Int) (valid1 : inRange 32 false v_value = true)
+    (policy : s.permit = none) (denied : s.allowed.contains v_user = false)
+    (root : s.ancestors = []) (noGrants : s.credentials = []) :
+    (entry_increment v_user v_value).run s = .error .unauthorized
+-- claim increment: authorized(user) for full invocation
+-- claim increment: (old(read_or(totals[user], 0)) + value) fits u32
+-- claim increment: totals[user] := (old(read_or(totals[user], 0)) + value)
+-- claim increment: other totals entries unchanged
+-- claim increment: totals[user] never decreases
+-- claim increment: totals[user] increases for a positive increment
+-- claim increment: totals[user] is unchanged in value for a zero increment
+-- claim increment: result = (old(read_or(totals[user], 0)) + value)
+-- claim increment: totals[user] stores result
+-- claim increment: 1 local authorization record
+-- claim increment: no local events
+-- claim increment: no external dispatch
+-- claim increment: preserves nonnegative totals
+theorem inferred_increment (s : State) (v_user : Address) (v_value : Int) (hs : s.linked = false) :
+  Ensures s (entry_increment v_user v_value) fun result t =>
+    ((v_user, [(Val.text "Address" v_user), (Val.number "u32" v_value)]) ∈ t.auth.drop s.auth.length ∧ Observation.auth s.self "increment" v_user false [(Val.text "Address" v_user), (Val.number "u32" v_value)] ∈ t.trace.drop s.trace.length) ∧
+    inRange 32 false (((s.s_totals v_user).getD (0 : Int)) + v_value) = true ∧
+    t.s_totals v_user = some (((s.s_totals v_user).getD (0 : Int)) + v_value) ∧
+    (∀ other, other ≠ v_user → t.s_totals other = s.s_totals other) ∧
+    (s.s_totals v_user).getD 0 ≤ (t.s_totals v_user).getD 0 ∧
+    (0 < v_value → (s.s_totals v_user).getD 0 < (t.s_totals v_user).getD 0) ∧
+    (v_value = 0 → (s.s_totals v_user).getD 0 = (t.s_totals v_user).getD 0) ∧
+    result = (((s.s_totals v_user).getD (0 : Int)) + v_value) ∧
+    t.s_totals v_user = some result ∧
+    t.auth = s.auth ++ [(v_user, [(Val.text "Address" v_user), (Val.number "u32" v_value)])] ∧
+    t.events = s.events ∧
+    (∀ name args, Observation.host name args ∉ t.trace.drop s.trace.length) ∧
+    (∀ (account : Address), 0 ≤ (s.s_totals account).getD 0 → 0 ≤ (t.s_totals account).getD 0)

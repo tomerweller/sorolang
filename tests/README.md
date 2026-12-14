@@ -44,7 +44,9 @@ has an independent oracle, such as a Rust SDK contract or a Lean theorem.
   but are excluded from upstream name comparisons and paired Rust measurements.
 - Compiler diagnostics, malformed host values and call boundaries: the relevant
   Rust target above. Use `conformance` for comparisons with Rust SDK WASM.
-- Invariants: `examples/name/name.spec.lean`. For user-facing examples and expected
+- Inferred behavior: review `soro verify examples/name/name.soro --infer` and
+  save a regression baseline with `--lock`. Add independent requirements in a
+  `spec` block or `examples/name/name.spec.lean`. For user-facing examples and expected
   diagnostics, use [executable documentation](../docs/README.md#authoring).
 
 ## Reproduce a failure

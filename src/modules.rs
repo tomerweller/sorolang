@@ -125,6 +125,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
         let mut exports = BTreeSet::new();
         for (_, item, pos) in c.exports.iter().filter(|(n, _, _)| n == &alias) {
+            c.exports_sep41 |= item == "SEP41" && m.groups.contains_key(item);
             let list = m
                 .groups
                 .get(item)

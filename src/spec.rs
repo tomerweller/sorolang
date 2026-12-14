@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Checked {
+    pub fungible: bool,
     pub invariants: Vec<Term>,
     pub methods: BTreeMap<String, Vec<Term>>,
 }
@@ -225,8 +226,65 @@ impl Context<'_> {
     }
 }
 
+// A group name selects proof obligations, never assumptions. Only match
+// fresh deployments with a directly observable supply, not migrations.
+fn fungible(c: &Contract, checked: &mut Checked) {
+    if !c.exports_sep41 || !c.functions.iter().any(|f| f.name == "__constructor") {
+        return;
+    }
+    let Some(transfer) = c
+        .functions
+        .iter()
+        .find(|f| f.public && f.name == "transfer")
+    else {
+        return;
+    };
+    let [(from, ty), _, (_, amount)] = transfer.params.as_slice() else {
+        return;
+    };
+    if ty != "Address"
+        || amount != "i128"
+        || !c
+            .functions
+            .iter()
+            .any(|f| f.name == "total_supply" && f.output == "i128")
+    {
+        return;
+    }
+    let ctx = Context {
+        contract: c,
+        method: Some(transfer),
+    };
+    let getter = Expr {
+        op: "@total_supply".into(),
+        args: vec![],
+        at: transfer.at,
+        info: None,
+    };
+    let supply = |old| ctx.expect(&getter, old, Sort::Int).ok().map(Box::new);
+    let (Some(before), Some(after), Some(now)) = (supply(true), supply(false), supply(false))
+    else {
+        return;
+    };
+    checked.fungible = true;
+    checked.invariants.push(Term::Binary(
+        ">=".into(),
+        now,
+        Box::new(Term::Literal("0".into())),
+    ));
+    checked
+        .methods
+        .entry("transfer".into())
+        .or_default()
+        .extend([
+            Term::Authorized(Box::new(Term::Param(from.clone())), false),
+            Term::Binary("==".into(), after, before),
+        ]);
+}
+
 pub fn check(c: &Contract) -> Result<Checked> {
     let mut checked = Checked::default();
+    fungible(c, &mut checked);
     let Some(spec) = &c.spec else {
         return Ok(checked);
     };
@@ -259,12 +317,11 @@ pub fn check(c: &Contract) -> Result<Checked> {
             contract: c,
             method: Some(f),
         };
-        checked.methods.insert(
-            name.clone(),
+        checked.methods.entry(name.clone()).or_default().extend(
             clauses
                 .iter()
                 .map(|clause| context.expect(clause, false, Sort::Bool))
-                .collect::<Result<_>>()?,
+                .collect::<Result<Vec<_>>>()?,
         );
     }
     Ok(checked)

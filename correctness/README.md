@@ -23,7 +23,7 @@ The Python scripts in this directory resolve repository inputs and `target/` rel
 
 ## What Lean checks
 
-The [primitive proofs](Primitives.lean) cover specific integer representations and operations. Contract proofs have a different scope: they reason about the typed program before WASM lowering. For example, the [Tallies theorems](../examples/tallies/tallies.spec.lean) establish authorization failure under a stated policy and rollback on failure. Neither set of theorems establishes that every emitted module implements its model.
+The [primitive proofs](Primitives.lean) cover specific integer representations and operations. Contract proofs have a different scope: they reason about the typed program before WASM lowering. For example, the [inferred Tallies theorems](../examples/tallies/tallies.spec.lock) establish authorization failure under a stated policy and rollback on failure. Neither set of theorems establishes that every emitted module implements its model.
 
 See the [contract verification evidence](../spec/lean-manifest.md) and
 [run the Lean checks](../lean/README.md#run-the-checks) independently of the benchmark setup.

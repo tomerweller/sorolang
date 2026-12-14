@@ -40,26 +40,41 @@ fn compare(src: &str, vector: &str, observed: &[i128]) {
 fn native_verification_rejects_mutations_and_axioms() {
     let root = std::env::temp_dir().join(format!("soro-native-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
-    let verify = |text: &str, expected: bool| {
+    let verify = |text: &str, mode: &[&str], expected: bool| {
         std::fs::write(root.join("main.soro"), text).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_soro"))
             .current_dir(&root)
             .arg("verify")
+            .args(mode)
             .output()
             .unwrap();
         assert_eq!(output.status.success(), expected, "{output:?}");
+        if !expected && !text.contains("spec {") {
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("inferred guarantees changed"),
+                "{output:?}"
+            );
+        }
         String::from_utf8(output.stdout).unwrap()
     };
     let src = include_str!("../examples/tallies/tallies.soro");
-    verify(src, true);
-    verify(&src.replace("auth user", ""), false);
+    let report = verify(src, &["--lock"], true);
+    assert!(report.contains("totals[user] never decreases"));
+    assert!(report.contains("other totals entries unchanged"));
+    verify(&src.replace("next", "updated"), &[], true);
+    verify(&src.replace("auth user", ""), &[], false);
     verify(
         &src.replace("total(user) + value", "total(user) + value + 1"),
+        &[],
         false,
+    );
+    let explicit = src.replace(
+        "contract Tallies {",
+        "contract Tallies {\n    spec { increment(user, value) { ensures authorized(user) } }",
     );
     std::fs::write(root.join("main.spec.lean"),
         "import main\naxiom Soro_Tallies.Native.prove_post_increment : Soro_Tallies.Native.post_increment\n").unwrap();
-    assert!(verify(src, false).contains("unexpected axiom"));
+    assert!(verify(&explicit, &[], false).contains("unexpected axiom"));
     std::fs::remove_dir_all(root).unwrap();
 }
 

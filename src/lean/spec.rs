@@ -1,6 +1,7 @@
 //! Emit propositions separately from their proofs. Neither is an axiom.
 use super::*;
 use crate::spec::Term;
+mod infer;
 
 fn term(e: &Term) -> String {
     match e {
@@ -61,10 +62,13 @@ fn params(c: &Contract, f: &Func) -> Result<(String, String)> {
 
 pub(super) fn declarations(ir: &Typed, out: &mut String) -> Result<()> {
     let c = &ir.contract;
-    if c.spec.is_none() {
+    if c.spec.is_none() && !ir.spec.fungible {
         return Ok(());
     }
     let inv = !ir.spec.invariants.is_empty();
+    if c.spec.is_some() {
+        writeln!(out, "\n-- explicit Soro spec").unwrap();
+    }
     writeln!(out, "\nnamespace Native").unwrap();
     if inv {
         writeln!(
@@ -118,9 +122,6 @@ pub(super) fn declarations(ir: &Typed, out: &mut String) -> Result<()> {
 // entry, including views. Adding an entry creates a new proof obligation.
 pub(crate) fn proofs(ir: &Typed) -> Result<String> {
     let c = &ir.contract;
-    if c.spec.is_none() {
-        return Ok(String::new());
-    }
     let ns = format!("Soro_{}", c.name);
     let mut out = format!("open Soro Soro.Proof {ns}\nnamespace {ns}.Checked\n");
     out += include_str!("../../lean/Native.lean");
@@ -130,7 +131,20 @@ pub(crate) fn proofs(ir: &Typed) -> Result<String> {
         .iter()
         .map(|f| format!("f_{}", id(f)))
         .collect::<Vec<_>>();
-    defs.extend(["checked", "chooseM", "modifyLog", "recordObs"].map(String::from));
+    defs.extend(
+        [
+            "checked",
+            "chooseM",
+            "modifyLog",
+            "recordObs",
+            "renewInstance",
+        ]
+        .map(String::from),
+    );
+    infer::emit(c, &defs.join(", "), &mut out)?;
+    if ir.spec.fungible {
+        out += "-- standard Fungible: nonnegative supply; transfer authorizes sender and preserves supply\n";
+    }
     if inv {
         defs.push("Native.invariant".into())
     }

@@ -1,42 +1,68 @@
 # Formal verification with Lean 4
 
-Use an optional `spec` block for simple guarantees, or write specifications
-directly in Lean 4. Keep the generated model disposable and version the proof.
-Place `NAME.spec.lean` beside `NAME.soro` and its optional `NAME.test.soro`.
+Start with the implementation alone. Use an optional `spec` block or
+`NAME.spec.lean` beside `NAME.soro` for additional requirements.
 From the repository root with Rust, Python 3 and Lean 4.36.0 on `PATH`:
 
 ```sh
 cargo run --locked -- verify examples/tallies/tallies.soro
 python3 lean/check.py
-# After editing just the proof, recheck it against the generated model:
-LEAN_PATH=target/lean lean -DwarningAsError=true examples/tallies/tallies.spec.lean
 ```
 
-[tallies.spec.lean](../examples/tallies/tallies.spec.lean) imports `examples.tallies.tallies` and opens
-`Soro` and `Soro_Tallies`. It proves denial for every in-range increment by a user
-outside the allow-list on a root call with no custom policy or credentials, and rollback for every failed
-increment. Regenerate the model and `.olean` whenever the source changes.
+## Inferred guarantees
+
+[Tallies](../examples/tallies/tallies.soro) has no handwritten specification.
+The compiler follows local variables, getter calls, checked arithmetic and
+storage updates. Lean checks every inferred claim against the generated model.
+The [baseline](../examples/tallies/tallies.spec.lock) contains both readable
+summaries and exact propositions. To try this on another contract:
+
+```sh
+soro verify main.soro --infer
+soro verify main.soro --lock
+soro verify main.soro
+```
+
+Review the statements before saving. An implementation that adds an extra unit
+can have a perfectly valid proof that it adds an extra unit. After locking,
+that change produces a diff and fails verification. `--lock` replaces the
+baseline only after checking the proofs. Commit the lock alongside the source.
+Comparison is textual on generated claims, not a semantic equivalence test:
+parameter renames can require review, and changes outside the recorded claims
+can pass. Lock contents are never executed or used as proof premises.
+
+The automatic fragment covers bounded straight-line summaries with local
+helpers, scalar or address-keyed reads and at most one write, simple guards,
+authorization and local events. Ordinary calls allow arbitrary child-world
+effects. For constructorless counters whose writers all increment by
+nonnegative amounts, the checker proves nonnegativity from empty storage
+and preservation by each entry. A leading full-argument authorization check
+can also yield a denial theorem under the root allow-list policy. Unsupported
+methods are marked partial and still get a rollback theorem. Successful-call
+claims alone do not imply that a call can succeed.
+
+The repository checker runs generated proofs for examples with locks or
+explicit blocks. It also checks adjacent Lean proofs. For other examples,
+it reports generated standard obligations as unchecked; invoke `soro verify`
+to attempt them. In particular, the larger CappedToken and Harbor examples
+do not have companion proofs discharging the fungible profile.
 `lean Model.lean` alone checks definitions, not properties of your contract.
 
 ## Native specifications
 
-The [Tallies contract](../examples/tallies/tallies.soro) includes:
+Use a block to state independent intent. For example, a tally capped at 100:
 
 ```soro
 spec {
-    increment(user, value) {
-        ensures authorized(user)
-        ensures result == old(total(user)) + value
-        ensures total(user) == result
-    }
+    increment(user, value) { ensures result <= 100 }
 }
 ```
 
 `check` and `build` validate syntax and types. A false but well-typed property
-still builds. `verify` requires a block, regenerates the model in a fresh
+still builds. The uncapped Tallies implementation fails this requirement.
+`verify` regenerates the model in a fresh
 directory, checks the optional companion and proves each obligation. Run it
-from the project root so Lean imports match source paths. Try removing
-`auth user` from a copy of Tallies without its companion: verification fails.
+from the project root so Lean imports match source paths.
 An unresolved goal can mean either a defect or a limitation of automation.
 
 * Put one block in the root contract. Match public method parameter names
@@ -73,10 +99,14 @@ and `Quot.sound`. `python3 lean/check.py` includes these checked theorems in
 [Swap](../examples/swap/swap.soro) proves its local amount checks and
 authorization records automatically without assuming honest tokens. Settlement
 needs the [companion's token laws](../examples/swap/swap.spec.lean).
+For fresh deployments exporting the `SEP41` group with a compatible transfer
+and observable `total_supply`, Soro generates obligations for sender
+authorization, transfer supply preservation and nonnegative supply. These
+are requirements, never assumed token laws or a full SEP-41 conformance test.
 The [pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.soro)
-uses its existing ledger proofs to discharge four method specifications,
-initialization and fifteen preservation obligations. Its nonnegative supply
-invariant is weaker than the companion's conservation theorem.
+adds mint and pause-policy requirements. Its ledger proofs discharge the two
+combined method specifications, initialization and fifteen preservation
+obligations. Pause, unpause and simple getter summaries are inferred directly.
 
 ## Adapt the example
 

@@ -12,12 +12,4 @@ contract Tallies {
         write totals[user] = next
         return next
     }
-
-    spec {
-        increment(user, value) {
-            ensures authorized(user)
-            ensures result == old(total(user)) + value
-            ensures total(user) == result
-        }
-    }
 }

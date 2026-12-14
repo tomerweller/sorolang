@@ -1,0 +1,29 @@
+Standalone successful calls and failed-step rollback
+-- claim initial: count starts nonnegative
+theorem inferred_initial_count :
+    0 ≤ (({} : State).s_count).getD 0
+-- claim increment: failed step restores the initial state
+theorem rollback_increment (s : State) (reason : Failure)
+    (failed : (entry_increment).run s = .error reason) : (step (entry_increment) s).2 = s
+-- claim increment: (old(read_or(count, 0)) + 1) fits u32
+-- claim increment: count := (old(read_or(count, 0)) + 1)
+-- claim increment: count never decreases
+-- claim increment: count strictly increases
+-- claim increment: result = (old(read_or(count, 0)) + 1)
+-- claim increment: count stores result
+-- claim increment: 0 local authorization records
+-- claim increment: no local events
+-- claim increment: no external dispatch
+-- claim increment: preserves nonnegative count
+theorem inferred_increment (s : State) (hs : s.linked = false) :
+  Ensures s (entry_increment) fun result t =>
+    inRange 32 false (((s.s_count).getD (0 : Int)) + (1 : Int)) = true ∧
+    t.s_count = some (((s.s_count).getD (0 : Int)) + (1 : Int)) ∧
+    (s.s_count).getD 0 ≤ (t.s_count).getD 0 ∧
+    (s.s_count).getD 0 < (t.s_count).getD 0 ∧
+    result = (((s.s_count).getD (0 : Int)) + (1 : Int)) ∧
+    t.s_count = some result ∧
+    t.auth = s.auth ++ [] ∧
+    t.events = s.events ∧
+    (∀ name args, Observation.host name args ∉ t.trace.drop s.trace.length) ∧
+    (0 ≤ (s.s_count).getD 0 → 0 ≤ (t.s_count).getD 0)

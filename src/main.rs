@@ -4,8 +4,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
-        "verify [FILE.soro]",
-        "Check spec obligations using Lean and an optional .spec.lean companion.",
+        "verify [FILE.soro] [--infer|--lock]",
+        "Prove inferred and explicit guarantees; show or save a checked baseline.",
     ),
     (
         "test [FILE.soro]",
@@ -85,10 +85,12 @@ fn run() -> Result<(), String> {
     let mut path = None;
     let mut shared = false;
     let mut proofs = false;
+    let mut mode = None;
     let mut output = None;
     let mut protocol = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
             "--shared" if cmd == "emit-lean" && !shared && !proofs => shared = true,
             "--proofs" if cmd == "emit-lean" && !shared && !proofs => proofs = true,
             "--protocol" if cmd == "build" && protocol.is_none() => {
@@ -131,6 +133,7 @@ fn run() -> Result<(), String> {
             .args(["-c", include_str!("../lean/verify.py")])
             .arg(env::current_exe().map_err(|e| e.to_string())?)
             .arg(path)
+            .arg(mode.as_deref().unwrap_or(""))
             .env(
                 "SORO_EXECUTION",
                 include_str!("../lean/Proofs/Execution.lean"),

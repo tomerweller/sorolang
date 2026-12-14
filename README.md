@@ -88,9 +88,9 @@ Browse [all examples](examples/) and [source packages](packages/). Use `use "ste
 
 ## Formal verification with Lean
 
-Can an unauthorized caller change a tally? Write simple guarantees in a [contract `spec` block](spec/verification.md#native-specifications) and use Lean 4 for richer properties and proofs. Ordinary builds type-check the block and erase it. Run `verify` to prove its claims against the generated model.
+Can an unauthorized caller change a tally? `soro verify` infers and proves guarantees from the implementation. Save a [reviewed baseline](spec/verification.md#inferred-guarantees) with `--lock`. Express additional requirements in an optional `spec` block or Lean 4. Ordinary builds need no proof tools.
 
-Keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. The [Tallies proof](examples/tallies/tallies.spec.lean) checks authorization and rollback. The [OpenZeppelin token proof](examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) checks that all balances sum to total supply. To discover and check the proofs, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
+The [Tallies baseline](examples/tallies/tallies.spec.lock) includes authorization and rollback. The [OpenZeppelin token proof](examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) checks that all balances sum to total supply. To discover and check the proofs, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
 
 ```sh
 soro lean-assumptions examples/tallies/tallies.soro

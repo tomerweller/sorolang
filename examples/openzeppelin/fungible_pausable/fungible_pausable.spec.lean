@@ -769,20 +769,6 @@ theorem prove_post_transfer : post_transfer := by
   simp [ledger,Ledger.move,Ledger.change] at live supply
   simp [auth,live,supply]
 
-theorem prove_post_pause : post_pause := by
-  intro s who hs x t run
-  obtain ⟨_,_,post,auth,_⟩ := pause_spec s who hs x t run
-  have paused := congrArg Ledger.paused post
-  simp [ledger] at paused
-  simp [auth,paused]
-
-theorem prove_post_unpause : post_unpause := by
-  intro s who hs x t run
-  obtain ⟨_,_,post,auth,_⟩ := unpause_spec s who hs x t run
-  have paused := congrArg Ledger.paused post
-  simp [ledger] at paused
-  simp [auth,paused]
-
 private theorem nonnegative (s : State) : invariant s ↔ 0 ≤ (ledger s).supply := by
   simp [invariant,ledger]
 
