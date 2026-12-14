@@ -1,6 +1,7 @@
 /target/
 /research_notes/
 *.wasm
+*.wasm.lean
 .stellar/
 .env
 test_snapshots/

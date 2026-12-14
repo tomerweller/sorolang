@@ -1,7 +1,11 @@
-//! Fail-closed translation checker for a two-program source grammar.
+//! Translation certificates for checked IR and a separate two-program screen.
 //! The template screen is independent of the compiler. The Lean certificate
 //! additionally checks the generated model against the serialized bytes.
-use super::{Result, Source, err};
+use super::{Result, err};
+use crate::{
+    ir::Kind,
+    syntax::{Contract, Expr, Func},
+};
 use soroban_env_common::{
     meta,
     xdr::{Limits, ReadXdr, ScSpecEntry, ScSpecTypeDef},
@@ -23,19 +27,146 @@ pub(super) fn validate(source: &str, wasm: &[u8]) -> Result<Option<&'static str>
     Ok(Some(op))
 }
 
-pub(super) fn prove(source: &Source<'_>, op: &str, wasm: &[u8]) -> Result<String> {
+// The emitter of this witness is untrusted. Lean checks both its denotation
+// against the entry model and its complete binary encoding against `wasm`.
+fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> Option<String> {
+    if e.ty().as_str() != "u32" {
+        return None;
+    }
+    match (e.kind(), e.args.as_slice()) {
+        (Kind::Value, []) if e.op == f.params[0].0 => Some(".first".into()),
+        (Kind::Value, []) if e.op == f.params[1].0 => Some(".second".into()),
+        (Kind::Value, []) => Some(format!("(.lit ⟨{}, by decide⟩)", e.op.parse::<u32>().ok()?)),
+        (Kind::Checked, [l, r]) => {
+            let op = match e.op.as_str() {
+                "+" => ".add",
+                "-" => ".sub",
+                "*" => ".mul",
+                "/" => ".div",
+                "%" => ".rem",
+                _ => return None,
+            };
+            let l = expression(c, f, l, ops)?;
+            let r = expression(c, f, r, ops)?;
+            ops.push(op);
+            Some(format!("(.bin {op} {l} {r})"))
+        }
+        (Kind::Branch, [test, yes, no]) if test.kind() == Kind::Compare => {
+            let [l, r] = test.args.as_slice() else {
+                return None;
+            };
+            let cmp = match test.op.as_str() {
+                "==" => ".eq",
+                "!=" => ".ne",
+                "<" => ".lt",
+                "<=" => ".le",
+                ">" => ".gt",
+                ">=" => ".ge",
+                _ => return None,
+            };
+            let l = expression(c, f, l, ops)?;
+            let r = expression(c, f, r, ops)?;
+            let yes = expression(c, f, yes, ops)?;
+            let no = expression(c, f, no, ops)?;
+            Some(format!("(.branch {cmp} {l} {r} {yes} {no})"))
+        }
+        (Kind::LocalCall, [l, r]) => {
+            let index = c
+                .functions
+                .iter()
+                .position(|g| !g.public && g.name == e.op[1..])?;
+            let l = expression(c, f, l, ops)?;
+            let r = expression(c, f, r, ops)?;
+            Some(format!("(.applyFn {index} {l} {r} expr{index})"))
+        }
+        _ => None,
+    }
+}
+
+fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
+    let c = &ir.contract;
+    if !c.docs.is_empty()
+        || !c.errors.is_empty()
+        || !c.events.is_empty()
+        || !c.storage.is_empty()
+        || !c.modules.is_empty()
+        || !crate::syntax::valid_symbol(&c.name)
+    {
+        return None;
+    }
+    let mut ops = Vec::new();
+    let mut bodies = Vec::new();
+    let mut names = Vec::new();
+    let mut unfold = Vec::new();
+    let mut entry = None;
+    for (i, f) in c.functions.iter().enumerate() {
+        let [ret] = f.body.as_slice() else {
+            return None;
+        };
+        let [e] = ret.args.as_slice() else {
+            return None;
+        };
+        if f.imported
+            || f.params.len() != 2
+            || f.params.iter().any(|(_, t)| t != "u32")
+            || f.output != "u32"
+            || ret.op != "return"
+            || !crate::syntax::valid_symbol(&f.name)
+        {
+            return None;
+        }
+        if f.public && entry.replace(i).is_some() {
+            return None;
+        }
+        let expr = expression(c, f, e, &mut ops)?;
+        names.push(format!("expr{i}"));
+        bodies.push(format!("def expr{i} : Expr := {expr}\n"));
+        unfold.push(format!("expr{i}, f_{}", f.name));
+    }
+    let index = entry?;
+    let f = &c.functions[index];
+    let a = &f.params[0].0;
+    let b = &f.params[1].0;
+    // Lean definitions precede their users. WASM indices and helper
+    // discovery instead use declaration order.
+    let mut definitions = String::new();
+    for name in &ir.order {
+        let i = c.functions.iter().position(|g| &g.name == name)?;
+        definitions.push_str(&bodies[i]);
+    }
+    // Repeated operators become helpers in order of first use, postorder.
+    let mut helpers = vec![];
+    for (i, &op) in ops.iter().enumerate() {
+        if !helpers.contains(&op) && ops[i + 1..].contains(&op) {
+            helpers.push(op);
+        }
+    }
+    Some(
+        include_str!("../../../lean/ExprCertificate.lean.in")
+            .replace("@CONTRACT@", &c.name)
+            .replace("@FUNCTION@", &f.name)
+            .replace("@EXPR@", &names[index])
+            .replace("@DEFINITIONS@", &definitions)
+            .replace("@UNFOLD@", &unfold.join(", "))
+            .replace("@BEFORE@", &format!("[{}]", names[..index].join(", ")))
+            .replace("@AFTER@", &format!("[{}]", names[index + 1..].join(", ")))
+            .replace("@HELPERS@", &format!("[{}]", helpers.join(", ")))
+            .replace("@BYTES@", &format!("{wasm:?}"))
+            .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
+            .replace("@ARG_A@", &format!("{:?}", a.as_bytes()))
+            .replace("@ARG_B@", &format!("{:?}", b.as_bytes())),
+    )
+}
+
+fn prove(model: &str, semantics: &str, bridge: &str) -> Result<String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
     // One replayable file, without project imports or proof companions.
-    let model = source.emit_shared_lean()?;
     let model = model
         .strip_prefix("import SoroHost\n")
         .ok_or("unexpected shared model header")?;
-    let bridge = include_str!("../../../lean/CalcCertificate.lean.in")
-        .replace("@OP@", op)
-        .replace("@BYTES@", &format!("{wasm:?}"));
-    let semantics = include_str!("../../../lean/WasmCalc.lean").trim_start_matches("import Std\n");
+    let semantics = semantics.trim_start_matches("import Std\n");
     let proof = format!(
         "import Lean\n{}\n{semantics}\n{model}\n{bridge}",
         crate::lean_host()
@@ -52,6 +183,25 @@ pub(super) fn prove(source: &Source<'_>, op: &str, wasm: &[u8]) -> Result<String
         return Err("WASM preservation proof failed".into());
     }
     Ok(proof)
+}
+
+pub(super) fn certificate(
+    ir: &crate::ir::Typed,
+    wasm: &[u8],
+    template: Option<&str>,
+) -> Result<Option<String>> {
+    let (semantics, bridge) = if let Some(op) = template {
+        let bridge = include_str!("../../../lean/CalcCertificate.lean.in")
+            .replace("@OP@", op)
+            .replace("@BYTES@", &format!("{wasm:?}"));
+        (include_str!("../../../lean/WasmCalc.lean"), bridge)
+    } else if let Some(bridge) = witness(ir, wasm) {
+        (include_str!("../../../lean/WasmExpr.lean"), bridge)
+    } else {
+        return Ok(None);
+    };
+    let model = crate::lean::shared(ir).map_err(err)?;
+    prove(&model, semantics, &bridge).map(Some)
 }
 
 fn accepts(source: &str, wasm: &[u8]) -> bool {

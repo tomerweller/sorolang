@@ -304,6 +304,24 @@ fn validate_artifacts(p: &Program, o: &Options) -> Result<Json> {
     Ok(result)
 }
 
+/// Return the exact bytes and replayable proof only after Lean has checked
+/// translation. No contract-specific postconditions are required here.
+pub fn compile_certified(source: &Source<'_>, protocol: u32) -> Result<(Vec<u8>, String)> {
+    if protocol != 30 {
+        return Err("translation proofs require protocol 30".into());
+    }
+    source.process(|ir| {
+        let wasm = crate::backend::emit(ir, protocol)?;
+        wasmparser::Validator::new()
+            .validate_all(&wasm)
+            .map_err(|e| (0, e.to_string()))?;
+        let proof = translation::certificate(ir, &wasm, None)
+            .map_err(|e| (0, e))?
+            .ok_or_else(|| (0, "program outside translation proof coverage".into()))?;
+        Ok((wasm, proof))
+    })
+}
+
 /// Execute local host checks before invoking the caller's proof checker.
 pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) -> Result<()> {
     let (src, default_protocol) = suite_source(path)?;
@@ -361,16 +379,20 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
     }
     let result: Result<()> = (|| {
         data["artifacts"] = validate_artifacts(p, o)?;
-        if protocol == 30
-            && let Some(op) = translation::validate(&text, &p.wasm)?
-        {
-            data["artifacts"]["template"] = json!(op);
-            if !o.quick {
-                let proof = translation::prove(&source, op, &p.wasm)?;
+        if protocol == 30 {
+            let template = translation::validate(&text, &p.wasm)?;
+            if let Some(op) = template {
+                data["artifacts"]["template"] = json!(op);
+            }
+            if !o.quick
+                && let Some(proof) = source.process(|ir| {
+                    translation::certificate(ir, &p.wasm, template).map_err(|e| (0, e))
+                })?
+            {
                 let file = format!("calc-{}.lean", hex_hash(&e.hash));
                 fs::write(out.join(&file), proof).map_err(err)?;
                 data["artifacts"]["semantic_equivalence"] =
-                    json!("Lean checked: protocol 30 calc u32 fragment");
+                    json!("Lean checked: protocol 30 u32 expression fragment");
                 data["artifacts"]["certificate"] = json!(file);
             }
         }
