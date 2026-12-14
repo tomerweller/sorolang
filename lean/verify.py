@@ -8,6 +8,10 @@ import sys
 import tempfile
 
 
+class LockDrift(ValueError):
+    pass
+
+
 def module(path):
     # Quote the dotted stem of a companion as a single Lean name.
     if any("»" in p or "«" in p or "\n" in p for p in path.parts):
@@ -60,7 +64,7 @@ def baseline(source, script, model, mode=None):
         previous = path.read_text().splitlines(keepends=True)
         if previous != lines:
             sys.stderr.writelines(unified_diff(previous, lines, str(path), "inferred"))
-            raise ValueError(f"{source}: inferred guarantees changed; review before --lock")
+            raise LockDrift(f"{source}: inferred guarantees changed; review before --lock")
 
 
 def compile_lean(root, path, quiet=False):
@@ -132,6 +136,17 @@ if __name__ == "__main__":
     try:
         with tempfile.TemporaryDirectory(prefix="soro-verify-") as temp:
             verify(sys.argv[1], Path(sys.argv[2]), Path(temp), sys.argv[3])
+    except LockDrift as error:
+        # The CLI forwards stderr on failure. Keep the status separate from
+        # the user-controlled diff and the human-readable diagnostic.
+        print(error, file=sys.stderr)
+        print("proof=checked spec_lock=changed", file=sys.stderr)
+        sys.exit(2)
+    except FileNotFoundError as error:
+        if error.filename == "lean":
+            sys.exit("Lean unavailable: install Lean 4.36.0 and put lean on PATH, "
+                     "or use soro verify --quick for host checks only")
+        sys.exit(str(error))
     except subprocess.CalledProcessError:
         sys.exit("verification incomplete")
     except (OSError, ValueError) as error:

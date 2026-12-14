@@ -377,8 +377,7 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
         }
         Err(io) => errors.push(io.to_string()),
     }
-    let result: Result<()> = (|| {
-        data["artifacts"] = validate_artifacts(p, o)?;
+    let check_translation = |data: &mut Json, e: &Evidence| -> Result<()> {
         if protocol == 30 {
             let template = translation::validate(&text, &p.wasm)?;
             if let Some(op) = template {
@@ -396,6 +395,10 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
                 data["artifacts"]["certificate"] = json!(file);
             }
         }
+        Ok(())
+    };
+    let result: Result<()> = (|| {
+        data["artifacts"] = validate_artifacts(p, o)?;
         let reference = if let Some(file) = &o.reference {
             data["reference"] = json!("incomplete");
             let wasm = fs::read(file).map_err(err)?;
@@ -419,6 +422,7 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
         if reference.is_some() {
             data["reference"] = json!("matched on generated traces");
         }
+        check_translation(&mut data, &e)?;
         if o.deep {
             data["mutations"] = json!(mutation::run(&suite, &corpus, &e)?);
             data["mutation_status"] = json!("completed");
@@ -444,6 +448,11 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
                     "absent"
                 });
                 claims = checked;
+            }
+            Err(msg) if msg.ends_with("proof=checked spec_lock=changed\n") => {
+                data["proof"] = json!("checked");
+                data["spec_lock"] = json!("changed");
+                errors.push(msg);
             }
             Err(msg) => {
                 data["proof"] = json!("incomplete");
