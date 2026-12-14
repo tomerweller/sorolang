@@ -56,6 +56,10 @@ fn arithmetic(e: &Expr) -> Option<&'static str> {
     })
 }
 
+fn wide(t: &str) -> bool {
+    matches!(t, "u64" | "i64" | "u128" | "i128" | "u256" | "i256")
+}
+
 fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> Option<String> {
     if e.ty().as_str() != f.output {
         return None;
@@ -63,6 +67,14 @@ fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> 
     match (e.kind(), e.args.as_slice()) {
         (Kind::Value, []) if e.op == f.params[0].0 => Some(".first".into()),
         (Kind::Value, []) if e.op == f.params[1].0 => Some(".second".into()),
+        (Kind::Value, []) if wide(&f.output) => {
+            let n = e.op.strip_suffix(&f.output)?.parse::<i64>().ok()?;
+            let bits = if f.output.starts_with('i') { 55 } else { 56 };
+            if !(-(1i64 << bits)..(1i64 << bits)).contains(&n) {
+                return None;
+            }
+            Some(format!("(.lit ({n}))"))
+        }
         (Kind::Value, []) if f.output == "i32" => {
             let n = e.op.strip_suffix("i32")?.parse::<i32>().ok()?;
             Some(format!("(.lit ⟨({n}), by unfold Fits; decide⟩)"))
@@ -113,6 +125,7 @@ enum Machine {
     Expression,
     Signed,
     Loop,
+    Wide,
 }
 
 fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
@@ -142,7 +155,8 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
         if f.imported
             || f.params.len() != 2
             || f.params.iter().any(|(_, t)| t != &f.output)
-            || !(f.output == "u32" || (f.output == "i32" && c.functions.len() == 1))
+            || !(f.output == "u32"
+                || ((f.output == "i32" || wide(&f.output)) && c.functions.len() == 1))
             || ret.op != "return"
             || !crate::syntax::valid_symbol(&f.name)
         {
@@ -172,6 +186,30 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
             continue;
         }
         let expr = expression(c, f, e, &mut ops)?;
+        if f.public && wide(&f.output) {
+            if ops.is_empty()
+                || (f.output == "i128"
+                    && ops
+                        .iter()
+                        .any(|op| *op != ".rem" && ops.iter().filter(|x| *x == op).count() >= 8))
+            {
+                return None;
+            }
+            return Some((
+                Machine::Wide,
+                include_str!("../../../lean/WideCertificate.lean.in")
+                    .replace("@CONTRACT@", &c.name)
+                    .replace("@FUNCTION@", &f.name)
+                    .replace("@TREE@", &expr)
+                    .replace("@TYPE@", &f.output)
+                    .replace("@BITS@", &f.output[1..])
+                    .replace("@SIGNED@", &f.output.starts_with('i').to_string())
+                    .replace("@BYTES@", &format!("{wasm:?}"))
+                    .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
+                    .replace("@ARG_A@", &format!("{:?}", f.params[0].0.as_bytes()))
+                    .replace("@ARG_B@", &format!("{:?}", f.params[1].0.as_bytes())),
+            ));
+        }
         if f.output == "i32" && f.public {
             return Some((
                 Machine::Signed,
@@ -277,10 +315,10 @@ pub(super) fn certificate(
         (include_str!("../../../lean/WasmCalc.lean"), bridge)
     } else if let Some((kind, bridge)) = witness(ir, wasm) {
         let expr = include_str!("../../../lean/WasmExpr.lean");
-        let machine = if matches!(kind, Machine::Signed) {
-            include_str!("../../../lean/WasmSigned.lean")
-        } else {
-            include_str!("../../../lean/WasmControl.lean")
+        let machine = match kind {
+            Machine::Signed => include_str!("../../../lean/WasmSigned.lean"),
+            Machine::Wide => include_str!("../../../lean/WasmWide.lean"),
+            _ => include_str!("../../../lean/WasmControl.lean"),
         };
         let loops = if matches!(kind, Machine::Loop) {
             include_str!("../../../lean/WasmLoop.lean").trim_start_matches("import WasmControl\n")

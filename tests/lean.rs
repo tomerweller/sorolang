@@ -83,6 +83,21 @@ fn arithmetic_certificates_bind_the_compiled_module() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn wide_certificates_resolve_helpers_and_host_operations() {
+    for t in ["u64", "i64", "u128", "i128", "u256", "i256"] {
+        let src = format!(
+            "contract Wide {{ pub fn calc(a: {t}, b: {t}) -> {t} {{
+                return (((a + b) - b) * a / b) % a
+            }} }}"
+        );
+        let source = soro::Source::new(&src, std::path::Path::new("."));
+        let (wasm, _) = soro::verification::compile_certified(&source, 30).unwrap();
+        assert_eq!(wasm, source.compile(30).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn bounded_loop_certifies_exit_and_callback_traps() {
     let src = r#"contract Iterate {
         pub fn sum(n: u32, x: u32) -> u32 { return repeat(n, x, accumulate) }

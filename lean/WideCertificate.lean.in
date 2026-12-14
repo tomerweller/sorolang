@@ -1,0 +1,123 @@
+open Soro Soro_@CONTRACT@ WasmWide
+namespace WideCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+def format : Format := ⟨@BITS@,@SIGNED@⟩
+def wasm : WasmExpr.Bytes := @BYTES@
+def name : WasmExpr.Bytes := @EXPORT@
+def code := (WasmDecode.parse wasm).getD ⟨[],[],[],[]⟩
+def program : WasmWide.Tree := @TREE@
+
+def checkResult (f : Format) (v : Int) : SoroM Int := do
+  let ok := if f.bits = 128 then highOK f.signed v else inRange f.bits f.signed v
+  if !ok then throw .arithmetic
+  return v
+
+theorem result_eq (f : Format) (v : Int) :
+    checkResult f v = checked f.bits f.signed v := by
+  by_cases h : f.bits = 128
+  · cases s : f.signed <;> simp only [checkResult, checked, h, s, ↓reduceIte, high_signed, high_unsigned] <;> rfl
+  · simp only [checkResult, checked, h, ↓reduceIte]
+
+-- Non-representable inputs have no related machine word. Use the model's
+-- total operation there so the equality also holds for arbitrary Ints.
+def multiply (f : Format) (a b : Int) : SoroM Int := do
+  if f.bits = 64 ∧ inRange 64 f.signed a ∧ inRange 64 f.signed b then
+    if !(productOK f.signed a b) then throw .arithmetic
+    return a*b
+  checkResult f (a*b)
+
+theorem multiply_eq (f : Format) (a b : Int) :
+    multiply f a b = checked f.bits f.signed (a*b) := by
+  unfold multiply
+  split
+  · rename_i h
+    rw [h.1]
+    cases s : f.signed
+    · simp [s, inRange] at h
+      rw [product_unsigned a b h.2.1.1 h.2.2.1]
+      rfl
+    · simp [s, inRange] at h
+      rw [product_signed a b h.2.2.2]
+      rfl
+  · exact result_eq _ _
+
+def addSub (f : Format) (sub : Bool) (a b : Int) : SoroM Int := do
+  let z := if sub then a-b else a+b
+  if f.bits = 64 ∧ inRange 64 f.signed a ∧ inRange 64 f.signed b then
+    if !(sumOK f.signed sub a b) then throw .arithmetic
+    return z
+  checkResult f z
+
+theorem addSub_eq (f : Format) (sub : Bool) (a b : Int) :
+    addSub f sub a b = checked f.bits f.signed (if sub then a-b else a+b) := by
+  simp only [addSub]
+  split
+  · rename_i h
+    rw [h.1]
+    cases s : f.signed
+    · simp [s, inRange] at h
+      rw [sum_unsigned sub a b h.2.1 h.2.2]
+      rfl
+    · simp [s, inRange] at h
+      rw [sum_signed sub a b h.2.1 h.2.2]
+      rfl
+  · exact result_eq _ _
+
+-- Import contracts and helper specifications on related integer values.
+def operate (op : WasmExpr.Op) (a b : Int) : SoroM Int := do
+  let check := checkResult format
+  match op with
+  | .add => addSub format false a b
+  | .sub => addSub format true a b
+  | .mul => multiply format a b
+  | .div => check (← quotient a b)
+  | .rem => check (a - (← quotient a b) * b)
+
+def evaluate (x y : Int) : WasmWide.Tree → SoroM Int
+  | .first => pure x
+  | .second => pure y
+  | .lit v => pure v
+  | .bin op l r => do operate op (← evaluate x y l) (← evaluate x y r)
+
+def execute (a b : Int) : SoroM Int := do
+  if !(inRange format.bits format.signed a) then throw .decode
+  if !(inRange format.bits format.signed b) then throw .decode
+  modify fun s => {s with
+    entry := "@FUNCTION@"
+    scope := [.number "@TYPE@" a, .number "@TYPE@" b]
+    pending := []
+    active := if s.ancestors.isEmpty then [] else s.active}
+  let some t := WasmWide.read wasm name format | throw .decode
+  evaluate a b t
+
+theorem recovered : WasmWide.read wasm name format = some program := by decide +kernel
+
+theorem entry_eq (x y : Int) : entry_@FUNCTION@ x y = execute x y := by
+  simp only [execute, recovered]
+  set_option linter.unusedSimpArgs false in
+    simp only [entry_@FUNCTION@, f_@FUNCTION@, format, program, evaluate, operate, multiply_eq, result_eq,
+      addSub_eq, Bool.false_eq_true, ↓reduceIte,
+      bind_assoc, pure_bind, bind_pure] <;> rfl
+
+theorem transfer :
+    WasmDecode.parse wasm = some code ∧
+    wasm = encodeModule code name @ARG_A@ @ARG_B@ format ∧
+    WasmWide.read wasm name format = some program ∧
+    ∀ (s : State) (x y : Int),
+      step (entry_@FUNCTION@ x y) s = step (execute x y) s ∧
+      (∀ reason, (execute x y).run s = .error reason →
+        step (entry_@FUNCTION@ x y) s = (.error reason,s)) := by
+  refine ⟨by decide +kernel,by decide +kernel,recovered,?_⟩
+  intro s x y
+  rw [entry_eq]
+  refine ⟨rfl,?_⟩
+  intro reason h
+  rw [step,h]
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end WideCertificate

@@ -145,6 +145,30 @@ This interpreter treats the guard and scratch-local sequences as blocks
 and represents a shift and tag insertion by their arithmetic meaning.
 The interpretation of those blocks still needs refinement to the VM.
 
+### Wide integer expressions
+
+For two parameters and a result of the same type (`u64`, `i64`, `u128`,
+`i128`, `u256` or `i256`), the [wide checker](../lean/WasmWide.lean)
+recovers an arithmetic tree from the decoded operand stack. It supports
+the five checked operators and immediate literals in a single exported
+expression. It excludes object literals and the optimized `i128` helpers
+for eight or more uses of an operator.
+
+The checker follows actual helper indices and import names. It checks
+the tag guards, conversion bodies and arithmetic helper templates.
+For 64-bit addition and subtraction it proves the overflow test on
+unsigned words or sign bits. For multiplication it proves the division
+check on the wrapped result, including the signed division trap. For
+128-bit narrowing it proves that the high half must equal zero or the
+sign extension of the retained half.
+
+The [transfer theorem](../lean/WideCertificate.lean.in) uses logical
+integers for related immediate and object representations. It assumes
+correct host conversion, 256-bit arithmetic, and sufficient allocation
+budget. The interpretation of template blocks, including division and
+the signed remainder expansion, remains trusted. The proof does not
+establish behavior on forged object handles.
+
 ## What Lean establishes for host operations
 
 For example, the following entry may reject after an attempted write.
