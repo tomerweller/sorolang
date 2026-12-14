@@ -7,10 +7,6 @@ namespace OzFungible
 set_option maxHeartbeats 3000000
 set_option maxRecDepth 4096
 
-theorem run_eq (m : SoroM α) (s : State) : m.run s = outcome m s := by
-  unfold SoroM.run outcome
-  cases (ExceptT.run m).run s with | mk r t => cases r <;> rfl
-
 -- Business state of the standalone contract. Absence denotes zero, not an
 -- extra account. TTL metadata and attempted observations are not balances.
 structure Ledger where
@@ -474,7 +470,6 @@ theorem preserves_supply (s : State) (op : Mutation) (hs : s.linked = false) (so
   | error => exact sound
   | ok z =>
     obtain ⟨x,t⟩ := z
-    rw [run_eq] at run
     change Sound t
     unfold Sound
     cases op with
@@ -557,8 +552,9 @@ def decodeBalance : Val → Option Int
   | .number "i128" n => if inRange 128 true n then some n else none
   | _ => none
 
-def book : Book := fun cells token a =>
-  ((cells token (key a)).bind decodeBalance).getD 0
+def balances : View Address Int := ⟨key,by simp [key],decodeBalance,0⟩
+
+def book : Book := balances.read
 
 private theorem read_linked {s : State} {loc : Location} {read : State → Option α}
     {presence : Bool} {decode : Val → Option α} {p : Option α → State → Prop}
@@ -610,17 +606,13 @@ private theorem write_linked {s : State} {loc : Location} {v : Option Val} {p : 
 private theorem auth_linked {s : State} {who : Address} {sc : Bool} {args : List Val}
     {p : Unit → State → Prop}
     (h : ∀ tr w, w.cells = s.cells → w.history = s.history ++ [.auth s.self s.entry who sc args] →
+      w.installed = s.installed → w.assets = s.assets →
       p () {s with trace := tr, toWorld := w, auth := s.auth ++ [(who,args)]}) :
     Ensures s (authorize who sc args) p := by
-  unfold authorize
-  apply bind_rule
-  apply get_rule
-  dsimp only
-  split
-  · rename_i w hw
-    apply modify_rule
-    exact h _ w (auth_effect hw).1 (auth_effect hw).2
-  · apply throw_rule
+  apply authorize_rule
+  intro w hw
+  obtain ⟨c,l,i,a⟩ := auth_effect hw
+  exact h _ w c l i a
 
 macro "linked_steps" : tactic => `(tactic|
   with_reducible repeat' first
@@ -633,7 +625,7 @@ macro "linked_steps" : tactic => `(tactic|
   | (apply read_linked; assumption; with_unfolding_all rfl; intro tr)
   | (apply renew_linked; intro tr ttl)
   | (apply write_linked; intro tr ttl ac)
-  | (apply auth_linked; intro tr w cells history)
+  | (apply auth_linked; intro tr w cells history installed assets)
   | apply default_rule
   | apply add_rule)
 
@@ -650,14 +642,14 @@ private theorem balance_linked {s : State} {a : Address} {p : Int → State → 
     exact h _ _ _
 
 private def put (c : Cells) (t a : Address) (n : Int) : Cells :=
-  fun token loc => if token == t && loc == key a then some (.number "i128" n) else c token loc
+  write c t (key a) (some (.number "i128" n))
 
 private theorem book_put (c : Cells) (t a : Address) (n : Int) (ok : inRange 128 true n = true)
     (asset account : Address) :
     book (put c t a n) asset account =
       if asset = t ∧ account = a then n else book c asset account := by
-  by_cases eq : asset = t <;> by_cases same : account = a <;>
-    simp [book,put,key,decodeBalance,ok,eq,same]
+  exact balances.read_write c t a (.number "i128" n) n
+    (by simp [balances,decodeBalance,ok]) asset account
 
 private theorem movement (c : Cells) (t src dst : Address) (n : Int)
     (debit : inRange 128 true (book c t src - n) = true)
@@ -672,6 +664,7 @@ private theorem movement (c : Cells) (t src dst : Address) (n : Int)
 
 theorem transfer (s : State) (src dst : Address) (n : Int) (hs : s.linked = true) :
     Ensures s (entry_transfer src (dst,none) n) fun _ t =>
+      t.installed = s.installed ∧ t.assets = s.assets ∧
       0 ≤ n ∧ n ≤ book s.cells s.self src ∧
       (∀ asset account, book t.cells asset account =
         book s.cells asset account + delta s.self src dst n asset account) ∧
@@ -689,11 +682,24 @@ theorem transfer (s : State) (src dst : Address) (n : Int) (hs : s.linked = true
     simp_all only [Bool.not_eq_true, decide_eq_true_eq, Bool.not_eq_false',
       Bool.false_eq_true, Wire.muxed, Option.map_none, Option.isSome_none, Bool.not_false]
   all_goals
-    refine ⟨by trivial,by trivial,movement s.cells s.self src dst n (by assumption)
+    refine ⟨by trivial,by trivial,by trivial,by trivial,movement s.cells s.self src dst n (by assumption)
       (by assumption),?_⟩
     refine ⟨[.read ⟨2,"#Paused",[]⟩],?_⟩
     simp only [args,List.append_assoc,List.cons_append,List.nil_append]
     exact ⟨_,rfl⟩
+
+-- When the typed and linked observations agree initially, the same Ledger.move
+-- used in the standalone conservation proof describes the linked result.
+theorem transfer_represents (s : State) (src dst : Address) (n : Int) (hs : s.linked = true)
+    (same : balances.represents s.cells s.self (ledger s).balance) :
+    Ensures s (entry_transfer src (dst,none) n) fun _ t =>
+      balances.represents t.cells s.self ((ledger s).move src dst n).balance := by
+  intro x t ok a
+  obtain ⟨_,_,_,_,effect,_⟩ := transfer s src dst n hs x t ok
+  unfold book at effect
+  rw [effect,same]
+  simp only [Ledger.move,Ledger.change,delta]
+  grind
 
 private theorem linked_call (s : State) (src dst : Address) (n : Int)
     (scope : s.scope = args src dst n) (plain : Plain dst) :
@@ -706,40 +712,40 @@ private theorem linked_ok {s : State} {src dst : Address} {n : Int} {w : World}
     (scope : s.scope = args src dst n) (plain : Plain dst)
     (ok : linked_transfer s = .ok .unit w) :
     ∃ t, (entry_transfer src (dst,none) n).run s = .ok ((),t) ∧
-      w.cells = t.cells ∧ w.history = t.history := by
+      w.cells = t.cells ∧ w.history = t.history ∧ deployment w = deployment t.toWorld := by
   rw [linked_call s src dst n scope plain] at ok
   split at ok
   · unfold runLinked at ok
     split at ok <;> try contradiction
     rename_i x t run
     cases ok
-    exact ⟨t,run,rfl,rfl⟩
+    exact ⟨t,run,rfl,rfl,rfl⟩
   · contradiction
 
-theorem conforms (token : Address) : Spec book (via contractModel) token := by
-  constructor
-  intro s src dst n w plain run
+theorem conforms (token : Address) (d : Deployment) (r : Router) :
+    Spec book (via contractModel) token d r := by
+  intro src dst n s precond
+  have plain : Plain dst := precond.1
   let child := Auth.enter s.toFrame token "transfer" (args src dst n)
   let pre : State := {toFrame := {child with creating := false}, route := s.route}
   have eq : contractModel s.route {child with creating := false} = linked_transfer pre := rfl
-  unfold via at run
-  dsimp only at run
-  rw [eq] at run
+  unfold via direct
+  dsimp only
+  rw [eq]
   cases reply : linked_transfer pre with
   | ok value post =>
-    rw [reply] at run
     by_cases hv : value = .unit
     · subst value
-      simp [Reply.convert] at run
-      subst w
-      obtain ⟨t,h,cells,hist⟩ := linked_ok (src := src) (n := n) rfl plain reply
-      rw [run_eq] at h
-      have effect := transfer pre src dst n rfl () t h
-      dsimp only at effect
-      rw [← cells,← hist] at effect
-      exact effect
-    · simp [Reply.convert,hv] at run
-  | _ => simp [reply,Reply.convert] at run
+      obtain ⟨t,h,cells,hist,dep⟩ := linked_ok (src := src) (n := n) rfl plain reply
+      obtain ⟨i,a,pos,funded,effect,auth⟩ := transfer pre src dst n rfl () t h
+      rw [← cells] at effect
+      rw [← hist] at auth
+      have stable : deployment t.toWorld = deployment pre.toWorld := by
+        unfold deployment
+        rw [i,a]
+      exact ⟨⟨pos,funded,auth⟩,dep.trans (stable.trans precond.2.1),effect⟩
+    · simp [Reply.convert,unitReceipt,hv,Method.holds,transferLaw]
+  | _ => trivial
 
 #print axioms conforms
 end Linked

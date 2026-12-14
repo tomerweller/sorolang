@@ -173,6 +173,11 @@ jobs:
           export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
           python3 lean/check.py
           cargo test --locked --test lean -- --ignored
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lean-proof-dependencies
+          path: target/lean/proofs.json
+          if-no-files-found: error
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete

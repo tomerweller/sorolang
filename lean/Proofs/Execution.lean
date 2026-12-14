@@ -2,17 +2,6 @@ import SoroHost
 
 namespace Soro.Proof
 
--- All generated contracts use this runner with their own state and errors.
-abbrev Action (σ ε α : Type) := ExceptT ε (StateM σ) α
-
-def outcome (m : Action σ ε α) (s : σ) : Except ε (α × σ) :=
-  match (ExceptT.run m).run s with
-  | (.ok x,t) => .ok (x,t)
-  | (.error e,_) => .error e
-
-def Ensures (s : σ) (m : Action σ ε α) (p : α → σ → Prop) :=
-  ∀ x t, outcome m s = .ok (x,t) → p x t
-
 variable {s : σ} {m : Action σ ε α}
 
 theorem bind_rule {f : α → Action σ ε β} {p : β → σ → Prop}
@@ -54,11 +43,43 @@ theorem if_rule {c : Prop} [Decidable c] {a b : Action σ ε α}
     {p : α → σ → Prop} (yes : c → Ensures s a p) (no : ¬c → Ensures s b p) :
     Ensures s (if c then a else b) p := by split <;> solve_by_elim
 
+macro "soro_steps" : tactic => `(tactic|
+  with_reducible repeat' first
+  | apply bind_rule
+  | apply pure_rule
+  | apply get_rule
+  | apply modify_rule
+  | apply throw_rule
+  | (apply if_rule <;> intro))
+
+-- Give the generated rule and the verified method at the call site. Lean
+-- infers the caller state, arguments, result type and continuation.
+macro "soro_call " rule:ident " using " law:term : tactic => `(tactic|
+  (try dsimp only
+   refine $rule _ ($law) ?_))
+
+def Preserves (inv : σ → Prop) (action : Action σ ε α) :=
+  ∀ s, inv s → Ensures s action (fun _ t => inv t)
+
+theorem Preserves.bind {inv : σ → Prop} {next : α → Action σ ε β}
+    (a : Preserves inv m) (b : ∀ x, Preserves inv (next x)) :
+    Preserves inv (m >>= next) := by
+  intro s hs
+  apply bind_rule
+  exact fun x t ok => b x t (a s hs x t ok)
+
+theorem Preserves.commit {inv : σ → Prop} (a : Preserves inv m) (hs : inv s) :
+    inv (match outcome m s with | .ok (_,t) => t | .error _ => s) := by
+  split
+  · exact a s hs _ _ (by assumption)
+  · exact hs
+
 -- Authorization can consume credentials, but cannot edit contract storage.
 theorem auth_effect {frame : Frame} {who : Address} {sc : Bool} {args : List Val} {w : World}
     (h : Auth.check frame who sc args = some w) :
     w.cells = frame.cells ∧
-    w.history = frame.history ++ [.auth frame.self frame.entry who sc args] := by
+    w.history = frame.history ++ [.auth frame.self frame.entry who sc args] ∧
+    w.installed = frame.installed ∧ w.assets = frame.assets := by
   unfold Auth.check at h
   split at h <;> simp [Option.bind_eq_some_iff, guard] at h
   all_goals grind
