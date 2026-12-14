@@ -42,4 +42,28 @@ contract PausableToken {
         write stopped = false
         emit(topics: ['unpaused'])
     }
+
+    spec {
+        invariant total_supply() >= 0
+
+        mint(to, amount) {
+            ensures authorized(old(admin))
+            ensures !old(paused())
+            ensures balance(to) == old(balance(to)) + amount
+            ensures total_supply() == old(total_supply()) + amount
+        }
+        transfer(from, to, amount) {
+            ensures authorized(from)
+            ensures !old(paused())
+            ensures total_supply() == old(total_supply())
+        }
+        pause(caller) {
+            ensures authorized(caller)
+            ensures paused()
+        }
+        unpause(caller) {
+            ensures authorized(caller)
+            ensures !paused()
+        }
+    }
 }

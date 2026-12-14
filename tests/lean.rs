@@ -36,6 +36,34 @@ fn compare(src: &str, vector: &str, observed: &[i128]) {
 }
 
 #[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn native_verification_rejects_mutations_and_axioms() {
+    let root = std::env::temp_dir().join(format!("soro-native-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let verify = |text: &str, expected: bool| {
+        std::fs::write(root.join("main.soro"), text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&root)
+            .arg("verify")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), expected, "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let src = include_str!("../examples/tallies/tallies.soro");
+    verify(src, true);
+    verify(&src.replace("auth user", ""), false);
+    verify(
+        &src.replace("total(user) + value", "total(user) + value + 1"),
+        false,
+    );
+    std::fs::write(root.join("main.spec.lean"),
+        "import main\naxiom Soro_Tallies.Native.prove_post_increment : Soro_Tallies.Native.post_increment\n").unwrap();
+    assert!(verify(src, false).contains("unexpected axiom"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 #[ignore = "requires Lean 4"]
 fn signature_assumptions_are_exact() {
     let src = r#"contract Signed {

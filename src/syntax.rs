@@ -84,7 +84,14 @@ pub fn valid_storage_key(key: &str) -> bool {
 }
 
 #[derive(Default, Clone)]
+pub struct Spec {
+    pub invariants: Vec<Expr>,
+    pub methods: BTreeMap<String, (usize, Vec<String>, Vec<Expr>)>,
+}
+
+#[derive(Default, Clone)]
 pub struct Contract {
+    pub spec: Option<Spec>,
     pub constants: BTreeMap<String, String>,
     pub name: String,
     pub docs: BTreeMap<String, Doc>,

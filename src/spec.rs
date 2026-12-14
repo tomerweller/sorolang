@@ -1,0 +1,271 @@
+//! Pure specification expressions. No executable Expr, implicit narrowing,
+//! host calls or effects survive this boundary.
+use crate::{Result, ir::integer, syntax::*};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub struct Checked {
+    pub invariants: Vec<Term>,
+    pub methods: BTreeMap<String, Vec<Term>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    Int,
+    Bool,
+    Address,
+    OptionalAddress,
+}
+
+fn sort(t: &str, at: usize) -> Result<Sort> {
+    match t {
+        "bool" => Ok(Sort::Bool),
+        "Address" => Ok(Sort::Address),
+        _ if integer(t) => Ok(Sort::Int),
+        _ => Err((at, format!("unsupported specification type {t}"))),
+    }
+}
+
+pub enum Term {
+    Literal(String),
+    Param(String),
+    Result,
+    Read {
+        old: bool,
+        name: String,
+        keys: Vec<Term>,
+        default: Option<Box<Term>>,
+    },
+    Authorized(Box<Term>, bool),
+    Unary(String, Box<Term>),
+    Binary(String, Box<Term>, Box<Term>),
+}
+
+struct Context<'a> {
+    contract: &'a Contract,
+    method: Option<&'a Func>,
+}
+
+impl Context<'_> {
+    fn expect(&self, e: &Expr, old: bool, expected: Sort) -> Result<Term> {
+        let (ty, term) = self.expr(e, old)?;
+        if ty != expected {
+            return Err((e.at, "specification type mismatch".into()));
+        }
+        Ok(term)
+    }
+
+    fn read(
+        &self,
+        at: usize,
+        old: bool,
+        name: &str,
+        keys: &[Expr],
+        default: Option<&Expr>,
+    ) -> Result<(Sort, Term)> {
+        let Some(field) = self.contract.storage.get(name) else {
+            return Err((at, format!("unknown storage {name}")));
+        };
+        if field.class == 0 {
+            return Err((
+                at,
+                "temporary storage observations require expiry reasoning in Lean".into(),
+            ));
+        }
+        if field.indices.len() != keys.len() {
+            return Err((at, "wrong number of storage keys".into()));
+        }
+        let keys = keys
+            .iter()
+            .zip(&field.indices)
+            .map(|(k, t)| self.expect(k, old, sort(t, at)?))
+            .collect::<Result<_>>()?;
+        let ty = sort(&field.ty, at)?;
+        let (ty, default) = if let Some(value) = default {
+            (ty, Some(Box::new(self.expect(value, old, ty)?)))
+        } else if ty == Sort::Address {
+            (Sort::OptionalAddress, None)
+        } else {
+            return Err((at, "use read_or for possibly absent storage".into()));
+        };
+        Ok((
+            ty,
+            Term::Read {
+                old,
+                name: name.into(),
+                keys,
+                default,
+            },
+        ))
+    }
+
+    // Recognize a getter structurally, not by its name. A guarded TTL renewal
+    // does not affect the returned balance; never run it during observation.
+    fn getter(&self, e: &Expr, old: bool, name: &str) -> Result<(Sort, Term)> {
+        let bad = || {
+            (
+                e.at,
+                format!("expected a public read_or getter, found {name}"),
+            )
+        };
+        let f = self
+            .contract
+            .functions
+            .iter()
+            .find(|f| f.public && f.name == name)
+            .ok_or_else(bad)?;
+        let Some((ret, prefix)) = f.body.split_last() else {
+            return Err(bad());
+        };
+        if ret.op != "return" || ret.args[0].op != "@read_or" || f.params.len() != e.args.len() {
+            return Err(bad());
+        }
+        let target = &ret.args[0].args[0];
+        let fallback = &ret.args[0].args[1];
+        if !prefix.is_empty()
+            && !matches!(prefix, [guard, renew, end]
+            if guard.op == "$if" && guard.args[0].op == "@present"
+                && renew.op == "extend" && end.op == "$end")
+        {
+            return Err(bad());
+        }
+        if target.args.len() != f.params.len()
+            || !target
+                .args
+                .iter()
+                .zip(&f.params)
+                .all(|(k, (p, _))| k.op == *p && k.args.is_empty())
+            || !matches!(fallback.op.as_str(), "true" | "false")
+                && !fallback.op.starts_with(|c: char| c.is_ascii_digit())
+        {
+            return Err(bad());
+        }
+        self.read(
+            e.at,
+            old,
+            target.op.trim_start_matches('#'),
+            &e.args,
+            Some(fallback),
+        )
+    }
+
+    fn expr(&self, e: &Expr, old: bool) -> Result<(Sort, Term)> {
+        let at = e.at;
+        let op = e.op.as_str();
+        let invalid = || (at, format!("invalid specification expression: {op}"));
+        match (op, e.args.as_slice()) {
+            ("@old", [x]) if !old && self.method.is_some() => self.expr(x, true),
+            ("result", []) if !old && self.method.is_some() => {
+                Ok((sort(&self.method.unwrap().output, at)?, Term::Result))
+            }
+            ("@authorized", [who]) if !old && self.method.is_some() => {
+                let (ty, who) = self.expr(who, false)?;
+                if !matches!(ty, Sort::Address | Sort::OptionalAddress) {
+                    return Err((at, "authorized expects an address".into()));
+                }
+                Ok((
+                    Sort::Bool,
+                    Term::Authorized(Box::new(who), ty == Sort::OptionalAddress),
+                ))
+            }
+            ("@read_or", [key, default]) if key.op.starts_with('#') || key.args.is_empty() => self
+                .read(
+                    at,
+                    old,
+                    key.op.trim_start_matches('#'),
+                    &key.args,
+                    Some(default),
+                ),
+            ("@old" | "@authorized" | "@read_or" | "result", _) => Err(invalid()),
+            ("!" | "neg:", [x]) => {
+                let ty = if op == "!" { Sort::Bool } else { Sort::Int };
+                Ok((
+                    ty,
+                    Term::Unary(op.into(), Box::new(self.expect(x, old, ty)?)),
+                ))
+            }
+            ("+" | "-" | "*" | "<" | "<=" | ">" | ">=" | "==" | "!=" | "&&" | "||", [x, y]) => {
+                let (lhs, x) = self.expr(x, old)?;
+                let out = match op {
+                    "==" | "!=" if lhs != Sort::OptionalAddress => Sort::Bool,
+                    "&&" | "||" if lhs == Sort::Bool => Sort::Bool,
+                    "+" | "-" | "*" if lhs == Sort::Int => Sort::Int,
+                    "<" | "<=" | ">" | ">=" if lhs == Sort::Int => Sort::Bool,
+                    _ => return Err(invalid()),
+                };
+                Ok((
+                    out,
+                    Term::Binary(op.into(), Box::new(x), Box::new(self.expect(y, old, lhs)?)),
+                ))
+            }
+            ("true" | "false", []) => Ok((Sort::Bool, Term::Literal(op.into()))),
+            (_, [])
+                if op
+                    .trim_start_matches('-')
+                    .starts_with(|c: char| c.is_ascii_digit()) =>
+            {
+                let digits = op.split(['u', 'i']).next().unwrap();
+                Ok((Sort::Int, Term::Literal(digits.into())))
+            }
+            _ if op.starts_with('@') => self.getter(e, old, &op[1..]),
+            (_, []) => {
+                if let Some((_, ty)) = self
+                    .method
+                    .and_then(|f| f.params.iter().find(|(n, _)| n == op))
+                {
+                    return Ok((sort(ty, at)?, Term::Param(op.into())));
+                }
+                if self.contract.storage.contains_key(op) {
+                    return self.read(at, old, op, &[], None);
+                }
+                Err(invalid())
+            }
+            _ => Err(invalid()),
+        }
+    }
+}
+
+pub fn check(c: &Contract) -> Result<Checked> {
+    let mut checked = Checked::default();
+    let Some(spec) = &c.spec else {
+        return Ok(checked);
+    };
+    let context = Context {
+        contract: c,
+        method: None,
+    };
+    for clause in &spec.invariants {
+        checked
+            .invariants
+            .push(context.expect(clause, false, Sort::Bool)?);
+    }
+    for (name, (at, params, clauses)) in &spec.methods {
+        let Some(f) = c
+            .functions
+            .iter()
+            .find(|f| f.public && &f.name == name && name != "__constructor")
+        else {
+            return Err((*at, format!("expected a public method for spec {name}")));
+        };
+        if !params.iter().eq(f.params.iter().map(|(n, _)| n))
+            || params.iter().any(|n| n == "result")
+        {
+            return Err((
+                *at,
+                format!("spec parameters must match {name} in order; result is reserved"),
+            ));
+        }
+        let context = Context {
+            contract: c,
+            method: Some(f),
+        };
+        checked.methods.insert(
+            name.clone(),
+            clauses
+                .iter()
+                .map(|clause| context.expect(clause, false, Sort::Bool))
+                .collect::<Result<_>>()?,
+        );
+    }
+    Ok(checked)
+}

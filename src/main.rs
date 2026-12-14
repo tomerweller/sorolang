@@ -4,6 +4,10 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
+        "verify [FILE.soro]",
+        "Check spec obligations using Lean and an optional .spec.lean companion.",
+    ),
+    (
         "test [FILE.soro]",
         "Run inline and companion tests on the local host.",
     ),
@@ -21,7 +25,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Print inferred effects, including effects inherited from helpers.",
     ),
     (
-        "emit-lean [FILE.soro] [--shared]",
+        "emit-lean [FILE.soro] [--shared|--proofs]",
         "Print a Lean model, optionally importing SoroHost.",
     ),
     ("lean-host", "Print the shared SoroHost module."),
@@ -80,11 +84,13 @@ fn run() -> Result<(), String> {
     }
     let mut path = None;
     let mut shared = false;
+    let mut proofs = false;
     let mut output = None;
     let mut protocol = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--shared" if cmd == "emit-lean" && !shared => shared = true,
+            "--shared" if cmd == "emit-lean" && !shared && !proofs => shared = true,
+            "--proofs" if cmd == "emit-lean" && !shared && !proofs => proofs = true,
             "--protocol" if cmd == "build" && protocol.is_none() => {
                 let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
                 if !matches!(p, 28 | 30) {
@@ -108,10 +114,34 @@ fn run() -> Result<(), String> {
     let path = path.unwrap_or_else(|| PathBuf::from("main.soro"));
     if !matches!(
         cmd.as_str(),
-        "build" | "check" | "analyze" | "emit-lean" | "lean-assumptions" | "fmt" | "test"
+        "build"
+            | "check"
+            | "analyze"
+            | "emit-lean"
+            | "lean-assumptions"
+            | "fmt"
+            | "test"
+            | "verify"
     ) || path.extension().is_none_or(|e| e != "soro")
     {
         return Err(usage.into());
+    }
+    if cmd == "verify" {
+        let status = std::process::Command::new("python3")
+            .args(["-c", include_str!("../lean/verify.py")])
+            .arg(env::current_exe().map_err(|e| e.to_string())?)
+            .arg(path)
+            .env(
+                "SORO_EXECUTION",
+                include_str!("../lean/Proofs/Execution.lean"),
+            )
+            .status()
+            .map_err(|e| format!("cannot run python3: {e}"))?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err("not all obligations were checked".into())
+        };
     }
     if cmd == "test" {
         let count = soro::run_test_file(&path)?;
@@ -134,6 +164,8 @@ fn run() -> Result<(), String> {
             source.analyze()
         } else if shared {
             source.emit_shared_lean()
+        } else if proofs {
+            source.emit_proofs()
         } else if cmd == "lean-assumptions" {
             source.lean_assumptions()
         } else {

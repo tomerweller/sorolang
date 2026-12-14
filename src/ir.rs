@@ -60,6 +60,7 @@ impl Expr {
 }
 pub struct Typed {
     pub contract: Contract,
+    pub spec: crate::spec::Checked,
     pub order: Vec<String>,
     effects: Map<String, Set<String>>,
 }
@@ -534,6 +535,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     order.retain(|name| reachable.contains(name));
     effects.retain(|name, _| reachable.contains(name));
     Ok(Typed {
+        spec: crate::spec::check(&c)?,
         contract: c,
         order,
         effects,

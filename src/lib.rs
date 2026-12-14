@@ -22,6 +22,7 @@ mod ir;
 mod lean;
 mod modules;
 mod poseidon;
+mod spec;
 mod syntax;
 mod test_runner;
 mod tooling;
@@ -81,6 +82,10 @@ impl<'a> Source<'a> {
     /// Emit a Lean model that imports the shared `SoroHost` module.
     pub fn emit_shared_lean(&self) -> std::result::Result<String, String> {
         self.process(lean::shared)
+    }
+    /// Proof obligations for the generated shared model, checked by `soro verify`.
+    pub fn emit_proofs(&self) -> std::result::Result<String, String> {
+        self.process(lean::spec::proofs)
     }
     /// List static assumptions of the expanded Lean model.
     pub fn lean_assumptions(&self) -> std::result::Result<String, String> {

@@ -130,6 +130,47 @@ impl Parser<'_> {
         Ok(())
     }
 
+    fn specification(&mut self) -> Result<Spec> {
+        self.need("{")?;
+        let mut spec = Spec::default();
+        while !self.eat("}") {
+            if self.eat("invariant") {
+                spec.invariants.push(self.expr(0)?);
+                self.terminate()?;
+                continue;
+            }
+            let at = self.at();
+            let name = self.ident()?;
+            self.need("(")?;
+            let mut params = vec![];
+            if !self.eat(")") {
+                loop {
+                    params.push(self.ident()?);
+                    if self.list_end(")")? {
+                        break;
+                    }
+                }
+            }
+            self.need("{")?;
+            let mut clauses = vec![];
+            while !self.eat("}") {
+                self.need("ensures")?;
+                clauses.push(self.expr(0)?);
+                self.terminate()?;
+            }
+            if clauses.is_empty() {
+                return Err((at, "expected at least one ensures clause".into()));
+            }
+            if spec.methods.insert(name, (at, params, clauses)).is_some() {
+                return Err((at, "duplicate method specification".into()));
+            }
+        }
+        if spec.methods.is_empty() && spec.invariants.is_empty() {
+            return Err((self.at(), "empty spec block".into()));
+        }
+        Ok(spec)
+    }
+
     pub(super) fn members(
         &mut self,
         c: &mut Contract,
@@ -151,6 +192,16 @@ impl Parser<'_> {
                     .ok_or_else(|| (at, format!("unknown test export {name}")))?;
                 f.public = true;
                 self.eat(";");
+                continue;
+            }
+            if self.eat("spec") {
+                if profile.is_some() || !imports.is_root() {
+                    return Err((at, "spec belongs in the root contract".into()));
+                }
+                if c.spec.is_some() {
+                    return Err((at, "duplicate spec block".into()));
+                }
+                c.spec = Some(self.specification()?);
                 continue;
             }
             if self.eat("const") {

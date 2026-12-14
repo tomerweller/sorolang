@@ -1,11 +1,12 @@
 # Formal verification with Lean 4
 
-Write specifications directly in Lean 4. Keep the generated model disposable and
-version the companion proof. No annotations or proof runtime are added to Soro.
+Use an optional `spec` block for simple guarantees, or write specifications
+directly in Lean 4. Keep the generated model disposable and version the proof.
 Place `NAME.spec.lean` beside `NAME.soro` and its optional `NAME.test.soro`.
 From the repository root with Rust, Python 3 and Lean 4.36.0 on `PATH`:
 
 ```sh
+cargo run --locked -- verify examples/tallies/tallies.soro
 python3 lean/check.py
 # After editing just the proof, recheck it against the generated model:
 LEAN_PATH=target/lean lean -DwarningAsError=true examples/tallies/tallies.spec.lean
@@ -16,6 +17,66 @@ LEAN_PATH=target/lean lean -DwarningAsError=true examples/tallies/tallies.spec.l
 outside the allow-list on a root call with no custom policy or credentials, and rollback for every failed
 increment. Regenerate the model and `.olean` whenever the source changes.
 `lean Model.lean` alone checks definitions, not properties of your contract.
+
+## Native specifications
+
+The [Tallies contract](../examples/tallies/tallies.soro) includes:
+
+```soro
+spec {
+    increment(user, value) {
+        ensures authorized(user)
+        ensures result == old(total(user)) + value
+        ensures total(user) == result
+    }
+}
+```
+
+`check` and `build` validate syntax and types. A false but well-typed property
+still builds. `verify` requires a block, regenerates the model in a fresh
+directory, checks the optional companion and proves each obligation. Run it
+from the project root so Lean imports match source paths. Try removing
+`auth user` from a copy of Tallies without its companion: verification fails.
+An unresolved goal can mean either a defect or a limitation of automation.
+
+* Put one block in the root contract. Match public method parameter names
+  and order exactly. `ensures` clauses are conjoined and must hold on every
+  successful standalone call (`s.linked = false`), even in states that violate
+  the invariant. They do not establish reachability or an error policy.
+* `invariant` clauses are conjoined. Prove them after successful construction
+  from the default empty state (or directly there without a constructor), then
+  prove preservation from invariant states for every successful public method,
+  including views. Failure rollback follows separately from `step`. Upgrades,
+  linked storage and changes between invocations need separate reasoning.
+* `result` is the successful return value. `old` selects the pre-state;
+  observations otherwise use the post-state. Use integer, Boolean and address
+  values, comparisons, `!`, `&&`, `||`, `+`, `-` and `*`. Integers are
+  mathematical, including in expressions involving fixed-width arguments.
+* `read_or` projects typed instance or persistent storage with a default for
+  absence. A public getter returning such a read with a literal default and
+  parameters as keys can stand for the projection. An optional guarded TTL
+  renewal is ignored. Observations never run the getter, check host access or
+  extend lifetimes. Use Lean for temporary storage and expiry.
+* `authorized(a)` tests whether the local authorization log gained a record
+  for `a` during the call. `authorized(old(admin))` requires an existing
+  pre-state administrator. This does not specify scope, ordering, signatures
+  or how a missing credential fails.
+
+`soro emit-lean FILE --shared` exposes the propositions in
+`Soro_ContractName.Native`. `--proofs` prints the checker body. For each
+`post_METHOD`, `initial` or `keep_METHOD`, the checker tries the corresponding
+`prove_` theorem in that namespace, then automatic execution rules and
+arithmetic. It rejects transitive axioms outside `propext`, `Classical.choice`
+and `Quot.sound`. `python3 lean/check.py` includes these checked theorems in
+`target/lean/proofs.json`.
+
+[Swap](../examples/swap/swap.soro) proves its local amount checks and
+authorization records automatically without assuming honest tokens. Settlement
+needs the [companion's token laws](../examples/swap/swap.spec.lean).
+The [pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.soro)
+uses its existing ledger proofs to discharge four method specifications,
+initialization and fifteen preservation obligations. Its nonnegative supply
+invariant is weaker than the companion's conservation theorem.
 
 ## Adapt the example
 

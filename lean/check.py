@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import os
 import subprocess
+from verify import checker, compile_lean, module
 
 
 ROOT = Path("target/lean").resolve()
@@ -28,7 +29,7 @@ def check(source):
         return f"{source}: {result.stdout}{result.stderr}"
 
 
-def check_proofs(specs):
+def check_proofs(specs, sources):
     # Ask Lean for direct imports, so a consumer can import another checked
     # proof without relying on the order in which files happen to be found.
     modules = {}
@@ -46,9 +47,15 @@ def check_proofs(specs):
         print(f"Checking {path}", flush=True)
         subprocess.run(["lean", "-DwarningAsError=true", f"--root={base}", "-o", obj, path],
                        check=True)
-    # Force each path component to be one Lean identifier, even "x.spec".
-    imports = ["import " + ".".join(f"«{p}»" for p in obj.relative_to(ROOT).with_suffix("").parts)
-               for obj in modules]
+    for source in sources:
+        script = checker("target/debug/soro", source, source)
+        if script:
+            path = source.with_suffix(".checked.lean")
+            print(f"Verifying {source}", flush=True)
+            (ROOT / path).write_text(script)
+            compile_lean(ROOT, path)
+            modules[ROOT / path.with_suffix(".olean")] = path, ROOT
+    imports = ["import " + module(obj.relative_to(ROOT)) for obj in modules]
     subprocess.run(["lean", "-DwarningAsError=true", "--stdin"], cwd=ROOT, check=True,
                    input="\n".join(imports) + '\n#eval Soro.Report.generate "proofs.json"\n',
                    text=True)
@@ -87,7 +94,7 @@ def main():
     if failures:
         raise SystemExit("\n".join(failures))
     checks = specs + sorted(Path("lean").glob("*Spec.lean"))
-    check_proofs(checks)
+    check_proofs(checks, sources)
     if output := os.getenv("GITHUB_OUTPUT"):
         with open(output, "a") as out:
             print("models=" + json.dumps({"count": len(sources), "specs": list(map(str, checks))}), file=out)

@@ -19,4 +19,12 @@ contract Swap {
         call Token(asset).transfer(self, buyer, due)
         call Token(asset).transfer(self, seller, offered - due)
     }
+
+    spec {
+        swap(a, b, token_a, token_b, amount_a, min_b_for_a, amount_b, min_a_for_b) {
+            ensures authorized(a) && authorized(b)
+            ensures amount_a >= min_a_for_b
+            ensures amount_b >= min_b_for_a
+        }
+    }
 }
