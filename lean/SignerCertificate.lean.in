@@ -1,0 +1,91 @@
+open Soro Soro_@CONTRACT@ WasmSigners
+namespace SignerCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmExpr.Bytes := @BYTES@
+def sch : Schema := ⟨"@KEY@",(@PARAMS@),@RECORD@,"@PUBLIC@","@SIG@",(@ERROR@,@CODE@)⟩
+def decoded := WasmSigners.read sch wasm
+theorem recovered : decoded = some (@CLASS@,@CODE@) := by decide +kernel
+
+@WALK@
+
+def loc (d : Nat) (key : Soro.Bytes) : Location :=
+  ⟨d,sch.key,[.bytes "Bytes" key]⟩
+
+def register (d : Nat) : Action Soro.Bytes := fun _ x _ => do
+  storageWrite (loc d x) (some Val.unit)
+  modify fun st => {st with s_@CELL@ := fun k => if k == x then some () else st.s_@CELL@ k}
+  pure ()
+
+def init (xs : List Soro.Bytes) : SoroM Unit := do
+  let some (d,_) := decoded | throw .decode
+  modify fun st => {st with
+    entry := "__constructor",scope := [.vector (xs.map fun x => .bytes "Bytes" x)],
+    pending := [],active := if st.ancestors.isEmpty then [] else st.active}
+  let _ ← walk (fun a x i => do
+    if x.length != 32 then throw .decode
+    register d a x i) xs 0 ()
+  pure ()
+
+def checkAuth (payload : Soro.Bytes) (sig : R_@TYPE@) (ctx : List Val) : SoroM Unit := do
+  let some (d,code) := decoded | throw .decode
+  if payload.length != 32 then throw .decode
+  let key := sig.f_@PUBLIC@
+  let raw := sig.f_@SIG@
+  let fields := Val.dict [(.text "Symbol" sch.publicKey,.bytes "Bytes" key),
+    (.text "Symbol" sch.signature,.bytes "Bytes" raw)]
+  modify fun st => {st with
+    entry := "__check_auth",scope := [.bytes "Bytes" payload,fields,.vector (ctx.map fun x => x)],
+    pending := [],active := if st.ancestors.isEmpty then [] else st.active}
+  if key.length != 32 then throw .decode
+  let found ← storageRead (loc d key) (fun st => (st.s_@CELL@ key).map fun _ => ())
+    true (some (fun _ => some ()))
+  if !found.isSome then throw (if code == @CODE@ then .contract .err_@ERR@ else .decode)
+  if raw.length != 64 then throw .decode
+  let reply ← dispatch "@verify_ed25519" [.bytes "Bytes" key,.bytes "Bytes" payload,.bytes "Bytes" raw]
+    (fun st => st.hooks.host_verify_ed25519_Bytes32_Bytes32_Bytes64 st.toHostState key payload raw)
+  let _ ← ordinary reply
+  pure ()
+
+theorem guarded (d : Nat) (xs : List Soro.Bytes) (valid : ∀ x ∈ xs, x.length = 32)
+    (i : Nat) (acc : Unit) :
+    walk (fun a x j => do
+      if x.length != 32 then throw .decode
+      register d a x j) xs i acc = walk (register d) xs i acc := by
+  induction xs generalizing i acc with
+  | nil => rfl
+  | cons x xs ih =>
+    have h := valid x (by simp)
+    have tail : ∀ y ∈ xs, y.length = 32 := fun y hy => valid y (by simp [hy])
+    simp only [walk,ih tail]
+    simp [h]
+
+theorem init_eq (xs : List Soro.Bytes) (h : ∀ x ∈ xs, x.length = 32) :
+    entry___constructor xs = init xs := by
+  simp only [init,recovered,guarded _ xs h,walk_eq,entry___constructor,f___constructor,Soro_@CONTRACT@.foldM]
+  <;> rfl
+
+theorem auth_eq (p : Soro.Bytes) (s : R_@TYPE@) (ctx : List Val)
+    (hk : s.f_@PUBLIC@.length = 32) (hs : s.f_@SIG@.length = 64) :
+    entry___check_auth p s ctx = checkAuth p s ctx := by
+  simp [checkAuth,recovered,hk,hs,entry___check_auth,f___check_auth]
+  <;> rfl
+
+theorem transfer :
+    decoded = some (@CLASS@,@CODE@) ∧
+    (∀ i n : Nat, i < n → n < 2^32 →
+      WasmExpr.pack i < WasmExpr.pack n ∧
+      (WasmExpr.pack i + 2^32) % 2^64 = WasmExpr.pack (i+1)) ∧
+    (∀ xs : List Soro.Bytes, xs.length < 2^32 → (∀ x ∈ xs, x.length = 32) →
+      Agrees (entry___constructor xs) (init xs)) ∧
+    ∀ p (s : R_@TYPE@) ctx, s.f_@PUBLIC@.length = 32 → s.f_@SIG@.length = 64 →
+      Agrees (entry___check_auth p s ctx) (checkAuth p s ctx) :=
+  ⟨recovered,WasmDelegates.cursor,fun xs _ h => agrees (init_eq xs h),
+    fun p s ctx hk hs => agrees (auth_eq p s ctx hk hs)⟩
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end SignerCertificate

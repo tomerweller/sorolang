@@ -21,11 +21,13 @@ def spec (sch : Schema) : Bytes :=
 
 -- The outer expression supplies the vector and initial accumulator.
 -- The five consecutive scratch locals are fresh at each call site.
-def walkOps (i callback : Nat) (init : WasmDecode.Instruction) : Ops :=
+def addressCheck : Ops := [(66,255),(131,0),(66,77),(82,0),(4,64),(0,0),(11,0)]
+
+def walkOps (i callback : Nat) (init : WasmDecode.Instruction) (check : Ops := addressCheck) : Ops :=
   [(33,i),init,(33,i+1),(32,i),(16,0),(33,i+3),(66,4),(33,i+2),
    (2,64),(3,64),(32,i+2),(32,i+3),(90,0),(13,1),(32,i+1),(32,i),(32,i+2),
-   (16,1),(34,i+4),(66,255),(131,0),(66,77),(82,0),(4,64),(0,0),(11,0),
-   (32,i+4),(32,i+2),(16,callback),(33,i+1),(32,i+2),(66,2^32),(124,0),
+   (16,1),(34,i+4)] ++ check ++
+  [(32,i+4),(32,i+2),(16,callback),(33,i+1),(32,i+2),(66,2^32),(124,0),
    (33,i+2),(12,0),(11,0),(11,0),(32,i+1)]
 
 structure Plan where

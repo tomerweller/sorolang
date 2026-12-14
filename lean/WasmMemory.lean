@@ -10,9 +10,10 @@ structure Image where
   data : Bytes
   deriving DecidableEq
 
--- One exported function and one page initialized by an active segment.
--- Validate the complete export list, memory index and segment offset.
-def readArity (arity : Nat) (name metadata : Bytes) : Bytes → Option Image
+-- One page initialized by an active segment. Function indices in the
+-- expected exports are relative to the first non-imported function.
+def readModule (arities : List Nat) (exports : List (Bytes × Nat)) (metadata : Bytes) :
+    Bytes → Option (List WasmDecode.Import × List Body × Bytes)
   | 0::97::115::109::1::0::0::0::bs => do
     let (ts,bs) ← readSection 1 bs
     let types ← vector functionType ts
@@ -20,22 +21,30 @@ def readArity (arity : Nat) (name metadata : Bytes) : Bytes → Option Image
     let imports ← (← vector imported is).mapM fun (m,f,i) => do
       return (m,f,← types[i]?)
     let (fs,bs) ← readSection 3 bs
-    let [idx] ← vector u32 fs | none
-    guard (types[idx]? == some arity)
+    let ids ← vector u32 fs
+    guard (ids.map (fun i => types[i]?) == arities.map some)
     let ([1,0,1],bs) ← readSection 5 bs | none
     let (es,bs) ← readSection 7 bs
-    let (2,es) ← u32 es | none
-    let ((fn,j),es) ← exported es
-    guard (fn == name && j == imports.length)
+    let (count,es) ← u32 es
+    guard (count == exports.length + 1)
+    let es ← exports.foldlM (fun rest (name,i) => do
+      let ((fn,j),rest) ← exported rest
+      guard (fn == name && j == imports.length+i)
+      pure rest) es
     let (mem,[2,0]) ← chunk es | none
     guard (mem == [109,101,109,111,114,121])
     let (cs,bs) ← readSection 10 bs
-    let [(locals,code)] ← vector body cs | none
+    let bodies ← vector body cs
+    guard (bodies.length == arities.length)
     let (1::0::65::0::11::segment,bs) ← readSection 11 bs | none
     let (data,[]) ← chunk segment | none
     guard (data.length ≤ 65536 && bs == metadata)
-    return ⟨imports,locals,code,data⟩
+    return (imports,bodies,data)
   | _ => none
+
+def readArity (arity : Nat) (name metadata bs : Bytes) : Option Image := do
+  let (imports,[(locals,code)],data) ← readModule [arity] [(name,0)] metadata bs | none
+  return ⟨imports,locals,code,data⟩
 
 abbrev read := readArity 1
 

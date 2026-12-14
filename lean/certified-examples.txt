@@ -17,6 +17,7 @@ examples/logging/logging.soro
 examples/math/math.soro
 examples/ml_dsa_account/ml_dsa_account.soro
 examples/modular_account/modular_account.soro
+examples/multisig_1_of_n_account/multisig_1_of_n_account.soro
 examples/openzeppelin/multisig_smart_account/ed25519_verifier.soro
 examples/pause/pause.soro
 examples/simple_account/simple_account.soro

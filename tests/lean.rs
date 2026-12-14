@@ -512,6 +512,28 @@ fn memory_certificates_bind_literal_and_log_slot() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn signer_record_binds_memory_field_and_verified_key() {
+    let src = include_str!("../examples/multisig_1_of_n_account/multisig_1_of_n_account.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    assert_eq!(wasm, source.compile(30).unwrap());
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for (pattern, offset) in [
+        (b"public_key".as_slice(), 0),
+        ([32, 3, 32, 0, 32, 1, 66].as_slice(), 1),
+    ] {
+        let mut changed = wasm.clone();
+        let i = changed
+            .windows(pattern.len())
+            .position(|w| w == pattern)
+            .unwrap();
+        changed[i + offset] ^= if offset == 0 { 1 } else { 3 };
+        reject_modified_module(&proof, &literal, &changed);
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn delegation_checks_all_members_before_granting() {
     let src = include_str!("../examples/modular_account/modular_account.soro");
     let source = soro::Source::new(src, std::path::Path::new("."));

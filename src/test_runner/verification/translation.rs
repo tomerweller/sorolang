@@ -470,18 +470,25 @@ pub(super) fn certificate(
         );
         (combined.as_str(), bridge)
     } else if protocol == 30
-        && let Some(bridge) =
-            key_fold::witness(&ir.contract, wasm).or_else(|| delegates::witness(&ir.contract, wasm))
+        && let Some(bridge) = key_fold::witness(&ir.contract, wasm)
+            .or_else(|| delegates::witness(&ir.contract, wasm))
+            .or_else(|| delegates::signers(&ir.contract, wasm))
     {
         combined = format!(
-            "{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}\n{}",
             include_str!("../../../lean/WasmExpr.lean"),
             include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
             include_str!("../../../lean/WasmKeyFold.lean").trim_start_matches("import WasmHost\n"),
             include_str!("../../../lean/WasmDelegates.lean")
-                .trim_start_matches("import WasmKeyFold\n")
+                .trim_start_matches("import WasmKeyFold\n"),
+            include_str!("../../../lean/WasmMemory.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmSigners.lean")
+                .trim_start_matches("import WasmDelegates\nimport WasmMemory\n")
         );
-        (combined.as_str(), bridge)
+        (
+            combined.as_str(),
+            bridge.replace("@WALK@", include_str!("../../../lean/EffectWalk.lean.in")),
+        )
     } else if protocol == 30
         && let Some(bridge) =
             effects::witness(&ir.contract, wasm).or_else(|| record::witness(&ir.contract, wasm))

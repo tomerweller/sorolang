@@ -278,6 +278,18 @@ counter lemma assumes the ABI vector length fits in `u32`. The host is
 responsible for providing the delegated-signer list and enforcing the
 authorization rules modeled by `delegatedSigners` and `delegateAuth`.
 
+### One-of-N signature accounts
+
+`WasmSigners.read` uses a multi-function memory reader to bind the
+constructor, private registration callback and `__check_auth` to the
+module. The public key field name comes from the active data segment.
+The key used for membership must also be the key passed to Ed25519.
+The signature field is read only after the membership check succeeds.
+The theorem assumes an ABI-valid vector of 32-byte keys with a `u32`
+length and a canonical signature record with 32- and 64-byte fields.
+The proof discharges the corresponding per-element and field guards.
+It compares host requests, assuming the modeled Ed25519 result.
+
 ### Two-field record storage
 
 The [record reader](../lean/WasmRecord.lean) handles a getter with a
