@@ -22,12 +22,17 @@ and proof in a companion module so regeneration cannot overwrite them.
 From the repository root with Rust, Python 3 and Lean 4.36.0 on `PATH`:
 
 ```sh
+cargo build --locked
+python3 tests/verify_ci.py
 python3 lean/check.py
 cargo test --locked --test lean -- --ignored
 ```
 
-The first command builds the CLI and writes generated modules to `target/lean/`.
-It checks the shared host, each example model and the companion files. To
+`tests/verify_ci.py` uses the debug CLI to verify every locked contract under
+`examples/` and `packages/` and exercise failure reporting. Inspect
+`target/verification/` locally or the `contract-verification` artifact in CI.
+`lean/check.py` writes generated modules to `target/lean/` and checks the
+shared host, each example model and the companion files. To
 iterate on a proof after generation:
 
 ```sh

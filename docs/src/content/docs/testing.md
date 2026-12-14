@@ -97,6 +97,15 @@ For contracts with interfaces, longer profiles also put alternative contracts at
 
 Open `target/verification/CONTRACT/report.html` from the working directory. `report.json` contains the same evidence for CI. A new run for the same contract name replaces these files.
 
+Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Lean. If Lean is missing, completed host results remain in the report, but a run that requires proofs still fails. Put Lean 4.36.0 on `PATH` and rerun, or use `--quick` for host feedback.
+
+| `proof` | `spec_lock` | What to do |
+| --- | --- | --- |
+| `checked` | `matched` or `absent` | The model proofs passed. Only `matched` confirms agreement with an existing baseline. Check the other results too. |
+| `checked` | `changed` | Proofs passed but the guarantees drifted. The command fails and leaves the lock intact. Review the diff before accepting it with `--lock`. |
+| `incomplete` | `not checked` | Resolve the proof or tool failure before comparing guarantees. |
+| `not run` | `not checked` | Quick mode skipped both steps. |
+
 - **Claims** show provenance, method, host observations and Lean status separately. `tested` means the evaluator checked this claim on concrete calls. `not observed` also covers claims with no runtime evaluator, such as quantified proofs. `checked` refers to the logical model under its assumptions. Proofs and host checks can disagree; inspect the inputs, protocol and assumptions before changing either.
 - **Coverage** records successful calls, errors and peak observed instruction and memory use by entry. A partial summary, unsupported generator or missing success is a gap to review. These are neither branch coverage nor worst-case resource bounds. Fixture tests count as examples but don't supply production witnesses.
 - **Static review** lists possible effects and security questions. Use `soro analyze` for a compact summary or `soro audit` for details. Findings are advisory. `soro audit --lock` optionally saves `NAME.audit.lock`; both audit and unified runs fail if it drifts. Proof-only commands ignore it.
@@ -104,9 +113,21 @@ Open `target/verification/CONTRACT/report.html` from the working directory. `rep
 
 ### Interpret contract mutations
 
-`soro verify --deep` recompiles up to 24 single-site edits in source order. It can remove an authorization, check, write, deletion, renewal or event, or change selected arithmetic and comparison operators. It edits root function bodies before module expansion. Imported implementations and generated policy guards are outside that search. A pausable token can therefore have every sampled wrapper edit detected without testing any edit to the underlying token logic.
+Try `soro verify examples/openzeppelin/fungible_pausable/fungible_pausable.soro --deep --cases 6`. After module expansion, Soro takes turns selecting one edit from each available scope: root functions (`root`), imported implementations (`imported`) and generated checks at guarded boundaries (`policy_guard`). They share **24 attempts total**. `--cases` changes the replay inputs, not this limit. Compare `attempted` with `eligible` in `mutation_summary` and its `scopes` breakdown. If `truncated` is true, some eligible sites were never tried.
 
-Soro replays non-fixture examples, properties and generated histories against the original expectations. A failed assertion or violated handwritten requirement can expose a change, but so can a standard or an observation inferred from the original code, even without tests or a lock. A reviewed `.spec.lock` tracks drift separately. **The total detected is not a measure of authored test strength.** Inspect the reason for each detection. A survivor may indicate equivalent behavior or a missing check. Compilation failures and identical WASM are inconclusive.
+Each edit removes one `auth`, `emit`, `check`, `write`, `delete` or `extend` statement, or changes `+`, `-`, `<`, `>`, `==` or `!=` at the top of another statement's first argument. Soro does not search nested expressions, mutate external contracts or replay fixture tests.
+
+Soro replays examples, properties and generated histories against the original requirements before trying inferred observations. In `report.json`, inspect each `mutations` row's `scope`, `status`, `source` and `reason`:
+
+| Status | Source | Interpretation |
+| --- | --- | --- |
+| `detected` | `test` | A test caught the edit, for example through an assertion, invocation or mock expectation. |
+| `detected` | `spec` | A native condition failed on an example or generated call. This can include automatic token requirements as well as explicit `spec` clauses. |
+| `inferred_only` | `inferred` | Only an observation derived from the original program caught the edit. This can happen without any authored checks. |
+| `survived` | `null` | Replay found no difference that violated a check. Look for missing cases or equivalent behavior. |
+| `inconclusive` | `null` | No reliable verdict, for example because compilation failed, the WASM was identical or a property discarded all attempts. |
+
+`mutation_summary.inferred` counts inferred-only outcomes separately. Even if `mutation_summary.spec_lock` is `matched`, reviewing a baseline does not turn inference into an authored detection. Check `mutation_status` before interpreting an empty list: `not run` supplies no mutation evidence.
 
 These advisory results never update source or locks. [Compiler mutation tests](/verification/status/) instead edit the compiler and require specific regression tests to catch the changes.
 
