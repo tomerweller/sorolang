@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Soro compiler proof · Progress and review</title>
+<style>
+[hidden]{display:none!important}
+:root{--ink:#192f38;--dim:#52656d;--line:#dce4e4;--green:#006651;--blue:#274dc2;--gold:#855008}
+*{box-sizing:border-box}body{margin:0;background:#f6f8f7;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main,nav{max-width:1120px;margin:auto;padding:0 5%}header{background:#162f39;color:white}
+nav,.row,summary{display:flex;align-items:center;gap:16px;flex-wrap:wrap}nav{padding-block:17px;font-size:14px}
+nav strong{font:700 23px monospace;letter-spacing:-1px;margin-right:auto}nav a{color:#ebf5f1}
+a{color:var(--blue);text-underline-offset:3px;text-decoration-thickness:1px}
+h1,h2,h3,p{margin:0 0 .65em}h1{font-size:clamp(32px,5vw,54px);line-height:1.07;letter-spacing:-.05em}
+h2{letter-spacing:-.035em;font-size:27px}h3{font-size:17px}p,li{max-width:80ch}p:last-child{margin:0}
+section{margin:38px 0;scroll-margin-top:20px}.row{justify-content:space-between;margin-bottom:14px}
+.label,small,code,pre,.id{font:13px/1.55 ui-monospace,monospace}.label{font-weight:700;text-transform:uppercase;letter-spacing:.08em}
+.muted,small{color:var(--dim)}.lead{font-size:19px;max-width:68ch}.metrics,.pair{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:24px 0 12px}
+.pair{grid-template-columns:1fr 1fr}.card,details,.sheet{background:white;border:1px solid var(--line);border-radius:12px}
+.card{padding:20px}.metrics b{display:block;font-size:33px;line-height:1.2;letter-spacing:-.05em}
+.note{background:#fff1d6;color:#70420a;border-left:4px solid #d99c37;padding:14px 18px;border-radius:4px}
+.tag{display:inline-block;color:var(--dim);background:#edf1f2;font-size:12px;font-weight:700;border-radius:6px;padding:4px 9px;white-space:nowrap}
+.merged{color:var(--green);background:#e1f6ed}.review{color:var(--blue);background:#e9eeff}.work{color:var(--gold);background:#fff0d2}
+.sheet{overflow:hidden}table{width:100%;text-align:left;border-collapse:collapse;font-size:14px}
+th,td{padding:13px 16px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--dim);background:#eff3f3;font-size:13px}
+tr:last-child td{border-bottom:none}td:first-child{font-weight:650}td a{white-space:nowrap}
+summary{cursor:pointer;padding:17px 20px;font-weight:650;list-style:none}summary::-webkit-details-marker{display:none}
+summary:after{content:'+';color:var(--dim);font:22px monospace}details[open] summary:after{content:'−'}
+summary .tag{margin-left:auto}details{margin-bottom:8px}details>div{padding:0 24px 18px 59px}
+ul{margin:.5em 0 1em;padding-left:1.2em}li+li{margin-top:6px}
+button{color:var(--blue);background:white;border:1px solid var(--line);border-radius:7px;padding:8px 12px;font-weight:600;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:white}button:hover{border-color:var(--blue)}
+.id{color:var(--dim)}pre{background:#162f39;color:#e4f8ef;white-space:pre-wrap;overflow-wrap:anywhere;padding:18px;border-radius:10px}
+footer{border-top:1px solid var(--line);padding:22px 0 42px;font-size:14px}code{overflow-wrap:anywhere}
+@media(max-width:760px){.metrics{grid-template-columns:1fr 1fr}.pair{grid-template-columns:1fr}nav{gap:12px}nav strong{width:100%}
+summary{gap:8px;padding:14px}summary b{flex:1}details>div{padding:0 16px 14px}.card{padding:16px}
+thead{display:none}table,tbody,td,tr{display:block}tr{padding:12px 15px;border-bottom:1px solid var(--line)}td{border:none;padding:3px 0}td:first-child{font-size:16px}
+td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--dim)}}
+@media print{body{background:white;font-size:11pt}nav,button{display:none}details, tr,.card{break-inside:avoid}main{padding:0}section{margin:20px 0}a{color:inherit}}
+</style>
+<header><nav><strong>soro / proof log</strong><a href="#coverage">Coverage</a><a href="#plan">Plan</a><a href="#review">Pull requests</a><a href="#checks">Evidence</a></nav></header>
+<main>
+<section>
+<div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
+<small>Snapshot · <time datetime="2026-12-14T21:02Z">14 Dec 2026 · 21:02 UTC</time></small></div>
+<h1>Soro compiler proof</h1>
+<p class="lead">Lean checks selected translations from checked Soro programs to Soroban WASM. The proof for every supported program is still open.</p>
+<div class="metrics">
+<div class="card"><b id="merged">9</b>Merged PRs</div>
+<div class="card"><b id="pending">5</b>Awaiting review</div>
+<div class="card"><b>26 / 26</b>Local Lean tests · #39</div>
+<div class="card"><b>30</b>Target protocol</div>
+</div>
+<div class="note"><strong>Manual review required.</strong> Automatic merging is stopped. Hold all open compiler-proof PRs until the owner explicitly approves them, even when CI passes.</div>
+</section>
+<section>
+<div class="pair">
+<article class="card"><span class="tag merged">On main · through #34</span>
+<h2>What works today</h2>
+<p>Certified builds reject unsupported programs before writing WASM. Lean checks the emitted bytes, guards and selected arithmetic, plus a structured model of conditional host effects and rollback.</p>
+<p><strong>Bug found and fixed:</strong> a successful nested <code>check</code> could skip later writes in the generated Lean model. <a href="https://github.com/tomerweller/sorolang/pull/32">#32</a> fixed the generator. Regenerate affected models and rerun proofs.</p></article>
+<article class="card"><span class="tag work">In the workspace</span>
+<h2>Current work</h2>
+<p id="current">Decoding collection operations on <code>proof/collection-operations</code>. The Lean instruction reader compiles. The entry-model bridge and witness generator are unfinished.</p>
+<p id="next"><strong>Next:</strong> connect byte, vector and map calls to their entry models, test altered imports and exercise failing accesses. Then extend composition across functions, data types and effects.</p>
+</article></div>
+<p class="muted">Counts describe delivered changes and test runs. There is no defensible percentage for compiler-wide proof coverage yet.</p>
+</section>
+<section id="coverage">
+<h2>What the proof covers</h2>
+<div class="sheet"><table>
+<thead><tr><th>Area</th><th>On main</th><th>Awaiting review or still missing</th></tr></thead>
+<tbody>
+<tr><td>Program identity</td><td>Exact WASM equality, protocol metadata and generated entry definitions. Separate artifact and deployment checks.</td><td>#39 adds source, model and artifact digests and replay without lowering. The IR-to-model generator remains trusted.</td></tr>
+<tr><td>Binary reader</td><td>Section lengths, signed and unsigned immediates, types, imports, exports, locals and instructions for supported modules.</td><td>Full validation, instantiation, memory and unsupported sections. Contract XDR is re-encoded, not independently decoded.</td></tr>
+<tr><td>32-bit integers</td><td>Checked arithmetic, overflow and zero-divisor traps. Unsigned comparisons, branches, helper calls; signed two-input arithmetic trees.</td><td>#35 derives finite execution over decoded unsigned branches and calls. General mixed types and casts remain.</td></tr>
+<tr><td>Host effects</td><td>Selected authorization, storage, TTL, events, upgrades, lazy reads, early exits, child calls, attempted observations and rollback.</td><td>#36 reads effects and child arguments from decoded instructions. Object tables, general receipts and production-host refinement remain.</td></tr>
+<tr><td>Iteration</td><td>No general loop proof.</td><td>#37 covers a bounded <code>repeat</code> template with a two-argument unsigned callback. General folds and predicate-controlled loops remain.</td></tr>
+<tr><td>Wide integers</td><td>No general wide-integer proof.</td><td>#38 checks selected signed and unsigned 64-, 128- and 256-bit trees. Host conversions, allocation and arithmetic contracts need refinement.</td></tr>
+<tr><td>Other values</td><td>Selected address, symbol, hash, option and vector uses inside the host fragment.</td><td>Collections, arbitrary records, unions, tuples, nested options, generic values, serialization, cryptography and other builtins.</td></tr>
+<tr><td>End-to-end guarantee</td><td>Replayable per-artifact evidence in supported cases. Normal builds may emit unproved programs.</td><td>All successful compilations, all supported protocols, related environments, resource bounds and production execution.</td></tr>
+</tbody></table></div>
+</section>
+<section id="plan">
+<div class="row"><h2>Detailed plan</h2><button id="expand">Expand all</button></div>
+<p>Each section lists the work and its acceptance condition. A merged example establishes only the case described.</p>
+<details open><summary><span class="id">01</span><b>Define the claim and the trust boundary</b><span class="tag work">Partial</span></summary><div>
+<p>For every checked program and successful compilation, relate the same invocation, arguments, host state and environment. Require matching termination, results, errors, traps, observations and committed state.</p>
+<ul><li>Document the protocol, wire tags, host assumptions, sufficient resources and the difference between contract correctness and compilation correctness.</li>
+<li>Evaluate WasmCert-Rocq and WasmCert-Isabelle. The current Lean subset avoids a cross-prover bridge but needs a refinement proof.</li>
+<li>Define relations for malformed words, object identity, ledger state, call frames and child receipts. Separate developer assumptions from platform laws.</li></ul>
+<p><strong>Exit:</strong> a precise theorem statement with no successful-return-only loophole and every trusted component named.</p></div></details>
+<details><summary><span class="id">02</span><b>Demonstrate binary-to-model transfer</b><span class="tag merged">First cases proved</span></summary><div>
+<ul><li>Read actual addition and subtraction bytes, check tag 4, unpack both operands, and characterize overflow and underflow for every pair of raw words.</li>
+<li>Prove bounded execution and transfer to the rollback-aware entry model. Reject substituted operators and missing traps.</li>
+<li>Extend by induction to expression trees with lazy branches, calls, scratch locals and shared helpers.</li></ul>
+<p><strong>Exit met for the named fragments:</strong> replay the kernel-checked examples in #26 and #27. No general compiler theorem follows from them alone.</p></div></details>
+<details><summary><span class="id">03</span><b>Connect checked IR to the contract proof</b><span class="tag">Open</span></summary><div>
+<ul><li>Inventory every checked expression kind, statement, builtin, type and lowering optimization. Track support by combination, not just by opcode.</li>
+<li>Define typed IR evaluation, expression order, local scope, recursion restrictions, failure and host transitions independently of the model emitter.</li>
+<li>Bind the checked program and expanded dependencies to the exact model used by contract proofs. Prove generated definitions refine that evaluation.</li>
+<li>Make unsupported or unmodeled outcomes explicit and reject incomplete evidence.</li></ul>
+<p><strong>Exit:</strong> a proved correspondence between a checked IR value and its Lean entry semantics. The #32 regression illustrates why this is necessary.</p></div></details>
+<details><summary><span class="id">04</span><b>Decode and execute the emitted module</b><span class="tag work">Partial</span></summary><div>
+<ul><li>Require exact re-encoding and independent parsing of the same bytes. Check type resolution, exports, imports, code boundaries and protocol metadata.</li>
+<li>Derive stack and local behavior for arithmetic and argument guards. Track function indices, fresh frames, branch selection and trap propagation (#31, #35).</li>
+<li>Cover block labels, loops, return, unreachable, memory and data segments. Prove that malformed programs cannot be mistaken for runtime traps.</li>
+<li>Connect the subset rules to a trusted WASM execution semantics and host instantiation. Establish determinism or equivalent results for all allowed executions.</li></ul>
+<p><strong>Exit:</strong> the target in the transfer theorem is execution of the supplied bytes under the stated VM assumptions.</p></div></details>
+<details><summary><span class="id">05</span><b>Cover the ABI and every numeric representation</b><span class="tag work">Partial</span></summary><div>
+<ul><li>Prove signed and unsigned arithmetic, truncating division and remainder, guards, overflow, boxing and unboxing at each supported width.</li>
+<li>Account for immediate versus object representations, tag and length validation, discarded limbs, conversions and optimized paths.</li>
+<li>Add comparisons, bit operations, shifts, wrapping operations, fixed-point functions, casts and mixed-type terms.</li>
+<li>Check malformed arguments, return encoding and contract specifications, including metadata variations.</li></ul>
+<p><strong>Exit:</strong> every allowed value has a representation relation, and each lowering preserves it or fails as specified.</p></div></details>
+<details><summary><span class="id">06</span><b>Prove control flow, composition and termination</b><span class="tag work">Partial</span></summary><div>
+<ul><li>Validate all functions, public and private, including shared helpers, reordered declarations, local scopes and peephole transformations.</li>
+<li>Cover expression and statement branches, short-circuit logic, matches, early returns, lazy failure and nested control flow.</li>
+<li>Prove bounded iteration using a decreasing count and non-wrapping tagged index (#37). Extend to folds, repeat-while predicates and nested callbacks.</li>
+<li>State resource assumptions separately for stack depth, memory, host allocation and execution budget. Derive finite executions, including failures.</li></ul>
+<p><strong>Exit:</strong> every well-typed control path has a terminating corresponding target execution under explicit resource hypotheses.</p></div></details>
+<details><summary><span class="id">07</span><b>Refine host effects and transaction boundaries</b><span class="tag work">Partial</span></summary><div>
+<ul><li>Recover import names, arities, operands and effect ordering from the module. Compare addresses, scoped authorization, keys, values, durability, TTLs and event fields.</li>
+<li>Prove the correspondence for host reads, writes, deletes, authorization checks, upgrades, calls and deployment. Relate typed storage mirrors to actual cells.</li>
+<li>Distinguish successful children, contract rejections, invocation failures, unreadable results and aborts. Prove rollback at each frame and preserve attempted observations.</li>
+<li>Extend to ledger queries, token behavior, credentials, nested authorization and external response hooks. State the assumed cryptographic and external laws.</li></ul>
+<p><strong>Exit:</strong> identical observable effects and committed world on every outcome for related host environments.</p></div></details>
+<details open><summary><span class="id">08</span><b>Cover collections, schemas and builtins</b><span class="tag work">In progress</span></summary><div>
+<ul><li>Decode byte, vector and map imports. Check argument order, indexing, slices, updates, empty values, hashing and malformed results against the model.</li>
+<li>Handle records, tuple projections, unions, enums, maps, options, nested structures, pattern matching and raw values.</li>
+<li>Account for data segments and temporary memory in record and vector construction. Prove key ordering and scratch isolation.</li>
+<li>Connect wire conversions, XDR, signatures, hashes and remaining platform builtins to explicit import specifications.</li></ul>
+<p><strong>Exit:</strong> an exhaustive checked-IR inventory has no unsupported primitive or unsupported composition.</p></div></details>
+<details><summary><span class="id">09</span><b>Make evidence independently replayable</b><span class="tag review">In review</span></summary><div>
+<ul><li>Use Rust for untrusted witness generation. Require Lean to check the complete file, decoded module and entry theorem. Reject unexpected axioms.</li>
+<li>Bind the source, expanded model, bytes and protocol. Reconstruct the certificate without invoking WASM lowering and compare it before replay (#39).</li>
+<li>Report contract proofs, translation evidence and deployment identity independently. Never count a matching hash as a proof.</li>
+<li>Pin checker inputs and test wrong sources, protocols, substituted theorem text, altered calls, reordered effects and malformed bytes.</li></ul>
+<p><strong>Exit:</strong> an independent reviewer can replay the exact claim without trusting a supplied proof file to define its own success criteria.</p></div></details>
+<details><summary><span class="id">10</span><b>Establish the compiler-wide theorem and close #25</b><span class="tag">Open</span></summary><div>
+<ul><li>Prove validator soundness and require successful validation on every compilation path claimed by the theorem. Account for library, CLI and verification entry points.</li>
+<li>Cover all supported programs and protocols, including protocol 28, or document a separately approved change of scope. Do not silently restrict the theorem to passing examples.</li>
+<li>Run CI across the supported corpus, regression mutations, differential execution, protocol replay, theorem replay and axiom audits.</li>
+<li>Publish the theorem, reproducible checker, evidence inventory, limitations and residual trust assumptions. Obtain manual review before merging.</li></ul>
+<p><strong>Exit:</strong> a reviewer can establish that the proved contract guarantee transfers to the actual deployed artifact under the documented assumptions. Only then close the issue.</p></div></details>
+</section>
+<section id="review">
+<div class="row"><h2>Pull requests</h2><div id="filters"><button aria-pressed="true" data-filter="all">All</button> <button aria-pressed="false" data-filter="open">Review queue</button> <button aria-pressed="false" data-filter="merged">Merged</button></div></div>
+<p class="muted">Review in ascending order. Each open change builds on the preceding one. Links show live checks and diffs on GitHub.</p>
+<div class="sheet"><table><thead><tr><th>PR</th><th>Result</th><th>Status</th><th>CI snapshot</th></tr></thead><tbody id="changes"></tbody></table></div>
+</section>
+<section id="checks">
+<h2>Evidence and reproduction</h2>
+<div class="pair">
+<article class="card"><h3>Last completed local run · #39</h3>
+<p>Commit <code>2108651</code>. Formatting, Clippy with warnings denied, the locked Rust suite, <code>lean/check.py</code>, all 26 opt-in Lean tests and the docs check and build passed.</p>
+<p>Negative tests include changed arithmetic, omitted guards, changed storage keys, reordered effects, redirected calls, swapped arguments, changed source bytes and unrelated certificate text.</p></article>
+<article class="card"><h3>Reading the results</h3>
+<p><strong>Contract:</strong> a property holds in the generated model under its assumptions.</p>
+<p><strong>Translation:</strong> a checked theorem relates that model to a particular compilation within a stated semantics.</p>
+<p><strong>Identity:</strong> supplied or deployed bytes match the artifact. This alone says nothing about behavior.</p></article></div>
+<p>With Lean 4.36.0, Rust and Python 3 available, run from the repository root. The last command requires the branch for #39 or a revision that includes it.</p>
+<pre>cargo build --locked
+python3 lean/check.py
+cargo test --locked --test lean -- --ignored
+target/debug/soro build examples/counter/counter.soro --prove-translation --out target/counter.wasm
+lean -DwarningAsError=true target/counter.wasm.lean
+target/debug/soro check-translation examples/counter/counter.soro --artifact target/counter.wasm</pre>
+<p><a href="https://github.com/tomerweller/sorolang/blob/main/correctness/translation.md">Proof scope on main ↗</a> · <a href="https://github.com/tomerweller/sorolang/blob/main/spec/verification.md">Model semantics ↗</a> · <a href="https://github.com/tomerweller/sorolang/actions">GitHub Actions ↗</a></p>
+</section>
+<footer>Maintained snapshot for <a href="https://github.com/tomerweller/sorolang/issues/25">tomerweller/sorolang #25</a>. Updated at work checkpoints. <a href="#">Back to top ↑</a></footer>
+</main>
+<script>
+const changes=[
+ [26,"Raw WASM proofs for addition and subtraction","Merged"],
+ [27,"Expression induction and replayable certified builds","Merged"],
+ [28,"Ordered host effects, errors and rollback","Merged"],
+ [29,"Local data flow and arithmetic across effects","Merged"],
+ [30,"Module linking and per-function claims","Merged"],
+ [31,"Independent binary reader and guard execution","Merged"],
+ [32,"Fix skipped writes after nested checks","Merged"],
+ [33,"Conditional effects, early exits and recoverable calls","Merged"],
+ [34,"Signed i32 arithmetic over decoded bodies","Merged"],
+ [35,"Decoded control flow and private call frames","Review","Passed"],
+ [36,"Effect operands and child arguments from actual imports","Review","Passed"],
+ [37,"Bounded repeat and callback traps","Review","Running"],
+ [38,"Wide arithmetic helpers and host conversions","Review","Running"],
+ [39,"Replay supplied source, WASM and certificate","Draft","Running"]
+];
+const rows=document.querySelector("#changes");
+for(const [n,title,status,ci="Passed"] of changes){
+ const row=rows.insertRow(), merged=status==="Merged";
+ row.dataset.filter=merged?"merged":"open";
+ row.insertCell().innerHTML=`<a href="https://github.com/tomerweller/sorolang/pull/${n}">#${n} ↗</a>`;
+ row.insertCell().textContent=title;
+ row.insertCell().innerHTML=`<span class="tag ${merged?"merged":"review"}">${status}</span>`;
+ const check=row.insertCell();check.dataset.title="CI";check.textContent=ci;
+}
+const total=changes.filter(c=>c[2]==="Merged").length;
+document.querySelector("#merged").textContent=total;
+document.querySelector("#pending").textContent=changes.length-total;
+const filters=document.querySelectorAll("[data-filter][aria-pressed]");
+for(const button of filters)button.onclick=()=>{
+ for(const b of filters)b.setAttribute("aria-pressed",b===button);
+ for(const row of rows.rows)row.hidden=button.dataset.filter!=="all"&&row.dataset.filter!==button.dataset.filter;
+};
+const panels=[...document.querySelectorAll("details")],expand=document.querySelector("#expand");
+function update(){expand.textContent=panels.every(p=>p.open)?"Collapse all":"Expand all"}
+expand.onclick=()=>{const open=!panels.every(p=>p.open);for(const panel of panels)panel.open=open;update()};
+for(const panel of panels)panel.ontoggle=update;
+let saved;
+onbeforeprint=()=>{saved=panels.map(p=>p.open);panels.forEach(p=>p.open=true);rows.querySelectorAll("tr").forEach(r=>r.hidden=false)};
+onafterprint=()=>{panels.forEach((p,i)=>p.open=saved[i]);document.querySelector('[aria-pressed="true"]').click()};
+for(const row of document.querySelectorAll("#coverage tbody tr")){
+ row.cells[1].dataset.title="On main";row.cells[2].dataset.title="Remaining";
+}
+</script>
+</html>
