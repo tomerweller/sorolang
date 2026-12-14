@@ -1,8 +1,30 @@
 # Checking arithmetic WASM against the entry model
 
-`soro verify` checks a translation theorem for these two protocol-30 programs.
-The source matcher trims surrounding whitespace. Even a different local name
-or internal line break puts a program outside this fragment.
+`soro build --prove-translation` requires a Lean proof before writing WASM.
+It emits a sibling `.wasm.lean` certificate and fails if the program is
+outside coverage. This checks compilation, not a user-specified invariant.
+`soro verify` checks the same fragment alongside the contract proofs, but
+allows programs outside coverage and reports `not established` for them.
+
+The expression checker works from protocol-30 checked IR. It covers one
+public entry and private helpers with two `u32` parameters and a `u32`
+result each. Bodies consist of a single return expression with parameters,
+constants, `+`, `-`, `*`, `/`, `%`, private calls and `if` expressions
+testing two such expressions with `==`, `!=`, `<`, `>`, `<=` or `>=`.
+The checker excludes modules, storage, events, error declarations and
+documentation metadata. Names must be Soroban symbols. For example:
+
+```text
+contract Distance {
+    fn diff(x: u32, y: u32) -> u32 { return x - y }
+    pub fn distance(a: u32, b: u32) -> u32 {
+        return if a >= b { diff(a, b) } else { diff(b, a) }
+    }
+}
+```
+
+For these two exact sources (ignoring surrounding whitespace), `soro verify`
+also has a separate template screen and uses a raw byte interpreter:
 
 ```text
 contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }
@@ -17,14 +39,15 @@ With Lean 4.36.0, Python 3 and Rust on `PATH`, run from the repository root:
 cargo build --locked
 mkdir -p target/calc
 echo 'contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }' > target/calc/main.soro
-target/debug/soro build target/calc/main.soro --out target/calc/add.wasm
+target/debug/soro build target/calc/main.soro --prove-translation --out target/calc/add.wasm
+lean -DwarningAsError=true target/calc/add.wasm.lean
 target/debug/soro verify target/calc/main.soro --artifact target/calc/add.wasm
 hash=$(sha256sum target/calc/add.wasm | cut -d' ' -f1)
 lean -DwarningAsError=true "target/verification/Arithmetic/calc-$hash.lean"
 ```
 
-The last command checks the self-contained certificate without running Soro.
-For independent review, compare `CalcCertificate.bytes` with the file (e.g.
+Both `lean` commands replay self-contained certificates without running Soro.
+For independent review, compare `ExprCertificate.wasm` or `CalcCertificate.bytes` with the file (e.g.
 `python3 -c 'print(list(open("target/calc/add.wasm","rb").read()))'`), check
 the operation and entry definition, and compare the semantics and theorem
 statements with the sources below. A filename alone authenticates nothing.
@@ -35,11 +58,36 @@ In `target/verification/Arithmetic/report.json`, `proof` describes the contract
 claims. `artifacts.semantic_equivalence` describes the translation proof;
 `artifacts.certificate` names the file on success. `artifact` and `deployment`
 under `artifacts` record separate identity checks. `--quick` only runs the
-template screen for these programs. Other programs and protocol 28 have no
+template screen for the two exact sources. Protocol 28 has no
 translation theorem. A missing or failed proof for a recognized program
 fails full verification. `soro build` does not require a proof.
 
-## What Lean establishes
+## What Lean establishes for expressions
+
+[WasmExpr.expression](../lean/WasmExpr.lean) proves by structural induction
+that evaluating the lowered stack code for **any expression** either pushes
+the encoded IR result above an arbitrary initial stack or traps exactly on
+IR failure. Both branches and each private call are covered. Division and
+remainder trap on zero. Overflow and underflow trap even in nested operands.
+An invalid target stack or unresolved call has a separate outcome.
+
+The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
+
+* `binary` supplies a structured decoding witness. Lean re-encodes it and
+  checks equality to every emitted byte, including section lengths, signed
+  constants, local declarations, export and function indices, helpers and
+  XDR metadata. Each private call carries a finite execution tree; the link
+  check matches its callee to the bytes at the actual function index. The
+  export rejects malformed argument tags.
+* `transfer` also proves that the generated entry has the same success or
+  arithmetic failure for every initial state and both inputs. On failure
+  `step` rolls back to the initial state. On success only the call frame
+  changes. Since these modules have no host imports there are no ledger
+  effects. The target semantics uses structured blocks for argument checks,
+  scratch-local arithmetic, comparisons and calls. Their correspondence to
+  the WASM instruction sequences is trusted.
+
+## Additional raw interpreter for the two exact sources
 
 1. [WasmCalc.preservation](../lean/WasmCalc.lean) assumes byte equality with
    the module for the selected operation. The [certificate](../lean/CalcCertificate.lean.in)
@@ -72,7 +120,7 @@ assumes the protocol-30 host instantiates the checked module, dispatches
 `calc` with the same words, implements these instructions and provides
 enough budget. The interpreter bound is not a Soroban fee estimate.
 No cryptographic facts, external behavior or developer assumptions are
-needed for these two functions.
+needed for this arithmetic fragment.
 
 [WasmCert-Rocq](https://github.com/WasmCert/WasmCert-Coq) provides a broader
 WASM 2.0 semantics with interpreter and instantiation soundness results.
@@ -90,5 +138,5 @@ Compare ordered authorization trees, event and call traces (including failed
 children), resulting storage, TTLs and upgrades, distinguishing attempted
 effects from committed state after rollback. External responses must be
 coupled on matching requests; developer-selected assumptions must hold
-separately. These obligations, general control flow, helpers and other ABI
+separately. These obligations, general control flow, arbitrary helpers and other ABI
 types remain open in [#25](https://github.com/tomerweller/sorolang/issues/25).

@@ -41,6 +41,23 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn certified_build_fails_closed_before_writing_output() {
+    let project = Project::new("uncertified", ID);
+    for args in [vec![], vec!["--protocol", "28"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&project.0)
+            .args(["build", "--prove-translation"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("translation proof"));
+        assert!(!project.0.join("main.wasm").exists());
+        assert!(!project.0.join("main.wasm.lean").exists());
+    }
+}
+
+#[test]
 fn reads_use_the_state_after_the_index_is_evaluated() {
     let src = r#"contract Example {
         persistent x[Address]: u32

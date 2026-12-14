@@ -1,0 +1,135 @@
+open Soro Soro_@CONTRACT@ WasmExpr
+namespace ExprCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+def liftValue : Option U → SoroM Int
+  | none => throw .arithmetic
+  | some n => pure n.val
+
+def operate (op : Op) (x y : Int) : SoroM Int := do
+  match op with
+  | .add => checked 32 false (x + y)
+  | .sub => checked 32 false (x - y)
+  | .mul => checked 32 false (x * y)
+  | .div => checked 32 false (← quotient x y)
+  | .rem => checked 32 false (x - (← quotient x y) * y)
+
+def cmp (c : Cmp) (x y : Int) : Bool :=
+  match c with
+  | .eq => x == y
+  | .ne => x != y
+  | .lt => decide (x < y)
+  | .le => decide (x ≤ y)
+  | .gt => decide (x > y)
+  | .ge => decide (x ≥ y)
+
+def model (x y : Int) : Expr → SoroM Int
+  | .first => pure x
+  | .second => pure y
+  | .lit n => pure n.val
+  | .bin op l r => do operate op (← model x y l) (← model x y r)
+  | .applyFn _ l r body => do model (← model x y l) (← model x y r) body
+  | .branch c l r yes no => do
+    let a ← model x y l
+    let b ← model x y r
+    chooseM (cmp c a b) (model x y yes) (model x y no)
+
+theorem checked_eq (n : Int) : checked 32 false n = liftValue (narrow n) := by
+  by_cases h : 0 ≤ n ∧ n < 2^32
+  · have hr : inRange 32 false n = true := decide_eq_true h
+    simp only [checked, hr, narrow, dite_eq_left h, liftValue, Int.toNat_of_nonneg h.1]
+    rfl
+  · have hr : inRange 32 false n = false := decide_eq_false h
+    simp only [checked, hr, narrow, dite_eq_right h, liftValue]
+    rfl
+
+theorem calc_eq (op : Op) (a b : U) :
+    operate op a.val b.val = liftValue (arith op a b) := by
+  cases op <;> simp only [operate, arith]
+  · exact checked_eq _
+  · exact checked_eq _
+  · exact checked_eq _
+  all_goals
+    by_cases h : b.val = 0
+    · simp only [h]; rfl
+    · have hn : (↑b.val == (0 : Int)) = false := by simp [h]
+      simp only [quotient, hn, Bool.false_eq_true, ↓reduceIte, pure_bind,
+        ite_eq_right h, ← Int.ofNat_tdiv, checked_eq]
+      all_goals
+        rw [Nat.mod_eq_sub_div_mul, Int.ofNat_sub (Nat.div_mul_le_self _ _), Int.natCast_mul]
+
+theorem cmp_eq (c : Cmp) (a b : Nat) : cmp c a b = test c a b := by
+  cases c <;> simp [cmp, test, bne]
+  all_goals
+    apply Bool.eq_iff_iff.mpr
+    simp
+    omega
+
+theorem model_eq (x y : U) (e : Expr) :
+    model x.val y.val e = liftValue (eval x y e) := by
+  induction e generalizing x y with
+  | first | second | lit => rfl
+  | bin op l r il ir =>
+    simp only [model, eval, il, ir]
+    cases eval x y l <;> cases eval x y r <;>
+      simp only [liftValue, pure_bind, Option.bind_eq_bind, Option.bind_some,
+        Option.bind_none, calc_eq] <;> rfl
+  | applyFn j l r body il ir ib =>
+    simp only [model, eval, il, ir]
+    cases eval x y l <;> cases eval x y r <;>
+      simp only [liftValue, pure_bind, Option.bind_eq_bind, Option.bind_some,
+        Option.bind_none, ib] <;> rfl
+  | branch c l r yes no il ir iy ino =>
+    simp only [model, eval, il, ir, iy, ino]
+    cases eval x y l <;> cases eval x y r <;>
+      simp only [liftValue, pure_bind, Option.bind_eq_bind, Option.bind_some,
+        Option.bind_none, cmp_eq, chooseM] <;> try rfl
+    split <;> rfl
+
+@DEFINITIONS@
+def program : Expr := @EXPR@
+def preceding : List Expr := @BEFORE@
+def following : List Expr := @AFTER@
+def helpers : List Op := @HELPERS@
+def wasm : WasmExpr.Bytes := @BYTES@
+def exportName : WasmExpr.Bytes := @EXPORT@
+def argA : WasmExpr.Bytes := @ARG_A@
+def argB : WasmExpr.Bytes := @ARG_B@
+
+theorem binary : Preserves wasm exportName argA argB program :=
+  preservation _ _ _ _ helpers preceding following _ (by decide +kernel) (by decide +kernel)
+
+def frame (s : State) (a b : Int) : State :=
+  {s with
+    entry := "@FUNCTION@"
+    scope := [.number "u32" a, .number "u32" b]
+    pending := []
+    active := if s.ancestors.isEmpty then [] else s.active}
+
+theorem body (x y : Int) : f_@FUNCTION@ x y = model x y program := by
+  set_option linter.unusedSimpArgs false in
+    simp only [@UNFOLD@, program, model, operate, cmp, bind_assoc, pure_bind, bind_pure] <;> rfl
+
+theorem transfer :
+    ∃ m : WasmExpr.Module, wasm = m.binary exportName argA argB ∧
+      m.linked m.locals m.code = true ∧
+      ∀ (s : State) (x y : U),
+        (step (entry_@FUNCTION@ x.val y.val) s, invoke m.hs m.code (pack x.val) (pack y.val)) =
+          match eval x y program with
+          | none => ((.error .arithmetic, s), .trap)
+          | some n => ((.ok (↑n.val : Int), frame s x.val y.val), .ok [pack n.val]) := by
+  obtain ⟨m, cert, links, run, _⟩ := binary
+  refine ⟨m, cert, links, ?_⟩
+  intro s x y
+  have valid (v : U) : inRange 32 false v.val = true := by
+    simp [inRange]; omega
+  rw [run, entry_@FUNCTION@]
+  simp only [valid, Bool.not_true, Bool.false_eq_true, ↓reduceIte, body, model_eq]
+  cases eval x y program <;> rfl
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end ExprCertificate

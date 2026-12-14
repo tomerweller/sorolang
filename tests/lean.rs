@@ -82,6 +82,46 @@ fn arithmetic_certificates_bind_the_compiled_module() {
 }
 
 #[test]
+#[ignore = "requires Lean 4"]
+fn certified_build_checks_branch_targets_and_private_calls() {
+    let root = std::env::temp_dir().join(format!("soro-expr-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let src = r#"contract Math {
+        fn reduce(x: u32, y: u32) -> u32 { return (x % y) + 1 }
+        pub fn price(qty: u32, fee: u32) -> u32 {
+            return if qty >= fee { reduce(qty - fee, fee) } else { scale(qty, fee) }
+        }
+        fn scale(x: u32, y: u32) -> u32 { return (x * y) / (x + 4294967295) }
+    }"#;
+    std::fs::write(root.join("main.soro"), src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .args(["build", "--prove-translation"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let mut wasm = std::fs::read(root.join("main.wasm")).unwrap();
+    assert_eq!(wasm, soro::compile(src).unwrap());
+    let proof = std::fs::read_to_string(root.join("main.wasm.lean")).unwrap();
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    assert!(proof.contains(&literal));
+    // Redirect reduce to scale: same WASM signature, different behavior.
+    let at = wasm.windows(3).position(|b| b == [16, 0, 5]).unwrap();
+    wasm[at + 1] = 2;
+    wasmparser::Validator::new().validate_all(&wasm).unwrap();
+    let tampered = proof.replace(&literal, &format!("def wasm : WasmExpr.Bytes := {wasm:?}"));
+    std::fs::write(root.join("Redirected.lean"), tampered).unwrap();
+    let replay = Command::new("lean")
+        .current_dir(&root)
+        .arg("Redirected.lean")
+        .output()
+        .unwrap();
+    assert!(!replay.status.success());
+    assert!(String::from_utf8_lossy(&replay.stdout).contains("decide"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 #[ignore = "requires Lean 4 and Python 3"]
 fn guards_and_upgrade_authority_are_checked_independently() {
     let root = std::env::temp_dir().join(format!("soro-policy-{}", std::process::id()));
