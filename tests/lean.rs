@@ -249,6 +249,48 @@ fn host_certificate_links_all_exports_and_local_calls() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn decoded_host_calls_recover_argument_order_and_imports() {
+    let src = r#"contract Forward {
+        interface Peer { fn quote(x: u32, y: u32) -> u32 }
+        pub fn fetch(to: Address, a: u32, b: u32) -> Option<u32> {
+            auth to
+            return try call Peer(to).quote(a, b)
+        }
+    }"#;
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (_, mut proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let swapped = soro::compile(&src.replace(".quote(a, b)", ".quote(b, a)")).unwrap();
+    // Exercise only the independent body reader on a different valid file.
+    // No re-encoding or expected-module equality can reject this mutation.
+    proof += &format!(
+        r#"
+open HostCertificate WasmHost
+example : ((WasmDecode.parse {swapped:?}).bind fun m =>
+    decodeBody m entries HostCertificate.helpers 0) =
+    some (Export0.flow, .optionalChild "quote" [.slot 2, .slot 1]) := by decide +kernel
+"#
+    );
+    let mut lean = Command::new("lean")
+        .arg("--stdin")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    lean.stdin
+        .take()
+        .unwrap()
+        .write_all(proof.as_bytes())
+        .unwrap();
+    let result = lean.wait_with_output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn host_certificate_checks_child_receipts_and_upgrades() {
     for src in [
         r#"contract Queries {

@@ -92,20 +92,6 @@ def emitRequest : Request → List Instr
   | .host h args => args.flatMap argument ++ [.call h, .drop]
   | .guard cmp err a b => [.load a, .load b, .guard cmp err]
 
--- Independently run the operand stack up to each effectful import. The
--- return word of these imports is discarded, never fed to another call.
-def trace : List Instr → List Arg → Option (List Request)
-  | [], [] => some []
-  | .load a :: c, s => trace c (.scalar a :: s)
-  | .call .empty :: c, s => trace c (.vector [] :: s)
-  | .call .append :: c, .scalar v :: .vector vs :: s => trace c (.vector (vs ++ [v]) :: s)
-  | .call h :: .drop :: c, s =>
-    if h = .empty ∨ h = .append ∨ s.length < arity h then none
-    else (.host h (s.take (arity h)).reverse :: ·) <$> trace c (s.drop (arity h))
-  | .guard cmp err :: c, .scalar b :: .scalar a :: s =>
-    (.guard cmp err a b :: ·) <$> trace c s
-  | _, _ => none
-
 inductive Value where
   | who | hash | num (n : Num) | sym (s : String)
   deriving DecidableEq
@@ -197,9 +183,6 @@ def decode (hash : Bool) (dict : List String) : Request → Option Effect
   | .host .upgrade [.scalar .argument] => if hash then some .upgrade else none
   | .guard c err a b => do return .guard c err (← decodeNum hash a) (← decodeNum hash b)
   | _ => none
-
-def schedule (hash : Bool) (dict : List String) (code : List Instr) : Option (List Effect) := do
-  (← trace code []).mapM (decode hash dict)
 
 inductive Term where
   | num (n : Num)
@@ -328,32 +311,6 @@ def recoverTerm (readers : Readers) (hash : Bool) (hs : List Op) (live : List Na
   guard (dest == j)
   return (dest,v)
 
--- Both arms allocate disjoint scratch ranges. Only locals saved before
--- the branch are in scope at the join.
-def decodeFlow (readers : Readers) (hash : Bool) (hs : List Op) :
-    Nat → List Nat → Flow → Option (Nat × List Nat × Flow)
-  | i, live, .done => some (i,live,.done)
-  | i, live, .actions es rest => do
-    let actions ← schedule hash (symbols es) (effectCode es)
-    let (j,ls,r) ← decodeFlow readers hash hs i live rest
-    return (j,ls,.actions actions r)
-  | i, live, .save dest t rest => do
-    let (j,v) ← recoverTerm readers hash hs live i t
-    guard (j == dest)
-    let (k,ls,r) ← decodeFlow readers hash hs (j+1) (j::live) rest
-    return (k,ls,.save j v r)
-  | i, live, .early t => do
-    let (j,v) ← recoverTerm readers hash hs live i t
-    return (j,live,.early v)
-  | i, live, .branch cmp a b hasElse yes no rest => do
-    let (j,x) ← recoverTerm readers hash hs live i a
-    let (k,y) ← recoverTerm readers hash hs live j b
-    let (u,_,t) ← decodeFlow readers hash hs k live yes
-    let (v,_,f) ← decodeFlow readers hash hs u live no
-    guard (hasElse || f == .done)
-    let (w,ls,r) ← decodeFlow readers hash hs v live rest
-    return (w,ls,.branch cmp x y hasElse t f r)
-
 def bindings (hs : List Op) : Nat → Flow → Nat × List Instr
   | i, .done => (i, [])
   | i, .actions es rest =>
@@ -481,14 +438,6 @@ def Flow.returns : Flow → Bool
   | .save _ _ r | .actions _ r => r.returns
   | .branch _ _ _ _ t f r => (t.returns && f.returns) || r.returns
 
-def decodeBody (entries : List Entry) (hs : List Op) (e : Entry) : Option (Flow × Exit) := do
-  let slots := numericSlots e.params.length e.address e.hash
-  let (i,live,flow) ← decodeFlow (readers entries) e.hash hs e.params.length slots e.flow
-  if e.ret == .unreachableTail then guard flow.returns
-  let .result t := e.ret | some (flow,e.ret)
-  let (_,v) ← recoverTerm (readers entries) e.hash hs live i t
-  return (flow,.result v)
-
 def Entry.spec (e : Entry) : Bytes :=
   let result : Bytes := match e.ret with
     | .unit => [0,0,0,0]
@@ -599,5 +548,167 @@ def decoded (entries : List Entry) (hs : List Op) : WasmDecode.Module :=
   let code := bodies.map fun (n,program) =>
     (n, program.flatMap (ops imports entries.length) ++ [(11,0)])
   ⟨bindings,arities,exports,code ++ hs.map helperBody⟩
+
+-- Resolve call immediates against the names and arities in the input file.
+def resolveImport (binding : WasmDecode.Import) : Option Import := do
+  let ([m],[f],a) := binding | none
+  [.auth,.scoped,.write,.remove,.extend,.instanceTTL,.event,.upgrade,.empty,
+    .append,.has,.get,.invoke,.tryInvoke,.length,.fail].find? fun h =>
+      signature h == (m,f,a)
+
+def comparisonAt : UInt8 → Option Cmp
+  | 81 => some .eq | 82 => some .ne | 84 => some .lt
+  | 86 => some .gt | 88 => some .le | 90 => some .ge
+  | _ => none
+
+structure Context where
+  imports : List Import
+  entries : List Entry
+  hs : List Op
+  address : Bool
+  hash : Bool
+
+-- The instruction count is a decreasing bound, not a host budget.
+-- Dispatch on decoded opcodes, consume exactly the import's arguments
+-- and require the result of an effectful call to be dropped.
+def requests (ctx : Context) (live : List Nat) :
+    Nat → Ops → List Arg → Option (List Request)
+  | _, [], [] => some []
+  | fuel+1, (32,i)::c, s => do
+    let a ← if ctx.address && i == 0 then some Atom.principal
+      else if ctx.hash && i == 1 then some .argument
+      else if live.contains i then some (.slot i) else none
+    requests ctx live fuel c (.scalar a :: s)
+  | fuel+1, (66,w)::c, s => requests ctx live fuel c (.scalar (.word w)::s)
+  | fuel+1, (16,i)::c, s => do
+    let h ← ctx.imports[i]?
+    match h with
+    | .empty => requests ctx live fuel c (.vector []::s)
+    | .append =>
+      let .scalar v :: .vector vs :: tail := s | none
+      requests ctx live fuel c (.vector (vs ++ [v])::tail)
+    | _ =>
+      let (26,0)::rest := c | none
+      guard (arity h ≤ s.length)
+      return .host h (s.take (arity h)).reverse :: (← requests ctx live fuel rest (s.drop (arity h)))
+  | fuel+1, (op,0)::(69,0)::(4,64)::c, .scalar b::.scalar a::s => do
+    let cmp ← comparisonAt op
+    let (err,c) ← match c with
+      | (0,0)::(11,0)::rest => some (none,rest)
+      | (66,w)::(16,j)::(0,0)::(11,0)::rest => do
+        guard (ctx.imports[j]? == some .fail && w % 2^32 == 3)
+        some (some (w / 2^32),rest)
+      | _ => none
+    return .guard cmp err a b :: (← requests ctx live fuel c s)
+  | _, _, _ => none
+
+def expandTee : WasmDecode.Instruction → Ops
+  | (34,i) => [(33,i),(32,i)]
+  | op => [op]
+
+def Context.project (ctx : Context) (xs : List Instr) : Ops :=
+  ((xs.flatMap fun instr => match instr with
+    | .readBlock j k => readBlock j k
+    | _ => [instr]).flatMap (ops ctx.imports ctx.entries.length)).flatMap expandTee
+
+def consume (expected code : Ops) : Option Ops := do
+  guard (code.take expected.length == expected)
+  return code.drop expected.length
+
+def readTerm (ctx : Context) (live : List Nat) (i : Nat) (t : Term) (code : Ops) :
+    Option (Nat × Term × Ops) := do
+  let (j,v) ← recoverTerm (readers ctx.entries) ctx.hash ctx.hs live i t
+  let rest ← consume (ctx.project (lowerTerm ctx.hs i t).2) code
+  return (j,v,rest)
+
+-- Both arms allocate disjoint scratch ranges. Only locals saved before
+-- the branch are in scope at the join.
+def decodeFlow (ctx : Context) :
+    Nat → List Nat → Flow → Ops → Option (Nat × List Nat × Flow × Ops)
+  | i, live, .done, c => some (i,live,.done,c)
+  | i, live, .actions es rest, c => do
+    let len := (ctx.project (effectCode es)).length
+    let calls ← requests ctx live len (c.take len) []
+    let actions ← calls.mapM (decode ctx.hash (symbols es))
+    let (j,ls,r,c) ← decodeFlow ctx i live rest (c.drop len)
+    return (j,ls,.actions actions r,c)
+  | i, live, .save dest t rest, c => do
+    let (j,v,(33,d)::c) ← readTerm ctx live i t c | none
+    guard (j == dest && d == j)
+    let (k,ls,r,c) ← decodeFlow ctx (j+1) (j::live) rest c
+    return (k,ls,.save d v r,c)
+  | i, live, .early t, c => do
+    let (j,v,(15,0)::c) ← readTerm ctx live i t c | none
+    return (j,live,.early v,c)
+  | i, live, .branch _ a b hasElse yes no rest, c => do
+    let (j,x,c) ← readTerm ctx live i a c
+    let (k,y,(op,0)::(4,64)::c) ← readTerm ctx live j b c | none
+    let cmp ← comparisonAt op
+    let (u,_,t,c) ← decodeFlow ctx k live yes c
+    let c ← if hasElse then consume [(5,0)] c else some c
+    let (v,_,f,(11,0)::c) ← decodeFlow ctx u live no c | none
+    guard (hasElse || f == .done)
+    let (w,ls,r,c) ← decodeFlow ctx v live rest c
+    return (w,ls,.branch cmp x y hasElse t f r,c)
+
+def readChildArgs (ctx : Context) (live : List Nat) :
+    Ops → Option (List Num × Import × Ops)
+  | (32,i)::(16,j)::rest => do
+    guard (live.contains i && ctx.imports[j]? == some .append)
+    let (args,h,c) ← readChildArgs ctx live rest
+    return (.slot i::args,h,c)
+  | (66,w)::(16,j)::rest => do
+    guard (ctx.imports[j]? == some .append)
+    let v ← decodeNum ctx.hash (.word w)
+    let (args,h,c) ← readChildArgs ctx live rest
+    return (v::args,h,c)
+  | (16,j)::rest => do return ([],← ctx.imports[j]?,rest)
+  | _ => none
+
+def readChild (ctx : Context) (live : List Nat) (method : String) (i : Nat)
+    (code : Ops) : Option Exit := do
+  let (32,0)::(66,w)::(16,j)::rest := code | none
+  guard (ctx.address && symbol method == w && ctx.imports[j]? == some .empty)
+  let (args,h,c) ← readChildArgs ctx live rest
+  let (33,d)::(32,v)::c := c | none
+  guard (d == i && v == i)
+  let check : Ops := [(167,0),(65,4),(71,0),(4,64),(0,0),(11,0),(32,i)]
+  match h with
+  | .invoke =>
+    guard (c == check ++ [(11,0)])
+    return .child method args
+  | .tryInvoke =>
+    let rest ← consume ([(66,255),(131,0),(66,3),(81,0),(4,126),(66,2),(5,0),(32,i)]
+      ++ check ++ [(11,0)]) c
+    match rest with
+    | [(11,0)] => some (.optionalChild method args)
+    | [(66,2),(82,0),(173,0),(11,0)] => some (.childSucceeded method args)
+    | _ => none
+  | _ => none
+
+def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
+    (index : Nat) : Option (Flow × Exit) := do
+  let e ← entries[index]?
+  let imports ← m.imports.mapM resolveImport
+  let ctx : Context := ⟨imports,entries,hs,e.address,e.hash⟩
+  let (locals,raw) ← m.bodies[index]?
+  let n := e.params.length
+  guard (m.arities[index]? == some n)
+  if e.exported then guard (m.exports.contains (e.name,imports.length + index))
+  let start := if e.exported then guards n e.address e.hash else []
+  let c ← consume (ctx.project start) (raw.flatMap expandTee)
+  let (i,live,flow,c) ← decodeFlow ctx n (numericSlots n e.address e.hash) e.flow c
+  match e.ret with
+  | .child method _ | .optionalChild method _ | .childSucceeded method _ =>
+    guard (n + locals == i+1)
+    return (flow,← readChild ctx live method i c)
+  | .result t =>
+    let (k,v,[(11,0)]) ← readTerm ctx live i t c | none
+    guard (n + locals == k)
+    return (flow,.result v)
+  | .unit | .unreachableTail =>
+    guard (n + locals == i && c == [(66,2),(11,0)])
+    if e.ret == .unreachableTail then guard flow.returns
+    return (flow,e.ret)
 
 end WasmHost

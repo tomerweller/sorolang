@@ -184,9 +184,15 @@ each function; a single unsupported function prevents certification.
 
 [WasmHost](../lean/WasmHost.lean) encodes a structured instruction witness
 and checks the entire module, including compact import names, signatures,
-call indices, guards, key encodings and error codes. A symbolic stack
-interpreter reconstructs import operands, including vectors, in order.
-It rejects malformed effect sequences. The control-flow tree keeps
+call indices, guards, key encodings and error codes. `decodeBody` starts
+at the parsed function index. It resolves the module's actual import names
+and arities and expands `local.tee` into a save and reload. The witness
+supplies block boundaries, the shape of terms and symbol preimages.
+`requests` runs a symbolic stack over the decoded effect instructions,
+including vector construction, and recovers the ordered import operands.
+`readChild` extracts the method word, argument order, call kind and
+result-handling path from the decoded tail.
+The control-flow tree keeps
 branch-local slots out of scope at the join. Execution visits only the
 selected arm and stops at a return or the first failure.
 

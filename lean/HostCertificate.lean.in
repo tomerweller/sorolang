@@ -154,8 +154,9 @@ def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
     pure v.isSome
   | .unit => pure ()
 
-theorem decoded :
-    decodeBody entries helpers descriptor = some (flow,exitBlock) := by decide +kernel
+def readBody := (WasmDecode.parse wasm).bind fun m => decodeBody m entries helpers @INDEX@
+
+theorem decoded : readBody = some (flow,exitBlock) := by decide +kernel
 
 def execute @BINDERS@ : SoroM @RESULT@ := do
   @BEGIN_PUBLIC@
@@ -166,7 +167,7 @@ def execute @BINDERS@ : SoroM @RESULT@ := do
     pending := []
     active := if s.ancestors.isEmpty then [] else s.active}
   @END_PUBLIC@
-  let some (body,_) := decodeBody entries helpers descriptor | throw .decode
+  let some (body,_) := readBody | throw .decode
   runFlow @EARLY@ @INPUTS@ body (fun p => returning p exitBlock)
 
 theorem actions @BINDERS@ :
@@ -182,7 +183,7 @@ theorem actions @BINDERS@ :
 -- Both the committed state and attempted observations matter on failure.
 def Agrees : Prop :=
     entries[@INDEX@]? = some descriptor ∧
-    decodeBody entries helpers descriptor = some (flow,exitBlock) ∧
+    readBody = some (flow,exitBlock) ∧
     ∀ (s : State) @BINDERS@,
       step (@SOURCE@ @ARGS@) s = step (execute @ARGS@) s ∧
       SoroM.attempted (@SOURCE@ @ARGS@) s = SoroM.attempted (execute @ARGS@) s ∧
