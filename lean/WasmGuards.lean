@@ -14,10 +14,13 @@ abbrev GuardSlot := Nat × GuardKind
 
 def guardSlots (e : Entry) : List GuardSlot :=
   if !e.exported then [] else
-    (List.range (if e.hash then hashSlot e.params.length else e.params.length)).map fun i =>
-      (i, if e.address && i == 0 then .object 77
-          else if e.bytes && i == 0 then .object 72
-          else if e.boolean && i == 0 then .boolean else .u32)
+    (e.params.takeWhile (fun p => match p.2 with | .fixed _ => false | _ => true)).zipIdx.map
+      fun ((_,ty),i) => (i, match ty with
+        | .address => .object 77
+        | .bytes => .object 72
+        | .values => .object 75
+        | .boolean => .boolean
+        | _ => .u32)
 
 def guardCode : GuardSlot → Ops
   | (i,.object tag) => [(32,i),(66,255),(131,0),(66,tag),(82,0),(4,64),(0,0),(11,0)]

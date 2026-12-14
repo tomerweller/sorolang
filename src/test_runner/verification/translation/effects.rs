@@ -614,40 +614,51 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let mut hash = "[]";
     let mut data = "[]";
     let mut flag = "false";
+    let mut params = Vec::new();
+    let deploy = f.output == "Address"
+        && f.params
+            .iter()
+            .map(|p| p.1.as_str())
+            .eq(["Bytes32", "Bytes32", "Vec<Val>"]);
     for (i, (name, ty)) in f.params.iter().enumerate() {
         let x = format!("x{i}");
-        let t = match (i, ty.as_str()) {
+        let (t, abi) = match (i, ty.as_str()) {
             (0, "bool") => {
                 flag = "x0";
                 scope.push(format!(".boolean {x}"));
-                "Bool"
+                ("Bool", ".boolean")
             }
             (0, "Bytes") => {
                 data = "x0";
                 scope.push(format!(".bytes \"Bytes\" {x}"));
-                "Soro.Bytes"
+                ("Soro.Bytes", ".bytes")
             }
             (0, "Address") => {
                 who = "x0";
                 scope.push(format!(".text \"Address\" {x}"));
-                "Address"
+                ("Address", ".address")
             }
-            (0 | 1, "Bytes32") if i == 1 || f.params.len() == 1 => {
-                hash = if i == 0 { "x0" } else { "x1" };
+            (0 | 1, "Bytes32") if i == 1 || f.params.len() == 1 || deploy => {
+                hash = if i == 0 || deploy { "x0" } else { "x1" };
                 guards.push(format!("if {x}.length != 32 then throw .decode"));
                 scope.push(format!(".bytes \"Bytes\" {x}"));
-                "Soro.Bytes"
+                ("Soro.Bytes", ".fixed 32")
+            }
+            (2, "Vec<Val>") if deploy => {
+                scope.push(format!(".vector ({x}.map (fun item => item))"));
+                ("List Val", ".values")
             }
             (_, "u32") => {
                 guards.push(format!("if !(inRange 32 false {x}) then throw .decode"));
                 scope.push(format!(".number \"u32\" {x}"));
                 write!(locals, "if i = {i} then {x} else ").ok()?;
                 entry.locals.insert(name.clone(), i);
-                "Int"
+                ("Int", ".u32")
             }
             _ => return None,
         };
         binders.push(format!("({x} : {t})"));
+        params.push(format!("({:?},{abi})", name.as_bytes()));
         args.push(x);
     }
     let mut next = f.params.len();
@@ -656,7 +667,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let (ret, result, early) = match f.output.as_str() {
         "void" => (None, "Unit", "(fun _ => throw .decode)"),
         "u32" if body.last()?.op == "$end" => (None, "Int", "pure"),
-        "u32" | "Option<u32>" | "bool" => {
+        "u32" | "Option<u32>" | "bool" | "Address" => {
             let (last, stmts) = body.split_last()?;
             let [ret] = last.args.as_slice() else {
                 return None;
@@ -667,6 +678,8 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             body = stmts;
             match f.output.as_str() {
                 "u32" => (Some(ret), "Int", "pure"),
+                "Address" if deploy => (Some(ret), "Address", "(fun _ => throw .decode)"),
+                "Address" => return None,
                 "Option<u32>" => (Some(ret), "(Option Int)", "(fun _ => throw .decode)"),
                 _ => (Some(ret), "Bool", "(fun _ => throw .decode)"),
             }
@@ -678,13 +691,43 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
         return None;
     }
     let exit = match ret {
+        Some(e) if deploy => {
+            let [h, s, v] = e.args.as_slice() else {
+                return None;
+            };
+            if e.kind() != Kind::Builtin(crate::ir::Op::Deploy)
+                || v.kind() != Kind::Value
+                || v.op != f.params[2].0
+            {
+                return None;
+            }
+            let slot = |a: &Expr| {
+                (a.kind() == Kind::Value)
+                    .then(|| f.params[..2].iter().position(|p| a.op == p.0))
+                    .flatten()
+            };
+            format!(".deploy {} {}", slot(h)?, slot(s)?)
+        }
         Some(e) => entry.exit(e, &mut child)?,
         None if f.output == "void" => ".unit".into(),
         None => ".unreachableTail".into(),
     };
-    let params = f.params.iter().map(|p| p.0.as_bytes()).collect::<Vec<_>>();
+    let extra = if deploy {
+        "salt := x1, constructorArgs := x2, "
+    } else {
+        ""
+    };
+    let deployment = if deploy {
+        r#"do
+    let fixed := fun i : Nat => if i == 0 then p.hash else p.salt
+    let args := p.constructorArgs
+    ordinary (← dispatch "@host::deploy" [.bytes "Bytes" (fixed h),.bytes "Bytes" (fixed s),.vector (args.map (fun item => item))]
+      (fun t => t.hooks.host_host__deploy_Bytes32_Bytes32_Vec_Val_ t.toHostState (fixed h) (fixed s) args))"#
+    } else {
+        "throw .decode"
+    };
     let inputs = format!(
-        "{{flag := {flag}, data := {data}, who := {who}, hash := {hash}, locals := fun i => {locals}0}}"
+        "{{{extra}flag := {flag}, data := {data}, who := {who}, hash := {hash}, locals := fun i => {locals}0}}"
     );
     let (before, rest) = template.split_once("@BEGIN_PUBLIC@")?;
     let (header, after) = rest.split_once("@END_PUBLIC@")?;
@@ -707,13 +750,10 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
                 "@DOC@",
                 &format!("{:?}", c.doc(&format!("fn {}", f.name)).to_vec()),
             )
-            .replace("@PARAMS@", &format!("{params:?}"))
+            .replace("@PARAMS@", &format!("[{}]", params.join(", ")))
+            .replace("@DEPLOY@", deployment)
             .replace("@BINDERS@", &binders.join(" "))
             .replace("@ARGS@", &args.join(" "))
-            .replace("@ADDRESS@", if who == "x0" { "true" } else { "false" })
-            .replace("@HASH@", if hash != "[]" { "true" } else { "false" })
-            .replace("@HAS_BYTES@", if data == "x0" { "true" } else { "false" })
-            .replace("@BOOLEAN@", if flag == "x0" { "true" } else { "false" })
             .replace("@RESULT@", result)
             .replace("@GUARD@", &guards.join("\n  "))
             .replace("@SCOPE@", &format!("[{}]", scope.join(", ")))

@@ -5,6 +5,8 @@ set_option maxRecDepth 8192
 set_option linter.unusedVariables false
 
 structure Inputs where
+  salt : Soro.Bytes := []
+  constructorArgs : List Val := []
   flag : Bool
   data : Soro.Bytes
   who : Address
@@ -198,6 +200,7 @@ def wasm : WasmExpr.Bytes := @BYTES@
 def errorTable : List (WasmExpr.Bytes × Nat) := @ERRORS@
 def eventTable : List WasmHost.SingleEvent := @EVENTS@
 def ResultType : WasmHost.Exit → Type
+  | .deploy .. => Address
   | .unit => Unit
   | .optionalChild .. => Option Int
   | .childSucceeded .. | .boolRead .. => Bool
@@ -206,9 +209,9 @@ def ResultType : WasmHost.Exit → Type
 @BEGIN_ENTRY@
 namespace Export@INDEX@
 def flow : Flow := @FLOW@
-def params : List WasmExpr.Bytes := @PARAMS@
+def params : List (WasmExpr.Bytes × WasmHost.Param) := @PARAMS@
 def exitBlock : WasmHost.Exit := @EXIT@
-def descriptor : WasmHost.Entry := ⟨@EXPORT@, @DOC@, @PUBLIC@, params, @ADDRESS@, @HASH@, @HAS_BYTES@, @BOOLEAN@, flow, exitBlock⟩
+def descriptor : WasmHost.Entry := ⟨@EXPORT@, @DOC@, @PUBLIC@, params, flow, exitBlock⟩
 end Export@INDEX@
 @BEGIN_PROOF@
 namespace Export@INDEX@
@@ -217,6 +220,7 @@ def child (p : Inputs) (method : String) (args : List WasmHost.Num) (kind : Stri
     SoroM (Reply Int) := @CHILD@
 
 def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
+  | .deploy h s => @DEPLOY@
   | .boolRead k d => readFlag p k d
   | .result t => term p t
   | .unreachableTail => throw .decode

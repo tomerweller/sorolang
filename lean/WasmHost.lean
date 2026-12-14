@@ -7,11 +7,14 @@ namespace WasmHost
 open WasmExpr
 
 inductive Import where
+  | current | deploy
   | auth | scoped | write | remove | extend | instanceTTL | event | upgrade
   | empty | append | has | get | invoke | tryInvoke | length | byteAt | fail
   deriving DecidableEq
 
 def signature : Import → UInt8 × UInt8 × Nat
+  | .current     => (120,55,0)
+  | .deploy      => (108,101,4)
   | .auth        => (97,48,1)
   | .scoped      => (97,95,2)
   | .write       => (108,95,3)
@@ -217,6 +220,7 @@ inductive Term where
   deriving DecidableEq
 
 inductive Exit where
+  | deploy (hash salt : Nat)
   | boolRead (k : Cell) (fallback : Bool)
   | result (t : Term)
   | child (method : String) (args : List Num)
@@ -230,18 +234,19 @@ def validateU32 : Bytes := [167,65,4,71,4,64,0,11]
 
 -- Unboxed address handles are related to the same logical principal
 -- through the host object table. Length checking for Bytes32 is a host call.
-def hashSlot (count : Nat) := min 1 (count - 1)
+inductive Param where
+  | u32 | address | bytes | boolean | values | fixed (size : Nat)
+  deriving DecidableEq
 
-def numericSlots (count : Nat) (address hash : Bool) : List Nat :=
-  (List.range count).filter fun i => !(address && i == 0 || hash && i == hashSlot count)
-
-def guards (count : Nat) (address hash bytes boolean : Bool) : List Instr :=
-  (List.range count).flatMap fun i =>
-    if address && i == 0 then [.load .principal, .checkTag 77]
-    else if bytes && i == 0 then [.loadBytes, .checkTag 72]
-    else if boolean && i == 0 then [.load (.slot 0), .checkBool]
-    else if hash && i == hashSlot count then [.load (.slot i), .call .length, .load (.word (pack 32)), .checkLength]
-    else [.load (.slot i), .checkU32]
+def guards (params : List (Bytes × Param)) : List Instr :=
+  params.zipIdx.flatMap fun ((_,ty),i) =>
+    .load (.slot i) :: match ty with
+      | .address => [.checkTag 77]
+      | .bytes => [.checkTag 72]
+      | .boolean => [.checkBool]
+      | .values => [.checkTag 75]
+      | .fixed n => [.call .length, .load (.word (pack n)), .checkLength]
+      | .u32 => [.checkU32]
 
 -- Fixed return blocks: has/get with a lazy fallback, or an ordinary
 -- child call. The success arm checks the returned u32 tag in both cases.
@@ -475,13 +480,12 @@ structure Entry where
   name : Bytes
   doc : Bytes
   exported : Bool
-  params : List Bytes
-  address : Bool
-  hash : Bool
-  bytes : Bool
-  boolean : Bool
+  params : List (Bytes × Param)
   flow : Flow
   ret : Exit
+
+def Entry.first (e : Entry) (t : Param) := e.params.head?.map Prod.snd == some t
+def Entry.hashSlot (e : Entry) := e.params.findIdx fun p => p.2 == .fixed 32
 
 -- A local call runs the body without resetting the current invocation.
 -- Recover a summary only from the body at the actual function index.
@@ -489,7 +493,7 @@ def readers (entries : List Entry) : Readers := fun j => do
   let e ← entries[j]?
   guard (e.params.length == 1 && e.flow == .done)
   let .result t := e.ret | none
-  return (e.address,t)
+  return (e.first .address,t)
 
 def Flow.returns : Flow → Bool
   | .done => false
@@ -516,17 +520,20 @@ def SingleEvent.spec (e : SingleEvent) : Bytes :=
 
 def Entry.spec (e : Entry) : Bytes :=
   let result : Bytes := match e.ret with
+    | .deploy .. => [0,0,0,1,0,0,0,19]
     | .unit => [0,0,0,0]
     | .optionalChild .. => [0,0,0,1,0,0,3,232,0,0,0,4]
     | .childSucceeded .. | .boolRead .. => [0,0,0,1,0,0,0,1]
     | _ => [0,0,0,1,0,0,0,4]
   be32 0 ++ docBytes e.doc ++ xdrName e.name ++ be32 e.params.length ++
-    (e.params.zipIdx.flatMap fun (p,i) =>
-      [0,0,0,0] ++ xdrName p ++
-        if e.address && i == 0 then [0,0,0,19]
-        else if e.bytes && i == 0 then [0,0,0,14]
-        else if e.boolean && i == 0 then [0,0,0,1]
-        else if e.hash && i == hashSlot e.params.length then [0,0,3,238,0,0,0,32] else [0,0,0,4]) ++ result
+    (e.params.flatMap fun (p,t) =>
+      [0,0,0,0] ++ xdrName p ++ match t with
+        | .address => [0,0,0,19]
+        | .bytes => [0,0,0,14]
+        | .boolean => [0,0,0,1]
+        | .fixed n => [0,0,3,238] ++ be32 n
+        | .values => [0,0,3,234,0,0,0,0]
+        | .u32 => [0,0,0,4]) ++ result
 
 def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent) : Bytes :=
   [0,30,17,99,111,110,116,114,97,99,116,101,110,118,109,101,116,97,118,48,
@@ -542,6 +549,7 @@ def attemptedChild (i : Nat) (method : String) (args : List Num) : List Instr :=
     .otherwise, .load (.slot i), .checkU32, .load (.slot i), .endIf]
 
 def finish (hs : List Op) (i : Nat) : Exit → Nat × List Instr
+  | .deploy h s => (i,[.call .current,.load (.slot h),.load (.slot s),.load (.slot 2),.call .deploy])
   | .boolRead k d => (i+2,readBlock i k .checkBool ++ [.load (.word d.toNat),.endIf])
   | .unit | .unreachableTail => (i, [.load (.word 2)])
   | .result t => lowerTerm hs i t
@@ -554,10 +562,10 @@ def Entry.body (hs : List Op) (e : Entry) : Nat × List Instr :=
   let count := e.params.length
   let (i, init) := bindings hs count e.flow
   let (endSlot, tail) := finish hs i e.ret
-  let start := if e.exported then guards count e.address e.hash e.bytes e.boolean else []
+  let start := if e.exported then guards e.params else []
   let program := (init ++ tail).flatMap fun instr => match instr with
     | .readBlock j k => readBlock j k
-    | .load .argument => [.load (.slot (hashSlot count))]
+    | .load .argument => [.load (.slot e.hashSlot)]
     | _ => [instr]
   (endSlot - count, fuse (start ++ program))
 
@@ -636,7 +644,7 @@ def decoded (entries : List Entry) (hs : List Op) : WasmDecode.Module :=
 def resolveImport (binding : WasmDecode.Import) : Option Import := do
   let ([m],[f],a) := binding | none
   [.auth,.scoped,.write,.remove,.extend,.instanceTTL,.event,.upgrade,.empty,
-    .append,.has,.get,.invoke,.tryInvoke,.length,.byteAt,.fail].find? fun h =>
+    .append,.has,.get,.invoke,.tryInvoke,.length,.byteAt,.fail,.current,.deploy].find? fun h =>
       signature h == (m,f,a)
 
 def comparisonAt : UInt8 → Option Cmp
@@ -888,15 +896,22 @@ def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
     (index : Nat) : Option (Flow × Exit) := do
   let e ← entries[index]?
   let imports ← m.imports.mapM resolveImport
-  let ctx : Context := ⟨imports,entries,hs,e.address,e.hash,e.bytes,e.boolean,hashSlot e.params.length⟩
+  let ctx : Context := ⟨imports,entries,hs,e.first .address,decide (e.hashSlot < e.params.length),
+    e.first .bytes,e.first .boolean,e.hashSlot⟩
   let (locals,raw) ← m.bodies[index]?
   let n := e.params.length
   guard (m.arities[index]? == some n)
   if e.exported then guard (m.exports.contains (e.name,imports.length + index))
-  let start := if e.exported then guards n e.address e.hash e.bytes e.boolean else []
+  let start := if e.exported then guards e.params else []
   let c ← consume (ctx.project start) (raw.flatMap expandTee)
-  let (i,live,flow,c) ← decodeFlow ctx n (numericSlots n (e.address || e.bytes || e.boolean) e.hash) e.flow c
+  let numeric := e.params.zipIdx.filterMap fun ((_,t),i) => if t == .u32 then some i else none
+  let (i,live,flow,c) ← decodeFlow ctx n numeric e.flow c
   match e.ret with
+  | .deploy .. =>
+    let [(16,self),(32,h),(32,s),(32,2),(16,create),(11,0)] := c | none
+    guard (n + locals == i && e.params.map Prod.snd == [.fixed 32,.fixed 32,.values] &&
+      h < 2 && s < 2 && imports[self]? == some .current && imports[create]? == some .deploy)
+    return (flow,.deploy h s)
   | .boolRead k _ =>
     let [(66,key),(33,a),(32,b),(66,d),(16,has),(167,0),(4,126),
          (32,x),(66,d'),(16,get),(33,y),(32,z),(66,1),(86,0),(4,64),(0,0),(11,0),

@@ -678,6 +678,22 @@ example : ((WasmDecode.parse {swapped:?}).bind fun m =>
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn deployment_distinguishes_hash_and_salt() {
+    let src = include_str!("../examples/deployer/deployer.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let swapped =
+        soro::compile(&src.replace("deploy(wasm_hash, salt,", "deploy(salt, wasm_hash,")).unwrap();
+    assert_ne!(wasm, swapped);
+    reject_modified_module(
+        &proof,
+        &format!("def wasm : WasmExpr.Bytes := {wasm:?}"),
+        &swapped,
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn stored_authority_binds_owner_and_migration_fallback() {
     let src = include_str!("../examples/upgrade/new_contract.soro");
     let source = soro::Source::new(src, std::path::Path::new("."));

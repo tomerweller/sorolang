@@ -355,6 +355,15 @@ The `upgrade` examples exercise this path, including a one-argument
 hash length check and the host upgrade request. Their certificates
 apply to each version separately; the host model supplies the code
 registry and the authorization decision.
+
+For `examples/deployer/deployer.soro` the parameter list records both
+`Bytes32` arguments and a `Vec<Val>` separately. The decoder resolves the
+current-contract and deployment imports, recovers the hash and salt
+local indices in order, and checks that the constructor arguments come
+from the vector slot. The entry theorem compares the deployment request,
+returned address, errors, attempted observations and committed world
+for every modeled host reply. The host supplies the current identity,
+address derivation and constructor execution.
 `let` bindings can combine `read_or`, earlier locals, parameters and literals
 using checked `u32` arithmetic. Effects can occur between bindings.
 For a first `Bytes` argument, `len` and `byte_at` compose with arithmetic
