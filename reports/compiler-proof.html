@@ -81,6 +81,32 @@ td[data-title]:before{content:attr(data-title) ": ";font-weight:650;color:var(--
 <tr><td>End-to-end guarantee</td><td>Replayable per-artifact evidence in supported cases. Normal builds may emit unproved programs.</td><td>All successful compilations, all supported protocols, related environments, resource bounds and production execution.</td></tr>
 </tbody></table></div>
 </section>
+<section id="inventory">
+<h2>Checked IR inventory</h2>
+<p>The compiler declares 17 expression kinds and 109 named operations, plus indexed tuple projection. This inventory tracks which operations have a dedicated certificate path. Even those paths accept only the forms described above.</p>
+<details><summary><span class="id">IR</span><b>Expression kinds and composition gaps</b></summary><div>
+<p><strong>Numeric and control:</strong> <code>Value, Checked, Compare, Branch, LocalCall</code>. Cover mixed representations, nested effects, all argument lists and cross-module calls.</p>
+<p><strong>State and failure:</strong> <code>Read, Default, Require, Fail, Call, TryCall</code>. Generalize keys, storage types, child receipts, failures and transaction boundaries.</p>
+<p><strong>Other expressions:</strong> <code>Builtin, Construct, Field, Variant, Match, Logic</code>. Cover primitive calls, schemas, bindings, exhaustiveness and short-circuit evaluation. Check all combinations inside statements, not just isolated expressions.</p>
+<p>Source: <a href="https://github.com/tomerweller/sorolang/blob/6ba1804/src/ir.rs">checked expression kinds</a> and <a href="https://github.com/tomerweller/sorolang/blob/6ba1804/src/ir/signatures.rs">operation registry</a>.</p>
+</div></details>
+<details><summary><span class="id">Ops</span><b>Named operations by proof status</b></summary><div id="operations">
+<h3>Selected forms on main</h3>
+<p><code>host::upgrade is_some</code></p>
+<h3>Selected forms under review</h3>
+<p><code>repeat byte_at concat contains empty_bytes empty_map empty_vec erase get index_of keccak256 keys len prepend push put remove set_byte sha256 slice vec_set</code></p>
+<h3>Nested defaults</h3>
+<p><code>lookup</code></p>
+<h3>Remaining numeric operations</h3>
+<p><code>as_u128 as_i128 as_u256 as_i256 narrow_u128 narrow_i128 as_u64 as_i64 as_i32 as_u32 bit_and bit_xor bit_not bit_or fixed leading_zeros mul_div mul_rem plus_seconds shift_right shift_left shl256 shr256 sqrt wide wrapping_add</code></p>
+<h3>Remaining data operations and iteration</h3>
+<p><code>base64url32 bytes decode fold from_be from_xdr hex is_bool is_i128 is_map none optional present repeat_while reverse some to_be to_xdr unit unwrap utf8 values vec void_val</code></p>
+<h3>Remaining host, identity and ledger operations</h3>
+<p><code>address authorize_calls delegate_auth delegated_signers host::deploy deployed_address contract_id invoke log muxed_id strkey ledger_timestamp network_id self ledger_sequence max_live_until_ledger</code></p>
+<h3>Remaining cryptographic operations</h3>
+<p><code>bls_hash_g2 bls_mds3 bls_pairing bls_rounds3 bn_diag4 bn_fr_add bn_fr_inv bn_fr_mul bn_fr_sub bn_pairing bn_rounds4 g1_add g1_mul g1_neg poseidon poseidon2 verify_ed25519 verify_ml_dsa_65 verify_secp256r1</code></p>
+</div></details>
+</section>
 <section id="plan">
 <div class="row"><h2>Detailed plan</h2><button id="expand">Expand all</button></div>
 <p>Each section lists the work and its acceptance condition. A merged example establishes only the case described.</p>
