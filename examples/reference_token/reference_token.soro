@@ -60,9 +60,6 @@ contract ReferenceToken {
         write owner = new_admin
         emit SetAdmin(admin, new_admin)
     }
-    pub view fn get_allowance(from: Address, spender: Address) -> Option<AllowanceValue> {
-        return optional(approvals[AllowanceDataKey(from: from, spender: spender)])
-    }
     fn extend_grant(key: AllowanceDataKey, expiry: u32) {
         let live = expiry - ledger_sequence
         extend approvals[key](threshold: live, to: live)

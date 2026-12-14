@@ -317,6 +317,15 @@ def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
     print(f"SIZE {case} {a} {b}", flush=True)
     # Private package tests expose individual helpers by name. Expand only
     # the disposable fixture source, after measuring the production binary.
+    if case == "token":
+        # Mirror the SDK's #[cfg(test)] accessor only for the upstream test client.
+        src.write_text(src.read_text().rstrip().removesuffix("}") + """
+    pub view fn get_allowance(from: Address, spender: Address) -> Option<AllowanceValue> {
+        return optional(approvals[AllowanceDataKey(from: from, spender: spender)])
+    }
+}
+""")
+        run(ROOT / "target/debug/soro", "build", src)
     if name.startswith("openzeppelin/"):
         def inline(match):
             # Preserve sibling references when moving members to the fixture.
