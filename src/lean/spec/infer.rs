@@ -5,6 +5,7 @@ use crate::ir::integer;
 
 #[derive(Clone)]
 struct Value {
+    term: Term,
     lean: String,
     text: String,
     origin: Origin,
@@ -23,6 +24,7 @@ enum Origin {
 impl Value {
     fn new(lean: String, text: String) -> Self {
         Self {
+            term: Term::Literal(text.clone()),
             lean,
             text,
             origin: Origin::Other,
@@ -34,6 +36,7 @@ type Env = BTreeMap<String, Value>;
 
 #[derive(Default)]
 struct Summary {
+    runtime: BTreeMap<usize, Observation>,
     facts: Vec<(String, String)>,
     auth: Vec<String>,
     write: Option<String>,
@@ -43,6 +46,44 @@ struct Summary {
     external: bool,
     stored: Option<(usize, String, String, String)>,
     monotone: bool,
+}
+
+// Keep executable observations attached to the same facts as the proof
+// statements. Never parse lock notation or evaluate a lock as input.
+#[derive(Clone)]
+pub(crate) enum Observation {
+    Upgrade,
+    TokenEvent(usize, usize, bool),
+    Allowance(String),
+    Predicate(Term),
+    Fits(String, Term),
+    Store(String, Vec<Term>, Term),
+    Present(Term),
+    Auth(Term, Option<Vec<(String, Term)>>),
+    Events(usize),
+    Unchanged(String, Option<Term>),
+}
+
+pub(crate) fn observations(ir: &Typed) -> BTreeMap<String, Vec<(String, Observation)>> {
+    let c = &ir.contract;
+    c.functions
+        .iter()
+        .filter(|f| f.public)
+        .map(|f| {
+            let mut checks = profiles::select(ir, f)
+                .map(|p| p.observations)
+                .unwrap_or_default();
+            if let Some(summary) = summarize(c, f) {
+                checks.extend(
+                    summary
+                        .runtime
+                        .into_iter()
+                        .map(|(i, check)| (format!("ensures {}", summary.facts[i].0), check)),
+                );
+            }
+            (f.name.clone(), checks)
+        })
+        .collect()
 }
 
 impl Summary {
@@ -59,6 +100,7 @@ impl Summary {
             Kind::Value if integer(typ(e)) => {
                 let n = op.trim_end_matches(typ(e));
                 Value {
+                    term: Term::Literal(n.into()),
                     lean: format!("({n} : Int)"),
                     text: n.into(),
                     origin: if n.starts_with('-') {
@@ -71,7 +113,10 @@ impl Summary {
             Kind::Value if matches!(op, "true" | "false") => Value::new(op.into(), op.into()),
             Kind::Logic if op == "!" => {
                 let x = self.expr(c, env, &args[0])?;
-                Value::new(format!("(!{})", x.lean), format!("!{}", x.text))
+                Value {
+                    term: Term::Unary("!".into(), Box::new(x.term)),
+                    ..Value::new(format!("(!{})", x.lean), format!("!{}", x.text))
+                }
             }
             Kind::Require if self.write.is_none() && typ(e) == "Address" => {
                 let key = &args[0];
@@ -79,12 +124,24 @@ impl Summary {
                 if c.storage.get(field)?.class == 0 {
                     return None;
                 }
-                let (access, label, _) = self.location(c, env, field, &key.args)?;
+                let (access, label, k) = self.location(c, env, field, &key.args)?;
+                let term = Term::Read {
+                    old: true,
+                    name: field.into(),
+                    getter: None,
+                    keys: k.into_iter().map(|v| v.term).collect(),
+                    default: None,
+                };
+                self.runtime
+                    .insert(self.facts.len(), Observation::Present(term.clone()));
                 self.fact(
                     format!("old(present({label}))"),
                     format!("({access}).isSome = true"),
                 );
-                Value::new(format!("(({access}).getD \"\")"), format!("old({label})"))
+                Value {
+                    term,
+                    ..Value::new(format!("(({access}).getD \"\")"), format!("old({label})"))
+                }
             }
             Kind::Default if self.write.is_none() => {
                 let key = &args[0];
@@ -92,9 +149,16 @@ impl Summary {
                 if c.storage.get(field)?.class == 0 {
                     return None;
                 }
-                let (access, label, _) = self.location(c, env, field, &key.args)?;
+                let (access, label, k) = self.location(c, env, field, &key.args)?;
                 let d = self.expr(c, env, &args[1])?;
                 Value {
+                    term: Term::Read {
+                        old: true,
+                        name: field.into(),
+                        getter: None,
+                        keys: k.into_iter().map(|v| v.term).collect(),
+                        default: Some(Box::new(d.term)),
+                    },
                     lean: format!("(({access}).getD {})", d.lean),
                     text: format!("old(read_or({label}, {}))", d.text),
                     origin: if d.text == "0" {
@@ -111,11 +175,14 @@ impl Summary {
                 let y = self.expr(c, env, &args[1])?;
                 let mut lean = format!("({} {op} {})", x.lean, y.lean);
                 let text = format!("({} {op} {})", x.text, y.text);
+                let term = Term::Binary(op.into(), Box::new(x.term), Box::new(y.term));
                 if matches!(op, "<" | ">" | "<=" | ">=") {
                     lean = format!("(decide {lean})");
                 }
                 if e.kind() == Kind::Checked {
                     let t = typ(e);
+                    self.runtime
+                        .insert(self.facts.len(), Observation::Fits(t.into(), term.clone()));
                     self.fact(
                         format!("fits({t}, {text})"),
                         format!("inRange {} {} {lean} = true", &t[1..], t.starts_with('i')),
@@ -130,7 +197,12 @@ impl Summary {
                     }
                     _ => Origin::Other,
                 };
-                Value { lean, text, origin }
+                Value {
+                    lean,
+                    text,
+                    origin,
+                    term,
+                }
             }
             Kind::LocalCall => {
                 let f = c.functions.iter().find(|f| f.name == op[1..])?;
@@ -192,17 +264,21 @@ impl Summary {
                 "return" => return self.expr(c, &env, &a[0]),
                 "check" => {
                     let x = self.expr(c, &env, &a[0])?;
+                    self.runtime
+                        .insert(self.facts.len(), Observation::Predicate(x.term));
                     self.fact(x.text, format!("{} = true", x.lean));
                 }
                 "auth" => {
                     let who = self.expr(c, &env, &a[0])?;
                     let mut scope = vec![];
                     let mut labels = vec![];
+                    let mut terms = vec![];
                     if n == "scoped" {
                         for e in &a[1..] {
                             let x = self.expr(c, &env, e)?;
                             scope.push(observe(c, typ(e), &x.lean));
                             labels.push(x.text);
+                            terms.push((typ(e).to_string(), x.term));
                         }
                     }
                     let scope = if n == "scoped" {
@@ -215,6 +291,10 @@ impl Summary {
                     } else {
                         "invocation".into()
                     };
+                    self.runtime.insert(
+                        self.facts.len(),
+                        Observation::Auth(who.term, (n == "scoped").then_some(terms)),
+                    );
                     self.fact(
                         format!("authorized({}) for {label}", who.text),
                         format!("(({}, {scope}) ∈ t.auth.drop s.auth.length ∧ Observation.auth s.self {} {} {} {scope} ∈ t.trace.drop s.trace.length)", who.lean,env["$entry"].lean,who.lean,n=="scoped"),
@@ -227,11 +307,23 @@ impl Summary {
                     let x = self.expr(c, &env, rhs)?;
                     let after = format!("t.{}", &before[2..]);
                     let index = self.facts.len();
+                    self.runtime.insert(
+                        index,
+                        Observation::Store(
+                            n.clone(),
+                            key.iter().map(|k| k.term.clone()).collect(),
+                            x.term,
+                        ),
+                    );
                     self.fact(
                         format!("{label} == {}", x.text),
                         format!("{after} = some {}", x.lean),
                     );
                     if let Some(k) = key {
+                        self.runtime.insert(
+                            self.facts.len(),
+                            Observation::Unchanged(n.clone(), Some(k.term)),
+                        );
                         self.fact(
                             format!("unchanged_except({}, {})", c.storage[n].path, k.text),
                             format!(
@@ -306,6 +398,7 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
         env.insert(
             p.clone(),
             Value {
+                term: Term::Param(p.clone()),
                 lean,
                 text: p.clone(),
                 origin: if t.starts_with('u') {
@@ -327,6 +420,14 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
     };
     let result = summary.body(c, f, env)?;
     if f.output != "void" {
+        summary.runtime.insert(
+            summary.facts.len(),
+            Observation::Predicate(Term::Binary(
+                "==".into(),
+                Box::new(Term::Result),
+                Box::new(result.term),
+            )),
+        );
         summary.fact(
             format!("result == {}", result.text),
             format!("result = {}", result.lean),
@@ -338,10 +439,16 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
                 format!("{label} == result"),
                 format!("{after} = some result"),
             );
+            if let Some(Observation::Store(_, _, term)) = summary.runtime.get_mut(&index) {
+                *term = Term::Result;
+            }
         }
     }
     for n in c.storage.keys() {
         if summary.write.as_ref() != Some(n) {
+            summary
+                .runtime
+                .insert(summary.facts.len(), Observation::Unchanged(n.clone(), None));
             summary.fact(
                 format!("unchanged({})", c.storage[n].path),
                 format!("t.s_{} = s.s_{}", id(n), id(n)),
@@ -353,6 +460,9 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
         format!("auth_count() == {count}"),
         format!("t.auth = s.auth ++ [{}]", summary.auth.join(", ")),
     );
+    summary
+        .runtime
+        .insert(summary.facts.len(), Observation::Events(summary.events));
     if summary.events == 0 {
         summary.fact("event_count() == 0".into(), "t.events = s.events".into());
     } else {
@@ -432,7 +542,7 @@ fn invariants(c: &Contract, entries: &[(&Func, Option<Summary>)], out: &mut Stri
 
 // Render the same checked terms as the proof generator. Getter names keep
 // module-private storage out of the public accounting requirements.
-fn requirement(term: &Term, nested: bool) -> String {
+pub(crate) fn requirement(term: &Term, nested: bool) -> String {
     match term {
         Term::Literal(x) | Term::Param(x) => x.clone(),
         Term::Result => "result".into(),

@@ -1,7 +1,7 @@
 //! Emit propositions separately from their proofs. Neither is an axiom.
 use super::*;
 use crate::spec::Term;
-mod infer;
+pub(crate) mod infer;
 mod profiles;
 
 fn term(e: &Term) -> String {

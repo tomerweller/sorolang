@@ -1,9 +1,22 @@
 ---
-title: Testing contracts
-description: Run Soro tests with the embedded Soroban host and inspect authorization, events, storage and failures.
+title: Testing and verifying contracts
+description: Combine examples, generated transactions, security review, Lean proofs and deployment checks in one workflow.
 ---
 
-`soro test` compiles your contract to WASM and runs it on a local Soroban host. Save this as `main.soro`, then run `soro test` in the same directory.
+Run `soro verify --quick` in a directory with `main.soro`. Soro compiles the contract to WASM, runs examples and generated calls on a local Soroban host, and reports what it observed alongside a static review. You can start with just the contract. No network, account or Lean installation is needed for this run.
+
+| While you're… | Run | What changes |
+| --- | --- | --- |
+| Working on one scenario | `soro test` | Examples and 32 attempts per parameterized test, without automatic sequences |
+| Editing the contract | `soro verify --quick` | Six attempts per property and up to six boundary sequences. Skips Lean and `.spec.lock`. |
+| Reviewing a change | `soro verify` | 24 attempts per property, 24 sequences including randomized calls, and checked proofs and baselines |
+| Looking for missed bugs | `soro verify --deep` | 128 attempts and sequences, longer transaction histories, and up to 24 single-site mutations |
+
+The last two commands need Python 3 and [Lean 4.36.0](/verification/). Missing proof tools fail the run. Pass a contract path after any command to work outside its directory. `--seed N` selects a deterministic input stream (default `0`); `--cases N` sets the attempt and sequence budgets separately to the same number, from 1 to 10,000. Quick mode still caps sequences at six.
+
+## Start with an example
+
+Save this as `main.soro`, then run `soro test`.
 
 ```soro
 contract Register {
@@ -35,6 +48,78 @@ test "records the signer and the new count" {
 ```
 
 The test checks **who** was asked to authorize, **what** was published and **which value** survived the rejected call. Recording requests with `env::mock_auth()` does not verify a signature.
+
+## Turn an example into a property
+
+Save this beside the example as `main.test.soro`. Each generated case starts on a fresh host. The two calls in a case share a ledger.
+
+```soro companion
+test "positive additions accumulate" (a: u32, b: u32) {
+    assume a > 0 && b > 0
+    assume a <= 4294967295 - b
+    env::init(env::address(1))
+    env::mock_auth()
+    assert add(a) == a
+    assert add(b) == a + b
+}
+```
+
+`assume` discards a case. If every case is discarded the test fails. Keep assumptions before setup and check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. Use `env::xdr` for specific wire values.
+
+## Check the same requirement on WASM and in Lean
+
+For the register, add this inside the contract, before the closing brace:
+
+```text
+spec {
+    add(n) {
+        ensures authorized(old(owner))
+        ensures result == old(read_or(count, 0)) + n
+    }
+}
+```
+
+Run `soro verify`. Soro evaluates native conditions against pre-call and post-call snapshots and authorization requests. It also generates Lean obligations. A successful-call condition says nothing about whether a call can succeed. Keep a successful example and check `no_success_observed` in the report. An invariant is checked after successful calls, including initialization. Generated calls that reject are recorded by outcome; the runner checks rollback of contract data and installed code. A rejection alone is not a bug. Write assertions for calls that must succeed or return a particular error.
+
+Try `soro verify examples/tallies/tallies.soro --infer` from the repository root. Soro derives straight-line results, writes, authorization and other facts even without a `spec` block. Independent standards add requirements such as token accounting. Inference can faithfully describe a bug: compare it with examples and intended behavior. `--infer` and `--lock` run just the proof workflow. After review, `--lock` writes `NAME.spec.lock`; commit it to detect drift. Advanced proofs go in `NAME.spec.lean`. See [formal verification](/verification/) for assumptions, partial coverage and proof composition.
+
+## Explore sequences and adversarial calls
+
+The first six sequences visit supported entries in declaration order with boundary inputs such as zero, one and integer extremes, including a round without credentials. Later sequences choose methods, vary argument and address relationships, sometimes reuse successful example arguments, switch authorization and advance the ledger. They try five transactions each, or twelve in deep mode. The runner uses a successful example initialization when available. A rejected constructor ends that sequence. Supply a realistic deployment example if calls never get past initialization.
+
+The stateful fuzzer keeps sequences that expose a new method success or error. Later attempts can reuse a prefix, change authorization and try a fresh suffix. `exploration` in the report counts reused prefixes and sequences that installed alternative contracts.
+
+For contracts with interfaces, longer profiles also put alternative contracts at generated addresses 1–4. Use `helper:env::adversary` in an example for a specific dependency: `env::adversary(feed, 'reject')` returns contract error 1. Other modes are `'noop'` (unit without effects), `'trap'` and `'malformed'` (false, which may be valid for a Boolean interface). Assert what your caller should do in each case. Use the [multiple-contract helpers](#multiple-contracts-and-mocks) for realistic implementations and the [authorization helpers](#authorization-and-diagnostics) for signed credentials. A dependency that returns success without settling a transfer illustrates why a caller proof needs explicit assumptions about its counterparties.
+
+## Read the report and retain failures
+
+Open `target/verification/CONTRACT/report.html` from the working directory. `report.json` contains the same evidence for CI. A new run for the same contract name replaces these files.
+
+- **Claims** show provenance, method, host observations and Lean status separately. `tested` means the evaluator checked this claim on concrete calls. `not observed` also covers claims with no runtime evaluator, such as quantified proofs. `checked` refers to the logical model under its assumptions. Proofs and host checks can disagree; inspect the inputs, protocol and assumptions before changing either.
+- **Coverage** records successful calls, errors and peak observed instruction and memory use by entry. A partial summary, unsupported generator or missing success is a gap to review. These are neither branch coverage nor worst-case resource bounds. Fixture tests count as examples but don't supply production witnesses.
+- **Static review** lists possible effects and security questions. Use `soro analyze` for a compact summary or `soro audit` for details. Findings are advisory. `soro audit --lock` optionally saves `NAME.audit.lock`; both audit and unified runs fail if it drifts. Proof-only commands ignore it.
+- **Mutations** test the suite by recompiling edits in memory, such as removing an authorization, check, write or event. Soro replays production examples and generated sequences with the original expectations. Review surviving edits for missing tests or equivalent behavior. Compile failures are inconclusive. Mutation results are advisory and never update source or locks.
+
+On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and, for transaction histories, removes steps while retaining the failure. Copy the test into the companion **before rerunning**. Keep the failing expectation independent of the implementation. For a differential mismatch involving only storage or an upgrade, add an explicit state assertion or rerun with the reference. Retain the seed, cases, mode, toolchain, sources and comparison files to reproduce the full run.
+
+## Compare implementations and deployment
+
+```sh
+soro verify --deep --seed 42 --cases 64 --reference reference.wasm
+soro build --protocol 30 --out reviewed.wasm
+soro verify --protocol 30 --artifact reviewed.wasm
+soro verify --protocol 30 --deployment instance.xdr --contract-id "$CONTRACT_ID"
+```
+
+`--reference` executes the same generated histories on a second WASM. It compares results, errors, storage including TTL, authorization, events and upgrades. Choose a reference with the same ABI and storage layout. Agreement is evidence for those traces only.
+
+`--artifact` requires byte equality with the fresh build. By default the compiler targets protocol 30 or the companion's protocol directive. `--protocol 28` or `--protocol 30` overrides that target; it doesn't switch the installed host or Lean model. The runner validates WASM structure and separately recognizes two exact protocol-30 arithmetic templates for translation checking. General compiler correctness is unproved.
+
+`--deployment` reads a **binary XDR `LedgerEntry`** for the persistent contract instance. It checks the expected contract ID and compares the installed executable hash with the SHA-256 of the build. Obtain a trusted snapshot for the intended network and ledger. This offline comparison doesn't authenticate the snapshot, check freshness, verify dependency deployments or write to a network.
+
+## CI
+
+Run `soro verify PATH` on changes and `soro verify PATH --deep --seed N` periodically. Archive `target/verification/` even on failure. Test failures, violated requirements, unequal comparisons, checked baseline changes and incomplete required proofs return nonzero. Review missing evidence separately. Keep the two optional locks under version control; keep run counts, resource measurements and generated reports out of them.
 
 ## Test discovery
 
@@ -131,6 +216,11 @@ test "uses the requested feed" {
     let feed = env::address(2)
     env::mock(feed, 'price', env::vec(7), 15)
     assert quote(feed) == 15
+}
+test "rejects a Boolean response" {
+    let feed = env::address(2)
+    env::adversary(feed, 'malformed')
+    assert env::fails(quote(feed)) != unit
 }
 ```
 

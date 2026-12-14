@@ -8,8 +8,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
-        "verify [FILE.soro] [--infer|--lock]",
-        "Prove inferred and explicit guarantees; show or save a checked baseline.",
+        "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30]",
+        "Run tests, generated traces, audit and proofs, or inspect/save a proof baseline.",
     ),
     (
         "test [FILE.soro]",
@@ -92,13 +92,40 @@ fn run() -> Result<(), String> {
     let mut mode = None;
     let mut output = None;
     let mut protocol = None;
+    let mut verify = soro::verification::Options::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--quick" | "--deep" if cmd == "verify" && !verify.quick && !verify.deep => {
+                verify.quick = arg == "--quick";
+                verify.deep = arg == "--deep";
+            }
+            "--seed" if cmd == "verify" => {
+                verify.seed = args.next().ok_or(usage)?.parse().map_err(|_| usage)?
+            }
+            "--cases" if cmd == "verify" => {
+                let n = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
+                if !(1..=10000).contains(&n) {
+                    return Err("cases must be 1..10000".into());
+                }
+                verify.cases = Some(n);
+            }
+            "--reference" if cmd == "verify" => {
+                verify.reference = Some(args.next().ok_or(usage)?.into())
+            }
+            "--artifact" if cmd == "verify" => {
+                verify.artifact = Some(args.next().ok_or(usage)?.into())
+            }
+            "--deployment" if cmd == "verify" => {
+                verify.deployment = Some(args.next().ok_or(usage)?.into())
+            }
+            "--contract-id" if cmd == "verify" => {
+                verify.contract_id = Some(args.next().ok_or(usage)?)
+            }
             "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
             "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
             "--shared" if cmd == "emit-lean" && !shared && !proofs => shared = true,
             "--proofs" if cmd == "emit-lean" && !shared && !proofs => proofs = true,
-            "--protocol" if cmd == "build" && protocol.is_none() => {
+            "--protocol" if matches!(cmd.as_str(), "build" | "verify") && protocol.is_none() => {
                 let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
                 if !matches!(p, 28 | 30) {
                     return Err("supported target protocols: 28, 30".into());
@@ -135,22 +162,42 @@ fn run() -> Result<(), String> {
         return Err(usage.into());
     }
     if cmd == "verify" {
-        let status = std::process::Command::new("python3")
-            .args(["-c", include_str!("../lean/verify.py")])
-            .arg(env::current_exe().map_err(|e| e.to_string())?)
-            .arg(path)
-            .arg(mode.as_deref().unwrap_or(""))
-            .env(
-                "SORO_EXECUTION",
-                include_str!("../lean/Proofs/Execution.lean"),
-            )
-            .status()
-            .map_err(|e| format!("cannot run python3: {e}"))?;
-        return if status.success() {
-            Ok(())
-        } else {
-            Err("not all obligations were checked".into())
+        verify.protocol = protocol;
+        if verify.deployment.is_some() != verify.contract_id.is_some()
+            || mode.is_some()
+                && (verify.quick
+                    || verify.deep
+                    || verify.seed != 0
+                    || verify.cases.is_some()
+                    || verify.protocol.is_some()
+                    || verify.deployment.is_some()
+                    || verify.reference.is_some()
+                    || verify.artifact.is_some())
+        {
+            return Err(usage.into());
+        }
+        let proof = || {
+            let output = std::process::Command::new("python3")
+                .args(["-c", include_str!("../lean/verify.py")])
+                .arg(env::current_exe().map_err(|e| e.to_string())?)
+                .arg(&path)
+                .arg(mode.as_deref().unwrap_or("--infer"))
+                .env(
+                    "SORO_EXECUTION",
+                    include_str!("../lean/Proofs/Execution.lean"),
+                )
+                .output()
+                .map_err(|e| format!("cannot run python3: {e}"))?;
+            if !output.status.success() {
+                return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+            }
+            String::from_utf8(output.stdout).map_err(|e| e.to_string())
         };
+        if mode.is_some() {
+            print!("{}", proof()?);
+            return Ok(());
+        }
+        return soro::verification::verify(&path, &verify, proof);
     }
     if cmd == "test" {
         let count = soro::run_test_file(&path)?;

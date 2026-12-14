@@ -2,6 +2,7 @@
 //! Compare XDR values, not object handles (even two equal strings can have
 //! different handles). Each test has a separate ledger and mock registry.
 mod eval;
+pub mod verification;
 // Generate the dispatch constants and the CLI reference from the same spellings.
 macro_rules! helpers {
     ($($name:ident($($args:literal),+)),+ $(,)?) => {
@@ -24,10 +25,10 @@ helpers! {
     entry_bytes("key"), ledger("sequence, timestamp"), ttl_limits("persistent, temporary, maximum"),
     ttl("", "kind, key"), resources("field"), unlimited(""), reset(""),
     mock("id, 'method', args_vec, result"), init("args…"), init_at("id, args…"),
+    adversary("id, 'mode'"),
     target("id"), deploy("id, \"other.soro\", args…"), invoke_at("id, 'method', args…"),
     wasm_hash("\"other.soro\""), asset("bytes", "bytes, flags"),
 }
-#[cfg(test)]
 mod meter;
 use crate::{
     Source,
@@ -123,6 +124,22 @@ struct Expected {
     args: Vec<ScVal>,
     result: ScVal,
 }
+struct Adversary(String);
+impl ContractFunctionSet for Adversary {
+    fn call(&self, func: &Symbol, h: &Host, _args: &[Val]) -> Option<Val> {
+        if ScVal::try_from_val(h, &func.to_val()).ok()? == symbol("__constructor").ok()? {
+            return Some(Val::VOID.into());
+        }
+        match self.0.as_str() {
+            "noop" => Some(Val::VOID.into()),
+            "malformed" => Some(Val::from_bool(false).into()),
+            "reject" => Val::try_from_val(h, &ScVal::Error(ScError::Contract(1))).ok(),
+            "trap" => panic!("adversarial contract trapped"),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Mock {
     calls: RefCell<VecDeque<Expected>>,
@@ -161,7 +178,8 @@ enum CallMode {
 }
 
 struct Test<'a> {
-    #[cfg(test)]
+    trace: bool,
+    discarded: bool,
     calls: Vec<meter::Call>,
     h: Host,
     protocol: u32,
@@ -176,6 +194,14 @@ struct Test<'a> {
     resources: Option<soroban_env_host::InvocationResources>,
 }
 impl<'a> Test<'a> {
+    fn adversary(&self, id: &ContractId, mode: &str) -> Result<()> {
+        if !matches!(mode, "noop" | "malformed" | "reject" | "trap") {
+            return Err("expected noop, malformed, reject or trap".into());
+        }
+        self.h
+            .register_test_contract(object(&self.h, id)?, Rc::new(Adversary(mode.into())))
+            .map_err(err)
+    }
     fn new(
         wasm: &'a [u8],
         schema: &'a syntax::Contract,
@@ -183,7 +209,8 @@ impl<'a> Test<'a> {
         protocol: u32,
     ) -> Result<Self> {
         Ok(Self {
-            #[cfg(test)]
+            trace: false,
+            discarded: false,
             calls: vec![],
             h: fresh()?,
             protocol,
@@ -264,8 +291,7 @@ impl<'a> Test<'a> {
         mode: CallMode,
     ) -> Result<ScVal> {
         let h = &self.h;
-        #[cfg(test)]
-        let before = if id == &self.current {
+        let before = if self.trace && id == &self.current {
             Some(meter::snapshot(h, id)?)
         } else {
             None
@@ -299,7 +325,6 @@ impl<'a> Test<'a> {
                 body.data,
             ])?);
         }
-        #[cfg(test)]
         if let Some(prior) = before {
             let cpu = if name == "__constructor" {
                 0
@@ -313,6 +338,11 @@ impl<'a> Test<'a> {
                 return Err(format!("{name}: failed invocation changed storage"));
             }
             self.calls.push(meter::Call {
+                id: id.clone(),
+                success: result.is_ok(),
+                before: prior.storage,
+                ledger: h.get_ledger_sequence().map_err(err)?.into(),
+                memory: self.resources.as_ref().map_or(0, |r| r.mem_bytes),
                 upgrade: if name != "__constructor" && prior.implementation != after.implementation
                 {
                     Some(after.implementation.ok_or("missing upgraded code")?)
@@ -347,6 +377,9 @@ impl<'a> Test<'a> {
         }
     }
     fn step(&mut self, s: &Expr) -> Result<()> {
+        if self.discarded {
+            return Ok(());
+        }
         let e = &s.args[0];
         if let Some(index) = s.op.strip_prefix("for:") {
             if reserved_var(index) || self.vars.contains_key(index) {
@@ -378,7 +411,12 @@ impl<'a> Test<'a> {
             return Ok(());
         }
         let v = self.eval(e, false)?;
-        if let Some(name) = s.op.strip_prefix("let:") {
+        if s.op == "assume" {
+            let ScVal::Bool(ok) = v else {
+                return Err("assume expects a Boolean".into());
+            };
+            self.discarded = !ok;
+        } else if let Some(name) = s.op.strip_prefix("let:") {
             if reserved_var(name) || self.vars.insert(name.into(), v).is_some() {
                 return Err(format!("duplicate or reserved binding {name}"));
             }
@@ -445,13 +483,17 @@ fn suite_source(path: &Path) -> Result<(String, u32)> {
 struct Program {
     wasm: Vec<u8>,
     schema: syntax::Contract,
+    spec: crate::spec::Checked,
+    observations: BTreeMap<String, Vec<(String, crate::lean::spec::infer::Observation)>>,
 }
 fn compile_contract(c: syntax::Contract, protocol: u32) -> Result<Program> {
     let expanded = crate::modules::expand(c).map_err(err)?;
     let ir = crate::ir::check(expanded).map_err(err)?;
     Ok(Program {
         wasm: crate::backend::emit(&ir, protocol).map_err(err)?,
+        observations: crate::lean::spec::infer::observations(&ir),
         schema: ir.contract,
+        spec: ir.spec,
     })
 }
 fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
@@ -468,25 +510,18 @@ fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
     }
     let mut errors = vec![];
     let mut names = vec![];
-    for (name, fixture, checks) in tests {
-        names.push(name.trim_matches('"').to_owned());
-        let wasm = match fixture {
+    for case in tests {
+        names.push(case.name.trim_matches('"').to_owned());
+        let wasm = match &case.fixture {
             None => &wasm,
             Some(key) => profiles
-                .get(&key)
+                .get(key)
                 .ok_or_else(|| format!("unknown fixture {key}"))?,
         };
-        let mut t = Test::new(&wasm.wasm, &wasm.schema, root, protocol)?;
-        let result = checks.iter().try_for_each(|s| {
-            let line = src[..s.at].bytes().filter(|&b| b == b'\n').count() + 1;
-            t.step(s).map_err(|e| format!("{name} line {line}: {e}"))
-        });
-        if let Err(e) = result {
-            errors.push(e);
-            continue;
-        }
-        if let Err(e) = t.verify_mocks() {
-            errors.push(format!("{name}: {e}"))
+        if let Err(e) =
+            verification::example(wasm, root, protocol, src, &case, &mut Default::default())
+        {
+            errors.push(e)
         }
     }
     if errors.is_empty() {

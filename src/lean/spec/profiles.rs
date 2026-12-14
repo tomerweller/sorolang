@@ -1,12 +1,18 @@
 //! Independent obligations selected by interface and observable schema.
 //! Each clause has a review form and a proposition over the same binders.
 use super::*;
+use infer::Observation;
 
 pub(super) struct Profile {
     pub name: &'static str,
     pub facts: Vec<(String, String)>,
+    pub observations: Vec<(String, Observation)>,
 }
 impl Profile {
+    fn check(&mut self, check: Observation) {
+        self.observations
+            .push((format!("ensures {}", self.facts.last().unwrap().0), check))
+    }
     fn add(&mut self, text: impl Into<String>, prop: String) {
         self.facts.push((text.into(), prop));
     }
@@ -20,6 +26,7 @@ pub(super) fn select(ir: &Typed, f: &Func) -> Option<Profile> {
     let mut p = Profile {
         name: "Fungible",
         facts: vec![],
+        observations: vec![],
     };
     let types = f.params.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>();
     let arg = |i: usize| f.params[i].0.as_str();
@@ -40,6 +47,13 @@ pub(super) fn select(ir: &Typed, f: &Func) -> Option<Profile> {
             let upgrade = f.name == "upgrade";
             p.name = if upgrade { "Upgradeable" } else { "Ownable" };
             let scope = observe(c, types[0], &var(0));
+            let principal = Term::Read {
+                old: true,
+                name: owner.clone(),
+                getter: None,
+                keys: vec![],
+                default: None,
+            };
             let auth = format!(
                 "Observation.auth s.self {} a false [{scope}]",
                 quoted(&f.name)
@@ -50,15 +64,22 @@ pub(super) fn select(ir: &Typed, f: &Func) -> Option<Profile> {
                     format!("upgraded_to({})", arg(0)),
                     format!("t.installed s.self = some {}", var(0)),
                 );
+                p.check(Observation::Upgrade);
             } else {
                 p.add(
                     format!("authorized(old({owner})) for invocation"),
                     format!("(∃ a, s.s_{owner} = some a ∧ {auth} ∈ t.trace.drop s.trace.length)"),
                 );
+                p.check(Observation::Auth(principal, None));
                 p.add(
                     format!("{owner} == {}", arg(0)),
                     format!("t.s_{owner} = some {}", var(0)),
                 );
+                p.check(Observation::Store(
+                    owner.clone(),
+                    vec![],
+                    Term::Param(arg(0).into()),
+                ));
             }
         }
         ("pause" | "unpause", [] | ["Address"]) => {
@@ -79,14 +100,29 @@ pub(super) fn select(ir: &Typed, f: &Func) -> Option<Profile> {
             }
             p.name = "Pausable";
             let next = f.name == "pause";
+            let paused = |old: bool| {
+                Observation::Predicate(Term::Binary(
+                    "==".into(),
+                    Box::new(Term::Read {
+                        old,
+                        name: n.into(),
+                        getter: None,
+                        keys: vec![],
+                        default: Some(Box::new(Term::Literal("false".into()))),
+                    }),
+                    Box::new(Term::Literal((next != old).to_string())),
+                ))
+            };
             p.add(
                 format!("old(paused()) == {}", !next),
                 format!("s.s_{}.getD false = {}", id(n), !next),
             );
+            p.check(paused(true));
             p.add(
                 format!("paused() == {next}"),
                 format!("t.s_{}.getD false = {next}", id(n)),
             );
+            p.check(paused(false));
         }
         _ if !ir.spec.fungible => return None,
         ("transfer_from", ["Address", "Address", "Address", "i128"])
@@ -112,8 +148,17 @@ pub(super) fn select(ir: &Typed, f: &Func) -> Option<Profile> {
                         var(0)
                     ),
                 );
+                p.check(Observation::Predicate(Term::Authorized(
+                    Box::new(Term::Param(arg(0).into())),
+                    false,
+                )));
             }
             p.add(format!("{} >= 0", arg(i)), format!("0 ≤ {amount}"));
+            p.check(Observation::Predicate(Term::Binary(
+                ">=".into(),
+                Box::new(Term::Param(arg(i).into())),
+                Box::new(Term::Literal("0".into())),
+            )));
             if burn || delegated {
                 let Term::Binary(_, supply, _) = &ir.spec.invariants[0] else {
                     return None;
@@ -142,6 +187,22 @@ pub(super) fn select(ir: &Typed, f: &Func) -> Option<Profile> {
                     format!("total_supply() == old(total_supply()){delta}"),
                     format!("{after} = {before}{sub}"),
                 );
+                let mut old = supply.clone();
+                if let Term::Read { old: flag, .. } = old.as_mut() {
+                    *flag = true;
+                }
+                if burn {
+                    old = Box::new(Term::Binary(
+                        "-".into(),
+                        old,
+                        Box::new(Term::Param(arg(i).into())),
+                    ));
+                }
+                p.check(Observation::Predicate(Term::Binary(
+                    "==".into(),
+                    supply.clone(),
+                    old,
+                )));
             }
             let action = method.trim_end_matches("_from");
             let start = usize::from(delegated);
@@ -199,6 +260,7 @@ pub(super) fn select(ir: &Typed, f: &Func) -> Option<Profile> {
                 }
                 _ => None,
             };
+            let payload = data.is_some();
             if let Some((label, value)) = data {
                 p.add(
                     format!("single_event([{}], {label})", labels.join(", ")),
@@ -216,6 +278,7 @@ pub(super) fn select(ir: &Typed, f: &Func) -> Option<Profile> {
                     ),
                 );
             }
+            p.check(Observation::TokenEvent(start, i, payload));
             if delegated {
                 allowance(c, &mut p, arg(1), arg(0), arg(i));
             }
@@ -255,9 +318,11 @@ fn allowance(c: &Contract, p: &mut Profile, owner: &str, spender: &str, n: &str)
     ) {
         return;
     }
+    let storage = field.clone();
     let field = id(field);
     p.add(format!("spends_live_allowance({owner}, {spender}, {n})"),format!("(let k : R_AllowanceKey := ⟨v_{owner},v_{spender}⟩
      let g := (s.s_{field} k).getD ⟨0,0⟩
      let live : R_AllowanceData := if expired s ⟨0,\"Allowance\",[k.toVal]⟩ || g.f_live_until_ledger < s.sequence then ⟨0,0⟩ else g
      v_{n} ≤ live.f_amount ∧ t.s_{field} k = if 0 < v_{n} then some ⟨live.f_amount - v_{n},live.f_live_until_ledger⟩ else s.s_{field} k)"));
+    p.check(Observation::Allowance(storage));
 }

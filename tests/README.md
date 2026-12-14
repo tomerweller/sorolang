@@ -7,7 +7,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 
 | Target | What it checks |
 | --- | --- |
-| `contract`, `translation` | Host execution and exported signatures; independent translation check for a small arithmetic subset |
+| `contract`, `--lib translation`, `verification` | Host execution, exported signatures, independent arithmetic translation checks and unified verification |
 | `syntax`, `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
 | `tools`, `examples` | Formatter and runner behavior; deterministic compilation, WASM validation and rejection of inline tests in example contracts |
 | `token`, `nft`, `identity`, `compliance` | Contract behavior and interactions on the host |

@@ -103,12 +103,17 @@ impl Parser<'_> {
         }
         Ok(c)
     }
-    pub(super) fn test_case(&mut self) -> Result<(String, Option<String>, Vec<Expr>)> {
+    pub(super) fn test_case(&mut self) -> Result<TestCase> {
         let name = self.token();
         if !name.starts_with('"') {
             return Err((self.at(), "expected test title".into()));
         }
         self.pos += 1;
+        let params = if self.token() == "(" {
+            self.params(&mut Contract::default(), "test")?
+        } else {
+            vec![]
+        };
         let fixture = if self.eat("with") {
             Some(self.ident()?)
         } else {
@@ -120,7 +125,15 @@ impl Parser<'_> {
         if !asserted {
             return Err((self.at(), "test needs an assertion".into()));
         }
-        Ok((name.to_string(), fixture, checks))
+        if params.is_empty() && checks.iter().any(|s| s.op == "assume") {
+            return Err((self.at(), "assume requires test parameters".into()));
+        }
+        Ok(TestCase {
+            name: name.to_string(),
+            params,
+            fixture,
+            checks,
+        })
     }
 
     pub(super) fn finish(&self) -> Result<()> {

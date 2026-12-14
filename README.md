@@ -68,6 +68,8 @@ Run `soro --help` for commands and flags, or read the [CLI reference](https://to
 
 ## Testing contracts
 
+Start with `soro verify examples/tallies/tallies.soro --quick`. Open `target/verification/Tallies/report.html` to review examples, generated calls and static findings. Omit `--quick` to check Lean proofs and reviewed guarantees. See the [unified testing guide](docs/src/content/docs/testing.md) for property tests, stateful exploration, mutation testing and deployment checks.
+
 `soro test examples/tallies/tallies.soro` runs the [tests beside the contract](examples/tallies/tallies.test.soro). Pass the contract path, not the `.test.soro` file. [Native Soro tests](docs/src/content/docs/testing.md) can deploy multiple contracts, install signed authorizations, advance the ledger, inspect storage, and check events.
 
 Run `cargo test --locked --test upstream` to execute the [imported cases](conformance/README.md#native-soro-tests) without downloading upstream projects.

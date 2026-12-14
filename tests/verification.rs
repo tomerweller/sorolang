@@ -1,0 +1,185 @@
+use sha2::{Digest, Sha256};
+use soroban_env_common::xdr::*;
+use std::{fs, path::PathBuf, process::Command};
+
+struct Project(PathBuf);
+impl Project {
+    fn new(name: &str, source: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("soro-{name}-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("main.soro"), source).unwrap();
+        Self(dir)
+    }
+    fn check(&self, args: &[&str], success: bool) -> serde_json::Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&self.0)
+            .args(["verify", "--quick"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), success, "{out:?}");
+        serde_json::from_slice(
+            &fs::read(self.0.join("target/verification/Example/report.json")).unwrap(),
+        )
+        .unwrap()
+    }
+    fn replay(&self, src: &str) -> String {
+        let test = fs::read_to_string(
+            self.0
+                .join("target/verification/Example/counterexample.test.soro"),
+        )
+        .unwrap();
+        soro::run_tests(&format!("{src}\n{test}")).unwrap_err()
+    }
+}
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
+
+#[test]
+fn shrink_a_stateful_failure_without_losing_its_setup() {
+    let source = "contract Example {
+        instance enabled: bool
+        spec { status() { ensures !result } }
+        pub fn unrelated() -> u32 { return 1 }
+        pub fn enable() { write enabled = true }
+        pub fn status() -> bool { return read_or(enabled, false) }
+    }";
+    let p = Project::new("shrink", source);
+    p.check(&[], false);
+    let test = fs::read_to_string(p.0.join("target/verification/Example/counterexample.test.soro"))
+        .unwrap();
+    assert!(!test.contains("unrelated"));
+    assert!(test.contains("enable") && test.contains("status"));
+    assert!(p.replay(source).contains("violated ensures"));
+}
+
+#[test]
+fn quick_checks_only_the_static_baseline() {
+    let p = Project::new("audit", ID);
+    fs::write(p.0.join("main.spec.lock"), "not a valid proof").unwrap();
+    let report = p.check(&[], true);
+    assert_eq!(report["spec_lock"], "not checked");
+    fs::write(p.0.join("main.audit.lock"), "out of date").unwrap();
+    let report = p.check(&[], false);
+    assert_eq!(report["audit_lock"], "changed");
+}
+
+#[test]
+fn generated_cases_are_replayable_and_require_a_witness() {
+    let p = Project::new("properties", ID);
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "identity" (n: u32) {
+        assume n > 0
+        assert value(n) == 0
+    }"#,
+    )
+    .unwrap();
+    let report = p.check(&[], false);
+    assert!(report["errors"][0].as_str().unwrap().contains("case 1"));
+    let err = p.replay(ID);
+    assert!(err.contains("expected U32(0)"), "{err}");
+    assert!(
+        soro::run_tests(&format!(
+            "{ID}\ntest \"empty\" (x: u32) {{ assume x != x\n assert true }}"
+        ))
+        .unwrap_err()
+        .contains("discarded")
+    );
+}
+
+#[test]
+fn successful_calls_refute_native_claims_and_rejections_are_not_witnesses() {
+    let source = "contract Example { spec { value(n) { ensures result == n } }
+        pub fn value(n: u32) -> u32 { return n + 1 } }";
+    let p = Project::new("claims", source);
+    let report = p.check(&[], false);
+    assert!(
+        report["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["host"] == "refuted" && row["source"] == "explicit")
+    );
+    let err = p.replay(source);
+    assert!(err.contains("violated ensures result == n"), "{err}");
+    fs::write(
+        p.0.join("main.soro"),
+        "contract Example { error Denied = 1 pub fn stop() { check false else Denied } }",
+    )
+    .unwrap();
+    let report = p.check(&[], true);
+    assert_eq!(report["no_success_observed"][0], "stop");
+    assert_eq!(report["proof"], "not run");
+}
+
+#[test]
+fn compare_compiled_artifacts_and_snapshot_identity() {
+    let p = Project::new("artifacts", ID);
+    let wasm = soro::compile(ID).unwrap();
+    let id = ContractId(Hash([7; 32]));
+    let entry = LedgerEntry {
+        last_modified_ledger_seq: 22,
+        ext: LedgerEntryExt::V0,
+        data: LedgerEntryData::ContractData(ContractDataEntry {
+            ext: ExtensionPoint::V0,
+            contract: ScAddress::Contract(id.clone()),
+            key: ScVal::LedgerKeyContractInstance,
+            durability: ContractDataDurability::Persistent,
+            val: ScVal::ContractInstance(ScContractInstance {
+                executable: ContractExecutable::Wasm(Hash(Sha256::digest(&wasm).into())),
+                storage: None,
+            }),
+        }),
+    };
+    fs::write(
+        p.0.join("instance.xdr"),
+        entry.to_xdr(Limits::none()).unwrap(),
+    )
+    .unwrap();
+    fs::write(p.0.join("code.wasm"), wasm).unwrap();
+    let report = p.check(
+        &[
+            "--artifact",
+            "code.wasm",
+            "--reference",
+            "code.wasm",
+            "--deployment",
+            "instance.xdr",
+            "--contract-id",
+            &id.to_string(),
+        ],
+        true,
+    );
+    assert_eq!(report["artifacts"]["deployment"]["last_modified"], 22);
+    assert!(report["runs"]["differential_calls"].as_u64().unwrap() > 0);
+    p.check(
+        &[
+            "--deployment",
+            "instance.xdr",
+            "--contract-id",
+            &ContractId(Hash([8; 32])).to_string(),
+        ],
+        false,
+    );
+    fs::write(
+        p.0.join("code.wasm"),
+        soro::compile(&ID.replace("return n", "return n + 1")).unwrap(),
+    )
+    .unwrap();
+    p.check(&["--artifact", "code.wasm"], false);
+    let report = p.check(&["--reference", "code.wasm"], false);
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("differential mismatch")
+    );
+    let err = p.replay(ID);
+    assert!(err.contains("expected U32(1)"), "{err}");
+}

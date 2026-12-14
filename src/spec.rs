@@ -27,6 +27,7 @@ fn sort(t: &str, at: usize) -> Result<Sort> {
     }
 }
 
+#[derive(Clone)]
 pub enum Term {
     Literal(String),
     Param(String),

@@ -427,6 +427,10 @@ impl Test<'_> {
                 h.set_authorization_entries(vec![]).map_err(err)?;
                 Ok(Void)
             }
+            (helper::adversary, [Address(ScAddress::Contract(id)), Symbol(mode)]) => {
+                self.adversary(id, &mode.to_utf8_string_lossy())?;
+                Ok(Void)
+            }
             (helper::auth_entries, _) => {
                 let entries = args
                     .iter()

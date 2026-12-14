@@ -9,6 +9,11 @@ use wasmparser::{Parser, Payload, Validator};
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
 const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
 
+pub(super) fn validate(source: &str, wasm: &[u8]) -> Option<bool> {
+    let source = source.trim();
+    matches!(source, ADD | SUB).then(|| accepts(source, wasm))
+}
+
 fn accepts(source: &str, wasm: &[u8]) -> bool {
     let op = match source {
         ADD => 0x7c,
@@ -86,7 +91,7 @@ fn accepts(source: &str, wasm: &[u8]) -> bool {
 #[test]
 fn translation() {
     for src in [ADD, SUB] {
-        let mut wasm = soro::compile(src).unwrap();
+        let mut wasm = crate::compile(src).unwrap();
         assert!(accepts(src, &wasm), "{wasm:02x?}");
         assert!(!accepts(if src == ADD { SUB } else { ADD }, &wasm));
         for i in 0..wasm.len() {

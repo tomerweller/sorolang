@@ -1,5 +1,17 @@
 protocol 28
 
+test "local::pause rejects repeated transitions and blocks mint before auth" {
+    let owner = env::address(1)
+    env::mock_auth()
+    assert env::init("Coin", "COIN", owner, 10i128) == unit
+    assert env::fails(unpause(owner)) == env::error(ExpectedPause)
+    assert pause(owner) == unit
+    assert env::fails(pause(owner)) == env::error(EnforcedPause)
+    env::no_auth()
+    assert env::fails(mint(owner, 1i128)) == env::error(EnforcedPause)
+    assert total_supply() == 10i128
+}
+
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-pausable
 
 test "examples/fungible-pausable::test::burn_fails_when_paused" {

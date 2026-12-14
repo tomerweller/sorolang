@@ -100,7 +100,9 @@ Static observations stay out of `.spec.lock`. To review changes to effect
 sites separately, opt in with `soro audit FILE --lock`. This saves a sibling
 `.audit.lock` without source coordinates or advisory messages. Subsequent
 `soro audit FILE` runs fail on a changed snapshot and show the first difference.
-Review the report before refreshing. `verify` neither reads nor writes this file.
+Review the report before refreshing. Unified `verify` runs compare the snapshot;
+proof-only `--infer` and `--lock` ignore it. See the [testing guide](../docs/src/content/docs/testing.md)
+for host observations, generated scenarios and artifact checks.
 
 ```sh
 soro analyze examples/swap/swap.soro

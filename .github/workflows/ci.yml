@@ -96,7 +96,7 @@ jobs:
                       path in {
                           "tests/conformance.rs",
                           "tests/correctness.rs",
-                          "tests/translation.rs",
+                          "tests/verification.rs",
                           "tests/language.rs",
                           "tests/calls.rs",
                       }
@@ -173,6 +173,13 @@ jobs:
           export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
           python3 lean/check.py
           cargo test --locked --test lean -- --ignored
+          target/debug/soro verify examples/tallies/tallies.soro --deep --cases 12
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: contract-verification
+          path: target/verification/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: lean-proof-dependencies
