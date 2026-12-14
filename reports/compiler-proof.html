@@ -49,12 +49,12 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T23:45Z">14 Dec 2026 · 23:45 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-14T23:54Z">14 Dec 2026 · 23:54 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
 <p class="lead"><strong>Coverage expansion paused.</strong> The audit reproduced two false positives. The next milestone is executing Counter’s decoded instructions and proving their effects. A successful replay alone does not establish semantic preservation.</p>
 <div class="score">
-<article class="card"><h3>Pre-fix artifact replays</h3><strong>29 <span>/ 125</span></strong><meter min="0" max="125" value="29">29 of 125</meter>
-<p>Last completed run at <code>baa16ae</code>. Rechecking the entire pinned corpus after the fixes.</p></article>
+<article class="card"><h3>Post-fix artifact replays</h3><strong>30 <span>/ 125</span></strong><meter min="0" max="125" value="30">30 of 125</meter>
+<p>30 identical artifacts uploaded and replayed. No losses or additions against <code>9adf53b</code>. 95 unsupported.</p></article>
 <article class="card"><h3>End-to-end evidence</h3><strong>0 <span>/ 125 credited</span></strong>
 <p>Requires separate checked-IR correspondence and decoded execution for all exports, including failure paths. Existing arithmetic, control and loop lemmas remain useful.</p></article>
 <article class="card"><h3>Named operations</h3><strong>45 <span>/ 109</span></strong><meter min="0" max="109" value="45">45 of 109</meter>
@@ -63,6 +63,7 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <p><strong>Artifact identity:</strong> ordinary and proof-producing builds match byte for byte. <strong>Structural replay:</strong> the independent checker reconstructs and checks the certificate. <strong>Logical agreement:</strong> generated entry and recovered model agree within the theorem’s assumptions. <strong>Decoded execution:</strong> prove actual instruction and host transitions, termination, observations and rollback. Neither of the first two checks implies the last two.</p>
 <details><summary><b>Which contracts passed, and how can I reproduce it?</b></summary><div>
 <ul id="certified">
+<li><code>swap/swap.soro</code> · scoped authorizations and settlement</li>
 <li><code>records/records.soro</code> · indexed records and enum dispatch</li>
 <li><code>alloc/alloc.soro</code></li><li><code>counter/counter.soro</code></li>
 <li><code>cross_contract/contract_a.soro</code></li><li><code>cross_contract/contract_b.soro</code></li>
@@ -121,7 +122,7 @@ cat target/verification/translation.json</pre>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
-<p id="next"><strong>Audit at 9adf53b:</strong> independent replay accepted both an unresolved unused import rejected by Soroban and a malformed contract specification accepted by Soroban. Testing protocol-specific upload and exact section comparison. Governor subcall work is parked at <code>e2cbcab</code>.</p>
+<p id="next"><strong>Counter execution in progress.</strong> At <code>9adf53b</code> replay accepted an unresolved unused import and a malformed specification. Both are rejected after #83. The pinned host checks upload on ledger 30; protocol 28 also requires zero imports. Governor subcall work is parked at <code>e2cbcab</code>.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -244,7 +245,8 @@ cat target/verification/translation.json</pre>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Last completed local run · #79</h3>
+<article class="card"><h3>Local checks · #83</h3>
+<p>47 opt-in tests passed, including independent replay with both the embedded bytes and digest rebound. The original modules uploaded; Soroban rejected only the unlinked mutation. Lean rejected the malformed metadata.</p>
 <p>At <code>e73b724</code>, 45 opt-in tests and the original upgrader test passed. The 963-byte artifact replayed independently. A changed operator, migration method or void comparison broke the certificate.</p>
 <p>At <code>c361538</code>, all 44 opt-in tests and four one-of-N tests passed. The 861-byte artifact replayed independently. The proof requires ABI-valid keys and signature fields.</p>
 <p>At <code>183fb6e</code>, all 43 opt-in tests and three modular account tests passed. The 870-byte artifact replayed separately. Reordering verification and delegation broke the certificate.</p>
@@ -335,7 +337,9 @@ const changes=[
  [77,"One-of-N signer and signature record checks","Draft","Running"],
  [79,"Upgrade forwarding and dynamic migration receipts","Draft","Running"],
  [80,"Indexed records, enum dispatch, TTL and events","Draft","Running"],
- [81,"Scoped settlement and signed amounts","Draft","Running"]
+ [81,"Scoped settlement and signed amounts","Draft","Running"],
+ [83,"Host upload and exact metadata sections","Draft","Running"],
+ [82,"Separate replay from execution and source evidence","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
