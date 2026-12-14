@@ -9,6 +9,95 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[test]
+#[ignore = "requires Lean 4"]
+fn independent_replay_checks_linkage_and_actual_spec() {
+    use sha2::{Digest, Sha256};
+    use soroban_env_host::{Env as _, EnvBase as _, Host};
+    use wasm_encoder::{Module, RawSection};
+    use wasmparser::{Parser, Payload};
+    let uploads = |bytes: &[u8]| {
+        let h = Host::test_host_with_recording_footprint();
+        h.upload_wasm(h.bytes_new_from_slice(bytes).unwrap())
+            .is_ok()
+    };
+    for (link, src) in [
+        (true, include_str!("../examples/deep_contract_auth/a.soro")),
+        (
+            false,
+            include_str!("../examples/modular_account/modular_account.soro"),
+        ),
+    ] {
+        let source = soro::Source::new(src, std::path::Path::new("."));
+        let (bytes, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+        assert!(uploads(&bytes));
+        soro::verification::check_translation(&source, 30, &bytes, &proof).unwrap();
+        let mut module = Module::new();
+        let mut metadata_start = 8;
+        for payload in Parser::new(0).parse_all(&bytes) {
+            let payload = payload.unwrap();
+            let Some((id, range)) = payload.as_section() else {
+                continue;
+            };
+            let mut data = bytes[range.start as usize..range.end as usize].to_vec();
+            match payload {
+                Payload::ImportSection(_) if link => {
+                    data[0] += 1;
+                    data.extend([1, b'z', 1, b'z', 0, 0]);
+                }
+                Payload::ExportSection(exports) if link => {
+                    let mut section = wasm_encoder::ExportSection::new();
+                    for export in exports {
+                        let e = export.unwrap();
+                        let function = e.kind == wasmparser::ExternalKind::Func;
+                        section.export(
+                            e.name,
+                            if function {
+                                wasm_encoder::ExportKind::Func
+                            } else {
+                                wasm_encoder::ExportKind::Memory
+                            },
+                            e.index + u32::from(function),
+                        );
+                    }
+                    module.section(&section);
+                    continue;
+                }
+                Payload::CustomSection(s) if !link && s.name() == "contractenvmetav0" => {
+                    metadata_start = module.as_slice().len()
+                }
+                Payload::CustomSection(s) if !link && s.name() == "contractspecv0" => {
+                    data.truncate(data.len() - s.data().len());
+                    data.push(255);
+                    data.extend_from_slice(&bytes[metadata_start..]);
+                }
+                _ => {}
+            }
+            module.section(&RawSection { id, data: &data });
+        }
+        let altered = module.finish();
+        wasmparser::Validator::new().validate_all(&altered).unwrap();
+        assert_eq!(uploads(&altered), !link);
+        let updated = proof
+            .replace(&format!("{bytes:?}"), &format!("{altered:?}"))
+            .replace(
+                &format!("{:x}", Sha256::digest(&bytes)),
+                &format!("{:x}", Sha256::digest(&altered)),
+            );
+        assert!(updated.contains(&format!("{altered:?}")));
+        let result = soro::verification::check_translation(&source, 30, &altered, &updated);
+        let error = result.unwrap_err();
+        assert!(
+            error.contains(if link {
+                "protocol 30 upload rejected"
+            } else {
+                "WASM preservation proof failed"
+            }),
+            "{error}"
+        );
+    }
+}
+
 fn run_lean(src: &str, vector: &str) -> String {
     let mut model = soro::emit_lean(src).unwrap();
     model += "\n";

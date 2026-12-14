@@ -43,10 +43,9 @@ def matchTag (i : Nat) (name : String) : Ops :=
     (32,i),(66,w),(16,13),(66,0),(81,0),(11,0),(4,126)]
 
 def read (s : Schema) (bs : Bytes) : Option Plan := do
-  let m ← WasmDecode.parse bs
+  let m ← WasmDecode.parseExact bs (spec s)
   let (put,get,del) := s.functions
-  guard (bs.drop (bs.length - (spec s).length) == spec s &&
-    m.exports == [(put,15),(get,16),(del,17)] && m.arities == [2,1,1])
+  guard (m.exports == [(put,15),(get,16),(del,17)] && m.arities == [2,1,1])
   guard (m.imports == [([120],[53],1),([118],[95],0),([118],[54],2),([109],[95],0),
     ([109],[48],3),([108],[95],3),([108],[55],4),([120],[49],2),([108],[48],2),
     ([108],[49],2),([109],[49],2),([118],[51],1),([118],[49],2),([120],[48],2),([108],[50],2)])

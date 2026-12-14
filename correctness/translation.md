@@ -96,7 +96,14 @@ section and rejects trailing bytes. Contract XDR is compared by exact
 re-encoding, not parsed by this reader.
 
 The reader accepts a subset of WASM. It does not validate stack types or
-implement instantiation. The build still runs the WASM validator.
+implement instantiation. Both build and independent replay require generic
+WASM validation and successful upload in a fresh pinned Soroban host on
+ledger 30. This checks linkage even for unused imports. Protocol 28
+certificates additionally require an empty import table; the upload check
+is not execution on a historical ledger. Standalone Lean does not perform
+the host upload. `parseExact` compares both complete metadata sections
+starting at the decoded end of the code section, so embedding a valid
+suffix in a malformed `contractspecv0` cannot satisfy that check.
 
 ## What Lean establishes for expressions
 

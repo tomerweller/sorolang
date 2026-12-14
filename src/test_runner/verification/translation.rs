@@ -530,6 +530,25 @@ pub(super) fn certificate(
     } else {
         return Ok(None);
     };
+    // WASM validation alone does not resolve imports. Instantiate through
+    // the pinned Soroban upload path, including imports never called.
+    use soroban_env_host::{Env as _, EnvBase as _};
+    // The pinned host runs ledger 30. The supported protocol-28 subset
+    // has an empty import environment; reject even unused imports there.
+    if protocol == 28 {
+        for section in Parser::new(0).parse_all(wasm) {
+            if let Payload::ImportSection(imports) = section.map_err(err)?
+                && imports.count() != 0
+            {
+                return Err("protocol 28 translation requires an import-free module".into());
+            }
+        }
+    }
+    let host = super::fresh()?;
+    host.with_mut_ledger_info(|info| info.protocol_version = 30)
+        .map_err(err)?;
+    host.upload_wasm(host.bytes_new_from_slice(wasm).map_err(err)?)
+        .map_err(|e| format!("Soroban protocol {protocol} upload rejected: {e:?}"))?;
     let model = crate::lean::shared(ir).map_err(err)?;
     let bridge = bridge.replace(
         "@ARITHMETIC@",

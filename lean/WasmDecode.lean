@@ -122,7 +122,9 @@ structure Module where
   bodies : List Body
   deriving DecidableEq
 
-def parse : Bytes → Option Module
+-- Retain the complete, section-aligned metadata, including both headers.
+-- A nested copy inside the spec payload cannot stand in for these sections.
+def parseWithMetadata : Bytes → Option (Module × Bytes)
   | 0::97::115::109::1::0::0::0::bs => do
     let (ts,bs) ← readSection 1 bs
     let types ← vector functionType ts
@@ -136,6 +138,7 @@ def parse : Bytes → Option Module
     let (cs,bs) ← readSection 10 bs
     let bodies ← vector body cs
     guard (arities.length == bodies.length)
+    let metadata := bs
     let (env,bs) ← readSection 0 bs
     let (spec,[]) ← readSection 0 bs | none
     let (name,version) ← chunk env
@@ -143,8 +146,15 @@ def parse : Bytes → Option Module
     guard (version == [0,0,0,0,0,0,0,WasmTarget.protocol,0,0,0,0])
     let (name,_) ← chunk spec
     guard (name == "contractspecv0".toList.map (·.toNat.toUInt8))
-    return ⟨imports,arities,exports,bodies⟩
+    return (⟨imports,arities,exports,bodies⟩,metadata)
   | _ => none
+
+def parse (bs : Bytes) : Option Module := (parseWithMetadata bs).map Prod.fst
+
+def parseExact (bs expected : Bytes) : Option Module := do
+  let (m,actual) ← parseWithMetadata bs
+  guard (actual == expected)
+  return m
 
 -- Execution inside a straight-line block, stack top first. Local and
 -- operand types are checked separately by WASM validation. A trap cannot

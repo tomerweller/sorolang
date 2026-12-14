@@ -37,8 +37,7 @@ def sizeGuard (size : Nat) : Ops :=
   [(16,0),(66,pack size),(82,0),(4,64),(0,0),(11,0)]
 
 def read (n : Names) (bs : Bytes) : Option Plan := do
-  let m ← WasmDecode.parse bs
-  guard (bs.drop (bs.length - (spec n).length) == spec n)
+  let m ← WasmDecode.parseExact bs (spec n)
   guard (m.imports == [([98],[56],1),([99],[48],3),([118],[54],2),
     ([118],[95],0),([118],[51],1),([118],[49],2)])
   guard (m.arities == [3,1,3,1] && m.exports == [(n.verify,6),(n.canonical,7),(n.batch,9)])

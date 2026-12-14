@@ -58,9 +58,8 @@ structure Plan where
   deriving DecidableEq
 
 def read (s : Schema) (bs : Bytes) : Option Plan := do
-  let m ← WasmDecode.parse bs
-  guard (bs.drop (bs.length - (spec s).length) == spec s &&
-    m.arities == [8,5,1,1] && m.exports == [(s.name,16)])
+  let m ← WasmDecode.parseExact bs (spec s)
+  guard (m.arities == [8,5,1,1] && m.exports == [(s.name,16)])
   guard (m.imports == [([120],[48],2),([120],[53],1),([118],[95],0),([118],[54],2),
     ([97],[95],2),([120],[55],0),([100],[95],3),([105],[119],2),([105],[56],1),
     ([105],[55],1),([105],[103],4),([105],[108],1),([105],[106],1),([105],[107],1),
