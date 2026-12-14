@@ -392,7 +392,7 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
                 let file = format!("calc-{}.lean", hex_hash(&e.hash));
                 fs::write(out.join(&file), proof).map_err(err)?;
                 data["artifacts"]["semantic_equivalence"] =
-                    json!("Lean checked: protocol 30 u32 expression fragment");
+                    json!("Lean checked: protocol 30 translation fragment");
                 data["artifacts"]["certificate"] = json!(file);
             }
         }

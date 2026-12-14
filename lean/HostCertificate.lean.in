@@ -1,0 +1,149 @@
+open Soro Soro_@CONTRACT@ WasmHost
+namespace HostCertificate
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 8192
+set_option linter.unusedVariables false
+
+structure Inputs where
+  who : Address
+  amount : Int
+  hash : Soro.Bytes
+
+def number (p : Inputs) : WasmHost.Num → Int
+  | .input => p.amount
+  | .lit n => n.val
+
+def value (p : Inputs) : WasmHost.Value → Val
+  | .who => .text "Address" p.who
+  | .hash => .bytes "Bytes" p.hash
+  | .num n => .number "u32" (number p n)
+  | .sym s => .text "Symbol" s
+
+def location (p : Inputs) (k : Cell) : Location :=
+  ⟨k.durability, k.key, if k.indexed then [.text "Address" p.who] else []⟩
+
+-- The typed fields mirror the cells in the shared host world.
+def lookup (p : Inputs) (k : Cell) (s : State) : Option Int :=
+  @LOOKUP@ none
+
+def mirror (p : Inputs) (k : Cell) (v : Option Int) (s : State) : State :=
+  @MIRROR@ s
+
+def update (p : Inputs) (k : Cell) (v : Option Int) : SoroM Unit := do
+  storageWrite (location p k) (v.map (.number "u32" ·))
+  modify (mirror p k v)
+
+def failure : Option Nat → Failure
+  | none => .trap
+  | some n => @FAILURE@ .decode
+
+def compareInt (c : WasmExpr.Cmp) (x y : Int) : Bool :=
+  match c with
+  | .eq => x == y
+  | .ne => x != y
+  | .lt => decide (x < y)
+  | .le => decide (x ≤ y)
+  | .gt => decide (x > y)
+  | .ge => decide (x ≥ y)
+
+theorem comparison (c : WasmExpr.Cmp) (x y : WasmExpr.U) :
+    WasmExpr.test c (WasmExpr.pack x.val) (WasmExpr.pack y.val) =
+      compareInt c x.val y.val := by
+  rw [WasmExpr.compare_pack]
+  cases c <;> simp [WasmExpr.test, compareInt, bne]
+  all_goals
+    apply Bool.eq_iff_iff.mpr
+    simp
+    omega
+
+def guardM (b : Bool) (f : Failure) : SoroM Unit :=
+  if !b then throw f else pure ()
+
+theorem guard_bind (b : Bool) (f : Failure) (k : Unit → SoroM α) :
+    (guardM b f >>= k) = if !b then throw f else k () := by cases b <;> rfl
+
+theorem throw_bind (f : Failure) (k : α → SoroM β) :
+    (throw f >>= k) = throw f := rfl
+
+def perform (p : Inputs) : Effect → SoroM Unit
+  | .auth => do authorize p.who false (← get).scope
+  | .scoped xs => authorize p.who true (xs.map (value p))
+  | .write k n => update p k (some (number p n))
+  | .remove k => update p k none
+  | .extend k a b => renew (location p k) (number p a) (number p b)
+  | .instanceTTL a b => renewInstance (number p a) (number p b)
+  | .event ts v => modifyLog (ts.map (value p)) (value p v)
+  | .upgrade => upgradeCode p.hash
+  | .guard c err a b => guardM (compareInt c (number p a) (number p b)) (failure err)
+
+def load (p : Inputs) (k : Cell) (fallback : WasmHost.Num) : SoroM Int := do
+  let raw ← storageRead (location p k) (lookup p k) false (some fun v => match v with
+    | .number "u32" n => if inRange 32 false n then some n else none
+    | _ => none)
+  readM raw (pure (number p fallback))
+
+def runList (p : Inputs) (tail : SoroM α) : List Effect → SoroM α
+  | [] => tail
+  | e::es => do perform p e; runList p tail es
+
+def effects : List Effect := @EFFECTS@
+def code : List Instr := (effects.map request).flatMap emitRequest
+def wasm : WasmExpr.Bytes := @BYTES@
+def errorTable : List (WasmExpr.Bytes × Nat) := @ERRORS@
+def exitBlock : WasmHost.Exit := @EXIT@
+def ResultType : WasmHost.Exit → Type
+  | .unit => Unit
+  | _ => Int
+
+def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
+  | .value n => pure (number p n)
+  | .readOr k n => load p k n
+  | .child method n => @CHILD@
+  | .unit => pure ()
+
+theorem binary :
+    wasm = WasmHost.binary @EXPORT@ @ARG_A@ @ARG_B@ @HASH@ errorTable code exitBlock ∧
+    schedule @HASH@ (symbols effects) code = some effects := by
+  constructor <;> decide +kernel
+
+def execute (who : Address) (x : @TYPE@) : SoroM @RESULT@ := do
+  @GUARD@
+  modify fun s => {s with
+    entry := "@FUNCTION@"
+    scope := [.text "Address" who, @SCOPE@]
+    pending := []
+    active := if s.ancestors.isEmpty then [] else s.active}
+  let p : Inputs := @INPUTS@
+  let some calls := schedule @HASH@ (symbols effects) code | throw .decode
+  runList p (returning p exitBlock) calls
+
+theorem actions (who : Address) (x : @TYPE@) :
+    entry_@FUNCTION@ who x = execute who x := by
+  set_option linter.unusedSimpArgs false in
+    simp only [execute, binary.2]
+    simp +decide only [entry_@FUNCTION@, f_@FUNCTION@, effects, runList, perform,
+      update, exitBlock, returning, ResultType, load, bind_assoc, bind_pure, lookup, mirror, number,
+      guard_bind, throw_bind, failure, compareInt, location, value, List.map_cons, List.map_nil, Option.map_some, Option.map_none,
+      ↓reduceIte, true_and, false_and] <;> (try simp only [bind_assoc]) <;> rfl
+
+-- Both the committed state and attempted observations matter on failure.
+theorem transfer :
+    wasm = WasmHost.binary @EXPORT@ @ARG_A@ @ARG_B@ @HASH@ errorTable code exitBlock ∧
+    schedule @HASH@ (symbols effects) code = some effects ∧
+    ∀ (s : State) (who : Address) (x : @TYPE@),
+      step (entry_@FUNCTION@ who x) s = step (execute who x) s ∧
+      SoroM.attempted (entry_@FUNCTION@ who x) s = SoroM.attempted (execute who x) s ∧
+      (∀ reason, (execute who x).run s = .error reason →
+        step (entry_@FUNCTION@ who x) s = (.error reason, s)) := by
+  refine ⟨binary.1, binary.2, ?_⟩
+  intro s who x
+  rw [actions]
+  refine ⟨rfl, rfl, ?_⟩
+  intro reason h
+  rw [step, h]
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end HostCertificate

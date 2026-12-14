@@ -11,6 +11,7 @@ use soroban_env_common::{
     xdr::{Limits, ReadXdr, ScSpecEntry, ScSpecTypeDef},
 };
 use wasmparser::{Parser, Payload, Validator};
+mod effects;
 
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
 const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
@@ -29,6 +30,21 @@ pub(super) fn validate(source: &str, wasm: &[u8]) -> Result<Option<&'static str>
 
 // The emitter of this witness is untrusted. Lean checks both its denotation
 // against the entry model and its complete binary encoding against `wasm`.
+fn comparison(e: &Expr) -> Option<&'static str> {
+    if e.kind() != Kind::Compare {
+        return None;
+    }
+    Some(match e.op.as_str() {
+        "==" => ".eq",
+        "!=" => ".ne",
+        "<" => ".lt",
+        "<=" => ".le",
+        ">" => ".gt",
+        ">=" => ".ge",
+        _ => return None,
+    })
+}
+
 fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> Option<String> {
     if e.ty().as_str() != "u32" {
         return None;
@@ -55,15 +71,7 @@ fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> 
             let [l, r] = test.args.as_slice() else {
                 return None;
             };
-            let cmp = match test.op.as_str() {
-                "==" => ".eq",
-                "!=" => ".ne",
-                "<" => ".lt",
-                "<=" => ".le",
-                ">" => ".gt",
-                ">=" => ".ge",
-                _ => return None,
-            };
+            let cmp = comparison(test)?;
             let l = expression(c, f, l, ops)?;
             let r = expression(c, f, r, ops)?;
             let yes = expression(c, f, yes, ops)?;
@@ -190,6 +198,7 @@ pub(super) fn certificate(
     wasm: &[u8],
     template: Option<&str>,
 ) -> Result<Option<String>> {
+    let host_semantics;
     let (semantics, bridge) = if let Some(op) = template {
         let bridge = include_str!("../../../lean/CalcCertificate.lean.in")
             .replace("@OP@", op)
@@ -197,6 +206,13 @@ pub(super) fn certificate(
         (include_str!("../../../lean/WasmCalc.lean"), bridge)
     } else if let Some(bridge) = witness(ir, wasm) {
         (include_str!("../../../lean/WasmExpr.lean"), bridge)
+    } else if let Some(bridge) = effects::witness(&ir.contract, wasm) {
+        host_semantics = format!(
+            "{}\n{}",
+            include_str!("../../../lean/WasmExpr.lean"),
+            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n")
+        );
+        (host_semantics.as_str(), bridge)
     } else {
         return Ok(None);
     };

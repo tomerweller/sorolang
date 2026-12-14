@@ -1,10 +1,12 @@
-# Checking arithmetic WASM against the entry model
+# Checking WASM against the entry model
 
 `soro build --prove-translation` requires a Lean proof before writing WASM.
 It emits a sibling `.wasm.lean` certificate and fails if the program is
 outside coverage. This checks compilation, not a user-specified invariant.
 `soro verify` checks the same fragment alongside the contract proofs, but
 allows programs outside coverage and reports `not established` for them.
+There are separate checkers for [arithmetic expressions](#what-lean-establishes-for-expressions)
+and [straight-line host operations](#what-lean-establishes-for-host-operations).
 
 The expression checker works from protocol-30 checked IR. It covers one
 public entry and private helpers with two `u32` parameters and a `u32`
@@ -47,7 +49,8 @@ lean -DwarningAsError=true "target/verification/Arithmetic/calc-$hash.lean"
 ```
 
 Both `lean` commands replay self-contained certificates without running Soro.
-For independent review, compare `ExprCertificate.wasm` or `CalcCertificate.bytes` with the file (e.g.
+For independent review, compare `ExprCertificate.wasm`, `HostCertificate.wasm`
+or `CalcCertificate.bytes` with the file (e.g.
 `python3 -c 'print(list(open("target/calc/add.wasm","rb").read()))'`), check
 the operation and entry definition, and compare the semantics and theorem
 statements with the sources below. A filename alone authenticates nothing.
@@ -87,6 +90,59 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
   scratch-local arithmetic, comparisons and calls. Their correspondence to
   the WASM instruction sequences is trusted.
 
+## What Lean establishes for host operations
+
+For example, the following entry may reject after an attempted write.
+Its committed state on failure must still be the input state.
+
+```text
+contract Vault {
+    error Zero = 7
+    persistent balance[Address]: u32
+    pub fn put(who: Address, next: u32) -> u32 {
+        auth who for (next)
+        write balance[who] = next
+        check next > 0 else Zero
+        emit(topics: ['credit', who], data: next)
+        return read_or(balance[who], 0)
+    }
+}
+```
+
+The fragment covers one public function with an `Address` followed by
+`u32` or `Bytes32` and a `u32` or void result. It supports sequences of
+ordinary and scoped authorization, writes, deletes, TTL extensions,
+raw events, upgrades and comparison checks with traps or contract errors.
+Storage holds `u32` at short symbol keys, optionally indexed by the address.
+Operands are parameters, `u32` literals and small symbols. The final value
+can be a number, a `read_or` or an ordinary call to the address with one
+`u32` argument and a `u32` response. This excludes general expressions,
+locals, recoverable calls, named event declarations and documentation metadata.
+
+[WasmHost](../lean/WasmHost.lean) encodes a structured instruction witness
+and checks the entire module, including compact import names, signatures,
+call indices, guards, key encodings and error codes. A symbolic stack
+interpreter reconstructs import operands, including vectors, in order.
+It rejects malformed effect sequences. The schedule includes guards:
+only the prefix up to the first failure executes.
+
+[HostCertificate.transfer](../lean/HostCertificate.lean.in) checks that
+executing this schedule and the return block agrees with the generated
+entry for every logical input and initial state. It compares the complete
+`step` result and attempted observations and proves rollback on failure.
+The theorem assumes the host operations in `SoroHost` and `Operations.lean`,
+including their authorization, TTL and transaction semantics. The entry
+guards, typed returns, read and child-call blocks have trusted structured
+semantics. Inputs must correspond to valid host objects; typed storage and
+host cells must agree. Host object allocation and vector construction must
+succeed. A child uses the same response hook on both sides. A user's hook
+or authorization assumption does not establish how a real child or signer
+will behave. `unmodeled` remains an incomplete outcome.
+
+Run `cargo test --locked --test lean host_certificate -- --ignored` for
+the host examples and rejection of changed storage keys and reordered
+effects, including mutations that still pass WASM validation.
+
 ## Additional raw interpreter for the two exact sources
 
 1. [WasmCalc.preservation](../lean/WasmCalc.lean) assumes byte equality with
@@ -117,7 +173,7 @@ axioms. The Rust parser, type checker, model generator and certificate assembly
 are unverified. The theorem checks outputs of lowering and serialization;
 it does not prove the Rust implementation correct. Execution on a network
 assumes the protocol-30 host instantiates the checked module, dispatches
-`calc` with the same words, implements these instructions and provides
+the same export with the same words, implements these instructions and provides
 enough budget. The interpreter bound is not a Soroban fee estimate.
 No cryptographic facts, external behavior or developer assumptions are
 needed for this arithmetic fragment.

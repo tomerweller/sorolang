@@ -122,6 +122,69 @@ fn certified_build_checks_branch_targets_and_private_calls() {
 }
 
 #[test]
+#[ignore = "requires Lean 4"]
+fn host_certificate_checks_storage_keys_and_effect_order() {
+    let src = r#"contract Vault {
+        error Zero = 7
+        persistent amount: u32
+        temporary owed[Address]: u32 key 'Debt'
+        pub fn put(who: Address, next: u32) -> u32 {
+            auth who for (next)
+            write amount = next
+            write owed[who] = 5
+            extend amount(threshold: 5, to: 42)
+            emit(topics: ['credit', who], data: next)
+            check next > 0 else Zero
+            delete owed[who]
+            return read_or(amount, 0)
+        }
+    }"#;
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    assert!(proof.contains(&literal));
+    for changed in [
+        src.replace("'Debt'", "'Paid'"),
+        src.replace(
+            "auth who for (next)\n            write amount = next",
+            "write amount = next\n            auth who for (next)",
+        ),
+    ] {
+        let other = soro::compile(&changed).unwrap();
+        assert_ne!(wasm, other);
+        wasmparser::Validator::new().validate_all(&other).unwrap();
+        let altered = proof.replace(&literal, &format!("def wasm : WasmExpr.Bytes := {other:?}"));
+        let mut lean = Command::new("lean")
+            .arg("--stdin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        lean.stdin
+            .take()
+            .unwrap()
+            .write_all(altered.as_bytes())
+            .unwrap();
+        let result = lean.wait_with_output().unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stdout).contains("decide"));
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn host_certificate_checks_child_receipts_and_upgrades() {
+    for src in [
+        "contract Forward { interface Other { fn get(x: u32) -> u32 } pub fn fetch(to: Address, n: u32) -> u32 { auth to; return call Other(to).get(n) } }",
+        "contract Plan { pub fn apply(who: Address, hash: Bytes32) { auth who; host::upgrade(hash) } }",
+    ] {
+        let source = soro::Source::new(src, std::path::Path::new("."));
+        let (wasm, _) = soro::verification::compile_certified(&source, 30).unwrap();
+        assert_eq!(wasm, source.compile(30).unwrap());
+    }
+}
+
+#[test]
 #[ignore = "requires Lean 4 and Python 3"]
 fn guards_and_upgrade_authority_are_checked_independently() {
     let root = std::env::temp_dir().join(format!("soro-policy-{}", std::process::id()));
