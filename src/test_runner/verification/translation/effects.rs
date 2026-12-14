@@ -10,6 +10,7 @@ fn small(s: &str) -> bool {
 }
 
 struct Entry<'a> {
+    words: std::collections::BTreeMap<String, usize>,
     contract: &'a Contract,
     f: &'a Func,
     locals: std::collections::BTreeMap<String, usize>,
@@ -134,6 +135,7 @@ impl Entry<'_> {
                     return None;
                 }
                 let mut reader = Entry {
+                    words: Default::default(),
                     contract: self.contract,
                     f,
                     locals: Default::default(),
@@ -354,6 +356,21 @@ impl Entry<'_> {
         (stmt.op == "check" && not.op == "!" && call.kind() == Kind::Call).then_some(call)
     }
 
+    fn slice(&self, e: &Expr) -> Option<(u32, u32)> {
+        let [input, lo, hi] = e.args.as_slice() else {
+            return None;
+        };
+        let (name, ty) = self.f.params.first()?;
+        if e.kind() != Kind::Builtin(Op::Slice)
+            || input.kind() != Kind::Value
+            || &input.op != name
+            || ty != "Bytes"
+        {
+            return None;
+        }
+        Some((lo.op.parse().ok()?, hi.op.parse().ok()?))
+    }
+
     fn flow(&mut self, body: &mut &[Stmt], next: &mut usize) -> Option<String> {
         let mut parts = vec![];
         let mut effects = vec![];
@@ -404,7 +421,13 @@ impl Entry<'_> {
                 parts.push(format!(".boolWrite {}", self.cell(&s.name, &[])?));
                 continue;
             }
-            if !matches!(s.op.as_str(), "let" | "$if" | "return") {
+            let computed = s.op == "check"
+                && s.args
+                    .first()?
+                    .args
+                    .iter()
+                    .any(|e| self.number(e).is_none());
+            if !computed && !matches!(s.op.as_str(), "let" | "$if" | "return") {
                 effects.push(self.effect(s)?);
                 continue;
             }
@@ -414,6 +437,25 @@ impl Entry<'_> {
             }
             let [e] = s.args.as_slice() else { return None };
             match s.op.as_str() {
+                "check" => {
+                    let [a, b] = e.args.as_slice() else {
+                        return None;
+                    };
+                    let cmp = super::comparison(e)?;
+                    let err = self.failure(&s.name)?;
+                    let a = self.term(a, next)?;
+                    let b = self.term(b, next)?;
+                    parts.push(format!(".check {cmp} {err} {a} {b}"));
+                }
+                "let" if e.kind() == Kind::Builtin(Op::FromBe) => {
+                    let [slice] = e.args.as_slice() else {
+                        return None;
+                    };
+                    let (lo, hi) = self.slice(slice)?;
+                    parts.push(format!(".word {next} {lo} {hi}"));
+                    self.words.insert(s.name.clone(), *next);
+                    *next += 1;
+                }
                 "let" if e.kind() == Kind::Require && e.ty().as_str() == "Address" => {
                     let [target] = e.args.as_slice() else {
                         return None;
@@ -462,8 +504,10 @@ impl Entry<'_> {
                     let a = self.term(a, next)?;
                     let b = self.term(b, next)?;
                     let outer = self.locals.clone();
+                    let outer_words = self.words.clone();
                     let yes = self.flow(body, next)?;
                     self.locals.clone_from(&outer);
+                    self.words.clone_from(&outer_words);
                     let has_else = body.first()?.op == "$else";
                     let no = if has_else {
                         *body = &body[1..];
@@ -472,6 +516,7 @@ impl Entry<'_> {
                         ".done".into()
                     };
                     self.locals = outer;
+                    self.words = outer_words;
                     if body.first()?.op != "$end" {
                         return None;
                     }
@@ -500,6 +545,27 @@ impl Entry<'_> {
 
     fn exit(&self, ret: &Expr, child: &mut String) -> Option<String> {
         let (ret, mode) = match (ret.kind(), ret.args.as_slice()) {
+            (Kind::Builtin(Op::Concat), [head, tail]) if self.f.output == "Bytes" => {
+                let (lo, hi) = self.slice(head)?;
+                let [sum] = tail.args.as_slice() else {
+                    return None;
+                };
+                let [x, y] = sum.args.as_slice() else {
+                    return None;
+                };
+                if tail.kind() != Kind::Builtin(Op::ToBe)
+                    || sum.kind() != Kind::Builtin(Op::WrappingAdd)
+                    || x.kind() != Kind::Value
+                    || y.kind() != Kind::Value
+                {
+                    return None;
+                }
+                return Some(format!(
+                    ".concatSum {lo} {hi} {} {}",
+                    self.words.get(&x.op)?,
+                    self.words.get(&y.op)?
+                ));
+            }
             (Kind::Default, [target, d]) if self.f.output == "bool" && d.kind() == Kind::Value => {
                 let cell = self.cell(target.op.trim_start_matches('#'), &target.args)?;
                 return Some(format!(".boolRead {cell} {}", d.op.parse::<bool>().ok()?));
@@ -670,7 +736,7 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
                 return None;
             }
         }
-        if matches!(s.op.as_str(), "let" | "return" | "$if") {
+        if matches!(s.op.as_str(), "let" | "return" | "$if" | "check") {
             for e in &s.args {
                 collect(e, &mut ops);
             }
@@ -747,6 +813,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
         return None;
     }
     let mut entry = Entry {
+        words: Default::default(),
         contract: c,
         f,
         locals: Default::default(),
@@ -831,7 +898,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let (ret, result, early) = match f.output.as_str() {
         "void" => (None, "Unit", "(fun _ => throw .decode)"),
         "u32" if body.last()?.op == "$end" => (None, "Int", "pure"),
-        "u32" | "Option<u32>" | "bool" | "Address" => {
+        "u32" | "Option<u32>" | "bool" | "Address" | "Bytes" => {
             let (last, stmts) = body.split_last()?;
             let [ret] = last.args.as_slice() else {
                 return None;
@@ -842,6 +909,10 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             body = stmts;
             match f.output.as_str() {
                 "u32" => (Some(ret), "Int", "pure"),
+                "Bytes" if ret.kind() == Kind::Builtin(Op::Concat) => {
+                    (Some(ret), "Soro.Bytes", "(fun _ => throw .decode)")
+                }
+                "Bytes" => return None,
                 "Address" if deploy => (Some(ret), "Address", "(fun _ => throw .decode)"),
                 "Address" => return None,
                 "Option<u32>" => (Some(ret), "(Option Int)", "(fun _ => throw .decode)"),

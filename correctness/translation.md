@@ -401,6 +401,18 @@ four-byte count expression from `examples/privacy_pools/privacy_pools.soro`.
 It certifies the extracted function and a storage accumulator using that
 expression, not the surrounding privacy pool contract.
 
+The `eth_abi` entry checks two computed byte lengths, distinguishing
+an upper-bound trap from a lower-bound contract error. The decoder
+recovers slice bounds, big-endian conversions and saved local indices
+from the body. The final concatenation accepts only previously bound
+word slots. `word_safe` bounds the 32-byte fold and every intermediate
+subtraction in the overflow path. `wrapSum_correct` proves that a
+successful sum or the fallback `y - (MAX - x) - 1` gives addition modulo
+2²⁵⁶. This assumes the host's unsigned addition returns void precisely
+on overflow, and its limb construction, subtraction, byte conversions
+and concatenation implement their logical operations with sufficient
+resources. The fallback instruction sequence is checked as a block.
+
 A `u32` comparison can select an expression or a statement block, including
 branch-local bindings and early returns. `read_or` evaluates its fallback
 only on absence; `require` can trap or raise a contract error.

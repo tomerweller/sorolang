@@ -501,6 +501,48 @@ fn memory_certificates_bind_literal_and_log_slot() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn abi_words_check_length_bounds_and_wrapping_fallback() {
+    use soroban_sdk::Bytes;
+    let src = include_str!("../examples/eth_abi/eth_abi.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    let env = Env::default();
+    let id = env.register(wasm.as_slice(), ());
+    let op = Symbol::new(&env, "exec");
+    let args = |data: &[u8]| (Bytes::from_slice(&env, data),).into_val(&env);
+    let mut data = [0; 129];
+    data[..32].fill(42);
+    data[32..64].fill(255);
+    data[95] = 1;
+    let mut expected = [0; 64];
+    expected[..32].fill(42);
+    for len in [96, 128] {
+        assert_eq!(
+            env.invoke_contract::<Bytes>(&id, &op, args(&data[..len])),
+            Bytes::from_slice(&env, &expected)
+        );
+    }
+    assert!(matches!(
+        env.try_invoke_contract::<Bytes,soroban_sdk::Error>(&id,&op,args(&data[..95])),
+        Err(Ok(e)) if e == soroban_sdk::Error::from_contract_error(1)
+    ));
+    assert!(
+        env.try_invoke_contract::<Bytes, soroban_sdk::Error>(&id, &op, args(&data))
+            .is_err()
+    );
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    let mut changed = wasm;
+    // Change the tagged U256 one to two only on the overflow path.
+    let pos = changed
+        .windows(5)
+        .position(|w| w == [66, 140, 2, 16, 6])
+        .unwrap();
+    changed[pos + 2] = 4;
+    reject_modified_module(&proof, &literal, &changed);
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn checked_bytes_arithmetic_and_storage_compose() {
     // Use the actual big-endian expression without claiming the rest of
     // the privacy pool's records and cryptography are covered.

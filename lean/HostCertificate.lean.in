@@ -191,6 +191,14 @@ def boolChild (method : String) (target : Address) : SoroM (Reply Bool) :=
 
 def runFlow (early : Int → SoroM α) (p : Inputs) : Flow → (Inputs → SoroM α) → SoroM α
   | .done, k => k p
+  | .check cmp err a b rest, k => do
+    let x ← term p a
+    let y ← term p b
+    guardM (compareInt cmp x y) (failure err)
+    runFlow early p rest k
+  | .word j lo hi rest, k => do
+    let v ← fromBE (← sliceM p.data lo hi)
+    runFlow early {p with locals := fun i => if i = j then v else p.locals i} rest k
   | .rejectChild cell method err rest, k => do
     let target ← storedAddress p cell (throw .trap)
     let rejected ← ordinary (← boolChild method target)
@@ -225,6 +233,7 @@ def wasm : WasmExpr.Bytes := @BYTES@
 def errorTable : List (WasmExpr.Bytes × Nat) := @ERRORS@
 def eventTable : List WasmHost.SingleEvent := @EVENTS@
 def ResultType : WasmHost.Exit → Type
+  | .concatSum .. => Soro.Bytes
   | .deploy .. => Address
   | .unit | .verify .. => Unit
   | .optionalChild .. => Option Int
@@ -245,6 +254,9 @@ def child (p : Inputs) (method : String) (args : List WasmHost.Num) (kind : Stri
     SoroM (Reply Int) := @CHILD@
 
 def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
+  | .concatSum lo hi x y => do
+    let head ← sliceM p.data lo hi
+    pure (head ++ beBytes (wrapSum (p.locals x) (p.locals y)))
   | .verify scheme k => do
     let key ← readKey p k scheme.keySize
     let payload := p.hash
@@ -286,7 +298,7 @@ theorem actions @BINDERS@ :
   set_option linter.unusedSimpArgs false in
     simp only [execute, decoded]
     simp +decide only [@UNFOLD@, flow, runFlow, runList, perform,
-      choose_bind, ite_bind, term, operate, pure_bind,
+      choose_bind, ite_bind, term, operate, pure_bind, wrapSum_correct,
       update, exitBlock, returning, child, ResultType, load, readFlag, writeFlag, storedAddress, writeAddress,
       bind_assoc, bind_pure, lookup, mirror, number, putKey, readKey, keyBytes, Scheme.keySize, boolChild,
       guard_bind, throw_bind, failure, compareInt, location, value, List.map_cons, List.map_nil, Option.map_some, Option.map_none,
@@ -316,8 +328,8 @@ end Export@INDEX@
 theorem transfer :
     wasm = WasmHost.binary entries errorTable eventTable helpers ∧
     WasmDecode.parse wasm = some (WasmHost.decoded entries helpers) ∧
-    WasmHost.FaithfulRequests ∧ ByteAgreement ∧ entries.length = @COUNT@ ∧ @CLAIMS@ := by
-  exact ⟨by decide +kernel, by decide +kernel, WasmHost.faithful, byte_agreement, rfl, @PROOFS@⟩
+    WasmHost.FaithfulRequests ∧ ByteAgreement ∧ WordSafety ∧ entries.length = @COUNT@ ∧ @CLAIMS@ := by
+  exact ⟨by decide +kernel, by decide +kernel, WasmHost.faithful, byte_agreement, word_safe, rfl, @PROOFS@⟩
 
 #eval show Lean.CoreM Unit from do
   for ax in ← Lean.collectAxioms ``transfer do

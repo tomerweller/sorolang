@@ -7,6 +7,7 @@ namespace WasmHost
 open WasmExpr
 
 inductive Import where
+  | slice | fromBE | toBE | concat | tryAdd | limbs | sub256
   | current | deploy
   | verifyEd | verifyMl | emptyBytes
   | auth | scoped | write | remove | extend | instanceTTL | event | upgrade
@@ -14,6 +15,13 @@ inductive Import where
   deriving DecidableEq
 
 def signature : Import → UInt8 × UInt8 × Nat
+  | .slice       => (98,102,3)
+  | .fromBE      => (105,97,1)
+  | .toBE        => (105,98,1)
+  | .concat      => (98,101,2)
+  | .tryAdd      => (105,72,2)
+  | .limbs       => (105,57,4)
+  | .sub256      => (105,111,2)
   | .current     => (120,55,0)
   | .deploy      => (108,101,4)
   | .verifyEd    => (99,48,3)
@@ -233,6 +241,7 @@ def Scheme.keySize : Scheme → Nat
   | .mlDsa65 => 1952
 
 inductive Exit where
+  | concatSum (lo hi x y : Nat)
   | verify (scheme : Scheme) (key : Cell)
   | deploy (hash salt : Nat)
   | boolRead (k : Cell) (fallback : Bool)
@@ -271,6 +280,8 @@ def readBlock (i : Nat) (k : Cell) (check : Instr := .checkU32) : List Instr :=
 
 inductive Flow where
   | done
+  | check (cmp : Cmp) (err : Option Nat) (a b : Term) (rest : Flow)
+  | word (dest lo hi : Nat) (rest : Flow)
   | rejectChild (k : Cell) (method : String) (failure : Option Nat) (rest : Flow)
   | storeBytes (key : Cell) (fresh : Bool) (rest : Flow)
   | authStored (k : Cell) (err : Option Nat) (migration : Option Cell) (rest : Flow)
@@ -386,8 +397,19 @@ def storeBytes (i : Nat) (k : Cell) (fresh : Bool) : List Instr :=
   (if fresh then key ++ [.tee i,d,.call .has,.ifTrue,.abort none,.endIf] else []) ++
     key ++ [.load (.slot 0),d,.call .write,.drop]
 
+def inputSlice (lo hi : Nat) : List Instr :=
+  [.loadBytes,.load (.word (pack lo)),.load (.word (pack hi)),.call .slice]
+
 def bindings (hs : List Op) : Nat → Flow → Nat × List Instr
   | i, .done => (i, [])
+  | i, .check cmp err a b rest =>
+    let (j,x) := lowerTerm hs i a
+    let (k,y) := lowerTerm hs j b
+    let (w,r) := bindings hs k rest
+    (w,x ++ y ++ [.guard cmp err] ++ r)
+  | i, .word d lo hi rest =>
+    let (j,c) := bindings hs (i+1) rest
+    (j,inputSlice lo hi ++ [.call .fromBE,.save d] ++ c)
   | i, .rejectChild k method err rest =>
     let (j,c) := bindings hs (i+3) rest
     (j,readBlock i k (.checkTag 77) ++ [.abort none,.endIf,.load (.word (symbol method)),
@@ -529,7 +551,7 @@ def Flow.returns : Flow → Bool
   | .done => false
   | .early _ => true
   | .save _ _ r | .actions _ r | .boolWrite _ r | .authStored _ _ _ r
-  | .rejectChild _ _ _ r | .storeBytes _ _ r => r.returns
+  | .rejectChild _ _ _ r | .storeBytes _ _ r | .check _ _ _ _ r | .word _ _ _ r => r.returns
   | .branch _ _ _ _ t f r => (t.returns && f.returns) || r.returns
 
 def docBytes (doc : Bytes) : Bytes :=
@@ -551,6 +573,7 @@ def SingleEvent.spec (e : SingleEvent) : Bytes :=
 
 def Entry.spec (e : Entry) : Bytes :=
   let result : Bytes := match e.ret with
+    | .concatSum .. => [0,0,0,1,0,0,0,14]
     | .deploy .. => [0,0,0,1,0,0,0,19]
     | .unit | .verify .. => [0,0,0,0]
     | .optionalChild .. => [0,0,0,1,0,0,3,232,0,0,0,4]
@@ -584,7 +607,68 @@ def verificationKey (i : Nat) (k : Cell) (size : Nat) : List Instr :=
     .load (.slot i),.load (.word k.durability),.call .get,.tee (i+1),.call .length,
     .load (.word (pack size)),.checkLength,.load (.slot (i+1)),.otherwise,.abort none,.endIf]
 
+-- A void result from try_add selects y - (MAX - x) - 1.
+def sumTail (i : Nat) : List Instr :=
+  [.call .tryAdd,.tee (i+2),.load (.word 2),.branch .eq,.load (.slot (i+1))] ++
+  List.replicate 4 (.load (.word (2^64-1))) ++
+  [.call .limbs,.load (.slot i),.call .sub256,.call .sub256,.load (.word 268),
+   .call .sub256,.otherwise,.load (.slot (i+2)),.endIf,.call .toBE,.call .concat]
+
+def wrapSum (a b : Int) : Int :=
+  let x := a % 2^256
+  let y := b % 2^256
+  if x+y < 2^256 then x+y else y - (2^256 - 1 - x) - 1
+
+-- Every prefix of a big-endian read fits in the number of bytes consumed.
+theorem word_bound (bs : Bytes) (n : Int) (w : Nat) (hn : 0 ≤ n) (hw : n < 256^w) :
+    let v := bs.foldl (fun acc b => 256*acc + Int.ofNat b.toNat) n
+    0 ≤ v ∧ v < 256^(w + bs.length) := by
+  induction bs generalizing n w with
+  | nil => exact ⟨hn, hw⟩
+  | cons b bs ih =>
+    have hb := b.toNat_lt
+    simp only [List.foldl_cons, List.length_cons]
+    rw [show w + (bs.length + 1) = (w+1) + bs.length by omega]
+    rw [show Int.ofNat b.toNat = (b.toNat : Int) by rfl]
+    apply ih
+    · omega
+    · rw [Int.pow_succ]; omega
+
+def WordSafety : Prop :=
+  (∀ bs : Bytes, bs.length = 32 →
+    let v := bs.foldl (fun acc b => 256*acc + Int.ofNat b.toNat) (0 : Int)
+    0 ≤ v ∧ v < 2^256) ∧
+  (∀ x y : Int, 0 ≤ x → 0 ≤ y → x < 2^256 → y < 2^256 → 2^256 ≤ x+y →
+    let a := 2^256 - 1 - x
+    let b := y - a
+    0 ≤ a ∧ a < 2^256 ∧ 1 ≤ b ∧ b < 2^256 ∧ 0 ≤ b-1 ∧ b-1 < 2^256)
+
+theorem word_safe : WordSafety := by
+  constructor
+  · intro bs h
+    have bound := word_bound bs 0 0 (by decide) (by decide)
+    rw [h] at bound
+    exact bound
+  · intros; dsimp; omega
+
+theorem wrapSum_correct (a b : Int) : wrapSum a b = (a+b) % 2^256 := by
+  rw [Int.add_emod]
+  have ha := Int.emod_nonneg a (show (2:Int)^256 ≠ 0 by decide)
+  have hb := Int.emod_nonneg b (show (2:Int)^256 ≠ 0 by decide)
+  have ua := Int.emod_lt_of_pos a (show (0:Int) < 2^256 by decide)
+  have ub := Int.emod_lt_of_pos b (show (0:Int) < 2^256 by decide)
+  suffices ∀ x y : Int, 0 ≤ x → 0 ≤ y → x < 2^256 → y < 2^256 →
+      (if x+y < 2^256 then x+y else y - (2^256 - 1 - x) - 1) = (x+y) % 2^256 from
+    this _ _ ha hb ua ub
+  intro x y hx hy ux uy
+  split
+  · exact (Int.emod_eq_of_lt (by omega) (by omega)).symm
+  · rw [← Int.sub_emod_right,Int.emod_eq_of_lt (by omega) (by omega)]
+    omega
+
 def finish (hs : List Op) (i : Nat) : Exit → Nat × List Instr
+  | .concatSum lo hi x y =>
+    (i+3,inputSlice lo hi ++ [.load (.slot x),.tee i,.load (.slot y),.tee (i+1)] ++ sumTail i)
   | .verify scheme key =>
     let calls : List Instr := match scheme with
       | .ed25519 => [.call .verifyEd]
@@ -688,7 +772,7 @@ def resolveImport (binding : WasmDecode.Import) : Option Import := do
   let ([m],[f],a) := binding | none
   [.auth,.scoped,.write,.remove,.extend,.instanceTTL,.event,.upgrade,.empty,
     .append,.has,.get,.invoke,.tryInvoke,.length,.byteAt,.fail,.current,.deploy,
-    .verifyEd,.verifyMl,.emptyBytes].find? fun h =>
+    .verifyEd,.verifyMl,.emptyBytes,.slice,.fromBE,.toBE,.concat,.tryAdd,.limbs,.sub256].find? fun h =>
       signature h == (m,f,a)
 
 def comparisonAt : UInt8 → Option Cmp
@@ -864,11 +948,29 @@ def readTerm (ctx : Context) (live : List Nat) (i : Nat) (t : Term) (code : Ops)
   let rest ← consume (ctx.project (lowerTerm ctx.hs i t).2) code
   return (j,v,rest)
 
+def readSlice (ctx : Context) : Ops → Option (Nat × Nat × Ops)
+  | (32,0)::(66,a)::(66,b)::(16,h)::rest => do
+    guard (ctx.bytes && ctx.imports[h]? == some .slice && a % 2^32 == 4 && b % 2^32 == 4)
+    return (a / 2^32,b / 2^32,rest)
+  | _ => none
+
 -- Both arms allocate disjoint scratch ranges. Only locals saved before
 -- the branch are in scope at the join.
 def decodeFlow (ctx : Context) :
     Nat → List Nat → Flow → Ops → Option (Nat × List Nat × Flow × Ops)
   | i, live, .done, c => some (i,live,.done,c)
+  | i, live, .check _ _ a b rest, c => do
+    let (j,x,c) ← readTerm ctx live i a c
+    let (k,y,(op,0)::(69,0)::(4,64)::c) ← readTerm ctx live j b c | none
+    let cmp ← comparisonAt op
+    let (err,c) ← guardTail ctx.imports c
+    let (w,ls,r,c) ← decodeFlow ctx k live rest c
+    return (w,ls,.check cmp err x y r,c)
+  | i, live, .word _ _ _ rest, c => do
+    let (lo,hi,(16,h)::(33,d)::c) ← readSlice ctx c | none
+    guard (ctx.imports[h]? == some .fromBE && d == i)
+    let (j,ls,r,c) ← decodeFlow ctx (i+1) live rest c
+    return (j,ls,.word d lo hi r,c)
   | i, live, .rejectChild k method _ rest, c => do
     let c ← consume (ctx.project (readBlock i k (.checkTag 77) ++ [.abort none,.endIf])) c
     let (66,w)::(16,empty)::(16,call)::(33,j)::(32,x)::c := c | none
@@ -951,6 +1053,13 @@ def readChild (ctx : Context) (live : List Nat) (method : String) (i : Nat)
     | _ => none
   | _ => none
 
+def Flow.wordSlots : Flow → List Nat
+  | .word d _ _ rest => d :: rest.wordSlots
+  | .check _ _ _ _ rest | .save _ _ rest | .actions _ rest | .storeBytes _ _ rest
+  | .boolWrite _ rest | .authStored _ _ _ rest | .rejectChild _ _ _ rest
+  | .branch _ _ _ _ _ _ rest => rest.wordSlots
+  | _ => []
+
 def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
     (index : Nat) : Option (Flow × Exit) := do
   let e ← entries[index]?
@@ -966,6 +1075,12 @@ def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
   let numeric := e.params.zipIdx.filterMap fun ((_,t),i) => if t == .u32 then some i else none
   let (i,live,flow,c) ← decodeFlow ctx n numeric e.flow c
   match e.ret with
+  | .concatSum .. =>
+    let (lo,hi,(32,x)::(33,a)::(32,b)::(32,y)::(33,d)::(32,f)::c) ← readSlice ctx c | none
+    guard (n + locals == i+3 && flow.wordSlots.contains x && flow.wordSlots.contains y &&
+      a == i && b == i && d == i+1 &&
+      f == d && c == ctx.project (sumTail i) ++ [(11,0)])
+    return (flow,.concatSum lo hi x y)
   | .verify scheme k =>
     guard (n + locals == i+2)
     let c ← consume (ctx.project (verificationKey i k scheme.keySize)) c
