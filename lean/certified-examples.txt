@@ -7,4 +7,5 @@ examples/deployer/contract.soro
 examples/errors/errors.soro
 examples/events/events.soro
 examples/math/math.soro
+examples/pause/pause.soro
 examples/tallies/tallies.soro

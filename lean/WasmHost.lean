@@ -76,6 +76,7 @@ inductive Instr where
   | call (h : Import)
   | drop
   | checkTag (tag : Nat)
+  | checkBool
   | checkLength | checkU32 | ifPresent | otherwise | endIf
   | ifError | isSome
   | guard (cmp : Cmp) (failure : Option Nat)
@@ -200,6 +201,7 @@ inductive Term where
   deriving DecidableEq
 
 inductive Exit where
+  | boolRead (k : Cell) (fallback : Bool)
   | result (t : Term)
   | child (method : String) (args : List Num)
   | optionalChild (method : String) (args : List Num)
@@ -215,22 +217,24 @@ def validateU32 : Bytes := [167,65,4,71,4,64,0,11]
 def numericSlots (count : Nat) (address hash : Bool) : List Nat :=
   (List.range count).filter fun i => !(address && i == 0 || hash && i == 1)
 
-def guards (count : Nat) (address hash bytes : Bool) : List Instr :=
+def guards (count : Nat) (address hash bytes boolean : Bool) : List Instr :=
   (List.range count).flatMap fun i =>
     if address && i == 0 then [.load .principal, .checkTag 77]
     else if bytes && i == 0 then [.loadBytes, .checkTag 72]
+    else if boolean && i == 0 then [.load (.slot 0), .checkBool]
     else if hash && i == 1 then [.load .argument, .call .length, .load (.word (pack 32)), .checkLength]
     else [.load (.slot i), .checkU32]
 
 -- Fixed return blocks: has/get with a lazy fallback, or an ordinary
 -- child call. The success arm checks the returned u32 tag in both cases.
-def readBlock (i : Nat) (k : Cell) : List Instr :=
+def readBlock (i : Nat) (k : Cell) (check : Instr := .checkU32) : List Instr :=
     argument k.arg ++ [.tee i, .load (.word k.durability), .call .has,
       .ifPresent, .load (.slot i), .load (.word k.durability), .call .get,
-      .tee (i+1), .checkU32, .load (.slot (i+1)), .otherwise]
+      .tee (i+1), check, .load (.slot (i+1)), .otherwise]
 
 inductive Flow where
   | done
+  | boolWrite (k : Cell) (rest : Flow)
   | actions (es : List Effect) (rest : Flow)
   | save (dest : Nat) (t : Term) (rest : Flow)
   | branch (cmp : Cmp) (a b : Term) (hasElse : Bool) (yes no rest : Flow)
@@ -330,6 +334,9 @@ def recoverTerm (readers : Readers) (hash : Bool) (hs : List Op) (live : List Na
 
 def bindings (hs : List Op) : Nat → Flow → Nat × List Instr
   | i, .done => (i, [])
+  | i, .boolWrite k rest =>
+    let (j,c) := bindings hs i rest
+    (j, argument k.arg ++ [.load (.slot 0),.load (.word k.durability),.call .write,.drop] ++ c)
   | i, .actions es rest =>
     let (j,c) := bindings hs i rest
     (j,effectCode es ++ c)
@@ -409,6 +416,7 @@ def encode (imports : List Import) (functions : Nat) : Instr → Bytes
   | .ifError => [66,255,1,131,66,3,81,4,126]
   | .isSome => [66,2,82,173]
   | .checkU32 => validateU32
+  | .checkBool => [66,1,86,4,64,0,11]
   | .ifPresent => [167,4,126]
   | .otherwise => [5]
   | .endIf => [11]
@@ -441,6 +449,7 @@ structure Entry where
   address : Bool
   hash : Bool
   bytes : Bool
+  boolean : Bool
   flow : Flow
   ret : Exit
 
@@ -455,7 +464,7 @@ def readers (entries : List Entry) : Readers := fun j => do
 def Flow.returns : Flow → Bool
   | .done => false
   | .early _ => true
-  | .save _ _ r | .actions _ r => r.returns
+  | .save _ _ r | .actions _ r | .boolWrite _ r => r.returns
   | .branch _ _ _ _ t f r => (t.returns && f.returns) || r.returns
 
 def docBytes (doc : Bytes) : Bytes :=
@@ -479,13 +488,14 @@ def Entry.spec (e : Entry) : Bytes :=
   let result : Bytes := match e.ret with
     | .unit => [0,0,0,0]
     | .optionalChild .. => [0,0,0,1,0,0,3,232,0,0,0,4]
-    | .childSucceeded .. => [0,0,0,1,0,0,0,1]
+    | .childSucceeded .. | .boolRead .. => [0,0,0,1,0,0,0,1]
     | _ => [0,0,0,1,0,0,0,4]
   be32 0 ++ docBytes e.doc ++ xdrName e.name ++ be32 e.params.length ++
     (e.params.zipIdx.flatMap fun (p,i) =>
       [0,0,0,0] ++ xdrName p ++
         if e.address && i == 0 then [0,0,0,19]
         else if e.bytes && i == 0 then [0,0,0,14]
+        else if e.boolean && i == 0 then [0,0,0,1]
         else if e.hash && i == 1 then [0,0,3,238,0,0,0,32] else [0,0,0,4]) ++ result
 
 def contractMeta (entries : List Entry) (es : List (Bytes × Nat)) (events : List SingleEvent) : Bytes :=
@@ -502,6 +512,7 @@ def attemptedChild (i : Nat) (method : String) (args : List Num) : List Instr :=
     .otherwise, .load (.slot i), .checkU32, .load (.slot i), .endIf]
 
 def finish (hs : List Op) (i : Nat) : Exit → Nat × List Instr
+  | .boolRead k d => (i+2,readBlock i k .checkBool ++ [.load (.word d.toNat),.endIf])
   | .unit | .unreachableTail => (i, [.load (.word 2)])
   | .result t => lowerTerm hs i t
   | .child method args =>
@@ -513,7 +524,7 @@ def Entry.body (hs : List Op) (e : Entry) : Nat × List Instr :=
   let count := e.params.length
   let (i, init) := bindings hs count e.flow
   let (endSlot, tail) := finish hs i e.ret
-  let start := if e.exported then guards count e.address e.hash e.bytes else []
+  let start := if e.exported then guards count e.address e.hash e.bytes e.boolean else []
   let program := (init ++ tail).flatMap fun instr => match instr with
     | .readBlock j k => readBlock j k
     | _ => [instr]
@@ -567,6 +578,7 @@ def ops (imports : List Import) (count : Nat) : Instr → Ops
   | .ifError => [(66,255),(131,0),(66,3),(81,0),(4,126)]
   | .isSome => [(66,2),(82,0),(173,0)]
   | .checkU32 => [(167,0),(65,4),(71,0),(4,64),(0,0),(11,0)]
+  | .checkBool => [(66,1),(86,0),(4,64),(0,0),(11,0)]
   | .ifPresent => [(167,0),(4,126)]
   | .otherwise => [(5,0)]
   | .endIf => [(11,0)]
@@ -608,6 +620,7 @@ structure Context where
   address : Bool
   hash : Bool
   bytes : Bool
+  boolean : Bool
 
 -- The instruction count is a decreasing bound, not a host budget.
 -- Dispatch on decoded opcodes, consume exactly the import's arguments
@@ -770,6 +783,11 @@ def readTerm (ctx : Context) (live : List Nat) (i : Nat) (t : Term) (code : Ops)
 def decodeFlow (ctx : Context) :
     Nat → List Nat → Flow → Ops → Option (Nat × List Nat × Flow × Ops)
   | i, live, .done, c => some (i,live,.done,c)
+  | i, live, .boolWrite k rest, (66,key)::(32,0)::(66,d)::(16,h)::(26,0)::c => do
+    guard (ctx.boolean && ctx.imports[h]? == some .write && symbol k.key == key)
+    let (j,ls,r,c) ← decodeFlow ctx i live rest c
+    return (j,ls,.boolWrite ⟨k.key,d,false⟩ r,c)
+  | _, _, .boolWrite .., _ => none
   | i, live, .actions es rest, c => do
     let len := (ctx.project (effectCode es)).length
     let calls ← requests ctx live len (c.take len) []
@@ -834,15 +852,23 @@ def decodeBody (m : WasmDecode.Module) (entries : List Entry) (hs : List Op)
     (index : Nat) : Option (Flow × Exit) := do
   let e ← entries[index]?
   let imports ← m.imports.mapM resolveImport
-  let ctx : Context := ⟨imports,entries,hs,e.address,e.hash,e.bytes⟩
+  let ctx : Context := ⟨imports,entries,hs,e.address,e.hash,e.bytes,e.boolean⟩
   let (locals,raw) ← m.bodies[index]?
   let n := e.params.length
   guard (m.arities[index]? == some n)
   if e.exported then guard (m.exports.contains (e.name,imports.length + index))
-  let start := if e.exported then guards n e.address e.hash e.bytes else []
+  let start := if e.exported then guards n e.address e.hash e.bytes e.boolean else []
   let c ← consume (ctx.project start) (raw.flatMap expandTee)
-  let (i,live,flow,c) ← decodeFlow ctx n (numericSlots n (e.address || e.bytes) e.hash) e.flow c
+  let (i,live,flow,c) ← decodeFlow ctx n (numericSlots n (e.address || e.bytes || e.boolean) e.hash) e.flow c
   match e.ret with
+  | .boolRead k _ =>
+    let [(66,key),(33,a),(32,b),(66,d),(16,has),(167,0),(4,126),
+         (32,x),(66,d'),(16,get),(33,y),(32,z),(66,1),(86,0),(4,64),(0,0),(11,0),
+         (32,r),(5,0),(66,v),(11,0),(11,0)] := c | none
+    guard (n + locals == i+2 && a == i && b == i && x == i && y == i+1 &&
+      z == y && r == y && d == d' && symbol k.key == key && v ≤ 1 &&
+      imports[has]? == some .has && imports[get]? == some .get)
+    return (flow,.boolRead ⟨k.key,d,false⟩ (v == 1))
   | .child method _ | .optionalChild method _ | .childSucceeded method _ =>
     guard (n + locals == i+1)
     return (flow,← readChild ctx live method i c)

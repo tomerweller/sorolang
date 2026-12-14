@@ -256,6 +256,24 @@ impl Entry<'_> {
                 break;
             }
             *body = rest;
+            if s.op == "write" && self.contract.storage.get(&s.name)?.ty == "bool" {
+                let [v] = s.args.as_slice() else { return None };
+                if v.kind() != Kind::Value
+                    || !self
+                        .f
+                        .params
+                        .first()
+                        .is_some_and(|(n, t)| *n == v.op && t == "bool")
+                {
+                    return None;
+                }
+                if !effects.is_empty() {
+                    parts.push(format!(".actions [{}]", effects.join(", ")));
+                    effects.clear();
+                }
+                parts.push(format!(".boolWrite {}", self.cell(&s.name, &[])?));
+                continue;
+            }
             if !matches!(s.op.as_str(), "let" | "$if" | "return") {
                 effects.push(self.effect(s)?);
                 continue;
@@ -318,6 +336,10 @@ impl Entry<'_> {
 
     fn exit(&self, ret: &Expr, child: &mut String) -> Option<String> {
         let (ret, mode) = match (ret.kind(), ret.args.as_slice()) {
+            (Kind::Default, [target, d]) if self.f.output == "bool" && d.kind() == Kind::Value => {
+                let cell = self.cell(target.op.trim_start_matches('#'), &target.args)?;
+                return Some(format!(".boolRead {cell} {}", d.op.parse::<bool>().ok()?));
+            }
             (Kind::Builtin(crate::ir::Op::IsSome), [call]) if call.kind() == Kind::TryCall => {
                 (call, "childSucceeded")
             }
@@ -370,6 +392,8 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     }
     let mut lookup = String::new();
     let mut mirror = String::new();
+    let mut flag_lookup = String::new();
+    let mut flag_mirror = String::new();
     let mut errors = Vec::new();
     let mut events = Vec::new();
     for (name, event) in &c.events {
@@ -411,7 +435,7 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     for (name, st) in &c.storage {
         if !valid_symbol(name)
             || !small(&st.key)
-            || st.ty != "u32"
+            || !(st.ty == "u32" || st.ty == "bool" && st.indices.is_empty())
             || !(st.indices.is_empty() || st.indices == ["Address"])
         {
             return None;
@@ -420,7 +444,14 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             "if k.key = \"{}\" ∧ k.durability = {} then ",
             st.key, st.class
         );
-        if st.indices.is_empty() {
+        if st.ty == "bool" {
+            write!(flag_lookup, "{cond}s.s_{name} else ").ok()?;
+            write!(
+                flag_mirror,
+                "{cond}{{s with s_{name} := some p.flag}} else "
+            )
+            .ok()?;
+        } else if st.indices.is_empty() {
             write!(lookup, "{cond}s.s_{name} else ").ok()?;
             write!(mirror, "{cond}{{s with s_{name} := v}} else ").ok()?;
         } else {
@@ -495,6 +526,8 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             )
             .replace("@LOOKUP@", &lookup)
             .replace("@MIRROR@", &mirror)
+            .replace("@FLAG_LOOKUP@", &flag_lookup)
+            .replace("@FLAG_MIRROR@", &flag_mirror)
             .replace("@FAILURE@", &failure)
             .replace("@ERRORS@", &format!("[{}]", errors.join(", ")))
             .replace("@EVENTS@", &format!("[{}]", events.join(", ")))
@@ -524,9 +557,15 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let mut who = "\"\"";
     let mut hash = "[]";
     let mut data = "[]";
+    let mut flag = "false";
     for (i, (name, ty)) in f.params.iter().enumerate() {
         let x = format!("x{i}");
         let t = match (i, ty.as_str()) {
+            (0, "bool") => {
+                flag = "x0";
+                scope.push(format!(".boolean {x}"));
+                "Bool"
+            }
             (0, "Bytes") => {
                 data = "x0";
                 scope.push(format!(".bytes \"Bytes\" {x}"));
@@ -588,8 +627,9 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
         None => ".unreachableTail".into(),
     };
     let params = f.params.iter().map(|p| p.0.as_bytes()).collect::<Vec<_>>();
-    let inputs =
-        format!("{{data := {data}, who := {who}, hash := {hash}, locals := fun i => {locals}0}}");
+    let inputs = format!(
+        "{{flag := {flag}, data := {data}, who := {who}, hash := {hash}, locals := fun i => {locals}0}}"
+    );
     let (before, rest) = template.split_once("@BEGIN_PUBLIC@")?;
     let (header, after) = rest.split_once("@END_PUBLIC@")?;
     let (header, prefix) = if f.public {
@@ -617,6 +657,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             .replace("@ADDRESS@", if who == "x0" { "true" } else { "false" })
             .replace("@HASH@", if hash == "x1" { "true" } else { "false" })
             .replace("@HAS_BYTES@", if data == "x0" { "true" } else { "false" })
+            .replace("@BOOLEAN@", if flag == "x0" { "true" } else { "false" })
             .replace("@RESULT@", result)
             .replace("@GUARD@", &guards.join("\n  "))
             .replace("@SCOPE@", &format!("[{}]", scope.join(", ")))

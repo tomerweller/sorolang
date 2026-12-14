@@ -5,6 +5,7 @@ set_option maxRecDepth 8192
 set_option linter.unusedVariables false
 
 structure Inputs where
+  flag : Bool
   data : Soro.Bytes
   who : Address
   hash : Soro.Bytes
@@ -29,6 +30,15 @@ def lookup (p : Inputs) (k : Cell) (s : State) : Option Int :=
 
 def mirror (p : Inputs) (k : Cell) (v : Option Int) (s : State) : State :=
   @MIRROR@ s
+
+def readFlag (p : Inputs) (k : Cell) (fallback : Bool) : SoroM Bool := do
+  let raw ← storageRead (location p k) (fun s => @FLAG_LOOKUP@ none) false
+    (some fun v => match v with | .boolean b => some b | _ => none)
+  readM raw (pure fallback)
+
+def writeFlag (p : Inputs) (k : Cell) : SoroM Unit := do
+  storageWrite (location p k) (some (.boolean p.flag))
+  modify fun s => @FLAG_MIRROR@ s
 
 def update (p : Inputs) (k : Cell) (v : Option Int) : SoroM Unit := do
   storageWrite (location p k) (v.map (.number "u32" ·))
@@ -146,6 +156,7 @@ def helpers : List Op := @HELPERS@
 
 def runFlow (early : Int → SoroM α) (p : Inputs) : Flow → (Inputs → SoroM α) → SoroM α
   | .done, k => k p
+  | .boolWrite cell rest, k => do writeFlag p cell; runFlow early p rest k
   | .actions es rest, k => runList p (runFlow early p rest k) es
   | .save j t rest, k => do
     let v ← term p t
@@ -169,7 +180,7 @@ def eventTable : List WasmHost.SingleEvent := @EVENTS@
 def ResultType : WasmHost.Exit → Type
   | .unit => Unit
   | .optionalChild .. => Option Int
-  | .childSucceeded .. => Bool
+  | .childSucceeded .. | .boolRead .. => Bool
   | _ => Int
 
 @BEGIN_ENTRY@
@@ -177,7 +188,7 @@ namespace Export@INDEX@
 def flow : Flow := @FLOW@
 def params : List WasmExpr.Bytes := @PARAMS@
 def exitBlock : WasmHost.Exit := @EXIT@
-def descriptor : WasmHost.Entry := ⟨@EXPORT@, @DOC@, @PUBLIC@, params, @ADDRESS@, @HASH@, @HAS_BYTES@, flow, exitBlock⟩
+def descriptor : WasmHost.Entry := ⟨@EXPORT@, @DOC@, @PUBLIC@, params, @ADDRESS@, @HASH@, @HAS_BYTES@, @BOOLEAN@, flow, exitBlock⟩
 end Export@INDEX@
 @BEGIN_PROOF@
 namespace Export@INDEX@
@@ -186,6 +197,7 @@ def child (p : Inputs) (method : String) (args : List WasmHost.Num) (kind : Stri
     SoroM (Reply Int) := @CHILD@
 
 def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
+  | .boolRead k d => readFlag p k d
   | .result t => term p t
   | .unreachableTail => throw .decode
   | .child method args => do ordinary (← child p method args "call:")
@@ -217,7 +229,7 @@ theorem actions @BINDERS@ :
     simp only [execute, decoded]
     simp +decide only [@UNFOLD@, flow, runFlow, runList, perform,
       choose_bind, ite_bind, term, operate, pure_bind,
-      update, exitBlock, returning, child, ResultType, load, bind_assoc, bind_pure, lookup, mirror, number,
+      update, exitBlock, returning, child, ResultType, load, readFlag, writeFlag, bind_assoc, bind_pure, lookup, mirror, number,
       guard_bind, throw_bind, failure, compareInt, location, value, List.map_cons, List.map_nil, Option.map_some, Option.map_none,
       ↓reduceIte, true_and, false_and] <;> (try simp only [bind_assoc]) <;> rfl
 

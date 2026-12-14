@@ -8,6 +8,7 @@ open WasmExpr WasmDecode
 inductive GuardKind where
   | object (tag : Nat)
   | u32
+  | boolean
 
 abbrev GuardSlot := Nat × GuardKind
 
@@ -15,21 +16,27 @@ def guardSlots (e : Entry) : List GuardSlot :=
   if !e.exported then [] else
     (List.range (if e.hash then 1 else e.params.length)).map fun i =>
       (i, if e.address && i == 0 then .object 77
-          else if e.bytes && i == 0 then .object 72 else .u32)
+          else if e.bytes && i == 0 then .object 72
+          else if e.boolean && i == 0 then .boolean else .u32)
 
 def guardCode : GuardSlot → Ops
   | (i,.object tag) => [(32,i),(66,255),(131,0),(66,tag),(82,0),(4,64),(0,0),(11,0)]
   | (i,.u32) => u32Guard i
+  | (i,.boolean) => [(32,i),(66,1),(86,0),(4,64),(0,0),(11,0)]
 
 def validWord (l : Locals) : GuardSlot → Bool
   | (i,.object tag) => l i % 256 == tag
   | (i,.u32) => l i % 2^32 == 4
+  | (i,.boolean) => decide (l i ≤ 1)
 
 theorem guard_one (g : GuardSlot) (tail : Ops) (s : List Nat) (l : Locals) :
     block (guardCode g ++ tail) s l =
       if validWord l g then block tail s l else .trap := by
   obtain ⟨i,k⟩ := g
   cases k with
+  | boolean =>
+    change (if (if l i > 1 then 1 else 0 : Nat) = 0 then block tail s l else .trap) = _
+    by_cases h : l i ≤ 1 <;> simp [validWord,h] <;> omega
   | object tag =>
     change (if (if l i &&& 255 = tag then 0 else 1 : Nat) = 0 then block tail s l else .trap) = _
     have mask : l i &&& 255 = l i % 256 := Nat.and_two_pow_sub_one_eq_mod _ 8

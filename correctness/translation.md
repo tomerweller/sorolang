@@ -286,13 +286,18 @@ contract Vault {
 ```
 
 The host checker covers modules with multiple public and private functions.
-Parameters are `u32`, with an optional `Address` or `Bytes` in the first position and
+Parameters are `u32`, with an optional `Address`, `Bytes` or `bool` in the first position and
 an optional `Bytes32` in the second. Results are `u32`, void or one of
 the recoverable call results described below.
 The checker supports sequences of
 ordinary and scoped authorization, writes, deletes, TTL extensions,
 raw events, upgrades and comparison checks with traps or contract errors.
 Storage holds `u32` at short symbol keys, optionally indexed by the address.
+An unindexed `bool` cell also supports writes from the first argument and
+`read_or` returns with a literal default. The decoder checks the `has`,
+`get` and `write` imports, key and durability, and the tag check on
+returned storage values. The entry guard accepts only the words 0 and 1.
+Both exports of `examples/pause/pause.soro` use this path.
 `let` bindings can combine `read_or`, earlier locals, parameters and literals
 using checked `u32` arithmetic. Effects can occur between bindings.
 For a first `Bytes` argument, `len` and `byte_at` compose with arithmetic
