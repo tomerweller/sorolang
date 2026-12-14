@@ -490,6 +490,17 @@ pub(super) fn certificate(
             bridge.replace("@WALK@", include_str!("../../../lean/EffectWalk.lean.in")),
         )
     } else if protocol == 30
+        && let Some(bridge) = record::indexed(&ir.contract, wasm)
+    {
+        combined = format!(
+            "{}\n{}\n{}",
+            include_str!("../../../lean/WasmExpr.lean"),
+            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmEnumRecord.lean")
+                .trim_start_matches("import WasmHost\n")
+        );
+        (combined.as_str(), bridge)
+    } else if protocol == 30
         && let Some(bridge) =
             effects::witness(&ir.contract, wasm).or_else(|| record::witness(&ir.contract, wasm))
     {

@@ -304,6 +304,16 @@ It compares host requests, assuming the modeled Ed25519 result.
 
 ### Two-field record storage
 
+The indexed variant in `WasmEnumRecord` checks the `records` example.
+It recovers the numeric guard, both rejection codes, storage class,
+TTL threshold and renewal target, and the inactive case result. It
+checks that the same indexed key is used for the write, extension, read
+and deletion. The event topics and datum are checked after renewal.
+The status match requires a one-element vector and checks both immediate
+and object symbol comparisons. The host relation assumes canonical
+records, valid enum vectors and symbol equality consistent with the
+host's object comparison. The transfer covers all three exports.
+
 The [record reader](../lean/WasmRecord.lean) handles a getter with a
 literal default and an update through a local call, as in `custom_types`.
 Both fields are `u32` with short symbol names. It checks the getter index,

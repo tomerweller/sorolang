@@ -578,6 +578,23 @@ fn key_fold_checks_signature_order_and_loop_exit() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn indexed_record_binds_enum_ttl_and_event() {
+    let src = include_str!("../examples/records/records.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    assert_eq!(wasm, source.compile(30).unwrap());
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for other in [
+        src.replace("Closed => 0", "Closed => 1"),
+        src.replace("threshold: 50", "threshold: 51"),
+        src.replace("data: amount", "data: id"),
+    ] {
+        reject_modified_module(&proof, &literal, &soro::compile(&other).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn record_certificate_binds_defaults_projection_and_written_fields() {
     let src = include_str!("../examples/custom_types/custom_types.soro");
     let source = soro::Source::new(src, std::path::Path::new("."));

@@ -1,6 +1,131 @@
 use super::{Contract, Kind};
 use crate::syntax::valid_symbol;
 
+// An indexed map whose second field is a two-case, payload-free enum.
+pub(super) fn indexed(c: &Contract, wasm: &[u8]) -> Option<String> {
+    let [save, get, del] = c.functions.as_slice() else {
+        return None;
+    };
+    let [(id, i), (amount, a)] = save.params.as_slice() else {
+        return None;
+    };
+    let [(key, k)] = get.params.as_slice() else {
+        return None;
+    };
+    let [(remove, r)] = del.params.as_slice() else {
+        return None;
+    };
+    let (cell, st) = c.storage.first_key_value()?;
+    let [(field, ty), (status, enumeration)] = c.records.get(&st.ty)?.as_slice() else {
+        return None;
+    };
+    let [active, inactive] = c.enums.get(enumeration)?.as_slice() else {
+        return None;
+    };
+    if c.storage.len() != 1
+        || c.errors.len() != 2
+        || !c.modules.is_empty()
+        || !c.docs.is_empty()
+        || !c.events.is_empty()
+        || st.indices != ["u32"]
+        || [i, a, k, r, ty].iter().any(|t| t.as_str() != "u32")
+        || c.functions
+            .iter()
+            .any(|f| !f.public || f.imported || !valid_symbol(&f.name))
+        || [&c.name, cell, &st.ty, enumeration]
+            .iter()
+            .any(|s| !valid_symbol(s))
+        || c.errors.keys().any(|s| !valid_symbol(s))
+    {
+        return None;
+    }
+    let [guard, write, extend, emit] = save.body.as_slice() else {
+        return None;
+    };
+    let [bind, out] = get.body.as_slice() else {
+        return None;
+    };
+    let [delete] = del.body.as_slice() else {
+        return None;
+    };
+    let [cmp] = guard.args.as_slice() else {
+        return None;
+    };
+    let [_, minimum] = cmp.args.as_slice() else {
+        return None;
+    };
+    let [_, threshold, renewal] = extend.args.as_slice() else {
+        return None;
+    };
+    let [topic, _, _] = emit.args.as_slice() else {
+        return None;
+    };
+    let [read] = bind.args.as_slice() else {
+        return None;
+    };
+    let topic = topic.op.strip_prefix('\'')?.strip_suffix('\'')?;
+    if guard.op != "check"
+        || cmp.op != ">"
+        || write.op != "write"
+        || extend.op != "extend"
+        || emit.op != "emit"
+        || bind.op != "let"
+        || read.kind() != Kind::Require
+        || out.op != "return"
+        || delete.op != "delete"
+        || [&st.key, field, status, active, inactive, topic]
+            .iter()
+            .any(|s| s.is_empty() || s.len() > 9 || !valid_symbol(s))
+    {
+        return None;
+    }
+    let nums = [minimum, threshold, renewal].map(|e| e.op.parse::<u32>().ok());
+    let [Some(lo), Some(t), Some(r)] = nums else {
+        return None;
+    };
+    let plan = format!(
+        "{},{lo},{t},{r},{},{},0",
+        st.class,
+        c.errors.get(&guard.name)?,
+        c.errors.get(&read.op)?
+    );
+    let functions = [&save.name, &get.name, &del.name]
+        .map(|n| format!("{:?}", n.as_bytes()))
+        .join(",");
+    let params = [id, amount, key, remove]
+        .map(|n| format!("{:?}", n.as_bytes()))
+        .join(",");
+    let errors = c
+        .errors
+        .iter()
+        .map(|(k, n)| format!("({:?},{n})", k.as_bytes()))
+        .collect::<Vec<_>>()
+        .join(",");
+    Some(
+        include_str!("../../../../lean/EnumRecordCertificate.lean.in")
+            .replace("@CONTRACT@", &c.name)
+            .replace("@RECORD@", &st.ty)
+            .replace("@ENUM@", enumeration)
+            .replace("@KEY@", &st.key)
+            .replace("@CELL@", cell)
+            .replace("@FIELD@", field)
+            .replace("@STATUS@", status)
+            .replace("@ACTIVE@", active)
+            .replace("@INACTIVE@", inactive)
+            .replace("@TOPIC@", topic)
+            .replace("@FUNCTIONS@", &functions)
+            .replace("@PARAMS@", &params)
+            .replace("@ERRORS@", &errors)
+            .replace("@PLAN@", &plan)
+            .replace("@EMPTY@", &guard.name)
+            .replace("@MISSING@", &read.op)
+            .replace("@SAVE@", &save.name)
+            .replace("@GET@", &get.name)
+            .replace("@DEL@", &del.name)
+            .replace("@BYTES@", &format!("{wasm:?}")),
+    )
+}
+
 // A public record getter and a checked update through a local getter call.
 pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     let [get, set] = c.functions.as_slice() else {
