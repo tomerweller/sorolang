@@ -148,8 +148,14 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
   decoded body at the instruction's index, run it with fresh locals and
   restore the caller's locals. `transfer` requires such a derivation from
   the actual export for both valid arguments and malformed tags.
-  The derivation rules are a specification for this subset. Their
-  correspondence to the production VM is still assumed.
+* [WasmExecute.verify](../lean/WasmExecute.lean) proves the result is
+  unique and agrees with a deterministic interpreter for every sufficiently
+  large evaluation depth. The interpreter reads the decoded table and
+  finds branch boundaries by counting nested blocks. It takes no source
+  tree or branch witness. A prefix lemma handles arbitrary remaining
+  instructions, including calls that trap. Exhaustion is distinct from
+  a trap and cannot satisfy the convergence claim. This bound is not a
+  Soroban budget. Correspondence to the production VM is still assumed.
 
 ### Bounded iteration
 

@@ -39,8 +39,8 @@ inductive Balanced : Ops → Prop
   | linear : Linear c → Balanced c
   | call (j) : Balanced [(16,j)]
   | seq : Balanced a → Balanced b → Balanced (a ++ b)
-  | branch (op) : Balanced a → Balanced b →
-      Balanced ([(op,0),(4,126)] ++ a ++ [(5,0)] ++ b ++ [(11,0)])
+  | branch (op : Cmp) : Balanced a → Balanced b →
+      Balanced ([(comparison op,0),(4,126)] ++ a ++ [(5,0)] ++ b ++ [(11,0)])
 
 inductive Runs (fs : Table) : Ops → List Nat → Locals → Outcome → Prop
   | straight (h : Linear c) : Runs fs c s l (block c s l)
@@ -49,9 +49,9 @@ inductive Runs (fs : Table) : Ops → List Nat → Locals → Outcome → Prop
   | stop (left : Runs fs a s l .trap) (right : Balanced b) : Runs fs (a ++ b) s l .trap
   | call (lookup : fs[j]? = some (n,c ++ [(11,0)])) (sub : Runs fs c [] (frame x y) r) :
       Runs fs [(16,j)] (y::x::s) l (resume s l r)
-  | branch (test : cmp op x y = some v) (yes : Balanced a) (no : Balanced b)
+  | branch (op : Cmp) (test : cmp (comparison op) x y = some v) (yes : Balanced a) (no : Balanced b)
       (arm : Runs fs (if v then a else b) s l r) :
-      Runs fs ([(op,0),(4,126)] ++ a ++ [(5,0)] ++ b ++ [(11,0)]) (y::x::s) l r
+      Runs fs ([(comparison op,0),(4,126)] ++ a ++ [(5,0)] ++ b ++ [(11,0)]) (y::x::s) l r
 
 theorem balanced (base : Nat) (c : Code) : Balanced (instructions base c) := by
   induction c with
@@ -168,11 +168,11 @@ theorem simulate (fs : Table) (base : Nat) (hs : List Op) (c : Code)
       simp only [runCode] at valid ⊢
       split at valid <;> rename_i h
       · obtain ⟨out,arm,agree⟩ := iy links.1 s l valid
-        refine ⟨out, .branch eq (balanced base yes) (balanced base no) ?_, ?_⟩
+        refine ⟨out, .branch op eq (balanced base yes) (balanced base no) ?_, ?_⟩
         · rw [ite_eq_left h]; exact arm
         · rw [ite_eq_left h]; exact agree
       · obtain ⟨out,arm,agree⟩ := ino links.2 s l valid
-        refine ⟨out, .branch eq (balanced base yes) (balanced base no) ?_, ?_⟩
+        refine ⟨out, .branch op eq (balanced base yes) (balanced base no) ?_, ?_⟩
         · rw [ite_eq_right h]; exact arm
         · rw [ite_eq_right h]; exact agree
     | [] | [_] => exact False.elim (valid rfl)

@@ -413,6 +413,8 @@ pub(super) fn certificate(
             ""
         };
         let extension = match kind {
+            Machine::Expression => include_str!("../../../lean/WasmExecute.lean")
+                .trim_start_matches("import WasmControl\n"),
             Machine::Loop => include_str!("../../../lean/WasmLoop.lean")
                 .trim_start_matches("import WasmControl\n"),
             _ => "",

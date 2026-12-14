@@ -166,8 +166,12 @@ def next (k : Machine) : Instruction → Machine
   | (34,i), a::s, l => k (a::s) (update l i a)
   | (65,n), s, l | (66,n), s, l => k (n::s) l
   | (167,_), a::s, l => k (a % 2^32::s) l
+  | (81,_), b::a::s, l => k ((if a = b then 1 else 0)::s) l
   | (71,_), b::a::s, l | (82,_), b::a::s, l => k ((if a = b then 0 else 1)::s) l
+  | (84,_), b::a::s, l => k ((if a < b then 1 else 0)::s) l
   | (86,_), b::a::s, l => k ((if a > b then 1 else 0)::s) l
+  | (88,_), b::a::s, l => k ((if a ≤ b then 1 else 0)::s) l
+  | (90,_), b::a::s, l => k ((if a ≥ b then 1 else 0)::s) l
   | (124,_), b::a::s, l => k ((a+b) % 2^64::s) l
   | (125,_), b::a::s, l => k (sub64 a b::s) l
   | (126,_), b::a::s, l => k ((a*b) % 2^64::s) l

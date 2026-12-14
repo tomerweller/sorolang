@@ -118,20 +118,20 @@ theorem transfer :
     WasmDecode.parse wasm = some (compiled.decoded exportName) ∧
     compiled.linked compiled.locals compiled.code = true ∧
     (∀ a b, a < 2^64 → b < 2^64 → a % 2^32 ≠ 4 ∨ b % 2^32 ≠ 4 →
-      WasmControl.Invokes wasm exportName a b .trap) ∧
+       WasmExecute.Verified wasm exportName a b .trap) ∧
     ∀ (s : State) (x y : U) (fuel : Nat), CheckedCalls.depth program ≤ fuel →
       match sourceRun fuel x y with
       | none => False
       | some none => step (entry_@FUNCTION@ x.val y.val) s = (.error .arithmetic,s) ∧
-          WasmControl.Invokes wasm exportName (pack x.val) (pack y.val) .trap
+          WasmExecute.Verified wasm exportName (pack x.val) (pack y.val) .trap
       | some (some n) => step (entry_@FUNCTION@ x.val y.val) s =
           (.ok (↑n.val : Int), frame s x.val y.val) ∧
-          WasmControl.Invokes wasm exportName (pack x.val) (pack y.val) (.ok [pack n.val]) := by
+          WasmExecute.Verified wasm exportName (pack x.val) (pack y.val) (.ok [pack n.val]) := by
   refine ⟨binary.1, binary.2.1, binary.2.2, ?_, ?_⟩
   · intro a b ha hb bad
     have run := decoded_execution a b ⟨ha,hb⟩
     rw [invoke_eq, ite_eq_right (by omega)] at run
-    exact run
+    exact WasmExecute.verify run
   intro s x y fuel h
   rw [source_eval x y fuel h]
   have run := decoded_execution (pack x.val) (pack y.val) (by unfold pack; constructor <;> omega)
@@ -141,7 +141,7 @@ theorem transfer :
   have valid (v : U) : inRange 32 false v.val = true := by
     simp [inRange]; omega
   simp only [entry_@FUNCTION@, valid, Bool.not_true, Bool.false_eq_true, ↓reduceIte, body, model_eq]
-  cases e : eval x y program <;> rw [e] at run <;> exact ⟨rfl,run⟩
+  cases e : eval x y program <;> rw [e] at run <;> exact ⟨rfl,WasmExecute.verify run⟩
 
 @END_EXPRESSION@
 #eval show Lean.CoreM Unit from do
