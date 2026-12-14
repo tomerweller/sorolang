@@ -451,6 +451,12 @@ fn host_certificate_checks_storage_keys_and_effect_order() {
 #[ignore = "requires Lean 4"]
 fn memory_certificates_bind_literal_and_log_slot() {
     for (src, pattern, offset) in [
+        // Redirect the child call to the authorizer, retaining a valid module.
+        (
+            include_str!("../examples/deep_contract_auth/b.soro"),
+            [26, 32, 1, 66, 4].as_slice(),
+            2,
+        ),
         (
             include_str!("../examples/hello_world/hello_world.soro"),
             b"Hello".as_slice(),

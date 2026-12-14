@@ -256,6 +256,16 @@ follow their logical specifications. The observation is the request,
 not a guarantee that a network publishes diagnostics. The interpreter
 does not model arbitrary memory aliases, growth or multiple stores.
 
+For an authorization followed by a void child call with one address
+argument, [the call reader](../lean/WasmMemoryCall.lean) resolves the
+authorizer, target and argument independently from local indices. It
+reads the long method symbol from the initialized segment and checks
+the import sequence and signatures. Both address guards and the unit
+receipt check have raw word execution proofs. The logical host supplies
+authorization decisions and child replies, including rejections and
+malformed returns. The certificate for `deep_contract_auth/b.soro`
+does not assume the caller or the child passes authorization.
+
 ### Collection expressions
 
 The [collection checker](../lean/WasmData.lean) covers a single export

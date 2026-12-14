@@ -437,7 +437,10 @@ pub(super) fn certificate(
         } else {
             ""
         };
-        let execution = if matches!(kind, Machine::Expression | Machine::Loop) {
+        let execution = if matches!(kind, Machine::Memory) {
+            include_str!("../../../lean/WasmMemoryCall.lean")
+                .trim_start_matches("import WasmMemory\n")
+        } else if matches!(kind, Machine::Expression | Machine::Loop) {
             include_str!("../../../lean/WasmExecute.lean")
                 .trim_start_matches("import WasmControl\n")
         } else {

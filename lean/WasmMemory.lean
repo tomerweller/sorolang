@@ -12,7 +12,7 @@ structure Image where
 
 -- One exported function and one page initialized by an active segment.
 -- Validate the complete export list, memory index and segment offset.
-def read (name metadata : Bytes) : Bytes → Option Image
+def readArity (arity : Nat) (name metadata : Bytes) : Bytes → Option Image
   | 0::97::115::109::1::0::0::0::bs => do
     let (ts,bs) ← readSection 1 bs
     let types ← vector functionType ts
@@ -21,7 +21,7 @@ def read (name metadata : Bytes) : Bytes → Option Image
       return (m,f,← types[i]?)
     let (fs,bs) ← readSection 3 bs
     let [idx] ← vector u32 fs | none
-    guard (types[idx]? == some 1)
+    guard (types[idx]? == some arity)
     let ([1,0,1],bs) ← readSection 5 bs | none
     let (es,bs) ← readSection 7 bs
     let (2,es) ← u32 es | none
@@ -36,6 +36,8 @@ def read (name metadata : Bytes) : Bytes → Option Image
     guard (data.length ≤ 65536 && bs == metadata)
     return ⟨imports,locals,code,data⟩
   | _ => none
+
+abbrev read := readArity 1
 
 -- The host sees initialized bytes and related logical objects. An untyped
 -- word cannot be used where an object is required.

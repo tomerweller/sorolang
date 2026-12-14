@@ -1,10 +1,72 @@
 use super::{Contract, Kind};
 use crate::ir::Op;
 
+fn authorized_call(c: &Contract, f: &super::Func, wasm: &[u8]) -> Option<String> {
+    let [(first, a), (second, b)] = f.params.as_slice() else {
+        return None;
+    };
+    let [auth, invoke] = f.body.as_slice() else {
+        return None;
+    };
+    let [who] = auth.args.as_slice() else {
+        return None;
+    };
+    let [call] = invoke.args.as_slice() else {
+        return None;
+    };
+    let [target, arg] = call.args.as_slice() else {
+        return None;
+    };
+    if a != "Address"
+        || b != "Address"
+        || f.output != "void"
+        || auth.op != "auth"
+        || auth.name == "scoped"
+        || invoke.op != "do"
+        || call.kind() != Kind::Call
+        || c.interfaces.get(&call.op)?.output != "void"
+    {
+        return None;
+    }
+    let (interface, method) = call.op.split_once('.')?;
+    if method.len() <= 9
+        || !crate::syntax::valid_symbol(interface)
+        || !crate::syntax::valid_symbol(method)
+    {
+        return None;
+    }
+    let index = |e: &super::Expr| match e.op.as_str() {
+        s if s == first => Some("0"),
+        s if s == second => Some("1"),
+        _ => None,
+    };
+    Some(
+        include_str!("../../../../lean/MemoryCallCertificate.lean.in")
+            .replace("@CONTRACT@", &c.name)
+            .replace("@FUNCTION@", &f.name)
+            .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
+            .replace("@FIRST@", &format!("{:?}", first.as_bytes()))
+            .replace("@SECOND@", &format!("{:?}", second.as_bytes()))
+            .replace("@AUTH@", index(who)?)
+            .replace("@TARGET@", index(target)?)
+            .replace("@ARG@", index(arg)?)
+            .replace("@METHOD@", method)
+            .replace("@INTERFACE@", interface)
+            .replace("@HOOK@", &call.op.replace('_', "ₘ").replace('.', "_"))
+            .replace("@BYTES@", &format!("{wasm:?}")),
+    )
+}
+
 pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     let [f] = c.functions.as_slice() else {
         return None;
     };
+    if !f.public || f.imported || !crate::syntax::valid_symbol(&f.name) {
+        return None;
+    }
+    if f.params.len() == 2 {
+        return authorized_call(c, f, wasm);
+    }
     let [(param, ty)] = f.params.as_slice() else {
         return None;
     };
@@ -15,14 +77,11 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     let [literal, arg] = call.args.as_slice() else {
         return None;
     };
-    if !f.public
-        || f.imported
-        || !arg
-            .info
-            .as_ref()
-            .is_some_and(|info| info.kind == Kind::Value)
+    if !arg
+        .info
+        .as_ref()
+        .is_some_and(|info| info.kind == Kind::Value)
         || arg.op != *param
-        || !crate::syntax::valid_symbol(&f.name)
     {
         return None;
     }
