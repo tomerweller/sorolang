@@ -83,6 +83,34 @@ fn arithmetic_certificates_bind_the_compiled_module() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn bounded_loop_certifies_exit_and_callback_traps() {
+    let src = r#"contract Iterate {
+        pub fn sum(n: u32, x: u32) -> u32 { return repeat(n, x, accumulate) }
+        fn accumulate(acc: u32, i: u32) -> u32 {
+            return if i == 0 { acc } else { acc + i }
+        }
+    }"#;
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, _) = soro::verification::compile_certified(&source, 30).unwrap();
+    let env = Env::default();
+    let id = env.register(wasm.as_slice(), ());
+    let sum = |n: u32, x: u32| {
+        env.invoke_contract::<u32>(&id, &Symbol::new(&env, "sum"), (n, x).into_val(&env))
+    };
+    assert_eq!(sum(0, 7), 7);
+    assert_eq!(sum(4, 7), 13);
+    assert!(
+        env.try_invoke_contract::<u32, soroban_sdk::Error>(
+            &id,
+            &Symbol::new(&env, "sum"),
+            (2u32, u32::MAX).into_val(&env)
+        )
+        .is_err()
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn signed_certificate_executes_decoded_words() {
     let src = r#"contract Signed {
         pub fn calculate(x: i32, y: i32) -> i32 {

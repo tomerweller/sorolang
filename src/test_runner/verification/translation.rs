@@ -109,7 +109,13 @@ fn shared_ops(ops: &[&'static str]) -> Vec<&'static str> {
     helpers
 }
 
-fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
+enum Machine {
+    Expression,
+    Signed,
+    Loop,
+}
+
+fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
     let c = &ir.contract;
     if !c.docs.is_empty()
         || !c.errors.is_empty()
@@ -125,6 +131,7 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
     let mut names = Vec::new();
     let mut unfold = Vec::new();
     let mut entry = None;
+    let mut callback = None;
     for (i, f) in c.functions.iter().enumerate() {
         let [ret] = f.body.as_slice() else {
             return None;
@@ -144,9 +151,30 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
         if f.public && entry.replace(i).is_some() {
             return None;
         }
+        if f.public && f.output == "u32" && e.kind() == Kind::Builtin(crate::ir::Op::Repeat) {
+            let [limit, init, step] = e.args.as_slice() else {
+                return None;
+            };
+            if limit.kind() != Kind::Value
+                || init.kind() != Kind::Value
+                || limit.op != f.params[0].0
+                || init.op != f.params[1].0
+            {
+                return None;
+            }
+            let j = c
+                .functions
+                .iter()
+                .position(|g| !g.public && g.name == step.op)?;
+            callback = Some((j, &step.op));
+            names.push(format!("expr{j}"));
+            bodies.push(String::new());
+            continue;
+        }
         let expr = expression(c, f, e, &mut ops)?;
         if f.output == "i32" && f.public {
-            return Some(
+            return Some((
+                Machine::Signed,
                 include_str!("../../../lean/SignedCertificate.lean.in")
                     .replace("@CONTRACT@", &c.name)
                     .replace("@FUNCTION@", &f.name)
@@ -155,7 +183,7 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
                     .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
                     .replace("@ARG_A@", &format!("{:?}", f.params[0].0.as_bytes()))
                     .replace("@ARG_B@", &format!("{:?}", f.params[1].0.as_bytes())),
-            );
+            ));
         }
         names.push(format!("expr{i}"));
         bodies.push(format!("def expr{i} : Expr := {expr}\n"));
@@ -174,8 +202,22 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
     }
     // Repeated operators become helpers in order of first use, postorder.
     let helpers = shared_ops(&ops);
-    Some(
-        include_str!("../../../lean/ExprCertificate.lean.in")
+    let (common, tail) =
+        include_str!("../../../lean/ExprCertificate.lean.in").split_once("@BEGIN_EXPRESSION@")?;
+    let (proof, end) = tail.split_once("@END_EXPRESSION@")?;
+    let proof = match callback {
+        Some((j, name)) => include_str!("../../../lean/LoopCertificate.lean.in")
+            .replace("@CALLBACK_INDEX@", &j.to_string())
+            .replace("@CALLBACK@", name),
+        None => proof.to_string(),
+    };
+    Some((
+        if callback.is_some() {
+            Machine::Loop
+        } else {
+            Machine::Expression
+        },
+        format!("{common}{proof}{end}")
             .replace("@CONTRACT@", &c.name)
             .replace("@FUNCTION@", &f.name)
             .replace("@EXPR@", &names[index])
@@ -188,7 +230,7 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
             .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
             .replace("@ARG_A@", &format!("{:?}", a.as_bytes()))
             .replace("@ARG_B@", &format!("{:?}", b.as_bytes())),
-    )
+    ))
 }
 
 fn prove(model: &str, semantics: &str, bridge: &str) -> Result<String> {
@@ -233,15 +275,20 @@ pub(super) fn certificate(
             .replace("@OP@", op)
             .replace("@BYTES@", &format!("{wasm:?}"));
         (include_str!("../../../lean/WasmCalc.lean"), bridge)
-    } else if let Some(bridge) = witness(ir, wasm) {
+    } else if let Some((kind, bridge)) = witness(ir, wasm) {
         let expr = include_str!("../../../lean/WasmExpr.lean");
-        let machine = if ir.contract.functions[0].output == "i32" {
+        let machine = if matches!(kind, Machine::Signed) {
             include_str!("../../../lean/WasmSigned.lean")
         } else {
             include_str!("../../../lean/WasmControl.lean")
         };
+        let loops = if matches!(kind, Machine::Loop) {
+            include_str!("../../../lean/WasmLoop.lean").trim_start_matches("import WasmControl\n")
+        } else {
+            ""
+        };
         combined = format!(
-            "{expr}\n{}",
+            "{expr}\n{}\n{loops}",
             machine.trim_start_matches("import WasmExpr\n")
         );
         (combined.as_str(), bridge)

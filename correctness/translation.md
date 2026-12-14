@@ -115,6 +115,19 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
   The derivation rules are a specification for this subset. Their
   correspondence to the production VM is still assumed.
 
+### Bounded iteration
+
+An entry `sum(n: u32, x: u32) -> u32` can return `repeat(n, x, step)`
+with a private two-argument `u32` expression as its callback. The
+[loop proof](../lean/WasmLoop.lean) checks the decoded loop template and
+derives a finite execution by induction on the remaining count. The
+tagged index increases without wrapping, even at the maximum count.
+Each iteration requires a decoded call derivation at the actual callback
+index. A trap stops the loop, and a count of zero returns the initial
+accumulator. The block, loop and branch instructions use a specialized
+rule for this template. Execution assumes sufficient budget for all
+iterations; the theorem does not say that the network affords that budget.
+
 ### Signed expressions
 
 For a single export with two `i32` parameters and an `i32` result, the

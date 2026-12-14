@@ -323,12 +323,15 @@ def Module.linked (m : Module) (locals : Nat) : Code → Bool
   | .const n => decide (n < 2^64)
   | _ => true
 
-def Module.binary (m : Module) (name a b : Bytes) : Bytes :=
-  let count := leb (m.base + m.hs.length)
+def moduleBytes (name a b : Bytes) (index : Nat) (bodies : List Bytes) : Bytes :=
+  let count := leb bodies.length
   [0,97,115,109,1,0,0,0,1,7,1,96,2,126,126,1,126,2,1,0,3] ++
-    sized (count ++ List.replicate (m.base + m.hs.length) 0) ++ [7] ++
-    sized ([1] ++ sized name ++ [0] ++ leb m.before.length) ++ [10] ++
-    sized (count ++ m.bodies.flatten ++ m.hs.flatMap helper) ++ metadata name a b
+    sized (count ++ List.replicate bodies.length 0) ++ [7] ++
+    sized ([1] ++ sized name ++ [0] ++ leb index) ++ [10] ++
+    sized (count ++ bodies.flatten) ++ metadata name a b
+
+def Module.binary (m : Module) (name a b : Bytes) : Bytes :=
+  moduleBytes name a b m.before.length (m.bodies ++ m.hs.map helper)
 
 -- Predicate on *decoded* instructions. Independent of signed LEB, section
 -- framing and instruction boundaries used by the encoder.

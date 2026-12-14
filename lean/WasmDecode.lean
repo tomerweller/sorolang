@@ -71,14 +71,14 @@ abbrev Instruction := UInt8 × Nat
 
 def immediate (op : UInt8) : Parser Nat := fun bs => do
   match op with
-  | 16 | 32 | 33 | 34 => u32 bs
+  | 12 | 13 | 16 | 32 | 33 | 34 => u32 bs
   | 65 | 66 =>
     let width := if op == 65 then 32 else 64
     let (n,rest) ← readLEB true (if op == 65 then 5 else 10) bs
     let limit : Int := 2^(width-1)
     guard (-limit ≤ n ∧ n < limit)
     return ((n % (2*limit)).toNat, rest)
-  | 4 =>
+  | 2 | 3 | 4 =>
     let b::rest := bs | none
     guard (b == 64 || b == 126)
     return (b.toNat,rest)

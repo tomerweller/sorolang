@@ -1,0 +1,53 @@
+def callback := @CALLBACK_INDEX@
+def base := preceding.length + 1 + following.length
+def code := (WasmDecode.parse wasm).getD ⟨[],[],[],[]⟩
+
+theorem cb : WasmLoop.Callback code.bodies base callback helpers program :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+theorem body (x y : Int) : f_@CALLBACK@ x y = model x y program := by
+  set_option linter.unusedSimpArgs false in
+    simp only [@UNFOLD@, program, model, operate, cmp, bind_assoc, pure_bind, bind_pure] <;> rfl
+
+theorem fold_eq (n i : Nat) (a : U) (h : i+n < 2^32) :
+    repeatFrom f_@CALLBACK@ n i (↑a.val : Int) = liftValue (WasmLoop.fold program n i a) := by
+  induction n generalizing i a with
+  | zero => rfl
+  | succ n ih =>
+    let idx : U := ⟨i % 2^32, Nat.mod_lt _ (by decide)⟩
+    have eq : f_@CALLBACK@ a.val i = liftValue (eval a idx program) := by
+      rw [body, ← model_eq, show idx.val = i by exact Nat.mod_eq_of_lt (by omega)]
+    simp only [repeatFrom, eq, WasmLoop.fold]
+    cases hv : eval a idx program with
+    | none => rfl
+    | some v => exact ih (i+1) v (by omega)
+
+theorem transfer :
+    wasm = WasmLoop.binary exportName argA argB helpers preceding following callback ∧
+    (∀ a b, a % 2^32 ≠ 4 ∨ b % 2^32 ≠ 4 →
+      WasmLoop.Invokes wasm exportName a b .trap) ∧
+    ∀ (s : State) (x y : U),
+      step (entry_@FUNCTION@ x.val y.val) s =
+        (match WasmLoop.fold program x.val 0 y with
+         | none => (.error .arithmetic,s)
+         | some n => (.ok (↑n.val : Int), frame s x.val y.val)) ∧
+      WasmLoop.Invokes wasm exportName (pack x.val) (pack y.val)
+        (push (encoded (WasmLoop.fold program x.val 0 y)) []) := by
+  have parsed : WasmDecode.parse wasm = some code := by decide +kernel
+  have header : code.imports = [] ∧ code.arities = List.replicate code.bodies.length 2 ∧
+      code.exports = [(exportName,preceding.length)] ∧
+      code.bodies[preceding.length]? = some (3,WasmLoop.loopOps callback) :=
+    by decide +kernel
+  refine ⟨by decide +kernel,?_,?_⟩
+  · intro a b bad
+    refine ⟨_,parsed,header.1,header.2.1,_,_,header.2.2.1,header.2.2.2,?_⟩
+    rw [ite_eq_right (by omega)]
+  intro s x y
+  constructor
+  · have valid (v : U) : inRange 32 false v.val = true := by simp [inRange]; omega
+    simp only [entry_@FUNCTION@, valid, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      f_@FUNCTION@, repeatSteps, Int.toNat_natCast, bind_pure, fold_eq x.val 0 y (by omega)]
+    cases WasmLoop.fold program x.val 0 y <;> rfl
+  · refine ⟨_,parsed,header.1,header.2.1,_,_,header.2.2.1,header.2.2.2,?_⟩
+    rw [ite_eq_left (by unfold pack; omega)]
+    exact WasmLoop.loop_correct _ _ _ _ _ cb x x.val 0 y (by omega)

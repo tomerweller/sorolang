@@ -255,8 +255,12 @@ def fromBE (bs : Bytes) : SoroM Int := do
 def foldM (xs : List β) (init : α) (f : α → β → Int → SoroM α) : SoroM α :=
   xs.zipIdx.foldlM (fun a p => f a p.1 p.2) init
 
+def repeatFrom (f : α → Int → SoroM α) : Nat → Nat → α → SoroM α
+  | 0, _, a => pure a
+  | n+1, i, a => do repeatFrom f n (i+1) (← f a i)
+
 def repeatSteps (count : Int) (init : α) (f : α → Int → SoroM α) : SoroM α :=
-  count.toNat.foldM (fun i _ a => f a (Int.ofNat i)) init
+  repeatFrom f count.toNat 0 init
 
 def repeatWhile (limit : Int) (init : α) (keep : α → Int → SoroM Bool)
     (step : α → Int → SoroM α) : SoroM α :=

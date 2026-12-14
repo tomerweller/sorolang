@@ -63,6 +63,14 @@ def exportName : WasmExpr.Bytes := @EXPORT@
 def argA : WasmExpr.Bytes := @ARG_A@
 def argB : WasmExpr.Bytes := @ARG_B@
 
+def frame (s : State) (a b : Int) : State :=
+  {s with
+    entry := "@FUNCTION@"
+    scope := [.number "u32" a, .number "u32" b]
+    pending := []
+    active := if s.ancestors.isEmpty then [] else s.active}
+
+@BEGIN_EXPRESSION@
 def compiled := WasmExpr.compile helpers preceding following program
 
 theorem binary : wasm = compiled.binary exportName argA argB ∧
@@ -87,13 +95,6 @@ theorem decoded_execution (a b : Nat) (bounded : a < 2^64 ∧ b < 2^64) :
     rw [expression]
     cases eval x y program <;> intro eq <;> cases eq
   · intro eq; cases eq
-
-def frame (s : State) (a b : Int) : State :=
-  {s with
-    entry := "@FUNCTION@"
-    scope := [.number "u32" a, .number "u32" b]
-    pending := []
-    active := if s.ancestors.isEmpty then [] else s.active}
 
 theorem body (x y : Int) : f_@FUNCTION@ x y = model x y program := by
   set_option linter.unusedSimpArgs false in
@@ -127,6 +128,7 @@ theorem transfer :
   simp only [entry_@FUNCTION@, valid, Bool.not_true, Bool.false_eq_true, ↓reduceIte, body, model_eq]
   cases e : eval x y program <;> rw [e] at run <;> exact ⟨rfl,run⟩
 
+@END_EXPRESSION@
 #eval show Lean.CoreM Unit from do
   for ax in ← Lean.collectAxioms ``transfer do
     unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
