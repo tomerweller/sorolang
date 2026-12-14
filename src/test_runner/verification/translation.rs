@@ -457,9 +457,11 @@ pub(super) fn certificate(
         && let Some(bridge) = effects::witness(&ir.contract, wasm)
     {
         combined = format!(
-            "{}\n{}",
+            "{}\n{}\n{}",
             include_str!("../../../lean/WasmExpr.lean"),
-            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n")
+            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmHostSound.lean")
+                .trim_start_matches("import WasmHost\n")
         );
         (combined.as_str(), bridge)
     } else {

@@ -311,6 +311,10 @@ and arities and expands `local.tee` into a save and reload. The witness
 supplies block boundaries, the shape of terms and symbol preimages.
 `requests` runs a symbolic stack over the decoded effect instructions,
 including vector construction, and recovers the ordered import operands.
+[WasmHost.faithful](../lean/WasmHostSound.lean) proves that converting
+those requests to effects and back preserves each import and every
+operand in order, for any symbol dictionary. This concerns the symbolic
+stack; it does not prove the production host implements the effects.
 `readChild` extracts the method word, argument order, call kind and
 result-handling path from the decoded tail.
 The control-flow tree keeps
