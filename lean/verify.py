@@ -1,6 +1,7 @@
 """Check source-level claims against freshly compiled Lean modules."""
 from pathlib import Path
 from difflib import unified_diff
+from hashlib import sha256
 import os
 import subprocess
 import sys
@@ -27,19 +28,27 @@ def checker(binary, source, relative):
 def baseline(source, script, mode=""):
     # Compare data only. Never treat the contents of a lock as Lean input.
     path = source.with_suffix(".spec.lock")
-    lines = ["Standalone successful calls and failed-step rollback\n"]
+    lines = []
+    # Retain sensitivity to proof-statement changes even when the Soro
+    # shorthand is unchanged. Tactics and proof bodies are not part of it.
+    digest = sha256()
     statement = False
     for line in script.splitlines():
-        if line.startswith(("-- claim ", "-- partial ", "-- standard ")):
-            lines.append(line + "\n")
+        if line == "-- lock":
+            lines.append("\n")
+        elif line.startswith("-- lock "):
+            lines.append(line.removeprefix("-- lock ") + "\n")
         if line.startswith(("theorem inferred_", "theorem rollback_")):
             statement = True
         if statement:
-            lines.append(line.removesuffix(" := by") + "\n")
+            digest.update((line.removesuffix(" := by") + "\n").encode())
             if line.endswith(" := by"):
                 statement = False
-    if mode == "--infer":
-        print("".join(lines))
+    if not lines or lines[-1] != "}\n" or statement:
+        raise ValueError(f"{source}: incomplete inferred specification")
+    lines.append(f"// obligations: sha256:{digest.hexdigest()}\n")
+    if mode is not None:
+        print("".join(lines), end="")
     if mode == "--lock":
         path.write_text("".join(lines))
         print(f"Saved {path}")
@@ -50,9 +59,13 @@ def baseline(source, script, mode=""):
             raise ValueError(f"{source}: inferred guarantees changed; review before --lock")
 
 
-def compile_lean(root, path):
-    subprocess.run(["lean", "-j2", "-DwarningAsError=true", "-o",
-                    path.with_suffix(".olean"), path], cwd=root, check=True)
+def compile_lean(root, path, quiet=False):
+    result = subprocess.run(["lean", "-j2", "-DwarningAsError=true", "-o",
+                             path.with_suffix(".olean"), path], cwd=root,
+                            stdout=subprocess.PIPE if quiet else None)
+    if result.returncode and result.stdout:
+        sys.stderr.buffer.write(result.stdout)
+    result.check_returncode()
 
 
 def verify(binary, source, root, mode):
@@ -94,7 +107,7 @@ def verify(binary, source, root, mode):
             for dep in map(Path, deps.splitlines()):
                 if dep.is_relative_to(root):
                     build(dep.relative_to(root).with_suffix(".lean"))
-        compile_lean(root, path)
+        compile_lean(root, path, quiet=True)
         visiting.remove(path)
 
     build(relative.with_suffix(".lean"))
@@ -103,16 +116,10 @@ def verify(binary, source, root, mode):
         build(companion)
     check = relative.with_suffix(".checked.lean")
     (root / check).write_text(script)
-    compile_lean(root, check)
-    print("Inferred (standalone success; rollback on failure):")
-    for line in script.splitlines():
-        if line.startswith("-- claim "):
-            print("  " + line.removeprefix("-- claim "))
-        elif line.startswith("-- standard "):
-            print("  Standard: " + line.removeprefix("-- standard "))
-        elif line.startswith("-- partial "):
-            print("  ? " + line.removeprefix("-- partial "))
+    compile_lean(root, check, quiet=True)
     baseline(source, script, mode)
+    if mode != "--infer":
+        print(f"Checked {relative}")
 
 
 if __name__ == "__main__":

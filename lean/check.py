@@ -61,7 +61,7 @@ def check_proofs(specs, sources):
             print(f"Verifying {source}", flush=True)
             (ROOT / path).write_text(script)
             compile_lean(ROOT, path)
-            baseline(source, script)
+            baseline(source, script, mode=None)
             modules[ROOT / path.with_suffix(".olean")] = path, ROOT
     imports = ["import " + module(obj.relative_to(ROOT)) for obj in modules]
     subprocess.run(["lean", "-DwarningAsError=true", "--stdin"], cwd=ROOT, check=True,

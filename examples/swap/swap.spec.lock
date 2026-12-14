@@ -1,18 +1,14 @@
-Standalone successful calls and failed-step rollback
--- claim swap: failed step restores the initial state
-theorem rollback_swap (s : State) (v_a : Address) (v_b : Address) (v_token_a : Address) (v_token_b : Address) (v_amount_a : Int) (v_min_b_for_a : Int) (v_amount_b : Int) (v_min_a_for_b : Int) (reason : Failure)
-    (failed : (entry_swap v_a v_b v_token_a v_token_b v_amount_a v_min_b_for_a v_amount_b v_min_a_for_b).run s = .error reason) : (step (entry_swap v_a v_b v_token_a v_token_b v_amount_a v_min_b_for_a v_amount_b v_min_a_for_b) s).2 = s
--- claim swap: (amount_b >= min_b_for_a)
--- claim swap: (amount_a >= min_a_for_b)
--- claim swap: authorized(a) for token_a, token_b, amount_a, min_b_for_a
--- claim swap: authorized(b) for token_b, token_a, amount_b, min_a_for_b
--- claim swap: 2 local authorization records
--- claim swap: no local events
-theorem inferred_swap (s : State) (v_a : Address) (v_b : Address) (v_token_a : Address) (v_token_b : Address) (v_amount_a : Int) (v_min_b_for_a : Int) (v_amount_b : Int) (v_min_a_for_b : Int) (hs : s.linked = false) :
-  Ensures s (entry_swap v_a v_b v_token_a v_token_b v_amount_a v_min_b_for_a v_amount_b v_min_a_for_b) fun result t =>
-    (decide (v_amount_b >= v_min_b_for_a)) = true ∧
-    (decide (v_amount_a >= v_min_a_for_b)) = true ∧
-    ((v_a, [(Val.text "Address" v_token_a), (Val.text "Address" v_token_b), (Val.number "i128" v_amount_a), (Val.number "i128" v_min_b_for_a)]) ∈ t.auth.drop s.auth.length ∧ Observation.auth s.self "swap" v_a true [(Val.text "Address" v_token_a), (Val.text "Address" v_token_b), (Val.number "i128" v_amount_a), (Val.number "i128" v_min_b_for_a)] ∈ t.trace.drop s.trace.length) ∧
-    ((v_b, [(Val.text "Address" v_token_b), (Val.text "Address" v_token_a), (Val.number "i128" v_amount_b), (Val.number "i128" v_min_a_for_b)]) ∈ t.auth.drop s.auth.length ∧ Observation.auth s.self "swap" v_b true [(Val.text "Address" v_token_b), (Val.text "Address" v_token_a), (Val.number "i128" v_amount_b), (Val.number "i128" v_min_a_for_b)] ∈ t.trace.drop s.trace.length) ∧
-    t.auth = s.auth ++ [(v_a, [(Val.text "Address" v_token_a), (Val.text "Address" v_token_b), (Val.number "i128" v_amount_a), (Val.number "i128" v_min_b_for_a)]), (v_b, [(Val.text "Address" v_token_b), (Val.text "Address" v_token_a), (Val.number "i128" v_amount_b), (Val.number "i128" v_min_a_for_b)])] ∧
-    t.events = s.events
+// Inferred guarantees for standalone execution.
+spec Swap {
+
+    swap(a: Address, b: Address, token_a: Address, token_b: Address, amount_a: i128, min_b_for_a: i128, amount_b: i128, min_a_for_b: i128) {
+        on_failure rollback
+        ensures (amount_b >= min_b_for_a)
+        ensures (amount_a >= min_a_for_b)
+        ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a)
+        ensures authorized(b) for (token_b, token_a, amount_b, min_a_for_b)
+        ensures auth_count() == 2
+        ensures event_count() == 0
+    }
+}
+// obligations: sha256:b5391a1f4e277680f329dcc682a3482e6963b02dc7a6135dc9731601d88ad91c

@@ -37,7 +37,7 @@ soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```
 
-The second command also shows the inferred Lean statements. Look for `inferred_increment`, `inferred_denial_increment` and `rollback_increment`. The successful-call theorem includes monotonicity. Separate obligations establish that the empty tally starts nonnegative and that both methods preserve nonnegativity.
+The second command prints the generated `spec Tallies` block exactly as it appears in `tallies.spec.lock`. Look for `ensures authorized(user) for invocation`, `ensures unchanged_except(totals, user)` and `on_failure rollback`. The invariant at the top means every tally starts nonnegative and both methods preserve nonnegativity. The final checksum tracks the precise proof statements behind the Soro notation.
 
 ## 3. Lock behavior you want to keep
 
@@ -53,7 +53,7 @@ Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro
 
 ## 4. Read the assumptions
 
-The denial theorem uses the public wrapper `entry_increment`, so argument checks run before contract code. The range premise rules out a decoding failure. `policy`, `denied`, `root` and `noGrants` exclude a custom policy, allow-list membership, an authorizing caller and a separate credential. Without those hypotheses, a user absent from the list could still be authorized.
+The `rejects Unauthorized` clause requires valid arguments, a root call with the simple allow-list policy, a user absent from that list and no separate credentials. Otherwise a user absent from the list could still be authorized, or argument decoding could fail first.
 
 The rollback theorem uses `step`, which pairs the result with the committed state. It proves rollback for **any** failure. It does not say which calls fail. A method marked partial lacks an automatic success summary, even if its rollback proof passed.
 

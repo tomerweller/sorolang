@@ -141,10 +141,7 @@ pub(crate) fn proofs(ir: &Typed) -> Result<String> {
         ]
         .map(String::from),
     );
-    infer::emit(c, &defs.join(", "), &mut out)?;
-    if ir.spec.fungible {
-        out += "-- standard Fungible: nonnegative supply; transfer authorizes sender and preserves supply\n";
-    }
+    infer::emit(ir, &defs.join(", "), &mut out)?;
     if inv {
         defs.push("Native.invariant".into())
     }

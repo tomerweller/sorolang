@@ -49,18 +49,27 @@ fn native_verification_rejects_mutations_and_axioms() {
             .output()
             .unwrap();
         assert_eq!(output.status.success(), expected, "{output:?}");
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
         if !expected && !text.contains("spec {") {
             assert!(
-                String::from_utf8_lossy(&output.stderr).contains("inferred guarantees changed"),
+                diagnostics.contains("inferred guarantees changed")
+                    && diagnostics.contains("ensures")
+                    && !diagnostics.contains("theorem "),
                 "{output:?}"
             );
+        }
+        if !expected {
+            return diagnostics.into_owned();
         }
         String::from_utf8(output.stdout).unwrap()
     };
     let src = include_str!("../examples/tallies/tallies.soro");
     let report = verify(src, &["--lock"], true);
-    assert!(report.contains("totals[user] never decreases"));
-    assert!(report.contains("other totals entries unchanged"));
+    assert!(report.contains("ensures totals[user] >= old(read_or(totals[user], 0))"));
+    assert!(report.contains("ensures unchanged_except(totals, user)"));
+    let lock = std::fs::read_to_string(root.join("main.spec.lock")).unwrap();
+    assert!(lock.contains("spec Tallies {") && !lock.contains("theorem "));
+    assert_eq!(verify(src, &["--infer"], true), lock);
     verify(&src.replace("next", "updated"), &[], true);
     verify(&src.replace("auth user", ""), &[], false);
     verify(

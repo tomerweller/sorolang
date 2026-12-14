@@ -14,14 +14,42 @@ python3 lean/check.py
 [Tallies](../examples/tallies/tallies.soro) has no handwritten specification.
 The compiler follows local variables, getter calls, checked arithmetic and
 storage updates. Lean checks every inferred claim against the generated model.
-The [baseline](../examples/tallies/tallies.spec.lock) contains both readable
-summaries and exact propositions. To try this on another contract:
+The [baseline](../examples/tallies/tallies.spec.lock) shows the checked
+guarantees in Soro notation. To try this on another contract:
 
 ```sh
 soro verify main.soro --infer
 soro verify main.soro --lock
 soro verify main.soro
 ```
+
+`--infer` prints the same `spec ContractName { ... }` text that `--lock`
+saves. The lock is a generated report, not another source file to maintain.
+For example, `ensures unchanged_except(totals, user)` means all other
+addresses retain their stored entries, including absence. A direct comparison
+like `totals[user] == result` requires the entry to be present. `old(read_or(...))`
+can supply a default for a missing pre-state entry.
+
+Read the additional lock notation as follows:
+
+* `invariant` combines the empty-state check and preservation by every entry.
+  `forall` ranges over all keys of the specified type.
+* `on_failure rollback` applies on failure. `rejects ... when ...` names a
+  specific failure under explicit conditions. `root_allowlist_denies(user)`
+  requires a root call using the simple allow-list, without a custom policy.
+* `ensures` applies on success. `when` makes a clause conditional, and
+  `fits` checks a mathematical result against a machine integer range.
+* `authorized` clauses list local authorizations in order. `for invocation`
+  covers the full invocation; a tuple lists scoped arguments. Counts refer
+  to the current call's local log. `external_calls() == 0` means no external
+  dispatch appears in its trace.
+* `partial` marks missing automatic success coverage. `standard Fungible`
+  identifies the additional token requirements described below.
+
+These report forms extend the smaller set of expressions accepted in a
+handwritten `spec` block. The final checksum covers the underlying inferred
+theorem statements, so a change can trigger review even if the shorthand stays
+the same. To inspect the proof code, use `soro emit-lean main.soro --proofs`.
 
 Review the statements before saving. An implementation that adds an extra unit
 can have a perfectly valid proof that it adds an extra unit. After locking,

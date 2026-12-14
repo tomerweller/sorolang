@@ -17,7 +17,7 @@ enum Origin {
     Nonnegative,
     Constant(bool),
     ZeroDefault(String),
-    Increment(String, String, Option<bool>),
+    Increment(String, String, String, Option<bool>),
 }
 
 impl Value {
@@ -40,7 +40,7 @@ struct Summary {
     budget: usize,
     events: bool,
     external: bool,
-    stored: Option<(String, String, String)>,
+    stored: Option<(usize, String, String, String)>,
     monotone: bool,
 }
 
@@ -80,7 +80,7 @@ impl Summary {
                 }
                 let (access, label, _) = self.location(c, env, field, &key.args)?;
                 self.fact(
-                    format!("old({label}) is present"),
+                    format!("old(present({label}))"),
                     format!("({access}).isSome = true"),
                 );
                 Value::new(format!("(({access}).getD \"\")"), format!("old({label})"))
@@ -116,16 +116,16 @@ impl Summary {
                 if e.kind() == Kind::Checked {
                     let t = typ(e);
                     self.fact(
-                        format!("{text} fits {t}"),
+                        format!("fits({t}, {text})"),
                         format!("inRange {} {} {lean} = true", &t[1..], t.starts_with('i')),
                     );
                 }
                 let origin = match (op, x.origin, y.origin) {
                     ("+", Origin::ZeroDefault(loc), Origin::Nonnegative) => {
-                        Origin::Increment(loc, y.lean, None)
+                        Origin::Increment(loc, y.lean, y.text, None)
                     }
                     ("+", Origin::ZeroDefault(loc), Origin::Constant(positive)) => {
-                        Origin::Increment(loc, y.lean, Some(positive))
+                        Origin::Increment(loc, y.lean, y.text, Some(positive))
                     }
                     _ => Origin::Other,
                 };
@@ -209,9 +209,9 @@ impl Summary {
                         env.get("$scope")?.lean.clone()
                     };
                     let label = if n == "scoped" {
-                        labels.join(", ")
+                        format!("({})", labels.join(", "))
                     } else {
-                        "full invocation".into()
+                        "invocation".into()
                     };
                     self.fact(
                         format!("authorized({}) for {label}", who.text),
@@ -224,13 +224,14 @@ impl Summary {
                     let (before, label, key) = self.location(c, &env, n, keys)?;
                     let x = self.expr(c, &env, rhs)?;
                     let after = format!("t.{}", &before[2..]);
+                    let index = self.facts.len();
                     self.fact(
-                        format!("{label} := {}", x.text),
+                        format!("{label} == {}", x.text),
                         format!("{after} = some {}", x.lean),
                     );
                     if let Some(k) = key {
                         self.fact(
-                            format!("other {n} entries unchanged"),
+                            format!("unchanged_except({n}, {})", k.text),
                             format!(
                                 "(∀ other, other ≠ {} → t.s_{} other = s.s_{} other)",
                                 k.lean,
@@ -239,36 +240,33 @@ impl Summary {
                             ),
                         );
                     }
-                    if let Origin::Increment(loc, delta, constant) = &x.origin
+                    if let Origin::Increment(loc, delta, amount, constant) = &x.origin
                         && loc == &before
                     {
                         self.monotone = true;
+                        let old = format!("old(read_or({label}, 0))");
                         self.fact(
-                            format!("{label} never decreases"),
+                            format!("{label} >= {old}"),
                             format!("({before}).getD 0 ≤ ({after}).getD 0"),
                         );
                         if let Some(positive) = constant {
-                            let (description, op) = if *positive {
-                                ("strictly increases", "<")
-                            } else {
-                                ("is unchanged in value", "=")
-                            };
+                            let (comparison, op) = if *positive { (">", "<") } else { ("==", "=") };
                             self.fact(
-                                format!("{label} {description}"),
+                                format!("{label} {comparison} {old}"),
                                 format!("({before}).getD 0 {op} ({after}).getD 0"),
                             );
                         } else {
                             self.fact(
-                                format!("{label} increases for a positive increment"),
+                                format!("{label} > {old} when {amount} > 0"),
                                 format!("(0 < {delta} → ({before}).getD 0 < ({after}).getD 0)"),
                             );
                             self.fact(
-                                format!("{label} is unchanged in value for a zero increment"),
+                                format!("{label} == {old} when {amount} == 0"),
                                 format!("({delta} = 0 → ({before}).getD 0 = ({after}).getD 0)"),
                             );
                         }
                     }
-                    self.stored = Some((label, after, x.lean));
+                    self.stored = Some((index, label, after, x.lean));
                     self.write = Some(n.clone());
                 }
                 "emit" => self.events = true,
@@ -320,14 +318,14 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
     let result = summary.body(c, f, env)?;
     if f.output != "void" {
         summary.fact(
-            format!("result = {}", result.text),
+            format!("result == {}", result.text),
             format!("result = {}", result.lean),
         );
-        if let Some((label, after, value)) = summary.stored.take()
+        if let Some((index, label, after, value)) = summary.stored.take()
             && value == result.lean
         {
-            summary.fact(
-                format!("{label} stores result"),
+            summary.facts[index] = (
+                format!("{label} == result"),
                 format!("{after} = some result"),
             );
         }
@@ -335,25 +333,22 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
     for n in c.storage.keys() {
         if summary.write.as_ref() != Some(n) {
             summary.fact(
-                format!("{n} unchanged"),
+                format!("unchanged({n})"),
                 format!("t.s_{} = s.s_{}", id(n), id(n)),
             );
         }
     }
     let count = summary.auth.len();
     summary.fact(
-        format!(
-            "{count} local authorization record{}",
-            if count == 1 { "" } else { "s" }
-        ),
+        format!("auth_count() == {count}"),
         format!("t.auth = s.auth ++ [{}]", summary.auth.join(", ")),
     );
     if !summary.events {
-        summary.fact("no local events".into(), "t.events = s.events".into());
+        summary.fact("event_count() == 0".into(), "t.events = s.events".into());
     }
     if !summary.external {
         summary.fact(
-            "no external dispatch".into(),
+            "external_calls() == 0".into(),
             "(∀ name args, Observation.host name args ∉ t.trace.drop s.trace.length)".into(),
         );
     }
@@ -363,11 +358,7 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
 // A field is a candidate only when every public transition has a summary
 // and all its writers use nonnegative increments. Check the base case and
 // each induction step independently, including functions that never write.
-fn invariants(
-    c: &Contract,
-    entries: &[(&Func, Option<Summary>)],
-    out: &mut String,
-) -> Vec<(String, String)> {
+fn invariants(c: &Contract, entries: &[(&Func, Option<Summary>)], out: &mut String) -> Vec<String> {
     let mut fields = vec![];
     for field in c.storage.keys() {
         let mut written = false;
@@ -396,21 +387,37 @@ fn invariants(
         } else {
             " (account : Address)"
         };
-        writeln!(out,"-- claim initial: {field} starts nonnegative\ntheorem inferred_initial_{name}{param} :\n    0 ≤ (({{}} : State).s_{name}{key}).getD 0 := by\n  exact Int.le_refl 0\n#eval checkNative ``inferred_initial_{name}").unwrap();
+        let invariant = if key.is_empty() {
+            format!("read_or({field}, 0) >= 0")
+        } else {
+            format!("forall account: Address => read_or({field}[account], 0) >= 0")
+        };
+        writeln!(out,"-- lock     invariant {invariant}\ntheorem inferred_initial_{name}{param} :\n    0 ≤ (({{}} : State).s_{name}{key}).getD 0 := by\n  exact Int.le_refl 0\n#eval checkNative ``inferred_initial_{name}").unwrap();
         let binder = if key.is_empty() {
             ""
         } else {
             "∀ (account : Address), "
         };
-        fields.push((
-            field.clone(),
-            format!("({binder}0 ≤ (s.s_{name}{key}).getD 0 → 0 ≤ (t.s_{name}{key}).getD 0)"),
+        fields.push(format!(
+            "({binder}0 ≤ (s.s_{name}{key}).getD 0 → 0 ≤ (t.s_{name}{key}).getD 0)"
         ));
     }
     fields
 }
 
-pub(super) fn emit(c: &Contract, defs: &str, out: &mut String) -> Result<()> {
+// Emit the review surface alongside its proof, so both always describe the
+// same checked IR. Lock-only clauses are data, never executable input.
+pub(super) fn emit(ir: &Typed, defs: &str, out: &mut String) -> Result<()> {
+    let c = &ir.contract;
+    writeln!(
+        out,
+        "-- lock // Inferred guarantees for standalone execution.\n-- lock spec {} {{",
+        c.name
+    )
+    .unwrap();
+    if ir.spec.fungible {
+        out.push_str("-- lock     standard Fungible\n");
+    }
     let entries = c
         .functions
         .iter()
@@ -422,9 +429,28 @@ pub(super) fn emit(c: &Contract, defs: &str, out: &mut String) -> Result<()> {
         let name = id(&f.name);
         let (p, a) = params(c, f)?;
         let call = format!("(entry_{name}{a})");
-        writeln!(out,"\n-- claim {name}: failed step restores the initial state\ntheorem rollback_{name} (s : State){p} (reason : Failure)\n    (failed : {call}.run s = .error reason) : (step {call} s).2 = s := by\n  simp [step, failed]\n#eval checkNative ``rollback_{name}").unwrap();
-        let Some(mut summary) = summary else {
-            writeln!(out, "-- partial {name}: no automatic success summary").unwrap();
+        let params = f
+            .params
+            .iter()
+            .map(|(n, t)| format!("{n}: {t}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let result = if f.output == "void" {
+            String::new()
+        } else {
+            format!(" -> {}", f.output)
+        };
+        let method = if f.name == "__constructor" {
+            "init"
+        } else {
+            &f.name
+        };
+        writeln!(out,"-- lock\n-- lock     {method}({params}){result} {{\n-- lock         on_failure rollback").unwrap();
+        writeln!(out,"theorem rollback_{name} (s : State){p} (reason : Failure)\n    (failed : {call}.run s = .error reason) : (step {call} s).2 = s := by\n  simp [step, failed]\n#eval checkNative ``rollback_{name}").unwrap();
+        let Some(summary) = summary else {
+            out.push_str(
+                "-- lock         partial // No inferred success guarantees.\n-- lock     }\n",
+            );
             continue;
         };
         if let Some(first) = f.body.first()
@@ -447,7 +473,7 @@ pub(super) fn emit(c: &Contract, defs: &str, out: &mut String) -> Result<()> {
                 .unwrap();
                 write!(rules, ", valid{i}").unwrap();
             }
-            writeln!(out,"-- claim {name}: valid arguments, root allow-list denial of {who} without credentials implies unauthorized
+            writeln!(out,"-- lock         rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()
 theorem inferred_denial_{name} (s : State){p}{valid}
     (policy : s.permit = none) (denied : s.allowed.contains v_{who} = false)
     (root : s.ancestors = []) (noGrants : s.credentials = []) :
@@ -458,19 +484,19 @@ theorem inferred_denial_{name} (s : State){p}{valid}
   all_goals rfl
 #eval checkNative ``inferred_denial_{name}").unwrap();
         }
-        for (field, fact) in &fields {
-            summary.fact(format!("preserves nonnegative {field}"), fact.clone());
-        }
         for (text, _) in &summary.facts {
-            writeln!(out, "-- claim {name}: {text}").unwrap();
+            writeln!(out, "-- lock         ensures {text}").unwrap();
         }
+        out.push_str("-- lock     }\n");
         let facts = summary
             .facts
             .into_iter()
             .map(|(_, p)| p)
+            .chain(fields.iter().cloned())
             .collect::<Vec<_>>()
             .join(" ∧\n    ");
         writeln!(out,"theorem inferred_{name} (s : State){p} (hs : s.linked = false) :\n  Ensures s {call} fun result t =>\n    {facts} := by\n  simp only [entry_{name}, {defs}]\n  native_steps\n#eval checkNative ``inferred_{name}").unwrap();
     }
+    out.push_str("-- lock }\n");
     Ok(())
 }
