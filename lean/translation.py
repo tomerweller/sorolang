@@ -1,4 +1,4 @@
-"""Replay every supported example and fail if a certified example loses coverage."""
+"""Measure byte identity and independent replay, not end-to-end preservation."""
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
@@ -9,7 +9,7 @@ import tempfile
 
 SORO = "target/debug/soro"
 REPORT = Path("target/verification/translation.json")
-BASELINE = Path("lean/certified-examples.txt")
+BASELINE = Path("lean/replayed-examples.txt")
 CORPUS = Path("lean/example-corpus.sha256")
 
 
@@ -45,13 +45,16 @@ def check(source):
             if artifact.exists() or artifact.with_suffix(".wasm.lean").exists():
                 raise ValueError(f"{source}: failed certification wrote an artifact")
             if result.stderr.strip() == f"{source}:1:1: program outside translation proof coverage":
-                return "unsupported"
+                return {"structural_replay": "unsupported"}
             raise ValueError(f"{source}: {result.stdout}{result.stderr}")
         if plain.read_bytes() != artifact.read_bytes():
             raise ValueError(f"{source}: normal and certified builds differ")
         subprocess.run([SORO, "check-translation", source, "--protocol", "30",
                         "--artifact", artifact], check=True, stdout=subprocess.DEVNULL)
-        return "certified"
+        return {"artifact_identity": "identical", "sha256": sha256(artifact.read_bytes()).hexdigest(),
+                "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
+                "decoded_execution_preservation": "not assessed",
+                "checked_ir_correspondence": "not assessed"}
 
 
 def main():
@@ -64,22 +67,22 @@ def main():
         raise SystemExit("Missing examples or empty translation baseline")
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = dict(zip(map(str, sources), pool.map(check, sources), strict=True))
-    certified = {name for name, status in results.items() if status == "certified"}
-    lost = sorted(required - certified)
-    added = sorted(certified - required)
-    count = len(original & certified)
-    report = {"protocol": 30, "total": len(sources), "certified": len(certified),
-              "original": {"total": len(original), "certified": count,
-                           "remaining": sorted(original - certified)},
+    replayed = {name for name, row in results.items() if row["structural_replay"] == "passed"}
+    lost = sorted(required - replayed)
+    added = sorted(replayed - required)
+    count = len(original & replayed)
+    report = {"protocol": 30, "total": len(sources), "replayed": len(replayed),
+              "original": {"total": len(original), "replayed": count,
+                           "remaining": sorted(original - replayed)},
               "lost": lost, "added": added, "examples": results}
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"Original corpus: {count}/{len(original)}; "
-          f"all examples: {len(certified)}/{len(sources)}; report: {REPORT}")
+    print(f"Original artifact replays: {count}/{len(original)}; "
+          f"all examples: {len(replayed)}/{len(sources)}; report: {REPORT}")
     if lost:
         raise SystemExit(f"Lost translation coverage: {lost}")
     if added:
-        raise SystemExit(f"Add newly certified examples to {BASELINE}: {added}")
+        raise SystemExit(f"Add newly replayed examples to {BASELINE}: {added}")
 
 
 if __name__ == "__main__":

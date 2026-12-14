@@ -2,7 +2,8 @@
 
 `soro build --prove-translation` requires a Lean proof before writing WASM.
 It emits a sibling `.wasm.lean` certificate and fails if the program is
-outside coverage. This checks compilation, not a user-specified invariant.
+outside coverage. The claim depends on the certificate family. Replaying
+a certificate is not by itself a proof of checked-IR-to-WASM preservation.
 `soro verify` checks the same fragment alongside the contract proofs, but
 allows programs outside coverage and reports `not established` for them.
 There are separate checkers for [arithmetic expressions](#what-lean-establishes-for-expressions)
@@ -76,11 +77,10 @@ statements with the sources below. A filename alone authenticates nothing.
 both operations and tries to replay certificates with tampered bytes.
 
 In `target/verification/Arithmetic/report.json`, `proof` describes the contract
-claims. `artifacts.semantic_equivalence` describes the translation proof;
+claims. `artifacts.logical_model_agreement` describes the fragment claim;
 `artifacts.certificate` names the file on success. `artifact` and `deployment`
 under `artifacts` record separate identity checks. `--quick` only runs the
-template screen for the two exact sources. Protocol 28 has no
-translation theorem. A missing or failed proof for a recognized program
+template screen for the two exact sources. A missing or failed proof for a recognized program
 fails full verification. `soro build` does not require a proof.
 
 ## Reading the emitted bytes
@@ -167,6 +167,30 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
   a trap and cannot satisfy the convergence claim. This bound is not a
   Soroban budget. Correspondence to the production VM is still assumed.
 
+### Reading the evidence
+
+1. **Artifact identity** compares the ordinary and proof-producing builds
+   byte for byte. `verify` reports supplied file identity under `artifact`.
+2. **Structural replay** checks the certificate for those bytes. The corpus
+   gate runs a separate `check-translation`; `verify` checks its generated
+   file only. Neither result implies an execution theorem.
+3. **Logical model agreement** refers to the particular fragment theorem
+   in that file. For example, interpreting a recovered `Flow` in `SoroM`
+   can give the same result and observations as a generated entry without
+   proving that the decoded stack machine implements that flow.
+4. **Decoded execution preservation** requires a link from the parsed
+   export through instruction and host transitions to termination,
+   return or failure, attempted observations and committed state. An
+   independent **checked IR correspondence** theorem must also connect
+   the source evaluator to the entry. `not assessed` gives no credit
+   for either link; it does not discount existing fragment proofs.
+
+The next execution gate is Counter, including overflow, write failure,
+TTL failure and rollback. Then check the source link for Counter and a
+multi-export contract, including witness mutations. Before expanding the
+corpus, compose storage with repeat, repeat with another arithmetic export,
+and calls in a real account without contract-specific interpreters.
+
 ### Checking whole examples
 
 With Lean 4.36 on PATH, run `cargo build --locked` and then
@@ -177,10 +201,10 @@ an explicit coverage rejection with no output files counts as unsupported.
 
 The report at `target/verification/translation.json` lists the result
 for each source. CI compares paths, not just counts, against
-[`lean/certified-examples.txt`](../lean/certified-examples.txt).
+[`lean/replayed-examples.txt`](../lean/replayed-examples.txt).
 Review additions and update the list when extending coverage. A new
 success cannot hide a regression in another example. This check
-measures translation coverage separately from contract specifications.
+measures artifact replay separately from execution and source correspondence.
 
 The `original` field tracks the fixed goal of 125 complete contracts at
 `6a7b493d339eecfe3052cc53889d64b0841b201d`. The

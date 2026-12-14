@@ -264,7 +264,9 @@ fn validate_artifacts(p: &Program, o: &Options) -> Result<Json> {
         .validate_all(&p.wasm)
         .map_err(err)?;
     let hash = digest(&p.wasm);
-    let mut result = json!({"sha256":hex_hash(&hash),"wasm":"validated","artifact":"not supplied","deployment":"not supplied","semantic_equivalence":"not established"});
+    let mut result = json!({"sha256":hex_hash(&hash),"wasm":"validated","artifact":"not supplied","deployment":"not supplied",
+        "structural_replay":"not run","logical_model_agreement":"not established",
+        "decoded_execution_preservation":"not assessed","checked_ir_correspondence":"not assessed"});
     if let Some(file) = &o.artifact {
         if fs::read(file).map_err(err)? != p.wasm {
             return Err(format!("{} differs from compiled WASM", file.display()));
@@ -413,9 +415,8 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
             fs::write(out.join(&file), &proof).map_err(err)?;
             data["artifacts"]["certificate_sha256"] = json!(hex_hash(&digest(proof.as_bytes())));
             data["artifacts"]["source_sha256"] = json!(hex_hash(&digest(text.as_bytes())));
-            data["artifacts"]["semantic_equivalence"] = json!(format!(
-                "Lean checked: protocol {protocol} translation fragment"
-            ));
+            data["artifacts"]["structural_replay"] = json!("generated certificate checked");
+            data["artifacts"]["logical_model_agreement"] = json!("fragment theorem");
             data["artifacts"]["certificate"] = json!(file);
         }
         let reference = if let Some(file) = &o.reference {
