@@ -131,12 +131,16 @@ impl Review<'_> {
         }
         let conditional = matches!(info.kind, Kind::Branch | Kind::Logic | Kind::Match);
         let mut args = vec![];
-        for arg in &e.args {
-            args.push(if conditional {
-                self.expr(arg, &mut ctx.clone())
-            } else {
-                self.expr(arg, ctx)
-            });
+        for (index, arg) in e.args.iter().enumerate() {
+            // A read_or fallback runs only on a miss. Visit its sites without
+            // crediting its permissions or checks to the continuation.
+            args.push(
+                if conditional || (info.kind == Kind::Default && index == 1) {
+                    self.expr(arg, &mut ctx.clone())
+                } else {
+                    self.expr(arg, ctx)
+                },
+            );
         }
         let joined = args.join(", ");
         let result = match info.kind {

@@ -41,6 +41,34 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn present_storage_skips_the_overflowing_default() {
+    let src = r#"contract Example {
+        instance x: u32
+        init() { write x = 1 }
+        pub fn value(n: u32) -> u32 { return read_or(x, n + 1) }
+    }
+    test "present" { assert value(4294967295) == 1 }"#;
+    soro::run_tests(src).unwrap();
+    let report = Project::new("lazy", src).check(&[], true);
+    assert_eq!(report["partial"][0], "value");
+}
+
+#[test]
+fn explicit_calls_check_other_instances_of_the_same_code() {
+    let src = r#"contract Example {
+        spec { value(n) { ensures result == n } }
+        pub fn value(n: u32) -> u32 { return n + 1 }
+    }
+    test "second instance" {
+        let other = env::address(2)
+        env::deploy(other, "self")
+        assert env::invoke_at(other, 'value', 1) == 2
+    }"#;
+    let error = soro::run_tests(src).unwrap_err();
+    assert!(error.contains("violated ensures result == n"), "{error}");
+}
+
+#[test]
 fn shrink_a_stateful_failure_without_losing_its_setup() {
     let source = "contract Example {
         instance enabled: bool

@@ -144,6 +144,12 @@ impl Summary {
                 }
             }
             Kind::Default if self.write.is_none() => {
+                // A present key skips the fallback. Only summarize a value
+                // already in scope or a literal, never conditional effects or
+                // preconditions (such as the range of checked arithmetic).
+                if args[1].kind() != Kind::Value {
+                    return None;
+                }
                 let key = &args[0];
                 let field = key.op.trim_start_matches('#');
                 if c.storage.get(field)?.class == 0 {

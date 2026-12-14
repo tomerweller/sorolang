@@ -178,7 +178,7 @@ enum CallMode {
 }
 
 struct Test<'a> {
-    trace: bool,
+    paired_meter: bool,
     discarded: bool,
     calls: Vec<meter::Call>,
     h: Host,
@@ -209,7 +209,7 @@ impl<'a> Test<'a> {
         protocol: u32,
     ) -> Result<Self> {
         Ok(Self {
-            trace: false,
+            paired_meter: false,
             discarded: false,
             calls: vec![],
             h: fresh()?,
@@ -291,7 +291,9 @@ impl<'a> Test<'a> {
         mode: CallMode,
     ) -> Result<ScVal> {
         let h = &self.h;
-        let before = if self.trace && id == &self.current {
+        // Paired SDK benchmarks measure the selected target only. Verification
+        // tracks every explicit call and filters by the installed code hash.
+        let before = if !self.paired_meter || id == &self.current {
             Some(meter::snapshot(h, id)?)
         } else {
             None

@@ -97,6 +97,32 @@ fn guards_and_upgrade_authority_are_checked_independently() {
 }
 
 #[test]
+#[cfg(unix)]
+#[ignore = "requires Lean 4 and Python 3"]
+fn symlink_uses_the_compilers_adjacent_baseline() {
+    let root = std::env::temp_dir().join(format!("soro-link-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("other")).unwrap();
+    std::fs::write(
+        root.join("other/source.soro"),
+        include_str!("../examples/tallies/tallies.soro"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("other/source.soro", root.join("main.soro")).unwrap();
+    std::fs::write(root.join("main.spec.lock"), "stale").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .arg("verify")
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(
+        !out.status.success()
+            && String::from_utf8_lossy(&out.stderr).contains("inferred guarantees changed"),
+        "{out:?}"
+    );
+}
+
+#[test]
 #[ignore = "requires Lean 4 and Python 3"]
 fn native_verification_rejects_mutations_and_axioms() {
     let root = std::env::temp_dir().join(format!("soro-native-{}", std::process::id()));

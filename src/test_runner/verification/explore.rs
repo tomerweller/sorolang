@@ -79,7 +79,6 @@ impl Sequence {
     }
     fn execute(&self, s: &Suite, p: &Program) -> Result<Vec<meter::Call>> {
         let mut t = Test::new(&p.wasm, &p.schema, s.root, s.protocol)?;
-        t.trace = true;
         let id = t.current.clone();
         t.h.switch_to_recording_auth(false).map_err(err)?;
         if let Some(mode) = self.adversary {

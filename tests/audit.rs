@@ -76,6 +76,23 @@ fn trace_scope_and_external_arguments_through_helpers() {
 }
 
 #[test]
+fn lazy_default_cannot_authorize_a_later_write() {
+    let report = audit(
+        "contract Lazy {
+        instance x: u32
+        fn fallback(user: Address) -> u32 { auth user; return 0 }
+        pub fn update(user: Address) {
+            let v = read_or(x, fallback(user))
+            write x = v
+        }
+    }",
+    );
+    assert!(report.contains("auth user for invocation"), "{report}");
+    assert!(report.contains("public-mutation"), "{report}");
+    assert!(!report.contains("write x after user"), "{report}");
+}
+
+#[test]
 fn public_writes_are_reviewable_not_forbidden() {
     let tally = include_str!("../examples/tallies/tallies.soro");
     let report = audit(tally);

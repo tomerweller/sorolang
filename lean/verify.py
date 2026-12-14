@@ -76,7 +76,9 @@ def verify(binary, source, root, mode):
     # Resolve project imports relative to the working directory, using a
     # fresh search path so stale .oleans cannot satisfy a changed claim.
     project = Path.cwd()
-    source = source.resolve()
+    # Keep the filename supplied to the compiler, including a file symlink.
+    # Imports, tests, proof companions and locks all live beside that name.
+    source = source.parent.resolve() / source.name
     if not source.is_relative_to(project):
         project = source.parent
     relative = source.relative_to(project)

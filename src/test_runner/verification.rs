@@ -96,7 +96,6 @@ pub(super) fn example(
     let title = &case.name;
     let run = |args: &[ScVal], e: &mut Evidence| -> Result<bool> {
         let mut t = Test::new(&p.wasm, &p.schema, root, protocol)?;
-        t.trace = true;
         e.hash = digest(&p.wasm);
         for ((param, _), value) in case.params.iter().zip(args) {
             if reserved_var(param) {

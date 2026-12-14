@@ -68,7 +68,7 @@ fn measure(
     checks: &[Expr],
 ) -> Result<Vec<Call>> {
     let mut test = Test::new(wasm, schema, root, protocol)?;
-    test.trace = true;
+    test.paired_meter = true;
     if case == "import_ark_bn254" {
         // The SDK fixture exceeds the default per-invocation budget.
         // Meter both sides without a ceiling, as in its upstream test.
