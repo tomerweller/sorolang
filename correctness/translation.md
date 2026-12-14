@@ -263,6 +263,21 @@ suffix, assuming faithful vector length, lookup and push. `fold_eq`
 proves the corresponding result for the checked model's indexed fold.
 Malformed vector elements are outside the typed entry theorem.
 
+### Delegated signers
+
+For `modular_account`, `WasmDelegates.read` checks constructor registration,
+the delegated-signer lookup, the nonempty check and two consecutive loops.
+It checks the vector key construction and recovers the storage class and
+both rejection codes. The first loop must finish checking every signer
+before the second loop can delegate. `walk_eq` establishes the ordered
+effectful fold for any callback, including failure partway through.
+The transfer compares attempted observations as well as committed state.
+
+The loop model consumes one typed address per iteration. The tagged
+counter lemma assumes the ABI vector length fits in `u32`. The host is
+responsible for providing the delegated-signer list and enforcing the
+authorization rules modeled by `delegatedSigners` and `delegateAuth`.
+
 ### Two-field record storage
 
 The [record reader](../lean/WasmRecord.lean) handles a getter with a

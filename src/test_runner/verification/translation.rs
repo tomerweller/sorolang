@@ -12,6 +12,7 @@ use soroban_env_common::{
 };
 use wasmparser::{Parser, Payload, Validator};
 mod data;
+mod delegates;
 mod effects;
 mod key_fold;
 mod memory;
@@ -469,13 +470,16 @@ pub(super) fn certificate(
         );
         (combined.as_str(), bridge)
     } else if protocol == 30
-        && let Some(bridge) = key_fold::witness(&ir.contract, wasm)
+        && let Some(bridge) =
+            key_fold::witness(&ir.contract, wasm).or_else(|| delegates::witness(&ir.contract, wasm))
     {
         combined = format!(
-            "{}\n{}\n{}",
+            "{}\n{}\n{}\n{}",
             include_str!("../../../lean/WasmExpr.lean"),
             include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
-            include_str!("../../../lean/WasmKeyFold.lean").trim_start_matches("import WasmHost\n")
+            include_str!("../../../lean/WasmKeyFold.lean").trim_start_matches("import WasmHost\n"),
+            include_str!("../../../lean/WasmDelegates.lean")
+                .trim_start_matches("import WasmKeyFold\n")
         );
         (combined.as_str(), bridge)
     } else if protocol == 30

@@ -512,6 +512,24 @@ fn memory_certificates_bind_literal_and_log_slot() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn delegation_checks_all_members_before_granting() {
+    let src = include_str!("../examples/modular_account/modular_account.soro");
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    assert_eq!(wasm, source.compile(30).unwrap());
+    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
+    for other in [
+        src.replace("unit, verify)", "unit, delegate)")
+            .replace("verified, delegate)", "verified, verify)"),
+        src.replace("persistent members", "temporary members"),
+        src.replace("else UnknownDelegate", "else InsufficientDelegates"),
+    ] {
+        reject_modified_module(&proof, &literal, &soro::compile(&other).unwrap());
+    }
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn key_fold_checks_signature_order_and_loop_exit() {
     let src = include_str!("../examples/openzeppelin/multisig_smart_account/ed25519_verifier.soro");
     let source = soro::Source::new(src, std::path::Path::new("."));

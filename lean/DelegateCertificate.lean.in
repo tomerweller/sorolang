@@ -1,0 +1,101 @@
+open Soro Soro_@CONTRACT@ WasmDelegates
+namespace DelegateCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmExpr.Bytes := @BYTES@
+def sch : Schema := ⟨"@KEY@",(@PARAMS@),[@ERRORS@]⟩
+def plan : Plan := ⟨@CLASS@,@ABSENT_ID@,@EMPTY_ID@⟩
+def decoded := WasmDelegates.read sch wasm
+theorem recovered : decoded = some plan := by decide +kernel
+
+abbrev Action := Unit → Address → Int → SoroM Unit
+
+def walk (f : Action) : List Address → Nat → Unit → SoroM Unit
+  | [],_,v => pure v
+  | x::xs,i,v => do
+    let next ← f v x i
+    walk f xs (i+1) next
+
+theorem walk_eq (f : Action) (xs : List Address) (i : Nat) (v : Unit) :
+    walk f xs i v = (xs.zipIdx i).foldlM (fun a p => f a p.1 p.2) v := by
+  induction xs generalizing i v with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [walk,List.zipIdx_cons,List.foldlM_cons]
+    exact congrArg (fun k => f v x i >>= k) (funext (ih (i+1)))
+
+def loc (p : Plan) (x : Address) : Location :=
+  ⟨p.durability,sch.key,[.text "Address" x]⟩
+
+def register (p : Plan) : Action := fun _ x _ => do
+  storageWrite (loc p x) (some Val.unit)
+  modify fun st => {st with s_@CELL@ := fun k => if k == x then some () else st.s_@CELL@ k}
+  pure ()
+
+def failure (n : Nat) : Failure :=
+  if n == @ABSENT_ID@ then .contract .err_@ABSENT@
+  else if n == @EMPTY_ID@ then .contract .err_@EMPTY@ else .decode
+
+def verify (p : Plan) : Action := fun _ x _ => do
+  let found ← storageRead (loc p x) (fun st => (st.s_@CELL@ x).map fun _ => ())
+    true (some (fun _ => some ()))
+  if !found.isSome then throw (failure p.absent)
+  pure ()
+
+def delegate : Action := fun _ x _ => do delegateAuth x; pure ()
+
+def init (xs : List Address) : SoroM Unit := do
+  let some p := decoded | throw .decode
+  modify fun st => {st with
+    entry := "__constructor",scope := [.vector (xs.map fun x => .text "Address" x)],
+    pending := [],active := if st.ancestors.isEmpty then [] else st.active}
+  let _ ← walk (register p) xs 0 ()
+  pure ()
+
+def checkAuth (payload : Soro.Bytes) (ctx : List Val) : SoroM Unit := do
+  let some p := decoded | throw .decode
+  if payload.length != 32 then throw .decode
+  modify fun st => {st with
+    entry := "__check_auth",scope := [.bytes "Bytes" payload,.unit,.vector (ctx.map fun x => x)],
+    pending := [],active := if st.ancestors.isEmpty then [] else st.active}
+  let xs ← delegatedSigners
+  if !decide (Int.ofNat xs.length > 0) then throw (failure p.empty)
+  let verified ← walk (verify p) xs 0 ()
+  let _ ← walk delegate xs 0 verified
+  pure ()
+
+theorem init_eq (xs : List Address) : entry___constructor xs = init xs := by
+  simp only [init,recovered,walk_eq,entry___constructor,f___constructor,Soro_@CONTRACT@.foldM]
+  <;> rfl
+
+theorem auth_eq (payload : Soro.Bytes) (u : Unit) (ctx : List Val) :
+    entry___check_auth payload u ctx = checkAuth payload ctx := by
+  simp only [checkAuth,recovered,walk_eq,entry___check_auth,f___check_auth,Soro_@CONTRACT@.foldM]
+  <;> rfl
+
+def Agrees (a b : SoroM Unit) : Prop :=
+  ∀ st, step a st = step b st ∧ SoroM.attempted a st = SoroM.attempted b st ∧
+    ∀ e, b.run st = .error e → step a st = (.error e,st)
+
+theorem agrees {a b : SoroM Unit} (h : a = b) : Agrees a b := by
+  subst a
+  intro st
+  refine ⟨rfl,rfl,?_⟩
+  intro e run
+  rw [step,run]
+
+theorem transfer :
+    decoded = some plan ∧
+    (∀ i n : Nat, i < n → n < 2^32 →
+      WasmExpr.pack i < WasmExpr.pack n ∧
+      (WasmExpr.pack i + 2^32) % 2^64 = WasmExpr.pack (i+1)) ∧
+    (∀ xs, Agrees (entry___constructor xs) (init xs)) ∧
+    ∀ p u ctx, Agrees (entry___check_auth p u ctx) (checkAuth p ctx) :=
+  ⟨recovered,cursor,fun xs => agrees (init_eq xs),fun p u ctx => agrees (auth_eq p u ctx)⟩
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end DelegateCertificate
