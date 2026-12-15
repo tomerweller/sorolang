@@ -280,6 +280,25 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
 }
 
 pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if matches!(f.name.as_str(), "on_created" | "on_destroyed")
+        && !f.body.is_empty()
+        && !f.view
+        && f.output == "void"
+        && ir.contract.storage.contains_key("counts")
+    {
+        let c = &ir.contract;
+        return Some(format!(
+            "(⟨({},{},{}),{},{},{},{},{}⟩ : SupplyHook.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            pairs(c.records.get("AccountSnapshot")?),
+            c.errors.get("InvalidAmount")?,
+            c.errors.get("MathOverflow")?,
+            c.errors.get("MathUnderflow")?,
+            c.errors.get("SupplyLimitExceeded")?
+        ));
+    }
     if !f.body.is_empty() || f.view || f.output != "void" {
         return None;
     }

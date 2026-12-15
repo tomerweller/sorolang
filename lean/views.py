@@ -115,9 +115,11 @@ def selected(checked):
             entries["get_supply_limit"] = ("SupplyLimitView", "@SUPPLY@")
             entries["set_supply_limit"] = ("SupplyWriteView", "@SUPPLY_WRITE@")
             entries["preset_supply_count"] = ("SupplyPresetView", "@SUPPLY_PRESET@")
+            entries["on_created"] = ("CreatedView", "@SUPPLY_HOOK@")
+            entries["on_destroyed"] = ("DestroyedView", "@SUPPLY_HOOK@")
         if public & {"is_user_allowed", "get_time_transfer_limits"}:
             entries["on_created"] = ("CreatedView", "@HOOK@")
-        if "on_created" in entries or public & {"is_country_allowed", "is_country_restricted"}:
+        if public & {"is_user_allowed", "get_time_transfer_limits", "is_country_allowed", "is_country_restricted"}:
             entries["on_destroyed"] = ("DestroyedView", "@HOOK@")
     if ("is_authorized" in entries or "get_compliance_address" in entries or
             public & {"register_key", "get_trusted_issuer_claim_topics", "linked_tokens"}):
@@ -194,6 +196,14 @@ def admin(soro, source, artifact, checked):
             template = (Path("lean/SupplyView.lean.in").read_text()
                         .replace("@VIEW@", view).replace("@FN@", name)
                         .replace("@FIELD@", field + "s").replace("@KEY@", "Supply" + field.title()))
+        elif marker == "@SUPPLY_HOOK@":
+            if name == "on_created":
+                for lib in ("SupplyActions", "SupplyCalls"):
+                    bodies.append(Path(f"lean/{lib}.lean.in").read_text().replace("@MODEL@", namespace))
+            template = (Path("lean/SupplyHookView.lean.in").read_text()
+                        .replace("@VIEW@", view).replace("@FN@", name)
+                        .replace("@EXTRA@", ",final,maxValue" if name == "on_created" else "")
+                        .replace("@CREATE@", str(name == "on_created").lower()))
         elif marker == "@HOOK@":
             template = (Path("lean/EmptyHookView.lean.in").read_text()
                         .replace("@VIEW@", view).replace("@FN@", name))
@@ -240,6 +250,7 @@ def admin(soro, source, artifact, checked):
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
            " SupplyWriteView.table SupplyWriteView.code SupplyPresetView.table SupplyPresetView.code"
+           " SupplyActions.codes SupplyActions.linked"
            if "get_supply_count" in exports else "")
         + (" AssetView.codes MintView.table ClawbackView.table SetAuthorizedView.table"
            " AssetAdminView.table AssetAdminView.code AssetInitView.table AssetInitView.code"
@@ -273,7 +284,7 @@ def admin(soro, source, artifact, checked):
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
-                      "import SupplyPresetRuntime", "import SoroHost",
+                      "import SupplyHookRuntime", "import SupplyHookFrames", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -300,7 +311,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "AssetCall", "AssetRuntime", "AssetAdmin", "AssetInit", "RegistryWrite", "RegistryRuntime",
                  "PresetRead", "PresetMark", "EmptyTransfer", "SignedLimbs", "SupplyRead",
                  "Nonnegative", "SupplyEffect", "SupplyWrite", "SupplyRuntime",
-                 "SupplyPreset", "SupplyPresetRuntime")
+                 "SupplyPreset", "SupplyPresetRuntime", "SupplyLimbs", "SupplyHook",
+                 "SupplyHookFrames", "SupplyNumbers", "SupplyHookRuntime")
 
 
 def whole(soro, source, artifact):

@@ -87,7 +87,7 @@ def immediate (op : UInt8) : Parser Nat := fun bs => do
     let b::rest := bs | none
     guard (b == 64 || b == 126 || b == 127)
     return (b.toNat,rest)
-  | 0 | 5 | 11 | 15 | 26 | 69 | 71 | 80 | 81 | 82 | 83 | 84 | 86 | 88 | 89 | 90 | 113
+  | 0 | 5 | 11 | 15 | 26 | 69 | 71 | 80 | 81 | 82 | 83 | 84 | 86 | 87 | 88 | 89 | 90 | 113
   | 124 | 125 | 126 | 127 | 128 | 129 | 130 | 131 | 132 | 133 | 134 | 135 | 136
   | 167 | 172 | 173 => return (0,bs)
   | _ => none
@@ -192,6 +192,7 @@ def next (k : Machine) : Instruction → Machine
   | (83,_), b::a::s, l => k (signedLT a b::s) l
   | (84,_), b::a::s, l => k ((if a < b then 1 else 0)::s) l
   | (86,_), b::a::s, l => k ((if a > b then 1 else 0)::s) l
+  | (87,_), b::a::s, l => k ((if signed64 a ≤ signed64 b then 1 else 0)::s) l
   | (88,_), b::a::s, l => k ((if a ≤ b then 1 else 0)::s) l
   | (89,_), b::a::s, l => k ((if signed64 a ≥ signed64 b then 1 else 0)::s) l
   | (90,_), b::a::s, l => k ((if a ≥ b then 1 else 0)::s) l

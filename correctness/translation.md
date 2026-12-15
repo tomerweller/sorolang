@@ -412,6 +412,23 @@ the private `update` body, which stores the count and emits the
 `supply_count_updated` event. Its index, field name, key, and topic are
 checked independently of the caller.
 
+`on_created` and `on_destroyed` look up and authorize the controller
+in the hook's scope, reject negative amounts, then read the count.
+Destruction checks for underflow (392). Creation first computes the
+checked difference `i128.max - before`: a negative stored count can
+trap here, before the explicit overflow error (391). Only a successful
+addition reaches the limit read and comparison (394). Both hooks call
+the same decoded private update as the preset operation.
+
+The proofs require in-range values on successful, reached count and
+limit reads. They assume faithful host limb projections, construction,
+wide addition and subtraction, and signed object comparison. The decoded
+helpers widen immediates or sign-extend boxed operands and check both
+upper limbs before narrowing. The narrowing trap corresponds to the
+source arithmetic failure. Direct signed comparisons and comparisons of
+host replies both execute `i64.le_s`; object handles are never ordered
+as numbers.
+
 SupplyLimit's `on_transfer` returns unit without host calls. The checked
 entry has an empty body. Decoded execution checks both snapshot tags,
 the immediate or boxed amount, the transfer-kind vector and the token

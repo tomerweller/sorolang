@@ -417,6 +417,34 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "supply_limit":
+                    for create, suffix, edits in [
+                        ("true", "42 ff ff", [(68, 126), (78, 16), (99, 88), (109, 88),
+                                              (119, 224), (134, 15), (142, 37), (161, 88),
+                                              (171, 88), (181, 176), (192, 39)]),
+                        ("false", "20 05", [(76, 88), (86, 88), (96, 144), (105, 1),
+                                           (113, 16), (115, 76), (117, 39)]),
+                    ]:
+                        prefix = bytes.fromhex("20 02 10 25 21 05 20 01 " + suffix)
+                        for pos, change in [(3, 38), (5, 1), (51, 36), *edits]:
+                            reject_image(preset_bytes, prefix, pos - 48, change, "true",
+                                         "SupplyHook", create, create)
+                        fn = "on_created" if create == "true" else "on_destroyed"
+                        projected = subprocess.check_output(
+                            [soro, "emit-lean", preset, "--checked-export", fn], text=True)
+                        for old, new in [("@get_compliance_address", "@other"), ("@get_supply_count", "@other"),
+                                         ("<=", "<"), ('"checked","-"', '"checked","+"'),
+                                         ("@update", "@other"), ("frozen", "other")]:
+                            wrong = projected.replace(old, new, 1)
+                            self.assertNotEqual(wrong, projected)
+                            check(f"""import SupplyHook
+example : {wrong} ≠ SupplyHook.reviewed {create} := by decide +kernel
+""")
+                    for needle, pos, change in [("20 01 10 1a 22 02 42 3f", 3, 27),
+                                                ("20 01 10 1a 22 02 42 3f", 7, 62),
+                                                ("20 01 10 1d 21 02 20 01", 9, 31),
+                                                ("20 01 10 1d 21 02 20 01", 29, 81)]:
+                        reject_image(preset_bytes, bytes.fromhex(needle), pos, change, "true",
+                                     "SupplyHook", "true", "true")
                     preset_tail = bytes.fromhex("20 00 10 26 50 45 04 40 42 83 80 80 80 b0 31")
                     update = bytes.fromhex("42 84 80 80 80 b0 03 42 84 80 80 80 b0 01 10 03 20 00 10 4b 20 01")
                     for pos, change in [(1, 2), (3, 37), (4, 69), (13, 160),

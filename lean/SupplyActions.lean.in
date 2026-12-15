@@ -1,0 +1,123 @@
+namespace SupplyActions
+open Soro @MODEL@ SupplyHook
+open SupplyRead (Amount validate)
+open RevokeView (After)
+open RenounceView (bindEq)
+set_option maxRecDepth 16384
+set_option maxHeartbeats 5000000
+def reject (n : Nat) : SoroM Unit :=
+  throw (.contract (match n with
+    | 390 => .err_InvalidAmount
+    | 391 => .err_MathOverflow
+    | 392 => .err_MathUnderflow
+    | _ => .err_SupplyLimitExceeded))
+theorem codes : errorCode .err_InvalidAmount = 390 ∧ errorCode .err_MathOverflow = 391 ∧
+    errorCode .err_MathUnderflow = 392 ∧ errorCode .err_SupplyLimitExceeded = 394 :=
+  ⟨rfl,rfl,rfl,rfl⟩
+def auth (x : Address) : SoroM Unit := do authorize x false (← get).scope
+def source (a : Address) : Source SoroM where
+  controller := RenewRequired.eval (ControllerView.source a)
+  auth := auth
+  count := SupplyCountView.body a >>= validate (throw .decode)
+  limit := SupplyLimitView.body a >>= validate (throw .decode)
+  write := fun n => f_update a n.val
+  fail := reject
+  overflow := throw .arithmetic
+theorem controller_eq (a : Address) : (source a).controller = f_get_compliance_address a := by
+  simp [source,RenewRequired.eval,ControllerView.source,f_get_compliance_address]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> rfl
+def start (create : Bool) (r : R_AccountSnapshot) (x : Amount) (a : Address) : SoroM Unit :=
+  modify fun s => {s with
+    entry := if create then "on_created" else "on_destroyed",
+    scope := [r.toVal,.number "i128" x.val,.text "Address" a], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+def gate (a : Address) : SoroM Unit := f_get_compliance_address a >>= auth
+def Bounds (create : Bool) (r : R_AccountSnapshot) (x : Amount) (a : Address) (pre : State) :=
+  After (start create r x a) pre fun _ s => After (gate a) s fun _ u =>
+    x.val ≥ 0 → After (f_get_supply_count a) u fun b v =>
+      SignedLimbs.fits b ∧ (create = true →
+        After (checked 128 true (maxValue.val-b)) v fun room w =>
+          x.val ≤ room → After (checked 128 true (b+x.val)) w fun _ p =>
+            After (f_get_supply_limit a) p fun cap _ => SignedLimbs.fits cap)
+theorem checked_eq (n : Int) (k : Amount → SoroM Unit) (t : Int → SoroM Unit) (s : State)
+    (same : ∀ v : Amount, (ExceptT.run (checked 128 true n)).run s = (.ok v.val,s) →
+      (ExceptT.run (k v)).run s = (ExceptT.run (t v.val)).run s) :
+    (ExceptT.run (validate (throw .arithmetic) n >>= k)).run s =
+    (ExceptT.run (checked 128 true n >>= t)).run s := by
+  by_cases h : -(2^127) ≤ n ∧ n < 2^127
+  · have good : inRange 128 true n = true := decide_eq_true h
+    rw [validate,dite_eq_left h,pure_bind]
+    have eq : checked 128 true n = pure n := by simp [checked,good]
+    rw [eq,pure_bind]
+    exact same ⟨n,h⟩ (by rw [eq]; rfl)
+  · have bad : inRange 128 true n = false := decide_eq_false h
+    rw [validate,dite_eq_right h]
+    simp [checked,bad]
+def final (a : Address) (y : Int) : SoroM Unit := do
+  let cap ← f_get_supply_limit a
+  if !(decide (y ≤ cap)) then throw (.contract .err_SupplyLimitExceeded)
+  f_update a y
+theorem final_eq (a : Address) (v : Amount) (s : State)
+    (ok : After (f_get_supply_limit a) s fun cap _ => SignedLimbs.fits cap) :
+    (ExceptT.run (do
+      if v.val ≤ (← (source a).limit).val then (source a).write v else (source a).fail 394)).run s =
+    (ExceptT.run (final a v.val)).run s := by
+  simp only [source,SupplyLimitView.local_eq,bind_assoc,final]
+  apply bindEq
+  intro cap u eq
+  have h : -(2^127) ≤ cap ∧ cap < 2^127 := ok cap u eq
+  rw [validate,dite_eq_left h,pure_bind]
+  by_cases le : v.val ≤ cap <;> simp [le,reject]
+def rest (create : Bool) (a : Address) (x b : Int) : SoroM Unit := do
+  if create then
+    let room ← checked 128 true (maxValue.val-b)
+    if !(decide (x ≤ room)) then throw (.contract .err_MathOverflow)
+    final a (← checked 128 true (b+x))
+  else
+    if !(decide (x ≤ b)) then throw (.contract .err_MathUnderflow)
+    f_update a (← checked 128 true (b-x))
+def body (create : Bool) (a : Address) (x : Int) : SoroM Unit := do
+  gate a
+  if !(decide (x ≥ 0)) then throw (.contract .err_InvalidAmount)
+  rest create a x (← f_get_supply_count a)
+theorem same (create : Bool) (r : R_AccountSnapshot) (x : Amount) (a : Address) (pre : State)
+    (ok : Bounds create r x a pre) :
+    (ExceptT.run (do start create r x a; eval (source a) create x)).run pre =
+    (ExceptT.run (do start create r x a; body create a x.val)).run pre := by
+  apply bindEq
+  intro _ s hs
+  rw [eval,controller_eq,body,gate,bind_assoc]
+  apply bindEq
+  intro c u hc
+  apply bindEq
+  intro z v hz
+  have hg : (ExceptT.run (gate a)).run s = (.ok z,v) := by
+    rw [gate,ExceptT.run_bind,StateT.run_bind,hc]
+    exact hz
+  by_cases pos : x.val ≥ 0
+  · simp only [pos,decide_true,Bool.not_true,Bool.false_eq_true,↓reduceIte,
+      show (source a).count = f_get_supply_count a >>= validate (throw .decode) by
+        simp only [source,SupplyCountView.local_eq],bind_assoc]
+    apply bindEq
+    intro b p hb
+    obtain ⟨fit,bound⟩ := ok _ _ hs _ _ hg pos b p hb
+    have h : -(2^127) ≤ b ∧ b < 2^127 := fit
+    rw [validate,dite_eq_left h,pure_bind,afterCount,rest]
+    cases create
+    · by_cases le : x.val ≤ b
+      · simp only [Bool.false_eq_true,↓reduceIte,le,decide_true,Bool.not_true]
+        exact checked_eq _ _ _ _ (fun _ _ => rfl)
+      · simp [le,source,reject]
+    · simp only [↓reduceIte]
+      apply checked_eq
+      intro room hr
+      by_cases le : x.val ≤ room.val
+      · simp only [le,decide_true,Bool.not_true,Bool.false_eq_true,↓reduceIte]
+        apply checked_eq
+        intro y hy
+        exact final_eq a y p (bound rfl _ _ hr le _ _ hy)
+      · simp [le,source,reject]
+  · simp [pos,source,reject]
+end SupplyActions
