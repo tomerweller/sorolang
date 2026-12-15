@@ -1475,6 +1475,7 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         .or_else(|| transfer::seeds(ir, f))
         .or_else(|| transfer::controller(ir, f))
         .or_else(|| transfer::empty_hook(ir, f))
+        .or_else(|| transfer::asset_call(ir, f))
         .or_else(|| transfer::listing(ir, f))
         .or_else(|| transfer::auditor(ir, f))
         .or_else(|| {

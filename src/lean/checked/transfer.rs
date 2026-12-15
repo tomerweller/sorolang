@@ -15,6 +15,7 @@ fn expression(e: &Expr, out: &mut Vec<String>) -> Option<()> {
         Kind::Field => "field",
         Kind::Construct => "construct",
         Kind::LocalCall => "call",
+        Kind::Call => "external",
         Kind::Branch => "branch",
         Kind::Match => "match",
         _ => return None,
@@ -54,6 +55,53 @@ fn pairs(xs: &[(String, String)]) -> String {
         .map(|(k, v)| format!("({},{})", quoted(k), quoted(v)))
         .collect::<Vec<_>>();
     format!("[{}]", rows.join(","))
+}
+
+pub(super) fn asset_call(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.view
+        || f.output != "void"
+        || !matches!(
+            f.name.as_str(),
+            "mint" | "clawback" | "set_authorized" | "set_admin"
+        )
+    {
+        return None;
+    }
+    let c = &ir.contract;
+    let asset = c.storage.get("asset")?;
+    if asset.ty != "Address" || !asset.indices.is_empty() {
+        return None;
+    }
+    let [call] = f.body.last()?.args.as_slice() else {
+        return None;
+    };
+    let interface = c.interfaces.get(&call.op)?;
+    if call.kind() != Kind::Call || interface.output != "void" {
+        return None;
+    }
+    let (index, helper) = c
+        .functions
+        .iter()
+        .enumerate()
+        .find(|(_, g)| g.name == "manager_auth")?;
+    if helper.public || helper.view || helper.output != "void" {
+        return None;
+    }
+    Some(format!(
+        "(⟨({},{},{}),{index},({},{},{}),{},{},{},{},{},{}⟩ : AssetCall.Entry)",
+        quoted(&f.name),
+        pairs(&f.params),
+        body(&f.body)?,
+        quoted(&helper.name),
+        pairs(&helper.params),
+        body(&helper.body)?,
+        pairs(&interface.params),
+        asset.class,
+        quoted(&asset.key),
+        c.errors.get("SACNotSet")?,
+        c.errors.get("UnauthorizedRole")?,
+        c.errors.get("AdminNotSet")?
+    ))
 }
 
 pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {

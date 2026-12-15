@@ -34,6 +34,33 @@ def requests (r : Read) (k : Nat) (next : Nat → Trace) :=
 def locals (r : Read) (l : Locals) (k w : Nat) :=
   update (update (update l r.key k) r.value w) r.dest w
 
+-- A required value used directly as a call target remains on the stack.
+def stackedBranch (p : RenounceFrames.Links) (r : Read) (tail : Ops) :=
+  [(167,0),(4,126),(32,r.key),(66,r.cls),(16,p.get)] ++
+    (guardOps r.value r.tag ++ [(5,0),(66,errorWord r.missing),(16,p.abort),(0,0),(11,0)]) ++ tail
+def stacked (p : RenounceFrames.Links) (r : Read) (tail : Ops) :=
+  (34,r.key)::(66,r.cls)::(16,p.has)::stackedBranch p r tail
+theorem stacked_step (is : List Import) (p : RenounceFrames.Links) (r : Read)
+    (tail : Ops) (l : Locals) (b f : Nat) :
+    run is (f+4) (stackedBranch p r tail) [b] l =
+      if b%2^32 = 0 then run is (f+1) ((16,p.abort)::(0,0)::tail) [errorWord r.missing] l
+      else run is f ((16,p.get)::(guardOps r.value r.tag ++ tail)) [r.cls,l r.key] l := rfl
+theorem stacked_run {is : List Import} {p : RenounceFrames.Links} (h : RenounceFrames.Linked is p)
+    (r : Read) (tail : Ops) (l : Locals) (k f : Nat) :
+    run is (f+15) (stacked p r tail) [k] l =
+      requests r k fun w => run is f tail [w] (update (update l r.key k) r.value w) := by
+  rw [stacked,SetterFrames.tee is (f+14),const_run is (f+13),
+    call h.base.2.2.1 (f+12) _ _ _ rfl,requests]
+  apply congrArg (Trace.request _ _)
+  funext b
+  rw [stacked_step is p r tail _ _ (f+8),call h.abort (f+8) _ _ _ rfl,
+    call h.base.2.2.2 (f+7) _ _ _ rfl,show update l r.key k r.key = k by simp [update]]
+  split
+  · rfl
+  apply congrArg (Trace.request _ _)
+  funext w
+  exact guard_run is f r.value r.tag w tail _
+
 theorem step (is : List Import) (p : RenounceFrames.Links) (r : Read)
     (tail : Ops) (l : Locals) (b f : Nat) :
     run is (f+4) (branch p r tail) [b] l =

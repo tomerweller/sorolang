@@ -450,6 +450,25 @@ the snapshots' address fields. The decoded `permitted` helper calls the
 membership reader for the sender and then the recipient before combining
 their results, even when the sender qualifies. Two misses raise 388.
 
+### Manager-authorized asset calls
+
+`mint`, `clawback` and `set_authorized` in `sac_admin_wrapper` run the
+private manager check before reading the instance key `[Sac]`. A missing
+role raises 2000. An absent target raises 109. On success, the required
+address remains on the operand stack while the method symbol and ordered
+argument vector are built. The first two method names are immediate
+symbols; `set_authorized` uses a checked 14-byte literal. The decoded
+caller checks for a void reply.
+
+The host laws connect the target read, address and amount or boolean
+arguments, and the ordinary external dispatch to the source model. The
+target is retained through dispatch so that a handle is interpreted in
+the invocation that fetched it. External contract behavior is supplied
+by the model's call hook. The theorem covers the wrapper's request and
+return behavior under that assumption.
+
+### Allowlist policy changes
+
 The `allow` and `disallow` proofs check the private `authorize` body
 and its call to the decoded `has_role` export with the `manager` symbol.
 Only successfully read ranks must fit `u32`. A missing role raises

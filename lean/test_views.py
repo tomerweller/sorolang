@@ -410,6 +410,30 @@ example : {altered} ≠ ManagerSeeds.reviewed {args} {order} := by decide +kerne
                 check(f"""import ControllerWrite
 example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
 """)
+            wrapper = Path("examples/openzeppelin/sac_admin_wrapper/sac_admin_wrapper.soro")
+            asset_file = root / "asset.wasm"
+            subprocess.run([soro, "build", wrapper, "--protocol", "30", "--out", asset_file], check=True)
+            asset = asset_file.read_bytes()
+            for fn, method, label in [
+                ("mint", ".mint", "42 8e f2 b3 d7 0c"),
+                ("clawback", ".clawback", "42 8e e0 a8 f3 c9 b7 c6 d1 00"),
+                ("set_authorized", ".authorize", "42 04 42 84 80 80 80 e0 01 10 08"),
+            ]:
+                symbol = bytes.fromhex(label)
+                needle = symbol + bytes([16, 0, 32, 0, 16, 1, 32, 1, 16, 1, 16, 7])
+                for pos, new in [(-56, 0), (-49, 143), (-40, 1), (-31, 1), (-21, 204),
+                                 (-10, 132), (1, symbol[1] + 1), (len(symbol) + 3, 2),
+                                 (len(symbol) + 7, 0), (len(symbol) + 15, 1)]:
+                    reject_image(asset, needle, pos, new, "true", "AssetCall", f"{method} 1", method)
+                checked_call = subprocess.check_output(
+                    [soro, "emit-lean", wrapper, "--checked-export", fn], text=True)
+                for old, new in [("Asset.", "Other."), ("#Sac", "#Other"),
+                                 ("@manager_auth", "@other"), ("109", "110")]:
+                    wrong = checked_call.replace(old, new)
+                    self.assertNotEqual(wrong, checked_call)
+                    check(f"""import AssetCall
+example : {wrong} ≠ AssetCall.reviewed {method} 1 := by decide +kernel
+""")
             hooks = Path("examples/openzeppelin/rwa/compliance_transfer_allow.soro")
             hook_file = root / "hooks.wasm"
             subprocess.run([soro, "build", hooks, "--protocol", "30", "--out", hook_file], check=True)

@@ -78,6 +78,10 @@ def only_admin(model, namespace, entries):
 def selected(checked):
     entries = EXPORTS.copy()
     public = {name for name, _, _ in checked["exports"]}
+    if {"mint", "clawback", "set_authorized", "set_admin"} <= public:
+        entries["mint"] = ("MintView", "@ASSET@")
+        entries["clawback"] = ("ClawbackView", "@ASSET@")
+        entries["set_authorized"] = ("SetAuthorizedView", "@ASSET@")
     if {"is_user_allowed", "batch_allow_users"} <= public:
         entries["is_user_allowed"] = ("ScopedView", "@SCOPED@")
         entries["allow_user"] = ("AllowUserView", "@SCOPED_CHANGE@")
@@ -128,7 +132,20 @@ def admin(soro, source, artifact, checked):
         for name in exports
     }
     for name, (view, marker) in exports.items():
-        if marker == "@BATCH@":
+        if marker == "@ASSET@":
+            if name == "mint":
+                bodies.append(Path("lean/AssetView.lean.in").read_text().replace("@MODEL@", namespace))
+            flag = name == "set_authorized"
+            template = (Path("lean/AssetMethodView.lean.in").read_text()
+                        .replace("@VIEW@", view).replace("@FN@", name)
+                        .replace("@METHOD@", "authorize" if flag else name)
+                        .replace("@TYPE@", "Bool" if flag else "Int")
+                        .replace("@HOOK_NAME@", name.replace("_", "ₘ"))
+                        .replace("@VAL@", ".boolean b" if flag else '.number "i128" b')
+                        .replace("@RANGE@", "" if flag else "(fit : inRange 128 true b = true)")
+                        .replace("@FIT@", "" if flag else ",fit")
+                        .replace("@ARG@", "" if flag else "fit"))
+        elif marker == "@BATCH@":
             adding = name == "batch_allow_users"
             template = (Path("lean/ScopedBatchView.lean.in").read_text()
                         .replace("@VIEW@", view).replace("@FN@", name)
@@ -191,6 +208,8 @@ def admin(soro, source, artifact, checked):
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
+        + (" AssetView.codes MintView.table ClawbackView.table SetAuthorizedView.table"
+           if "set_authorized" in exports else "")
         + (" ScopedView.table AllowUserView.table DisallowUserView.table AllowUserView.code"
            " BatchAllowView.table BatchDisallowView.table TransferHookView.table TransferHookView.code"
            if "is_user_allowed" in exports else "")
@@ -218,7 +237,7 @@ def admin(soro, source, artifact, checked):
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
-                      "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import SoroHost",
+                      "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetRuntime", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -241,7 +260,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "WideCompare", "PointGuards", "PointBody", "PointRuntime", "PointSource",
                  "KeyUpdate", "KeyRuntime", "ScopedRead", "ScopedChange", "ScopedRuntime",
                  "AddressFold", "ScopedBatch", "UnionTag", "TransferKind", "TransferMatch",
-                 "TransferFields", "TransferCases", "TransferDispatch", "TransferHook")
+                 "TransferFields", "TransferCases", "TransferDispatch", "TransferHook",
+                 "AssetCall", "AssetRuntime")
 
 
 def whole(soro, source, artifact):
