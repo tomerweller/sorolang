@@ -10,6 +10,11 @@ spec Old {
         ensures external_calls() == 0
     }
 
+    upgrade(new_wasm_hash: Bytes32) {
+        ensures authorized(old(owner)) for invocation before upgrade // Upgradeable
+        ensures upgraded_to(new_wasm_hash) // Upgradeable
+    }
+
     version() -> u32 {
         ensures result == 1
         ensures unchanged(owner)
@@ -17,10 +22,5 @@ spec Old {
         ensures event_count() == 0
         ensures external_calls() == 0
     }
-
-    upgrade(new_wasm_hash: Bytes32) {
-        ensures authorized(old(owner)) for invocation before upgrade // Upgradeable
-        ensures upgraded_to(new_wasm_hash) // Upgradeable
-    }
 }
-// obligations: sha256:28093ea427481b1ce5ed0fefa499d0cdd9b92eb90c78326db7a5339089643411
+// obligations: sha256:43f4cab36539b339c679a4605833437732450cc34e75b71495cee80eeca49f9c

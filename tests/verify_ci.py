@@ -1,10 +1,9 @@
-"""Exercise unified verification with the proofs job's Lean toolchain."""
+"""Exercise unified verification with the proofs job's Certora Prover toolchain."""
 import json
 from pathlib import Path
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -33,9 +32,13 @@ class VerificationFailures(unittest.TestCase):
             shutil.copy(Path("examples/tallies") / ("tallies" + suffix), self.root)
 
     def failure(self, **env):
+        merged = {**os.environ, **env}
+        for key, value in list(merged.items()):
+            if value is None:
+                merged.pop(key, None)
         result = subprocess.run(
             [Path("target/debug/soro").resolve(), "verify", "tallies.soro", "--cases", "4"],
-            cwd=self.root, env={**os.environ, **env}, capture_output=True, text=True,
+            cwd=self.root, env=merged, capture_output=True, text=True,
         )
         self.assertNotEqual(result.returncode, 0, result)
         report = self.root / "target/verification/Tallies/report.json"
@@ -43,16 +46,18 @@ class VerificationFailures(unittest.TestCase):
         self.assertEqual(data["host"], "completed")
         for field in ("examples", "sequences", "generated_calls"):
             self.assertGreater(data["runs"][field], 0)
-        self.assertIn("Lean: " + data["proof"], result.stdout)
+        self.assertIn("Certora: " + data["proof"], result.stdout)
         self.assertIn('specification lock: "' + data["spec_lock"] + '"', result.stdout)
         return data, result.stderr
 
-    def test_missing_lean(self):
-        (self.root / "python3").symlink_to(sys.executable)
-        data, error = self.failure(PATH=str(self.root))
+    def test_missing_certora(self):
+        data, error = self.failure(
+            SORO_CERTORA_JAR=str(self.root / "missing-prover.jar"),
+            PATH=str(self.root),
+        )
         self.assertEqual(data["proof"], "incomplete")
         self.assertEqual(data["spec_lock"], "not checked")
-        self.assertIn("Lean 4.36.0", error)
+        self.assertIn("certora-prover-8.22.0.jar", error)
         self.assertIn("--quick", error)
 
     def test_changed_lock(self):
@@ -65,7 +70,12 @@ class VerificationFailures(unittest.TestCase):
         self.assertEqual(lock.read_text(), "stale\n")
 
     def test_failed_proof_does_not_check_lock(self):
-        (self.root / "tallies.spec.lean").write_text("example : False := by trivial\n")
+        source = self.root / "tallies.soro"
+        text = source.read_text()
+        source.write_text(
+            text.rstrip().removesuffix("}")
+            + "\n    spec { increment(user, value) { ensures result != 123456789 } }\n}\n"
+        )
         (self.root / "tallies.spec.lock").write_text("stale\n")
         data, error = self.failure()
         self.assertEqual(data["proof"], "incomplete")

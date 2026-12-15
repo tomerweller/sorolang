@@ -18,17 +18,18 @@ spec PausableToken {
         partial // No inferred success guarantees.
     }
 
-    mint(to: Address, amount: i128) {
-        ensures amount >= 0 // Fungible
-        ensures single_event(['mint', to], Amount(amount)) // Fungible
-        ensures balance(to) == (old(balance(to)) + amount) // Fungible
-        ensures total_supply() == (old(total_supply()) + amount) // Fungible
-        ensures authorized(old(admin)) // explicit
-        ensures !old(paused()) // explicit
+    allowance(owner: Address, spender: Address) -> i128 {
+        partial // No inferred success guarantees.
     }
 
-    paused() -> bool {
-        ensures result == old(read_or(stopped, false))
+    approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+        ensures authorized(owner) // Fungible
+        ensures amount >= 0 // Fungible
+        ensures single_event(['approve', owner, spender], AllowanceData(amount, live_until_ledger)) // Fungible
+    }
+
+    balance(account: Address) -> i128 {
+        ensures result == old(read_or(token.balances[account], 0))
         ensures unchanged(token.balances)
         ensures unchanged(token.grants)
         ensures unchanged(token.metadata)
@@ -38,6 +39,38 @@ spec PausableToken {
         ensures auth_count() == 0
         ensures event_count() == 0
         ensures external_calls() == 0
+    }
+
+    burn(from: Address, amount: i128) {
+        ensures authorized(from) // Fungible
+        ensures amount >= 0 // Fungible
+        ensures total_supply() == old(total_supply()) - amount // Fungible
+        ensures single_event(['burn', from], Amount(amount)) // Fungible
+    }
+
+    burn_from(spender: Address, from: Address, amount: i128) {
+        ensures authorized(spender) // Fungible
+        ensures amount >= 0 // Fungible
+        ensures total_supply() == old(total_supply()) - amount // Fungible
+        ensures single_event(['burn', from], Amount(amount)) // Fungible
+        ensures spends_live_allowance(from, spender, amount) // Fungible
+    }
+
+    decimals() -> u32 {
+        partial // No inferred success guarantees.
+    }
+
+    mint(to: Address, amount: i128) {
+        ensures amount >= 0 // Fungible
+        ensures single_event(['mint', to], Amount(amount)) // Fungible
+        ensures balance(to) == (old(balance(to)) + amount) // Fungible
+        ensures total_supply() == (old(total_supply()) + amount) // Fungible
+        ensures authorized(old(admin)) // explicit
+        ensures !old(paused()) // explicit
+    }
+
+    name() -> String {
+        partial // No inferred success guarantees.
     }
 
     pause(caller: Address) {
@@ -59,31 +92,17 @@ spec PausableToken {
         ensures external_calls() == 0
     }
 
-    unpause(caller: Address) {
-        ensures old(paused()) == true // Pausable
-        ensures paused() == false // Pausable
-        ensures authorized(caller) for invocation
-        ensures old(present(admin))
-        ensures (caller == old(admin))
-        ensures old(read_or(stopped, false))
-        ensures stopped == false
+    paused() -> bool {
+        ensures result == old(read_or(stopped, false))
         ensures unchanged(token.balances)
         ensures unchanged(token.grants)
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
-        ensures auth_count() == 1
-        ensures event_count() == 1
-        ensures single_event_topics('unpaused')
+        ensures unchanged(stopped)
+        ensures auth_count() == 0
+        ensures event_count() == 0
         ensures external_calls() == 0
-    }
-
-    decimals() -> u32 {
-        partial // No inferred success guarantees.
-    }
-
-    name() -> String {
-        partial // No inferred success guarantees.
     }
 
     symbol() -> String {
@@ -103,29 +122,6 @@ spec PausableToken {
         ensures external_calls() == 0
     }
 
-    balance(account: Address) -> i128 {
-        ensures result == old(read_or(token.balances[account], 0))
-        ensures unchanged(token.balances)
-        ensures unchanged(token.grants)
-        ensures unchanged(token.metadata)
-        ensures unchanged(token.supply)
-        ensures unchanged(admin)
-        ensures unchanged(stopped)
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
-    }
-
-    allowance(owner: Address, spender: Address) -> i128 {
-        partial // No inferred success guarantees.
-    }
-
-    approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
-        ensures authorized(owner) // Fungible
-        ensures amount >= 0 // Fungible
-        ensures single_event(['approve', owner, spender], AllowanceData(amount, live_until_ledger)) // Fungible
-    }
-
     transfer(from: Address, to: MuxedAddress, amount: i128) {
         ensures amount >= 0 // Fungible
         ensures single_event(['transfer', from, address(to)], payment(amount, muxed_id(to))) // Fungible
@@ -142,19 +138,23 @@ spec PausableToken {
         ensures spends_live_allowance(from, spender, amount) // Fungible
     }
 
-    burn(from: Address, amount: i128) {
-        ensures authorized(from) // Fungible
-        ensures amount >= 0 // Fungible
-        ensures total_supply() == old(total_supply()) - amount // Fungible
-        ensures single_event(['burn', from], Amount(amount)) // Fungible
-    }
-
-    burn_from(spender: Address, from: Address, amount: i128) {
-        ensures authorized(spender) // Fungible
-        ensures amount >= 0 // Fungible
-        ensures total_supply() == old(total_supply()) - amount // Fungible
-        ensures single_event(['burn', from], Amount(amount)) // Fungible
-        ensures spends_live_allowance(from, spender, amount) // Fungible
+    unpause(caller: Address) {
+        ensures old(paused()) == true // Pausable
+        ensures paused() == false // Pausable
+        ensures authorized(caller) for invocation
+        ensures old(present(admin))
+        ensures (caller == old(admin))
+        ensures old(read_or(stopped, false))
+        ensures stopped == false
+        ensures unchanged(token.balances)
+        ensures unchanged(token.grants)
+        ensures unchanged(token.metadata)
+        ensures unchanged(token.supply)
+        ensures unchanged(admin)
+        ensures auth_count() == 1
+        ensures event_count() == 1
+        ensures single_event_topics('unpaused')
+        ensures external_calls() == 0
     }
 }
-// obligations: sha256:cd385a59baebd925ad077ec0a2a98385aa720af7c22dbee70339bd508f2e95be
+// obligations: sha256:b71ad787410e75c5dee3db8481b2ce42a9d005c973be33ae259185bc821d4ed4

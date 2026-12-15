@@ -1,68 +1,40 @@
 ---
-title: Host assumptions and linked contracts
+title: Host assumptions and verification scope
 sidebar:
   label: Host assumptions
-description: Choose external contract models, inspect authorization and cryptographic assumptions, and reason about rollback.
+description: Understand what Certora Prover 8.22.0 models directly on Soroban WASM and which claims remain host-checked or unmodeled.
 ---
 
-What does a successful swap guarantee? The caller can check prices and request transfers. Whether balances actually move depends on the contracts at the two token addresses.
+Soro verifies the unmodified compiled Soroban WebAssembly directly with Certora Prover 8.22.0 (Sunbeam Soroban backend, `-smt_useBV`). Inspect the generated assumptions and any skipped claims for a contract with:
 
 ```sh
-soro lean-assumptions examples/swap/swap.soro
+soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 ```
 
-Look for `external: Token.transfer`. The inventory covers all branches of this contract. It cannot tell you which branches your theorem reaches or whether a particular token honors its interface. Inspect each linked contract too.
+## Preservation of compiled WASM
 
-## External contracts
+`soro emit-certora` copies every original import, type, memory, global, export, data segment, custom section and function body verbatim from the release WASM module and verifies section-by-section preservation after appending rule harnesses. Verification rules never alter production code.
 
-Choose a model for each destination. The interface name alone grants no trust.
+## What Certora 8.22.0 proves
 
-| Question | Environment |
+- **Module `policy` guards:** assumes the guard predicate fails, invokes the guarded function and asserts `0` (proving the call traps or returns an error).
+- **Method postconditions:** explicit `spec` clauses, standard profile postconditions and inferred storage/arithmetic/authorization guarantees.
+- **Inductive invariants:** assumes the invariant holds in the pre-state and asserts it holds after every non-constructor public entry point.
+- **Non-vacuity:** every method rule is paired with a reachability witness (`assert(0)` after the call returns) that must report `FAIL`, ensuring the method can succeed under the rule assumptions.
+
+## Domain bounds and unmodeled host functions
+
+Every verification report (`report.json`, `report.html`) and `soro emit-certora` output records both active assumptions and any skipped claims explicitly:
+
+| Area | Status in Certora Prover 8.22.0 |
 | --- | --- |
-| Can the caller tolerate a dishonest token? | Quantify over a typed `Hooks` field, such as `call_Token_transfer`. State any restrictions on the returned `World` explicitly. |
-| Does settlement conserve balances for standard tokens? | Bind specific addresses in `Frame.assets`. Seed `funds` and state the authorization and balance assumptions. |
-| Does this particular implementation behave correctly? | Generate both contracts with `--shared`. Register each `contractModel` by address in a `Network`. |
+| `i128` ordering and arithmetic | Rule parameters and pre-state `i128` storage reads are bounded to `[-2^48, 2^48]` (`I128Small`, tag 11) because Certora 8.22.0 `obj_cmp` models equality only, not ordering, on `I128Object`. |
+| `require_auth` | Modeled via `CERTORA_SOROBAN_is_auth`; single-principal authorization checks are proven. `auth_count()` is not tracked. |
+| `require_auth_for_args` | Not modeled in Certora 8.22.0 (`AddressModuleImpl.kt`); scoped authorization claims are marked `unmodeled` and checked by the local host runner. |
+| `contract_event` | Not modeled in Certora 8.22.0 (`ContextModuleImpl.kt`); event count, topic and payload claims are marked `unmodeled` and checked by the host runner. |
+| `call` / `try_call` | Not modeled in Certora 8.22.0 (`CallModuleImpl.kt`); cross-contract calls and `external_calls() == 0` remain host-tested. |
+| `update_current_contract_wasm` | Not modeled in Certora 8.22.0 (`LedgerModuleImpl.kt`); `upgraded_to(hash)` is host-tested while `authorized(old(owner))` is proven by Certora and auth-before-upgrade ordering is checked by `soro audit`. |
+| `map_put` storage keys | `map_put` omits object digests in Certora 8.22.0 (`MapType.kt`); struct-keyed allowance storage claims are marked `unmodeled` and checked by the host runner. |
+| `on_failure rollback` | Traps abort Certora TAC execution; full storage and code rollback is checked on every failed call by Soro's local Soroban host runner. |
 
-The following frame opts into the asset abstraction for two addresses. Put it in a module with `import SoroHost` and `open Soro`.
-
-```lean4
-def initial : Frame := {
-  assets := fun t => if t == "x" || t == "y" then some {sac := true} else none
-  funds := fun t owner =>
-    if t == "x" && owner == "alice" then 1000
-    else if t == "y" && owner == "bob" then 5000 else 0
-  allowed := ["alice", "bob"]
-}
-```
-
-This assumes blanket authorization for Alice and Bob. It is useful for settlement arithmetic, not a proof of their consent. The SEP-41 model tracks balances, allowances, expiration, transfers and burns. `sac := true` adds Stellar Asset Contract administration. It omits classic trustlines, reserves, issuer rules and detailed token events. An asset binding takes precedence over code at the same address.
-
-## Calls and rollback
-
-`Network.register` binds an address to code. `net.invoke frame target method args` takes a list of logical `Val` arguments. On `.ok value world`, use `{frame with toWorld := world}` for the next transaction. Linked storage lives in `world.cells`, indexed by address and location. Standalone models use typed `s_` fields instead.
-
-For a single entry action `a` and initial state `s`:
-
-| Expression | What to inspect |
-| --- | --- |
-| `a.run s` | Success with a value and post-state, or the failure reason |
-| `step a s` | Result and committed state, including the original state on failure |
-| `a.attempted s` | Observations in this frame, including actions attempted before failure |
-
-A rejected child contributes no writes. A successful child with an unreadable return **did** commit its writes: a void `try call` can observe `DecodeError` and continue. If the parent later fails, its rollback includes those child writes.
-
-An unbound destination, exhausted model depth or missing interpretation can produce `.unmodeled`. Treat this as a gap in the model. Counting it as a real rejection can make a security claim vacuously true.
-
-## Authorization
-
-`permit` overrides the default policy. Otherwise the model considers `allowed`, the immediate caller and preauthenticated credentials with principal, invocation, nonce, expiration and descendant paths. For scoped `auth`, check the exact argument order. Use fresh `Network.invoke` calls with the committed world to test replay.
-
-The [linked example](https://github.com/tomerweller/sorolang/blob/main/lean/NetworkSpec.lean) runs three contracts, checks a missing authorization, then exercises nonce replay and allowance expiry. Run `python3 lean/check.py` at the repository root to build the models and execute its `#guard` checks. These checks cover specific traces; the [Tallies theorems](/verification/) quantify over inputs.
-
-## Cryptography and wire values
-
-The model computes SHA-256, Keccak-256, BN254 scalar arithmetic and the bundled Poseidon permutations. Use canonical StrKeys for address serialization. Short names such as `"alice"` are convenient for logical tests but cannot be serialized as Stellar addresses.
-
-Signature checks, group operations and pairings require an explicit hook or a `CryptoFact` matching the operation and arguments. A signature fact with `.boolean false` models an invalid signature; a missing fact supplies no answer. Proving that a call needs a positive verification result does not prove unforgeability.
-
-For scope and reproducible host comparisons, see the [verification evidence](https://github.com/tomerweller/sorolang/blob/main/spec/lean-manifest.md).
+See [verification status](/verification/status/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) for details.

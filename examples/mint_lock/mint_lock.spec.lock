@@ -23,6 +23,14 @@ spec MintLock {
         ensures external_calls() == 0
     }
 
+    mint(contract: Address, minter: Address, to: Address, amount: i128) {
+        partial // No inferred success guarantees.
+    }
+
+    minter(contract: Address, minter: Address) -> Tuple<MinterConfig,u32,MinterStats> {
+        partial // No inferred success guarantees.
+    }
+
     set_admin(new_admin: Address) {
         ensures authorized(old(owner)) for invocation // Ownable
         ensures owner == new_admin // Ownable
@@ -37,13 +45,5 @@ spec MintLock {
     set_minter(contract: Address, minter: Address, config: MinterConfig) {
         partial // No inferred success guarantees.
     }
-
-    minter(contract: Address, minter: Address) -> Tuple<MinterConfig,u32,MinterStats> {
-        partial // No inferred success guarantees.
-    }
-
-    mint(contract: Address, minter: Address, to: Address, amount: i128) {
-        partial // No inferred success guarantees.
-    }
 }
-// obligations: sha256:4f1ac0bd11677d5aad702f8d96052b0f9e098cfac42c3900eecd8ef222043125
+// obligations: sha256:6688a33c18f10221913e5af8dbd7140bbe3f86a4851a8e8156c4981b0030b00a

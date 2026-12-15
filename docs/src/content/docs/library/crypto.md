@@ -24,7 +24,7 @@ contract Digest {
 
 The verification calls return void on success and trap on invalid signatures. They do not return a Boolean.
 
-In a Lean proof, [state which signature results you assume](/verification/host/#cryptography-and-wire-values). Missing facts and invalid signatures have different outcomes.
+Signature verification and pairing operations are checked on the local Soroban host; see [verification scope](/verification/host/#domain-bounds-and-unmodeled-host-functions).
 
 ```soro example=ml_dsa_account/ml_dsa_account.soro
 ```

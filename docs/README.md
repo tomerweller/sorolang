@@ -36,12 +36,10 @@ Use these fenced-code info strings:
 | `soro compile_fail missing return` | Require compilation to fail with the stated diagnostic. |
 | `soro companion` | Save as `main.test.soro` and run alongside the preceding unannotated Soro contract. |
 | `soro api=soro/pause` | Empty fence: list module declarations and public signatures. For `use` fragments, include local function signatures too. |
-| `lean4 example=swap/swap.spec.lean` | Empty fence: include the companion proof relative to `examples/` verbatim. |
 
 The [formal verification tutorial](src/content/docs/verification/index.md) uses the
-same proof as the `proofs` CI job. From the repository root, run
-`python3 lean/check.py` with Lean 4.36.0 on `PATH` to check it. `npm run check`
-checks Soro examples, not Lean proofs.
+same checks as the `proofs` CI job (`python3 tests/verify_ci.py` with Certora Prover 8.22.0).
+`npm run check` checks Soro examples, not Certora proofs.
 
 `npm run check` also runs the Soro examples in the root and conformance READMEs.
 Use `soro companion=tallies/tallies.soro` on a test fence to run it against

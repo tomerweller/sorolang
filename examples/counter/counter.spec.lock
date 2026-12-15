@@ -15,4 +15,4 @@ spec Counter {
         ensures external_calls() == 0
     }
 }
-// obligations: sha256:100ac426be6e538de54276fbc5367b07f5d6adccdf3bfb36be9a75fec48ffdf8
+// obligations: sha256:bff077f87d7562b83c41aac3d145f4fde63e4a31e962268264a8bfd054713379

@@ -8,7 +8,7 @@ witnesses and targeted WASM mutations.
 
 ## Reproduce
 
-Use Python 3.11+, Rust 1.95.0 with `wasm32v1-none`, Stellar CLI 30.0.1, wasm-tools 1.264.0 and Lean 4.36.0. The [CI workflow](../.github/workflows/ci.yml) pins the tools. From the repository root:
+Use Python 3.11+, Rust 1.95.0 with `wasm32v1-none`, Stellar CLI 30.0.1, wasm-tools 1.264.0, Java 21, `z3`, `cvc5` and Certora Prover 8.22.0. The [CI workflow](../.github/workflows/ci.yml) pins the tools. From the repository root:
 
 ```sh
 python3 conformance/build.py
@@ -18,19 +18,16 @@ python3 conformance/protocols.py
 python3 correctness/generate.py
 cargo test --locked
 python3 correctness/report.py
-lean -DwarningAsError=true correctness/Primitives.lean
+cargo test --locked --test certora -- --ignored
 ```
 
 The report runs release-mode tests including the otherwise ignored large suites, then compiles the mutants. See `target/correctness.md` or the Actions job summary. Proof results appear separately in the `proofs` job. The [Stellar scenarios](../conformance/README.md#what-the-vectors-compare) have their own narrower observation sets.
 
 The Python scripts in this directory resolve repository inputs and `target/` relative to their own location. To check just the generated programs after running `generate.py`, use `cargo test --locked --release --test correctness generated_programs -- --ignored --exact` from the repository root.
 
-## What Lean checks
+## What Certora checks
 
-The [primitive proofs](Primitives.lean) cover specific integer representations and operations. Contract proofs have a different scope: they reason about the typed program before WASM lowering. For example, the [inferred Tallies theorems](../examples/tallies/tallies.spec.lock) establish authorization failure under a stated policy and rollback on failure. Neither set of theorems establishes that every emitted module implements its model.
-
-See the [contract verification evidence](../spec/lean-manifest.md) and
-[run the Lean checks](../lean/README.md#run-the-checks) independently of the benchmark setup.
+Soro verifies both low-level Soroban bitvector value-tagging primitives (`certora_proves_soroban_tag_primitives` in `tests/certora.rs`) and compiled contract WASMs directly with Certora Prover 8.22.0 (`-smt_useBV`). Contract rules are appended to the unmodified release WASM module without altering any contract function body. See the [verification guide](../spec/verification.md) and run `python3 tests/verify_ci.py` with `SORO_CERTORA_JAR` set to reproduce all locked contract checks independently of the benchmark setup.
 
 ## Evidence
 
@@ -43,7 +40,7 @@ See the [contract verification evidence](../spec/lean-manifest.md) and
 | C5 | 10,000 distinct arithmetic expressions in branching entry programs, packed 100 per module per language. Four input pairs per program. Includes `+`, `-`, `*`, `/`, `%` and 1,000 bounded `repeat` loops. The generator uses neither Soro parser nor IR. The primitive and program suites compare typed outcomes, not side effects. |
 | C6 | Curated mutants cover overflow, sign extension, comparison boundary, missing auth, reversed scope, reversed topics, TTL target, durability and receipt classification. Each site must match exactly once. The runner requires a passing baseline and the targeted behavioral failure in an isolated copy. The report checks every detection against the [mutation list](mutate.py). |
 | C7 | The differential, replay and benchmark jobs run on pushes to `main` and on PRs that change compiler, contract or differential test inputs for protocol 30. These gates do not cover the older protocol 28 target. |
-| C8 | Six Lean theorems: `u32` round-trip and canonical words, checked addition and subtraction, signed integer limb reconstruction and 56-bit immediate retagging. `#print axioms` exposes dependencies including native `bv_decide` evaluation. |
+| C8 | Five Certora bitvector (`-smt_useBV`) rules in `tests/certora.rs`: `u32` round-trip and canonical words, checked addition and subtraction overflow predicates and retagging, and 56-bit immediate `i128` to `i256` retagging. |
 | C9 | The independent [byte-template checker](../src/test_runner/verification/translation.rs) recognizes two exact arithmetic sources (`ADD` and `SUB`). It checks the module, argument guards, operand order, opcodes, overflow trap, result encoding, export and XDR spec. |
 
 ### Replays and findings
@@ -59,5 +56,5 @@ Token seed 5, step 1 exposed a mismatch: a transfer without a muxed ID emitted `
 1. Record the full commit hash, reviewer identity, independence from implementation, tool versions and commands. Reproduce the run in a fresh checkout.
 2. Review normalization: the trace comparator substitutes the initial root WASM identity and its code/cache data, preserving TTL. It excludes deployment authorization and implementation diagnostics other than calls/returns. Inspect failures, rollback and whether any real divergence could be hidden. Resource use is measured separately.
 3. Challenge the oracles, generated input diversity, mock authorization outside C4, and mutant assertions. Check the intentional multiswap difference on undecodable successful receipts. Nested ABI validation, arbitrary contract generation and every SDK feature are outside this corpus.
-4. Review the hand mapping from WASM semantics to Lean. The checker and its instruction interpretation are trusted. The theorems do not verify the frontend, host, object table, multiplication, division, full `i128` lowering or arbitrary compiled programs.
+4. Review the Certora verification bundle preservation checks, small-`i128` domain assumptions and explicitly skipped host calls in `src/certora.rs`. Certora Prover 8.22.0's Sunbeam Soroban host model and SMT solvers are trusted for the properties they discharge.
 5. Publish severity, reproduction and expected/observed behavior for each finding. Link fixes and independent retests on any replacement revision. Explicitly state whether critical findings remain. A green build or compiler-author self-review cannot close C10.

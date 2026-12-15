@@ -25,4 +25,4 @@ The host calls `pub fn __check_auth(payload: Bytes32, signatures: T, contexts: V
 
 This example requires at least one delegate, validates membership for the whole list, then delegates each authorization. For contract-initiated nested calls see [authorization built-ins](/library/builtins/#invocations-and-lifecycle).
 
-For proof authors, see [how Lean models credentials and nested calls](/verification/host/#authorization). A blanket allow-list is useful for testing arithmetic but bypasses scoped credential checks.
+For formal verification, see [how Certora models authorization and scoped credentials](/verification/host/#domain-bounds-and-unmodeled-host-functions). A blanket allow-list is useful for testing arithmetic but bypasses scoped credential checks.

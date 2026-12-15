@@ -357,7 +357,7 @@ fn nested_maps_check_inner_types() {
         }
     }";
     assert_eq!(Contract::new(src).number("read", &[]), 42);
-    soro::emit_lean(src).unwrap();
+    soro::emit_certora(src).unwrap();
     assert!(soro::compile(&src.replace("Map<u32,u32>", "Map<u32,u64>")).is_err());
     assert!(soro::compile(&src.replace("Symbol,String", "Symbol,Unknown")).is_err());
 }

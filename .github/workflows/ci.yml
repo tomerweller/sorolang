@@ -86,7 +86,7 @@ jobs:
               if p.suffix == ".md":
                   return False
               if p.parts[0] == "src":
-                  return path != "src/lean.rs" and not path.startswith("src/lean/")
+                  return path not in {"src/certora.rs"}
               if p.parts[0] == "stdlib":
                   return True
               if p.parts[0] in {"examples", "packages"}:
@@ -114,17 +114,16 @@ jobs:
                   "Cargo.toml",
                   "Cargo.lock",
                   ".github/workflows/ci.yml",
-                  "correctness/Primitives.lean",
-                  "tests/lean.rs",
+                  "tests/certora.rs",
                   "tests/verify_ci.py",
               }:
                   return True
               if p.suffix == ".md":
                   return False
-              if p.parts[0] in {"src", "stdlib", "lean"}:
+              if p.parts[0] in {"src", "stdlib"}:
                   return True
               if p.parts[0] in {"examples", "packages"}:
-                  return p.suffix in {".soro", ".lean"} or path.endswith(".spec.lock")
+                  return p.suffix == ".soro" or path.endswith(".spec.lock")
               return False
 
           assert needs_proofs("examples/nested/contract.spec.lock")
@@ -138,21 +137,33 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.proofs == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     outputs:
       models: ${{ steps.check.outputs.models }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        id: lean-cache
+      - uses: actions/setup-java@v4
         with:
-          path: lean-4.36.0-linux
-          key: lean-4.36.0-linux-v1
-      - if: steps.lean-cache.outputs.cache-hit != 'true'
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        id: certora-cache
+        with:
+          path: certora-tools
+          key: certora-8.22.0-z3-4.13.4-cvc5-1.5.0-v1
+      - if: steps.certora-cache.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst -o lean.tar.zst
-          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum -c
-          tar --zstd -xf lean.tar.zst
-          rm -f lean.tar.zst
+          mkdir -p certora-tools/bin
+          curl -fsSL https://github.com/Certora/CertoraProver/releases/download/8.22.0/certora-prover-8.22.0.jar -o certora-tools/certora-prover-8.22.0.jar
+          echo '8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c  certora-tools/certora-prover-8.22.0.jar' | sha256sum -c
+          curl -fsSL https://github.com/Z3Prover/z3/releases/download/z3-4.13.4/z3-4.13.4-x64-glibc-2.35.zip -o z3.zip
+          echo '93f91f9c6f4a00a041c19fc7a74adc1f441c8244ce70d486e19abcd89c6a014b  z3.zip' | sha256sum -c
+          unzip -q -j z3.zip '*/bin/z3' -d certora-tools/bin
+          curl -fsSL https://github.com/cvc5/cvc5/releases/download/cvc5-1.5.0/cvc5-Linux-x86_64-static.zip -o cvc5.zip
+          echo '1627d6a1debbb64d1f7ae3659233d8e14e1ac53db22c1f4e5663da8972ddd6a6  cvc5.zip' | sha256sum -c
+          unzip -q -j cvc5.zip '*/bin/cvc5' -d certora-tools/bin
+          chmod +x certora-tools/bin/z3 certora-tools/bin/cvc5
+          rm -f z3.zip cvc5.zip
       - id: rustc
         shell: bash
         run: |
@@ -169,29 +180,39 @@ jobs:
             target/debug/build
             target/debug/.fingerprint
           key: cargo-proofs-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
-      - run: lean-4.36.0-linux/bin/lean -DwarningAsError=true correctness/Primitives.lean
       - name: Verify locked contracts and check failure reports
         run: |
-          export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
+          export PATH="$PWD/certora-tools/bin:$PATH"
+          export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0.jar"
           cargo build --locked
           python3 tests/verify_ci.py
-      - name: Elaborate all Soro models and check handwritten specs and traces
+      - name: Run Certora rule, primitive and CLI verification tests
         id: check
         run: |
-          export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
-          python3 lean/check.py
-          cargo test --locked --test lean -- --ignored
+          export PATH="$PWD/certora-tools/bin:$PATH"
+          export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0.jar"
+          cargo test --locked --test certora -- --ignored
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          locks = sorted(
+              str(p) for root in ("examples", "packages")
+              for p in Path(root).rglob("*.spec.lock")
+          )
+          rules = 0
+          for report in Path("target/verification").glob("*/report.json"):
+              data = json.loads(report.read_text())
+              rules += len(data.get("certora", {}).get("rules", {}))
+          payload = {"count": len(locks), "rules": rules, "specs": locks}
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"models={json.dumps(payload)}\n")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: contract-verification
           path: target/verification/
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lean-proof-dependencies
-          path: target/lean/proofs.json
-          if-no-files-found: error
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |

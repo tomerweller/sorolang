@@ -23,8 +23,24 @@ fn specifications_are_erased() {
         assert_eq!(soro::analyze(text).unwrap(), soro::analyze(&plain).unwrap());
         let formatted = soro::format_source(text).unwrap();
         assert_eq!(
-            soro::emit_lean(text).unwrap(),
-            soro::emit_lean(&formatted).unwrap()
+            soro::Source::new(text, Path::new("."))
+                .guarantees()
+                .unwrap()
+                .render_lock(),
+            soro::Source::new(&formatted, Path::new("."))
+                .guarantees()
+                .unwrap()
+                .render_lock()
+        );
+        assert_eq!(
+            soro::Source::new(text, Path::new("."))
+                .emit_certora(28)
+                .unwrap()
+                .wasm,
+            soro::Source::new(&formatted, Path::new("."))
+                .emit_certora(28)
+                .unwrap()
+                .wasm
         );
     }
 }
@@ -33,25 +49,36 @@ fn specifications_are_erased() {
 fn mint_obligations_follow_the_public_api_not_the_credited_amount() {
     let token = include_str!("../examples/openzeppelin/fungible_pausable/fungible_pausable.soro");
     let plain = format!("{}}}", token.split_once("    spec {").unwrap().0);
-    let model = |src: &str| {
-        let lean = soro::Source::new(src, Path::new("."))
-            .emit_shared_lean()
-            .unwrap();
-        lean.split_once("def post_mint :")
+    let mint_claims = |src: &str| {
+        soro::Source::new(src, Path::new("."))
+            .guarantees()
             .unwrap()
-            .1
-            .split_once("\ndef ")
+            .methods
+            .remove("mint")
             .unwrap()
-            .0
-            .to_owned()
+            .claims
+            .into_iter()
+            .map(|c| c.text)
+            .collect::<Vec<_>>()
     };
-    let expected = model(&plain);
-    assert!(expected.contains("balances v_to") && expected.contains("supply"));
-    assert!(!expected.contains("s_admin") && !expected.contains("s_stopped"));
+    let expected = mint_claims(&plain);
+    assert!(
+        expected.iter().any(|c| c.contains("balance(to)"))
+            && expected.iter().any(|c| c.contains("total_supply()"))
+    );
+    assert!(
+        !expected.iter().any(|c| c.contains("admin"))
+            && !expected.iter().any(|c| c.contains("paused()"))
+    );
     let extra = plain.replace("token.issue(to, amount)", "token.issue(to, amount + 1i128)");
-    assert_eq!(model(&extra), expected);
-    let combined = model(token);
-    assert!(combined.contains("s_admin") && combined.contains("s_stopped"));
+    assert_eq!(mint_claims(&extra), expected);
+    let combined = mint_claims(token);
+    assert!(
+        combined
+            .iter()
+            .any(|c| c.contains("authorized(old(admin))"))
+            && combined.iter().any(|c| c.contains("!old(paused())"))
+    );
 }
 
 #[test]
@@ -85,8 +112,13 @@ fn reject_invalid_observations_before_emission() {
 fn invariant_covers_unspecified_entries() {
     let text = TALLIES.replace("spec {", "spec { invariant 1 > -2i128\n");
     let source = soro::Source::new(&text, Path::new("."));
-    let script = source.emit_proofs().unwrap();
-    for name in ["initial", "keep_total", "keep_increment", "post_increment"] {
-        assert!(script.contains(&format!("theorem {name} :")));
+    let bundle = source.emit_certora(30).unwrap();
+    let names: Vec<&str> = bundle.rules.iter().map(|r| r.name.as_str()).collect();
+    for name in [
+        "__certora_inv_0_total",
+        "__certora_inv_0_increment",
+        "__certora_method_increment",
+    ] {
+        assert!(names.contains(&name), "missing {name} in {names:?}");
     }
 }

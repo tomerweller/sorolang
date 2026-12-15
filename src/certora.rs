@@ -12,6 +12,10 @@ use crate::{
 use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, CustomSection, DataSection, EntityType, ExportKind,
     ExportSection, Function, FunctionSection, GlobalSection, GlobalType, Instruction as I, MemArg,
@@ -2321,4 +2325,299 @@ fn mark_old(term: &Term) -> Term {
 #[allow(dead_code)]
 fn is_signed_int(ty: &str) -> bool {
     integer(ty) && ty.starts_with('i')
+}
+
+/// Configuration for running Certora Prover on a compiled [`Bundle`].
+#[derive(Clone, Debug)]
+pub struct ProveOptions {
+    /// Explicit path to `certora-prover-8.22.0.jar`; overrides `SORO_CERTORA_JAR` and defaults.
+    pub jar: Option<PathBuf>,
+    /// Per-problem SMT solver timeout in seconds (passed as `-t`).
+    pub timeout_secs: u64,
+}
+
+impl Default for ProveOptions {
+    fn default() -> Self {
+        Self {
+            jar: None,
+            timeout_secs: 45,
+        }
+    }
+}
+
+/// Verified Certora Prover execution results for a [`Bundle`].
+#[derive(Clone, Debug)]
+pub struct ProveReport {
+    /// Compiled verification bundle that was checked.
+    pub bundle: Bundle,
+    /// Per-rule verdict reported by Certora (`"SUCCESS"`, `"FAIL"`, etc.).
+    pub results: BTreeMap<String, String>,
+    /// `(method, claim)` pairs discharged by Certora (`"*"` for policies and invariants).
+    pub checked_claims: BTreeSet<(String, String)>,
+    /// Human-readable summary of verification assumptions and skipped claims.
+    pub assumptions: String,
+}
+
+static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(prefix: &str) -> std::result::Result<Self, String> {
+        let id = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id()));
+        std::fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Locate the Certora Prover 8.22.0 JAR from an explicit path, `SORO_CERTORA_JAR`,
+/// or standard local locations.
+pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String> {
+    if let Some(p) = explicit {
+        return if p.is_file() {
+            Ok(p.to_path_buf())
+        } else {
+            Err(format!(
+                "Certora Prover 8.22.0 JAR not found at {}; pass --quick to run host checks without proofs",
+                p.display()
+            ))
+        };
+    }
+    if let Ok(val) = std::env::var("SORO_CERTORA_JAR") {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            return if p.is_file() {
+                Ok(p)
+            } else {
+                Err(format!(
+                    "SORO_CERTORA_JAR points to missing file {}; set it to certora-prover-8.22.0.jar or pass --quick",
+                    p.display()
+                ))
+            };
+        }
+    }
+    let mut candidates = vec![
+        PathBuf::from("target/certora-prover-8.22.0.jar"),
+        PathBuf::from("target/certora-prover.jar"),
+    ];
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join("certora-prover-8.22.0.jar"));
+        candidates.push(dir.join("certora-prover.jar"));
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let base = PathBuf::from(home).join(".local/share/soro");
+        candidates.push(base.join("certora-prover-8.22.0.jar"));
+        candidates.push(base.join("certora-prover.jar"));
+    }
+    for cand in candidates {
+        if cand.is_file() {
+            return Ok(cand);
+        }
+    }
+    Err(
+        "Certora Prover 8.22.0 JAR not found; set SORO_CERTORA_JAR to certora-prover-8.22.0.jar (with Java 21 and z3/cvc5 on PATH) or pass --quick to run host checks without proofs"
+            .into(),
+    )
+}
+
+/// Render a human-readable summary of Certora verification assumptions and
+/// explicitly unmodeled claims for a [`Bundle`].
+pub fn assumptions(bundle: &Bundle) -> String {
+    let mut out = String::new();
+    let safety = bundle.rules.iter().filter(|r| !r.expect_violation).count();
+    let witnesses = bundle.rules.iter().filter(|r| r.expect_violation).count();
+    writeln!(
+        out,
+        "engine: Certora Prover 8.22.0 (Sunbeam Soroban WASM backend, -smt_useBV)"
+    )
+    .unwrap();
+    writeln!(out, "release_wasm_sha256: {}", bundle.release_sha256).unwrap();
+    writeln!(
+        out,
+        "preservation: unmodified release imports, exports, data, globals, and function bodies verified"
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "rules: {safety} safety rules, {witnesses} reachability witnesses, {} skipped claims",
+        bundle.skipped.len()
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "i128_domain: rule parameters and pre-state i128 storage reads bounded to [-2^48, 2^48] (I128Small tag 11) because Certora 8.22.0 obj_cmp models equality only on I128Object"
+    )
+    .unwrap();
+    if !bundle.skipped.is_empty() {
+        writeln!(out, "unmodeled_claims:").unwrap();
+        for s in &bundle.skipped {
+            writeln!(out, "  - [{}] {}: {}", s.method, s.claim, s.reason).unwrap();
+        }
+    }
+    out
+}
+
+/// Run Certora Prover on a compiled [`Bundle`] and check that every safety rule
+/// verifies (`SUCCESS`) and every reachability witness is reachable (`FAIL`).
+pub fn prove_bundle(
+    bundle: &Bundle,
+    opts: &ProveOptions,
+) -> std::result::Result<ProveReport, String> {
+    let jar = find_jar(opts.jar.as_deref())?;
+    let assumptions = assumptions(bundle);
+    if bundle.rules.is_empty() {
+        return Ok(ProveReport {
+            bundle: bundle.clone(),
+            results: BTreeMap::new(),
+            checked_claims: BTreeSet::new(),
+            assumptions,
+        });
+    }
+
+    let dir = TempDir::new("soro-certora-prove")?;
+    let wasm_path = dir.0.join("check.wasm");
+    std::fs::write(&wasm_path, &bundle.wasm)
+        .map_err(|e| format!("{}: {e}", wasm_path.display()))?;
+    let rule_names = bundle
+        .rules
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    let timeout = opts.timeout_secs.to_string();
+    let output = Command::new("java")
+        .args([
+            "-jar",
+            jar.to_str().ok_or("non-UTF-8 Certora JAR path")?,
+            wasm_path.to_str().ok_or("non-UTF-8 temp WASM path")?,
+            "-smt_useBV",
+            "-t",
+            &timeout,
+            "-rule",
+            &rule_names,
+        ])
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .current_dir(&dir.0)
+        .output()
+        .map_err(|e| {
+            format!(
+                "cannot run java for Certora Prover 8.22.0 ({e}); install Java 21 and z3/cvc5 on PATH or pass --quick"
+            )
+        })?;
+
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = std::fs::read_dir(&dir.0)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok().map(|e| e.path().join("Reports/output.json")))
+        .find(|p| p.exists())
+        .ok_or_else(|| {
+            format!(
+                "verification incomplete: Certora Prover 8.22.0 did not produce Reports/output.json (ensure Java 21 and z3/cvc5 are on PATH, or pass --quick)\n{}",
+                combined.trim()
+            )
+        })?;
+    let raw = std::fs::read_to_string(&report_path).map_err(|e| e.to_string())?;
+    let parsed: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("verification incomplete: invalid Certora output.json: {e}"))?;
+    let rules_map = parsed
+        .get("rules")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| {
+            format!(
+                "verification incomplete: Certora output.json missing `rules` object\n{}",
+                combined.trim()
+            )
+        })?;
+
+    let mut results = BTreeMap::new();
+    let mut failures = vec![];
+    for rule in &bundle.rules {
+        let want = if rule.expect_violation {
+            "FAIL"
+        } else {
+            "SUCCESS"
+        };
+        let got = rules_map
+            .get(&rule.name)
+            .and_then(|v| v.as_str())
+            .unwrap_or("MISSING")
+            .to_owned();
+        results.insert(rule.name.clone(), got.clone());
+        if got != want {
+            let detail = if rule.expect_violation && got == "SUCCESS" {
+                format!(
+                    "{} ({}) is vacuous/unreachable (expected FAIL, got SUCCESS)",
+                    rule.name, rule.method
+                )
+            } else {
+                format!(
+                    "{} ({}) failed: expected {want}, got {got} [{}]",
+                    rule.name,
+                    rule.method,
+                    rule.claims.join("; ")
+                )
+            };
+            failures.push(detail);
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "verification incomplete: Certora Prover reported rule failures:\n  {}",
+            failures.join("\n  ")
+        ));
+    }
+
+    let skipped_pairs: BTreeSet<(String, String)> = bundle
+        .skipped
+        .iter()
+        .map(|s| (s.method.clone(), s.claim.clone()))
+        .collect();
+    let mut checked_claims = BTreeSet::new();
+    for rule in &bundle.rules {
+        if rule.expect_violation {
+            continue;
+        }
+        match rule.kind {
+            RuleKind::Policy => {
+                for c in &rule.claims {
+                    checked_claims.insert(("*".into(), c.clone()));
+                }
+            }
+            RuleKind::Method => {
+                for c in &rule.claims {
+                    checked_claims.insert((rule.method.clone(), c.clone()));
+                }
+            }
+            RuleKind::Invariant => {
+                for c in &rule.claims {
+                    if !skipped_pairs.contains(&("*".into(), c.clone())) {
+                        checked_claims.insert(("*".into(), c.clone()));
+                    }
+                }
+            }
+            RuleKind::Reachability => {}
+        }
+    }
+
+    Ok(ProveReport {
+        bundle: bundle.clone(),
+        results,
+        checked_claims,
+        assumptions,
+    })
 }

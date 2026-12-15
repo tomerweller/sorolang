@@ -5,11 +5,14 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn save(
     s: &Suite,
     out: &Path,
     e: &Evidence,
     claims: &str,
+    checked_claims: &std::collections::BTreeSet<(String, String)>,
+    skipped_reasons: &BTreeMap<(String, String), String>,
     mut data: Json,
     errors: &[String],
 ) -> Result<()> {
@@ -57,7 +60,22 @@ pub(super) fn save(
                 "not observed"
             };
             let scope = claim.split_whitespace().next().unwrap();
-            rows.push(json!({"method":method,"claim":claim,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":data["proof"]}));
+            let (proof_status, proof_note) = if data["proof"] == "checked" {
+                if checked_claims.contains(&key) {
+                    ("checked", None)
+                } else if claim == "on_failure rollback" {
+                    ("host-checked", None)
+                } else {
+                    ("unmodeled", skipped_reasons.get(&key).cloned())
+                }
+            } else {
+                (data["proof"].as_str().unwrap_or("not run"), None)
+            };
+            let mut row = json!({"method":method,"claim":claim,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":proof_status});
+            if let Some(note) = proof_note {
+                row["proof_note"] = json!(note);
+            }
+            rows.push(row);
         }
     }
     let mut coverage = BTreeMap::new();
@@ -112,7 +130,7 @@ pub(super) fn save(
     )
     .map_err(err)?;
     let mut html = format!(
-        "<!doctype html><meta charset=utf-8><title>Soro verification</title><style>body{{max-width:78rem;margin:3rem auto;font:16px system-ui;padding:1rem}}td,th{{text-align:left;padding:.6rem;border-bottom:1px solid #bbb}}pre,code{{overflow-wrap:anywhere;white-space:pre-wrap}}</style><h1>{} · {}</h1><p>Protocol {} · Seed {} · {} examples · {} property cases · {} generated calls</p><p>Successful executions are witnesses, not a guarantee of reachability in production. Proofs concern the standalone model.</p><h2>Claims</h2><table><tr><th>Entry<th>Requirement<th>Source<th>Host<th>Lean",
+        "<!doctype html><meta charset=utf-8><title>Soro verification</title><style>body{{max-width:78rem;margin:3rem auto;font:16px system-ui;padding:1rem}}td,th{{text-align:left;padding:.6rem;border-bottom:1px solid #bbb}}pre,code{{overflow-wrap:anywhere;white-space:pre-wrap}}</style><h1>{} · {}</h1><p>Protocol {} · Seed {} · {} examples · {} property cases · {} generated calls</p><p>Successful executions are witnesses, not a guarantee of reachability in production. Certora rules verify the unmodified compiled Soroban WASM directly.</p><h2>Claims</h2><table><tr><th>Entry<th>Requirement<th>Source<th>Host<th>Certora",
         escape(&s.program.schema.name),
         if errors.is_empty() {
             "Completed"
@@ -145,6 +163,7 @@ pub(super) fn save(
         "audit_lock",
         "artifacts",
         "reference",
+        "certora",
         "mutation_status",
         "mutation_summary",
         "mutations",
@@ -162,8 +181,9 @@ pub(super) fn save(
         );
     }
     fs::write(out.join("report.html"), html).map_err(err)?;
+    let proven = rows.iter().filter(|r| r["proof"] == "checked").count();
     println!(
-        "{} · protocol {} · seed {}\n{} examples, {} property cases ({} discarded), {} sequences, {} generated calls\nLean: {} · {} claims · {} partial methods · {} without observed success",
+        "{} · protocol {} · seed {}\n{} examples, {} property cases ({} discarded), {} sequences, {} generated calls\nCertora: {} · {} claims ({} proven) · {} partial methods · {} without observed success",
         s.program.schema.name,
         s.protocol,
         e.seed,
@@ -174,6 +194,7 @@ pub(super) fn save(
         e.generated,
         data["proof"].as_str().unwrap(),
         rows.len(),
+        proven,
         partial.len(),
         missing.len()
     );

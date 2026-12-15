@@ -78,13 +78,6 @@ export function includeSoro() {
       if (node.url.startsWith('/')) node.url = '/sorolang' + node.url;
     });
     visit(tree, 'code', node => {
-      if (node.lang === 'lean4' && node.meta?.startsWith('example=')) {
-        const file = node.meta.slice(8);
-        if (!/^(?:\w+\/)*\w+\.spec\.lean$/.test(file)) throw Error(`Bad Lean example: ${file}`);
-        node.value = source(`examples/${file}`).trimEnd();
-        node.meta = null;
-        return;
-      }
       if (node.lang !== 'soro') return;
       node.value = expand(node);
       node.meta = null;
