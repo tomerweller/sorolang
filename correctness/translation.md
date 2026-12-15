@@ -87,7 +87,8 @@ fails full verification. `soro build` does not require a proof.
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
 `get_admin`, `get_role_admin`, `has_role`, `get_role_member_count`,
-`get_existing_roles`, `get_role_member`, `set_role_admin` and `renounce_admin` exports in each
+`get_existing_roles`, `get_role_member`, `set_role_admin`, `renounce_admin`
+and `transfer_admin_role` exports in each
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
@@ -206,14 +207,33 @@ remaining code, including any observations made before rollback.
 
 `OnlyAdmin.composeSuffix` states the remaining obligation explicitly:
 the resumed WASM computation must agree with the corresponding source
-statements after authorization. `transfer_admin_role` counts as a **prefix only**.
-`OnlyAdmin.transferCaller` additionally checks that its outer frame selects
-the one-argument cancellation helper at tagged zero and the two-argument
-nomination helper otherwise. It checks the subsequent event instructions
-and literal bytes. `OnlyAdmin.transferTTL` checks the subtraction helper
-referenced by nomination, including its underflow trap for `u32` inputs.
-This request tree leaves both local calls unresolved
-semantically; it does not establish their behavior or source agreement.
+statements after authorization.
+
+### Transferring administration
+
+`TransferView.composed` joins authorization, dispatch, both decoded private
+frames and the event to the checked `transfer_admin_role` entry. The checked
+table records expression kinds, operators, types and arities in evaluation
+order, both local definitions, storage, record layouts and error codes.
+`TransferLocals` resolves local calls by index and checks the complete bodies,
+import slots and pending-key bytes. The subtraction marker executes the
+decoded checked `u32` helper, including its underflow trap.
+
+A zero deadline requires a pending record (error 2200) and matching address
+(error 2202) before deletion. Otherwise the maximum ledger is checked first;
+only if it passes is the sequence read. Both bounds are inclusive (error
+2201). A second sequence read supplies the subtraction operand. Success
+writes temporary storage and uses the difference for both renewal arguments.
+Only successful branches emit `admin_transfer_initiated` with the old
+administrator. Equality covers errors and attempted state before rollback.
+
+`CheckedTransfer.Laws` assumes typed storage reads, object tags and comparison
+(zero exactly for equal addresses), symbol decoding, vector and map operations,
+and modeled write, renewal and event effects. The event map is inserted in
+constructor order and serialized in canonical key order. Ledger values must
+fit `u32` only on reached reads after successful authorization; cancellation
+requires neither ledger bound. These laws do not establish production host
+behavior, resource sufficiency or preservation of sibling exports.
 
 ### Changing a role's administrator
 

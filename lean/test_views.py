@@ -94,6 +94,25 @@ def clearObs : List Observation := [.write pendingLoc none,.write adminLoc none,
 #guard (leave.run (stateAt 10 (some (nomination 4294967296)))).map Prod.fst == .error .decode
 #guard (leave.run (stateAt 10 (some (.dict [])))).map Prod.fst == .error .decode
 #guard leave.attempted (pre chief []) == [.read adminLoc]
+def moveAdmin := entry_transfer_admin_role "next"
+def active (raw : Option Val) : State := {stateAt 10 raw with maxLive := 30}
+def transferObs (n : Int) := (gate (.transfer "next" (CheckedRenounce.word n))).attempted allowed
+def sent (n : Int) := Observation.event [.text "Symbol" "admin_transfer_initiated",
+  .text "Address" "chief"] (R_Nomination.mk "next" n).toVal
+#guard ((moveAdmin 0).run (active none)).map Prod.fst == .error (.contract .err_NoPendingTransfer)
+#guard ((moveAdmin 0).run (active (some (.dict [])))).map Prod.fst == .error .decode
+#guard ((moveAdmin 0).run (active (some (R_PendingTransfer.mk "other" 20).toVal))).map Prod.fst ==
+  .error (.contract .err_InvalidPendingAccount)
+#guard (moveAdmin 0).attempted (active (some (nomination 20))) ==
+  transferObs 0 ++ [.read pendingLoc,.write pendingLoc none,sent 0]
+#guard ((moveAdmin 9).run (active none)).map Prod.fst == .error (.contract .err_InvalidTransferDeadline)
+#guard ((moveAdmin 31).run (active none)).map Prod.fst == .error (.contract .err_InvalidTransferDeadline)
+#guard (moveAdmin 31).attempted (active none) == transferObs 31
+#guard (moveAdmin 10).attempted (active none) ==
+  transferObs 10 ++ [.write pendingLoc (some (nomination 10)),.extend pendingLoc 0 0,sent 10]
+#guard (moveAdmin 30).attempted (active none) ==
+  transferObs 30 ++ [.write pendingLoc (some (nomination 30)),.extend pendingLoc 20 20,sent 30]
+#guard (moveAdmin 20).attempted (pre chief []) == [.read adminLoc]
 end OnlyAdmin
 """
             proof = proof.replace("end OnlyAdmin", auth_cases)
@@ -214,6 +233,31 @@ example : {image}.verified bs md = false := by decide +kernel
                 (bytes([16, 10, 32, 2, 16, 10, 16, 11, 66, 142, 230, 174, 185]), 3, 0),
             ]:
                 reject_tail("transfer", "TransferImage", needle, pos, new)
+            # Preserve the outer caller and the checked subtraction helper.
+            # Change the address guard, comparison, deletion, inclusive
+            # bounds, second clock read, write class or renewal target.
+            for needle, pos, new in [
+                (bytes([34,4,66,255,1,131,66,205,0,82,4,64,0,11,32,4,32,0,16,8]), 7, 204),
+                (bytes([32,4,32,0,16,8,66,0,81,69,4,64]), 8, 82),
+                (bytes([16,10,66,0,16,24,26,66,2,11]), 3, 1),
+                (bytes([32,1,16,25,88,4,126,32,1,16,26,90,173]), 4, 84),
+                (bytes([32,1,16,25,88,4,126,32,1,16,26,90,173]), 11, 86),
+                (bytes([32,1,16,26,16,89,33,2]), 3, 25),
+                (bytes([32,1,16,12,66,0,16,4,26,16,9]), 5, 1),
+                (bytes([66,0,32,2,32,2,16,7,26,66,2,11]), 5, 1),
+            ]:
+                reject_tail("transfer", "TransferLocals", needle, pos, new)
+            transfer = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
+                                                "transfer_admin_role"], text=True)
+            self.assertEqual(proof.count(transfer), 1)
+            for before, after in [('">="', '">"'),
+                                  ('"InvalidPendingAccount",2202', '"InvalidPendingAccount",2200'),
+                                  ('"checked","-"', '"checked","+"')]:
+                altered = transfer.replace(before, after)
+                self.assertNotEqual(transfer, altered)
+                check(f"""import CheckedTransfer
+example : {altered} ≠ CheckedTransfer.reviewed := by decide +kernel
+""")
             self.assertEqual(proof.count(gate), 1)
             wrong = gate.replace('2001,"","admin"', '2001,"scoped","admin"')
             self.assertNotEqual(gate, wrong)

@@ -46,6 +46,7 @@ EXPORTS = {
     "get_role_member": ("MemberView", "@MEMBER@"),
     "set_role_admin": ("SetterView", None),
     "renounce_admin": ("RenounceView", None),
+    "transfer_admin_role": ("TransferView", None),
 }
 
 
@@ -77,7 +78,7 @@ def admin(soro, source, artifact, reference):
     entries = {
         name: subprocess.check_output([soro, "emit-lean", source, "--checked-export", name],
                                       text=True)
-        for name in EXPORTS | ADMIN_CALLERS
+        for name in EXPORTS
     }
     for name, (view, marker) in EXPORTS.items():
         template = Path(f"lean/{view}.lean.in").read_text().replace("@MODEL@", namespace)
@@ -95,12 +96,13 @@ def admin(soro, source, artifact, reference):
     audit = evidence.Evidence(
         admin, claims("finishes") + " WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
         " OnlyAdmin.transferCaller OnlyAdmin.transferTTL",
-        claims("agrees") + " MemberView.fields SetterView.fields OnlyAdmin.agrees OnlyAdmin.sourceCall",
+        claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields"
+        " OnlyAdmin.agrees OnlyAdmin.sourceCall",
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
-                      "import SetterImage", "import RenounceImage", "import TransferImage",
+                      "import SetterImage", "import RenounceImage", "import CheckedTransfer",
                       "import SoroHost", model, *bodies, audit])
 
 
@@ -114,7 +116,8 @@ def prepare(soro, root):
                  "CheckedGroups", "GroupImage", "MemberFrames", "CheckedMember", "MemberImage",
                  "CheckedAdmin", "AdminFrames", "AdminImage", "SetterFrames", "CheckedSetter",
                  "SetterImage", "RenounceFrames", "CheckedRenounce", "RenounceImage",
-                 "TransferFrames", "TransferImage"):
+                 "TransferFrames", "TransferImage", "TransferBranches", "TransferLocals",
+                 "CheckedTransfer"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())
@@ -135,8 +138,7 @@ def replay(soro, source, env, supplied=None):
                        text=True, env=env, check=True)
         if data != artifact:
             raise ValueError("supplied bytes differ from the original build")
-        print(f"{source}: {' '.join(EXPORTS)} "
-              f"; prefix only: {' '.join(k for k in ADMIN_CALLERS if k not in EXPORTS)}; "
+        print(f"{source}: {' '.join(EXPORTS)}; "
               f"{len(data)} bytes {sha256(data).hexdigest()}", flush=True)
 
 
@@ -159,8 +161,8 @@ def main():
             return
         for source in paths:
             replay(args.soro, Path(source), env)
-    print(f"{len(paths)*len(EXPORTS)} individual exports and {len(paths)*len(ADMIN_CALLERS.keys()-EXPORTS.keys())} "
-          f"caller prefixes in {len(paths)} modules; no whole-contract credit")
+    print(f"{len(paths)*len(EXPORTS)} individual exports in {len(paths)} modules; "
+          "no whole-contract credit")
 
 
 if __name__ == "__main__":

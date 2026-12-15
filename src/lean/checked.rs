@@ -1,6 +1,7 @@
 //! Data-only projection of typed source nodes. No target witness or model
 //! generator is consulted. The reviewed Lean tables fix the expected data.
 use super::{Expr, Kind, Stmt, Typed, quoted};
+mod transfer;
 
 fn read_slot(e: &Expr) -> Option<String> {
     (e.kind() == Kind::Read && e.args.is_empty()).then(|| quoted(e.op.trim_start_matches('#')))
@@ -1308,6 +1309,12 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             quoted(&who.op),
             quoted(&out.op)
         );
+        if let [_, branch, emit] = f.body.as_slice()
+            && branch.op == "discard"
+            && emit.op == "emit"
+        {
+            return transfer::entry(ir, &gate, &f.body[1..]);
+        }
         let literal = |e: &Expr| {
             variable(e, "Symbol")?;
             Some(quoted(e.op.strip_prefix('\'')?.strip_suffix('\'')?))

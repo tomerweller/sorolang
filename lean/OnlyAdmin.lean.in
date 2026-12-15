@@ -5,9 +5,10 @@ set_option maxHeartbeats 30000000
 
 def setter : CheckedSetter.Entry := @SET@
 def renunciation : CheckedRenounce.Entry := @RENOUNCE@
+def transferEntry : CheckedTransfer.Entry := @TRANSFER@
 def entry : Caller → CheckedAdmin.Prefix
   | .setRole => setter.gate
-  | .transfer => @TRANSFER@
+  | .transfer => transferEntry.gate
   | .renounce => renunciation.gate
 theorem table (c : Caller) : entry c = expected c := by cases c <;> decide +kernel
 
@@ -18,8 +19,7 @@ theorem sameHelper (c : Caller) :
     (image c).map Image.index = (image .renounce).map Image.index := by
   cases c <;> decide +kernel
 
--- Only the outer caller has been interpreted here. Neither private
--- request receives credit as a completed call.
+-- TransferView connects these caller requests to both private frames.
 theorem transferImage : TransferImage.verified AdminView.wasm AdminView.metadata = true :=
   by decide +kernel
 
