@@ -508,6 +508,36 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
 }
 
 pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if !f.view && f.name == "get_locked_details" && f.output == "LockedDetails" {
+        let c = &ir.contract;
+        let cell = c.storage.get("schedules")?;
+        let (index, empty) = c
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "empty_details")?;
+        if cell.indices != ["Address", "Address"]
+            || cell.ty != f.output
+            || empty.public
+            || !empty.view
+            || empty.output != f.output
+        {
+            return None;
+        }
+        return Some(format!(
+            "(⟨⟨({},{},{}),{},{}⟩,({index},{},{},{}),{},{}⟩ : LockDetails.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            cell.class,
+            quoted(&cell.key),
+            quoted(&empty.name),
+            pairs(&empty.params),
+            body(&empty.body)?,
+            pairs(c.records.get("LockedDetails")?),
+            pairs(c.records.get("LockedTokens")?)
+        ));
+    }
     if !f.view && (f.output == "i128" || (f.name == "get_lockup_period" && f.output == "u32")) {
         let (slot, indices): (_, &[&str]) = match f.name.as_str() {
             "get_lockup_period" if f.output == "u32" => ("periods", &["Address"]),

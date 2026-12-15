@@ -417,6 +417,27 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "initial_lockup_period":
+                    details = bytes.fromhex("10 08 42 84 80 80 80 b0 04 42 84 80 80 80 c0 01 10 03 "
+                                            "42 0b 10 09 42 8e f0 b0 94 9d 06 10 0a 10 09 0b")
+                    for pos, change in [(1, 10), (7, 160), (14, 208), (17, 4), (19, 12), (21, 8),
+                                        (23, 143), (30, 8), (32, 8), (54, 0), (72, 224), (84, 1),
+                                        (86, 0), (88, 85), (92, 0), (94, 6), (117, 0), (119, 85),
+                                        (128, 177), (137, 161), (141, 6), (161, 1), (165, 85),
+                                        (171, 6), (176, 2), (180, 5), (188, 203), (196, 3), (199, 36)]:
+                        reject_image(preset_bytes, details, pos, change, "true", "LockDetails", "4")
+                    for pos in (0, 12):
+                        reject_image(preset_bytes, b"total_lockedLockedDetails", pos, 88,
+                                     "true", "LockDetails", "4")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "get_locked_details"], text=True)
+                    for old, new in [("#schedules", "#other"), ("501120", "501121"), ("518400", "518401"),
+                                     ("@empty_details", "@other"), ("0i128", "1i128"), ("@empty_vec", "@other"),
+                                     ("total_locked", "other"), ("release_ledger", "other"), ("amount", "other")]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import LockDetails
+example : {wrong} ≠ LockDetails.reviewed 4 := by decide +kernel
+""")
                     setter = bytes.fromhex("20 02 10 39 1a 42 84 80 80 80 f0 00")
                     for pos, change in [(1, 0), (3, 58), (17, 208), (20, 4), (22, 2), (24, 86),
                                         (26, 0), (28, 0), (30, 5), (33, 11), (46, 160), (49, 4),

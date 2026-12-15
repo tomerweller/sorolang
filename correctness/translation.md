@@ -501,6 +501,13 @@ checks the packed period and both addresses, then executes the manager
 check before writing. The event carries the token as its second topic and
 the same period as the sole field of `LockupPeriodSet`.
 
+`get_locked_details` builds a three-word key from `LockedDetails`, the
+token and the wallet. Scratch writes preserve both the storage literal
+and the `total_locked` field name. On absence the decoded private
+`empty_details` function inserts signed zero, then an empty locks vector.
+On a hit the getter checks the map tag. The host relation supplies the
+representation of a stored record; the getter does not iterate its locks.
+
 MaxBalance's `get_max_balance` checks the ten bytes of `MaxBalance` at
 the start of the module name. The lookup proof uses the reviewed key's
 byte length for both probes, the conditional renewal and the separation
