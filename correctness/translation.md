@@ -110,7 +110,10 @@ same 13 access-control proofs with `allowed`, `is_authorized`, `allow`,
 `disallow` and the singleton manager constructor. The 17 exports of
 `openzeppelin/confidential/auditor` combine those 13 shared proofs with
 the singleton manager constructor, `get_key`, `register_key` and
-`rotate_key`. Each module's proofs
+`rotate_key`. The 25 exports of `openzeppelin/rwa/compliance_transfer_allow`
+include the shared access-control functions and manager constructor, name,
+controller accessors, all three account hooks, the membership query and
+four single-user and batch operations. Each module's proofs
 use the same embedded bytes and metadata.
 `CompleteViews.exhaustive` checks that the decoded public function names
 and the proof registry cover each other. `AdminView.interfaceBound` binds

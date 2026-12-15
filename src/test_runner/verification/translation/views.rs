@@ -79,7 +79,7 @@ pub(super) fn semantics(ir: &Typed) -> String {
     let extra: &[&str] = match family(ir) {
         Family::Current => &[],
         Family::Legacy => &libraries!["WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore"],
-        Family::Policy | Family::Auditor => &libraries![
+        Family::Policy | Family::Auditor | Family::TransferAllow => &libraries![
             "WasmFrames",
             "EmptySeeds",
             "RoleSeeds",
@@ -91,8 +91,8 @@ pub(super) fn semantics(ir: &Typed) -> String {
             "SeedRuntime"
         ],
     };
-    let keys: &[&str] = if matches!(family(ir), Family::Auditor) {
-        &libraries![
+    let specific: &[&str] = match family(ir) {
+        Family::Auditor => &libraries![
             "RenewRequired",
             "FixedRead",
             "FixedRuntime",
@@ -103,11 +103,32 @@ pub(super) fn semantics(ir: &Typed) -> String {
             "PointSource",
             "KeyUpdate",
             "KeyRuntime"
-        ]
-    } else {
-        &[]
+        ],
+        Family::TransferAllow => &libraries![
+            "LiteralExport",
+            "RenewRequired",
+            "EmptyHook",
+            "ControllerWrite",
+            "WideCompare",
+            "ScopedRead",
+            "ScopedChange",
+            "ScopedRuntime",
+            "AddressFold",
+            "ScopedBatch",
+            "UnionTag",
+            "TransferKind",
+            "TransferMatch",
+            "TransferFields",
+            "TransferCases",
+            "TransferDispatch",
+            "TransferHook"
+        ],
+        _ => &[],
     };
-    for source in sources.into_iter().chain(extra.iter().chain(keys).copied()) {
+    for source in sources
+        .into_iter()
+        .chain(extra.iter().chain(specific).copied())
+    {
         for line in source.lines().filter(|l| !l.starts_with("import ")) {
             writeln!(out, "{line}").unwrap();
         }
@@ -171,16 +192,51 @@ const AUDITOR: &[View] = &[
     view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
 ];
 
+const SCOPED_CHANGE: &str = include_str!("../../../../lean/ScopedChangeView.lean.in");
+const BATCH: &str = include_str!("../../../../lean/ScopedBatchView.lean.in");
+const HOOK: &str = include_str!("../../../../lean/EmptyHookView.lean.in");
+const TRANSFER_ALLOW: &[View] = &[
+    view!("is_user_allowed", "ScopedView", "SCOPED"),
+    (
+        "allow_user",
+        "AllowUserView",
+        "SCOPED_CHANGE",
+        SCOPED_CHANGE,
+    ),
+    (
+        "disallow_user",
+        "DisallowUserView",
+        "SCOPED_CHANGE",
+        SCOPED_CHANGE,
+    ),
+    ("batch_allow_users", "BatchAllowView", "BATCH", BATCH),
+    ("batch_disallow_users", "BatchDisallowView", "BATCH", BATCH),
+    view!("on_transfer", "TransferHookView", "TRANSFER_HOOK"),
+    view!("name", "LiteralView", "LITERAL"),
+    view!("get_compliance_address", "ControllerView", "CONTROLLER"),
+    view!(
+        "set_compliance_address",
+        "ControllerWriteView",
+        "WRITE_CONTROLLER"
+    ),
+    ("on_created", "CreatedView", "HOOK", HOOK),
+    ("on_destroyed", "DestroyedView", "HOOK", HOOK),
+    view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
+];
+
 enum Family {
     Current,
     Legacy,
     Policy,
     Auditor,
+    TransferAllow,
 }
 
 fn family(ir: &Typed) -> Family {
     let public = ir.contract.functions.iter().filter(|f| f.public);
-    if public.clone().any(|f| f.name == "register_key") {
+    if public.clone().any(|f| f.name == "batch_allow_users") {
+        Family::TransferAllow
+    } else if public.clone().any(|f| f.name == "register_key") {
         Family::Auditor
     } else if public.clone().any(|f| f.name == "is_authorized") {
         Family::Policy
@@ -200,6 +256,7 @@ fn registry(ir: &Typed) -> impl Iterator<Item = &'static View> + Clone + use<> {
         Family::Legacy => LEGACY,
         Family::Policy => POLICY,
         Family::Auditor => AUDITOR,
+        Family::TransferAllow => TRANSFER_ALLOW,
     })
 }
 
@@ -225,7 +282,28 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     let mut claims = Vec::new();
     for &(name, proof, key, template) in registry(ir) {
         let entry = checked::export(ir, name).map_err(err)?;
-        let mut body = template.to_owned();
+        let mut body = template.replace("@VIEW@", proof).replace("@FN@", name);
+        if matches!(key, "SCOPED_CHANGE" | "BATCH") {
+            let adding = matches!(name, "allow_user" | "batch_allow_users");
+            body = body
+                .replace("@ADD@", &adding.to_string())
+                .replace("@STEP@", if adding { "allow" } else { "disallow" })
+                .replace(
+                    "@SINGLE@",
+                    if adding {
+                        "AllowUserView"
+                    } else {
+                        "DisallowUserView"
+                    },
+                )
+                .replace("@EFFECT@", if adding { "add" } else { "delist" });
+        }
+        if matches!(key, "CONTROLLER" | "WRITE_CONTROLLER") {
+            body = body
+                .replace("@SLOT@", "controllers")
+                .replace("@FIELD@", "controllers")
+                .replace("@AUX@", "");
+        }
         if key == "REGISTER" {
             let point = include_str!("../../../../lean/PointView.lean.in")
                 .replace("@REGISTER@", &entry)
@@ -238,8 +316,6 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
         }
         if matches!(key, "REGISTER" | "ROTATE") {
             body = body
-                .replace("@VIEW@", proof)
-                .replace("@FN@", name)
                 .replace("@ROT@", &(key == "ROTATE").to_string())
                 .replace("@ENTRY@", name.trim_end_matches("_key"));
             claims.push(format!("``{proof}.codes"));
@@ -250,8 +326,6 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
         if key == "CHANGE" {
             let adding = name == "allow";
             body = body
-                .replace("@VIEW@", proof)
-                .replace("@FN@", name)
                 .replace("@ADD@", &adding.to_string())
                 .replace("@EFFECT@", if adding { "add" } else { "erase_listing" });
         }

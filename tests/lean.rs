@@ -497,6 +497,34 @@ fn complete_auditor_rejects_rebound_rotation_and_unproved_siblings() {
     reject_rebound(&source, bytes, proof, changed);
 }
 
+#[test]
+#[ignore = "requires Lean 4"]
+fn complete_transfer_allow_rejects_rebound_recipient_and_unproved_siblings() {
+    let text = include_str!("../examples/openzeppelin/rwa/compliance_transfer_allow.soro");
+    let dir = std::path::Path::new("examples/openzeppelin/rwa");
+    let extra = text.replace(
+        "fn authorize",
+        "pub fn sibling() -> u32 { return 1 }\n    fn authorize",
+    );
+    let unsupported = soro::Source::new(&extra, dir);
+    assert!(
+        soro::verification::compile_certified(&unsupported, 30)
+            .unwrap_err()
+            .contains("outside translation proof coverage")
+    );
+    let source = soro::Source::new(text, dir);
+    let (bytes, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    // A second sender probe type-checks but loses the recipient's renewal.
+    let probes = [32, 0, 32, 1, 16, 27, 33, 3, 32, 0, 32, 2, 16, 27];
+    let mut changed = bytes.clone();
+    let pos = changed
+        .windows(probes.len())
+        .position(|w| w == probes)
+        .unwrap();
+    changed[pos + 11] = 1;
+    reject_rebound(&source, bytes, proof, changed);
+}
+
 fn reject_rebound(source: &soro::Source<'_>, bytes: Vec<u8>, proof: String, changed: Vec<u8>) {
     use sha2::{Digest, Sha256};
     soro::verification::check_interface(source, &changed).unwrap();
