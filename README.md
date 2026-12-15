@@ -95,7 +95,7 @@ Browse [all examples](examples/) and [source packages](packages/). Use `use "ste
 
 Can an unauthorized caller change a tally? `soro audit` traces possible effects and flags security questions without proof tools. `soro verify` infers guarantees from the implementation and proves them directly on the unmodified compiled Soroban WASM with Certora Prover 8.22.0 (`-smt_useBV`). Save a [reviewed baseline](spec/verification.md) with `--lock`. Express additional requirements in an optional `spec` block. Ordinary builds need no proof tools.
 
-The [Tallies baseline](examples/tallies/tallies.spec.lock) checks authorization, accounting, storage framing and rollback. The [OpenZeppelin pausable token baseline](examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lock) checks all nine module-boundary pause policies, method postconditions, reachability witnesses and `total_supply() >= 0` across every public entry point. To run proofs locally, install Java 21, `z3`, `cvc5` and the [Certora Prover 8.22.0 JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0), then set `SORO_CERTORA_JAR`:
+The [Tallies baseline](examples/tallies/tallies.spec.lock) checks authorization, accounting, storage framing and rollback. The [OpenZeppelin pausable token baseline](examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lock) checks all nine module-boundary pause policies, method postconditions, reachability witnesses and `total_supply() >= 0` across every public entry point. To run proofs locally, install Java 21, `z3`, `cvc5`, `rustfilt` and the [Certora Prover 8.22.0 JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0), then set `SORO_CERTORA_JAR`:
 
 ```sh
 export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0.jar"

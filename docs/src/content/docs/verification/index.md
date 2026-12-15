@@ -23,7 +23,7 @@ The companion test checks specific calls and inspects the recorded authorization
 
 ## 2. Prove the inferred guarantees
 
-From the repository root, install Java 21, `z3`, `cvc5` and the [Certora Prover 8.22.0 JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0), then point `SORO_CERTORA_JAR` at it:
+From the repository root, install Java 21, `z3`, `cvc5`, `rustfilt` and the [Certora Prover 8.22.0 JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0), then point `SORO_CERTORA_JAR` at it:
 
 ```sh
 cargo build --locked

@@ -2425,7 +2425,7 @@ pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String>
         }
     }
     Err(
-        "Certora Prover 8.22.0 JAR not found; set SORO_CERTORA_JAR to certora-prover-8.22.0.jar (with Java 21 and z3/cvc5 on PATH) or pass --quick to run host checks without proofs"
+        "Certora Prover 8.22.0 JAR not found; set SORO_CERTORA_JAR to certora-prover-8.22.0.jar (with Java 21, z3, cvc5 and rustfilt on PATH) or pass --quick to run host checks without proofs"
             .into(),
     )
 }
@@ -2576,10 +2576,16 @@ pub fn prove_bundle(
         }
     }
     if !failures.is_empty() {
-        return Err(format!(
+        let mut msg = format!(
             "verification incomplete: Certora Prover reported rule failures:\n  {}",
             failures.join("\n  ")
-        ));
+        );
+        if failures.iter().any(|f| f.contains("got MISSING")) && !combined.trim().is_empty() {
+            let tail: Vec<&str> = combined.lines().take(12).collect();
+            msg.push_str("\nCertora output:\n");
+            msg.push_str(&tail.join("\n"));
+        }
+        return Err(msg);
     }
 
     let skipped_pairs: BTreeSet<(String, String)> = bundle
