@@ -113,7 +113,9 @@ the singleton manager constructor, `get_key`, `register_key` and
 `rotate_key`. The 25 exports of `openzeppelin/rwa/compliance_transfer_allow`
 include the shared access-control functions and manager constructor, name,
 controller accessors, all three account hooks, the membership query and
-four single-user and batch operations. Each module's proofs
+four single-user and batch operations. The 18 exports of
+`openzeppelin/sac_admin_wrapper/sac_admin_wrapper` include the 13 shared
+functions, the constructor and all four asset calls. Each module's proofs
 use the same embedded bytes and metadata.
 `CompleteViews.exhaustive` checks that the decoded public function names
 and the proof registry cover each other. `AdminView.interfaceBound` binds
@@ -124,8 +126,8 @@ by the module parser. A new sibling function requires its own proof.
 checked tables and proofs into one Lean file. `check-translation` reconstructs
 it from the checked source and supplied WASM without instruction lowering.
 The aggregate additionally assembles a fresh proof from the checkout and
-audits the termination, source and composition theorems for all 17 V1
-exports and all 16 V2 exports.
+audits the termination, source and composition theorems for every
+registered export of each complete module.
 The result is a family of entry theorems under their documented host laws,
 not a verification of arbitrary future code installed by an upgrade.
 

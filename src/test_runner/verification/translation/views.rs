@@ -79,7 +79,7 @@ pub(super) fn semantics(ir: &Typed) -> String {
     let extra: &[&str] = match family(ir) {
         Family::Current => &[],
         Family::Legacy => &libraries!["WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore"],
-        Family::Policy | Family::Auditor | Family::TransferAllow => &libraries![
+        Family::Policy | Family::Auditor | Family::TransferAllow | Family::Asset => &libraries![
             "WasmFrames",
             "EmptySeeds",
             "RoleSeeds",
@@ -92,6 +92,15 @@ pub(super) fn semantics(ir: &Typed) -> String {
         ],
     };
     let specific: &[&str] = match family(ir) {
+        Family::Asset => &libraries![
+            "RenewRequired",
+            "EmptyHook",
+            "ControllerWrite",
+            "AssetCall",
+            "AssetRuntime",
+            "AssetAdmin",
+            "AssetInit"
+        ],
         Family::Auditor => &libraries![
             "RenewRequired",
             "FixedRead",
@@ -224,17 +233,29 @@ const TRANSFER_ALLOW: &[View] = &[
     view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
 ];
 
+const ASSET_METHOD: &str = include_str!("../../../../lean/AssetMethodView.lean.in");
+const ASSET: &[View] = &[
+    ("mint", "MintView", "ASSET", ASSET_METHOD),
+    ("clawback", "ClawbackView", "ASSET", ASSET_METHOD),
+    ("set_authorized", "SetAuthorizedView", "ASSET", ASSET_METHOD),
+    view!("set_admin", "AssetAdminView", "ASSET_ADMIN"),
+    view!("__constructor", "AssetInitView", "ASSET_INIT"),
+];
+
 enum Family {
     Current,
     Legacy,
     Policy,
     Auditor,
     TransferAllow,
+    Asset,
 }
 
 fn family(ir: &Typed) -> Family {
     let public = ir.contract.functions.iter().filter(|f| f.public);
-    if public.clone().any(|f| f.name == "batch_allow_users") {
+    if public.clone().any(|f| f.name == "set_authorized") {
+        Family::Asset
+    } else if public.clone().any(|f| f.name == "batch_allow_users") {
         Family::TransferAllow
     } else if public.clone().any(|f| f.name == "register_key") {
         Family::Auditor
@@ -257,6 +278,7 @@ fn registry(ir: &Typed) -> impl Iterator<Item = &'static View> + Clone + use<> {
         Family::Policy => POLICY,
         Family::Auditor => AUDITOR,
         Family::TransferAllow => TRANSFER_ALLOW,
+        Family::Asset => ASSET,
     })
 }
 
@@ -283,6 +305,41 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     for &(name, proof, key, template) in registry(ir) {
         let entry = checked::export(ir, name).map_err(err)?;
         let mut body = template.replace("@VIEW@", proof).replace("@FN@", name);
+        if key == "ASSET" {
+            if name == "mint" {
+                out.push_str(include_str!("../../../../lean/AssetView.lean.in"));
+                claims.push("``AssetView.codes".to_owned());
+            }
+            let flag = name == "set_authorized";
+            body = body
+                .replace("@METHOD@", if flag { "authorize" } else { name })
+                .replace("@TYPE@", if flag { "Bool" } else { "Int" })
+                .replace("@HOOK_NAME@", &name.replace('_', "ₘ"))
+                .replace(
+                    "@VAL@",
+                    if flag {
+                        ".boolean b"
+                    } else {
+                        ".number \"i128\" b"
+                    },
+                )
+                .replace(
+                    "@RANGE@",
+                    if flag {
+                        ""
+                    } else {
+                        "(fit : inRange 128 true b = true)"
+                    },
+                )
+                .replace("@FIT@", if flag { "" } else { ",fit" })
+                .replace("@ARG@", if flag { "" } else { "fit" });
+        }
+        if key.starts_with("ASSET") {
+            claims.push(format!("``{proof}.table"));
+            if key != "ASSET" {
+                claims.push(format!("``{proof}.code"));
+            }
+        }
         if matches!(key, "SCOPED_CHANGE" | "BATCH") {
             let adding = matches!(name, "allow_user" | "batch_allow_users");
             body = body

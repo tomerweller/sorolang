@@ -67,6 +67,8 @@ CLAIMS = {
     "openzeppelin/rwa/compliance_transfer_allow": directory(
         "Scoped AllowUser DisallowUser BatchAllow BatchDisallow TransferHook Literal "
         "Controller ControllerWrite Created Destroyed ManagerSeeds"),
+    "openzeppelin/sac_admin_wrapper/sac_admin_wrapper": directory(
+        "Mint Clawback SetAuthorized AssetAdmin AssetInit"),
     "openzeppelin/upgradeable/lazy_v1": directory("Manager Seeds LegacyWrite LegacyRead"),
     "openzeppelin/upgradeable/lazy_v2": directory("Manager Score Migration"),
     "swap/swap": Evidence(execution.swap,

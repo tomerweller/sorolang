@@ -525,6 +525,33 @@ fn complete_transfer_allow_rejects_rebound_recipient_and_unproved_siblings() {
     reject_rebound(&source, bytes, proof, changed);
 }
 
+#[test]
+#[ignore = "requires Lean 4"]
+fn complete_asset_rejects_rebound_operator_and_unproved_siblings() {
+    let text = include_str!("../examples/openzeppelin/sac_admin_wrapper/sac_admin_wrapper.soro");
+    let dir = std::path::Path::new("examples/openzeppelin/sac_admin_wrapper");
+    let extra = text.replace(
+        "fn manager_auth",
+        "pub fn sibling() -> u32 { return 1 }\n    fn manager_auth",
+    );
+    let unsupported = soro::Source::new(&extra, dir);
+    assert!(
+        soro::verification::compile_certified(&unsupported, 30)
+            .unwrap_err()
+            .contains("outside translation proof coverage")
+    );
+    let source = soro::Source::new(text, dir);
+    let (bytes, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    // Keep the admin check and call intact but send the operator instead of new_admin.
+    let call = [
+        66, 142, 230, 174, 185, 234, 140, 228, 213, 56, 16, 0, 32, 0, 16, 1, 16, 7,
+    ];
+    let mut changed = bytes.clone();
+    let pos = changed.windows(call.len()).position(|w| w == call).unwrap();
+    changed[pos + 13] = 1;
+    reject_rebound(&source, bytes, proof, changed);
+}
+
 fn reject_rebound(source: &soro::Source<'_>, bytes: Vec<u8>, proof: String, changed: Vec<u8>) {
     use sha2::{Digest, Sha256};
     soro::verification::check_interface(source, &changed).unwrap();
