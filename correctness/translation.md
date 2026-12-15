@@ -102,9 +102,10 @@ agreement with a logical model or decoded-execution preservation.
 
 ### Complete public directories
 
-The protocol-30 certificate for `openzeppelin/upgradeable/lazy_v2` combines
-the 13 shared access-control proofs below, the manager-authorized upgrade,
-and both score operations. All use the same embedded bytes and metadata.
+The protocol-30 certificates for `openzeppelin/upgradeable/lazy_v1` and
+`lazy_v2` combine the 13 shared access-control proofs below, the
+manager-authorized upgrade, and both score operations. V1 also includes
+the constructor. Each module's proofs use the same embedded bytes and metadata.
 `CompleteViews.exhaustive` checks that the decoded public function names
 and the proof registry cover each other. `AdminView.interfaceBound` binds
 their order, indices and arities. The separate memory export is checked
@@ -114,7 +115,8 @@ by the module parser. A new sibling function requires its own proof.
 checked tables and proofs into one Lean file. `check-translation` reconstructs
 it from the checked source and supplied WASM without instruction lowering.
 The aggregate additionally assembles a fresh proof from the checkout and
-audits the termination, source and composition theorems for all 16 exports.
+audits the termination, source and composition theorems for all 17 V1
+exports and all 16 V2 exports.
 The result is a family of entry theorems under their documented host laws,
 not a verification of arbitrary future code installed by an upgrade.
 
@@ -364,6 +366,19 @@ Given the host's packed-zero length for a fresh empty vector, each
 `br_if 1` exits the enclosing block before fetching an element or invoking
 a callback. No behavior of the unreachable callbacks is assumed. This
 argument does not cover nonempty seed lists.
+
+### Points-only scores
+
+In V1, `LegacyScore` resolves the shared pair helper from the setter
+and checks both callers against that index. The setter constructs a
+one-field map and performs one persistent write. A missing score causes
+the getter to construct a temporary zero record and project `points`
+without writing it. A present record must have a valid map representative
+and its successfully read points must fit `u32`. The host laws identify
+the probe with the logical read, including its failure and attempted
+state, and the later fetch and projection with the invocation's map and
+packed points. `LegacyReadView.composed` requires the points bound only
+after entry and a successful present read.
 
 ### Versioned score writes
 

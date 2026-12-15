@@ -337,6 +337,23 @@ example : {changed} ≠ ScoreRead.reviewed := by decide +kernel
             check(f"""import RoleSeeds
 example : {changed_seed} ≠ RoleSeeds.reviewed := by decide +kernel
 """)
+            for needle, pos, new, decoded in [
+                (bytes([16, 55, 16, 1]), 1, 0, "false"),
+                (bytes([32, 1, 16, 2, 66, 1, 16, 3]), 5, 2, "true"),
+                (bytes([66, 4, 16, 2, 11, 66, 142]), 1, 2, "true"),
+                (bytes([16, 55, 34, 1, 66, 1, 16, 4]), 1, 0, "true"),
+                (bytes([16, 6, 34, 3, 167, 65, 4, 71]), 6, 5, "true"),
+            ]:
+                reject_image(legacy, needle, pos, new, decoded, "LegacyScore")
+            for fn, put, old in [("set_score", "true", '"write"'),
+                                 ("get_score", "false", '"@read_or"')]:
+                entry = subprocess.check_output(
+                    [soro, "emit-lean", legacy_source, "--checked-export", fn], text=True)
+                altered = entry.replace(old, '"other"', 1)
+                self.assertNotEqual(entry, altered)
+                check(f"""import LegacyScore
+example : {altered} ≠ LegacyScore.reviewed {put} := by decide +kernel
+""")
 
             for needle, pos, new, decoded in [
                 (bytes([16, 68, 26, 32, 0, 32, 1, 32, 2, 16, 71]), 4, 2, "true"),

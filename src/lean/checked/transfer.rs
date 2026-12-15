@@ -112,9 +112,6 @@ pub(super) fn score(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
             body(&migrate.body)?
         ));
     }
-    if f.name != "set_score" || f.view || f.output != "void" {
-        return None;
-    }
     let slot = |name: &str| {
         let cell = ir.contract.storage.get(name)?;
         if cell.indices != ["Address"] {
@@ -128,6 +125,20 @@ pub(super) fn score(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
             quoted(&cell.ty)
         ))
     };
+    let setter = f.name == "set_score" && !f.view && f.output == "void";
+    if (setter && f.params.len() == 2) || (f.name == "get_score" && f.view && f.output == "u32") {
+        return Some(format!(
+            "(⟨({},{},{}),{},{}⟩ : LegacyScore.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            slot("scores")?,
+            pairs(ir.contract.records.get("Score")?)
+        ));
+    }
+    if !setter {
+        return None;
+    }
     Some(format!(
         "(⟨({},{},{}),{},{},{}⟩ : ScoreWrite.Entry)",
         quoted(&f.name),

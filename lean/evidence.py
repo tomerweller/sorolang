@@ -48,17 +48,22 @@ def complete_views(soro, source, artifact):
     return views.whole(soro, source, artifact)
 
 
-def view_claims(theorem):
+def view_claims(theorem, specific):
     # Keep the required names independent of the selected-export runner.
     names = ("Admin Role Rank Count Group Member Setter Renounce Transfer Accept "
-             "Revoke RenounceRole Grant Manager Score Migration")
+             "Revoke RenounceRole Grant Manager " + specific)
     return " ".join(f"{name}View.{theorem}" for name in names.split())
 
 
+def leaderboard(specific):
+    return Evidence(complete_views,
+        "CompleteViews.exhaustive AdminView.interfaceBound " + view_claims("finishes", specific),
+        view_claims("agrees", specific), view_claims("composed", specific), True)
+
+
 CLAIMS = {
-    "openzeppelin/upgradeable/lazy_v2": Evidence(complete_views,
-        "CompleteViews.exhaustive AdminView.interfaceBound " + view_claims("finishes"),
-        view_claims("agrees"), view_claims("composed"), True),
+    "openzeppelin/upgradeable/lazy_v1": leaderboard("Seeds LegacyWrite LegacyRead"),
+    "openzeppelin/upgradeable/lazy_v2": leaderboard("Score Migration"),
     "swap/swap": Evidence(execution.swap,
         "SettlementArithmetic.change_ok SwapAgreement.settle_ok SwapAgreement.agreement SwapArtifact.finishes",
         "SwapSource.agrees", "SwapArtifact.composed", True),

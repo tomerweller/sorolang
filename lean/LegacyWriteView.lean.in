@@ -1,0 +1,60 @@
+namespace LegacyWriteView
+open Soro @MODEL@ LegacyScore WasmExecution
+open AdminView (wasm metadata)
+open WasmExpr (pack U)
+open RemovalRuntime (Host Calls layer host)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : Entry := @LEGACYWRITE@
+theorem table : entry = reviewed true := by decide +kernel
+theorem image : (decode wasm metadata).any accepts = true := by decide +kernel
+theorem fields (p : Int) : (R_Score.mk p).toVal =
+    .dict [(.text "Symbol" "points",.number "u32" p)] := rfl
+theorem tag (n : U) : pack n.val % 2^32 = 4 := by unfold pack; omega
+def enter (a : Address) (p : U) : SoroM Unit := modify fun s => {s with
+  entry := "set_score", scope := [.text "Address" a,.number "u32" p.val],
+  pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def save (a : Address) (p : U) : SoroM Unit := do
+  let r := R_Score.mk p.val
+  storageWrite (Location.mk 1 "Score" [.text "Address" a]) (some r.toVal)
+  modify fun s => {s with s_scores := fun k => if k == a then some r else s.s_scores k}
+def eval (a : Address) (p : U) : SoroM Unit := do
+  enter a p
+  if entry = reviewed true then save a p else throw .decode
+theorem agrees (a : Address) (p : U) : eval a p = entry_set_score a p.val := by
+  have valid : inRange 32 false p.val = true := by simp [inRange]; omega
+  simp [eval,table,enter,save,entry_set_score,f_set_score,valid]
+def run (h : Host SoroM) (g : Calls SoroM) (a : Address) (w : Nat) (p : U) : SoroM Nat := do
+  enter a p
+  match decode wasm metadata with
+  | none => h.invalid
+  | some i => play (layer h (localCall i h g)) (frame i i.setter [w,pack p.val]) .ready
+theorem composed (h : Host SoroM) (g : Calls SoroM) (a : Address) (w k b r : Nat) (p : U)
+    (c : Common h g w k b)
+    (add : h.call MemberFrames.insert [b,ScoreWrite.points,pack p.val] .ready = pure (r,.ready))
+    (write : h.call SetterFrames.write [k,r,1] .ready = (do save a p; pure (2,.ready))) :
+    run h g a w p = (do entry_set_score a p.val; pure 2) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨valid,eq,_⟩ := sound ok w c.tag
+    simp only [run,dec,eq _ (tag p),put,build c valid,play,
+      host h (localCall i h g) MemberFrames.newMap (by decide),
+      host h (localCall i h g) MemberFrames.insert (by decide),
+      host h (localCall i h g) SetterFrames.write (by decide),
+      c.empty,add,write,← agrees,eval,table,↓reduceIte,pure_bind,bind_assoc]
+theorem finishes (a : Nat) (p : U) (ha : a &&& 255 = 77) :
+    ∃ i, decode wasm metadata = some i ∧ CheckedRole.Valid i.helper ∧
+      RankFrames.Ends (frame i i.setter [a,pack p.val]) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨valid,eq,_⟩ := sound ok a ha
+    refine ⟨i,rfl,valid,?_⟩
+    rw [eq _ (tag p)]
+    exact .request fun _ _ => .request fun _ _ => .request fun _ _ => .request fun _ _ => .result
+end LegacyWriteView

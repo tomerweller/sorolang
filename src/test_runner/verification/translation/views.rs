@@ -10,7 +10,7 @@ macro_rules! libraries {
     };
 }
 
-pub(super) fn semantics() -> String {
+pub(super) fn semantics(ir: &Typed) -> String {
     let sources = libraries![
         "WasmTarget",
         "WasmDecode",
@@ -76,7 +76,11 @@ pub(super) fn semantics() -> String {
         "ScoreRuntime",
     ];
     let mut out = String::new();
-    for source in sources {
+    let legacy = libraries!["WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore"];
+    for source in sources
+        .into_iter()
+        .chain(legacy.into_iter().filter(|_| is_legacy(ir)))
+    {
         for line in source.lines().filter(|l| !l.starts_with("import ")) {
             writeln!(out, "{line}").unwrap();
         }
@@ -96,7 +100,8 @@ macro_rules! view {
         )
     };
 }
-const VIEWS: &[(&str, &str, &str, &str)] = &[
+type View = (&'static str, &'static str, &'static str, &'static str);
+const SHARED: &[View] = &[
     view!("get_admin", "AdminView", "ENTRY"),
     view!("get_role_admin", "RoleView", "ROLE"),
     view!("has_role", "RankView", "RANK"),
@@ -111,16 +116,34 @@ const VIEWS: &[(&str, &str, &str, &str)] = &[
     view!("renounce_role", "RenounceRoleView", "SELF"),
     view!("grant_role", "GrantView", "GRANT"),
     view!("upgrade", "ManagerView", "UPGRADE"),
+];
+const CURRENT: &[View] = &[
     view!("set_score", "ScoreView", "SCORE"),
     view!("get_score", "MigrationView", "READ"),
 ];
+const LEGACY: &[View] = &[
+    view!("__constructor", "SeedsView", "SEEDS"),
+    view!("set_score", "LegacyWriteView", "LEGACYWRITE"),
+    view!("get_score", "LegacyReadView", "LEGACYREAD"),
+];
+
+fn is_legacy(ir: &Typed) -> bool {
+    ir.contract
+        .functions
+        .iter()
+        .any(|f| f.public && f.name == "set_score" && f.params.len() == 2)
+}
+
+fn registry(ir: &Typed) -> impl Iterator<Item = &'static View> + Clone + use<> {
+    SHARED
+        .iter()
+        .chain(if is_legacy(ir) { LEGACY } else { CURRENT })
+}
 
 pub(super) fn covers(ir: &Typed) -> bool {
     let public = ir.contract.functions.iter().filter(|f| f.public);
-    public.clone().count() == VIEWS.len()
-        && VIEWS
-            .iter()
-            .all(|(name, ..)| public.clone().any(|f| f.name == *name))
+    public.clone().count() == registry(ir).count()
+        && registry(ir).all(|(name, ..)| public.clone().any(|f| f.name == *name))
 }
 
 pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
@@ -137,7 +160,7 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     let mut out = String::from("end\n");
     let mut gate = include_str!("../../../../lean/OnlyAdmin.lean.in").to_owned();
     let mut claims = Vec::new();
-    for &(name, proof, key, template) in VIEWS {
+    for &(name, proof, key, template) in registry(ir) {
         let entry = checked::export(ir, name).map_err(err)?;
         let mut body = template.to_owned();
         let marker = format!("@{key}@");
@@ -173,8 +196,7 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     out = out
         .replace("@GATE@", &gate)
         .replace("@MODEL@", &format!("Soro_{}", ir.contract.name));
-    let names = VIEWS
-        .iter()
+    let names = registry(ir)
         .map(|(name, ..)| format!("{:?}", name.as_bytes()))
         .collect::<Vec<_>>()
         .join(",");

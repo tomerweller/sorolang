@@ -428,7 +428,7 @@ pub(super) fn certificate(
             source,
             wasm,
             &model,
-            &views::semantics(),
+            &views::semantics(ir),
             &bridge,
             supplied,
         )
