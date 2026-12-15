@@ -17,6 +17,6 @@ The [proof runner](https://github.com/tomerweller/sorolang/blob/main/lean/check.
 
 The [CI workflow](https://github.com/tomerweller/sorolang/blob/main/.github/workflows/ci.yml) selects the proofs job even for a `.spec.lock`-only change under `examples/` or `packages/`. Its [unified verification suite](https://github.com/tomerweller/sorolang/blob/main/tests/verify_ci.py) runs all six locked contracts: Tallies with `--deep --cases 12`, the other five with default settings. It also checks that missing Lean, failed proofs and changed locks produce distinct diagnostics and preserve completed host results. Look for the `contract-verification` artifact in the workflow run.
 
-Selected host/model comparisons run separately. The model count measures neither [unified verification runs](/testing/) nor [translation certificates](https://github.com/tomerweller/sorolang/blob/main/correctness/translation.md). A certificate connects a supported model to emitted WASM; ordinary model proofs do not.
+Selected host/model comparisons and [unified verification runs](/testing/) are separate checks. The model count does not establish that the emitted WASM preserves the model’s behavior.
 
 Differential tests compare selected WASM executions. The compiler mutation count requires a passing baseline, a compiling compiler edit and a failure in the targeted regression test. It excludes [contract mutations](/testing/#interpret-contract-mutations). See the [correctness evidence and reproduction steps](https://github.com/tomerweller/sorolang/tree/main/correctness).
