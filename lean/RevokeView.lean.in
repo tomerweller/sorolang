@@ -120,8 +120,7 @@ theorem gate_eq (c r : String) (pre : State) (ok : GateBounds c r pre) :
   cases v with
   | none =>
     simp only [fb]
-    simp [source,chooseM]
-    rfl
+    simp [source,chooseM] <;> rfl
   | some role =>
     simp only [Option.isSome_some,chooseM,↓reduceIte,readM,pure_bind,← rank_eq,bind_assoc]
     change (ExceptT.run ((rankRead c role >>= CheckedRank.checked RankView.badRank) >>= _)).run u = _
@@ -131,8 +130,7 @@ theorem gate_eq (c r : String) (pre : State) (ok : GateBounds c r pre) :
     cases w with
     | none =>
       simp only [CheckedRank.checked,pure_bind,fb]
-      simp [source,chooseM]
-      rfl
+      simp [source,chooseM] <;> rfl
     | some n =>
       rw [CheckedRank.typed _ _ (ok _ t ht _ u hu role rfl _ z hz n rfl)]
       rfl
