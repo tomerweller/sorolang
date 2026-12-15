@@ -49,14 +49,14 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-15T04:11Z">15 Dec 2026 · 04:11 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-15T04:22Z">15 Dec 2026 · 04:22 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>Twenty-five composed proofs passed corpus replay.</strong> Lean checks the reified typed program against decoded execution under documented platform assumptions. Artifact replay remains a separate measure.</p>
+<p class="lead"><strong>Twenty-six composed proofs passed corpus replay.</strong> Lean checks the reified typed program against decoded execution under documented platform assumptions. Artifact replay remains a separate measure.</p>
 <div class="score">
 <article class="card"><h3>Post-fix artifact replays</h3><strong>30 <span>/ 125</span></strong><meter min="0" max="125" value="30">30 of 125</meter>
 <p>30 identical artifacts uploaded and replayed. No losses or additions against <code>9adf53b</code>. 95 unsupported.</p></article>
-<article class="card"><h3>Composed from reified IR</h3><strong>25 <span>/ 125 validated</span></strong>
-<p>Counter, Deployer and its child, cross-contract A and B, SimpleAccount, ML-DSA, Events, Errors, TTL, Math, Pause, deep authorization A, B and C, Hello World, Logging, both upgrade contracts, Tallies, Increment with Pause, Alloc, EthAbi, Custom Types and OpenZeppelin Upgrader. Records and the Ed25519 verifier passed individual replay.</p></article>
+<article class="card"><h3>Composed from reified IR</h3><strong>26 <span>/ 125 validated</span></strong>
+<p>Counter, Deployer and its child, cross-contract A and B, SimpleAccount, ML-DSA, Events, Errors, TTL, Math, Pause, deep authorization A, B and C, Hello World, Logging, both upgrade contracts, Tallies, Increment with Pause, Alloc, EthAbi, Custom Types, OpenZeppelin Upgrader and Records. The Ed25519 verifier and OneOfN passed individual replay.</p></article>
 <article class="card"><h3>Named operations</h3><strong>45 <span>/ 109</span></strong><meter min="0" max="109" value="45">45 of 109</meter>
 <p>Inventory of selected supported forms only. This does not measure execution proofs.</p></article>
 </div>
@@ -123,7 +123,8 @@ cat target/verification/translation.json</pre>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
 <p><strong>Counter:</strong> the 276-byte artifact passed decoded execution; a changed TTL threshold failed. The general storage theorem handles successful writes, overflow, write and renewal failures, and rollback. The host assumes a stable typed read and adequate resources. Faithful extraction of the checked IR and production VM correspondence remain assumptions.</p>
-<p id="next"><strong>Latest aggregate:</strong> All 25 required compositions and 30 structural replays passed at <code>ca68314</code>, with no lost or extra paths. The 26- and 27-path corpus reports are pending.</p>
+<p id="next"><strong>Latest aggregate:</strong> All 26 required compositions and 30 structural replays passed at <code>f2deb21</code>, with no lost or extra paths. The 27- and 28-path corpus reports are pending.</p>
+<p><strong>OneOfN · individual replay:</strong> At <code>bafb880</code>, both exports passed on the 861-byte module. Shared loop induction covers ordered writes for fewer than 2³² signers, including duplicates. Authentication reads the public key from the signature record and rejects nonmembers before extracting the signature. The proof assumes typed objects, logical storage and Ed25519 host operations. Substituting the payload for the membership key preserved size and metadata; both the altered IR and WASM failed replay. All 125 original digests matched.</p>
 <p><strong>Ed25519 verifier · individual replay:</strong> At <code>d6ea31a</code>, all three exports passed on the original 638-byte module. For fewer than 2³² fixed-width keys, the decoded loop and both local calls preserve input order without index wrap. The proof assumes accurate vector operations and the logical verification hook. Separate one-byte changes to the payload, exit condition and callback each preserved metadata but failed the module check. All 125 pinned digests matched.</p>
 <p><strong>Records · individual replay:</strong> At <code>f2deb21</code>, Lean checked all three exports on the original 868-byte module. The proof covers both enum cases, missing and empty errors, deletion, and the order of the write, renewal and event. It assumes stable typed rows, correct symbol comparisons and matching host effects. Renewing the amount instead of the ID changed only byte 283 and preserved exact metadata. The altered source and WASM each failed replay. All 125 pinned digests matched.</p>
 <p><strong>OpenZeppelin Upgrader · individual replay:</strong> At <code>ca68314</code>, all three exports passed on the exact 963-byte module. Lean checks owner authorization, error 2100, ordered upgrade and migration calls, and both immediate and object comparisons with unit. External routes and host comparisons must implement their logical operations. Redirecting migration to the operator changed only byte 504, kept the metadata intact and failed both the source and WASM checks. All 125 pinned digests matched.</p>
