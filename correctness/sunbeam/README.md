@@ -1,31 +1,78 @@
 # Checking Soro WASM with Certora Sunbeam
 
-Certora's open-source prover 8.22.0 checked a [persistent counter](counter.soro)
-locally without a Rust contract, cloud account or API key. The [probe](check.py)
-adds a handwritten WASM rule to the compiler output. It uses symbolic inputs
-and Certora's Soroban host model.
+Certora's open-source prover 8.22.0 checked three unmodified Soro contracts
+locally without a Rust contract, cloud account or API key: a
+[persistent counter](counter.soro), [Tallies](../../examples/tallies/tallies.soro)
+and the [SEP-41 Token](../../examples/token/token.soro). The [probe](check.py)
+inserts verification-only imports and appends a handwritten WASM rule to the
+compiler output, using symbolic inputs and Certora's Soroban host model.
 
-| Case | Observed result |
-| --- | --- |
-| Original | Verified |
-| Append a false assertion after all checks | Violated (at least one path reaches the end) |
-| Substitute subtraction for addition | Violated |
-| Remove the authorization call | Violated |
-| Remove the persistent write | Violated |
+## Results
 
-The rule reads an existing counter, calls `increment` and reads it again.
-On paths reaching the assertions, the numeric result equals the old value
-plus the input, the getter returns that result, and the address is authorized
-in the model. The authorization check observes a predicate, not invocation
-scope or the exact sequence of requests. A witness does not establish that
-all valid calls succeed. The rule does not check rollback, other keys, or
-whether the getter itself reads the intended key.
+| Suite | Case | Observed result |
+| --- | --- | --- |
+| Counter | Original (`increment`) | Verified |
+| Counter | Reachability witness (`assert(0)` after checks) | Violated |
+| Counter | Substitute subtraction for addition | Violated |
+| Counter | Remove authorization call | Violated |
+| Counter | Remove persistent write | Violated |
+| Tallies | Original (`increment` with address-keyed storage) | Verified |
+| Tallies | Reachability witness | Violated |
+| Tallies | Substitute subtraction for addition | Violated |
+| Tallies | Remove authorization call | Violated |
+| Tallies | Remove persistent write | Violated |
+| Token | `transfer` (distinct accounts + third account unchanged) | Verified |
+| Token | `transfer` reachability witness | Violated |
+| Token | `transfer` remove authorization call | Violated |
+| Token | `transfer` remove recipient balance write | Violated |
+| Token | `transfer` self-transfer (`from == to`) | Verified |
+| Token | `transfer` self-transfer reachability witness | Violated |
+| Token | `burn` (balance, third account unchanged, supply) | Verified |
+| Token | `burn` reachability witness | Violated |
+| Token | `burn` remove authorization call | Violated |
+| Token | `burn` remove supply write | Violated |
+| Token | `mint` (stored owner auth, balance, third account, supply) | Verified |
+| Token | `mint` reachability witness | Violated |
+| Token | `mint` remove authorization call | Violated |
+| Token | `mint` remove supply write | Violated |
 
-The probe records the original WASM hash, requires a byte-exact round trip
-through WAT after removing synthesized names, then adds two imports and one
-rule. It compares the reprinted original function bodies and exports after
-accounting for index relocation. This is a fixture-specific check of the
-instrumented copy, not a proof about the unmodified binary or the live host.
+## Compiler lowering notes
+
+Two standard lowering choices in `src/backend.rs` allow Certora 8.22.0 to
+analyze unmodified Soro release WASM without verification-only rewrites:
+
+- **Local `if` joins.** Value-returning structured `if (result ...)` blocks are
+  lowered through pooled function locals (`if ... local.set $j else ... local.set $j end local.get $j`).
+  Certora 8.22.0 stops before solving on value-returning `if` blocks with
+  “The `havocify` pass should convert havoc exprs to havoc cmds before trying
+  to generate tac.”
+- **Single-call vector keys.** Vector storage keys (1 to 32 elements) are
+  constructed in one `vec_new_from_linear_memory` host call rather than
+  incremental `vec_new` + `vec_push_back` sequences. One host allocation reduces
+  metered CPU on the live Soroban host and exposes the full key value to
+  Certora's storage model, which leaves incremental `vec_push_back` key digests
+  unconstrained.
+
+## Scope and limitations
+
+- For Counter and Tallies, the rule reads the old counter, calls `increment` and
+  checks that the returned value equals the old value plus the input, the getter
+  returns that value and the address is authorized in the model.
+- For Token, the rules restrict balances and amounts to non-negative small
+  `i128` values (`<= 2^32 - 1`) so sums stay within small `i128` immediate tags.
+  They check authorization, updated balances, unchanged balance for an arbitrary
+  distinct third account and supply updates (or conservation).
+- The authorization check observes a predicate (`CERTORA_SOROBAN_is_auth`), not
+  invocation scope or the exact sequence of requests.
+- Each reachability witness (`assert(0)` failing) shows that at least one path
+  reaches the end of the rule; it does not establish that all valid calls
+  succeed. The rules do not check rollback, events, allowances or full 128-bit
+  object arithmetic.
+- The probe records each original WASM SHA-256, requires a byte-exact round trip
+  through WAT after stripping synthesized names, adds three verification imports
+  and one rule, and checks that every original export and function body is
+  unchanged after accounting for import-index relocation. These are checks on
+  the instrumented copies under Certora's model, not proofs about the live host.
 
 ## Reproduce
 
@@ -39,39 +86,10 @@ gh release download 8.22.0 -R Certora/CertoraProver \
 python3 correctness/sunbeam/check.py target/certora-prover-8.22.0.jar
 ```
 
-The [release JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0)
+Pass `--suite counter`, `--suite tallies` or `--suite token` to run a single
+contract suite. The [release JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0)
 tested had SHA-256 `8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c`.
 If the Java proxy parser fails on `::1`, prefix the Python command with
 `env -u NO_PROXY -u no_proxy`. Each run writes fresh artifacts and reports
 under `target/sunbeam/`. The script requires both the expected rule verdict
-and exit status. A timeout or prover error fails the experiment.
-
-## Blocker: Tallies
-
-Append `--tallies` to run the same experiment with the existing
-[Tallies example](../../examples/tallies/tallies.soro). Its `read_or` emits
-an `if` with an `i64` result. Version 8.22.0 stops before solving with
-“The `havocify` pass should convert havoc exprs to havoc cmds before trying
-to generate tac.” This is inconclusive. The same error occurs without
-Soroban or Soro in this standalone `join.wat`:
-
-```wat
-(module
-  (import "env" "CERTORA_assert_c" (func $assert (param i32)))
-  (func $choose (param i32) (result i64)
-    local.get 0
-    if (result i64) i64.const 4 else i64.const 5 end)
-  (func (export "check") (param i32)
-    local.get 0 call $choose i64.const 6 i64.lt_u call $assert))
-```
-
-```sh
-wasm-tools parse join.wat -o join.wasm
-java -jar target/certora-prover-8.22.0.jar join.wasm -rule check
-```
-
-Address-keyed storage also needs investigation. In a separate trial, changing
-Tallies to trap on a missing entry got past translation but the prover reported
-a violation on the unmutated contract. That result has not been replayed on
-the official host. The single-key result above does not establish support
-for token balance maps.
+and exit status; a timeout or prover error fails the run.

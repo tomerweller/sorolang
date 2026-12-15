@@ -2,8 +2,9 @@
 
 The [gates](PLAN.md) apply to specific pairs of programs on protocol 30. They do not establish equivalence to arbitrary Rust SDK contracts. C10 requires an independent review and remains open until a reviewer records a decision on a frozen commit.
 
-The [local Certora Sunbeam experiment](sunbeam/) checks a Soro-compiled
-counter and three WASM mutations. It also reproduces a prover failure on Tallies.
+The [local Certora Sunbeam experiment](sunbeam/) checks unmodified Soro WASM
+for a persistent counter, Tallies and the SEP-41 Token alongside reachability
+witnesses and targeted WASM mutations.
 
 ## Reproduce
 

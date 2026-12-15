@@ -1,4 +1,4 @@
-"""Probe Certora's local Soroban verifier with a Soro WASM and negative controls."""
+"""Probe Certora's local Soroban verifier with unmodified Soro WASM contracts."""
 
 import argparse
 import hashlib
@@ -14,23 +14,10 @@ def wasm(*args, data=None):
 
 
 IMPORTS = """  (import "env" "CERTORA_assert_c" (func $assert (param i32)))
+  (import "env" "CERTORA_assume_c" (func $assume (param i32)))
   (import "env" "CERTORA_SOROBAN_is_auth" (func $auth (param i64) (result i64)))
 """
-
-RULE = """
-  (func (export "check_increment") (param $user i64) (param $amount i32)
-    (local $old i64) (local $result i64)
-    (local.set $old (call $#func4))
-    (local.set $result (call $#func5 (local.get $user)
-      (i64.or (i64.shl (i64.extend_i32_u (local.get $amount)) (i64.const 32)) (i64.const 4))))
-    (call $assert (i64.eq
-      (i64.shr_u (local.get $result) (i64.const 32))
-      (i64.add (i64.shr_u (local.get $old) (i64.const 32))
-               (i64.extend_i32_u (local.get $amount)))))
-    (call $assert (i64.eq (call $#func4) (local.get $result)))
-    (call $assert (i32.wrap_i64 (call $auth (local.get $user))))
-  )
-"""
+ADDED_IMPORTS = 3
 
 
 def replace_once(text, old, new):
@@ -39,91 +26,349 @@ def replace_once(text, old, new):
     return text.replace(old, new)
 
 
+def find_import(wat, module, field):
+    match = re.search(
+        rf'\(import "{re.escape(module)}" "{re.escape(field)}" \(func (\$#func\d+)\b',
+        wat,
+    )
+    if not match:
+        raise ValueError(f"missing import {module}.{field}")
+    return match[1]
+
+
+def find_export(wat, name):
+    match = re.search(rf'\(export "{re.escape(name)}" \(func (\$#func\d+)\)\)', wat)
+    if not match:
+        raise ValueError(f"missing export {name}")
+    return match[1]
+
+
+def func_body(wat, func_id):
+    match = re.search(
+        rf"^  \(func {re.escape(func_id)} .*?^  \)", wat, re.M | re.S
+    )
+    if not match:
+        raise ValueError(f"missing function body {func_id}")
+    return match[0]
+
+
+def mutate_func(wat, func_id, old, new):
+    body = func_body(wat, func_id)
+    return replace_once(wat, body, replace_once(body, old, new))
+
+
+def find_unique_callee(wat, caller_id, first_defined):
+    body = func_body(wat, caller_id)
+    callees = {
+        int(n)
+        for n in re.findall(r"call \$#func(\d+)\b", body)
+        if int(n) >= first_defined
+    }
+    if len(callees) != 1:
+        raise ValueError(f"expected one local callee in {caller_id}, found {callees}")
+    return f"$#func{callees.pop()}"
+
+
 def check_bodies(wat, path):
-    """Only the call to total may change index in the original two bodies."""
+    """Every original export and defined body must match after import-index relocation."""
     stripped = wasm("strip", "-d", "^name$", path)
     actual = wasm("print", "--name-unnamed", data=stripped).decode()
+    import_count = len(re.findall(r"^  \(import ", wat, re.M))
     bodies = r"^  \(func .*?^  \)"
     before = re.findall(bodies, wat, re.M | re.S)
     after = re.findall(bodies, actual, re.M | re.S)
-    if len(before) != 2 or len(after) != 3:
+    if len(after) != len(before) + 1:
         raise ValueError("unexpected function count")
-    for i, export in enumerate(("total", "increment")):
-        index = int(re.search(rf'\(export "{export}" \(func \$#func(\d+)\)\)', wat)[1])
-        if f'(export "{export}" (func $#func{index + 2}))' not in actual:
+
+    def relocate(match):
+        n = int(match[1])
+        return match[0] if n < import_count else f"$#func{n + ADDED_IMPORTS}"
+
+    def relocate_comment(match):
+        n = int(match[1])
+        return match[0] if n < import_count else f"(;{n + ADDED_IMPORTS};)"
+
+    for export, idx in re.findall(r'\(export "([^"]+)" \(func \$#func(\d+)\)\)', wat):
+        shifted = int(idx) + ADDED_IMPORTS
+        if f'(export "{export}" (func $#func{shifted}))' not in actual:
             raise ValueError(f"unexpected relocation: {export}")
-        body = before[i].replace(f"$#func{index} (;{index};)", f"$#func{index+2} (;{index+2};)")
-        if i == 1:
-            body = replace_once(body, f"call $#func{index-1}", f"call $#func{index+1}")
-        if body != after[i]:
-            raise ValueError(f"instrumentation changed {export}")
+    for old_body, new_body in zip(before, after[:-1]):
+        expected = re.sub(r"\$#func(\d+)\b", relocate, old_body)
+        expected = re.sub(r"\(;(\d+);\)", relocate_comment, expected)
+        if expected != new_body:
+            raise ValueError("instrumentation changed an original function body")
 
 
-def prove(jar, out, name, wat, rule, expected):
+def prove(jar, out, name, wat, rule_name, rule, expected, check_unmodified=False):
     work = out / name
     work.mkdir()
     # Use named references so the assembler relocates direct calls and exports
-    # when the two verification-only imports shift defined function indices.
-    marker = '  (export "total"'
-    instrumented = replace_once(wat, marker, IMPORTS + marker)
+    # when the verification-only imports shift defined function indices.
+    marker = "  (memory" if "  (memory" in wat else "  (export"
+    pos = wat.index(marker)
+    instrumented = wat[:pos] + IMPORTS + wat[pos:]
     module = instrumented.rstrip()[:-1] + rule + ")\n"
     path = work / "check.wasm"
     wasm("parse", "-o", path, data=module.encode())
     wasm("validate", path)
-    if name == "original":
+    if check_unmodified:
         check_bodies(wat, path)
     result = subprocess.run(
-        ["java", "-jar", jar, path, "-rule", "check_increment"],
-        cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        ["java", "-jar", jar, path, "-rule", rule_name],
+        cwd=work,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
         timeout=120,
     )
     (work / "prover.log").write_text(result.stdout)
     reports = list(work.glob("emv-*/Reports/output.json"))
     verdict = "Verified" if expected == "SUCCESS" else "Violated"
-    if (result.returncode != (0 if expected == "SUCCESS" else 100)
-            or len(reports) != 1
-            or json.loads(reports[0].read_text())["rules"] != {"check_increment": expected}
-            or f"{verdict}: check_increment-Assertions" not in result.stdout):
+    if (
+        result.returncode != (0 if expected == "SUCCESS" else 100)
+        or len(reports) != 1
+        or json.loads(reports[0].read_text())["rules"] != {rule_name: expected}
+        or f"{verdict}: {rule_name}-Assertions" not in result.stdout
+    ):
         raise RuntimeError(f"{name}: expected {expected}\n{result.stdout}")
     print(f"{name}: {verdict} (exit {result.returncode})", flush=True)
+
+
+def reachable_rule(rule):
+    return rule.rstrip()[:-1] + "    (call $assert (i32.const 0))\n  )\n"
+
+
+def compile_wat(out, tag, source):
+    release = out / f"{tag}.wasm"
+    subprocess.run(["target/debug/soro", "build", source, "--out", release], check=True)
+    raw = release.read_bytes()
+    print(f"{tag} SHA-256: {hashlib.sha256(raw).hexdigest()}", flush=True)
+    wat = wasm("print", "--name-unnamed", release).decode()
+    rebuilt = wasm("parse", data=wat.encode())
+    if wasm("strip", "-d", "^name$", data=rebuilt) != raw:
+        raise ValueError(f"WAT round trip changed {source}")
+    return wat
+
+
+def run_counter_suite(jar, out, tag, source, keyed):
+    wat = compile_wat(out, tag, source)
+    total = find_export(wat, "total")
+    increment = find_export(wat, "increment")
+    auth = find_import(wat, "a", "0")
+    put = find_import(wat, "l", "_")
+    call_total = f"(call {total} (local.get $user))" if keyed else f"(call {total})"
+    rule = f"""
+  (func (export "check_increment") (param $user i64) (param $amount i32)
+    (local $old i64) (local $result i64)
+    (local.set $old {call_total})
+    (local.set $result (call {increment} (local.get $user)
+      (i64.or (i64.shl (i64.extend_i32_u (local.get $amount)) (i64.const 32)) (i64.const 4))))
+    (call $assert (i64.eq
+      (i64.shr_u (local.get $result) (i64.const 32))
+      (i64.add (i64.shr_u (local.get $old) (i64.const 32))
+               (i64.extend_i32_u (local.get $amount)))))
+    (call $assert (i64.eq {call_total} (local.get $result)))
+    (call $assert (i32.wrap_i64 (call $auth (local.get $user))))
+  )
+"""
+    prove(jar, out, f"{tag}-original", wat, "check_increment", rule, "SUCCESS", True)
+    prove(jar, out, f"{tag}-reachable", wat, "check_increment", reachable_rule(rule), "FAIL")
+    for name, old, new in [
+        ("subtract", "i64.add", "i64.sub"),
+        ("skip-auth", f"call {auth}\n    drop", "drop"),
+        ("skip-write", f"call {put}\n    drop", "drop drop drop"),
+    ]:
+        mutated = mutate_func(wat, increment, old, new)
+        prove(jar, out, f"{tag}-{name}", mutated, "check_increment", rule, "FAIL")
+
+
+def run_token_suite(jar, out):
+    wat = compile_wat(out, "token", "examples/token/token.soro")
+    import_count = len(re.findall(r"^  \(import ", wat, re.M))
+    auth = find_import(wat, "a", "0")
+    put = find_import(wat, "l", "_")
+    has_data = find_import(wat, "l", "0")
+    get_data = find_import(wat, "l", "1")
+    obj_cmp = find_import(wat, "x", "0")
+
+    supply = find_export(wat, "total_supply")
+    balance = find_export(wat, "balance")
+    transfer = find_export(wat, "transfer")
+    burn = find_export(wat, "burn")
+    mint = find_export(wat, "mint")
+
+    # Locate private helpers directly from the compiled contract.
+    destroy = find_unique_callee(wat, burn, import_count)
+    issue = find_unique_callee(wat, mint, import_count)
+    move_callees = [
+        f"$#func{n}"
+        for n in re.findall(r"call \$#func(\d+)\b", func_body(wat, transfer))
+        if int(n) >= import_count
+    ]
+    move = move_callees[0]
+    owner_key = re.search(r"i64\.const (\d+)\n    local\.tee \$#local\d+\n    i64\.const 2\n    call " + re.escape(has_data), func_body(wat, mint))[1]
+
+    # Small non-negative i128 values fit in tag 11 with payload <= 2^32 - 1
+    # (1099511627531 = ((2^32 - 1) << 8) | 11), keeping sums within small i128.
+    transfer_rule = f"""
+  (func (export "check_transfer") (param $from i64) (param $to i64) (param $other i64) (param $n i32)
+    (local $a i64) (local $b i64) (local $c i64) (local $s i64) (local $delta i64)
+    (call $assume (i64.eq (i64.and (local.get $from) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.eq (i64.and (local.get $to) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.eq (i64.and (local.get $other) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.ne (call {obj_cmp} (local.get $from) (local.get $to)) (i64.const 0)))
+    (call $assume (i64.ne (call {obj_cmp} (local.get $from) (local.get $other)) (i64.const 0)))
+    (call $assume (i64.ne (call {obj_cmp} (local.get $to) (local.get $other)) (i64.const 0)))
+    (local.set $a (call {balance} (local.get $from)))
+    (local.set $b (call {balance} (local.get $to)))
+    (local.set $c (call {balance} (local.get $other)))
+    (local.set $s (call {supply}))
+    (call $assume (i64.eq (i64.and (local.get $a) (i64.const 255)) (i64.const 11)))
+    (call $assume (i64.eq (i64.and (local.get $b) (i64.const 255)) (i64.const 11)))
+    (call $assume (i64.le_u (local.get $a) (i64.const 1099511627531)))
+    (call $assume (i64.le_u (local.get $b) (i64.const 1099511627531)))
+    (local.set $delta (i64.shl (i64.extend_i32_u (local.get $n)) (i64.const 8)))
+    (call $assume (i64.gt_u (local.get $delta) (i64.const 0)))
+    (call $assume (i64.ge_u (local.get $a) (local.get $delta)))
+    (drop (call {transfer} (local.get $from) (local.get $to)
+      (i64.or (local.get $delta) (i64.const 11))))
+    (call $assert (i32.wrap_i64 (call $auth (local.get $from))))
+    (call $assert (i64.eq (call {balance} (local.get $from)) (i64.sub (local.get $a) (local.get $delta))))
+    (call $assert (i64.eq (call {balance} (local.get $to)) (i64.add (local.get $b) (local.get $delta))))
+    (call $assert (i64.eq (call {balance} (local.get $other)) (local.get $c)))
+    (call $assert (i64.eq (call {supply}) (local.get $s)))
+  )
+"""
+    prove(jar, out, "token-transfer-original", wat, "check_transfer", transfer_rule, "SUCCESS", True)
+    prove(jar, out, "token-transfer-reachable", wat, "check_transfer", reachable_rule(transfer_rule), "FAIL")
+    prove(
+        jar, out, "token-transfer-skip-auth",
+        mutate_func(wat, transfer, f"call {auth}\n    drop", "drop"),
+        "check_transfer", transfer_rule, "FAIL",
+    )
+    prove(
+        jar, out, "token-transfer-skip-credit",
+        mutate_func(wat, move, f"call {put}\n    drop", "drop drop drop"),
+        "check_transfer", transfer_rule, "FAIL",
+    )
+
+    self_rule = f"""
+  (func (export "check_self_transfer") (param $user i64) (param $n i32)
+    (local $a i64) (local $s i64) (local $delta i64)
+    (call $assume (i64.eq (i64.and (local.get $user) (i64.const 255)) (i64.const 77)))
+    (local.set $a (call {balance} (local.get $user)))
+    (local.set $s (call {supply}))
+    (call $assume (i64.eq (i64.and (local.get $a) (i64.const 255)) (i64.const 11)))
+    (call $assume (i64.le_u (local.get $a) (i64.const 1099511627531)))
+    (local.set $delta (i64.shl (i64.extend_i32_u (local.get $n)) (i64.const 8)))
+    (call $assume (i64.gt_u (local.get $delta) (i64.const 0)))
+    (call $assume (i64.ge_u (local.get $a) (local.get $delta)))
+    (drop (call {transfer} (local.get $user) (local.get $user)
+      (i64.or (local.get $delta) (i64.const 11))))
+    (call $assert (i32.wrap_i64 (call $auth (local.get $user))))
+    (call $assert (i64.eq (call {balance} (local.get $user)) (local.get $a)))
+    (call $assert (i64.eq (call {supply}) (local.get $s)))
+  )
+"""
+    prove(jar, out, "token-self-transfer-original", wat, "check_self_transfer", self_rule, "SUCCESS")
+    prove(jar, out, "token-self-transfer-reachable", wat, "check_self_transfer", reachable_rule(self_rule), "FAIL")
+
+    burn_rule = f"""
+  (func (export "check_burn") (param $from i64) (param $other i64) (param $n i32)
+    (local $a i64) (local $b i64) (local $s i64) (local $delta i64)
+    (call $assume (i64.eq (i64.and (local.get $from) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.eq (i64.and (local.get $other) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.ne (call {obj_cmp} (local.get $from) (local.get $other)) (i64.const 0)))
+    (local.set $a (call {balance} (local.get $from)))
+    (local.set $b (call {balance} (local.get $other)))
+    (local.set $s (call {supply}))
+    (call $assume (i64.eq (i64.and (local.get $a) (i64.const 255)) (i64.const 11)))
+    (call $assume (i64.eq (i64.and (local.get $s) (i64.const 255)) (i64.const 11)))
+    (call $assume (i64.le_u (local.get $a) (i64.const 1099511627531)))
+    (call $assume (i64.le_u (local.get $s) (i64.const 1099511627531)))
+    (local.set $delta (i64.shl (i64.extend_i32_u (local.get $n)) (i64.const 8)))
+    (call $assume (i64.gt_u (local.get $delta) (i64.const 0)))
+    (call $assume (i64.ge_u (local.get $a) (local.get $delta)))
+    (call $assume (i64.ge_u (local.get $s) (local.get $delta)))
+    (drop (call {burn} (local.get $from) (i64.or (local.get $delta) (i64.const 11))))
+    (call $assert (i32.wrap_i64 (call $auth (local.get $from))))
+    (call $assert (i64.eq (call {balance} (local.get $from)) (i64.sub (local.get $a) (local.get $delta))))
+    (call $assert (i64.eq (call {balance} (local.get $other)) (local.get $b)))
+    (call $assert (i64.eq (call {supply}) (i64.sub (local.get $s) (local.get $delta))))
+  )
+"""
+    prove(jar, out, "token-burn-original", wat, "check_burn", burn_rule, "SUCCESS")
+    prove(jar, out, "token-burn-reachable", wat, "check_burn", reachable_rule(burn_rule), "FAIL")
+    prove(
+        jar, out, "token-burn-skip-auth",
+        mutate_func(wat, burn, f"call {auth}\n    drop", "drop"),
+        "check_burn", burn_rule, "FAIL",
+    )
+    prove(
+        jar, out, "token-burn-skip-supply",
+        mutate_func(wat, destroy, f"call {put}\n    drop", "drop drop drop"),
+        "check_burn", burn_rule, "FAIL",
+    )
+
+    mint_rule = f"""
+  (func (export "check_mint") (param $to i64) (param $other i64) (param $n i32)
+    (local $admin i64) (local $a i64) (local $b i64) (local $s i64) (local $delta i64)
+    (call $assume (i64.eq (i64.and (local.get $to) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.eq (i64.and (local.get $other) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.ne (call {obj_cmp} (local.get $to) (local.get $other)) (i64.const 0)))
+    (call $assume (i32.wrap_i64 (call {has_data} (i64.const {owner_key}) (i64.const 2))))
+    (local.set $admin (call {get_data} (i64.const {owner_key}) (i64.const 2)))
+    (call $assume (i64.eq (i64.and (local.get $admin) (i64.const 255)) (i64.const 77)))
+    (local.set $a (call {balance} (local.get $to)))
+    (local.set $b (call {balance} (local.get $other)))
+    (local.set $s (call {supply}))
+    (call $assume (i64.eq (i64.and (local.get $a) (i64.const 255)) (i64.const 11)))
+    (call $assume (i64.eq (i64.and (local.get $s) (i64.const 255)) (i64.const 11)))
+    (call $assume (i64.le_u (local.get $a) (i64.const 1099511627531)))
+    (call $assume (i64.le_u (local.get $s) (i64.const 1099511627531)))
+    (local.set $delta (i64.shl (i64.extend_i32_u (local.get $n)) (i64.const 8)))
+    (call $assume (i64.gt_u (local.get $delta) (i64.const 0)))
+    (drop (call {mint} (local.get $to) (i64.or (local.get $delta) (i64.const 11))))
+    (call $assert (i32.wrap_i64 (call $auth (local.get $admin))))
+    (call $assert (i64.eq (call {balance} (local.get $to)) (i64.add (local.get $a) (local.get $delta))))
+    (call $assert (i64.eq (call {balance} (local.get $other)) (local.get $b)))
+    (call $assert (i64.eq (call {supply}) (i64.add (local.get $s) (local.get $delta))))
+  )
+"""
+    prove(jar, out, "token-mint-original", wat, "check_mint", mint_rule, "SUCCESS")
+    prove(jar, out, "token-mint-reachable", wat, "check_mint", reachable_rule(mint_rule), "FAIL")
+    prove(
+        jar, out, "token-mint-skip-auth",
+        mutate_func(wat, mint, f"call {auth}\n    drop", "drop"),
+        "check_mint", mint_rule, "FAIL",
+    )
+    prove(
+        jar, out, "token-mint-skip-supply",
+        mutate_func(wat, issue, f"i64.const 2\n    call {put}\n    drop", "drop drop"),
+        "check_mint", mint_rule, "FAIL",
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("jar", type=Path)
-    parser.add_argument("--tallies", action="store_true", help="probe the full Tallies example")
+    parser.add_argument(
+        "--suite",
+        choices=("all", "counter", "tallies", "token"),
+        default="all",
+        help="contract suite to check (default: all)",
+    )
     args = parser.parse_args()
     jar = args.jar.resolve(strict=True)
     root = Path("target/sunbeam").resolve()
     root.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(dir=root))
-    source = "examples/tallies/tallies.soro" if args.tallies else "correctness/sunbeam/counter.soro"
-    release = out / "release.wasm"
-    subprocess.run(["target/debug/soro", "build", source, "--out", release], check=True)
-    raw = release.read_bytes()
-    print("Release SHA-256:", hashlib.sha256(raw).hexdigest(), flush=True)
-    wat = wasm("print", "--name-unnamed", release).decode()
-    rebuilt = wasm("parse", data=wat.encode())
-    if wasm("strip", "-d", "^name$", data=rebuilt) != raw:
-        raise ValueError("WAT round trip changed the uninstrumented release")
-    getter = 6 if args.tallies else 4
-    for name, index in [("total", getter), ("increment", getter + 1)]:
-        if f'(export "{name}" (func $#func{index}))' not in wat:
-            raise ValueError(f"unexpected export: {name}")
-    rule = RULE
-    if args.tallies:
-        rule = rule.replace("(call $#func4)", "(call $#func6 (local.get $user))")
-        rule = rule.replace("$#func5", "$#func7")
-    prove(jar, out, "original", wat, rule, "SUCCESS")
-    # An assertion that must fail if any execution reaches the end of the rule.
-    witness = rule.rstrip()[:-1] + "(call $assert (i32.const 0)))"
-    prove(jar, out, "reachable", wat, witness, "FAIL")
-    for name, old, new in [
-        ("subtract", "i64.add", "i64.sub"),
-        ("skip-auth", f"call $#func{getter - 2}\n    drop", "drop"),
-        ("skip-write", f"call $#func{getter - 1}\n    drop", "drop drop drop"),
-    ]:
-        prove(jar, out, name, replace_once(wat, old, new), rule, "FAIL")
+    if args.suite in ("all", "counter"):
+        run_counter_suite(jar, out, "counter", "correctness/sunbeam/counter.soro", False)
+    if args.suite in ("all", "tallies"):
+        run_counter_suite(jar, out, "tallies", "examples/tallies/tallies.soro", True)
+    if args.suite in ("all", "token"):
+        run_token_suite(jar, out)
 
 
 if __name__ == "__main__":
