@@ -41,6 +41,29 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn interface_checks_the_private_record_arena() {
+    let src = "contract C {
+        local struct Pair { x: u32, y: u32 }
+        pub fn value(n: u32) -> u32 { let p = Pair(x: n, y: 1); return p.x }
+    }";
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let mut wasm = soro::compile(src).unwrap();
+    soro::verification::check_interface(&source, &wasm).unwrap();
+    let offset = wasmparser::Parser::new(0)
+        .parse_all(&wasm)
+        .find_map(|section| match section.unwrap() {
+            wasmparser::Payload::GlobalSection(gs) => Some(gs.original_position() as usize),
+            _ => None,
+        })
+        .unwrap();
+    // A misaligned pointer still validates as WASM.
+    assert_eq!(&wasm[offset..offset + 4], &[0x7f, 1, 0x41, 0]);
+    wasm[offset + 3] = 1;
+    let error = soro::verification::check_interface(&source, &wasm).unwrap_err();
+    assert!(error.contains("arena global"), "{error}");
+}
+
+#[test]
 fn interface_binds_public_indices_and_schema_but_not_behavior() {
     let src = "contract Example {
         pub fn first(n: u32) -> u32 { return n }

@@ -19,6 +19,8 @@ pub(super) fn checked(ir: &crate::ir::Typed, wasm: &[u8]) -> Result<Json> {
     let mut locals = Vec::new();
     let mut exports = Vec::new();
     let mut memory = false;
+    let needs_arena = !ir.contract.local_records.is_empty();
+    let mut arena = false;
     let mut custom = 0;
     let mut boundary = 8;
     for section in Parser::new(0).parse_all(wasm) {
@@ -54,6 +56,20 @@ pub(super) fn checked(ir: &crate::ir::Typed, wasm: &[u8]) -> Result<Json> {
                 }
             }
             Payload::MemorySection(ms) if ms.count() == 1 => memory = true,
+            Payload::GlobalSection(gs) if needs_arena && memory && gs.count() == 1 => {
+                // Local records use one private, mutable i32 arena pointer.
+                let global = gs.into_iter().next().unwrap().map_err(err)?;
+                let mut init = global.init_expr.get_operators_reader();
+                if global.ty.content_type != ValType::I32
+                    || !global.ty.mutable
+                    || global.ty.shared
+                    || !matches!(init.read().map_err(err)?, wasmparser::Operator::I32Const { value } if value >= 0 && value % 8 == 0)
+                    || !matches!(init.read().map_err(err)?, wasmparser::Operator::End)
+                {
+                    return Err("invalid local record arena global".into());
+                }
+                arena = true;
+            }
             Payload::ExportSection(es) => {
                 for export in es {
                     let e = export.map_err(err)?;
@@ -68,6 +84,9 @@ pub(super) fn checked(ir: &crate::ir::Typed, wasm: &[u8]) -> Result<Json> {
             | Payload::End(_) => {}
             _ => return Err("unexpected module section".into()),
         }
+    }
+    if needs_arena && !arena {
+        return Err("missing local record arena global".into());
     }
     let c = &ir.contract;
     let mut abi = spec::definitions(c).map_err(err)?;
