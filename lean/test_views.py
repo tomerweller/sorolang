@@ -418,6 +418,13 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 preset_bytes = preset_file.read_bytes()
                 if module == "initial_lockup_period":
                     loop = bytes.fromhex("20 02 21 04 42 0b 21 05 20 04 10 11")
+                    for pos, change in [(-50, 0), (-48, 58), (-45, 1), (-43, 38), (-33, 160),
+                                        (-26, 0), (-24, 18), (-17, 193), (-15, 87), (-6, 224),
+                                        (77, 8), (83, 224), (95, 1), (97, 0), (99, 85), (107, 160),
+                                        (119, 5), (123, 143), (130, 3), (134, 0), (136, 5), (145, 193),
+                                        (159, 1), (163, 0), (173, 160), (185, 5), (189, 11), (192, 1)]:
+                        reject_image(preset_bytes, loop, pos, change, "true", "LockPreset", "24 8")
+                    reject_image(preset_bytes, b"lockup_state_preset", 0, 88, "false", "LockPreset", "24 8")
                     for pos, change in [(1, 1), (5, 13), (11, 18), (15, 5), (25, 6), (26, 88), (28, 0),
                                         (30, 4), (32, 5), (34, 7), (36, 17), (44, 203), (52, 7), (54, 5),
                                         (56, 46), (58, 6), (66, 17), (67, 125), (69, 7), (71, 1), (75, 6)]:

@@ -516,12 +516,17 @@ This argument covers a boxed first operand, not arbitrary immediate pairs.
 The private `sum` proof reads the signed `amount` field, rejects negative
 values with error 390, compares the amount to the checked room with error
 391, and checks the final addition. It relates each invocation to `f_sum`
-for every typed total, amount and packed index. This does not by itself
-certify the `preset_locks` export. A separate proof starts at the decoded
+for every typed total, amount and packed index. A separate proof starts at the decoded
 fold setup, follows the block and loop labels, and returns the accumulator
 to the caller. For lengths below `2^32` it proves that the packed index
 does not wrap and relates the result to the indexed logical fold, including
 the empty case and failures during an iteration.
+
+`preset_locks` checks the manager before querying preset completion.
+It rejects a closed preset with error 395 and a vector longer than 512
+with error 389. A successful fold writes `total_locked` and the original
+lock vector under the token and wallet key. The event follows the write,
+with the token before the wallet and the same sum in its payload.
 
 MaxBalance's `get_max_balance` checks the ten bytes of `MaxBalance` at
 the start of the module name. The lookup proof uses the reviewed key's
