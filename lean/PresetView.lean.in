@@ -41,7 +41,8 @@ def run (h : CheckedRole.Host SoroM) (a : Address) (w : Nat) : SoroM Nat := do
   enter a
   match decode wasm metadata with
   | none => h.invalid
-  | some i => WasmExecution.play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
+  | some i =>
+    WasmExecution.play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
       (trace i w) (.probe,CountImage.initial i)
 theorem composed (h : CheckedRole.Host SoroM) (a : Address) (w name vec : Nat)
     (c : Laws (source a) h w name vec) :
