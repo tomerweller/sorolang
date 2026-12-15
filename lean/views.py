@@ -93,13 +93,15 @@ def admin(soro, source, artifact, reference):
         return " ".join(f"{view}.{theorem}" for view, _ in EXPORTS.values())
 
     audit = evidence.Evidence(
-        admin, claims("finishes") + " WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper",
+        admin, claims("finishes") + " WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
+        " OnlyAdmin.transferCaller",
         claims("agrees") + " MemberView.fields SetterView.fields OnlyAdmin.agrees OnlyAdmin.sourceCall",
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
-                      "import SetterImage", "import RenounceImage", "import SoroHost", model, *bodies, audit])
+                      "import SetterImage", "import RenounceImage", "import TransferImage",
+                      "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -111,7 +113,8 @@ def prepare(soro, root):
                  "RankImage", "CountFrames", "CheckedCount", "CountImage", "GroupFrames",
                  "CheckedGroups", "GroupImage", "MemberFrames", "CheckedMember", "MemberImage",
                  "CheckedAdmin", "AdminFrames", "AdminImage", "SetterFrames", "CheckedSetter",
-                 "SetterImage", "RenounceFrames", "CheckedRenounce", "RenounceImage"):
+                 "SetterImage", "RenounceFrames", "CheckedRenounce", "RenounceImage",
+                 "TransferFrames", "TransferImage"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())

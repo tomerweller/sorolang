@@ -180,25 +180,38 @@ example : {weak} ≠ CheckedRenounce.reviewed := by decide +kernel
                              1, 16, 10, 66, 2, 16, 24, 26])
             event = bytes([224, 37, 66, 132, 128, 128, 128, 240, 1, 16, 3, 16, 10, 32, 0, 16, 10])
             compare = bytes([32, 4, 86, 173, 11, 80])
+            def reject_tail(caller, image, needle, pos, new):
+                self.assertEqual(data.count(needle), 1)
+                damaged = bytearray(data)
+                self.assertNotEqual(damaged[data.index(needle) + pos], new)
+                damaged[data.index(needle) + pos] = new
+                self.assertEqual(views.metadata(damaged), views.metadata(data))
+                check(f"""import {image}
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def bs : WasmDecode.Bytes := {list(damaged)}
+def md : WasmDecode.Bytes := {list(views.metadata(data))}
+example : (AdminImage.decode .{caller} bs md).any (AdminImage.accepts .{caller}) = true :=
+  by decide +kernel
+example : {image}.verified bs md = false := by decide +kernel
+""")
+
             for needle, pos, new in [
                 (compare, 2, 90), (compare, 3, 172),
                 (bytes([144, 251, 1, 16, 1, 0, 11]), 0, 160),
                 (deletes, 1, 2), (deletes, 17, 0), (event, 14, 1),
                 (b"admin_renounced", 0, ord("X")), (b"PendingAdmin", 0, ord("X")),
             ]:
-                self.assertEqual(data.count(needle), 1)
-                damaged = bytearray(data)
-                damaged[data.index(needle) + pos] = new
-                self.assertEqual(views.metadata(damaged), views.metadata(data))
-                check(f"""import RenounceImage
-set_option maxRecDepth 65536
-set_option maxHeartbeats 30000000
-def bs : WasmDecode.Bytes := {list(damaged)}
-def md : WasmDecode.Bytes := {list(views.metadata(data))}
-example : (AdminImage.decode .renounce bs md).any (AdminImage.accepts .renounce) = true :=
-  by decide +kernel
-example : RenounceImage.verified bs md = false := by decide +kernel
-""")
+                reject_tail("renounce", "RenounceImage", needle, pos, new)
+            # Invert the tagged-zero test, change the cancellation arity,
+            # repeat the address argument or put it in place of the old admin.
+            cancel = bytes([32, 1, 66, 4, 81, 4, 126, 32, 0, 16, 80])
+            for needle, pos, new in [
+                (cancel, 4, 82), (cancel, 10, 81),
+                (bytes([32, 0, 32, 1, 16, 81, 11, 26]), 3, 0),
+                (bytes([16, 10, 32, 2, 16, 10, 16, 11, 66, 142, 230, 174, 185]), 3, 0),
+            ]:
+                reject_tail("transfer", "TransferImage", needle, pos, new)
             self.assertEqual(proof.count(gate), 1)
             wrong = gate.replace('2001,"","admin"', '2001,"scoped","admin"')
             self.assertNotEqual(gate, wrong)
@@ -217,19 +230,7 @@ example : {swapped} ≠ CheckedSetter.reviewed := by decide +kernel
                 (b"previous_admin_role", 0, ord("X")),
                 (b"new_admin_role", 0, ord("X")),
             ]:
-                self.assertEqual(data.count(needle), 1)
-                damaged = bytearray(data)
-                damaged[data.index(needle) + pos] = new
-                self.assertEqual(views.metadata(damaged), views.metadata(data))
-                check(f"""import SetterImage
-set_option maxRecDepth 65536
-set_option maxHeartbeats 30000000
-def bs : WasmDecode.Bytes := {list(damaged)}
-def md : WasmDecode.Bytes := {list(views.metadata(data))}
-example : (AdminImage.decode .setRole bs md).any (AdminImage.accepts .setRole) = true :=
-  by decide +kernel
-example : SetterImage.verified bs md = false := by decide +kernel
-""")
+                reject_tail("setRole", "SetterImage", needle, pos, new)
             # Redirect authorization to a different unary import, change the
             # contract error, and independently corrupt the three call sites.
             grant = bytes([34, 2, 16, 2, 26, 32, 2, 11])

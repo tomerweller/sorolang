@@ -18,6 +18,25 @@ theorem sameHelper (c : Caller) :
     (image c).map Image.index = (image .renounce).map Image.index := by
   cases c <;> decide +kernel
 
+-- Only the outer caller has been interpreted here. Neither private
+-- request receives credit as a completed call.
+theorem transferImage : TransferImage.verified AdminView.wasm AdminView.metadata = true :=
+  by decide +kernel
+
+theorem transferCaller (l : WasmDecode.Locals) (a : Nat) :
+    ∃ i x, image .transfer = some i ∧
+      TransferImage.info AdminView.wasm AdminView.metadata i = some x ∧
+      rest .transfer i l 28 a = TransferFrames.requests x.cancel.marker x.nominate.marker
+        x.topic x.deadline a (l 0) (l 1) ∧ RankFrames.Ends (rest .transfer i l 28 a) := by
+  have ok := accepted .transfer
+  cases dec : image .transfer with
+  | none => simp [dec] at ok
+  | some i =>
+    obtain ⟨x,extra,run⟩ := TransferImage.resolve transferImage dec
+    refine ⟨i,x,rfl,extra,run l a,?_⟩
+    rw [run]
+    exact TransferFrames.done _ _ _ _ _ _ _
+
 def source : CheckedAdmin.Source SoroM where
   toSource := AdminView.source
   missing code := if code = errorCode .err_AdminNotSet then
