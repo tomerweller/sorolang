@@ -50,7 +50,6 @@ theorem agrees (a recipient : Address) :
     receive a recipient = f_ₘcountries_receive a recipient @RESTRICT@ := by
   rw [receive,ite_eq_left RelationView.receiveTable]
   simp [registry,entries,evaluate,f_ₘcountries_receive,state,location,chooseM,policy,reject]
-  rfl
 variable {h : RemovalRuntime.Host SoroM} {p : CheckedRole.Host SoroM}
   {o : LookupFrames.Objects} {a : Address} {v : Nat}
 structure Laws (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM)
