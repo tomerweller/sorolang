@@ -1,0 +1,350 @@
+// Upstream: https://github.com/tomerweller/pagebook/tree/557bdd1e2fb4ba24f40bae23e083f2c5acf53da0/contracts/pagebook/src/tests
+test "pagebook::matching::multi_level_take_sweeps_in_price_order" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    let recipient = env::address(4)
+    env::init(env::address(3), recipient)
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    assert create_market(base, quote, 1u64, 1u64, 1, 1000, 10, 1u64, 1000000u64) == 0
+    env::invoke_at(base, 'mint', maker, 6i128)
+    env::invoke_at(quote, 'mint', taker, 70i128)
+    let plain = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    let ioc = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: true)
+    let resting = env::tuple(true, 0u64, 0i128)
+    assert place(maker, 0, false, 10, 2u64, 10, 1u64, plain) == resting
+    let child = env::vec(base, 'transfer', env::vec(maker, self, 2i128), env::vec())
+    let args = env::vec(maker, 0, false, 10, 2u64, 10, 1u64, plain)
+    assert env::auths() == env::vec(env::vec(maker, env::vec(self, 'place', args, env::vec(child))))
+    assert place(maker, 0, false, 12, 2u64, 12, 2u64, plain) == resting
+    assert place(maker, 0, false, 14, 2u64, 14, 3u64, plain) == resting
+    let crossed = env::vec(CrossedLevel(tick: 10, open_lots: 2u64), CrossedLevel(tick: 12, open_lots: 2u64),
+        CrossedLevel(tick: 14, open_lots: 2u64))
+    let keys = env::vec(DataKey.Level(0, false, 10), DataKey.Level(0, false, 12), DataKey.Level(0, false, 14),
+        DataKey.TickWord(0, false, 0), DataKey.TickSummary(0, false), DataKey.BestTick(0, false),
+        DataKey.Level(0, true, 14), DataKey.TickWord(0, true, 0), DataKey.TickSummary(0, true), DataKey.BestTick(0, true),
+        DataKey.FeeAccrual(0, base), DataKey.FeeAccrual(0, quote))
+    assert quote_place(0, true, 14, 5u64) == QuoteResult(start_tick: 10, crossed: crossed, filled_lots: 5u64, quote_atoms: 58i128, keys: keys)
+    assert best(0, false) == 10
+    assert place(taker, 0, true, 14, 5u64, 10, 1u64, ioc) == env::tuple(false, 5u64, 58i128)
+    let events = env::events()
+    assert env::get(events, 0) == env::vec(self, env::vec('filled', 0), env::vec(false, 10, 2u64, 20i128))
+    assert env::get(events, 1) == env::vec(self, env::vec('swept', 0), env::vec(false, 10, 0))
+    assert env::get(events, 5) == env::vec(self, env::vec('top_changed', 0), env::vec(false, 10, 14))
+    assert best(0, false) == 14
+    assert level(0, false, 10) == LevelInfo(generation: 1, head_seq: 0, depth: 0, open_lots: 0u64)
+    assert env::invoke_at(quote, 'balance', taker) == 12i128
+    assert env::invoke_at(base, 'balance', taker) == 4i128
+    assert settle(maker, 0, 1u64) == env::tuple(20i128, 0i128)
+    assert settle(maker, 0, 2u64) == env::tuple(24i128, 0i128)
+    assert settle(maker, 0, 3u64) == env::tuple(14i128, 1i128)
+    env::no_auth()
+    assert collect_fees(0, base) == 1i128
+    assert collect_fees(0, base) == 0i128
+    assert env::invoke_at(base, 'balance', recipient) == 1i128
+    assert env::invoke_at(quote, 'balance', maker) == 58i128
+    assert env::invoke_at(base, 'balance', self) == 0i128
+    assert env::invoke_at(quote, 'balance', self) == 0i128
+}
+
+test "pagebook::market::admin_caps_authorization_and_ttl" {
+    env::ttl_limits(500, 100, 15000)
+    let admin = env::address(3)
+    let next = env::address(4)
+    env::init(admin, admin)
+    let denied = env::xdr("000000020000000900000006")
+    assert env::fails(set_paused(true)) == denied
+    assert env::ttl() == 499
+    keepalive()
+    assert env::ttl() == 14999
+    env::mock_auth()
+    set_admin(next)
+    assert env::auths() == env::vec(env::vec(admin, env::vec(self, 'set_admin', env::vec(next), env::vec())))
+    set_fee_recipient(next)
+    assert env::auths() == env::vec(env::vec(next, env::vec(self, 'set_fee_recipient', env::vec(next), env::vec())))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 1)
+    assert env::fails(create_market(base, base, 0u64, 0u64, 0, 0, 0, 0u64, 0u64)) == env::error(SameToken)
+    assert env::fails(create_market(base, quote, 1u64, 1u64, 1, 4194305, 0, 1u64, 1u64)) == env::error(TickOutOfBand)
+    assert env::fails(create_market(base, quote, 0u64, 1u64, 1, 20, 0, 1u64, 1u64)) == env::error(BadQuantization)
+    assert env::fails(create_market(base, quote, 1u64, 1u64, 1, 20, 0, 2u64, 1u64)) == env::error(QtyOutOfBounds)
+    assert env::fails(create_market(base, quote, 1u64, 1u64, 1, 20, 1001, 1u64, 1u64)) == env::error(FeeTooHigh)
+    assert env::fails(create_market(base, quote, 1u64, 1u64, 1, 20, 0, 1u64, 18446744073709551615u64)) == env::error(Overflow)
+    assert env::fails(create_market(base, quote, 1u64, 18446744073709551615u64, 1, 4194304, 0, 1u64, 1000000000000u64)) == env::error(Overflow)
+    assert env::fails(create_market(base, quote, 1u64, 1u64, 1, 20, 0, 1u64, 10u64)) == env::error(TokenNotAuthorized)
+    env::invoke_at(quote, 'set_authorized', self, true)
+    assert create_market(base, quote, 1u64, 1u64, 1, 20, 0, 1u64, 10u64) == 0
+    assert env::ttl('Persistent', DataKey.Market(0)) == 499
+    assert env::fails(set_market_caps(0, 0, 0, 1u64, 10u64, 64)) == env::error(BadQuantization)
+    assert env::fails(set_market_caps(0, 1, 0, 1u64, 10u64, 129)) == env::error(QtyOutOfBounds)
+    set_market_caps(0, 1, 1000, 2u64, 10u64, 128)
+    assert env::fails(set_market_caps(0, 1, 0, 1u64, 10u64, 64)) == env::error(QtyOutOfBounds)
+    assert env::fails(quote_place(0, true, 20, 1u64)) == env::error(TickOutOfBand)
+    assert env::fails(quote_place(0, true, 19, 1u64)) == env::error(QtyOutOfBounds)
+    assert env::fails(collect_fees(0, admin)) == env::error(UnknownMarket)
+    assert env::fails(quote_place(1, true, 1, 2u64)) == env::error(UnknownMarket)
+    assert best(1, true) == unit
+    assert level(1, false, 123) == LevelInfo(generation: 0, head_seq: 0, depth: 0, open_lots: 0u64)
+}
+
+test "pagebook::book::fifo_tombstones_and_paused_exit" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    create_market(base, quote, 10u64, 3u64, 1, 100, 0, 1u64, 100u64)
+    env::invoke_at(base, 'mint', maker, 120i128)
+    env::invoke_at(quote, 'mint', taker, 120i128)
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    place(maker, 0, false, 5, 4u64, 5, 1u64, f)
+    place(maker, 0, false, 5, 4u64, 5, 2u64, f)
+    place(maker, 0, false, 5, 4u64, 5, 3u64, f)
+    assert env::fails(place(maker, 0, false, 5, 4u64, 5, 3u64, f)) == env::error(OrderExists)
+    assert env::fails(settle(taker, 0, 2u64)) == env::error(UnknownOrder)
+    env::no_auth()
+    assert env::fails(settle(maker, 0, 2u64)) == env::xdr("000000020000000900000006")
+    env::mock_auth()
+    assert settle(maker, 0, 2u64) == env::tuple(0i128, 40i128)
+    assert place(taker, 0, true, 5, 6u64, 5, 1u64, f) == env::tuple(false, 6u64, 90i128)
+    assert level(0, false, 5) == LevelInfo(generation: 0, head_seq: 2, depth: 3, open_lots: 2u64)
+    assert order(0, maker, 3u64) == OrderInfo(is_bid: false, tick: 5, generation: 0, seq: 2,
+        qty_lots: 4u64, filled_lots: 2u64, refund_lots: 2u64)
+    set_paused(true)
+    assert env::fails(place(taker, 0, true, 5, 2u64, 5, 2u64, f)) == env::error(Paused)
+    assert env::fails(route(taker, env::vec())) == env::error(Paused)
+    assert env::fails(replace(maker, 0, 1u64, false, 6, 1u64)) == env::error(Paused)
+    assert settle(maker, 0, 1u64) == env::tuple(60i128, 0i128)
+    assert settle(maker, 0, 3u64) == env::tuple(30i128, 20i128)
+    assert env::fails(settle(maker, 0, 3u64)) == env::error(UnknownOrder)
+    assert env::invoke_at(base, 'balance', maker) == 60i128
+    assert env::invoke_at(base, 'balance', taker) == 60i128
+    assert env::invoke_at(quote, 'balance', maker) == 90i128
+    assert env::invoke_at(quote, 'balance', taker) == 30i128
+    set_paused(false)
+    place(maker, 0, false, 5, 1u64, 5, 1u64, f)
+    assert level(0, false, 5) == LevelInfo(generation: 1, head_seq: 0, depth: 1, open_lots: 1u64)
+}
+
+test "pagebook::route::chained_route_needs_no_intermediate_balance" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    for i in 2 { assert create_market(base, quote, 1u64, 1u64, 1, 1000, 10, 1u64, 100u64) == i }
+    env::invoke_at(base, 'mint', maker, 4i128)
+    env::invoke_at(quote, 'mint', maker, 36i128)
+    env::invoke_at(quote, 'mint', taker, 40i128)
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    let ioc = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: true)
+    place(maker, 0, false, 10, 4u64, 10, 1u64, f)
+    place(maker, 1, true, 12, 3u64, 12, 2u64, f)
+    let buy = PlaceLeg(market: 0, is_bid: true, limit_tick: 10, qty_lots: 4u64, start_tick: 10, nonce: 1u64, flags: ioc)
+    let sell = PlaceLeg(market: 1, is_bid: false, limit_tick: 12, qty_lots: 3u64, start_tick: 12, nonce: 2u64, flags: ioc)
+    let kill = PlaceFlags(post_only: false, fill_or_kill: true, no_rest: false)
+    let bad = PlaceLeg(market: 1, is_bid: false, limit_tick: 12, qty_lots: 4u64, start_tick: 12, nonce: 2u64, flags: kill)
+    assert env::fails(route(taker, env::vec(buy, bad))) == env::error(Unfilled)
+    assert best(0, false) == 10
+    assert collect_fees(0, base) == 0i128
+    assert env::fails(route(taker, env::vec(buy, buy, buy, buy, buy))) == env::error(TooManyLegs)
+    assert route(taker, env::vec(buy, sell)) == env::vec(env::tuple(false, 4u64, 40i128), env::tuple(false, 3u64, 36i128))
+    assert env::invoke_at(base, 'balance', taker) == 0i128
+    assert env::invoke_at(quote, 'balance', taker) == 35i128
+    assert settle(maker, 1, 2u64) == env::tuple(3i128, 0i128)
+    assert settle(maker, 0, 1u64) == env::tuple(40i128, 0i128)
+    assert collect_fees(1, quote) == 1i128
+    assert collect_fees(0, base) == 1i128
+    assert env::invoke_at(base, 'balance', self) == 0i128
+    assert env::invoke_at(quote, 'balance', self) == 0i128
+}
+
+test "pagebook::route::shared_budget_and_self_trade" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    for i in 2 { create_market(base, quote, 1u64, 1u64, 1, 1000, 0, 1u64, 100u64) }
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    let buy = PlaceLeg(market: 0, is_bid: true, limit_tick: 13, qty_lots: 2u64, start_tick: 10, nonce: 1u64, flags: f)
+    let sell = PlaceLeg(market: 0, is_bid: false, limit_tick: 13, qty_lots: 2u64, start_tick: 13, nonce: 2u64, flags: f)
+    assert env::fails(route(taker, env::vec(buy, sell))) == env::error(SelfTrade)
+    assert best(0, true) == unit
+    assert route(taker, env::vec()) == env::vec()
+    env::invoke_at(base, 'mint', maker, 3i128)
+    env::invoke_at(quote, 'mint', taker, 52i128)
+    place(maker, 0, false, 10, 1u64, 10, 1u64, f)
+    place(maker, 0, false, 11, 1u64, 11, 2u64, f)
+    place(maker, 1, false, 12, 1u64, 12, 1u64, f)
+    // The last market clamps the budget before the first leg executes.
+    set_market_caps(1, 1, 0, 1u64, 100u64, 64)
+    let other = PlaceLeg(market: 1, is_bid: true, limit_tick: 13, qty_lots: 2u64, start_tick: 10, nonce: 2u64, flags: f)
+    let legs = env::vec(buy, other)
+    assert route(taker, legs) == env::vec(env::tuple(false, 1u64, 10i128), env::tuple(false, 0u64, 0i128))
+    let child = env::vec(quote, 'transfer', env::vec(taker, self, 52i128), env::vec())
+    assert env::auths() == env::vec(env::vec(taker, env::vec(self, 'route', env::vec(taker, legs), env::vec(child))))
+    assert best(0, false) == 11
+    assert best(1, false) == 12
+    assert best(1, true) == unit
+    assert env::invoke_at(quote, 'balance', taker) == 42i128
+}
+
+test "pagebook::route::replace_batch_rollback_and_reuse" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    create_market(base, quote, 1u64, 1u64, 1, 1000, 0, 1u64, 100u64)
+    env::invoke_at(base, 'mint', maker, 6i128)
+    env::invoke_at(quote, 'mint', taker, 100i128)
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    place(maker, 0, false, 10, 4u64, 10, 1u64, f)
+    place(maker, 0, false, 20, 2u64, 20, 2u64, f)
+    place(taker, 0, true, 10, 2u64, 10, 1u64, f)
+    place(taker, 0, true, 8, 2u64, 8, 2u64, f)
+    let a = ReplaceItem(nonce: 1u64, is_bid: false, tick: 14, qty_lots: 2u64)
+    let b = ReplaceItem(nonce: 2u64, is_bid: false, tick: 14, qty_lots: 2u64)
+    let bad = ReplaceItem(nonce: 2u64, is_bid: false, tick: 8, qty_lots: 2u64)
+    assert env::fails(replace_batch(maker, 0, env::collect(41, i, a))) == env::error(BatchTooLarge)
+    assert env::fails(replace_batch(maker, 0, env::vec(bad, b))) == env::error(OrderExists)
+    assert env::fails(replace_batch(maker, 0, env::vec(a, bad))) == env::error(Crossed)
+    assert level(0, false, 14) == LevelInfo(generation: 0, head_seq: 0, depth: 0, open_lots: 0u64)
+    assert replace_batch(maker, 0, env::vec(a, b)) == env::vec(env::tuple(20i128, 2i128), env::tuple(0i128, 2i128))
+    assert env::invoke_at(base, 'balance', maker) == 0i128
+    assert env::invoke_at(quote, 'balance', maker) == 20i128
+    assert level(0, false, 14) == LevelInfo(generation: 0, head_seq: 0, depth: 2, open_lots: 4u64)
+    assert replace(maker, 0, 1u64, true, 9, 2u64) == env::tuple(0i128, 2i128)
+    assert env::invoke_at(quote, 'balance', maker) == 2i128
+    assert settle(maker, 0, 1u64) == env::tuple(0i128, 18i128)
+    assert settle(maker, 0, 2u64) == env::tuple(0i128, 2i128)
+}
+
+test "pagebook::matching::stale_best_skipped_liquidity_and_dust" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    create_market(base, quote, 1u64, 1u64, 1, 1000, 0, 2u64, 100u64)
+    env::invoke_at(base, 'mint', maker, 10i128)
+    env::invoke_at(quote, 'mint', taker, 500i128)
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    let post = PlaceFlags(post_only: true, fill_or_kill: false, no_rest: false)
+    assert env::fails(place(maker, 0, false, 10, 2u64, 0, 1u64, f)) == env::error(BadStartTick)
+    place(maker, 0, false, 10, 2u64, 10, 1u64, f)
+    place(maker, 0, false, 20, 2u64, 20, 2u64, f)
+    place(maker, 0, false, 40, 3u64, 40, 3u64, f)
+    settle(maker, 0, 1u64)
+    assert best(0, false) == 10
+    assert env::fails(place(taker, 0, true, 15, 5u64, 10, 1u64, post)) == env::error(Crossed)
+    assert place(taker, 0, true, 15, 5u64, 10, 1u64, f) == env::tuple(true, 0u64, 0i128)
+    assert best(0, false) == 20
+    assert place(taker, 0, true, 50, 5u64, 30, 2u64, f) == env::tuple(false, 3u64, 120i128)
+    assert best(0, false) == 20
+    assert best(0, true) == 15
+    assert place(taker, 0, true, 20, 3u64, 20, 1u64, f) == env::tuple(false, 2u64, 40i128)
+    assert best(0, true) == 15
+    assert settle(taker, 0, 1u64) == env::tuple(0i128, 75i128)
+    assert env::invoke_at(quote, 'balance', taker) == 340i128
+}
+
+test "pagebook::matching::sparse_word_frontiers_in_both_directions" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    create_market(base, quote, 1u64, 1u64, 1, 4194304, 0, 1u64, 100u64)
+    env::invoke_at(base, 'mint', maker, 3i128)
+    env::invoke_at(quote, 'mint', taker, 20000000i128)
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    let ioc = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: true)
+    place(maker, 0, false, 2047, 1u64, 2047, 1u64, f)
+    place(maker, 0, false, 4194303, 1u64, 4194303, 2u64, f)
+    place(maker, 0, false, 4193000, 1u64, 4193000, 3u64, f)
+    assert place(taker, 0, true, 2047, 2u64, 2047, 1u64, ioc) == env::tuple(false, 1u64, 2047i128)
+    assert best(0, false) == 4192256
+    assert place(taker, 0, true, 4194303, 2u64, 4192256, 1u64, f) == env::tuple(false, 2u64, 8387303i128)
+    assert best(0, false) == unit
+    place(taker, 0, true, 4192256, 1u64, 4192256, 1u64, f)
+    place(taker, 0, true, 1703, 1u64, 1703, 2u64, f)
+    place(taker, 0, true, 1, 1u64, 1, 3u64, f)
+    env::invoke_at(base, 'mint', maker, 3i128)
+    assert place(maker, 0, false, 4192256, 1u64, 4192256, 4u64, f) == env::tuple(false, 1u64, 4192256i128)
+    assert best(0, true) == 2047
+    assert place(maker, 0, false, 1, 2u64, 2047, 4u64, f) == env::tuple(false, 2u64, 1704i128)
+    assert best(0, true) == unit
+}
+
+test "pagebook::depth::full_queue_and_generation_isolation" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    create_market(base, quote, 1u64, 1u64, 1, 1000, 0, 1u64, 1000u64)
+    env::invoke_at(base, 'mint', maker, 260i128)
+    env::invoke_at(quote, 'mint', taker, 3000i128)
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    let nonces = env::vec(
+        0u64, 1u64, 2u64, 3u64, 4u64, 5u64, 6u64, 7u64, 8u64, 9u64, 10u64, 11u64, 12u64, 13u64, 14u64, 15u64,
+        16u64, 17u64, 18u64, 19u64, 20u64, 21u64, 22u64, 23u64, 24u64, 25u64, 26u64, 27u64, 28u64, 29u64, 30u64, 31u64,
+        32u64, 33u64, 34u64, 35u64, 36u64, 37u64, 38u64, 39u64, 40u64, 41u64, 42u64, 43u64, 44u64, 45u64, 46u64, 47u64,
+        48u64, 49u64, 50u64, 51u64, 52u64, 53u64, 54u64, 55u64, 56u64, 57u64, 58u64, 59u64, 60u64, 61u64, 62u64, 63u64)
+    for i in 64 { place(maker, 0, false, 10, 2u64, 10, env::get(nonces, i), f) }
+    assert env::fails(place(maker, 0, false, 10, 2u64, 10, 64u64, f)) == env::error(LevelFull)
+    settle(maker, 0, 40u64)
+    assert env::fails(place(maker, 0, false, 10, 2u64, 10, 64u64, f)) == env::error(LevelFull)
+    set_market_caps(0, 32, 0, 1u64, 1000u64, 128)
+    let second = env::address(5)
+    env::invoke_at(base, 'mint', second, 128i128)
+    for i in 64 { place(second, 0, false, 10, 2u64, 10, env::get(nonces, i), f) }
+    assert place(taker, 0, true, 10, 253u64, 10, 1u64, f) == env::tuple(false, 253u64, 2530i128)
+    assert level(0, false, 10) == LevelInfo(generation: 0, head_seq: 127, depth: 128, open_lots: 1u64)
+    assert place(taker, 0, true, 10, 1u64, 10, 1u64, f) == env::tuple(false, 1u64, 10i128)
+    place(maker, 0, false, 10, 4u64, 10, 64u64, f)
+    assert settle(maker, 0, 0u64) == env::tuple(20i128, 0i128)
+    assert settle(second, 0, 63u64) == env::tuple(20i128, 0i128)
+    assert level(0, false, 10) == LevelInfo(generation: 1, head_seq: 0, depth: 1, open_lots: 4u64)
+}
+
+test "pagebook::matching::take_and_rest_then_partial_bid_settlement" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    create_market(base, quote, 100u64, 10u64, 1, 1000, 25, 1u64, 100u64)
+    env::invoke_at(base, 'mint', maker, 600i128)
+    env::invoke_at(quote, 'mint', taker, 960i128)
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    place(maker, 0, false, 10, 2u64, 10, 1u64, f)
+    // A failing SAC transfer must roll back the sweep, rest and accrued fee.
+    env::fails(place(taker, 0, true, 12, 9u64, 10, 2u64, f))
+    assert best(0, true) == unit
+    assert level(0, false, 10) == LevelInfo(generation: 0, head_seq: 0, depth: 1, open_lots: 2u64)
+    assert collect_fees(0, base) == 0i128
+    assert place(taker, 0, true, 12, 8u64, 10, 2u64, f) == env::tuple(true, 2u64, 200i128)
+    assert env::invoke_at(quote, 'balance', taker) == 40i128
+    assert place(maker, 0, false, 11, 4u64, 12, 3u64, f) == env::tuple(false, 4u64, 480i128)
+    assert settle(taker, 0, 2u64) == env::tuple(400i128, 240i128)
+    assert settle(maker, 0, 1u64) == env::tuple(200i128, 0i128)
+    assert env::invoke_at(base, 'balance', taker) == 599i128
+    assert env::invoke_at(quote, 'balance', taker) == 280i128
+    assert env::invoke_at(quote, 'balance', maker) == 678i128
+    assert collect_fees(0, base) == 1i128
+    assert collect_fees(0, quote) == 2i128
+    assert env::invoke_at(base, 'balance', self) == 0i128
+    assert env::invoke_at(quote, 'balance', self) == 0i128
+}

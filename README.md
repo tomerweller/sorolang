@@ -81,6 +81,7 @@ Run `cargo test --locked --test upstream` to execute the [imported cases](confor
 | Task | Source |
 | --- | --- |
 | Authorize both sides of a trade | [Atomic swap](examples/swap/swap.soro) |
+| Match limit orders and settle maker balances | [PageBook order book](examples/pagebook/) |
 | Add a pause policy to a token | [Fungible token](examples/token/token.soro) · [Pausable token](examples/harbor/harbor.soro) |
 | [Compose contracts](https://tomerweller.com/sorolang/composition/) | [Allowlisted voting token](examples/composition/governance.soro) · [Capped token with minter roles](examples/composition/capped.soro) |
 | Manage liquidity and lending | [Liquidity pool](examples/liquidity_pool/liquidity_pool.soro) · [Blend lending contracts](examples/blend/) |

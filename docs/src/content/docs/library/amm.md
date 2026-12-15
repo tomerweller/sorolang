@@ -1,6 +1,20 @@
 ---
-title: Automated market makers
+title: Order books and automated market makers
 ---
+
+## PageBook
+
+The [PageBook example](https://github.com/tomerweller/sorolang/tree/main/examples/pagebook)
+matches limit orders by price and then by position in a queue. A taker can
+call `quote_place` to get a starting tick and the ledger keys for a proposed
+trade. `place` pays the taker immediately. Makers call `settle` to receive
+proceeds and reclaim any unfilled escrow, even while trading is paused.
+
+Run `soro test examples/pagebook/pagebook.soro` for trades against Stellar
+asset contracts, including a two-market route that spends the first leg's
+proceeds on the second leg.
+
+## Automated market makers
 
 The Soroswap and Aquarius examples use source fragments to share pool math,
 token accounting and permissions. These fragments depend on declarations in

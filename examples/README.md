@@ -16,7 +16,11 @@ For properties beyond a fixed set of inputs, put a `name.spec.lean` proof
 beside the source, as in [Swap](swap/swap.spec.lean). Run `python3 lean/check.py`
 with [Lean installed](../lean/README.md#run-the-checks) to discover and check proofs.
 
-## Automated market makers
+## Exchanges
+
+[PageBook](pagebook/) is a central limit order book. Start with its
+[tests](pagebook/pagebook.test.soro) to see how to quote a trade, cross FIFO
+queues, settle makers and route between markets using Stellar asset contracts.
 
 The [Soroswap router](soroswap/router.soro) uses a factory to create pairs
 and route trades. The [Aquarius router](aquarius/liquidity_pool_router.soro)
