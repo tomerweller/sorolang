@@ -297,6 +297,25 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
 }
 
 pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if !f.view && f.output == "i128" {
+        let slot = match f.name.as_str() {
+            "get_supply_count" => "counts",
+            "get_supply_limit" => "limits",
+            _ => return None,
+        };
+        let cell = ir.contract.storage.get(slot)?;
+        if cell.indices != ["Address"] || cell.ty != "i128" {
+            return None;
+        }
+        return Some(format!(
+            "(⟨({},{},{}),{},{}⟩ : SupplyRead.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            cell.class,
+            quoted(&cell.key)
+        ));
+    }
     if f.name == "mark_preset_completed" && !f.view && f.output == "void" {
         let c = &ir.contract;
         let cell = c.storage.get("finalized")?;

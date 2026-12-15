@@ -388,6 +388,14 @@ that scratch writes preserve the `Compliance` literal between requests.
 The source table distinguishes local storage from imported country
 policy storage. Both implementations use the same host laws.
 
+SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
+11-byte key at the decoded offset, including the `SupplyLimit` prefix of
+the module name. Both rebuild the key for conditional renewal and probe
+again before fetching. Absence returns signed zero (word 11). A fetched
+value must have an immediate or boxed i128 tag. The host model supplies
+boxed handles; the result relation checks the signed range and uses the
+exact immediate encoding for small integers.
+
 SupplyLimit's `on_transfer` returns unit without host calls. The checked
 entry has an empty body. Decoded execution checks both snapshot tags,
 the immediate or boxed amount, the transfer-kind vector and the token

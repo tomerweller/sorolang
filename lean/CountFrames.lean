@@ -18,10 +18,11 @@ theorem literal_run (link : is[idx]? = some fromBytes) (f ptr len : Nat)
       .request fromBytes [pack ptr,pack len] fun w => run is f tail [w] l :=
   CheckedView.call link f tail [pack len,pack ptr] l rfl
 
-def probeAt (p : Links) (ptr idx j : Nat) := literal ptr 17 idx ++
+def probeAt (p : Links) (ptr idx j : Nat) (len : Nat := 17) := literal ptr len idx ++
   [(32,0),(16,p.helper),(34,j),(66,1),(16,p.has),(167,0)]
-def extendAt (p : Links) (ptr idx : Nat) := literal ptr 17 idx ++
-  [(32,0),(16,p.helper),(66,1),(66,pack 1537920),(66,pack 1555200),(16,p.extend),(26,0)]
+def extendAt (p : Links) (ptr idx : Nat) (len : Nat := 17)
+    (threshold : Nat := 1537920) (target : Nat := 1555200) := literal ptr len idx ++
+  [(32,0),(16,p.helper),(66,1),(66,pack threshold),(66,pack target),(16,p.extend),(26,0)]
 def finalRead (p : Links) (ptr idx : Nat) := probeAt p ptr idx 3 ++
   ([(4,126),(32,3),(66,1),(16,p.get)] ++ word ++ [(5,0),(66,4),(11,0)])
 def caller (p : Links) (ptr idx : Nat) : Ops :=
@@ -37,9 +38,9 @@ def count (ptr r : Nat) := longKey ptr 17 r fun k =>
       .request ttl [v,1,pack 1537920,pack 1555200] fun _ => finish ptr r
 
 theorem probeAt_run (h : Linked is p) (link : is[idx]? = some fromBytes)
-    (f ptr j : Nat) (tail : Ops) (l : Locals) :
-    run is (f+9) (probeAt p ptr idx j ++ tail) [] l =
-      longKey ptr 17 (l 0) fun k => .request hasKey [k,1] fun b =>
+    (f ptr j : Nat) (tail : Ops) (l : Locals) (len : Nat := 17) :
+    run is (f+9) (probeAt p ptr idx j len ++ tail) [] l =
+      longKey ptr len (l 0) fun k => .request hasKey [k,1] fun b =>
         run is f tail [b%2^32] (update l j k) := by
   rw [probeAt,List.append_assoc,literal_run link (f+6)]
   unfold longKey
@@ -52,9 +53,10 @@ theorem probeAt_run (h : Linked is p) (link : is[idx]? = some fromBytes)
   exact CheckedView.call h.2.1 (f+1) ((167,0)::tail) [1,k] (update l j k) rfl
 
 theorem extendAt_run (h : Linked is p) (link : is[idx]? = some fromBytes)
-    (f ptr : Nat) (tail : Ops) (l : Locals) :
-    run is (f+10) (extendAt p ptr idx ++ tail) [] l =
-      longKey ptr 17 (l 0) fun k => .request ttl [k,1,pack 1537920,pack 1555200] fun _ =>
+    (f ptr : Nat) (tail : Ops) (l : Locals) (len : Nat := 17)
+    (threshold : Nat := 1537920) (target : Nat := 1555200) :
+    run is (f+10) (extendAt p ptr idx len threshold target ++ tail) [] l =
+      longKey ptr len (l 0) fun k => .request ttl [k,1,pack threshold,pack target] fun _ =>
         run is f tail [] l := by
   rw [extendAt,List.append_assoc,literal_run link (f+7)]
   unfold longKey
@@ -64,7 +66,7 @@ theorem extendAt_run (h : Linked is p) (link : is[idx]? = some fromBytes)
   rw [RankFrames.load is (f+6),CheckedView.call h.1 (f+5) _ _ _ rfl]
   apply congrArg (Trace.request _ _)
   funext k
-  exact CheckedView.call h.2.2.2 (f+1) ((26,0)::tail) [pack 1555200,pack 1537920,1,k] l rfl
+  exact CheckedView.call h.2.2.2 (f+1) ((26,0)::tail) [pack target,pack threshold,1,k] l rfl
 
 theorem choose (is : List Import) (f i b : Nat) (l : Locals) :
     run is (f+3) ([(4,126),(32,3),(66,1),(16,i)] ++ word ++ [(5,0),(66,4),(11,0)]) [b] l =

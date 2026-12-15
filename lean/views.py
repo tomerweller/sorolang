@@ -111,6 +111,8 @@ def selected(checked):
             entries["mark_preset_completed"] = ("PresetMarkView", "@MARK@")
         if {"get_supply_count", "get_supply_limit"} <= public:
             entries["on_transfer"] = ("EmptyTransferView", "@EMPTY_TRANSFER@")
+            entries["get_supply_count"] = ("SupplyCountView", "@SUPPLY@")
+            entries["get_supply_limit"] = ("SupplyLimitView", "@SUPPLY@")
         if public & {"is_user_allowed", "get_time_transfer_limits"}:
             entries["on_created"] = ("CreatedView", "@HOOK@")
         if "on_created" in entries or public & {"is_country_allowed", "is_country_restricted"}:
@@ -185,6 +187,11 @@ def admin(soro, source, artifact, checked):
                         .replace("@VIEW@", view).replace("@FN@", name)
                         .replace("@ADD@", str(adding).lower())
                         .replace("@EFFECT@", "add" if adding else "erase_listing"))
+        elif marker == "@SUPPLY@":
+            field = name.removeprefix("get_supply_")
+            template = (Path("lean/SupplyView.lean.in").read_text()
+                        .replace("@VIEW@", view).replace("@FN@", name)
+                        .replace("@FIELD@", field + "s").replace("@KEY@", "Supply" + field.title()))
         elif marker == "@HOOK@":
             template = (Path("lean/EmptyHookView.lean.in").read_text()
                         .replace("@VIEW@", view).replace("@FN@", name))
@@ -229,7 +236,8 @@ def admin(soro, source, artifact, checked):
         + (" ManagerGateView.code" if {"set_identity_registry_storage", "mark_preset_completed"} & exports.keys() else "")
         + (" RegistryView.table" if "set_identity_registry_storage" in exports else "")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
-        + (" EmptyTransferView.table" if exports.get("on_transfer") == ("EmptyTransferView", "@EMPTY_TRANSFER@") else "")
+        + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
+           if "get_supply_count" in exports else "")
         + (" AssetView.codes MintView.table ClawbackView.table SetAuthorizedView.table"
            " AssetAdminView.table AssetAdminView.code AssetInitView.table AssetInitView.code"
            if "set_authorized" in exports else "")
@@ -261,7 +269,8 @@ def admin(soro, source, artifact, checked):
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
-                      "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SoroHost",
+                      "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
+                      "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -286,7 +295,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "AddressFold", "ScopedBatch", "UnionTag", "TransferKind", "TransferMatch",
                  "TransferFields", "TransferCases", "TransferDispatch", "TransferHook",
                  "AssetCall", "AssetRuntime", "AssetAdmin", "AssetInit", "RegistryWrite", "RegistryRuntime",
-                 "PresetRead", "PresetMark", "EmptyTransfer")
+                 "PresetRead", "PresetMark", "EmptyTransfer", "SignedLimbs", "SupplyRead")
 
 
 def whole(soro, source, artifact):

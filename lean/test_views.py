@@ -417,6 +417,30 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "supply_limit":
+                    for field, pointer, literal in [
+                            ("count", "84 80 80 80 b0 03", b"SupplyCountPresetCompleted"),
+                            ("limit", "04", b"SupplyLimitModuleCompliance")]:
+                        fn = "get_supply_" + field
+                        key = "Supply" + field.title()
+                        tail = bytes.fromhex(f"42 {pointer} 42 84 80 80 80 b0 01 10 03 20 00 10 4b 22 02")
+                        anchor = len(tail) - 2
+                        args = ("true", "SupplyRead", f'"{fn}"', f'"{key}".toUTF8.toList')
+                        reject_image(preset_bytes, literal, 0, ord("R"), *args)
+                        # Relative to the second probe's local.tee; both literals have
+                        # length 11 but their packed pointers use different LEB widths.
+                        for pos, change in [(-31, 177), (-22, 161), (-3, 1), (3, 0), (5, 6),
+                                            (10, 1), (14, 5), (24, 12), (29, 198), (41, 2)]:
+                            offset = pos + anchor - (5 if field == "count" and pos < -20 else 0)
+                            reject_image(preset_bytes, tail, offset, change, *args)
+                        projection = subprocess.check_output(
+                            [soro, "emit-lean", preset, "--checked-export", fn], text=True)
+                        for old, new in [(key, "Other"), ("#" + field + "s", "#other"),
+                                         ("501120", "1"), ("518400", "2"), ("0i128", "1i128")]:
+                            wrong = projection.replace(old, new, 1)
+                            self.assertNotEqual(wrong, projection)
+                            check(f"""import SupplyRead
+example : {wrong} ≠ SupplyRead.reviewed "{fn}" "{field}s" "{key}" := by decide +kernel
+""")
                     guards = bytes.fromhex("20 00 42 ff 01 83 42 cc 00 52 04 40 00 0b 20 01 42 ff 01 83 42 cc 00")
                     self.assertEqual(preset_bytes.count(guards), 1)
                     start = preset_bytes.index(guards)

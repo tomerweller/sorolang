@@ -1,0 +1,62 @@
+namespace @VIEW@
+open Soro @MODEL@ SupplyRead
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : Entry := @SUPPLY@
+def text := "@KEY@".toUTF8.toList
+theorem table : entry = reviewed "@FN@" "@FIELD@" "@KEY@" := by decide +kernel
+theorem image : (decode "@FN@" wasm metadata).any (accepts text) = true := by decide +kernel
+def enter (a : Address) : SoroM Unit := modify fun s => {s with
+  entry := "@FN@", scope := [.text "Address" a], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def source (a : Address) : Source SoroM where
+  present := do
+    let v ← storageRead (.mk 1 "@KEY@" [.text "Address" a])
+      (fun s => (s.s_@FIELD@ a).map fun _ => ()) true (some fun _ => some ())
+    return v.isSome
+  renew := @MODEL@.renew (.mk 1 "@KEY@" [.text "Address" a]) 501120 518400
+  read := storageRead (.mk 1 "@KEY@" [.text "Address" a]) (fun s => s.s_@FIELD@ a)
+    false (some fun raw => match raw with
+      | .number "i128" n => if inRange 128 true n then some n else none
+      | _ => none)
+def body (a : Address) : SoroM Int :=
+  if entry = reviewed "@FN@" "@FIELD@" "@KEY@" then eval (source a) else throw .decode
+theorem local_eq (a : Address) : body a = f_@FN@ a := by
+  simp [body,table,eval,source,f_@FN@]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> simp [chooseM] <;> congr 1 <;> funext w <;> cases w <;> simp [readM]
+def action (a : Address) : SoroM Int := do enter a; body a
+theorem agrees (a : Address) : action a = entry_@FN@ a := by
+  rw [action,local_eq]
+  rfl
+theorem finishes (a : Nat) (ha : a &&& 255 = 77) :
+    ∃ i, decode "@FN@" wasm metadata = some i ∧
+      CheckedCount.KeyReady 11 text i.helper i.ptr (CountImage.initial i) ∧
+      RankFrames.Ends (trace i a) := by
+  have ok := image
+  cases dec : decode "@FN@" wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok a ha
+    exact ⟨i,rfl,ready,eq.symm ▸ ends _ _⟩
+def run (h : Host SoroM) (a : Address) (w : Nat) : SoroM Nat := do
+  enter a
+  match decode "@FN@" wasm metadata with
+  | none => h.invalid
+  | some i =>
+    WasmExecution.play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
+      (trace i w) (.probe,CountImage.initial i)
+theorem composed (h : Host SoroM) (a : Address) (w name vec : Nat) (enc : Int → Nat)
+    (c : Laws (source a) h text w name vec enc (throw .decode)) :
+    run h a w = (do result (throw .decode) enc (← entry_@FN@ a)) := by
+  have ok := image
+  cases dec : decode "@FN@" wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok w c.tag
+    simp only [run,dec,eq,agreement c ready,← agrees,action,body,table,↓reduceIte,bind_assoc]
+end @VIEW@
