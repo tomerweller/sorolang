@@ -388,6 +388,14 @@ that scratch writes preserve the `Compliance` literal between requests.
 The source table distinguishes local storage from imported country
 policy storage. Both implementations use the same host laws.
 
+`set_identity_registry_storage` checks the operator’s manager membership
+and authorization before writing the registry address at `[Registry, token]`.
+MaxBalance and TimeTransfersLimits write directly. Both country modules
+call a private setter, whose decoded body is executed with the forwarded
+arguments. The same proof checks the memory-backed key builder in both
+forms. The host laws relate the resulting vector and persistent write to
+the checked source, including failure of the write.
+
 `set_compliance_address` runs the decoded `get_admin` body without
 replacing the setter’s authorization scope. A missing administrator
 raises `AdminNotSet` (2001). On a hit, authorization of the returned

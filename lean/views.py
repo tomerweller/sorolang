@@ -104,6 +104,8 @@ def selected(checked):
         entries["name"] = ("LiteralView", "@LITERAL@")
         entries["get_compliance_address"] = ("ControllerView", "@CONTROLLER@")
         entries["set_compliance_address"] = ("ControllerWriteView", "@WRITE_CONTROLLER@")
+        if "set_identity_registry_storage" in public:
+            entries["set_identity_registry_storage"] = ("RegistryView", "@REGISTRY@")
         if public & {"is_user_allowed", "get_time_transfer_limits"}:
             entries["on_created"] = ("CreatedView", "@HOOK@")
         if "on_created" in entries or public & {"is_country_allowed", "is_country_restricted"}:
@@ -134,6 +136,10 @@ def admin(soro, source, artifact, checked):
         for name in exports
     }
     for name, (view, marker) in exports.items():
+        if view in ("MintView", "RegistryView"):
+            bodies.append(Path("lean/ManagerGateView.lean.in").read_text()
+                          .replace("@MODEL@", namespace)
+                          .replace("@AUTH_FN@", "f_manager_auth" if view == "MintView" else "f_authorize"))
         if marker == "@ASSET@":
             if name == "mint":
                 bodies.append(Path("lean/AssetView.lean.in").read_text().replace("@MODEL@", namespace))
@@ -187,6 +193,10 @@ def admin(soro, source, artifact, checked):
             bodies.append(only_admin(model, namespace, entries))
         if marker:
             template = template.replace(marker, entries[name])
+        if view == "RegistryView":
+            imported = '"$countries_registries"' in entries[name]
+            template = (template.replace("@FIELD@", "ₘcountries_registries" if imported else "registries")
+                        .replace("@AUX@", ",f_ₘcountries_set_registry" if imported else ""))
         if view in ("ControllerView", "ControllerWriteView"):
             imported = '"$countries_controllers"' in entries["get_compliance_address"]
             template = (template.replace("@SLOT@", "$countries_controllers" if imported else "controllers")
@@ -210,6 +220,7 @@ def admin(soro, source, artifact, checked):
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
+        + (" ManagerGateView.code RegistryView.table" if "set_identity_registry_storage" in exports else "")
         + (" AssetView.codes MintView.table ClawbackView.table SetAuthorizedView.table"
            " AssetAdminView.table AssetAdminView.code AssetInitView.table AssetInitView.code"
            if "set_authorized" in exports else "")
@@ -241,7 +252,7 @@ def admin(soro, source, artifact, checked):
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
-                      "import AssetInit", "import SoroHost",
+                      "import AssetInit", "import RegistryRuntime", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -265,7 +276,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "KeyUpdate", "KeyRuntime", "ScopedRead", "ScopedChange", "ScopedRuntime",
                  "AddressFold", "ScopedBatch", "UnionTag", "TransferKind", "TransferMatch",
                  "TransferFields", "TransferCases", "TransferDispatch", "TransferHook",
-                 "AssetCall", "AssetRuntime", "AssetAdmin", "AssetInit")
+                 "AssetCall", "AssetRuntime", "AssetAdmin", "AssetInit", "RegistryWrite", "RegistryRuntime")
 
 
 def whole(soro, source, artifact):

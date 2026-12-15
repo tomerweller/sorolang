@@ -1,5 +1,5 @@
 namespace @VIEW@
-open Soro @MODEL@ AssetCall AssetView WasmExecution
+open Soro @MODEL@ AssetCall AssetView ManagerGateView WasmExecution
 open AdminView (wasm metadata)
 open RevokeView (calls Readers)
 set_option maxRecDepth 65536

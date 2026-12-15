@@ -1,0 +1,47 @@
+namespace ManagerGateView
+open Soro @MODEL@
+open AdminView (wasm metadata)
+open RevokeView (After Fits rankRead rank_eq calls Readers)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+theorem code : errorCode .err_UnauthorizedRole = 2000 := rfl
+def manager (x : Address) : ListedWrite.Source SoroM where
+  rank := RevokeView.source.rank x "manager"
+  deny := throw (.contract .err_UnauthorizedRole)
+  auth := RevokeView.source.auth x
+  present := pure false
+  change := pure ()
+  emit := pure ()
+def Bounds (enter : SoroM Unit) (x : Address) (pre : State) :=
+  After enter pre fun _ t => After (rankRead x "manager") t fun v _ => Fits v
+theorem manager_eq (enter : SoroM Unit) (x : Address) (pre : State) (bounds : Bounds enter x pre)
+    (tail : SoroM Unit) :
+    (ExceptT.run (do enter; ListedWrite.authorize (manager x); tail)).run pre =
+      (ExceptT.run (do enter; @AUTH_FN@ x; tail)).run pre := by
+  apply RenounceView.bindEq
+  intro u t ht
+  have read : (manager x).rank = rankRead x "manager" >>= CheckedRank.checked RankView.badRank := rfl
+  rw [ListedWrite.authorize,read,@AUTH_FN@,← rank_eq]
+  simp only [bind_assoc]
+  apply RenounceView.bindEq
+  intro v s hv
+  cases v with
+  | none => rfl
+  | some n =>
+    rw [CheckedRank.typed _ _ (bounds u t ht _ s hv n rfl)]
+    simp [manager,RevokeView.source]
+def nestedSource : CheckedRank.Source SoroM :=
+  {RankView.source with enter := fun _ _ => pure ()}
+theorem nested (d : Readers) (o : CheckedRank.Objects) (x : Address)
+    (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank) :
+    (calls d).rank (o.addr x) ManagerUpgrade.role =
+      (do return CheckedRank.encode (← (manager x).rank)) := by
+  have eq := RankImage.composed RankView.entry RankView.table wasm metadata RankView.image
+    nestedSource d.rank o x "manager" RankView.badRank law (fun _ => 0)
+  rw [symbol] at eq
+  simp only [nestedSource,pure_bind] at eq
+  have read : (manager x).rank = rankRead x "manager" >>= CheckedRank.checked RankView.badRank := rfl
+  rw [read,bind_assoc]
+  exact eq
+end ManagerGateView

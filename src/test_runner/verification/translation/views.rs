@@ -307,6 +307,10 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
         let mut body = template.replace("@VIEW@", proof).replace("@FN@", name);
         if key == "ASSET" {
             if name == "mint" {
+                out.push_str(
+                    &include_str!("../../../../lean/ManagerGateView.lean.in")
+                        .replace("@AUTH_FN@", "f_manager_auth"),
+                );
                 out.push_str(include_str!("../../../../lean/AssetView.lean.in"));
                 claims.push("``AssetView.codes".to_owned());
             }

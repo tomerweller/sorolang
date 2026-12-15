@@ -410,6 +410,34 @@ example : {altered} ≠ ManagerSeeds.reviewed {args} {order} := by decide +kerne
                 check(f"""import ControllerWrite
 example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
 """)
+            for module, gate, pair, put in [
+                ("country_allow", 2, 79, 7), ("country_restrict", 2, 79, 7),
+                ("max_balance", 22, 85, 4), ("time_transfers_limits", 20, 83, 4),
+            ]:
+                registry = Path(f"examples/openzeppelin/rwa/compliance_{module}.soro")
+                binary = root / f"{module}.wasm"
+                subprocess.run([soro, "build", registry, "--protocol", "30", "--out", binary], check=True)
+                registry_bytes = binary.read_bytes()
+                idx = "(some 15)" if module.startswith("country") else "none"
+                args = f"{gate} {idx}"
+                store = bytes.fromhex("42 8e fc f7 9c ee e5 aa 3b 20 00 10") + bytes([pair, 32, 1, 66, 1, 16, put])
+                for pos, new in [(1, 143), (10, 1), (14, 0), (16, 2)]:
+                    reject_image(registry_bytes, store, pos, new, "true", "RegistryWrite", args)
+                if idx == "none":
+                    reject_image(registry_bytes, store, -4, 0, "true", "RegistryWrite", args)
+                else:
+                    invoke = bytes([32, 2, 16, 26, 26, 32, 0, 32, 1, 16, 39])
+                    for pos, new in [(1, 0), (8, 2), (10, 37)]:
+                        reject_image(registry_bytes, invoke, pos, new, "true", "RegistryWrite", args)
+                setter = subprocess.check_output(
+                    [soro, "emit-lean", registry, "--checked-export", "set_identity_registry_storage"], text=True)
+                for old, new in [("Registry", "Other"), ("'manager'", "'executor'"),
+                                 ('"value","irs"', '"value","token"')]:
+                    wrong = setter.replace(old, new, 1)
+                    self.assertNotEqual(wrong, setter)
+                    check(f"""import RegistryWrite
+example : {wrong} ≠ RegistryWrite.reviewed {args} := by decide +kernel
+""")
             wrapper = Path("examples/openzeppelin/sac_admin_wrapper/sac_admin_wrapper.soro")
             asset_file = root / "asset.wasm"
             subprocess.run([soro, "build", wrapper, "--protocol", "30", "--out", asset_file], check=True)

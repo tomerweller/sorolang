@@ -289,16 +289,20 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
 }
 
 pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
-    if f.name == "set_compliance_address" && !f.view && f.output == "void" {
+    let registry = f.name == "set_identity_registry_storage";
+    if (registry || f.name == "set_compliance_address") && !f.view && f.output == "void" {
         let c = &ir.contract;
         let (aux, slot) = match f.body.last()?.op.as_str() {
             "write" => ("none".to_owned(), f.body.last()?.name.as_str()),
             "do" => {
-                let (index, helper) = c
-                    .functions
-                    .iter()
-                    .enumerate()
-                    .find(|(_, g)| g.name == "$countries_set_controller")?;
+                let (index, helper) = c.functions.iter().enumerate().find(|(_, g)| {
+                    g.name
+                        == if registry {
+                            "$countries_set_registry"
+                        } else {
+                            "$countries_set_controller"
+                        }
+                })?;
                 if helper.public || helper.view || helper.output != "void" {
                     return None;
                 }
@@ -321,7 +325,7 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
         if cell.indices != ["Address"] || cell.ty != "Address" {
             return None;
         }
-        return Some(format!(
+        let write = format!(
             "(⟨({},{},{}),{},{},{},{}⟩ : ControllerWrite.Entry)",
             quoted(&f.name),
             pairs(&f.params),
@@ -329,7 +333,28 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             aux,
             cell.class,
             quoted(&cell.key),
-            c.errors.get("AdminNotSet")?
+            c.errors.get(if registry {
+                "UnauthorizedRole"
+            } else {
+                "AdminNotSet"
+            })?
+        );
+        if !registry {
+            return Some(write);
+        }
+        let (index, auth) = c
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "authorize")?;
+        if auth.public || auth.view || auth.output != "void" {
+            return None;
+        }
+        return Some(format!(
+            "(⟨{write},{index},{},{},{}⟩ : RegistryWrite.Entry)",
+            quoted(&auth.name),
+            pairs(&auth.params),
+            body(&auth.body)?
         ));
     }
     let (index, output, missing) = match f.name.as_str() {
