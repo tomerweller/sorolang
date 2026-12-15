@@ -49,14 +49,14 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-15T01:04Z">15 Dec 2026 · 01:04 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-15T01:18Z">15 Dec 2026 · 01:18 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>Four composed proofs passed the full run.</strong> Lean checks the reified typed program against decoded execution under documented platform assumptions. Artifact replay remains a separate measure.</p>
+<p class="lead"><strong>Five composed proofs passed the full run.</strong> Lean checks the reified typed program against decoded execution under documented platform assumptions. Artifact replay remains a separate measure.</p>
 <div class="score">
 <article class="card"><h3>Post-fix artifact replays</h3><strong>30 <span>/ 125</span></strong><meter min="0" max="125" value="30">30 of 125</meter>
 <p>30 identical artifacts uploaded and replayed. No losses or additions against <code>9adf53b</code>. 95 unsupported.</p></article>
-<article class="card"><h3>Composed from reified IR</h3><strong>4 <span>/ 125 validated</span></strong>
-<p>Counter, the deployer child, cross-contract A and SimpleAccount at <code>17eeb82</code>. The other 121 contracts still need a validated composition.</p></article>
+<article class="card"><h3>Composed from reified IR</h3><strong>5 <span>/ 125 validated</span></strong>
+<p>Counter, the deployer child, cross-contract A, SimpleAccount and ML-DSA at <code>5afce26</code>. The other 120 contracts still need a validated composition.</p></article>
 <article class="card"><h3>Named operations</h3><strong>45 <span>/ 109</span></strong><meter min="0" max="109" value="45">45 of 109</meter>
 <p>Inventory of selected supported forms only. This does not measure execution proofs.</p></article>
 </div>
@@ -123,7 +123,7 @@ cat target/verification/translation.json</pre>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
 <p><strong>Counter:</strong> the 276-byte artifact passed decoded execution; a changed TTL threshold failed. The general storage theorem handles successful writes, overflow, write and renewal failures, and rollback. The host assumes a stable typed read and adequate resources. Faithful extraction of the checked IR and production VM correspondence remain assumptions.</p>
-<p id="next"><strong>Composition:</strong> the 394-byte fixture writes before each checked addition and shares the arithmetic helper with a second export. A changed write failed. SimpleAccount passed the full gate. ML-DSA passed individually under logical verification and object-handle laws; its full corpus run is pending. Next: event topics and payloads after a checked increment.</p>
+<p id="next"><strong>Standalone checks:</strong> the event and limited counters share Counter’s increment proof. Changing the event payload or raising the limit failed replay. The four TTL exports passed using an induction over storage requests. These three contracts await full validation. The 394-byte repeat fixture remains outside the corpus.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -350,7 +350,8 @@ const changes=[
  [87,"Decoded SimpleAccount registration and authentication","Draft","Running"],
  [89,"Join the deployer child constructor and getter to source","Draft","Running"],
  [88,"Join arithmetic source to convergent decoded execution","Draft","Running"],
- [90,"Independent byte evaluator for SimpleAccount","Draft","Running"]
+ [90,"Independent byte evaluator for SimpleAccount","Draft","Running"],
+ [91,"Shared byte transitions and ML-DSA composition","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
