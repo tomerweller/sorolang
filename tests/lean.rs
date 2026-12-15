@@ -99,6 +99,54 @@ fn child_execution_rejects_changed_getter() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn account_composition_rejects_swapped_verification_arguments() {
+    let source = "examples/simple_account/simple_account.soro";
+    let src = std::fs::read_to_string(source).unwrap();
+    let other = src.replace(
+        "require owner else trap, signature_payload",
+        "signature_payload, require owner else trap",
+    );
+    let project = |text: &str| {
+        soro::Source::new(text, std::path::Path::new("."))
+            .emit_checked_ir()
+            .unwrap()
+    };
+    let table = project(&src);
+    let altered = project(&other);
+    assert_ne!(table, altered);
+    let root = std::env::temp_dir().join(format!("soro-account-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let wasm = root.join("account.wasm");
+    let output = root.join("account.lean");
+    let bytes = soro::compile(&src).unwrap();
+    std::fs::write(&wasm, &bytes).unwrap();
+    assert!(
+        Command::new("python3")
+            .args([
+                "-B",
+                "lean/composition.py",
+                "--soro",
+                env!("CARGO_BIN_EXE_soro"),
+                "--account"
+            ])
+            .arg(&wasm)
+            .arg("--out")
+            .arg(&output)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let proof = std::fs::read_to_string(output).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(proof.matches(&table).count(), 1);
+    reject_proof(&proof.replace(&table, &altered));
+    let changed = soro::compile(&other).unwrap();
+    assert_ne!(changed, bytes);
+    reject_proof(&proof.replace(&format!("{bytes:?}"), &format!("{changed:?}")));
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn independent_replay_checks_linkage_and_actual_spec() {
     use sha2::{Digest, Sha256};
     use soroban_env_host::{Env as _, EnvBase as _, Host};

@@ -77,7 +77,9 @@ def check(source):
             composed = "ArithmeticArtifact.composed"
         if source == Path("examples/simple_account/simple_account.soro"):
             composition.account(SORO, source, artifact)
-            decoded = "AccountArtifact.registration + authentication (conditional host laws)"
+            decoded = "AccountAgreement.constructor + authenticate (conditional host laws)"
+            correspondence = "AccountSource.constructor + authentication"
+            composed = "AccountArtifact.registration + authentication"
         return {"artifact_identity": "identical", "sha256": sha256(artifact.read_bytes()).hexdigest(),
                 "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
                 "decoded_execution_preservation": decoded,

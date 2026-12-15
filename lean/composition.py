@@ -1,12 +1,13 @@
 """Replay shared-frame and host-request execution proofs."""
 from pathlib import Path
+import argparse
 import subprocess
 import tempfile
 
 if __package__:
-    from .execution import library, shared
+    from .execution import library, projection, shared
 else:
-    from execution import library, shared
+    from execution import library, projection, shared
 
 
 def repeat(soro, artifact):
@@ -56,12 +57,15 @@ def account(soro, source, artifact):
         *(library(n) for n in ("WasmTarget", "WasmDecode", "WasmExpr", "WasmHost",
                                "WasmExecution", "AccountTransitions")),
         shared(soro, source), library("AccountAgreement"),
+        library("CheckedBytes"), library("AccountSource"),
         "namespace AccountArtifact",
         "open AccountTransitions AccountAgreement WasmExecution Soro_SimpleAccount",
         "set_option maxRecDepth 8192",
         "set_option maxHeartbeats 8000000",
         f"def wasm : WasmDecode.Bytes := {list(artifact.read_bytes())}",
-        """def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+        f"def program : CheckedBytes.Program := {projection(soro, source)}",
+        """theorem table : program = AccountSource.reviewed := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
 theorem decoded : WasmDecode.parseExact wasm spec = some image := by decide +kernel
 theorem linked : code = image := by rw [code,decoded]; rfl
 theorem finishes (pk p s c : Nat) :
@@ -72,15 +76,19 @@ theorem finishes (pk p s c : Nat) :
 theorem registration (c : Registration h o) (pk : Soro.Bytes) (size : pk.length = 32) :
     (do enter "__constructor" [.bytes "Bytes" pk]
         play h (invoke code ctor [o.word pk]) none) =
-      (entry___constructor pk >>= fun _ => pure 2) :=
-  AccountAgreement.constructor code linked c pk size
+      (CheckedBytes.invoke AccountSource.host program "__constructor" [.bytes pk] >>=
+        fun _ => pure 2) := by
+  rw [AccountSource.constructor table pk size]
+  exact AccountAgreement.constructor code linked c pk size
 theorem authentication (c : Authentication h o) (p s : Soro.Bytes) (ctx : List Soro.Val)
     (hp : p.length = 32) (hs : s.length = 64) (hc : context &&& 255 = 75)
     (st : State) (valid : ValidRead (authState p s ctx st)) :
     raw (do enter "__check_auth" [.bytes "Bytes" p,.bytes "Bytes" s,.vector ctx]
             play h (invoke code auth [o.word p,o.word s,context]) none) st =
-      raw (entry___check_auth p s ctx >>= fun _ => pure 2) st :=
-  authenticate code linked c p s ctx hp hs hc st valid
+      raw (CheckedBytes.invoke AccountSource.host program "__check_auth"
+        [.bytes p,.bytes s,.vector ctx] >>= fun _ => pure 2) st := by
+  rw [AccountSource.authentication table p s ctx hp hs]
+  exact authenticate code linked c p s ctx hp hs hc st valid
 #eval show Lean.CoreM Unit from do
   for claim in [``finishes, ``registration, ``authentication] do
     for ax in ← Lean.collectAxioms claim do
@@ -89,7 +97,20 @@ theorem authentication (c : Authentication h o) (p s : Soro.Bytes) (ctx : List S
 end AccountArtifact"""])
     subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
                    input=proof, text=True, check=True)
+    return proof
 
 
 if __name__ == "__main__":
-    check("target/debug/soro")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--soro", default="target/debug/soro")
+    parser.add_argument("--account", type=Path, help="replay a SimpleAccount WASM artifact")
+    parser.add_argument("--out", type=Path, help="write the standalone account proof")
+    args = parser.parse_args()
+    if args.account:
+        proof = account(args.soro, Path("examples/simple_account/simple_account.soro"), args.account)
+        if args.out:
+            args.out.write_text(proof)
+    elif args.out:
+        parser.error("--out requires --account")
+    else:
+        check(args.soro)

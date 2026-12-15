@@ -632,7 +632,16 @@ must be 32 bytes, and writes and Ed25519 verification must implement
 the corresponding logical host operations. Successful unit calls return
 word 2. The host uses abstract handles, not production object indices.
 Equality includes the uncommitted state and attempted trace on failure.
-This account does not yet have a checked source table.
+`CheckedBytes.invoke` independently interprets the typed table emitted by
+`--checked-ir`: argument types, local lookups, absence check, write,
+required read and verification arguments. `AccountSource` compares this
+table with the reviewed one for both exports. `AccountArtifact.registration`
+and `AccountArtifact.authentication` join those results to decoded execution.
+The source and target use the same logical storage and verification
+operations. Correspondence starts at the projected table, assuming faithful
+extraction from the typed IR. The relation uses a single abstract handle
+per byte string and assumes the supplied context word represents the
+context vector (only the vector tag is inspected).
 
 In `increment_with_pause` a required address read feeds a no-argument
 child call. The decoder checks the method symbol, empty argument vector,

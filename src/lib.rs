@@ -93,7 +93,7 @@ impl<'a> Source<'a> {
     pub fn emit_shared_lean(&self) -> std::result::Result<String, String> {
         self.process(lean::shared)
     }
-    /// Serialize the supported typed source subset as CheckedSource.Program data.
+    /// Serialize the supported typed source subset as Lean program data.
     pub fn emit_checked_ir(&self) -> std::result::Result<String, String> {
         self.process(lean::checked::emit)
     }

@@ -79,6 +79,102 @@ fn table(ir: &Typed) -> Option<String> {
     Some(format!("⟨[{}],[{}]⟩", cells.join(","), exports.join(",")))
 }
 
+fn byte_type(t: &str) -> Option<String> {
+    match t {
+        "Vec<Val>" => Some(".values".into()),
+        "Bytes" => Some(".bytes".into()),
+        _ => Some(format!(
+            ".fixed {}",
+            t.strip_prefix("Bytes")?.parse::<u32>().ok()?
+        )),
+    }
+}
+
+fn byte_expr(e: &Expr) -> Option<String> {
+    let ty = byte_type(e.ty())?;
+    match (e.kind(), e.op.as_str(), e.args.as_slice()) {
+        (Kind::Value, name, []) => Some(format!("(.arg {} ({ty}))", quoted(name))),
+        (Kind::Require, "trap", [slot]) => Some(format!("(.required {} ({ty}))", read_slot(slot)?)),
+        _ => None,
+    }
+}
+
+fn byte_stmt(s: &Stmt) -> Option<String> {
+    match (s.op.as_str(), s.name.as_str(), s.args.as_slice()) {
+        ("check", "trap", [neg]) if neg.kind() == Kind::Logic && neg.op == "!" => {
+            let [test] = neg.args.as_slice() else {
+                return None;
+            };
+            let [slot] = test.args.as_slice() else {
+                return None;
+            };
+            if !matches!(test.kind(), Kind::Builtin(_)) || test.op != "@present" {
+                return None;
+            }
+            Some(format!(".absent {}", read_slot(slot)?))
+        }
+        ("write", name, [x]) => Some(format!(".write {} {}", quoted(name), byte_expr(x)?)),
+        ("do", _, [e]) if matches!(e.kind(), Kind::Builtin(_)) && e.op == "@verify_ed25519" => {
+            let [key, payload, signature] = e.args.as_slice() else {
+                return None;
+            };
+            Some(format!(
+                ".verify {} {} {}",
+                byte_expr(key)?,
+                byte_expr(payload)?,
+                byte_expr(signature)?
+            ))
+        }
+        _ => None,
+    }
+}
+
+fn byte_table(ir: &Typed) -> Option<String> {
+    let mut cells = vec![];
+    for (name, cell) in &ir.contract.storage {
+        if !cell.indices.is_empty() || !(0..=2).contains(&cell.class) {
+            return None;
+        }
+        cells.push(format!(
+            "⟨{},{},{},{}⟩",
+            quoted(name),
+            cell.class,
+            quoted(&cell.key),
+            byte_type(&cell.ty)?
+        ));
+    }
+    let mut exports = vec![];
+    for f in &ir.contract.functions {
+        if !f.public || f.imported || f.output != "void" {
+            return None;
+        }
+        let params = f
+            .params
+            .iter()
+            .map(|(name, t)| Some(format!("({}, {})", quoted(name), byte_type(t)?)))
+            .collect::<Option<Vec<_>>>()?
+            .join(",");
+        let body = f
+            .body
+            .iter()
+            .map(byte_stmt)
+            .collect::<Option<Vec<_>>>()?
+            .join(",");
+        exports.push(format!(
+            "⟨{},{},[{params}],[{body}]⟩",
+            quoted(&f.name),
+            f.view
+        ));
+    }
+    Some(format!(
+        "(⟨[{}],[{}]⟩ : CheckedBytes.Program)",
+        cells.join(","),
+        exports.join(",")
+    ))
+}
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
-    table(ir).ok_or_else(|| (0, "outside checked source evaluator subset".into()))
+    table(ir)
+        .or_else(|| byte_table(ir))
+        .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }
