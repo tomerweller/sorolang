@@ -1,6 +1,6 @@
 import Std
 
--- Source semantics for a first-order u32 subset. No WASM instructions,
+-- Source semantics for a first-order numeric subset. No WASM instructions,
 -- lowering decisions, or recovered target expressions enter this table.
 namespace CheckedSource
 
@@ -8,10 +8,12 @@ structure Cell where
   name : String
   durability : Nat
   key : String
+  signed : Bool
   deriving DecidableEq
 
 inductive Expr where
   | lit (n : Nat)
+  | signedLit (n : Int)
   | localVar (name : String)
   | readOr (name : String) (fallback : Expr)
   | required (name : String)
@@ -22,6 +24,7 @@ inductive Stmt where
   | bind (name : String) (value : Expr)
   | write (name : String) (value : Expr)
   | renew (threshold target : Expr)
+  | renewCell (name : String) (threshold target : Expr)
   | emit (topics : List String) (data : Expr)
   | checkLe (x y : Expr) (errorCode : Nat)
   | ret (value : Expr)
@@ -46,6 +49,7 @@ structure Host (m : Type → Type) where
   read : Cell → m (Option Int)
   write : Cell → Int → m Unit
   renew : Int → Int → m Unit
+  renewCell : Cell → Int → Int → m Unit
   emit : List String → Int → m Unit
   reject : Nat → m Unit
   checked : Int → m Int
@@ -64,6 +68,7 @@ def fallback (value : Option Int) (missing : m Int) : m Int :=
 
 def eval (env : Env) : Expr → m Int
   | .lit n => if n < 2^32 then pure n else h.invalid
+  | .signedLit n => if -(2^31) ≤ n ∧ n < 2^31 then pure n else h.invalid
   | .localVar name => match env.lookup name with
     | some x => pure x
     | none => h.invalid
@@ -88,6 +93,10 @@ def body (word : Bool) : Env → List Stmt → m (Option Int)
     body word env tail
   | env, .renew t r :: tail => do
     h.renew (← eval h p env t) (← eval h p env r)
+    body word env tail
+  | env, .renewCell name t r :: tail => do
+    let some c := findCell p name | h.invalid
+    h.renewCell c (← eval h p env t) (← eval h p env r)
     body word env tail
   | env, .emit topics data :: tail => do
     h.emit topics (← eval h p env data)

@@ -18,6 +18,7 @@ structure Cell where
 
 inductive Expr where
   | empty
+  | asBytes (value : Expr)
   | arg (name : String) (ty : Ty)
   | required (name : String) (ty : Ty)
   deriving DecidableEq
@@ -75,6 +76,7 @@ def requireValue : Option Bytes → m Bytes
 
 def eval (env : Env) : Expr → m Bytes
   | .empty => pure []
+  | .asBytes x => eval env x
   | .arg name ty => do
     let some (.bytes bs) := env.lookup name | h.invalid
     if accepts ty (.bytes bs) then pure bs else h.invalid

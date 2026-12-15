@@ -100,12 +100,42 @@ fn child_execution_rejects_changed_getter() {
 #[test]
 #[ignore = "requires Lean 4"]
 fn account_composition_rejects_swapped_verification_arguments() {
-    let source = "examples/simple_account/simple_account.soro";
-    let src = std::fs::read_to_string(source).unwrap();
-    let other = src.replace(
+    reject_composition_change(
+        "examples/simple_account/simple_account.soro",
+        "lean/composition.py",
+        "--account",
         "require owner else trap, signature_payload",
         "signature_payload, require owner else trap",
     );
+}
+
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn ml_dsa_composition_rejects_payload_as_context() {
+    reject_composition_change(
+        "examples/ml_dsa_account/ml_dsa_account.soro",
+        "lean/composition.py",
+        "--ml-dsa",
+        "empty_bytes()",
+        "bytes(signature_payload)",
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn lifetime_composition_rejects_changed_durability() {
+    reject_composition_change(
+        "examples/ttl/ttl.soro",
+        "lean/execution.py",
+        "--ttl",
+        "extend durable(",
+        "extend transient(",
+    );
+}
+
+fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
+    let src = std::fs::read_to_string(source).unwrap();
+    let other = src.replace(from, to);
     let project = |text: &str| {
         soro::Source::new(text, std::path::Path::new("."))
             .emit_checked_ir()
@@ -114,7 +144,7 @@ fn account_composition_rejects_swapped_verification_arguments() {
     let table = project(&src);
     let altered = project(&other);
     assert_ne!(table, altered);
-    let root = std::env::temp_dir().join(format!("soro-account-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("soro{flag}-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let wasm = root.join("account.wasm");
     let output = root.join("account.lean");
@@ -122,13 +152,7 @@ fn account_composition_rejects_swapped_verification_arguments() {
     std::fs::write(&wasm, &bytes).unwrap();
     assert!(
         Command::new("python3")
-            .args([
-                "-B",
-                "lean/composition.py",
-                "--soro",
-                env!("CARGO_BIN_EXE_soro"),
-                "--account"
-            ])
+            .args(["-B", script, "--soro", env!("CARGO_BIN_EXE_soro"), flag])
             .arg(&wasm)
             .arg("--out")
             .arg(&output)
@@ -142,6 +166,7 @@ fn account_composition_rejects_swapped_verification_arguments() {
     reject_proof(&proof.replace(&table, &altered));
     let changed = soro::compile(&other).unwrap();
     assert_ne!(changed, bytes);
+    assert_eq!(proof.matches(&format!("{bytes:?}")).count(), 1);
     reject_proof(&proof.replace(&format!("{bytes:?}"), &format!("{changed:?}")));
 }
 

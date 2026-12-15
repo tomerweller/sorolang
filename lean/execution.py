@@ -110,11 +110,20 @@ def increment(soro, source, artifact):
     machine = "WasmLimit" if limited else "WasmEventRequests"
     agreement = ["LimitAgreement"] if limited else ["EventAgreement", "EventSource"]
     bridge = "LimitArtifact.lean.in" if limited else "EventArtifact.lean.in"
+    return effects(soro, source, artifact, ["WasmIncrement", "ByteStorage", machine],
+                   agreement, bridge)
+
+
+def lifetime(soro, source, artifact):
+    return effects(soro, source, artifact, ["WasmBatch"], ["LifetimeAgreement"],
+                   "LifetimeArtifact.lean.in")
+
+
+def effects(soro, source, artifact, machines, agreement, bridge):
     proof = "\n".join([
         "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
         *(library(name) for name in ("WasmTarget", "WasmDecode", "WasmExpr", "WasmHost",
-                                     "WasmExecution", "WasmIncrement",
-                                     "WasmByteRequests", "ByteStorage", machine)),
+                                     "WasmExecution", "WasmByteRequests", *machines)),
         shared(soro, source), library("CheckedSource"), *(library(n) for n in agreement),
         Path("lean", bridge).read_text()
             .replace("@ARTIFACT@", str(list(artifact.read_bytes())))
@@ -145,8 +154,11 @@ if __name__ == "__main__":
     programs.add_argument("--child", action="store_true", help="check the deployer child instead")
     programs.add_argument("--events", action="store_true", help="check the event counter instead")
     programs.add_argument("--errors", action="store_true", help="check the limited counter instead")
+    programs.add_argument("--ttl", action="store_true", help="check all four lifetime exports")
     args = parser.parse_args()
-    if args.events or args.errors:
+    if args.ttl:
+        proof = lifetime(args.soro, Path("examples/ttl/ttl.soro"), args.artifact)
+    elif args.events or args.errors:
         name = "events" if args.events else "errors"
         proof = increment(args.soro, Path("examples", name, name + ".soro"), args.artifact)
     elif args.child:

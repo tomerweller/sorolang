@@ -35,7 +35,7 @@ theorem value_run : invoke image value [] = readTrace key := by
   rw [h]
   rfl
 
-def cell : CheckedSource.Cell := ⟨"stored",2,"value"⟩
+def cell : CheckedSource.Cell := ⟨"stored",2,"value",false⟩
 def typed : Option Int → SoroM (Option U)
   | none => pure none
   | some x =>

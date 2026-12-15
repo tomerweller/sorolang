@@ -12,7 +12,7 @@ theorem read_eq (x : Option Int) (k : SoroM Int) :
     CheckedSource.fallback x k = readM x k := by cases x <;> rfl
 
 def program : CheckedSource.Program :=
-  ⟨[⟨"count",2,"COUNTER"⟩],
+  ⟨[⟨"count",2,"COUNTER",false⟩],
    [⟨"increment",false,[],true,[
     .bind "next" (.add (.readOr "count" (.lit 0)) (.lit 1)),
     .write "count" (.localVar "next"),.renew (.lit 50) (.lit 100),.ret (.localVar "next")]⟩]⟩
@@ -30,6 +30,7 @@ def host : CheckedSource.Host SoroM where
     storageWrite ⟨c.durability,c.key,[]⟩ (some (.number "u32" x))
     modify fun s => {s with s_count := some x}
   renew := renewInstance
+  renewCell _ _ _ := throw .decode
   emit _ _ := throw .decode
   reject _ := throw .decode
   checked := checked 32 false
@@ -63,7 +64,7 @@ theorem read_eq (x : Option Int) (k : SoroM Int) :
     CheckedSource.fallback x k = readM x k := by cases x <;> rfl
 
 def program : CheckedSource.Program :=
-  ⟨[⟨"stored",2,"value"⟩],
+  ⟨[⟨"stored",2,"value",false⟩],
    [⟨"__constructor",false,["value"],false,[.write "stored" (.localVar "value")]⟩,
     ⟨"value",true,[],true,[.ret (.required "stored")]⟩]⟩
 
@@ -80,6 +81,7 @@ def host : CheckedSource.Host SoroM where
     storageWrite ⟨c.durability,c.key,[]⟩ (some (.number "u32" x))
     modify fun s => {s with s_stored := some x}
   renew := renewInstance
+  renewCell _ _ _ := throw .decode
   emit _ _ := throw .decode
   reject _ := throw .decode
   checked := checked 32 false

@@ -6,7 +6,7 @@ open Soro Soro_Events EventAgreement
 set_option maxHeartbeats 3000000
 
 def reviewed : CheckedSource.Program :=
-  ⟨[⟨"count",2,"COUNTER"⟩],
+  ⟨[⟨"count",2,"COUNTER",false⟩],
    [⟨"increment",false,[],true,[
     .bind "next" (.add (.readOr "count" (.lit 0)) (.lit 1)),
     .write "count" (.localVar "next"),
@@ -27,6 +27,7 @@ def host : CheckedSource.Host SoroM where
   emit topics n := modifyLog (topics.map (.text "Symbol" ·)) (.number "u32" n)
   reject _ := throw .decode
   renew := renewInstance
+  renewCell _ _ _ := throw .decode
   checked := checked 32 false
   trap := throw .trap
   invalid := throw .decode

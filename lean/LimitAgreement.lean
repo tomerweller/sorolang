@@ -18,7 +18,7 @@ def spec := WasmHost.metadata (WasmHost.errors [("LimitReached".toUTF8.toList,1)
   WasmHost.Entry.spec ⟨name,[],true,[],.done,.result (.num (.slot 0))⟩)
 
 def reviewed : CheckedSource.Program :=
-  ⟨[⟨"count",2,"COUNTER"⟩],
+  ⟨[⟨"count",2,"COUNTER",false⟩],
    [⟨"increment",false,[],true,[
     .bind "next" (.add (.readOr "count" (.lit 0)) (.lit 1)),
     .checkLe (.localVar "next") (.lit 5) 1,
@@ -40,6 +40,7 @@ def host : CheckedSource.Host SoroM where
   reject code := if code = errorCode .err_LimitReached then throw (.contract .err_LimitReached)
     else throw .decode
   renew := renewInstance
+  renewCell _ _ _ := throw .decode
   checked := checked 32 false
   trap := throw .trap
   invalid := throw .decode
@@ -62,7 +63,7 @@ theorem agrees (hp : p = reviewed) :
     choose_map]
   <;> rfl
 
-def cell : CheckedSource.Cell := ⟨"count",2,"COUNTER"⟩
+def cell : CheckedSource.Cell := ⟨"count",2,"COUNTER",false⟩
 def typed : Option Int → SoroM (Option U)
   | none => pure none
   | some x =>

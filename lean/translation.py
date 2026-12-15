@@ -96,6 +96,11 @@ def check(source):
             decoded = "ContextAgreement.registration + authentication (conditional host laws)"
             correspondence = "ContextSource.constructor + authentication"
             composed = "ContextArtifact.registration + authentication"
+        if source == Path("examples/ttl/ttl.soro"):
+            execution.lifetime(SORO, source, artifact)
+            decoded = "WasmBatch.agreement (conditional host laws)"
+            correspondence = "LifetimeAgreement.agrees"
+            composed = "LifetimeArtifact.transfer"
         return {"artifact_identity": "identical", "sha256": sha256(artifact.read_bytes()).hexdigest(),
                 "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
                 "decoded_execution_preservation": decoded,

@@ -16,6 +16,7 @@ def host : CheckedSource.Host SoroM where
   read _ := throw .decode
   write _ _ := throw .decode
   renew _ _ := throw .decode
+  renewCell _ _ _ := throw .decode
   emit _ _ := throw .decode
   reject _ := throw .decode
   checked := checked 32 false

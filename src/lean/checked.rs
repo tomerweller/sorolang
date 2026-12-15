@@ -7,6 +7,10 @@ fn read_slot(e: &Expr) -> Option<String> {
 }
 
 fn expr(e: &Expr) -> Option<String> {
+    if e.ty().as_str() == "i32" && e.kind() == Kind::Value && e.args.is_empty() {
+        let n = e.op.strip_suffix("i32")?.parse::<i32>().ok()?;
+        return Some(format!("(.signedLit ({n}))"));
+    }
     if e.ty().as_str() != "u32" {
         return None;
     }
@@ -36,6 +40,9 @@ fn stmt(ir: &Typed, s: &Stmt) -> Option<String> {
             format!(".checkLe {} {} {code}", expr(x)?, expr(y)?)
         }
         ("extend", [t, r]) if s.name == "instance" => format!(".renew {} {}", expr(t)?, expr(r)?),
+        ("extend", [t, r]) => {
+            format!(".renewCell {} {} {}", quoted(&s.name), expr(t)?, expr(r)?)
+        }
         ("emit", [topics @ .., data]) => {
             let names = topics
                 .iter()
@@ -58,14 +65,18 @@ fn table(ir: &Typed) -> Option<String> {
     let c = &ir.contract;
     let mut cells = vec![];
     for (name, cell) in &c.storage {
-        if cell.ty != "u32" || !cell.indices.is_empty() || !(0..=2).contains(&cell.class) {
+        if !matches!(cell.ty.as_str(), "u32" | "i32")
+            || !cell.indices.is_empty()
+            || !(0..=2).contains(&cell.class)
+        {
             return None;
         }
         cells.push(format!(
-            "⟨{},{},{}⟩",
+            "⟨{},{},{},{}⟩",
             quoted(name),
             cell.class,
-            quoted(&cell.key)
+            quoted(&cell.key),
+            cell.ty == "i32"
         ));
     }
     let mut exports = vec![];
@@ -115,6 +126,7 @@ fn byte_expr(e: &Expr) -> Option<String> {
     match (e.kind(), e.op.as_str(), e.args.as_slice()) {
         (Kind::Value, name, []) => Some(format!("(.arg {} ({ty}))", quoted(name))),
         (Kind::Builtin(_), "@empty_bytes", []) => Some(".empty".into()),
+        (Kind::Builtin(_), "@bytes", [x]) => Some(format!("(.asBytes {})", byte_expr(x)?)),
         (Kind::Require, "trap", [slot]) => Some(format!("(.required {} ({ty}))", read_slot(slot)?)),
         _ => None,
     }

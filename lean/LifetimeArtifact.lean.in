@@ -1,0 +1,28 @@
+namespace LifetimeArtifact
+open LifetimeAgreement WasmExecution
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedSource.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some image := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image := by rw [code,decoded]; rfl
+
+theorem finishes (i : Method) : Terminates (fun _ _ _ => True) (invoke code (bytes i) []) := by
+  obtain ⟨_,r⟩ := resolves i
+  rw [linked,WasmBatch.execution r]
+  exact WasmBatch.terminates _
+
+theorem transfer (i : Method) (c : ∀ x ∈ effects i, WasmBatch.Laws h empty vec act x) :
+    action h code i = encoded program i := by
+  rw [linked]
+  exact composed table i c
+
+#eval show Lean.CoreM Unit from do
+  for claim in [``finishes, ``transfer] do
+    for ax in ← Lean.collectAxioms claim do
+      unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+        throwError "unexpected axiom {ax}"
+end LifetimeArtifact

@@ -311,6 +311,22 @@ Arithmetic overflow traps earlier. The projected table records the
 comparison operands and resolved error code; the metadata check also
 binds that code to its exported name.
 
+### Storage sequences and lifetimes
+
+`python3 lean/execution.py --ttl FILE.wasm --out ttl.lean` checks all four
+exports of `examples/ttl/ttl.soro`. `WasmBatch.sequence` proves execution
+for lists of writes and lifetime extensions by induction. The proof covers
+the vector keys, argument order, discarded host results and final unit
+word. Its host laws apply only to the requests in the selected method.
+They assume successful vector construction and the logical storage and
+renewal operations, including their failure behavior.
+
+The independent source table records signed storage types, literals,
+durabilities and both lifetime arguments. `LifetimeArtifact.transfer`
+compares the resulting computations before rollback. In particular, a
+failed write stops the sequence before any later write. The proof uses
+the shared transaction convention and assumes adequate resources.
+
 ### Composing a write, a loop and local calls
 
 Run `python3 lean/composition.py` after building `soro`. This is also
