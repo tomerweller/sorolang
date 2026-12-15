@@ -113,6 +113,30 @@ def sent (n : Int) := Observation.event [.text "Symbol" "admin_transfer_initiate
 #guard (moveAdmin 30).attempted (active none) ==
   transferObs 30 ++ [.write pendingLoc (some (nomination 30)),.extend pendingLoc 20 20,sent 30]
 #guard (moveAdmin 20).attempted (pre chief []) == [.read adminLoc]
+def accept := entry_accept_admin_transfer
+def ready (seq deadline : Int) : State :=
+  {stateAt seq (some (nomination deadline)) with allowed := ["next"]}
+def reads : List Observation := [.read adminLoc,.read pendingLoc]
+def acceptedObs : List Observation := reads ++ [
+  .auth "contract" "accept_admin_transfer" "next" false [],
+  .write pendingLoc none,.write adminLoc (some (.text "Address" "next")),
+  .event [.text "Symbol" "admin_transfer_completed",.text "Address" "next"]
+    (R_Accepted.mk "chief").toVal]
+#guard (accept.run (pre none [])).map Prod.fst == .error (.contract .err_AdminNotSet)
+#guard accept.attempted (pre none []) == [.read adminLoc]
+#guard (accept.run (active none)).map Prod.fst == .error (.contract .err_NoPendingTransfer)
+#guard (accept.run (active (some (.dict [])))).map Prod.fst == .error .decode
+#guard (accept.run (active (some (nomination 4294967296)))).map Prod.fst == .error .decode
+#guard (accept.run (ready 11 10)).map Prod.fst == .error (.contract .err_TransferExpired)
+#guard accept.attempted (ready 11 10) == reads
+#guard (accept.run (active (some (nomination 10)))).map Prod.fst == .error .unauthorized
+#guard accept.attempted (active (some (nomination 10))) == reads
+#guard accept.attempted (ready 9 10) == acceptedObs
+#guard accept.attempted (ready 10 10) == acceptedObs
+#guard accept.attempted (ready 4294967295 4294967295) == acceptedObs
+#guard (accept.run (ready 10 10)).map (fun (_,s) =>
+  (s.cells s.self pendingLoc,s.cells s.self adminLoc,s.s_ₘroles_chief)) ==
+    .ok (none,some (.text "Address" "next"),some "next")
 end OnlyAdmin
 """
             proof = proof.replace("end OnlyAdmin", auth_cases)
@@ -249,6 +273,17 @@ example : {image}.verified bs md = false := by decide +kernel
                 reject_tail("transfer", "TransferLocals", needle, pos, new)
             # Reject strict expiry at equality and authorization of the
             # current administrator instead of the pending account.
+            accept = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
+                                              "accept_admin_transfer"], text=True)
+            self.assertEqual(proof.count(accept), 1)
+            for before, after in [('"<="', '"<"'), ('"auth",""', '"auth","scoped"'),
+                                  ('"delete","$roles_pending"', '"delete","$roles_chief"'),
+                                  ('"previous_admin"', '"next_admin"'), ('2203⟩', '2200⟩')]:
+                changed = accept.replace(before, after)
+                self.assertNotEqual(accept, changed)
+                check(f"""import CheckedAccept
+example : {changed} ≠ CheckedAccept.reviewed := by decide +kernel
+""")
             for needle, pos, new in [
                 (bytes.fromhex("2206a74104470440000b20065845"), 12, 84),
                 (bytes.fromhex("220742ff018342cd00520440000b200710021a1009"), 15, 2),

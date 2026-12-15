@@ -88,7 +88,7 @@ fails full verification. `soro build` does not require a proof.
 After `cargo build --locked`, run `python3 lean/views.py` to check the
 `get_admin`, `get_role_admin`, `has_role`, `get_role_member_count`,
 `get_existing_roles`, `get_role_member`, `set_role_admin`, `renounce_admin`
-and `transfer_admin_role` exports in each
+`transfer_admin_role` and `accept_admin_transfer` exports in each
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
@@ -235,7 +235,7 @@ fit `u32` only on reached reads after successful authorization; cancellation
 requires neither ledger bound. These laws do not establish production host
 behavior, resource sufficiency or preservation of sibling exports.
 
-### Accepting a transfer (execution only)
+### Accepting a transfer
 
 `AcceptView.finishes` checks the decoded `accept_admin_transfer` request
 tree. `RequiredRead.runs` handles the two mandatory reads with separate
@@ -243,8 +243,23 @@ local slots, storage classes, tags and missing-value errors. The frame
 checks the inclusive deadline, requests authorization from the pending
 address, deletes the pending record, writes the administrator and emits
 the event with the previous administrator. The checker validates all four
-long symbols against the data segment. Source agreement is still pending,
-so this export is excluded from the count.
+long symbols against the data segment.
+
+`AcceptView.agrees` checks the typed entry against a reviewed table and
+proves its evaluator agrees with the generated source model. Missing
+administrator and pending records fail with 2001 and 2200 respectively.
+The deadline itself is valid; a later ledger fails with 2203 before
+authorization. `AcceptView.composed` equates the result and attempted
+state, including failures, with execution of the supplied function bytes.
+The sequence and deadline need to fit `u32` only after both reads succeed.
+
+`CheckedAccept.Laws` models a presence probe and its following fetch as
+one typed read. A hit caches the fetched value until the fetch consumes it;
+the two reads have distinct cache entries. The host must implement the
+specified address and record tags, field lookups, symbol and container
+operations, ledger read, error codes, unscoped authorization, storage
+updates and event effects. The proof does not assume successful authorization
+or successful writes.
 
 ### Changing a role's administrator
 

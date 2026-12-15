@@ -1469,6 +1469,16 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         .or_else(indexed)
         .or_else(member)
         .or_else(authorized)
+        .or_else(|| {
+            if name != "accept_admin_transfer"
+                || f.view
+                || !f.params.is_empty()
+                || f.output != "void"
+            {
+                return None;
+            }
+            transfer::accept(ir, name, &f.body)
+        })
         .ok_or_else(|| (0, "outside checked export evaluator subset".into()))
 }
 

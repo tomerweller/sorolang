@@ -54,6 +54,31 @@ fn pairs(xs: &[(String, String)]) -> String {
     format!("[{}]", rows.join(","))
 }
 
+pub(super) fn accept(ir: &Typed, name: &str, stmts: &[Stmt]) -> Option<String> {
+    let c = &ir.contract;
+    let admin = c.storage.get("$roles_chief")?;
+    let pending = c.storage.get("$roles_pending")?;
+    if !admin.indices.is_empty() || !pending.indices.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "(⟨{},{},{},{},{},{},{},{},{},{},{},{},{}⟩ : CheckedAccept.Entry)",
+        quoted(name),
+        body(stmts)?,
+        admin.class,
+        quoted(&admin.key),
+        quoted(&admin.ty),
+        pending.class,
+        quoted(&pending.key),
+        quoted(&pending.ty),
+        pairs(c.records.get(&pending.ty)?),
+        pairs(c.records.get("Accepted")?),
+        c.errors.get("AdminNotSet")?,
+        c.errors.get("NoPendingTransfer")?,
+        c.errors.get("TransferExpired")?
+    ))
+}
+
 pub(super) fn entry(ir: &Typed, gate: &str, suffix: &[Stmt]) -> Option<String> {
     let c = &ir.contract;
     let [branch] = suffix.first()?.args.as_slice() else {

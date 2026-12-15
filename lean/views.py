@@ -47,6 +47,7 @@ EXPORTS = {
     "set_role_admin": ("SetterView", None),
     "renounce_admin": ("RenounceView", None),
     "transfer_admin_role": ("TransferView", None),
+    "accept_admin_transfer": ("AcceptView", "@ACCEPT@"),
 }
 
 
@@ -93,30 +94,17 @@ def admin(soro, source, artifact, reference):
     def claims(theorem):
         return " ".join(f"{view}.{theorem}" for view, _ in EXPORTS.values())
 
-    # Execution-only checks stay outside EXPORTS until source composition.
-    bodies.append("""
-namespace AcceptView
-open AdminView (wasm metadata)
-set_option maxRecDepth 65536
-set_option maxHeartbeats 30000000
-theorem image : AcceptImage.verified wasm metadata = true := by decide +kernel
-theorem finishes : RankFrames.Ends (AcceptImage.execute wasm metadata) := by
-  obtain ⟨leaf,_,eq⟩ := AcceptImage.decoded image
-  rw [eq]
-  exact AcceptFrames.done _
-end AcceptView
-""")
     audit = evidence.Evidence(
         admin, claims("finishes") + " WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
-        " OnlyAdmin.transferCaller OnlyAdmin.transferTTL AcceptView.finishes",
-        claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields"
+        " OnlyAdmin.transferCaller OnlyAdmin.transferTTL",
+        claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall",
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
                       "import SetterImage", "import RenounceImage", "import CheckedTransfer",
-                      "import AcceptImage", "import SoroHost", model, *bodies, audit])
+                      "import CheckedAccept", "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -130,7 +118,7 @@ def prepare(soro, root):
                  "CheckedAdmin", "AdminFrames", "AdminImage", "SetterFrames", "CheckedSetter",
                  "SetterImage", "RenounceFrames", "CheckedRenounce", "RenounceImage",
                  "TransferFrames", "TransferImage", "TransferBranches", "TransferLocals",
-                 "CheckedTransfer", "RequiredRead", "AcceptFrames", "AcceptImage"):
+                 "CheckedTransfer", "RequiredRead", "AcceptFrames", "AcceptImage", "CheckedAccept"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())

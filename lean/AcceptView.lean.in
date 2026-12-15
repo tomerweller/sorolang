@@ -1,0 +1,102 @@
+namespace AcceptView
+open Soro @MODEL@ CheckedAccept
+open AdminView (wasm metadata)
+open CheckedRenounce (abi later)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+def entry : Entry := @ACCEPT@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : AcceptImage.verified wasm metadata = true := by decide +kernel
+theorem finishes : RankFrames.Ends (AcceptImage.execute wasm metadata) := by
+  obtain ⟨leaf,_,eq⟩ := AcceptImage.decoded image
+  rw [eq]
+  exact AcceptFrames.done _
+
+theorem fields (old : Address) : (R_Accepted.mk old).toVal =
+    .dict [(.text "Symbol" "previous_admin",.text "Address" old)] := rfl
+
+def source : Source SoroM where
+  enter := AdminView.source.enter
+  admin := AdminView.source.read
+  pending cls key := do
+    let v ← storageRead (Location.mk cls key []) (fun s => s.s_ₘroles_pending)
+      false (some RenounceView.decodePending)
+    return v.map fun p => (p.f_address,p.f_live_until_ledger)
+  now := do return (← get).sequence
+  auth a := do authorize a false (← get).scope
+  delete := RenounceView.source.deletePending
+  write cls key a := do
+    storageWrite (Location.mk cls key []) (some (.text "Address" a))
+    modify fun s => {s with s_ₘroles_chief := some a}
+  log a old := modifyLog [.text "Symbol" "admin_transfer_completed",.text "Address" a]
+    (R_Accepted.mk old).toVal
+  fail n := if n = errorCode .err_AdminNotSet then throw (.contract .err_AdminNotSet)
+    else if n = errorCode .err_NoPendingTransfer then throw (.contract .err_NoPendingTransfer)
+    else if n = errorCode .err_TransferExpired then throw (.contract .err_TransferExpired)
+    else throw .decode
+
+theorem agrees : eval source entry later = entry_accept_admin_transfer := by
+  rw [table]
+  simp [eval,source,reviewed,after,AdminView.source,RenounceView.source,
+    entry_accept_admin_transfer,f_accept_admin_transfer,errorCode,later]
+  iterate 2 (apply congrArg (Bind.bind _); funext v)
+  cases v with
+  | none => rfl
+  | some old =>
+    simp [readM]
+    apply congrArg (Bind.bind _)
+    funext hit
+    cases hit with
+    | none => rfl
+    | some p => simp
+
+-- The clock comparison is reached only after both mandatory reads succeed.
+def reached (pre : State) (n w : Int) : Prop :=
+  ∃ a old s t u v,
+    (ExceptT.run (source.enter "accept_admin_transfer")).run pre = (.ok (),s) ∧
+    (ExceptT.run (source.admin 2 "#Admin")).run s = (.ok (some old),t) ∧
+    (ExceptT.run (source.pending 0 "#PendingAdmin")).run t = (.ok (some (a,w)),u) ∧
+    (ExceptT.run source.now).run u = (.ok n,v)
+
+def Bounds (pre : State) := ∀ n w, reached pre n w →
+  (0 ≤ n ∧ n < 2^32) ∧ (0 ≤ w ∧ w < 2^32)
+
+theorem same (pre : State) (bounds : Bounds pre) :
+    (ExceptT.run (eval source reviewed abi)).run pre =
+    (ExceptT.run (eval source reviewed later)).run pre := by
+  unfold eval
+  apply RenounceView.bindEq
+  intro result s enter
+  cases result
+  apply RenounceView.bindEq
+  intro admin t read
+  cases admin with
+  | none => rfl
+  | some old =>
+    apply RenounceView.bindEq
+    intro pending u fetched
+    cases pending with
+    | none => rfl
+    | some p =>
+      apply RenounceView.bindEq
+      intro n v clock
+      obtain ⟨hn,hw⟩ := bounds n p.2 ⟨p.1,old,s,t,u,v,enter,read,fetched,clock⟩
+      rw [CheckedRenounce.valid n p.2 hn hw]
+
+theorem composed (h : Host SoroM) (o : Objects)
+    (laws : ∀ leaf, ExportSlice.read AcceptImage.name metadata wasm = some leaf →
+      Laws source h o (AcceptImage.offsets leaf))
+    (pre : State) (bounds : Bounds pre) :
+    (ExceptT.run (do source.enter entry.name
+                     WasmExecution.play h (AcceptImage.execute wasm metadata) .empty)).run pre =
+    (ExceptT.run (do entry_accept_admin_transfer; pure (2 : Nat))).run pre := by
+  obtain ⟨leaf,dec,eq⟩ := AcceptImage.decoded image
+  have stop : Stops source := by
+    intro n _ k t
+    simp only [source]
+    repeat' first | split | rfl
+  rw [← agrees,table,eq,agreement (laws leaf dec) stop,ExceptT.run_bind,StateT.run_bind,
+      same pre bounds]
+  rfl
+end AcceptView
