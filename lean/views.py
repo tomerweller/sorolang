@@ -128,6 +128,7 @@ def selected(checked):
             entries["batch_preset_id_balances"] = ("IdBatchView", "@ID_BATCH@")
             entries["on_destroyed"] = ("DestroyedView", "@BALANCE_HOOK@")
             entries["on_created"] = ("CreatedView", "@BALANCE_HOOK@")
+            entries["on_transfer"] = ("BalanceTransferView", "@BALANCE_TRANSFER@")
         if {"get_supply_count", "get_supply_limit"} <= public:
             entries["on_transfer"] = ("EmptyTransferView", "@EMPTY_TRANSFER@")
             entries["get_supply_count"] = ("SupplyCountView", "@SUPPLY@")
@@ -309,10 +310,8 @@ def admin(soro, source, artifact, checked):
             bodies.append(registry.replace("@MODEL@", namespace))
             bodies.append(Path("lean/DebitView.lean.in").read_text().replace("@MODEL@", namespace))
             bodies.append(Path("lean/CreditView.lean.in").read_text().replace("@MODEL@", namespace))
-            transfer = subprocess.check_output(
-                [soro, "emit-lean", source, "--checked-export", "on_transfer"], text=True)
             bodies.append(Path("lean/RecoveryView.lean.in").read_text()
-                          .replace("@MODEL@", namespace).replace("@TRANSFER@", transfer))
+                          .replace("@MODEL@", namespace).replace("@TRANSFER@", entries["on_transfer"]))
             bodies.append(Path("lean/MoveView.lean.in").read_text().replace("@MODEL@", namespace))
         if marker == "@COUNTRY@":
             for helper in ("LookupView", "RegistryFoldView", "ReceiveView"):
@@ -395,7 +394,7 @@ def admin(soro, source, artifact, checked):
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
                       "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
                       "import CountryTransfer", "import IdBatchRuntime", "import BalanceEntry", "import CreditRuntime",
-                      "import BalanceMove", "import SoroHost",
+                      "import BalanceCaller", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -430,7 +429,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "RegistrySource", "RegistryFold", "RegistryLoop", "RegistryImage", "RegistryReceive", "ReceiveRuntime",
                   "CountryHook", "CountryTransfer", "IdBalance", "IdPreset", "IdPresetRuntime",
                   "IdBatch", "IdBatchRuntime", "BalanceRegistry", "BalanceHook", "BalanceMath", "BalanceRuntime",
-                  "BalanceEntry", "BalanceCredit", "CreditRuntime", "BalanceTransfer", "BalanceRecovery", "BalanceMove")
+                  "BalanceEntry", "BalanceCredit", "CreditRuntime", "BalanceTransfer", "BalanceRecovery",
+                  "BalanceMove", "BalanceCaller")
 
 
 def whole(soro, source, artifact):

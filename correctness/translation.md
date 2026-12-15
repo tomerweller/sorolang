@@ -554,7 +554,12 @@ source lookup from the ordinary destination lookup. The private `recovered`
 proof checks both method literals and executes the decoded option test.
 An absent recovery wallet selects the original account; a present address
 selects the replacement. Both paths call `stored_identity` and validate its
-address result. This helper alone does not establish the public transfer.
+address result. The public caller resolves the destination first. A
+successful source lookup bypasses recovery, while a host error word selects
+the fallback. The attempted-call law relates that word to a recoverable
+failure; unreadable replies and aborts remain failures. An `obj_cmp`
+result of zero skips both balance changes, even for distinct handles
+representing the same address.
 
 The private `move_balance` proof executes the debit before reading the
 transfer kind. It checks the variant length and the delegated address

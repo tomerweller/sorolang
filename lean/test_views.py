@@ -417,6 +417,15 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "max_balance":
+                    caller = bytes.fromhex("20 04 20 02 10 27 22 06")
+                    for pos, change in [(1, 3), (3, 4), (5, 40), (13, 160), (27, 0), (29, 143),
+                                        (38, 15), (46, 204), (58, 21), (66, 204), (78, 9),
+                                        (84, 160), (98, 1), (100, 143), (109, 15), (117, 204),
+                                        (129, 20), (137, 2), (138, 82), (142, 1), (151, 204),
+                                        (165, 81), (174, 82), (183, 9), (185, 7), (187, 51),
+                                        (192, 10), (194, 9), (197, 81), (201, 3), (203, 9),
+                                        (205, 14), (207, 3), (209, 2), (211, 52), (215, 1)]:
+                        reject_image(preset_bytes, caller, pos, change, "true", "BalanceCaller", "4 17 16")
                     move = bytes.fromhex("20 00 20 01 20 03 10 32")
                     for pos, change in [(1, 2), (3, 2), (5, 4), (7, 49), (10, 3), (16, 16),
                                         (53, 9), (63, 15), (76, 1), (116, 9), (126, 15), (147, 16),
