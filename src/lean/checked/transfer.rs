@@ -55,6 +55,29 @@ fn pairs(xs: &[(String, String)]) -> String {
     format!("[{}]", rows.join(","))
 }
 
+pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name != "get_compliance_address" || f.output != "Address" {
+        return None;
+    }
+    let [_, extend, _] = f.body.as_slice() else {
+        return None;
+    };
+    let cell = ir.contract.storage.get(&extend.name)?;
+    if cell.indices != ["Address"] || cell.ty != "Address" {
+        return None;
+    }
+    Some(format!(
+        "(⟨({},{},{}),{},{},{},{}⟩ : RenewRequired.Entry)",
+        quoted(&f.name),
+        pairs(&f.params),
+        body(&f.body)?,
+        f.view,
+        cell.class,
+        quoted(&cell.key),
+        ir.contract.errors.get("ComplianceNotSet")?
+    ))
+}
+
 pub(super) fn upgrade(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if f.name != "upgrade" || f.view || f.output != "void" {
         return None;

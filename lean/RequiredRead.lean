@@ -42,15 +42,17 @@ theorem step (is : List Import) (p : RenounceFrames.Links) (r : Read)
       else run is f ((16,p.get)::(guardOps r.value r.tag ++ (33,r.dest)::tail)) [r.cls,l r.key] l :=
   rfl
 
-theorem runs {is : List Import} {p : RenounceFrames.Links} (h : RenounceFrames.Linked is p)
+theorem runLinked {is : List Import} {p : RenounceFrames.Links}
+    (has : is[p.has]? = some hasKey) (get : is[p.get]? = some fetch)
+    (fail : is[p.abort]? = some MemberFrames.fail)
     (r : Read) (tail : Ops) (l : Locals) (k f : Nat) :
     run is (f+16) (ops p r tail) [k] l =
       requests r k fun w => run is f tail [] (locals r l k w) := by
-  rw [ops,SetterFrames.tee is (f+15),const_run is (f+14),call h.base.2.2.1 (f+13) _ _ _ rfl,
+  rw [ops,SetterFrames.tee is (f+15),const_run is (f+14),call has (f+13) _ _ _ rfl,
       requests]
   apply congrArg (Trace.request _ _)
   funext b
-  rw [step is p r _ _ _ (f+9),call h.abort (f+9) _ _ _ rfl,call h.base.2.2.2 (f+8) _ _ _ rfl,
+  rw [step is p r _ _ _ (f+9),call fail (f+9) _ _ _ rfl,call get (f+8) _ _ _ rfl,
       show update l r.key k r.key = k by simp [update]]
   split
   · rfl
@@ -58,6 +60,12 @@ theorem runs {is : List Import} {p : RenounceFrames.Links} (h : RenounceFrames.L
   funext w
   rw [guard_run is (f+1),setLocal is f]
   rfl
+
+theorem runs {is : List Import} {p : RenounceFrames.Links} (h : RenounceFrames.Linked is p)
+    (r : Read) (tail : Ops) (l : Locals) (k f : Nat) :
+    run is (f+16) (ops p r tail) [k] l =
+      requests r k fun w => run is f tail [] (locals r l k w) :=
+  runLinked h.base.2.2.1 h.base.2.2.2 h.abort r tail l k f
 
 theorem ends (r : Read) (k : Nat) (next : Nat → Trace)
     (done : ∀ w, RankFrames.Ends (next w)) : RankFrames.Ends (requests r k next) := by

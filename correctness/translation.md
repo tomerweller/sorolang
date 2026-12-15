@@ -365,6 +365,18 @@ segment. `LiteralView` compares the typed literal with the generated
 entry and assumes the host creates a string representing that slice.
 The decoded body makes one host request with no intervening memory write.
 
+### Required controller addresses
+
+`get_compliance_address` reads a persistent controller indexed by the
+token address. The presence request performs the logical read, caching a
+successful result for the fetch. Absence raises `ComplianceNotSet` (398)
+before renewal. On a hit the decoded pair helper builds the key again
+and the host renews the entry with threshold 501120 and target 518400
+before the function returns the saved address. `RenewRequired` checks
+that scratch writes preserve the `Compliance` literal between requests.
+The source table distinguishes local storage from imported country
+policy storage. Both implementations use the same host laws.
+
 ### Initialization with empty role lists
 
 Leaderboard V1 supplies three empty vectors to the access-control

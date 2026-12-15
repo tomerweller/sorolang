@@ -1473,6 +1473,7 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         .or_else(|| transfer::upgrade(ir, f))
         .or_else(|| transfer::score(ir, f))
         .or_else(|| transfer::seeds(ir, f))
+        .or_else(|| transfer::controller(ir, f))
         .or_else(|| {
             let [ret] = f.body.as_slice() else {
                 return None;

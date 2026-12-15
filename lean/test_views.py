@@ -285,6 +285,19 @@ example : candidate.isSome = {decoded} := by decide +kernel
 example : candidate.any {image}.accepts = false := by decide +kernel
 """)
 
+            missing = bytes([66, 131, 128, 128, 128, 224, 49, 16, 1, 0, 11, 33, 3])
+            for pos, new, decoded in [
+                (-33, 0, "false"), (-10, 204, "true"), (5, 240, "true"),
+                (32, 0, "true"), (41, 177, "true"), (57, 0, "true"),
+            ]:
+                reject_image(data, missing, pos, new, decoded, "RenewRequired")
+            controller = subprocess.check_output(
+                [soro, "emit-lean", source, "--checked-export", "get_compliance_address"], text=True)
+            altered = controller.replace("501120", "501121")
+            self.assertNotEqual(controller, altered)
+            check(f"""import RenewRequired
+example : {altered} ≠ RenewRequired.reviewed "controllers" := by decide +kernel
+""")
             upgrade_source = Path("examples/openzeppelin/upgradeable/lazy_v2.soro")
             upgrade_file = root / "upgrade.wasm"
             subprocess.run([soro, "build", upgrade_source, "--protocol", "30",

@@ -80,6 +80,7 @@ def selected(checked):
     public = {name for name, _, _ in checked["exports"]}
     if {"name", "get_compliance_address"} <= public:
         entries["name"] = ("LiteralView", "@LITERAL@")
+        entries["get_compliance_address"] = ("ControllerView", "@CONTROLLER@")
     if any(name == "upgrade" for name, _, _ in checked["exports"]):
         entries["upgrade"] = ("ManagerView", "@UPGRADE@")
     if any(name == "set_score" and arity == 3 for name, _, arity in checked["exports"]):
@@ -108,6 +109,10 @@ def admin(soro, source, artifact, checked):
             bodies.append(only_admin(model, namespace, entries))
         if marker:
             template = template.replace(marker, entries[name])
+        if view == "ControllerView":
+            imported = '"$countries_controllers"' in entries[name]
+            template = (template.replace("@SLOT@", "$countries_controllers" if imported else "controllers")
+                        .replace("@FIELD@", "ₘcountries_controllers" if imported else "controllers"))
         bodies.append(template)
     public = [f"({list(name.encode())},{index},{arity})"
               for name, index, arity in checked["exports"]]
@@ -125,6 +130,7 @@ def admin(soro, source, artifact, checked):
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
+        + (" ControllerView.table ControllerView.code" if "get_compliance_address" in exports else "")
         + (" ScoreView.table ScoreView.fields ScoreView.nested MigrationView.table"
            if "get_score" in exports and "__constructor" not in exports else "")
         + (" SeedsView.table SeedsView.code LegacyWriteView.table LegacyWriteView.fields"
@@ -136,7 +142,7 @@ def admin(soro, source, artifact, checked):
                       "import SetterImage", "import RenounceImage", "import CheckedTransfer",
                       "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
-                      "import LiteralExport", "import SoroHost", model, *bodies, audit])
+                      "import LiteralExport", "import RenewRequired", "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -152,7 +158,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "RemovalImage", "CheckedRemoval", "RemovalRuntime", "RemovalAgreement", "RemovalGate",
                  "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
                  "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime",
-                 "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport")
+                 "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport", "RenewRequired")
 
 
 def whole(soro, source, artifact):
