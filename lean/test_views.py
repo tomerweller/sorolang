@@ -106,6 +106,26 @@ example : {changed} ≠ CheckedCount.reviewed := by decide +kernel
             reject_image(data, address, 5, 224, "true", "CountImage")
             zero = missing[:-3] + bytes([4, 11, 11])
             reject_image(data, zero, 14, 2, "true", "CountImage")
+
+            # Relocate both stores and the vector import together. The
+            # helper remains valid, but now overwrites the symbol at 133.
+            original = bytes([65, 192, 2, 32, 0, 55, 3, 0, 65, 200, 2, 32, 1, 55, 3, 0,
+                              66, 132, 128, 128, 128, 128, 40])
+            self.assertEqual(data.count(original), 1)
+            overlap = bytearray(original)
+            overlap[1:3] = bytes([136, 1])
+            overlap[9:11] = bytes([144, 1])
+            overlap[-1] = 17
+            damaged = data.replace(original, overlap)
+            self.assertEqual(views.metadata(damaged), views.metadata(data))
+            check(f"""import CountImage
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def img := CountImage.decode {list(damaged)} {list(views.metadata(data))}
+example : (img.map fun i => (i.ptr, i.helper.ptr,
+    CheckedCount.bytes (CountImage.initial i) i.ptr 17 == CheckedCount.literal,
+    CountImage.accepts i)) = some (133, 136, true, false) := by decide +kernel
+""")
             role = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
                                             "get_role_admin"], text=True)
             self.assertEqual(proof.count(role), 1)
