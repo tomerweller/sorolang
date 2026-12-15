@@ -1,6 +1,7 @@
 //! Symbolically summarize a bounded straight-line fragment. Inference only
 //! proposes statements: the execution rules must still prove them.
 use super::*;
+pub(crate) use crate::guarantees::{Observation, requirement, skippable};
 use crate::ir::integer;
 
 #[derive(Clone)]
@@ -46,65 +47,6 @@ struct Summary {
     external: bool,
     stored: Option<(usize, String, String, String)>,
     monotone: bool,
-}
-
-// Keep executable observations attached to the same facts as the proof
-// statements. Never parse lock notation or evaluate a lock as input.
-#[derive(Clone)]
-pub(crate) enum Observation {
-    Upgrade,
-    TokenEvent(usize, usize, bool),
-    Allowance(String),
-    Predicate(Term),
-    Fits(String, Term),
-    Store(String, Vec<Term>, Term),
-    Present(Term),
-    Auth(Term, Option<Vec<(String, Term)>>),
-    Events(usize),
-    Unchanged(String, Option<Term>),
-}
-
-pub(crate) fn observations(ir: &Typed) -> BTreeMap<String, Vec<(String, Observation)>> {
-    let c = &ir.contract;
-    c.functions
-        .iter()
-        .filter(|f| f.public)
-        .map(|f| {
-            let mut checks = profiles::select(ir, f)
-                .map(|p| p.observations)
-                .unwrap_or_default();
-            if let Some(summary) = summarize(c, f) {
-                checks.extend(
-                    summary
-                        .runtime
-                        .into_iter()
-                        .map(|(i, check)| (format!("ensures {}", summary.facts[i].0), check)),
-                );
-            }
-            (f.name.clone(), checks)
-        })
-        .collect()
-}
-
-// Only skip evaluated operands if the entire tree is locally effect-free.
-// Checked arithmetic can trap, but these summaries concern successful calls.
-fn skippable(e: &Expr) -> bool {
-    e.info.as_ref().is_some_and(|info| {
-        matches!(
-            info.kind,
-            Kind::Value
-                | Kind::Builtin(B::SelfAddress | B::EmptyMap | B::EmptyVec)
-                | Kind::Read
-                | Kind::Construct
-                | Kind::Field
-                | Kind::Variant
-                | Kind::Checked
-                | Kind::Compare
-                | Kind::Logic
-                | Kind::Default
-                | Kind::Require
-        )
-    }) && e.args.iter().all(skippable)
 }
 
 impl Summary {
@@ -577,52 +519,6 @@ fn invariants(c: &Contract, entries: &[(&Func, Option<Summary>)], out: &mut Stri
         ));
     }
     fields
-}
-
-// Render the same checked terms as the proof generator. Getter names keep
-// module-private storage out of the public accounting requirements.
-pub(crate) fn requirement(term: &Term, nested: bool) -> String {
-    match term {
-        Term::Literal(x) | Term::Param(x) => x.clone(),
-        Term::Result => "result".into(),
-        Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
-        Term::Unary(op, x) => format!(
-            "{}{}",
-            if op == "!" { "!" } else { "-" },
-            requirement(x, true)
-        ),
-        Term::Binary(op, x, y) => {
-            let text = format!("{} {op} {}", requirement(x, true), requirement(y, true));
-            if nested { format!("({text})") } else { text }
-        }
-        Term::Read {
-            old,
-            name,
-            getter,
-            keys,
-            default,
-        } => {
-            let args = keys
-                .iter()
-                .map(|k| requirement(k, false))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let read = if let Some(getter) = getter {
-                format!("{getter}({args})")
-            } else {
-                let field = if keys.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{name}[{args}]")
-                };
-                match default {
-                    Some(d) => format!("read_or({field}, {})", requirement(d, false)),
-                    None => field,
-                }
-            };
-            if *old { format!("old({read})") } else { read }
-        }
-    }
 }
 
 fn requirements(out: &mut String, prefix: &str, terms: &[Term], explicit: usize) {

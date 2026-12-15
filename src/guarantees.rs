@@ -1,0 +1,1307 @@
+//! Backend-independent contract guarantees: authored specs, standard profiles,
+//! module policies, and bounded straight-line symbolic inference.
+use crate::{
+    ir::{Kind, Op as B, Typed, integer},
+    spec::Term,
+    syntax::{Contract, Expr, Func},
+};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fmt::Write;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ClaimOrigin {
+    Explicit,
+    Inferred,
+    Fungible,
+    Ownable,
+    Pausable,
+    Upgradeable,
+}
+
+impl ClaimOrigin {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Explicit => "explicit",
+            Self::Inferred => "inferred",
+            Self::Fungible => "Fungible",
+            Self::Ownable => "Ownable",
+            Self::Pausable => "Pausable",
+            Self::Upgradeable => "Upgradeable",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Observation {
+    Upgrade,
+    TokenEvent(usize, usize, bool),
+    Allowance(String),
+    Predicate(Term),
+    Fits(String, Term),
+    Store(String, Vec<Term>, Term),
+    Present(Term),
+    Auth(Term, Option<Vec<(String, Term)>>),
+    Events(usize),
+    Unchanged(String, Option<Term>),
+}
+
+#[derive(Clone, Debug)]
+pub struct PolicyGuarantee {
+    pub function: String,
+    pub path: String,
+    pub predicate: String,
+    pub display_pred: String,
+    pub negated: bool,
+    pub error_label: String,
+    pub index: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Invariant {
+    pub binders: Vec<(String, String)>,
+    pub term: Term,
+    pub display: String,
+    pub origin: ClaimOrigin,
+}
+
+#[derive(Clone, Debug)]
+pub enum ClaimKind {
+    Predicate(Term),
+    Fits {
+        ty: String,
+        expr: Term,
+    },
+    Store {
+        field: String,
+        keys: Vec<Term>,
+        value: Term,
+    },
+    Present {
+        field: String,
+        keys: Vec<Term>,
+    },
+    Authorized {
+        principal: Term,
+        optional: bool,
+        scoped: Option<Vec<(String, Term)>>,
+    },
+    Unchanged {
+        field: String,
+        except: Option<Term>,
+    },
+    Monotone {
+        field: String,
+        keys: Vec<Term>,
+        op: String,
+        when: Option<Term>,
+    },
+    AuthCount(usize),
+    EventCount(usize),
+    SingleEventTopics(Vec<String>),
+    TokenEvent {
+        start: usize,
+        amount_index: usize,
+        payload: bool,
+    },
+    ExternalCallsZero,
+    Upgrade {
+        hash_param: String,
+        owner_field: String,
+    },
+    Allowance {
+        field: String,
+        owner: String,
+        spender: String,
+        amount: String,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Claim {
+    pub text: String,
+    pub origin: ClaimOrigin,
+    pub kind: ClaimKind,
+    pub observation: Option<Observation>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MethodGuarantees {
+    pub params: Vec<(String, String)>,
+    pub output: String,
+    pub claims: Vec<Claim>,
+    pub denial_auth: Option<String>,
+    pub partial: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Guarantees {
+    pub contract: String,
+    pub checked: bool,
+    pub fungible: bool,
+    pub policies: Vec<PolicyGuarantee>,
+    pub invariants: Vec<Invariant>,
+    pub methods: BTreeMap<String, MethodGuarantees>,
+}
+
+impl Guarantees {
+    /// Extract executable host observations for every public method.
+    pub(crate) fn observations(&self) -> BTreeMap<String, Vec<(String, Observation)>> {
+        self.methods
+            .iter()
+            .map(|(name, method)| {
+                let checks = method
+                    .claims
+                    .iter()
+                    .filter_map(|claim| {
+                        // Explicit and standard Checked.methods clauses are evaluated directly
+                        // as `Term`s by `observe::check`, avoiding duplicate hits.
+                        if matches!(claim.origin, ClaimOrigin::Explicit) {
+                            return None;
+                        }
+                        let obs = claim.observation.clone()?;
+                        Some((format!("ensures {}", claim.text), obs))
+                    })
+                    .collect();
+                (name.clone(), checks)
+            })
+            .collect()
+    }
+
+    /// Render the canonical human-readable specification lock and semantic digest.
+    pub fn render_lock(&self) -> String {
+        let mut out = String::new();
+        writeln!(
+            out,
+            "// {} guarantees for standalone execution.\nspec {} {{",
+            if self.checked { "Checked" } else { "Inferred" },
+            self.contract
+        )
+        .unwrap();
+        out.push_str("    standard Core_v1\n    on_failure rollback\n");
+        for policy in &self.policies {
+            let sign = if policy.negated { "!" } else { "" };
+            writeln!(
+                out,
+                "    policy {} when {}{}() else {}",
+                policy.path, sign, policy.display_pred, policy.error_label
+            )
+            .unwrap();
+        }
+        if self.fungible {
+            out.push_str("    standard Fungible\n");
+        }
+        for inv in &self.invariants {
+            if inv.origin == ClaimOrigin::Inferred {
+                writeln!(out, "    invariant {}", inv.display).unwrap();
+            } else {
+                writeln!(
+                    out,
+                    "    invariant {} // {}",
+                    inv.display,
+                    inv.origin.label()
+                )
+                .unwrap();
+            }
+        }
+        for (name, method) in &self.methods {
+            let params = method
+                .params
+                .iter()
+                .map(|(n, t)| format!("{n}: {t}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let result = if method.output == "void" {
+                String::new()
+            } else {
+                format!(" -> {}", method.output)
+            };
+            let label = if name == "__constructor" {
+                "init"
+            } else {
+                name.as_str()
+            };
+            writeln!(out, "\n    {label}({params}){result} {{").unwrap();
+            if let Some(who) = &method.denial_auth {
+                writeln!(
+                    out,
+                    "        rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()"
+                )
+                .unwrap();
+            }
+            if method.partial && method.claims.is_empty() {
+                out.push_str("        partial // No inferred success guarantees.\n");
+            }
+            for claim in &method.claims {
+                if claim.origin == ClaimOrigin::Inferred {
+                    writeln!(out, "        ensures {}", claim.text).unwrap();
+                } else {
+                    writeln!(
+                        out,
+                        "        ensures {} // {}",
+                        claim.text,
+                        claim.origin.label()
+                    )
+                    .unwrap();
+                }
+            }
+            out.push_str("    }\n");
+        }
+        out.push_str("}\n");
+        let digest = hex_sha256(format!("{out}\n{self:?}").as_bytes());
+        writeln!(out, "// obligations: sha256:{digest}").unwrap();
+        out
+    }
+}
+
+fn hex_sha256(bytes: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(bytes);
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Render a checked `Term` in canonical Soro specification notation.
+pub(crate) fn requirement(term: &Term, nested: bool) -> String {
+    match term {
+        Term::Literal(x) | Term::Param(x) => x.clone(),
+        Term::Result => "result".into(),
+        Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
+        Term::Unary(op, x) => format!(
+            "{}{}",
+            if op == "!" { "!" } else { "-" },
+            requirement(x, true)
+        ),
+        Term::Binary(op, x, y) => {
+            let text = format!("{} {op} {}", requirement(x, true), requirement(y, true));
+            if nested { format!("({text})") } else { text }
+        }
+        Term::Read {
+            old,
+            name,
+            getter,
+            keys,
+            default,
+        } => {
+            let args = keys
+                .iter()
+                .map(|k| requirement(k, false))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let read = if let Some(getter) = getter {
+                format!("{getter}({args})")
+            } else {
+                let field = if keys.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{name}[{args}]")
+                };
+                match default {
+                    Some(d) => format!("read_or({field}, {})", requirement(d, false)),
+                    None => field,
+                }
+            };
+            if *old { format!("old({read})") } else { read }
+        }
+    }
+}
+
+pub(crate) fn observations(ir: &Typed) -> BTreeMap<String, Vec<(String, Observation)>> {
+    extract(ir).observations()
+}
+
+pub fn extract(ir: &Typed) -> Guarantees {
+    let c = &ir.contract;
+    let policies = extract_policies(c);
+    let profiles: BTreeMap<String, Profile> = c
+        .functions
+        .iter()
+        .filter(|f| f.public)
+        .filter_map(|f| select_profile(ir, f).map(|p| (f.name.clone(), p)))
+        .collect();
+    let checked = c.spec.is_some() || ir.spec.fungible || !profiles.is_empty();
+
+    let mut invariants = vec![];
+    let explicit_invs = c.spec.as_ref().map_or(0, |s| s.invariants.len());
+    let total_invs = ir.spec.invariants.len();
+    for (i, term) in ir.spec.invariants.iter().enumerate() {
+        let origin = if i < total_invs - explicit_invs {
+            ClaimOrigin::Fungible
+        } else {
+            ClaimOrigin::Explicit
+        };
+        invariants.push(Invariant {
+            binders: vec![],
+            display: requirement(term, false),
+            term: term.clone(),
+            origin,
+        });
+    }
+
+    let entries: Vec<(&Func, Option<Summary>)> = c
+        .functions
+        .iter()
+        .filter(|f| f.public)
+        .map(|f| (f, summarize(c, f)))
+        .collect();
+
+    // Automatically inferred nonnegativity invariants.
+    for (field, storage) in &c.storage {
+        let mut written = false;
+        let supported = entries.iter().all(|(f, summary)| {
+            let Some(summary) = summary else { return false };
+            if f.name == "__constructor" {
+                return false;
+            }
+            if summary.write.as_ref() != Some(field) {
+                return true;
+            }
+            written = true;
+            summary.monotone
+        });
+        if !supported || !written {
+            continue;
+        }
+        let (binders, keys, display) = if storage.indices.is_empty() {
+            (vec![], vec![], format!("read_or({}, 0) >= 0", storage.path))
+        } else {
+            (
+                vec![("account".into(), "Address".into())],
+                vec![Term::Param("account".into())],
+                format!(
+                    "forall account: Address => read_or({}[account], 0) >= 0",
+                    storage.path
+                ),
+            )
+        };
+        let term = Term::Binary(
+            ">=".into(),
+            Box::new(Term::Read {
+                old: false,
+                name: field.clone(),
+                getter: None,
+                keys,
+                default: Some(Box::new(Term::Literal("0".into()))),
+            }),
+            Box::new(Term::Literal("0".into())),
+        );
+        invariants.push(Invariant {
+            binders,
+            term,
+            display,
+            origin: ClaimOrigin::Inferred,
+        });
+    }
+
+    let mut methods = BTreeMap::new();
+    for (f, summary) in entries {
+        let mut claims = vec![];
+        let profile = profiles.get(&f.name);
+        if let Some(p) = profile {
+            claims.extend(p.claims.iter().cloned());
+        }
+        let post = ir.spec.methods.get(&f.name);
+        if let Some(terms) = post {
+            let explicit = c
+                .spec
+                .as_ref()
+                .and_then(|s| s.methods.get(&f.name))
+                .map_or(0, |(_, _, xs)| xs.len());
+            for (i, term) in terms.iter().enumerate() {
+                let origin = if i < terms.len() - explicit {
+                    ClaimOrigin::Fungible
+                } else {
+                    ClaimOrigin::Explicit
+                };
+                claims.push(Claim {
+                    text: requirement(term, false),
+                    origin,
+                    kind: ClaimKind::Predicate(term.clone()),
+                    // Checked.methods terms are evaluated directly by observe.rs
+                    observation: None,
+                });
+            }
+        }
+        let denial_auth = summary.as_ref().and_then(|_| {
+            let first = f.body.first()?;
+            if first.op == "auth"
+                && first.name != "scoped"
+                && first.args[0].kind() == Kind::Value
+                && f.params.iter().any(|(n, _)| n == &first.args[0].op)
+            {
+                Some(first.args[0].op.clone())
+            } else {
+                None
+            }
+        });
+        let partial = summary.is_none();
+        if let Some(summary) = summary {
+            for claim in summary.claims {
+                if profile.is_some_and(|p| p.claims.iter().any(|pc| pc.text == claim.text)) {
+                    continue;
+                }
+                claims.push(claim);
+            }
+        }
+        methods.insert(
+            f.name.clone(),
+            MethodGuarantees {
+                params: f.params.clone(),
+                output: f.output.clone(),
+                claims,
+                denial_auth,
+                partial,
+            },
+        );
+    }
+
+    Guarantees {
+        contract: c.name.clone(),
+        checked,
+        fungible: ir.spec.fungible,
+        policies,
+        invariants,
+        methods,
+    }
+}
+
+fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
+    let mut out = vec![];
+    for (key, chain) in &c.boundaries {
+        for (i, (path, rule)) in chain.iter().enumerate() {
+            if !c.functions.iter().any(|f| &f.name == key) {
+                continue;
+            }
+            let Some(check) = rule else {
+                continue;
+            };
+            let e = &check.args[0];
+            let negated = e.op == "!";
+            let predicate = if negated { &e.args[0] } else { e };
+            let pred = predicate.op.trim_start_matches('@');
+            let display_pred = pred.trim_start_matches('$').replace('$', ".");
+            let error_label = if check.name == "trap" || check.name.is_empty() {
+                "trap".into()
+            } else {
+                check.name.clone()
+            };
+            out.push(PolicyGuarantee {
+                function: key.clone(),
+                path: path.clone(),
+                predicate: pred.into(),
+                display_pred,
+                negated,
+                error_label,
+                index: i,
+            });
+        }
+    }
+    out
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Location {
+    field: String,
+    keys: Vec<Term>,
+}
+
+#[derive(Clone)]
+struct Value {
+    term: Term,
+    text: String,
+    origin: Origin,
+}
+
+#[derive(Clone, Default)]
+enum Origin {
+    #[default]
+    Other,
+    Nonnegative,
+    Constant(bool),
+    ZeroDefault(Location),
+    Increment {
+        loc: Location,
+        delta: Term,
+        amount_text: String,
+        constant: Option<bool>,
+    },
+}
+
+impl Value {
+    fn new(term: Term, text: String) -> Self {
+        Self {
+            term,
+            text,
+            origin: Origin::Other,
+        }
+    }
+}
+
+type Env = BTreeMap<String, Value>;
+
+#[derive(Default)]
+struct Summary {
+    claims: Vec<Claim>,
+    auth_count: usize,
+    write: Option<String>,
+    budget: usize,
+    events: usize,
+    event_topics: Vec<String>,
+    external: bool,
+    stored: Option<(usize, String, Location, Term)>,
+    monotone: bool,
+}
+
+fn typ(e: &Expr) -> &str {
+    e.ty().as_str()
+}
+
+pub(crate) fn skippable(e: &Expr) -> bool {
+    e.info.as_ref().is_some_and(|info| {
+        matches!(
+            info.kind,
+            Kind::Value
+                | Kind::Builtin(B::SelfAddress | B::EmptyMap | B::EmptyVec)
+                | Kind::Read
+                | Kind::Construct
+                | Kind::Field
+                | Kind::Variant
+                | Kind::Checked
+                | Kind::Compare
+                | Kind::Logic
+                | Kind::Default
+                | Kind::Require
+        )
+    }) && e.args.iter().all(skippable)
+}
+
+impl Summary {
+    fn add(&mut self, text: String, kind: ClaimKind, observation: Option<Observation>) {
+        self.claims.push(Claim {
+            text,
+            origin: ClaimOrigin::Inferred,
+            kind,
+            observation,
+        });
+    }
+
+    fn expr(&mut self, c: &Contract, env: &Env, e: &Expr) -> Option<Value> {
+        self.budget = self.budget.checked_sub(1)?;
+        let op = e.op.as_str();
+        let args = &e.args;
+        let value = match e.kind() {
+            Kind::Value if env.contains_key(op) => env[op].clone(),
+            Kind::Value if integer(typ(e)) => {
+                let n = op.trim_end_matches(typ(e));
+                Value {
+                    term: Term::Literal(n.into()),
+                    text: n.into(),
+                    origin: if n.starts_with('-') {
+                        Origin::Other
+                    } else {
+                        Origin::Constant(n != "0")
+                    },
+                }
+            }
+            Kind::Value if matches!(op, "true" | "false") => {
+                Value::new(Term::Literal(op.into()), op.into())
+            }
+            Kind::Logic if op == "!" => {
+                let x = self.expr(c, env, &args[0])?;
+                Value::new(
+                    Term::Unary("!".into(), Box::new(x.term)),
+                    format!("!{}", x.text),
+                )
+            }
+            Kind::Require if self.write.is_none() && typ(e) == "Address" => {
+                let key = &args[0];
+                let field = key.op.trim_start_matches('#');
+                if c.storage.get(field)?.class == 0 {
+                    return None;
+                }
+                let (loc, label) = self.location(c, env, field, &key.args)?;
+                let term = Term::Read {
+                    old: true,
+                    name: field.into(),
+                    getter: None,
+                    keys: loc.keys.clone(),
+                    default: None,
+                };
+                self.add(
+                    format!("old(present({label}))"),
+                    ClaimKind::Present {
+                        field: field.into(),
+                        keys: loc.keys,
+                    },
+                    Some(Observation::Present(term.clone())),
+                );
+                Value::new(term, format!("old({label})"))
+            }
+            Kind::Default if self.write.is_none() => {
+                if args[1].kind() != Kind::Value {
+                    return None;
+                }
+                let key = &args[0];
+                let field = key.op.trim_start_matches('#');
+                if c.storage.get(field)?.class == 0 {
+                    return None;
+                }
+                let (loc, label) = self.location(c, env, field, &key.args)?;
+                let d = self.expr(c, env, &args[1])?;
+                Value {
+                    term: Term::Read {
+                        old: true,
+                        name: field.into(),
+                        getter: None,
+                        keys: loc.keys.clone(),
+                        default: Some(Box::new(d.term)),
+                    },
+                    text: format!("old(read_or({label}, {}))", d.text),
+                    origin: if d.text == "0" {
+                        Origin::ZeroDefault(loc)
+                    } else {
+                        Origin::Other
+                    },
+                }
+            }
+            Kind::Checked | Kind::Compare
+                if matches!(op, "+" | "-" | "*" | "<" | ">" | "<=" | ">=" | "==" | "!=") =>
+            {
+                let x = self.expr(c, env, &args[0])?;
+                let y = self.expr(c, env, &args[1])?;
+                let text = format!("({} {op} {})", x.text, y.text);
+                let term = Term::Binary(op.into(), Box::new(x.term), Box::new(y.term.clone()));
+                if e.kind() == Kind::Checked {
+                    let t = typ(e);
+                    self.add(
+                        format!("fits({t}, {text})"),
+                        ClaimKind::Fits {
+                            ty: t.into(),
+                            expr: term.clone(),
+                        },
+                        Some(Observation::Fits(t.into(), term.clone())),
+                    );
+                }
+                let origin = match (op, x.origin, y.origin) {
+                    ("+", Origin::ZeroDefault(loc), Origin::Nonnegative) => Origin::Increment {
+                        loc,
+                        delta: y.term,
+                        amount_text: y.text,
+                        constant: None,
+                    },
+                    ("+", Origin::ZeroDefault(loc), Origin::Constant(positive)) => {
+                        Origin::Increment {
+                            loc,
+                            delta: y.term,
+                            amount_text: y.text,
+                            constant: Some(positive),
+                        }
+                    }
+                    _ => Origin::Other,
+                };
+                Value { text, origin, term }
+            }
+            Kind::LocalCall => {
+                let f = c.functions.iter().find(|f| f.name == op[1..])?;
+                let mut locals = Env::new();
+                for ((p, _), a) in f.params.iter().zip(args) {
+                    locals.insert(p.clone(), self.expr(c, env, a)?);
+                }
+                self.body(c, f, locals)?
+            }
+            _ => return None,
+        };
+        (value.text.len() < 4096).then_some(value)
+    }
+
+    fn location(
+        &mut self,
+        c: &Contract,
+        env: &Env,
+        field: &str,
+        keys: &[Expr],
+    ) -> Option<(Location, String)> {
+        let path = c.storage.get(field)?.path.as_str();
+        match keys {
+            [] => Some((
+                Location {
+                    field: field.into(),
+                    keys: vec![],
+                },
+                path.into(),
+            )),
+            [k] if typ(k) == "Address" && skippable(k) => {
+                let key = self.expr(c, env, k)?;
+                Some((
+                    Location {
+                        field: field.into(),
+                        keys: vec![key.term],
+                    },
+                    format!("{path}[{}]", key.text),
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    fn body(&mut self, c: &Contract, f: &Func, mut env: Env) -> Option<Value> {
+        let mut body = f.body.as_slice();
+        if let [guard, renew, end, rest @ ..] = body
+            && guard.op == "$if"
+            && guard.args[0].op == "@present"
+            && guard.args[0].args.iter().all(skippable)
+            && renew.op == "extend"
+            && renew.args.iter().all(skippable)
+            && end.op == "$end"
+        {
+            body = rest;
+        }
+        for stmt in body {
+            self.budget = self.budget.checked_sub(1)?;
+            let a = &stmt.args;
+            let n = &stmt.name;
+            match stmt.op.as_str() {
+                "let" => {
+                    let x = self.expr(c, &env, &a[0])?;
+                    env.insert(n.clone(), x);
+                }
+                "return" => return self.expr(c, &env, &a[0]),
+                "check" => {
+                    let x = self.expr(c, &env, &a[0])?;
+                    self.add(
+                        x.text,
+                        ClaimKind::Predicate(x.term.clone()),
+                        Some(Observation::Predicate(x.term)),
+                    );
+                }
+                "auth" => {
+                    let who = self.expr(c, &env, &a[0])?;
+                    let mut labels = vec![];
+                    let mut terms = vec![];
+                    if n == "scoped" {
+                        for e in &a[1..] {
+                            let x = self.expr(c, &env, e)?;
+                            labels.push(x.text);
+                            terms.push((typ(e).to_string(), x.term));
+                        }
+                    }
+                    let label = if n == "scoped" {
+                        format!("({})", labels.join(", "))
+                    } else {
+                        "invocation".into()
+                    };
+                    let scoped = (n == "scoped").then_some(terms);
+                    let optional = matches!(&who.term, Term::Read { default: None, .. });
+                    self.add(
+                        format!("authorized({}) for {label}", who.text),
+                        ClaimKind::Authorized {
+                            principal: who.term.clone(),
+                            optional,
+                            scoped: scoped.clone(),
+                        },
+                        Some(Observation::Auth(who.term, scoped)),
+                    );
+                    self.auth_count += 1;
+                }
+                "write" if self.write.is_none() && c.storage[n].class != 0 => {
+                    let (rhs, keys) = a.split_last()?;
+                    let (loc, label) = self.location(c, &env, n, keys)?;
+                    let x = self.expr(c, &env, rhs)?;
+                    if self.write.is_some() {
+                        return None;
+                    }
+                    let index = self.claims.len();
+                    self.add(
+                        format!("{label} == {}", x.text),
+                        ClaimKind::Store {
+                            field: n.clone(),
+                            keys: loc.keys.clone(),
+                            value: x.term.clone(),
+                        },
+                        Some(Observation::Store(
+                            n.clone(),
+                            loc.keys.clone(),
+                            x.term.clone(),
+                        )),
+                    );
+                    if let [k] = loc.keys.as_slice() {
+                        let key_text = requirement(k, false);
+                        self.add(
+                            format!("unchanged_except({}, {key_text})", c.storage[n].path),
+                            ClaimKind::Unchanged {
+                                field: n.clone(),
+                                except: Some(k.clone()),
+                            },
+                            Some(Observation::Unchanged(n.clone(), Some(k.clone()))),
+                        );
+                    }
+                    if let Origin::Increment {
+                        loc: inc_loc,
+                        delta,
+                        amount_text,
+                        constant,
+                    } = &x.origin
+                        && inc_loc == &loc
+                    {
+                        self.monotone = true;
+                        let old = format!("old(read_or({label}, 0))");
+                        self.add(
+                            format!("{label} >= {old}"),
+                            ClaimKind::Monotone {
+                                field: n.clone(),
+                                keys: loc.keys.clone(),
+                                op: ">=".into(),
+                                when: None,
+                            },
+                            None,
+                        );
+                        if let Some(positive) = constant {
+                            let op = if *positive { ">" } else { "==" };
+                            self.add(
+                                format!("{label} {op} {old}"),
+                                ClaimKind::Monotone {
+                                    field: n.clone(),
+                                    keys: loc.keys.clone(),
+                                    op: op.into(),
+                                    when: None,
+                                },
+                                None,
+                            );
+                        } else {
+                            self.add(
+                                format!("{label} > {old} when {amount_text} > 0"),
+                                ClaimKind::Monotone {
+                                    field: n.clone(),
+                                    keys: loc.keys.clone(),
+                                    op: ">".into(),
+                                    when: Some(Term::Binary(
+                                        ">".into(),
+                                        Box::new(delta.clone()),
+                                        Box::new(Term::Literal("0".into())),
+                                    )),
+                                },
+                                None,
+                            );
+                            self.add(
+                                format!("{label} == {old} when {amount_text} == 0"),
+                                ClaimKind::Monotone {
+                                    field: n.clone(),
+                                    keys: loc.keys.clone(),
+                                    op: "==".into(),
+                                    when: Some(Term::Binary(
+                                        "==".into(),
+                                        Box::new(delta.clone()),
+                                        Box::new(Term::Literal("0".into())),
+                                    )),
+                                },
+                                None,
+                            );
+                        }
+                    }
+                    self.stored = Some((index, label, loc, x.term));
+                    self.write = Some(n.clone());
+                }
+                "emit" if a.iter().all(skippable) => {
+                    self.events += 1;
+                    if let [topic, _] = a.as_slice()
+                        && typ(topic) == "Symbol"
+                        && topic.op.starts_with('\'')
+                    {
+                        self.event_topics.push(topic.op.clone());
+                    }
+                }
+                "extend" if n == "instance" && a.iter().all(|x| x.kind() == Kind::Value) => {}
+                "do" | "discard" if a[0].kind() == Kind::LocalCall => {
+                    self.expr(c, &env, &a[0])?;
+                }
+                "do" | "discard"
+                    if a[0].kind() == Kind::Call && a[0].args.iter().all(skippable) =>
+                {
+                    self.external = true
+                }
+                _ => return None,
+            }
+        }
+        Some(Value::new(Term::Literal("unit".into()), "unit".into()))
+    }
+}
+
+fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
+    let mut env = Env::new();
+    for (p, t) in &f.params {
+        if !integer(t) && !matches!(t.as_str(), "Address" | "bool") {
+            return None;
+        }
+        env.insert(
+            p.clone(),
+            Value {
+                term: Term::Param(p.clone()),
+                text: p.clone(),
+                origin: if t.starts_with('u') {
+                    Origin::Nonnegative
+                } else {
+                    Origin::Other
+                },
+            },
+        );
+    }
+    let mut summary = Summary {
+        budget: 128,
+        ..Default::default()
+    };
+    let result = summary.body(c, f, env)?;
+    if f.output != "void" {
+        let eq = Term::Binary(
+            "==".into(),
+            Box::new(Term::Result),
+            Box::new(result.term.clone()),
+        );
+        summary.add(
+            format!("result == {}", result.text),
+            ClaimKind::Predicate(eq.clone()),
+            Some(Observation::Predicate(eq)),
+        );
+        if let Some((index, label, loc, value)) = summary.stored.take()
+            && value == result.term
+        {
+            summary.claims[index] = Claim {
+                text: format!("{label} == result"),
+                origin: ClaimOrigin::Inferred,
+                kind: ClaimKind::Store {
+                    field: loc.field.clone(),
+                    keys: loc.keys.clone(),
+                    value: Term::Result,
+                },
+                observation: Some(Observation::Store(loc.field, loc.keys, Term::Result)),
+            };
+        }
+    }
+    for n in c.storage.keys() {
+        if summary.write.as_ref() != Some(n) {
+            summary.add(
+                format!("unchanged({})", c.storage[n].path),
+                ClaimKind::Unchanged {
+                    field: n.clone(),
+                    except: None,
+                },
+                Some(Observation::Unchanged(n.clone(), None)),
+            );
+        }
+    }
+    summary.add(
+        format!("auth_count() == {}", summary.auth_count),
+        ClaimKind::AuthCount(summary.auth_count),
+        None,
+    );
+    summary.add(
+        format!("event_count() == {}", summary.events),
+        ClaimKind::EventCount(summary.events),
+        Some(Observation::Events(summary.events)),
+    );
+    if summary.events == 1
+        && let Some(topic) = summary.event_topics.first()
+    {
+        summary.add(
+            format!("single_event_topics({topic})"),
+            ClaimKind::SingleEventTopics(vec![topic.clone()]),
+            None,
+        );
+    }
+    if !summary.external {
+        summary.add(
+            "external_calls() == 0".into(),
+            ClaimKind::ExternalCallsZero,
+            None,
+        );
+    }
+    Some(summary)
+}
+
+struct Profile {
+    claims: Vec<Claim>,
+}
+
+fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
+    if !f.public || f.output != "void" {
+        return None;
+    }
+    let c = &ir.contract;
+    let mut claims = vec![];
+    let types = f.params.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>();
+    let arg = |i: usize| f.params[i].0.as_str();
+    let authority = || {
+        let mut candidates = c.storage.iter().filter(|(n, s)| {
+            matches!(n.as_str(), "admin" | "owner" | "next_owner")
+                && s.ty == "Address"
+                && s.class != 0
+                && s.indices.is_empty()
+        });
+        let (n, _) = candidates.next()?;
+        candidates.next().is_none().then_some(n)
+    };
+    match (f.name.as_str(), types.as_slice()) {
+        ("set_admin" | "set_owner", ["Address"]) | ("upgrade", ["Bytes32"]) => {
+            let owner = authority()?;
+            let upgrade = f.name == "upgrade";
+            let origin = if upgrade {
+                ClaimOrigin::Upgradeable
+            } else {
+                ClaimOrigin::Ownable
+            };
+            let principal = Term::Read {
+                old: true,
+                name: owner.clone(),
+                getter: None,
+                keys: vec![],
+                default: None,
+            };
+            if upgrade {
+                claims.push(Claim {
+                    text: format!("authorized(old({owner})) for invocation before upgrade"),
+                    origin,
+                    kind: ClaimKind::Authorized {
+                        principal,
+                        optional: true,
+                        scoped: None,
+                    },
+                    observation: None,
+                });
+                claims.push(Claim {
+                    text: format!("upgraded_to({})", arg(0)),
+                    origin,
+                    kind: ClaimKind::Upgrade {
+                        hash_param: arg(0).into(),
+                        owner_field: owner.clone(),
+                    },
+                    observation: Some(Observation::Upgrade),
+                });
+            } else {
+                claims.push(Claim {
+                    text: format!("authorized(old({owner})) for invocation"),
+                    origin,
+                    kind: ClaimKind::Authorized {
+                        principal: principal.clone(),
+                        optional: true,
+                        scoped: None,
+                    },
+                    observation: Some(Observation::Auth(principal, None)),
+                });
+                claims.push(Claim {
+                    text: format!("{owner} == {}", arg(0)),
+                    origin,
+                    kind: ClaimKind::Store {
+                        field: owner.clone(),
+                        keys: vec![],
+                        value: Term::Param(arg(0).into()),
+                    },
+                    observation: Some(Observation::Store(
+                        owner.clone(),
+                        vec![],
+                        Term::Param(arg(0).into()),
+                    )),
+                });
+            }
+        }
+        ("pause" | "unpause", [] | ["Address"]) => {
+            let getter = c.functions.iter().find(|g| {
+                g.public && g.name == "paused" && g.params.is_empty() && g.output == "bool"
+            })?;
+            let [ret] = getter.body.as_slice() else {
+                return None;
+            };
+            if ret.op != "return" || ret.args[0].op != "@read_or" {
+                return None;
+            }
+            let read = &ret.args[0].args;
+            let n = read[0].op.trim_start_matches('#');
+            let storage = c.storage.get(n)?;
+            if !storage.indices.is_empty() || storage.class == 0 || read[1].op != "false" {
+                return None;
+            }
+            let next = f.name == "pause";
+            for old in [true, false] {
+                let expected = next != old;
+                let pred = Term::Binary(
+                    "==".into(),
+                    Box::new(Term::Read {
+                        old,
+                        name: n.into(),
+                        getter: Some("paused".into()),
+                        keys: vec![],
+                        default: Some(Box::new(Term::Literal("false".into()))),
+                    }),
+                    Box::new(Term::Literal(expected.to_string())),
+                );
+                let text = if old {
+                    format!("old(paused()) == {expected}")
+                } else {
+                    format!("paused() == {expected}")
+                };
+                claims.push(Claim {
+                    text,
+                    origin: ClaimOrigin::Pausable,
+                    kind: ClaimKind::Predicate(pred.clone()),
+                    observation: Some(Observation::Predicate(pred)),
+                });
+            }
+        }
+        _ if !ir.spec.fungible => return None,
+        ("transfer_from", ["Address", "Address", "Address", "i128"])
+        | ("burn_from", ["Address", "Address", "i128"])
+        | ("burn", ["Address", "i128"])
+        | ("approve", ["Address", "Address", "i128", "u32"])
+        | ("transfer", ["Address", "MuxedAddress" | "Address", "i128"])
+        | ("mint", ["Address", "i128"]) => {
+            let method = f.name.as_str();
+            let delegated = method.ends_with("_from");
+            let burn = method.starts_with("burn");
+            let i = if method == "approve" {
+                2
+            } else {
+                types.len() - 1
+            };
+            if !matches!(method, "transfer" | "mint") {
+                let auth_term = Term::Authorized(Box::new(Term::Param(arg(0).into())), false);
+                claims.push(Claim {
+                    text: format!("authorized({})", arg(0)),
+                    origin: ClaimOrigin::Fungible,
+                    kind: ClaimKind::Predicate(auth_term.clone()),
+                    observation: Some(Observation::Predicate(auth_term)),
+                });
+            }
+            let nonneg = Term::Binary(
+                ">=".into(),
+                Box::new(Term::Param(arg(i).into())),
+                Box::new(Term::Literal("0".into())),
+            );
+            claims.push(Claim {
+                text: format!("{} >= 0", arg(i)),
+                origin: ClaimOrigin::Fungible,
+                kind: ClaimKind::Predicate(nonneg.clone()),
+                observation: Some(Observation::Predicate(nonneg)),
+            });
+            if burn || delegated {
+                let Term::Binary(_, supply, _) = &ir.spec.invariants[0] else {
+                    return None;
+                };
+                let delta = if burn {
+                    format!(" - {}", arg(i))
+                } else {
+                    String::new()
+                };
+                let mut old = supply.clone();
+                if let Term::Read { old: flag, .. } = old.as_mut() {
+                    *flag = true;
+                }
+                if burn {
+                    old = Box::new(Term::Binary(
+                        "-".into(),
+                        old,
+                        Box::new(Term::Param(arg(i).into())),
+                    ));
+                }
+                let pred = Term::Binary("==".into(), supply.clone(), old);
+                claims.push(Claim {
+                    text: format!("total_supply() == old(total_supply()){delta}"),
+                    origin: ClaimOrigin::Fungible,
+                    kind: ClaimKind::Predicate(pred.clone()),
+                    observation: Some(Observation::Predicate(pred)),
+                });
+            }
+            let action = method.trim_end_matches("_from");
+            let start = usize::from(delegated);
+            let mut labels = vec![format!("'{action}'")];
+            for (j, t) in types.iter().enumerate().take(i).skip(start) {
+                labels.push(if *t == "MuxedAddress" {
+                    format!("address({})", arg(j))
+                } else {
+                    arg(j).into()
+                });
+            }
+            let payload_label = match method {
+                "mint" | "burn" | "burn_from" if schema(c, "Amount", &[("amount", "i128")]) => {
+                    Some(format!("Amount({})", arg(i)))
+                }
+                "approve"
+                    if schema(
+                        c,
+                        "AllowanceData",
+                        &[("amount", "i128"), ("live_until_ledger", "u32")],
+                    ) =>
+                {
+                    Some(format!("AllowanceData({}, {})", arg(i), arg(3)))
+                }
+                "transfer"
+                    if types[1] == "MuxedAddress"
+                        && schema(
+                            c,
+                            "Payment",
+                            &[("amount", "i128"), ("to_muxed_id", "Option<u64>")],
+                        )
+                        && schema(c, "Amount", &[("amount", "i128")]) =>
+                {
+                    Some(format!("payment({}, muxed_id({}))", arg(i), arg(1)))
+                }
+                "transfer_from" if schema(c, "Amount", &[("amount", "i128")]) => {
+                    Some(arg(i).into())
+                }
+                _ => None,
+            };
+            let payload = payload_label.is_some();
+            let text = if let Some(label) = payload_label {
+                format!("single_event([{}], {label})", labels.join(", "))
+            } else {
+                format!("single_event_topics({})", labels.join(", "))
+            };
+            claims.push(Claim {
+                text,
+                origin: ClaimOrigin::Fungible,
+                kind: ClaimKind::TokenEvent {
+                    start,
+                    amount_index: i,
+                    payload,
+                },
+                observation: Some(Observation::TokenEvent(start, i, payload)),
+            });
+            if delegated
+                && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
+                    s.class == 0
+                        && s.key == "Allowance"
+                        && s.indices == ["AllowanceKey"]
+                        && s.ty == "AllowanceData"
+                })
+                && schema(
+                    c,
+                    "AllowanceKey",
+                    &[("owner", "Address"), ("spender", "Address")],
+                )
+                && schema(
+                    c,
+                    "AllowanceData",
+                    &[("amount", "i128"), ("live_until_ledger", "u32")],
+                )
+            {
+                claims.push(Claim {
+                    text: format!("spends_live_allowance({}, {}, {})", arg(1), arg(0), arg(i)),
+                    origin: ClaimOrigin::Fungible,
+                    kind: ClaimKind::Allowance {
+                        field: field.clone(),
+                        owner: arg(1).into(),
+                        spender: arg(0).into(),
+                        amount: arg(i).into(),
+                    },
+                    observation: Some(Observation::Allowance(field.clone())),
+                });
+            }
+        }
+        _ => return None,
+    }
+    Some(Profile { claims })
+}
+
+fn schema(c: &Contract, name: &str, types: &[(&str, &str)]) -> bool {
+    c.records.get(name).is_some_and(|xs| {
+        xs.iter()
+            .map(|(n, t)| (n.as_str(), t.as_str()))
+            .eq(types.iter().copied())
+    })
+}

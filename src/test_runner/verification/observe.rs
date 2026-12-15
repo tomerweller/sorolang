@@ -1,7 +1,7 @@
 //! Interpret the same pure terms as Lean, on XDR snapshots. Never call a
 //! getter here: a getter may renew TTL or fail for reasons unrelated to a read.
 use super::*;
-use crate::lean::spec::infer::Observation;
+use crate::guarantees::Observation;
 use crate::spec::Term;
 use meter::{Call, Storage};
 use num_bigint::BigInt;
@@ -370,7 +370,7 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Re
             (name.as_str(), program.spec.methods.get(name), "ensures"),
         ] {
             for t in terms.into_iter().flatten() {
-                let text = format!("{kind} {}", crate::lean::spec::infer::requirement(t, false));
+                let text = format!("{kind} {}", crate::guarantees::requirement(t, false));
                 if frame.eval(t)? != Value::Bool(true) {
                     return Err(e.violation(target, &text));
                 }

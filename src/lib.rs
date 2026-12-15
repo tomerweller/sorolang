@@ -19,6 +19,8 @@
 mod abi;
 mod audit;
 mod backend;
+pub mod certora;
+pub mod guarantees;
 mod ir;
 mod lean;
 mod modules;
@@ -92,6 +94,21 @@ impl<'a> Source<'a> {
     /// Emit a Lean model that imports the shared `SoroHost` module.
     pub fn emit_shared_lean(&self) -> std::result::Result<String, String> {
         self.process(lean::shared)
+    }
+    /// Extract backend-independent contract guarantees (authored specs, profiles,
+    /// module policies, and inferred straight-line summaries).
+    pub fn guarantees(&self) -> std::result::Result<guarantees::Guarantees, String> {
+        self.process(|ir| Ok(guarantees::extract(ir)))
+    }
+    /// Emit a Certora verification WASM bundle targeting the unmodified release module.
+    pub fn emit_certora(&self, protocol: u32) -> std::result::Result<certora::Bundle, String> {
+        if !matches!(protocol, 28 | 30) {
+            return Err("supported target protocols: 28, 30".into());
+        }
+        self.process(|ir| {
+            let release = backend::emit(ir, protocol)?;
+            certora::emit_bundle(ir, &release)
+        })
     }
     /// Proof obligations for the generated shared model, checked by `soro verify`.
     pub fn emit_proofs(&self) -> std::result::Result<String, String> {
