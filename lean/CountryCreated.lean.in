@@ -1,0 +1,79 @@
+namespace CreatedView
+open Soro @MODEL@ CountryHook WasmExecution
+open AdminView (wasm metadata)
+open RemovalRuntime (layer host privateCall)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+theorem table : RelationView.entry = RelationView.expected ∧
+    DestroyedView.entry.fields = (EmptyHook.reviewed "on_created").fields :=
+  ⟨RelationView.table,by rw [DestroyedView.table]; rfl⟩
+def image := decode false RelationView.registry.index wasm metadata
+theorem verified : image.any (accepts @RESTRICT@) = true := by decide +kernel
+def enter (r : R_AccountSnapshot) (n : Int) (a : Address) : SoroM Unit :=
+  modify fun s => {s with
+    entry := "on_created", scope := [r.toVal,.number "i128" n,.text "Address" a], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+def eval (r : R_AccountSnapshot) (n : Int) (a : Address) : SoroM Unit := do
+  enter r n a
+  if RelationView.entry = RelationView.expected then RegistryFoldView.receive a r.f_address
+  else throw .decode
+theorem agrees (r : R_AccountSnapshot) (n : Int) (a : Address) (fit : inRange 128 true n = true) :
+    eval r n a = entry_on_created r n a := by
+  simp [eval,table.1,RegistryFoldView.agrees,entry_on_created,enter,f_on_created,fit]
+def dispatchLocal (d : ReceiveView.Runtime) : RemovalRuntime.Local SoroM
+  | ([],[78],3),[u,v,m] => if m = Bool.toNat @RESTRICT@ then ReceiveView.run d u v else d.h.invalid
+  | _,_ => d.h.invalid
+def invoke (d : ReceiveView.Runtime) (x w u : Nat) : SoroM Nat :=
+  match image with
+  | none => d.h.invalid
+  | some i => play (layer d.h (dispatchLocal d)) (execute i x w u) .ready
+theorem finishes (x w u : Nat) (map : x &&& 255 = 76) (num : EmptyHook.tagged w)
+    (addr : u &&& 255 = 77) : ∃ i, image = some i ∧ RankFrames.Ends (execute i x w u) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    refine ⟨i,rfl,?_⟩
+    rw [sound ok map num addr]
+    refine .request fun _ _ => ?_
+    split
+    · exact .request fun _ _ => .result
+    · exact .trap
+theorem discard (x : SoroM Nat) (y : SoroM Unit) (s : State)
+    (eq : (ExceptT.run x).run s = (ExceptT.run (do y; pure (2 : Nat))).run s) :
+    (ExceptT.run (do let _ ← x; pure (2 : Nat))).run s =
+      (ExceptT.run (do y; pure (2 : Nat))).run s := by
+  have same (z : SoroM Nat) (h : (ExceptT.run x).run s = (ExceptT.run z).run s) :
+      (ExceptT.run (do let _ ← x; pure (2 : Nat))).run s =
+        (ExceptT.run (do let _ ← z; pure (2 : Nat))).run s := by
+    rw [ExceptT.run_bind,StateT.run_bind,ExceptT.run_bind,StateT.run_bind,h]
+  rw [same _ eq,bind_assoc,pure_bind]
+theorem composed (d : ReceiveView.Runtime) (r : R_AccountSnapshot) (n : Int) (a : Address)
+    (x w u v : Nat) (pre : State) (fit : inRange 128 true n = true)
+    (map : x &&& 255 = 76) (num : EmptyHook.tagged w) (addr : u &&& 255 = 77)
+    (field : d.h.call TransferKind.fieldFn [x,WasmExpr.shortSymbol "address"] .ready = pure (v,.ready))
+    (tag : v &&& 255 = 77)
+    (linked : RevokeView.After (enter r n a) pre fun _ post =>
+      ReceiveView.Linked d a r.f_address u v post) :
+    (ExceptT.run (do enter r n a; invoke d x w u)).run pre =
+      (ExceptT.run (do entry_on_created r n a; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have cb : dispatchLocal d receiveFn [u,v,Bool.toNat @RESTRICT@] = ReceiveView.run d u v := rfl
+    rw [← agrees r n a fit,eval,bind_assoc]
+    apply RenounceView.bindEq
+    intro z post hz
+    rw [invoke,dec]
+    simp only [sound ok map num addr,requests,play,host _ _ TransferKind.fieldFn (by decide),
+      field,pure_bind,tag,↓reduceIte,table.1,RegistryFoldView.agrees]
+    have callEq : (layer d.h (dispatchLocal d)).call receiveFn [u,v,Bool.toNat @RESTRICT@] .ready =
+        (do return (← ReceiveView.run d u v,.ready)) := by
+      simp only [layer,show receiveFn.1 = [] from rfl,↓reduceIte,cb]
+    rw [callEq,bind_assoc]
+    simp only [pure_bind]
+    exact discard _ _ _ (ReceiveView.composed d a r.f_address u v post (linked z post hz))
+end CreatedView

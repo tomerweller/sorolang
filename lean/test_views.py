@@ -659,6 +659,12 @@ example : sibling.any accepts = false := by decide +kernel
                                      (65, 133), (74, 133), (83, 9), (86, 4), (95, 133),
                                      (106, 0), (110, 17), (118, 204), (128, 8), (130, 7)]:
                         reject_image(registry_bytes, receive, pos, new, "true", "RegistryReceive", "26")
+                    created = bytes.fromhex("20 02 20 00 42 8e f0 b8 f5 9d cd 9a 01 10 05 22 04")
+                    for pos, new in [(-27, 12), (-7, 204), (1, 0), (3, 1), (5, 143),
+                                     (14, 6), (22, 204), (30, 3), (32, int(not restricted)),
+                                     (34, 49), (37, 1)]:
+                        reject_image(registry_bytes, created, pos, new, "true", "CountryHook",
+                                     "false 26", mode=flag)
                     field = "restricted" if restricted else "allowed"
                     symbol = field.title() + "Country"
                     probe = bytes.fromhex("20 01 a7 41 04 47 04 40 00 0b 42 84 80 80 80 " +

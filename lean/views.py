@@ -132,6 +132,8 @@ def selected(checked):
             entries["on_created"] = ("CreatedView", "@HOOK@")
         if public & {"is_user_allowed", "get_time_transfer_limits", "is_country_allowed", "is_country_restricted"}:
             entries["on_destroyed"] = ("DestroyedView", "@HOOK@")
+        if public & {"is_country_allowed", "is_country_restricted"}:
+            entries["on_created"] = ("CreatedView", "@COUNTRY_CREATED@")
     if ("is_authorized" in entries or "get_compliance_address" in entries or
             public & {"register_key", "get_trusted_issuer_claim_topics", "linked_tokens"}):
         entries["__constructor"] = ("ManagerSeedsView", "@MANAGERSEEDS@")
@@ -223,16 +225,15 @@ def admin(soro, source, artifact, checked):
                         .replace("@CHECK@", "" if batch else "  have fit := fits ns\n")
                         .replace("@FIT@", "" if batch else ",fit"))
         elif marker == "@COUNTRY@":
-            # The private decoder has its own evidence. Do not add its
-            # public caller to selected coverage until the hook composes.
-            projection = subprocess.check_output(
-                [soro, "emit-lean", source, "--checked-export", "on_created"], text=True)
             bodies.append(Path("lean/RelationView.lean.in").read_text()
-                          .replace("@RELATION@", projection).replace("@MODEL@", namespace)
+                          .replace("@RELATION@", entries["on_created"]).replace("@MODEL@", namespace)
                           .replace("@RESTRICT@", str(name == "is_country_restricted").lower()))
             template = (Path("lean/CountryView.lean.in").read_text()
                         .replace("@FN@", name).replace("@FIELD@", name.removeprefix("is_country_"))
                         .replace("@RESTRICT@", str(name == "is_country_restricted").lower()))
+        elif marker == "@COUNTRY_CREATED@":
+            template = (Path("lean/CountryCreated.lean.in").read_text()
+                        .replace("@RESTRICT@", str("is_country_restricted" in exports).lower()))
         elif marker == "@SUPPLY@":
             field = name.removeprefix("get_supply_")
             template = (Path("lean/SupplyView.lean.in").read_text()
@@ -338,7 +339,7 @@ def admin(soro, source, artifact, checked):
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
                       "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
-                      "import ReceiveRuntime", "import SoroHost",
+                      "import CountryHook", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -370,7 +371,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "CountryFold", "CountryChange", "CountryFrames", "CountryRuntime",
                   "LongUnionTag", "RelationPayload", "RelationCases", "RelationCode", "RelationImage",
                   "RelationValues", "RelationSource", "LookupFrames", "LookupImage", "LookupRuntime",
-                  "RegistrySource", "RegistryFold", "RegistryLoop", "RegistryImage", "RegistryReceive", "ReceiveRuntime")
+                  "RegistrySource", "RegistryFold", "RegistryLoop", "RegistryImage", "RegistryReceive", "ReceiveRuntime",
+                  "CountryHook")
 
 
 def whole(soro, source, artifact):

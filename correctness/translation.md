@@ -467,6 +467,15 @@ replies require a bounded length, the corresponding execution fuel and
 typed registry data. The equality compares the result and state before
 rollback. It does not verify the external registry implementation.
 
+For `on_created`, `CreatedView` checks the public body and the private
+receive index from the same checked projection. The entry scope includes
+the snapshot, signed amount and token. The amount is range checked but
+does not influence the decision. The decoded hook checks the ABI tags,
+reads the recipient address and passes the module's policy flag to the
+verified receive body. A successful call discards the private result
+and returns the void word. The host must provide the address field of
+the represented snapshot and satisfy the receive laws after entry.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe
