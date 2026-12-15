@@ -184,9 +184,10 @@ def duplicate := entry_grant_role "A" "manager" "chief"
 #guard (addB.attempted (team 1 false)).getLast? == some (.event
   [.text "Symbol" "role_granted",.text "Symbol" "manager",.text "Address" "B"]
   (R_RoleChange.mk "chief").toVal)
-def many (n : Nat) : State := {team 0 true with cells := fun id k =>
-  if k == groupsLoc then some (roleList (List.replicate n "other"))
-  else (team 0 true).cells id k}
+def many (n : Nat) : State := {team 0 true with
+  cells := fun id k =>
+    if k == groupsLoc then some (roleList (List.replicate n "other"))
+    else (team 0 true).cells id k}
 #guard (addB.run (many 255)).map (fun (_,s) => s.cells s.self groupsLoc) ==
   .ok (some (roleList (List.replicate 255 "other" ++ ["manager"])))
 #guard (addB.run (many 256)).map Prod.fst == .error (.contract .err_MaxRolesExceeded)
