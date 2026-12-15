@@ -532,6 +532,15 @@ and 396 for missing storage. A successful read validates the address and
 rebuilds the key for renewal. Both hook projections identify the same
 private body. This helper alone gives no public export credit.
 
+For `on_destroyed`, the registry call precedes projection of the source
+account address. The proof checks the `stored_identity` literal, the
+single argument vector and the returned address tag. The private debit
+reads that identity's holding, rejects an excessive debit with error 392
+and otherwise builds the three-word key before subtracting. The decoded
+widening and narrowing helpers check signed limbs; a failed narrowing
+prevents the write. The signed holding bound applies only after a
+successful reached read. The hook and nested calls share the hook scope.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

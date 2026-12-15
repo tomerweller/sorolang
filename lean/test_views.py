@@ -266,7 +266,7 @@ example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
 """)
 
             def reject_image(original, needle, pos, new, decoded, image="RankImage", args="", mode="",
-                             suffix="", module=None):
+                             suffix="", module=None, decoder="decode", predicate="accepts"):
                 self.assertEqual(original.count(needle), 1)
                 damaged = bytearray(original)
                 offset = original.index(needle) + pos
@@ -281,9 +281,9 @@ example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
                 check(f"""import {module or image}
 set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000
-def candidate := {image}.decode {args} {list(damaged)} {list(spec)} {suffix}
+def candidate := {image}.{decoder} {args} {list(damaged)} {list(spec)} {suffix}
 example : candidate.isSome = {decoded} := by decide +kernel
-example : candidate.any ({image}.accepts {mode}) = false := by decide +kernel
+example : candidate.any ({image}.{predicate} {mode}) = false := by decide +kernel
 """)
 
             auditor = Path("examples/openzeppelin/confidential/auditor.soro")
@@ -417,6 +417,37 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "max_balance":
+                    debit = bytes.fromhex("20 00 20 01 10 29 21 03")
+                    wide = bytes.fromhex("20 01 10 1c 22 02 42 3f 87")
+                    narrow = bytes.fromhex("20 01 10 1f 21 02 20 01 10 20")
+                    for needle, edits in [
+                        (debit, [(1, 1), (3, 0), (5, 40), (9, 3), (11, 2), (30, 88), (37, 5),
+                                 (40, 88), (50, 144), (57, 143), (67, 1), (69, 0), (71, 85),
+                                 (73, 2), (75, 88), (77, 3), (79, 88), (81, 19), (83, 87), (85, 0)]),
+                        (wide, [(3, 29), (7, 62)]),
+                        (narrow, [(3, 34), (9, 33)]),
+                    ]:
+                        for pos, change in edits:
+                            reject_image(preset_bytes, needle, pos, change, "true", "BalanceMath", "15",
+                                         decoder="debitImage", predicate="validDebit")
+                    destroyed = bytes.fromhex("21 06 20 02 20 06 20 01 10 32")
+                    for pos, change in [(1, 1), (3, 2), (5, 41), (18, 224), (25, 2), (27, 143),
+                                        (44, 203), (56, 21), (64, 203), (76, 0), (78, 2),
+                                        (80, 0), (82, 49), (85, 1)]:
+                        reject_image(preset_bytes, destroyed, pos - 73, change,
+                                     "true", "BalanceEntry", "false 4 15", "false")
+                    reject_image(preset_bytes, b"stored_identity", 0, ord("X"),
+                                 "false", "BalanceEntry", "false 4 15", "false")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "on_destroyed"], text=True)
+                    for old, new in [("Registry.stored_identity", "Registry.other"), (".address", ".other"),
+                                     ("@debit", "@credit"), ("@get_id_balance", "@other"), ("<=", "<"),
+                                     ("392", "391"), ("holdings", "other"), ('"checked","-"', '"checked","+"')]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import BalanceHook
+example : {wrong} ≠ BalanceHook.reviewed false 4 15 := by decide +kernel
+""")
                     registry = bytes.fromhex("20 00 10 25 10 02 1a 20 01 22 02")
                     for pos, change in [(1, 1), (3, 40), (5, 1), (8, 0), (22, 90), (29, 5),
                                         (32, 90), (42, 240), (49, 143), (58, 1), (60, 86),

@@ -41,22 +41,23 @@ def narrow (x : Nat) : Trace :=
 def helper (body : Body) (x : Nat) : Trace := Id.run do
   let (11,0)::rev := body.2.reverse | return .invalid
   return run imports 40 rev.reverse [] (CheckedRole.localArgs [x])
-theorem wide_run (x : Nat) : helper (2,wideOps ++ [(11,0)]) x = widen x := by
-  refine Eq.trans (b := if (if x &&& 255 = 11 then 1 else 0 : Nat) = 0 then
+def wideBranch (x : Nat) :=
+  if (if x &&& 255 = 11 then 1 else 0 : Nat) = 0 then
     Trace.request hi [x] fun h => .request lo [x] fun l =>
       .request join4 [sign h,sign h,h,l] Trace.result
-    else .result ((x+2)%2^64)) ?_ ?_
-  · rfl
-  by_cases h : x &&& 255 = 11 <;> simp [widen,h]
-theorem narrow_run (x : Nat) : helper (2,narrowOps ++ [(11,0)]) x = narrow x := by
-  refine Eq.trans (b := if (if x &&& 255 = 13 then 1 else 0 : Nat) = 0 then
+  else .result ((x+2)%2^64)
+theorem wide_eq (x : Nat) : wideBranch x = widen x := by
+  by_cases h : x &&& 255 = 11 <;> simp [wideBranch,widen,h]
+def narrowBranch (x : Nat) :=
+  if (if x &&& 255 = 13 then 1 else 0 : Nat) = 0 then
     Trace.request limb1 [x] fun h => .request limb3 [x] fun a =>
       if (if a = sign h then 0 else 1 : Nat) = 0 then .request limb2 [x] fun b =>
         if (if b = sign h then 0 else 1 : Nat) = 0 then
           .request limb0 [x] fun l => .request join2 [h,l] Trace.result else .trap
       else .trap
-    else .result (sub64 x 2)) ?_ ?_
-  · rfl
+  else .result (sub64 x 2)
+theorem narrow_eq (x : Nat) : narrowBranch x = narrow x := by
+  unfold narrowBranch
   by_cases small : x &&& 255 = 13
   · simp [small,narrow]
   simp only [small,↓reduceIte,narrow]
@@ -68,6 +69,10 @@ theorem narrow_run (x : Nat) : helper (2,narrowOps ++ [(11,0)]) x = narrow x := 
     funext b
     by_cases mid : b = sign h <;> simp [mid]
   · simp [top]
+theorem wide_run (x : Nat) : helper (2,wideOps ++ [(11,0)]) x = widen x :=
+  Eq.trans (b := wideBranch x) rfl (wide_eq x)
+theorem narrow_run (x : Nat) : helper (2,narrowOps ++ [(11,0)]) x = narrow x :=
+  Eq.trans (b := narrowBranch x) rfl (narrow_eq x)
 theorem helpersEnd (x : Nat) : RankFrames.Ends (widen x) ∧ RankFrames.Ends (narrow x) := by
   constructor
   · unfold widen
