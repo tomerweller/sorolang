@@ -38,9 +38,6 @@ theorem agrees (a : Address) (n : Int) (x : Address) (pre : State)
   rw [manager_eq _ _ _ bounds,PresetView.local_eq,applyChange,update_eq]
   by_cases pos : n ≥ 0 <;>
     simp [enter,entry_preset_supply_count,f_preset_supply_count,valid,pos,SupplyWriteView.bad,completed]
-  congr 1
-  funext b
-  cases b <;> simp
 def nestedRead (h : CheckedRole.Host SoroM) (a : Nat) : SoroM Nat :=
   match PresetRead.decode wasm metadata with
   | none => h.invalid
