@@ -516,6 +516,15 @@ fails with error 395. Otherwise it writes the identity holding and then
 emits `id_balance_preset` with token and identity in that order. The
 completion query runs under the caller's scope, including on renewal.
 
+`batch_preset_id_balances` checks manager authorization before comparing
+the packed vector lengths. A mismatch returns error 397 before building
+the accumulator. For equal lengths below `2^32`, the decoded loop reads
+each identity, projects the token and balances from the accumulator, and
+reads the balance at the same index. The callback executes the private
+`preset` body and returns the accumulator. The fold preserves order and
+duplicates. Its termination proof uses the supplied identity length for
+the repeated length request and proves the packed index cannot wrap.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

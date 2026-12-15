@@ -31,8 +31,9 @@ def token := shortSymbol "token"
 def mode := shortSymbol "restrict"
 def found := shortSymbol "found"
 def country := shortSymbol "country"
-def field (p : Slots) (arg key j tag : Nat) : Ops :=
-  [(32,arg),(66,key),(16,p.get),(34,j),(66,255),(131,0),(66,tag),(82,0),(4,64),(0,0),(11,0),(32,j)]
+def project (idx arg key j tag : Nat) : Ops :=
+  [(32,arg),(66,key),(16,idx),(34,j),(66,255),(131,0),(66,tag),(82,0),(4,64),(0,0),(11,0),(32,j)]
+def field (p : Slots) := project p.get
 def flag (p : Slots) (key j : Nat) : Ops :=
   [(32,0),(66,key),(16,p.get),(34,j),(66,1),(86,0),(4,64),(0,0),(11,0),(32,j)]
 def rebuild (p : Slots) :=
@@ -46,13 +47,14 @@ def rebuilt (a b : Nat) :=
     else .trap
 
 variable {p : Slots} {is : List Import}
-theorem field_run (h : Links is p) (arg key j tag f : Nat) (rest : Ops) (s : List Nat) (l : Locals) :
-    run is (f+10) (field p arg key j tag ++ rest) s l =
+theorem project_run {idx : Nat} (h : is[idx]? = some lookup) (arg key j tag f : Nat)
+    (rest : Ops) (s : List Nat) (l : Locals) :
+    run is (f+10) (project idx arg key j tag ++ rest) s l =
       .request lookup [l arg,key] fun w => if w &&& 255 = tag then
         run is f rest (w::s) (update l j w) else .trap := by
-  simp only [field,List.cons_append,List.nil_append]
+  simp only [project,List.cons_append,List.nil_append]
   rw [load _ (f+9),const_run _ (f+8)]
-  refine Eq.trans (SetterFrames.keep h.get (f+7) _ [key,l arg] s l rfl) ?_
+  refine Eq.trans (SetterFrames.keep h (f+7) _ [key,l arg] s l rfl) ?_
   apply congrArg (Trace.request _ _)
   funext w
   let u := update l j w
@@ -61,6 +63,11 @@ theorem field_run (h : Links is p) (arg key j tag f : Nat) (rest : Ops) (s : Lis
   · rfl
   rw [show u j = w by simp [u,update]]
   by_cases ok : w &&& 255 = tag <;> simp [ok,u]
+theorem field_run (h : Links is p) (arg key j tag f : Nat) (rest : Ops) (s : List Nat) (l : Locals) :
+    run is (f+10) (field p arg key j tag ++ rest) s l =
+      .request lookup [l arg,key] fun w => if w &&& 255 = tag then
+        run is f rest (w::s) (update l j w) else .trap :=
+  project_run h.get arg key j tag f rest s l
 theorem flag_run (h : Links is p) (key j f : Nat) (rest : Ops) (s : List Nat) (l : Locals) :
     run is (f+8) (flag p key j ++ rest) s l =
       .request lookup [l 0,key] fun w => if w > 1 then .trap else

@@ -200,7 +200,7 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if (country.is_some()
         || matches!(
             f.name.as_str(),
-            "allow" | "disallow" | "allow_user" | "disallow_user"
+            "allow" | "disallow" | "allow_user" | "disallow_user" | "batch_preset_id_balances"
         ))
         && !f.view
         && f.output == "void"
@@ -222,6 +222,17 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
                 body(&g.body)?
             ))
         };
+        if f.name == "batch_preset_id_balances" {
+            return Some(format!(
+                "(⟨({},{},{}),{},{},{}⟩ : IdBatch.Entry)",
+                quoted(&f.name),
+                pairs(&f.params),
+                body(&f.body)?,
+                local("apply_one", "Batch")?,
+                pairs(c.records.get("Batch")?),
+                c.errors.get("BatchSizeMismatch")?
+            ));
+        }
         if let Some((operation, effect)) = country {
             return Some(format!(
                 "(⟨({},{},{}),{},{},{},{},{},{}⟩ : CountryChange.Entry)",

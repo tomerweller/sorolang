@@ -125,6 +125,7 @@ def selected(checked):
             entries["set_max_balance"] = ("MaxWriteView", "@SUPPLY_WRITE@")
             entries["get_id_balance"] = ("IdBalanceView", "@ID_BALANCE@")
             entries["preset_id_balance"] = ("IdPresetView", "@ID_PRESET@")
+            entries["batch_preset_id_balances"] = ("IdBatchView", "@ID_BATCH@")
         if {"get_supply_count", "get_supply_limit"} <= public:
             entries["on_transfer"] = ("EmptyTransferView", "@EMPTY_TRANSFER@")
             entries["get_supply_count"] = ("SupplyCountView", "@SUPPLY@")
@@ -321,6 +322,7 @@ def admin(soro, source, artifact, checked):
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" MaxBalanceView.table MaxWriteView.table MaxWriteView.code IdBalanceView.table"
            " IdPresetView.table IdPresetView.code IdPresetView.local_eq"
+           " IdBatchView.table IdBatchView.code IdBatchView.local_eq"
            if "get_max_balance" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
            " SupplyWriteView.table SupplyWriteView.code SupplyPresetView.table SupplyPresetView.code"
@@ -360,7 +362,7 @@ def admin(soro, source, artifact, checked):
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
                       "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
-                      "import CountryTransfer", "import IdPresetRuntime", "import SoroHost",
+                      "import CountryTransfer", "import IdBatchRuntime", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -393,7 +395,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "LongUnionTag", "RelationPayload", "RelationCases", "RelationCode", "RelationImage",
                   "RelationValues", "RelationSource", "LookupFrames", "LookupImage", "LookupRuntime",
                   "RegistrySource", "RegistryFold", "RegistryLoop", "RegistryImage", "RegistryReceive", "ReceiveRuntime",
-                  "CountryHook", "CountryTransfer", "IdBalance", "IdPreset", "IdPresetRuntime")
+                  "CountryHook", "CountryTransfer", "IdBalance", "IdPreset", "IdPresetRuntime",
+                  "IdBatch", "IdBatchRuntime")
 
 
 def whole(soro, source, artifact):

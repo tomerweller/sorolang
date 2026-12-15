@@ -417,6 +417,30 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "max_balance":
+                    batch = bytes.fromhex("20 03 10 39 1a 20 01 10 10 20 02 10 10 51")
+                    callback = bytes.fromhex("8e e6 aa 98 9d 07 10 0e 22 03")
+                    for needle, edits in [
+                        (batch, [(1, 0), (3, 56), (6, 2), (10, 1), (13, 82), (22, 192),
+                                 (29, 2), (35, 143), (42, 1), (46, 143), (56, 1), (62, 2),
+                                 (68, 5), (79, 89), (81, 0), (85, 2), (87, 7), (97, 203),
+                                 (105, 7), (107, 5), (109, 44), (111, 4), (119, 32)]),
+                        (callback, [(0, 143), (15, 203), (25, 2), (29, 143), (47, 205),
+                                    (57, 1), (59, 14), (69, 10), (74, 196), (83, 4),
+                                    (85, 46), (88, 1)]),
+                    ]:
+                        for pos, change in edits:
+                            reject_image(preset_bytes, needle, pos, change, "true", "IdBatch", "22 9 11")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "batch_preset_id_balances"], text=True)
+                    for old, new in [("@authorize", "@other"), ("==", "!="), ("397", "398"),
+                                     ("@fold", "@other"), ("@Batch", "@Other"), ("apply_one", "other"),
+                                     ("@preset", "@other"), (".token", ".other"), (".balances", ".other"),
+                                     ("@get", "@other"), ('"value","index"', '"value","identity"')]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import IdBatch
+example : {wrong} ≠ IdBatch.reviewed 11 := by decide +kernel
+""")
                     caller = bytes.fromhex("20 03 10 39 1a 20 00 20 01 20 02 10 2c")
                     helper = bytes.fromhex("20 02 22 03 42 c0 00 83 50 04 7f 20 03 42 0b 59")
                     for needle, edits in [
