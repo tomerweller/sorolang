@@ -33,6 +33,7 @@ compiler output, using symbolic inputs and Certora's Soroban host model.
 | Token | `burn` remove supply write | Violated |
 | Token | `mint` (stored owner auth, balance, third account, supply) | Verified |
 | Token | `mint` reachability witness | Violated |
+| Token | `mint` reachability witness with `alt` key absent | Violated |
 | Token | `mint` remove authorization call | Violated |
 | Token | `mint` remove supply write | Violated |
 | Token | `mint` wrong instance owner key (two populated keys, distinct addresses) | Violated |

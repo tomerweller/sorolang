@@ -343,20 +343,26 @@ def run_token_suite(jar, out):
         "check_burn", burn_rule, "FAIL",
     )
 
-    mint_setup = f"""
+    def build_mint_rule(extra_locals="", extra_assumes="", check_props=True):
+        props = (
+            f"""    (call $assert (i32.wrap_i64 (call $auth (local.get $admin))))
+    (call $assert (i64.eq (call {balance} (local.get $to)) (i64.add (local.get $a) (local.get $delta))))
+    (call $assert (i64.eq (call {balance} (local.get $other)) (local.get $b)))
+    (call $assert (i64.eq (call {supply}) (i64.add (local.get $s) (local.get $delta))))
+"""
+            if check_props
+            else "    (call $assert (i32.const 0))\n"
+        )
+        return f"""
   (func (export "check_mint") (param $to i64) (param $other i64) (param $n i32)
-    (local $admin i64) (local $impostor i64) (local $a i64) (local $b i64) (local $s i64) (local $delta i64)
+    (local $admin i64) (local $a i64) (local $b i64) (local $s i64) (local $delta i64){extra_locals}
     (call $assume (i64.eq (i64.and (local.get $to) (i64.const 255)) (i64.const 77)))
     (call $assume (i64.eq (i64.and (local.get $other) (i64.const 255)) (i64.const 77)))
     (call $assume (i64.ne (call {obj_cmp} (local.get $to) (local.get $other)) (i64.const 0)))
     (call $assume (i32.wrap_i64 (call {has_data} (i64.const {owner_key}) (i64.const 2))))
-    (call $assume (i32.wrap_i64 (call {has_data} (i64.const {alt_key}) (i64.const 2))))
     (local.set $admin (call {get_data} (i64.const {owner_key}) (i64.const 2)))
-    (local.set $impostor (call {get_data} (i64.const {alt_key}) (i64.const 2)))
     (call $assume (i64.eq (i64.and (local.get $admin) (i64.const 255)) (i64.const 77)))
-    (call $assume (i64.eq (i64.and (local.get $impostor) (i64.const 255)) (i64.const 77)))
-    (call $assume (i64.ne (call {obj_cmp} (local.get $admin) (local.get $impostor)) (i64.const 0)))
-    (local.set $a (call {balance} (local.get $to)))
+{extra_assumes}    (local.set $a (call {balance} (local.get $to)))
     (local.set $b (call {balance} (local.get $other)))
     (local.set $s (call {supply}))
     (call $assume (i64.eq (i64.and (local.get $a) (i64.const 255)) (i64.const 11)))
@@ -366,16 +372,24 @@ def run_token_suite(jar, out):
     (local.set $delta (i64.shl (i64.extend_i32_u (local.get $n)) (i64.const 8)))
     (call $assume (i64.gt_u (local.get $delta) (i64.const 0)))
     (drop (call {mint} (local.get $to) (i64.or (local.get $delta) (i64.const 11))))
+{props}  )
 """
-    mint_rule = mint_setup + f"""    (call $assert (i32.wrap_i64 (call $auth (local.get $admin))))
-    (call $assert (i64.eq (call {balance} (local.get $to)) (i64.add (local.get $a) (local.get $delta))))
-    (call $assert (i64.eq (call {balance} (local.get $other)) (local.get $b)))
-    (call $assert (i64.eq (call {supply}) (i64.add (local.get $s) (local.get $delta))))
-  )
+
+    mint_rule = build_mint_rule()
+    mint_no_alt = build_mint_rule(
+        extra_assumes=f"    (call $assume (i32.eqz (i32.wrap_i64 (call {has_data} (i64.const {alt_key}) (i64.const 2)))))\n",
+    )
+    alt_assumes = f"""    (call $assume (i32.wrap_i64 (call {has_data} (i64.const {alt_key}) (i64.const 2))))
+    (local.set $impostor (call {get_data} (i64.const {alt_key}) (i64.const 2)))
+    (call $assume (i64.eq (i64.and (local.get $impostor) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.ne (call {obj_cmp} (local.get $admin) (local.get $impostor)) (i64.const 0)))
 """
-    mint_call_reachable = mint_setup + "    (call $assert (i32.const 0))\n  )\n"
+    mint_wrong_key_rule = build_mint_rule(" (local $impostor i64)", alt_assumes, True)
+    mint_wrong_key_reachable = build_mint_rule(" (local $impostor i64)", alt_assumes, False)
+
     prove(jar, out, "token-mint-original", wat, "check_mint", mint_rule, "SUCCESS", True)
     prove(jar, out, "token-mint-reachable", wat, "check_mint", reachable_rule(mint_rule), "FAIL")
+    prove(jar, out, "token-mint-reachable-no-alt", wat, "check_mint", reachable_rule(mint_no_alt), "FAIL")
     prove(
         jar, out, "token-mint-skip-auth",
         mutate_func(wat, mint, f"call {auth}\n    drop", "drop"),
@@ -387,10 +401,10 @@ def run_token_suite(jar, out):
         "check_mint", mint_rule, "FAIL",
     )
     wrong_key = mutate_func(wat, mint, f"i64.const {owner_key}", f"i64.const {alt_key}")
-    prove(jar, out, "token-mint-wrong-key", wrong_key, "check_mint", mint_rule, "FAIL")
+    prove(jar, out, "token-mint-wrong-key", wrong_key, "check_mint", mint_wrong_key_rule, "FAIL")
     prove(
         jar, out, "token-mint-wrong-key-reachable",
-        wrong_key, "check_mint", mint_call_reachable, "FAIL",
+        wrong_key, "check_mint", mint_wrong_key_reachable, "FAIL",
     )
 
 
