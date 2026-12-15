@@ -1,0 +1,503 @@
+namespace RevokeView
+open Soro @MODEL@ CheckedRemoval
+open WasmExpr (U)
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 10000000
+
+def entry : Entry := @REVOKE@
+theorem table : entry = reviewed false := by decide +kernel
+theorem image : (RemovalImage.decode wasm metadata).any RemovalImage.accepts = true :=
+  by decide +kernel
+
+def rankRead (a r : String) := CheckedRole.eval
+  {RankView.source with enter := fun _ _ => pure ()} RankView.entry (a,r)
+def managerRead (r : String) := CheckedRole.eval
+  {RoleView.source with enter := fun _ _ => pure ()} RoleView.entry r
+def groupRead := CheckedGroups.eval
+  {GroupView.source with enter := fun _ _ => pure ()} GroupView.entry
+
+theorem rank_eq (a r : String) : rankRead a r = f_has_role a r := by
+  simp [rankRead,RankView.table,CheckedRole.eval,CheckedRank.reviewed,RankView.source,
+    RankView.indices,f_has_role,chooseM]
+  congr 1; funext hit
+  cases hit <;> simp
+theorem manager_eq (r : String) : managerRead r = f_get_role_admin r := by
+  simp [managerRead,RoleView.table,CheckedRole.eval,CheckedRole.reviewed,RoleView.source,
+    f_get_role_admin,chooseM]
+  congr 1; funext hit
+  cases hit <;> simp
+theorem group_eq : groupRead = f_get_existing_roles := by
+  have fallback (v : Option (List String)) : readM v (pure []) = pure (v.getD []) := by
+    cases v <;> rfl
+  simp [groupRead,GroupView.table,CheckedGroups.eval,CheckedRole.eval,CheckedGroups.reviewed,
+    GroupView.source,f_get_existing_roles,chooseM,fallback]
+  congr 1; funext hit
+  cases hit <;> simp
+
+def bounded (xs : List String) : SoroM {ys : List String // ys.length < 2^32} :=
+  if h : xs.length < 2^32 then pure ⟨xs,h⟩ else throw .decode
+def rawSize (r : String) := CountView.source.get 1 "RoleAccountsCount" r
+def source : Source SoroM where
+  auth a := do authorize a false (← get).scope
+  manager := managerRead
+  rank a r := do CheckedRank.checked RankView.badRank (← rankRead a r)
+  present := do return (← storageRead (.mk 2 "#Admin" [])
+    (fun s => s.s_ₘroles_chief.map (fun _ => ())) true (some (fun _ => some ()))).isSome
+  admin := storageRead (.mk 2 "#Admin" []) (fun s => s.s_ₘroles_chief) false
+    (some (fun raw => match raw with | .text "Address" a => some a | _ => none))
+  size r := do CheckedRank.checked RankView.badRank (← rawSize r)
+  member r j := MemberView.source.get 1 "RoleAccounts" ⟨r,j⟩
+  setMember r j v := do
+    let key := R_RoleAccountKey.mk r j.val
+    storageWrite (.mk 1 "RoleAccounts" [key.toVal]) (v.map (.text "Address" ·))
+    modify fun s => {s with s_ₘroles_members := fun k => if k == key then v else s.s_ₘroles_members k}
+  setRank a r v := do
+    storageWrite (.mk 1 "HasRole" (RankView.indices (a,r))) (v.map fun j => .number "u32" j.val)
+    modify fun s => {s with s_ₘroles_ranks := fun x y =>
+      if x == a && y == r then v.map (fun j => (j.val : Int)) else s.s_ₘroles_ranks x y}
+  setSize r n := do
+    storageWrite (.mk 1 "RoleAccountsCount" [.text "Symbol" r]) (some (.number "u32" n.val))
+    modify fun s => {s with s_ₘroles_sizes := fun k => if k == r then some n.val else s.s_ₘroles_sizes k}
+  groups := groupRead >>= bounded
+  removeAt xs n := removeAt xs n
+  setGroups xs := do
+    storageWrite (.mk 1 "#ExistingRoles" []) (some (.vector (xs.map (.text "Symbol" ·))))
+    modify fun s => {s with s_ₘroles_groups := some xs}
+  log r a c := modifyLog [.text "Symbol" "role_revoked",.text "Symbol" r,.text "Address" a]
+    (R_RoleChange.mk c).toVal
+  fail n := if n = 2000 then throw (.contract .err_UnauthorizedRole)
+    else if n = 2007 then throw (.contract .err_RoleNotHeld)
+    else if n = 2008 then throw (.contract .err_RoleIsEmpty) else throw .decode
+  trap := throw .trap
+
+theorem fields (r c : String) (j : U) :
+    (R_RoleAccountKey.mk r j.val).toVal =
+      .dict [(.text "Symbol" "index",.number "u32" j.val),(.text "Symbol" "role",.text "Symbol" r)] ∧
+    (R_RoleChange.mk c).toVal = .dict [(.text "Symbol" "caller",.text "Address" c)] ∧
+    errorCode .err_UnauthorizedRole = 2000 ∧ errorCode .err_RoleNotHeld = 2007 ∧
+    errorCode .err_RoleIsEmpty = 2008 := by exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+
+def enter (own : Bool) (a r c : String) : SoroM Unit :=
+  modify fun s => {s with
+    entry := if own then "renounce_role" else "revoke_role",
+    scope := (if own then [] else [.text "Address" a]) ++ [.text "Symbol" r,.text "Address" c],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+
+def After (x : SoroM α) (pre : State) (p : α → State → Prop) :=
+  ∀ v t, (ExceptT.run x).run pre = (.ok v,t) → p v t
+def Fits (v : Option Int) := ∀ n, v = some n → 0 ≤ n ∧ n < 2^32
+def GateBounds (c r : String) (pre : State) :=
+  After (source.auth c) pre fun _ t => After (managerRead r) t fun v u =>
+    ∀ role, v = some role → After (rankRead c role) u fun w _ => Fits w
+
+theorem gate_eq (c r : String) (pre : State) (ok : GateBounds c r pre) :
+    (ExceptT.run (gate source c r)).run pre = (ExceptT.run (f_ₘroles_authorize c r)).run pre := by
+  have fb : fallback source c = (do
+      let pass ← chooseM (← source.present)
+        (do return c == (← readM (← source.admin) (throw .trap))) (pure false)
+      if !pass then throw (.contract .err_UnauthorizedRole)
+      pure ()) := by
+    unfold fallback chooseM
+    apply congrArg (Bind.bind _)
+    funext hit
+    cases hit
+    · rfl
+    simp only [↓reduceIte,bind_assoc]
+    apply congrArg (Bind.bind _)
+    funext v
+    cases v with
+    | none => rfl
+    | some a =>
+      simp only [readM,pure_bind]
+      cases c == a <;> rfl
+  unfold gate f_ₘroles_authorize
+  rw [← manager_eq]
+  apply RenounceView.bindEq
+  intro _ t ht
+  apply RenounceView.bindEq
+  intro v u hu
+  cases v with
+  | none =>
+    simp only [fb]
+    simp [source,chooseM]
+    rfl
+  | some role =>
+    simp only [Option.isSome_some,chooseM,↓reduceIte,readM,pure_bind,← rank_eq,bind_assoc]
+    change (ExceptT.run ((rankRead c role >>= CheckedRank.checked RankView.badRank) >>= _)).run u = _
+    rw [bind_assoc]
+    apply RenounceView.bindEq
+    intro w z hz
+    cases w with
+    | none =>
+      simp only [CheckedRank.checked,pure_bind,fb]
+      simp [source,chooseM]
+      rfl
+    | some n =>
+      rw [CheckedRank.typed _ _ (ok _ t ht _ u hu role rfl _ z hz n rfl)]
+      rfl
+
+theorem move_eq (r : String) (j n : U) :
+    move source r j n = f_ₘroles_move_last r j.val n.val := by
+  simp [move,source,MemberView.source,MemberView.recordKey,RankView.indices,f_ₘroles_move_last]
+  apply congrArg (Bind.bind _)
+  funext a
+  cases a <;> rfl
+
+def GroupBounds (pre : State) := After groupRead pre fun xs _ => xs.length < 2^32
+theorem erase_eq (r : String) (pre : State) (ok : GroupBounds pre) :
+    (ExceptT.run (erase source r)).run pre = (ExceptT.run (f_ₘroles_erase_group r)).run pre := by
+  have groups : source.groups = groupRead >>= bounded := rfl
+  rw [erase,groups,bind_assoc,f_ₘroles_erase_group,← group_eq]
+  apply RenounceView.bindEq
+  intro xs t h
+  rw [bounded,dite_eq_left (ok xs t h),pure_bind]
+  cases e : xs.findIdx? (· == r) <;> simp [e,chooseM,readM,source]
+
+theorem then_eq (x y : SoroM Unit) (k : Unit → SoroM Unit) (pre : State)
+    (eq : (ExceptT.run x).run pre = (ExceptT.run y).run pre) :
+    (ExceptT.run (x >>= k)).run pre = (ExceptT.run (y >>= k)).run pre := by
+  rw [ExceptT.run_bind,StateT.run_bind,ExceptT.run_bind,StateT.run_bind,eq]
+
+def beforeLog (a r : String) (j last : U) : SoroM Unit := do
+  if j.val ≠ last.val then move source r j last
+  source.setMember r last none
+  source.setRank a r none
+  source.setSize r last
+
+def TailBounds (a r : String) (j n : U) (pre : State) :=
+  n.val = 1 → After (beforeLog a r j (pred n)) pre fun _ t => GroupBounds t
+def RemoveBounds (a r : String) (pre : State) :=
+  After (rankRead a r) pre fun v t => Fits v ∧
+    ∀ j : U, v = some (j.val : Int) → After (rawSize r) t fun w u => Fits w ∧
+      ∀ n : U, w = some (n.val : Int) → TailBounds a r j n u
+
+def afterLog (a r c : String) (last : U) : SoroM Unit := do
+  if last.val = 0 then f_ₘroles_erase_group r
+  source.log r a c
+
+theorem tail_eq (a r c : String) (j n : U) (pre : State) (pos : n.val ≠ 0)
+    (ok : TailBounds a r j n pre) :
+    (ExceptT.run (RemovalRuntime.rest source a r c j n)).run pre =
+    (ExceptT.run (do beforeLog a r j (pred n); afterLog a r c (pred n))).run pre := by
+  have eq : RemovalRuntime.rest source a r c j n =
+      (do beforeLog a r j (pred n)
+          if (pred n).val = 0 then erase source r
+          source.log r a c) := by
+    simp [RemovalRuntime.rest,pos,finish,beforeLog]
+    split <;> simp only [bind_assoc]
+  rw [eq]
+  apply RenounceView.bindEq
+  intro v u h
+  unfold afterLog
+  split
+  next zero =>
+    apply then_eq
+    exact erase_eq _ _ (ok (by unfold pred at zero; simp at zero; omega) v u h)
+  · rfl
+
+theorem remove_eq (a r c : String) (pre : State) (ok : RemoveBounds a r pre) :
+    (ExceptT.run (remove source a r c)).run pre =
+    (ExceptT.run (f_ₘroles_revoke a r c)).run pre := by
+  have rank : source.rank a r = rankRead a r >>= CheckedRank.checked RankView.badRank := rfl
+  have size : source.size r = rawSize r >>= CheckedRank.checked RankView.badRank := rfl
+  rw [remove,rank,bind_assoc,f_ₘroles_revoke,← rank_eq]
+  apply RenounceView.bindEq
+  intro v t hv
+  obtain ⟨fits,next⟩ := ok v t hv
+  cases v with
+  | none => rfl
+  | some idx =>
+    have hi := fits idx rfl
+    let j : U := ⟨idx.toNat,by omega⟩
+    have hj : idx = (j.val : Int) := by unfold j; simp; omega
+    rw [CheckedRank.typed _ _ hi,pure_bind]
+    simp only [Option.isSome_some,Bool.not_true,Bool.false_eq_true,↓reduceIte,size,bind_assoc]
+    apply RenounceView.bindEq
+    intro w u hw
+    obtain ⟨fit,tail⟩ := next j (by rw [← hj]) w u hw
+    cases w with
+    | none => rfl
+    | some num =>
+      have hn := fit num rfl
+      let n : U := ⟨num.toNat,by omega⟩
+      have he : num = (n.val : Int) := by unfold n; simp; omega
+      rw [CheckedRank.typed _ _ hn,pure_bind]
+      by_cases pos : n.val = 0
+      · have z : num = 0 := by omega
+        simp only [readM,pure_bind,Option.getD_some,z]
+        rfl
+      have eq := tail_eq a r c j n u pos (tail n (by rw [← he]))
+      refine Eq.trans eq ?_
+      have sub : num - 1 = ((pred n).val : Int) := by unfold pred; simp; omega
+      have range : inRange 32 false (pred n).val = true := by simp [inRange]; omega
+      simp only [readM,pure_bind,decide_eq_true (show num > 0 by omega),Bool.not_true,
+        Bool.false_eq_true,↓reduceIte,checked,sub,range,hj,beforeLog,afterLog,move_eq,chooseM]
+      have cast : ((j.val : Int) = (pred n).val) ↔ j = pred n := by
+        exact Int.ofNat_inj.trans Fin.ext_iff.symm
+      by_cases same : j = pred n <;>
+        simp [cast,← Fin.ext_iff,same,source,RankView.indices] <;>
+        by_cases zero : pred n = 0 <;> simp [zero] <;> rfl
+
+-- Nested reads retain the outer entry and authorization scope.
+def checkedGroups : CheckedGroups.Source SoroM :=
+  {GroupView.source with get := fun cls key u => do
+    let v ← GroupView.source.get cls key u
+    let _ ← bounded (v.getD [])
+    pure v}
+
+open RemovalRuntime (Objects Host Calls Laws Siblings)
+-- Only names in the invocation's handle table have to round-trip. Host
+-- equations on other inputs use the table's default representatives.
+def localized (o : Objects) : Source SoroM := {source with
+  auth := fun a => source.auth (o.account a)
+  manager := fun r => source.manager (o.role r)
+  rank := fun a r => source.rank (o.account a) (o.role r)
+  size := fun r => source.size (o.role r)
+  member := fun r j => source.member (o.role r) j
+  setMember := fun r j v => source.setMember (o.role r) j (v.map o.account)
+  setRank := fun a r v => source.setRank (o.account a) (o.role r) v
+  setSize := fun r n => source.setSize (o.role r) n
+  log := fun r a c => source.log (o.role r) (o.account a) (o.account c)}
+
+def localRanks (o : Objects) : CheckedRank.Source SoroM :=
+  let key := fun ar : String × String => (o.account ar.1,o.role ar.2)
+  {RankView.source with
+    present := fun cls k ar => RankView.source.present cls k (key ar)
+    extend := fun cls k ar => RankView.source.extend cls k (key ar)
+    get := fun cls k ar => RankView.source.get cls k (key ar)}
+def localRoles (o : Objects) : CheckedRole.Source SoroM :=
+  {RoleView.source with
+    present := fun cls k r => RoleView.source.present cls k (o.role r)
+    extend := fun cls k r => RoleView.source.extend cls k (o.role r)
+    get := fun cls k r => RoleView.source.get cls k (o.role r)}
+
+def GateNames (o : Objects) (c r : String) (pre : State) :=
+  After (source.auth c) pre fun _ t => After (source.manager r) t fun v _ =>
+    ∀ role, v = some role → o.role role = role
+def MoveNames (o : Objects) (a r : String) (pre : State) :=
+  After (source.rank a r) pre fun v t => ∀ j, v = some j →
+    After (source.size r) t fun w u => ∀ n, w = some n → n.val ≠ 0 → j.val ≠ (pred n).val →
+      After (source.member r (pred n)) u fun x _ => ∀ b, x = some b → o.account b = b
+structure Covers (o : Objects) (own : Bool) (a r c : String) (pre : State) : Prop where
+  account : o.account a = a
+  role : o.role r = r
+  caller : o.account c = c
+  reached : After (enter own a r c) pre fun _ t =>
+    (own = false → GateNames o c r t) ∧
+    After (if own then source.auth c else gate source c r) t fun _ u =>
+      MoveNames o (if own then c else a) r u
+
+theorem localGate (o : Objects) (c r : String) (hc : o.account c = c) (hr : o.role r = r)
+    (pre : State) (names : GateNames o c r pre) :
+    (ExceptT.run (gate (localized o) c r)).run pre = (ExceptT.run (gate source c r)).run pre := by
+  simp only [gate,localized,hc,hr]
+  apply RenounceView.bindEq
+  intro x t ht
+  apply RenounceView.bindEq
+  intro v u hu
+  cases v with
+  | none => rfl
+  | some role =>
+    simp only [names x t ht _ u hu role rfl]
+    rfl
+
+theorem localRemove (o : Objects) (a r c : String) (ha : o.account a = a)
+    (hc : o.account c = c) (hr : o.role r = r) (pre : State) (names : MoveNames o a r pre) :
+    (ExceptT.run (remove (localized o) a r c)).run pre =
+    (ExceptT.run (remove source a r c)).run pre := by
+  simp only [remove,localized,ha,hr]
+  apply RenounceView.bindEq
+  intro v t ht
+  cases v with
+  | none => rfl
+  | some j =>
+    apply RenounceView.bindEq
+    intro w u hu
+    cases w with
+    | none => rfl
+    | some n =>
+      simp only [Option.getD_some,finish,move,erase,ha,hc,hr,Option.map_none,Option.map_some]
+      split
+      · rfl
+      next pos =>
+        split
+        next diff =>
+          simp only [bind_assoc]
+          apply RenounceView.bindEq
+          intro x z hz
+          cases x with
+          | none => rfl
+          | some b => simp only [names _ t ht j rfl _ u hu n rfl pos diff _ z hz b rfl]
+        · rfl
+
+theorem localEval (o : Objects) (own : Bool) (a r c : String) (pre : State)
+    (names : Covers o own a r c pre) :
+    (ExceptT.run (do enter own a r c; eval (localized o) (reviewed own) a r c)).run pre =
+    (ExceptT.run (do enter own a r c; eval source (reviewed own) a r c)).run pre := by
+  apply RenounceView.bindEq
+  intro x t ht
+  obtain ⟨g,m⟩ := names.reached x t ht
+  cases own with
+  | false =>
+    change (ExceptT.run (do gate (localized o) c r; remove (localized o) a r c)).run t =
+      (ExceptT.run (do gate source c r; remove source a r c)).run t
+    refine Eq.trans (then_eq _ _ _ _ (localGate o c r names.caller names.role t (g rfl))) ?_
+    apply RenounceView.bindEq
+    intro v u hu
+    exact localRemove o a r c names.account names.caller names.role u (m v u hu)
+  | true =>
+    change (ExceptT.run (do source.auth (o.account c); remove (localized o) c r c)).run t =
+      (ExceptT.run (do source.auth c; remove source c r c)).run t
+    rw [names.caller]
+    apply RenounceView.bindEq
+    intro v u hu
+    exact localRemove o c r c names.caller names.caller names.role u (m v u hu)
+
+structure Readers where
+  rank : CheckedRank.Host SoroM
+  manager : CheckedRole.Host SoroM
+  groups : CheckedGroups.Host SoroM
+  vector : List Nat → SoroM Nat
+  managerKey : String → Nat
+
+def calls (d : Readers) : Calls SoroM where
+  rank a r := RankImage.execute wasm metadata d.rank a r (fun _ => 0)
+  manager r := IndexedImage.execute wasm metadata d.manager r (fun _ => 0)
+  groups := GroupImage.execute wasm metadata d.groups
+  vector := d.vector
+
+structure ReadLaws (d : Readers) (o : Objects) : Prop where
+  rank : ∀ a r, CheckedRank.Laws (localRanks o) d.rank o.toObjects a r RankView.badRank
+  manager : CheckedRole.Laws (localRoles o) d.manager o.sym d.managerKey
+  groups : CheckedGroups.Laws checkedGroups d.groups o.groups (o.sym "ExistingRoles")
+
+theorem siblings (d : Readers) (o : Objects) (laws : ReadLaws d o) :
+    Siblings (localized o) (calls d) o := by
+  constructor
+  · intro a r
+    have ok := RankView.image
+    cases dec : RankImage.decode wasm metadata with
+    | none => simp [dec] at ok
+    | some i =>
+      rw [dec,Option.any_some] at ok
+      have c := laws.rank a r
+      obtain ⟨valid,eq⟩ := RankImage.sound i ok _ _ c.address.1 c.symbol.1
+      simp [calls,RankImage.execute,dec,eq,CheckedRank.agreement c valid,source,rankRead,
+        RankView.table,CheckedRank.reviewed,CheckedRole.eval,localized,localRanks]
+      congr 1; funext hit
+      cases hit <;> simp
+  · intro r
+    have ok := RoleView.image
+    cases dec : IndexedImage.decode wasm metadata with
+    | none => simp [dec] at ok
+    | some i =>
+      rw [dec,Option.any_some] at ok
+      have c := laws.manager
+      obtain ⟨valid,eq⟩ := IndexedImage.sound i ok _ (c.tag r)
+      simp [calls,IndexedImage.execute,dec,eq,CheckedRole.agreement c valid,source,managerRead,
+        RoleView.table,CheckedRole.reviewed,CheckedRole.eval,localized,localRoles]
+      congr 1; funext hit
+      cases hit <;> simp
+  · have ok := GroupView.image
+    cases dec : GroupImage.decode wasm metadata with
+    | none => simp [dec] at ok
+    | some i =>
+      rw [dec,Option.any_some] at ok
+      obtain ⟨ready,eq⟩ := GroupImage.sound i ok
+      simp [calls,GroupImage.execute,dec,eq,CheckedGroups.agreement laws.groups ready,
+        checkedGroups,localized,source,groupRead,GroupView.table,CheckedGroups.eval,CheckedGroups.reviewed,
+        CheckedRole.eval]
+      apply congrArg (Bind.bind _)
+      funext hit
+      cases hit <;> simp <;> repeat' (apply congrArg (Bind.bind _); funext v)
+      all_goals unfold bounded; split <;> rfl
+
+def Bounds (own : Bool) (a r c : String) (pre : State) :=
+  After (enter own a r c) pre fun _ t =>
+    (own = false → GateBounds c r t) ∧
+    After (if own then source.auth c else gate source c r) t fun _ u =>
+      RemoveBounds (if own then c else a) r u
+
+def action (e : Entry) (own : Bool) (a r c : String) : SoroM Unit :=
+  do enter own a r c; eval source e a r c
+
+theorem discard (x : SoroM Unit) : (do x; pure ()) = x := by
+  exact bind_pure x
+
+theorem agrees (a r c : String) (pre : State) (ok : Bounds false a r c pre) :
+    (ExceptT.run (action entry false a r c)).run pre =
+    (ExceptT.run (entry_revoke_role a r c)).run pre := by
+  rw [table,action,entry_revoke_role]
+  apply RenounceView.bindEq
+  intro x t ht
+  obtain ⟨gateOk,tail⟩ := ok x t ht
+  change (ExceptT.run (do gate source c r; remove source a r c)).run t = _
+  have g := gate_eq c r t (gateOk rfl)
+  rw [f_revoke_role]
+  simp only [discard]
+  refine Eq.trans ?_ (then_eq _ _ (fun _ => f_ₘroles_revoke a r c) t g)
+  apply RenounceView.bindEq
+  intro v u hu
+  exact remove_eq a r c u (tail v u hu)
+
+def run (own : Bool) (h : Host SoroM) (d : Readers) (o : Objects) (a r c : String) : SoroM Nat := do
+  enter own a r c
+  match RemovalImage.decode wasm metadata with
+  | some i => RemovalRuntime.execute i h (calls d) own (o.addr a) (o.sym r) (o.addr c)
+  | none => h.invalid
+
+def Linked (h : Host SoroM) (d : Readers) (o : Objects) :=
+  ∀ i, RemovalImage.decode wasm metadata = some i → Laws (localized o) h (calls d) o i.data
+
+theorem execute (own : Bool) (h : Host SoroM) (d : Readers) (o : Objects)
+    (laws : Linked h d o) (reads : ReadLaws d o) (a r c : String)
+    (pre : State) (names : Covers o own a r c pre) :
+    (ExceptT.run (run own h d o a r c)).run pre =
+    (ExceptT.run (do action (reviewed own) own a r c; pure (2 : Nat))).run pre := by
+  have ok := image
+  have stop : RemovalRuntime.Stops (localized o) := by
+    intro n _ k t
+    simp only [localized,source]
+    repeat' first | split | rfl
+  cases dec : RemovalImage.decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,RemovalRuntime.composed (laws i dec) (RemovalImage.sound ok)
+      (siblings d o reads) stop own a r c names.role names.caller]
+    rw [← bind_assoc,ExceptT.run_bind,StateT.run_bind,localEval o own a r c pre names]
+    rfl
+
+theorem composed (h : Host SoroM) (d : Readers) (o : Objects)
+    (laws : Linked h d o) (reads : ReadLaws d o) (a r c : String)
+    (pre : State) (ok : Bounds false a r c pre) (names : Covers o false a r c pre) :
+    (ExceptT.run (run false h d o a r c)).run pre =
+    (ExceptT.run (do entry_revoke_role a r c; pure (2 : Nat))).run pre := by
+  rw [execute false h d o laws reads a r c pre names,← table,ExceptT.run_bind,StateT.run_bind,
+    agrees a r c pre ok]
+  rfl
+
+open RemovalImage (frame)
+theorem finishes (a r c : Nat) (ha : a &&& 255 = 77) (hr : IndexedFrames.symbol r)
+    (hc : c &&& 255 = 77) :
+    ∃ i, RemovalImage.decode wasm metadata = some i ∧ RemovalImage.Runs i ∧
+      RankFrames.Ends (frame i i.main 34 [a,r,c]) ∧
+      RankFrames.Ends (frame i i.gate 59 [c,r]) ∧
+      (∀ x, RankFrames.Ends (frame i i.removal (RemovalFrames.fuel i.p) [x,r,c])) ∧
+      (∀ j n, RankFrames.Ends (frame i i.moving (RemovalMove.cost i.p+42) [r,j,n])) ∧
+      RankFrames.Ends (frame i i.erasing 26 [r]) := by
+  have ok := image
+  cases dec : RemovalImage.decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have e := RemovalImage.sound ok
+    refine ⟨i,rfl,e,?_,?_,?_,?_,?_⟩
+    · rw [e.main a r c ha hr hc]
+      exact .request fun _ _ => .request fun _ _ => .result
+    · rw [e.gate]; exact RemovalRuntime.gate_done _ _
+    · intro x; rw [e.shared]; exact RemovalFrames.done _ _ _ _ _
+    · intro j n; rw [e.move]; exact RemovalMove.done _ _ _ _ _
+    · rw [e.erase]; exact RemovalErase.done _ _
+end RevokeView

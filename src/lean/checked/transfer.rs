@@ -6,6 +6,7 @@ fn expression(e: &Expr, out: &mut Vec<String>) -> Option<()> {
     let kind = match e.kind() {
         Kind::Value => "value",
         Kind::Read => "read",
+        Kind::Default => "default",
         Kind::Require => "require",
         Kind::Builtin(_) => "builtin",
         Kind::Logic => "logic",
@@ -76,6 +77,63 @@ pub(super) fn accept(ir: &Typed, name: &str, stmts: &[Stmt]) -> Option<String> {
         c.errors.get("AdminNotSet")?,
         c.errors.get("NoPendingTransfer")?,
         c.errors.get("TransferExpired")?
+    ))
+}
+
+pub(super) fn removal(ir: &Typed, name: &str) -> Option<String> {
+    if !matches!(name, "renounce_role" | "revoke_role") {
+        return None;
+    }
+    let c = &ir.contract;
+    let function = |key: &str| {
+        let f = c.functions.iter().find(|f| f.name == key)?;
+        if f.public != (key == name) || f.view || f.output != "void" {
+            return None;
+        }
+        Some(format!(
+            "({},{},{})",
+            quoted(key),
+            pairs(&f.params),
+            body(&f.body)?
+        ))
+    };
+    let gate = if name == "revoke_role" {
+        format!("some {}", function("$roles_authorize")?)
+    } else {
+        "none".to_owned()
+    };
+    let slots = ["members", "ranks", "sizes", "groups", "chief"]
+        .into_iter()
+        .map(|k| {
+            let field = format!("$roles_{k}");
+            let s = c.storage.get(&field)?;
+            let indices = s
+                .indices
+                .iter()
+                .map(|t| quoted(t))
+                .collect::<Vec<_>>()
+                .join(",");
+            Some(format!(
+                "({},{},{},{},[{indices}])",
+                quoted(&field),
+                s.class,
+                quoted(&s.key),
+                quoted(&s.ty)
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(format!(
+        "(⟨{},{gate},{},{},{},[{}],{},{},{},{},{}⟩ : CheckedRemoval.Entry)",
+        function(name)?,
+        function("$roles_revoke")?,
+        function("$roles_move_last")?,
+        function("$roles_erase_group")?,
+        slots.join(","),
+        pairs(c.records.get("RoleAccountKey")?),
+        pairs(c.records.get("RoleChange")?),
+        c.errors.get("UnauthorizedRole")?,
+        c.errors.get("RoleNotHeld")?,
+        c.errors.get("RoleIsEmpty")?
     ))
 }
 

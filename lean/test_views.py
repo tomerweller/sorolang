@@ -137,6 +137,43 @@ def acceptedObs : List Observation := reads ++ [
 #guard (accept.run (ready 10 10)).map (fun (_,s) =>
   (s.cells s.self pendingLoc,s.cells s.self adminLoc,s.s_ₘroles_chief)) ==
     .ok (none,some (.text "Address" "next"),some "next")
+def rankLoc (a r : String) := Location.mk 1 "HasRole" [.text "Address" a,.text "Symbol" r]
+def memberLoc (n : Int) := Location.mk 1 "RoleAccounts" [(R_RoleAccountKey.mk "manager" n).toVal]
+def sizeLoc := Location.mk 1 "RoleAccountsCount" [.text "Symbol" "manager"]
+def groupsLoc := Location.mk 1 "#ExistingRoles" []
+def roleList (xs : List String) := Val.vector (xs.map (.text "Symbol" ·))
+def team (count : Int) (delegated : Bool) : State := {
+  linked := true, allowed := ["chief","A"], liveUntil := fun _ => some 2000000
+  cells := fun _ k =>
+    if k == adminLoc && !delegated then chief
+    else if k == roleLoc && delegated then some (.text "Symbol" "root")
+    else if k == rankLoc "chief" "root" && delegated then some (.number "u32" 0)
+    else if k == rankLoc "A" "manager" then some (.number "u32" 0)
+    else if k == memberLoc 0 then some (.text "Address" "A")
+    else if k == memberLoc 1 && count == 2 then some (.text "Address" "B")
+    else if k == sizeLoc then some (.number "u32" count)
+    else if k == groupsLoc then some (roleList ["first","manager","last"])
+    else none }
+def revoke := entry_revoke_role "A" "manager" "chief"
+def quit := entry_renounce_role "manager" "A"
+def moved (s : State) := (s.cells s.self (memberLoc 0),s.cells s.self (memberLoc 1),
+  s.cells s.self (rankLoc "A" "manager"),s.cells s.self (rankLoc "B" "manager"),s.cells s.self sizeLoc)
+#guard (revoke.run (team 2 true)).map (moved ·.2) ==
+  .ok (some (.text "Address" "B"),none,none,some (.number "u32" 0),some (.number "u32" 1))
+#guard !(revoke.attempted (team 2 true)).contains (.read adminLoc)
+#guard (revoke.attempted (team 2 false)).contains (.read adminLoc)
+#guard (revoke.run (team 0 true)).map Prod.fst == .error (.contract .err_RoleIsEmpty)
+#guard (revoke.run (team 3 true)).map Prod.fst == .error .trap
+#guard ((entry_revoke_role "A" "manager" "A").run (team 2 false)).map Prod.fst ==
+  .error (.contract .err_UnauthorizedRole)
+#guard (quit.run (pre none ["A"])).map Prod.fst == .error (.contract .err_RoleNotHeld)
+#guard (quit.run (team 1 false)).map (fun (_,s) => s.cells s.self groupsLoc) ==
+  .ok (some (roleList ["first","last"]))
+#guard (quit.attempted (team 1 false)).getLast? == some (.event
+  [.text "Symbol" "role_revoked",.text "Symbol" "manager",.text "Address" "A"]
+  (R_RoleChange.mk "A").toVal)
+#guard !(quit.attempted (team 1 false)).contains (.read (memberLoc 0))
+#guard !(quit.attempted (team 2 false)).contains (.read groupsLoc)
 end OnlyAdmin
 """
             proof = proof.replace("end OnlyAdmin", auth_cases)
@@ -205,6 +242,34 @@ set_option maxHeartbeats 30000000
 def candidate := {image}.decode {list(damaged)} {list(spec)}
 example : candidate.isSome = {decoded} := by decide +kernel
 example : candidate.any {image}.accepts = false := by decide +kernel
+""")
+
+            # Alter each caller independently, delegation, move selection,
+            # move arguments, cleanup condition and the event's data segment.
+            for needle, pos, new, decoded in [
+                (bytes([16, 68, 26, 32, 0, 32, 1, 32, 2, 16, 75]), 4, 2, "true"),
+                (bytes([32, 1, 32, 0, 32, 1, 16, 75]), 7, 73, "true"),
+                (bytes([16, 67, 34, 2, 66, 2, 82]), 6, 81, "true"),
+                (bytes([32, 8, 32, 7, 82, 4, 64]), 4, 81, "true"),
+                (bytes([32, 9, 32, 7, 16, 73, 26]), 3, 9, "true"),
+                (bytes([66, 4, 81, 4, 64, 32, 1, 16, 74]), 2, 82, "true"),
+                (b"role_revoked", 0, ord("X"), "false"),
+            ]:
+                reject_image(data, needle, pos, new, decoded, "RemovalImage")
+            for export, own, before, after in [
+                ("revoke_role", "false", '"logic","||"', '"logic","&&"'),
+                ("revoke_role", "false", '"compare","!="', '"compare","=="'),
+                ("revoke_role", "false", '"@remove"', '"@push"'),
+                ("renounce_role", "true", '"auth",""', '"auth","scoped"'),
+                ("renounce_role", "true", '"value","moved"', '"value","caller"'),
+            ]:
+                original = subprocess.check_output(
+                    [soro, "emit-lean", source, "--checked-export", export], text=True)
+                altered = original.replace(before, after, 1)
+                self.assertNotEqual(original, altered)
+                check(f"""import CheckedRemoval
+set_option maxRecDepth 65536
+example : {altered} ≠ CheckedRemoval.reviewed {own} := by decide +kernel
 """)
 
             gate = subprocess.check_output([soro, "emit-lean", source, "--checked-export",

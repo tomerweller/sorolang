@@ -62,6 +62,11 @@ def decode (bs md : Bytes) : Option Image := do
   let rolesId ← exportedIndex "get_existing_roles"
   let managerId ← exportedIndex "get_role_admin"
   let d := Data.mk (offset removal 12) (offset erasing 9) (offset removal (removal.2.length-16))
+  -- Nested exports must use the same checked scratch buffers and literal.
+  let managerBody ← localBody managerId 1
+  let rankBody ← localBody rankId 2
+  let groupBody ← localBody rolesId 0
+  guard (atCall managerBody 15 == some pairId && offset groupBody 1 == d.groups)
   let limit := max (d.members+17) (max (d.groups+13) (d.topic+12))
   guard (limit ≤ pair.ptr && RenounceImage.literal dir.data d.members 17 "RoleAccountsCount" &&
     RenounceImage.literal dir.data d.groups 13 "ExistingRoles" &&
@@ -69,9 +74,11 @@ def decode (bs md : Bytes) : Option Image := do
   let (build,triple,extra) ← if removal.2.length == 128 then do
       let j ← atCall removal 90
       let aux ← helper dir j 3
-      guard (limit ≤ aux.ptr)
+      guard (limit ≤ aux.ptr && atCall rankBody 24 == some j)
       pure (Builder.localKey j,some aux,[(j,RankFrames.triple)])
-    else pure (Builder.pushes (is.idxOf CheckedView.vector) (is.idxOf CheckedView.push),none,[])
+    else do
+      guard (atCall rankBody 21 == some (is.idxOf CheckedView.vector))
+      pure (Builder.pushes (is.idxOf CheckedView.vector) (is.idxOf CheckedView.push),none,[])
   let names := [(shared,revoke),(gateId,authorize),(moveId,move),(eraseId,erase),
     (rankId,rank),(rolesId,roles),(managerId,manager),(pairId,IndexedFrames.pair),
     (subId,subtract)] ++ extra

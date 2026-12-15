@@ -87,8 +87,9 @@ fails full verification. `soro build` does not require a proof.
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
 `get_admin`, `get_role_admin`, `has_role`, `get_role_member_count`,
-`get_existing_roles`, `get_role_member`, `set_role_admin`, `renounce_admin`
-`transfer_admin_role` and `accept_admin_transfer` exports in each
+`get_existing_roles`, `get_role_member`, `set_role_admin`, `renounce_admin`,
+`transfer_admin_role`, `accept_admin_transfer`, `revoke_role` and
+`renounce_role` exports in each
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
@@ -260,6 +261,40 @@ specified address and record tags, field lookups, symbol and container
 operations, ledger read, error codes, unscoped authorization, storage
 updates and event effects. The proof does not assume successful authorization
 or successful writes.
+
+### Removing role members
+
+`RevokeView.composed` and `RenounceRoleView.composed` compare the result
+and attempted state of the decoded calls with the corresponding entry
+models. Both callers must reach the same private removal function.
+`renounce_role` authenticates the member. `revoke_role` authenticates
+the caller and checks delegation before falling back to the administrator.
+A successful delegation skips the administrator read. `RevokeView.siblings`
+uses the decoded `has_role`, `get_role_admin` and `get_existing_roles`
+functions without resetting the outer authorization scope.
+
+Missing membership and an empty count fail with 2007 and 2008. After
+checked subtraction, removal of a non-tail member requires reading the
+tail address, replacing the destination and updating the reverse rank.
+Both paths delete the tail and old rank, write the count, and, on reaching
+zero, remove the first matching group without reordering the rest. A
+missing group skips that write. The final event identifies the role,
+account and caller. The checked tables include both private helpers,
+typed call arguments, record fields, storage declarations and errors.
+
+`RemovalImage` checks the nested calls, including both rank-key layouts,
+and the literal bytes and scratch addresses. The memory abstraction uses
+a fresh buffer for each vector helper: it overwrites the entire slice
+before the import reads it, above the live literals. `RemovalRuntime.Laws`
+and `RevokeView.ReadLaws` assume the stated logical import behavior,
+including scoped authorization, stable typed fetches, address comparison,
+canonical maps, vector search and removal, writes, errors and events.
+The host must supply faithful handles for this invocation. `Covers` requires
+the argument names and any reached manager or moved address to round-trip
+through the invocation's representatives. This avoids requiring an
+injection from all strings into 64-bit words. `Bounds` constrains only
+successfully reached rank and count reads and the group length to `u32`.
+The proofs do not establish that a production VM implements the host laws.
 
 ### Changing a role's administrator
 
