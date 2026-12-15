@@ -28,7 +28,6 @@ def eval (a : Address) : SoroM Int := do
   else throw .decode
 theorem agrees (a : Address) : eval a = entry_get_score a := by
   simp only [eval,table,↓reduceIte,enter,scores,entry_get_score,f_get_score]
-  rfl
 
 structure Laws (h : Host SoroM) (g : Calls SoroM) (a : Address) (w k b fresh r : Nat)
     (p : U) : Prop extends Common h g w k b where
