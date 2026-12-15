@@ -298,10 +298,24 @@ example : candidate.any ({image}.accepts {mode}) = false := by decide +kernel
                 reject_image(auditor_bytes, first_slice, pos, new, "true", "PointSource", "0")
             for pos in (426, 592):
                 reject_image(auditor_bytes, first_slice, pos, 29, "false", "PointSource", "0")
+            for rot, edits in [
+                ("false", [(368, 81), (390, 28), (400, 33), (407, 167), (412, 132),
+                           (424, 2), (438, 0), (442, 8), (460, 1), (466, 143), (477, 14)]),
+                ("true", [(530, 28), (555, 8), (567, 81), (576, 132), (590, 2), (604, 0),
+                          (606, 2), (631, 1), (637, 143), (647, 1), (661, 5), (663, 15)]),
+            ]:
+                for pos, new in edits:
+                    reject_image(auditor_bytes, first_slice, pos, new, "true",
+                                 "KeyUpdate", f"{rot} 5 0", rot)
+                label = b"auditor_rotated" if rot == "true" else b"auditor_registered"
+                reject_image(auditor_bytes, label, 0, ord("z"), "false",
+                             "KeyUpdate", f"{rot} 5 0", rot)
             for fn, rotate in [("register_key", "false"), ("rotate_key", "true")]:
                 projection = subprocess.check_output(
                     [soro, "emit-lean", auditor, "--checked-export", fn], text=True)
-                for old, new in [("17u256", "18u256"), ("@bn_fr_sub", "@bn_fr_mul"), ("&&", "||")]:
+                for old, new in [("17u256", "18u256"), ("@bn_fr_sub", "@bn_fr_mul"), ("&&", "||"),
+                                 ("'manager'", "'admin'"), ('"Key"', '"Other"'), ("3300", "3301"),
+                                 ('"old_point"', '"prior"'), ('"write","entries"', '"delete","entries"')]:
                     wrong = projection.replace(old, new)
                     self.assertNotEqual(wrong, projection)
                     check(f"""import PointSource

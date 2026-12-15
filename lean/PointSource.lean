@@ -3,6 +3,7 @@ namespace PointSource
 open WasmDecode WasmExecution PointBody
 set_option maxRecDepth 8192
 set_option maxHeartbeats 2000000
+set_option synthInstance.maxSize 512
 
 abbrev Nodes := List (String × String × String × Nat)
 abbrev Function := String × List (String × String) × Nodes
@@ -12,6 +13,14 @@ structure Entry where
   validate : Function
   identity : Nat
   offCurve : Nat
+  gate : Nat × Function
+  cls : Nat
+  key : String
+  registered : List (String × String)
+  rotated : List (String × String)
+  unauthorized : Nat
+  duplicate : Nat
+  missing : Nat
   deriving DecidableEq
 
 def caller (rotate : Bool) : Function :=
@@ -49,7 +58,13 @@ def reviewed (rotate : Bool) (idx : Nat) : Entry :=
     test "!=",val "x",val "zero",test "!=",val "y",val "zero",
     bad,("logic","&&","bool",2),test "<",val "x",val "r",test "<",val "y",val "r",
     bad,test "==",mul,val "y",val "y",("builtin","@bn_fr_sub","u256",2),
-    mul,mul,val "x",val "x",val "x",val "b"]),3302,3303⟩
+    mul,mul,val "x",val "x",val "x",val "b"]),3302,3303,
+    (5,"authorize",[("operator","Address")],[("stmt","check","UnauthorizedRole",1),
+      ("builtin","@is_some","bool",1),("call","@has_role","Option<u32>",2),
+      ("value","operator","Address",0),("value","'manager'","Symbol",0),
+      ("stmt","auth","",1),("value","operator","Address",0)]),
+    1,"Key",[("point","Bytes64")],[("old_point","Bytes64"),("new_point","Bytes64")],
+    2000,3300,3301⟩
 
 -- Check both call edges separately. This is evidence for the callee only.
 def decode (idx : Nat) (bs md : Bytes) : Option ExportSlice.Leaf := do

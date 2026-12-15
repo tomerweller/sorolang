@@ -80,6 +80,8 @@ def selected(checked):
     public = {name for name, _, _ in checked["exports"]}
     if {"get_key", "register_key", "rotate_key"} <= public:
         entries["get_key"] = ("FixedView", "@FIXED@")
+        entries["register_key"] = ("RegisterView", "@REGISTER@")
+        entries["rotate_key"] = ("RotateView", "@ROTATE@")
     if {"allowed", "is_authorized"} <= public:
         entries["allowed"] = ("ListedView", "@LISTED@")
         entries["is_authorized"] = ("PolicyView", "@POLICY@")
@@ -119,7 +121,15 @@ def admin(soro, source, artifact, checked):
         for name in exports
     }
     for name, (view, marker) in exports.items():
-        if marker == "@CHANGE@":
+        if marker in ("@REGISTER@", "@ROTATE@"):
+            if marker == "@REGISTER@":
+                bodies.append(Path("lean/PointView.lean.in").read_text().replace("@MODEL@", namespace)
+                              .replace("@REGISTER@", entries["register_key"])
+                              .replace("@ROTATE@", entries["rotate_key"]))
+            template = (Path("lean/KeyView.lean.in").read_text().replace("@VIEW@", view)
+                        .replace("@FN@", name).replace("@ROT@", str(name == "rotate_key").lower())
+                        .replace("@ENTRY@", name.removesuffix("_key")))
+        elif marker == "@CHANGE@":
             adding = name == "allow"
             template = (Path("lean/ListedWriteView.lean.in").read_text()
                         .replace("@VIEW@", view).replace("@FN@", name)
@@ -145,15 +155,6 @@ def admin(soro, source, artifact, checked):
                         .replace("@AUX@", ",f_ₘcountries_set_controller" if imported else "")
                         .replace("@FIELD@", "ₘcountries_controllers" if imported else "controllers"))
         bodies.append(template)
-    # The private validator is shared by both updates. Auditing the callee
-    # does not put either caller in the set of certified public exports.
-    if "get_key" in exports:
-        point = Path("lean/PointView.lean.in").read_text().replace("@MODEL@", namespace)
-        for operation in ("register", "rotate"):
-            witness = subprocess.check_output(
-                [soro, "emit-lean", source, "--checked-export", operation + "_key"], text=True)
-            point = point.replace(f"@{operation.upper()}@", witness)
-        bodies.append(point)
     public = [f"({list(name.encode())},{index},{arity})"
               for name, index, arity in checked["exports"]]
     bodies[0] = (bodies[0].replace("@WASM@", str(list(artifact)))
@@ -172,7 +173,7 @@ def admin(soro, source, artifact, checked):
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
         + (" FixedView.table FixedView.code PointView.table PointView.codes PointView.agrees"
-           " PointRuntime.assembled" if "get_key" in exports else "")
+           " PointRuntime.assembled RegisterView.codes RotateView.codes" if "get_key" in exports else "")
         + (" ControllerView.table ControllerView.code ControllerWriteView.table ControllerWriteView.code"
            if "get_compliance_address" in exports else "")
         + (" CreatedView.table" if "on_created" in exports else "")
@@ -195,7 +196,7 @@ def admin(soro, source, artifact, checked):
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
-                      "import PointSource", "import SoroHost", model, *bodies, audit])
+                      "import KeyRuntime", "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -214,7 +215,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport", "RenewRequired",
                  "EmptyHook", "ControllerWrite", "ListedRead", "ListedWrite", "ListedRuntime",
                  "SingletonSeeds", "ManagerSeeds", "SeedRuntime", "FixedRead", "FixedRuntime",
-                 "WideCompare", "PointGuards", "PointBody", "PointRuntime", "PointSource")
+                 "WideCompare", "PointGuards", "PointBody", "PointRuntime", "PointSource",
+                 "KeyUpdate", "KeyRuntime")
 
 
 def whole(soro, source, artifact):

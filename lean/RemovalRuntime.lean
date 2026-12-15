@@ -26,7 +26,7 @@ def groupKey (o : Objects) := o.vec [o.sym "ExistingRoles"]
 def adminKey (o : Objects) := o.vec [CheckedAdmin.key]
 
 inductive Cache where
-  | ready | adminRead | addr (a : String) | count (n : U)
+  | ready | adminRead | addr (a : String) | count (n : U) | bytes (value : List UInt8)
 abbrev Host (m : Type → Type) := Runtime m Cache
 structure Calls (m : Type → Type) where
   rank : Nat → Nat → m Nat

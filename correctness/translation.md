@@ -451,8 +451,25 @@ conversion, integer construction, comparison and field arithmetic on
 the reached operands. It relates their replies to the coordinate values,
 the modulus assembled from four limbs and the modular products and
 difference. A contract-error request must stop execution. The validator
-proof covers the private call only; the public authorization, storage
-updates and event data require separate composition.
+proof covers the private call only.
+
+`RegisterView` and `RotateView` compose that proof with each public
+caller. The checked projections include the private authorization body,
+the persistent key, record declarations and error codes. The execution
+proof checks the argument tags and point length, calls the decoded
+manager guard and nested role reader, and builds the storage key through
+the decoded pair helper. Registration probes for presence without decoding
+the old value and rejects duplicates with 3300. Rotation requires a value
+or fails with 3301. Only a successfully reached rotation read must supply
+64 bytes. Its cached value determines the length reply and the old event
+field. Both paths validate before writing and publish after writing.
+
+The host laws relate the probe to one logical read, the write to its
+storage observation, and the event to the two topics and record. They
+assume host maps canonicalize keys: rotation inserts `old_point` before
+`new_point`, while the logical event lists `new_point` first. The event
+literal must end before both key helpers' scratch areas. The public entry
+retains the original argument scope throughout authorization and validation.
 
 ### Fixed-length byte reads
 

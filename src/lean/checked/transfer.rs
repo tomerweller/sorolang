@@ -232,8 +232,22 @@ pub(super) fn auditor(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if check.public || !check.view || check.output != "void" {
         return None;
     }
+    let (gate, auth) = c
+        .functions
+        .iter()
+        .enumerate()
+        .find(|(_, g)| g.name == "authorize")?;
+    let cell = c.storage.get("entries")?;
+    if auth.public
+        || auth.view
+        || auth.output != "void"
+        || cell.ty != "Bytes64"
+        || cell.indices != ["u32"]
+    {
+        return None;
+    }
     Some(format!(
-        "(⟨({},{},{}),{idx},({},{},{}),{},{}⟩ : PointSource.Entry)",
+        "(⟨({},{},{}),{idx},({},{},{}),{},{},({gate},{},{},{}),{},{},{},{},{},{},{}⟩ : PointSource.Entry)",
         quoted(&f.name),
         pairs(&f.params),
         body(&f.body)?,
@@ -241,7 +255,17 @@ pub(super) fn auditor(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
         pairs(&check.params),
         body(&check.body)?,
         c.errors.get("IdentityPoint")?,
-        c.errors.get("PointNotOnCurve")?
+        c.errors.get("PointNotOnCurve")?,
+        quoted(&auth.name),
+        pairs(&auth.params),
+        body(&auth.body)?,
+        cell.class,
+        quoted(&cell.key),
+        pairs(c.records.get("Registered")?),
+        pairs(c.records.get("Rotated")?),
+        c.errors.get("UnauthorizedRole")?,
+        c.errors.get("AuditorAlreadyRegistered")?,
+        c.errors.get("AuditorNotRegistered")?
     ))
 }
 
