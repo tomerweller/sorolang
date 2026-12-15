@@ -125,12 +125,17 @@ def flags(soro, source, artifact):
                    ["FlagAgreement"], "FlagArtifact.lean.in")
 
 
-def effects(soro, source, artifact, machines, agreement, bridge):
+def authorization(soro, source, artifact):
+    return effects(soro, source, artifact, ["WasmAuthRequests"],
+                   ["AuthorizationAgreement"], "AuthorizationArtifact.lean.in", "CheckedBytes")
+
+
+def effects(soro, source, artifact, machines, agreement, bridge, evaluator="CheckedSource"):
     proof = "\n".join([
         "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
         *(library(name) for name in ("WasmTarget", "WasmDecode", "WasmExpr", "WasmHost",
                                      "WasmExecution", "WasmByteRequests", *machines)),
-        shared(soro, source), library("CheckedSource"), *(library(n) for n in agreement),
+        shared(soro, source), library(evaluator), *(library(n) for n in agreement),
         Path("lean", bridge).read_text()
             .replace("@ARTIFACT@", str(list(artifact.read_bytes())))
             .replace("@PROJECTION@", projection(soro, source))])
@@ -161,7 +166,8 @@ if __name__ == "__main__":
     parser.set_defaults(source="counter/counter")
     for flag, source in (("child", "deployer/contract"), ("events", "events/events"),
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
-                         ("math", "math/math"), ("pause", "pause/pause")):
+                         ("math", "math/math"), ("pause", "pause/pause"),
+                         ("auth", "deep_contract_auth/c")):
         programs.add_argument("--" + flag, action="store_const", dest="source",
                               const=source, help=f"check examples/{source}.soro")
     args = parser.parse_args()

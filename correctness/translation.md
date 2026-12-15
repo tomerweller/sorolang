@@ -291,6 +291,17 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Address authorization
+
+`python3 lean/execution.py --auth FILE.wasm --out auth.lean` checks
+`deep_contract_auth/c`. The shared object tag check precedes the
+authorization request. The proof assumes that the address handle
+represents the input and that the host import authorizes it against
+the current invocation scope, including the logical failure behavior.
+The independent table fixes the address parameter and the unscoped
+authorization statement. This proof concerns the receiving contract;
+it does not establish the parent contracts' authorization trees.
+
 ### Boolean storage
 
 `python3 lean/execution.py --pause FILE.wasm --out pause.lean` checks

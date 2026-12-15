@@ -7,6 +7,7 @@ inductive Ty where
   | fixed (length : Nat)
   | bytes
   | values
+  | address
   deriving DecidableEq
 
 structure Cell where
@@ -24,6 +25,7 @@ inductive Expr where
   deriving DecidableEq
 
 inductive Stmt where
+  | auth (arg : String)
   | absent (name : String)
   | write (name : String) (value : Expr)
   | verify (key payload signature : Expr)
@@ -44,6 +46,7 @@ structure Program where
 
 structure Host (m : Type → Type) where
   enter : String → List Val → m Unit
+  auth : Address → m Unit
   present : Cell → m (Option Unit)
   read : Cell → m (Option Bytes)
   write : Cell → Bytes → m Unit
@@ -53,14 +56,17 @@ structure Host (m : Type → Type) where
   invalid : {α : Type} → m α
 
 inductive Input where
+  | address (a : Address)
   | bytes (bs : Bytes)
   | vector (items : List Val)
 
 def Input.val : Input → Val
+  | .address a => .text "Address" a
   | .bytes bs => .bytes "Bytes" bs
   | .vector vs => .vector vs
 
 def accepts : Ty → Input → Bool
+  | .address, .address _ => true
   | .fixed n, .bytes b => b.length == n
   | .bytes, .bytes _ | .values, .vector _ => true
   | _, _ => false
@@ -85,6 +91,9 @@ def eval (env : Env) : Expr → m Bytes
     if c.ty ≠ ty then h.invalid else h.read c >>= requireValue h
 
 def statement (env : Env) : Stmt → m Unit
+  | .auth name => do
+    let some (.address who) := env.lookup name | h.invalid
+    h.auth who
   | .absent name => do
     let some c := resolve p name | h.invalid
     if (← h.present c).isSome then h.trap else pure ()

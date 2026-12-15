@@ -1,0 +1,26 @@
+namespace AuthorizationArtifact
+open AuthorizationAgreement WasmExecution WasmAuthRequests
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedBytes.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some (image name) := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+
+theorem terminates (w : Nat) : Terminates (fun _ _ _ => True) (invoke code name [w]) := by
+  rw [code,decoded]
+  exact finishes name w
+
+theorem composed (c : Represents h a w) :
+    action h code a w =
+      (do CheckedBytes.invoke host program "authorized_fn_c" [.address a]; pure 2) := by
+  rw [code,decoded]
+  exact transfer table c
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``terminates do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax}"
+end AuthorizationArtifact

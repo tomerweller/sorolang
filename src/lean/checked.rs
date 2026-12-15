@@ -147,6 +147,7 @@ fn table(ir: &Typed) -> Option<String> {
 fn byte_type(t: &str) -> Option<String> {
     match t {
         "Vec<Val>" => Some(".values".into()),
+        "Address" => Some(".address".into()),
         "Bytes" => Some(".bytes".into()),
         _ => Some(format!(
             ".fixed {}",
@@ -168,6 +169,11 @@ fn byte_expr(e: &Expr) -> Option<String> {
 
 fn byte_stmt(s: &Stmt) -> Option<String> {
     match (s.op.as_str(), s.name.as_str(), s.args.as_slice()) {
+        ("auth", mode, [arg])
+            if mode != "scoped" && arg.kind() == Kind::Value && arg.ty().as_str() == "Address" =>
+        {
+            Some(format!(".auth {}", quoted(&arg.op)))
+        }
         ("check", "trap", [neg]) if neg.kind() == Kind::Logic && neg.op == "!" => {
             let [test] = neg.args.as_slice() else {
                 return None;

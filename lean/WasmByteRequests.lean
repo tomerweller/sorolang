@@ -16,8 +16,9 @@ def getFn : Import := ([108],[49],2)
 
 def lengthOps (i n : Nat) : Ops :=
   [(32,i),(16,0),(66,pack n),(82,0),(4,64),(0,0),(11,0)]
-def contextOps : Ops :=
-  [(32,2),(66,255),(131,0),(66,75),(82,0),(4,64),(0,0),(11,0)]
+def tagOps (i tag : Nat) : Ops :=
+  [(32,i),(66,255),(131,0),(66,tag),(82,0),(4,64),(0,0),(11,0)]
+def contextOps := tagOps 2 75
 def loadOps (n : Nat) : Ops := [(32,3),(66,2),(16,5),(34,4),(16,0),
   (66,pack n),(82,0),(4,64),(0,0),(11,0),(32,4)]
 def sized (x n : Nat) (next : Trace) : Trace :=
@@ -35,13 +36,18 @@ theorem length_run (fuel i n : Nat) (l : Locals) (tail : Ops) (rest : List Impor
   funext w
   by_cases hw : w = pack n <;> simp [hw]
 
-theorem context_run (fuel : Nat) (l : Locals) (tail : Ops) (fs : List Import) :
-    run fs (fuel+7) (contextOps ++ tail) [] l =
-      if l 2 &&& 255 = 75 then run fs (fuel+1) tail [] l else .trap := by
-  refine Eq.trans (b := if (if l 2 &&& 255 = 75 then 0 else 1 : Nat) = 0
+theorem tag_run (fuel i tag : Nat) (l : Locals) (tail : Ops) (fs : List Import) :
+    run fs (fuel+7) (tagOps i tag ++ tail) [] l =
+      if l i &&& 255 = tag then run fs (fuel+1) tail [] l else .trap := by
+  refine Eq.trans (b := if (if l i &&& 255 = tag then 0 else 1 : Nat) = 0
     then run fs (fuel+1) tail [] l else .trap) ?_ ?_
   · rfl
-  by_cases h : l 2 &&& 255 = 75 <;> simp [h]
+  by_cases h : l i &&& 255 = tag <;> simp [h]
+
+theorem context_run (fuel : Nat) (l : Locals) (tail : Ops) (fs : List Import) :
+    run fs (fuel+7) (contextOps ++ tail) [] l =
+      if l 2 &&& 255 = 75 then run fs (fuel+1) tail [] l else .trap :=
+  tag_run fuel 2 75 l tail fs
 
 def links (a b : Import) (rest : List Import) :=
   lengthFn::vectorFn::pushFn::a::b::getFn::rest

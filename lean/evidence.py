@@ -41,6 +41,8 @@ class Evidence:
 
 
 CLAIMS = {
+    "deep_contract_auth/c": Evidence(execution.authorization, "WasmAuthRequests.agreement",
+                                     "AuthorizationAgreement.agrees", "AuthorizationArtifact.composed", True),
     "counter/counter": Evidence(execution.check, "CounterExecution.transfer", "CounterSource.agrees",
                                 "Artifact.composed"),
     "deployer/contract": Evidence(execution.check_child, "ChildExecution.constructor ChildExecution.getter",
