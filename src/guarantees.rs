@@ -9,17 +9,25 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+/// Provenance of a contract guarantee claim.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClaimOrigin {
+    /// Authored directly inside a contract `spec { ... }` block.
     Explicit,
+    /// Inferred automatically from the contract implementation.
     Inferred,
+    /// Standard SEP-41 / Fungible interface requirement.
     Fungible,
+    /// OpenZeppelin Ownable profile requirement.
     Ownable,
+    /// OpenZeppelin Pausable profile requirement.
     Pausable,
+    /// Upgradeable contract profile requirement.
     Upgradeable,
 }
 
 impl ClaimOrigin {
+    /// Display label used in `.spec.lock` comments and verification reports.
     pub fn label(self) -> &'static str {
         match self {
             Self::Explicit => "explicit",
@@ -33,7 +41,7 @@ impl ClaimOrigin {
 }
 
 #[derive(Clone, Debug)]
-pub enum Observation {
+pub(crate) enum Observation {
     Upgrade,
     TokenEvent(usize, usize, bool),
     Allowance(String),
@@ -46,27 +54,41 @@ pub enum Observation {
     Unchanged(String, Option<Term>),
 }
 
+/// Module-boundary policy guard guarantee.
 #[derive(Clone, Debug)]
 pub struct PolicyGuarantee {
+    /// Lowered contract function guarded by this policy.
     pub function: String,
+    /// Module-qualified display path (e.g. `token.transfer`).
     pub path: String,
+    /// Guard predicate function name.
     pub predicate: String,
+    /// Human-readable predicate display string.
     pub display_pred: String,
+    /// Whether the policy requires the negated predicate (`!pred()`).
     pub negated: bool,
+    /// Error label or `"trap"` returned when the guard fails.
     pub error_label: String,
+    /// Policy guard index on the function.
     pub index: usize,
 }
 
+/// Contract-wide invariant preserved across public entry points.
 #[derive(Clone, Debug)]
 pub struct Invariant {
+    /// Universal quantifiers `(name, type)` over storage keys, if any.
     pub binders: Vec<(String, String)>,
-    pub term: Term,
+    /// Invariant predicate term.
+    pub(crate) term: Term,
+    /// Human-readable invariant statement.
     pub display: String,
+    /// Provenance of the invariant.
     pub origin: ClaimOrigin,
 }
 
+/// Structured semantics of a method-level guarantee claim.
 #[derive(Clone, Debug)]
-pub enum ClaimKind {
+pub(crate) enum ClaimKind {
     Predicate(Term),
     Fits {
         ty: String,
@@ -117,30 +139,46 @@ pub enum ClaimKind {
     },
 }
 
+/// One guarantee claim attached to a public method.
 #[derive(Clone, Debug)]
 pub struct Claim {
+    /// Human-readable claim statement (without leading `ensures `).
     pub text: String,
+    /// Provenance of this claim.
     pub origin: ClaimOrigin,
-    pub kind: ClaimKind,
-    pub observation: Option<Observation>,
+    pub(crate) kind: ClaimKind,
+    pub(crate) observation: Option<Observation>,
 }
 
+/// Guarantees extracted for a single public contract method.
 #[derive(Clone, Debug)]
 pub struct MethodGuarantees {
+    /// Public parameter `(name, type)` list.
     pub params: Vec<(String, String)>,
+    /// Public return type name.
     pub output: String,
+    /// Postcondition claims for this method.
     pub claims: Vec<Claim>,
+    /// Principal checked by an allow-list denial rejection claim, if any.
     pub denial_auth: Option<String>,
+    /// Whether symbolic inference left this method partially summarized.
     pub partial: bool,
 }
 
+/// Complete backend-independent guarantee set extracted from a Soro contract.
 #[derive(Clone, Debug)]
 pub struct Guarantees {
+    /// Contract name.
     pub contract: String,
+    /// True when the contract includes explicit `spec` clauses or Fungible standard checks.
     pub checked: bool,
+    /// True when the contract implements the Fungible/SEP-41 profile.
     pub fungible: bool,
+    /// Module-boundary policy guard guarantees.
     pub policies: Vec<PolicyGuarantee>,
+    /// Contract-wide invariants (explicit, standard, and inferred).
     pub invariants: Vec<Invariant>,
+    /// Per-method guarantees keyed by entry-point name.
     pub methods: BTreeMap<String, MethodGuarantees>,
 }
 
@@ -248,16 +286,232 @@ impl Guarantees {
             out.push_str("    }\n");
         }
         out.push_str("}\n");
-        let digest = hex_sha256(format!("{out}\n{self:?}").as_bytes());
+        let digest = self.obligations_digest(&out);
         writeln!(out, "// obligations: sha256:{digest}").unwrap();
         out
     }
+
+    fn obligations_digest(&self, rendered: &str) -> String {
+        let mut h = Sha256::new();
+        h.update(rendered.as_bytes());
+        h.update(b"\0");
+        h.update(self.contract.as_bytes());
+        h.update([u8::from(self.checked), u8::from(self.fungible)]);
+        for p in &self.policies {
+            h.update(b"P:");
+            h.update(p.function.as_bytes());
+            h.update(b":");
+            h.update(p.path.as_bytes());
+            h.update(b":");
+            h.update(p.predicate.as_bytes());
+            h.update([u8::from(p.negated)]);
+            h.update(p.error_label.as_bytes());
+            h.update(p.index.to_le_bytes());
+        }
+        for inv in &self.invariants {
+            h.update(b"I:");
+            h.update(inv.origin.label().as_bytes());
+            for (n, t) in &inv.binders {
+                h.update(n.as_bytes());
+                h.update(b":");
+                h.update(t.as_bytes());
+            }
+            hash_term(&mut h, &inv.term);
+        }
+        for (name, m) in &self.methods {
+            h.update(b"M:");
+            h.update(name.as_bytes());
+            h.update(b":");
+            h.update(m.output.as_bytes());
+            h.update([u8::from(m.partial)]);
+            for (n, t) in &m.params {
+                h.update(n.as_bytes());
+                h.update(b":");
+                h.update(t.as_bytes());
+            }
+            if let Some(who) = &m.denial_auth {
+                h.update(b"D:");
+                h.update(who.as_bytes());
+            }
+            for c in &m.claims {
+                h.update(b"C:");
+                h.update(c.origin.label().as_bytes());
+                h.update(b":");
+                h.update(c.text.as_bytes());
+                hash_claim_kind(&mut h, &c.kind);
+            }
+        }
+        h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    }
 }
 
-fn hex_sha256(bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(bytes);
-    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+fn hash_term(h: &mut Sha256, term: &Term) {
+    match term {
+        Term::Literal(s) => {
+            h.update(b"L:");
+            h.update(s.as_bytes());
+        }
+        Term::Param(s) => {
+            h.update(b"V:");
+            h.update(s.as_bytes());
+        }
+        Term::Result => h.update(b"R"),
+        Term::Read {
+            old,
+            name,
+            getter,
+            keys,
+            default,
+        } => {
+            h.update(b"S:");
+            h.update([u8::from(*old)]);
+            h.update(name.as_bytes());
+            if let Some(g) = getter {
+                h.update(b"G:");
+                h.update(g.as_bytes());
+            }
+            for k in keys {
+                hash_term(h, k);
+            }
+            if let Some(d) = default {
+                h.update(b"D:");
+                hash_term(h, d);
+            }
+        }
+        Term::Authorized(who, opt) => {
+            h.update(b"A:");
+            h.update([u8::from(*opt)]);
+            hash_term(h, who);
+        }
+        Term::Unary(op, inner) => {
+            h.update(b"U:");
+            h.update(op.as_bytes());
+            hash_term(h, inner);
+        }
+        Term::Binary(op, a, b) => {
+            h.update(b"B:");
+            h.update(op.as_bytes());
+            hash_term(h, a);
+            hash_term(h, b);
+        }
+    }
+}
+
+fn hash_claim_kind(h: &mut Sha256, kind: &ClaimKind) {
+    match kind {
+        ClaimKind::Predicate(t) => {
+            h.update(b"Pred:");
+            hash_term(h, t);
+        }
+        ClaimKind::Fits { ty, expr } => {
+            h.update(b"Fits:");
+            h.update(ty.as_bytes());
+            hash_term(h, expr);
+        }
+        ClaimKind::Store { field, keys, value } => {
+            h.update(b"Store:");
+            h.update(field.as_bytes());
+            for k in keys {
+                hash_term(h, k);
+            }
+            hash_term(h, value);
+        }
+        ClaimKind::Present { field, keys } => {
+            h.update(b"Present:");
+            h.update(field.as_bytes());
+            for k in keys {
+                hash_term(h, k);
+            }
+        }
+        ClaimKind::Authorized {
+            principal,
+            optional,
+            scoped,
+        } => {
+            h.update(b"Auth:");
+            h.update([u8::from(*optional)]);
+            hash_term(h, principal);
+            if let Some(args) = scoped {
+                for (ty, arg) in args {
+                    h.update(ty.as_bytes());
+                    hash_term(h, arg);
+                }
+            }
+        }
+        ClaimKind::Unchanged { field, except } => {
+            h.update(b"Unchanged:");
+            h.update(field.as_bytes());
+            if let Some(ex) = except {
+                hash_term(h, ex);
+            }
+        }
+        ClaimKind::Monotone {
+            field,
+            keys,
+            op,
+            when,
+        } => {
+            h.update(b"Mono:");
+            h.update(field.as_bytes());
+            h.update(op.as_bytes());
+            for k in keys {
+                hash_term(h, k);
+            }
+            if let Some(w) = when {
+                hash_term(h, w);
+            }
+        }
+        ClaimKind::AuthCount(n) => {
+            h.update(b"AuthCount:");
+            h.update(n.to_le_bytes());
+        }
+        ClaimKind::EventCount(n) => {
+            h.update(b"EventCount:");
+            h.update(n.to_le_bytes());
+        }
+        ClaimKind::SingleEventTopics(topics) => {
+            h.update(b"Topics:");
+            for t in topics {
+                h.update(t.as_bytes());
+                h.update(b"\0");
+            }
+        }
+        ClaimKind::TokenEvent {
+            start,
+            amount_index,
+            payload,
+        } => {
+            h.update(b"TokenEvent:");
+            h.update(start.to_le_bytes());
+            h.update(amount_index.to_le_bytes());
+            h.update([u8::from(*payload)]);
+        }
+        ClaimKind::ExternalCallsZero => h.update(b"Ext0"),
+        ClaimKind::Upgrade {
+            hash_param,
+            owner_field,
+        } => {
+            h.update(b"Upgrade:");
+            h.update(hash_param.as_bytes());
+            h.update(b":");
+            h.update(owner_field.as_bytes());
+        }
+        ClaimKind::Allowance {
+            field,
+            owner,
+            spender,
+            amount,
+        } => {
+            h.update(b"Allowance:");
+            h.update(field.as_bytes());
+            h.update(b":");
+            h.update(owner.as_bytes());
+            h.update(b":");
+            h.update(spender.as_bytes());
+            h.update(b":");
+            h.update(amount.as_bytes());
+        }
+    }
 }
 
 /// Render a checked `Term` in canonical Soro specification notation.
@@ -309,7 +563,7 @@ pub(crate) fn observations(ir: &Typed) -> BTreeMap<String, Vec<(String, Observat
     extract(ir).observations()
 }
 
-pub fn extract(ir: &Typed) -> Guarantees {
+pub(crate) fn extract(ir: &Typed) -> Guarantees {
     let c = &ir.contract;
     let policies = extract_policies(c);
     let profiles: BTreeMap<String, Profile> = c

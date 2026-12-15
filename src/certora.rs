@@ -28,35 +28,55 @@ const RULE_DATA_BASE: i32 = 65536 - 1024;
 /// Rule-only scratch region at the top of linear memory page 0 (8-byte aligned).
 const RULE_SCRATCH: i32 = 65536 - 256;
 
+/// Category of a compiled Certora verification rule.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RuleKind {
+    /// Module-boundary policy guard rejection rule.
     Policy,
+    /// Public method postcondition rule.
     Method,
+    /// Inductive contract invariant preservation rule.
     Invariant,
+    /// Reachability witness (`assert(0)` after a successful call).
     Reachability,
 }
 
+/// Metadata for one exported Certora rule in a [`Bundle`].
 #[derive(Clone, Debug)]
 pub struct Rule {
+    /// Exported WASM function name passed to Certora Prover `-rule`.
     pub name: String,
+    /// Rule category.
     pub kind: RuleKind,
+    /// Target contract function name.
     pub method: String,
+    /// Human-readable guarantee claims checked by this rule.
     pub claims: Vec<String>,
+    /// True for reachability witnesses expected to report a violation (`FAIL`).
     pub expect_violation: bool,
 }
 
+/// Guarantee claim not compiled into a Certora rule, with the reason it was skipped.
 #[derive(Clone, Debug)]
 pub struct SkippedClaim {
+    /// Target contract function name (or `"*"` for contract-wide claims).
     pub method: String,
+    /// Human-readable claim text.
     pub claim: String,
+    /// Explanation of why Certora could not model or check this claim.
     pub reason: String,
 }
 
+/// Validated Certora verification WASM bundle built around an unmodified release module.
 #[derive(Clone, Debug)]
 pub struct Bundle {
+    /// Complete verification WASM bytes containing the verbatim contract and appended rules.
     pub wasm: Vec<u8>,
+    /// SHA-256 hex digest of the unmodified release WASM.
     pub release_sha256: String,
+    /// Compiled Certora rules exported by `wasm`.
     pub rules: Vec<Rule>,
+    /// Claims omitted from `wasm` with concrete reasons.
     pub skipped: Vec<SkippedClaim>,
 }
 
@@ -1380,12 +1400,12 @@ fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static s
 
 /// Emit a Certora verification WASM bundle from typed IR and its unmodified
 /// release WASM.
-pub fn emit_bundle(ir: &Typed, release_wasm: &[u8]) -> Result<Bundle> {
+pub(crate) fn emit_bundle(ir: &Typed, release_wasm: &[u8]) -> Result<Bundle> {
     let guarantees = guarantees::extract(ir);
     build_bundle(ir, &guarantees, release_wasm).map_err(|msg| (0, msg))
 }
 
-pub fn build_bundle(
+pub(crate) fn build_bundle(
     ir: &Typed,
     guarantees: &Guarantees,
     release_wasm: &[u8],
