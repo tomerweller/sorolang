@@ -1,0 +1,73 @@
+namespace LockFoldView
+open Soro @MODEL@ LockFold WasmExecution
+open AdminView (wasm metadata)
+open SupplyRead (Amount)
+open WasmExpr (pack)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+def image := decode wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def zero : Amount := ⟨0,by unfold SignedLimbs.fits; decide⟩
+abbrev Item := { x : R_LockedTokens // SignedLimbs.fits x.f_amount }
+def value (x : Item) : Amount := ⟨x.val.f_amount,x.property⟩
+def add (a : Amount) (x : Item) (_ : Nat) := LockSum.eval LockSumView.source a (value x)
+def action (xs : List Item) : SoroM Int := do return (← fold add xs 0 zero).val
+theorem agrees (xs : List Item) : action xs = foldM (xs.map Subtype.val) 0 f_sum := by
+  have same (n : Amount) (x : Item) (j : Nat) :
+      (do return (← add n x j).val) = f_sum n.val x.val j := by
+    rw [← LockSumView.agrees n (value x) x.val j rfl]
+    simp only [LockSumView.action,LockSumView.table,↓reduceIte,add]
+  rw [action,fold_eq add (fun a x j => f_sum a x.val j) Subtype.val same,foldM]
+  rw [List.zipIdx_map,List.foldlM_map]
+  rfl
+def machine (h : SupplyHook.Host SoroM) : SupplyHook.Host SoroM := {h with
+  call := fun fn args st => match fn,args with
+    | ([],[91],3),[a,w,j] => do return (← LockSumView.run h a w j,st)
+    | _,_ => h.call fn args st}
+def run (h : SupplyHook.Host SoroM) (n v : Nat) : SoroM Nat :=
+  match image with
+  | none => h.invalid
+  | some ops => play (machine h) (trace ops n v) ()
+structure Laws (h : SupplyHook.Host SoroM) (o : SupplyHook.Numbers) (xs : List Item)
+    (v : Nat) (word : Item → Nat) : Prop where
+  seed : o.num 0 = 11
+  length : h.call EmptySeeds.lengthFn [v] () = pure (pack xs.length,())
+  item : ∀ j x, xs[j]? = some x →
+    h.call EmptySeeds.itemFn [v,pack j] () = pure (word x,()) ∧ word x &&& 255 = 76 ∧
+    LockSum.Laws LockSumView.source h o (word x) (value x)
+theorem finishes (n v : Nat) (bound : n < 2^32) :
+    ∃ ops next, image = some ops ∧ trace ops n v = .request EmptySeeds.lengthFn [v] next ∧
+      RankFrames.Ends (next (pack n)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some ops =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨next,eq,more⟩ := sound ok n v bound
+    exact ⟨ops,next,rfl,eq,more.symm ▸ ends _ _ _ _ _ _ fun _ => .result⟩
+theorem composed (h : SupplyHook.Host SoroM) (o : SupplyHook.Numbers)
+    (xs : List Item) (v : Nat) (word : Item → Nat) (bound : xs.length < 2^32)
+    (c : Laws h o xs v word) :
+    run h xs.length v = (do return o.num (← foldM (xs.map Subtype.val) 0 f_sum)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some ops =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨next,eq,more⟩ := sound ok xs.length v bound
+    have length : (machine h).call EmptySeeds.lengthFn [v] () = pure (pack xs.length,()) := c.length
+    have step := walk_eq (fn := sumFn) (machine h) () v word (fun a : Amount => o.num a.val)
+      add Trace.result xs 0 zero (fun j x hx => by rw [Nat.zero_add]; exact (c.item j x hx).1)
+      (fun j x hx => by
+        obtain ⟨_,tag,law⟩ := c.item j x hx
+        refine ⟨tag,fun a => ?_⟩
+        rw [Nat.zero_add]
+        have valid : j < 2^32 := Nat.lt_trans (List.getElem?_eq_some_iff.mp hx).choose bound
+        change (do return (← LockSumView.run h (o.num a.val) (word x) (pack j),())) = _
+        rw [LockSumView.composed h o a (value x) x.val _ ⟨j,valid⟩ rfl law,
+          ← LockSumView.agrees a (value x) x.val _ rfl]
+        simp only [LockSumView.action,LockSumView.table,↓reduceIte,add,bind_assoc,pure_bind])
+    have seed : o.num zero.val = 11 := c.seed
+    rw [seed] at step
+    simp only [run,dec,eq,play,length,pure_bind,more,step,← agrees,action,bind_assoc]
+end LockFoldView

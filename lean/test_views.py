@@ -417,6 +417,11 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "initial_lockup_period":
+                    loop = bytes.fromhex("20 02 21 04 42 0b 21 05 20 04 10 11")
+                    for pos, change in [(1, 1), (5, 13), (11, 18), (15, 5), (25, 6), (26, 88), (28, 0),
+                                        (30, 4), (32, 5), (34, 7), (36, 17), (44, 203), (52, 7), (54, 5),
+                                        (56, 46), (58, 6), (66, 17), (67, 125), (69, 7), (71, 1), (75, 6)]:
+                        reject_image(preset_bytes, loop, pos, change, "true", "LockFold")
                     callback = bytes.fromhex("20 01 42 8e f2 b3 9d ad b6 02 10 0d 22 03")
                     for pos, change in [(1, 0), (3, 143), (11, 14), (21, 13), (26, 196), (35, 0),
                                         (49, 87), (56, 13), (59, 87), (69, 240), (76, 0), (78, 254),
