@@ -1,0 +1,591 @@
+// Upstream: https://github.com/tomerweller/pagebook/tree/557bdd1e2fb4ba24f40bae23e083f2c5acf53da0/contracts/pagebook
+contract PageBook {
+    interface Asset {
+        fn authorized(id: Address) -> bool
+        fn transfer(from: Address, to: Address, amount: i128)
+    }
+    error NotAdmin = 1
+    error Paused = 2
+    error SameToken = 3
+    error UnknownMarket = 4
+    error BadQuantization = 5
+    error TickOutOfBand = 6
+    error BadStartTick = 7
+    error QtyOutOfBounds = 8
+    error Crossed = 9
+    error Unfilled = 10
+    error LevelFull = 11
+    error OrderExists = 13
+    error NotOwner = 14
+    error UnknownOrder = 15
+    error Overflow = 16
+    error FeeTooHigh = 17
+    error TooManyLegs = 18
+    error BatchTooLarge = 20
+    error TokenNotAuthorized = 21
+    error NotInitialized = 23
+    error SelfTrade = 24
+
+    struct PlaceFlags { post_only: bool, fill_or_kill: bool, no_rest: bool }
+    struct PlaceLeg {
+        market: u32, is_bid: bool, limit_tick: u32, qty_lots: u64,
+        start_tick: u32, nonce: u64, flags: PlaceFlags
+    }
+    struct ReplaceItem { nonce: u64, is_bid: bool, tick: u32, qty_lots: u64 }
+    struct LevelInfo { generation: u32, head_seq: u32, depth: u32, open_lots: u64 }
+    struct OrderInfo {
+        is_bid: bool, tick: u32, generation: u32, seq: u32,
+        qty_lots: u64, filled_lots: u64, refund_lots: u64
+    }
+    struct CrossedLevel { tick: u32, open_lots: u64 }
+    union DataKey {
+        Config, Market(u32), Level(u32, bool, u32), Order(u32, Address, u64),
+        FeeAccrual(u32, Address), BestTick(u32, bool), TickSummary(u32, bool), TickWord(u32, bool, u32)
+    }
+    struct QuoteResult {
+        start_tick: u32, crossed: Vec<CrossedLevel>, filled_lots: u64, quote_atoms: i128, keys: Vec<DataKey>
+    }
+
+    event Rested('rested') vec {
+        topic market: u32, owner: Address, nonce: u64, is_bid: bool, tick: u32, generation: u32, seq: u32
+    }
+    event Filled('filled') vec { topic market: u32, is_bid: bool, tick: u32, lots: u64, quote: i128 }
+    event Swept('swept') vec { topic market: u32, is_bid: bool, tick: u32, generation: u32 }
+    event Settled('settled') vec { topic market: u32, owner: Address, nonce: u64, filled_lots: u64, refunded_lots: u64 }
+    event TopChanged('top_changed') vec { topic market: u32, is_bid: bool, old: u32, new: u32 }
+
+    struct Config { admin: Address, fee_recipient: Address, paused: bool, market_counter: u32 }
+    struct Market {
+        base: Address, quote: Address, lot_size: u64, tick_size: u64, tick_min: u32, tick_max: u32,
+        taker_fee_bps: u32, min_order_lots: u64, max_order_lots: u64, max_levels_crossed: u32, level_cap: u32
+    }
+    struct Level { generation: u32, head_seq: u32, open_lots: u64, slots: Vec<u64> }
+    struct BestTick { empty: bool, tick: u32 }
+    struct Order { is_bid: bool, tick: u32, generation: u32, seq: u32, qty_lots: u64 }
+    struct FeeAccrual { accrued: i128 }
+
+    instance config: Config key ['Config']
+    persistent markets[u32]: Market key 'Market'
+    persistent levels[u32, bool, u32]: Level key 'Level'
+    persistent orders[u32, Address, u64]: Order key 'Order'
+    persistent fees[u32, Address]: FeeAccrual key 'FeeAccrual'
+    persistent tops[u32, bool]: BestTick key 'BestTick'
+    persistent summaries[u32, bool]: Bytes key 'TickSummary'
+    persistent words[u32, bool, u32]: Bytes key 'TickWord'
+
+    init(admin: Address, fee_recipient: Address) {
+        write config = Config(admin: admin, fee_recipient: fee_recipient, paused: false, market_counter: 0)
+    }
+    pub fn keepalive() {
+        let ttl = max_live_until_ledger - ledger_sequence
+        extend instance(threshold: ttl, to: ttl)
+    }
+    fn admin_config() -> Config {
+        let c = require config else NotInitialized
+        auth c.admin
+        keepalive()
+        return c
+    }
+    pub fn set_admin(new_admin: Address) {
+        let c = admin_config()
+        write config = Config(admin: new_admin, ..c)
+    }
+    pub fn set_fee_recipient(recipient: Address) {
+        let c = admin_config()
+        write config = Config(fee_recipient: recipient, ..c)
+    }
+    pub fn set_paused(paused: bool) {
+        let c = admin_config()
+        write config = Config(paused: paused, ..c)
+    }
+    view fn live() { check !(require config else NotInitialized).paused else Paused }
+    view fn load_market(id: u32) -> Market { return require markets[id] else UnknownMarket }
+    view fn bounds(m: Market) {
+        // Divide the i128 headroom by positive factors before multiplying anything.
+        let lots = wide(m.level_cap) * wide(m.max_order_lots)
+        check lots <= 18446744073709551615i128 else Overflow
+        let room = 170141183460469231731687303715884105727i128 / 16i128 / lots
+        check wide(m.tick_size) * wide(m.tick_max) <= room && wide(m.lot_size) <= room else Overflow
+    }
+    pub fn create_market(base: Address, quote: Address, lot_size: u64, tick_size: u64,
+        tick_min: u32, tick_max: u32, taker_fee_bps: u32, min_order_lots: u64, max_order_lots: u64) -> u32 {
+        let c = admin_config()
+        check base != quote else SameToken
+        check tick_min >= 1 && tick_min < tick_max && tick_max <= 4194304 else TickOutOfBand
+        check lot_size > 0u64 && tick_size > 0u64 else BadQuantization
+        check min_order_lots > 0u64 && min_order_lots <= max_order_lots else QtyOutOfBounds
+        check taker_fee_bps <= 1000 else FeeTooHigh
+        let m = Market(base: base, quote: quote, lot_size: lot_size, tick_size: tick_size,
+            tick_min: tick_min, tick_max: tick_max, taker_fee_bps: taker_fee_bps, min_order_lots: min_order_lots,
+            max_order_lots: max_order_lots, max_levels_crossed: 32, level_cap: 64)
+        bounds(m)
+        check call Asset(base).authorized(self) else TokenNotAuthorized
+        check call Asset(quote).authorized(self) else TokenNotAuthorized
+        let id = c.market_counter
+        check id < 4294967295 else Overflow
+        write config = Config(market_counter: id + 1, ..c)
+        write markets[id] = m
+        return id
+    }
+    pub fn set_market_caps(market: u32, max_levels_crossed: u32, taker_fee_bps: u32,
+        min_order_lots: u64, max_order_lots: u64, level_cap: u32) {
+        let c = admin_config()
+        let m = load_market(market)
+        check taker_fee_bps <= 1000 else FeeTooHigh
+        check min_order_lots > 0u64 && min_order_lots <= max_order_lots && level_cap >= m.level_cap else QtyOutOfBounds
+        check max_levels_crossed > 0 else BadQuantization
+        check level_cap <= 128 else QtyOutOfBounds
+        let updated = Market(taker_fee_bps: taker_fee_bps, min_order_lots: min_order_lots,
+            max_order_lots: max_order_lots, max_levels_crossed: max_levels_crossed, level_cap: level_cap, ..m)
+        bounds(updated)
+        write markets[market] = updated
+    }
+
+    // Both tiers use 2048 little-endian bits. A cancelled last slot leaves
+    // its bit in place until a taker visits that level.
+    view fn blank() -> Bytes {
+        let a = bytes(hex("0000000000000000000000000000000000000000000000000000000000000000"))
+        let b = concat(a, a)
+        let c = concat(b, b)
+        return concat(c, c)
+    }
+    view fn word(id: u32, side: bool, w: u32) -> Bytes { return read_or(words[id, side, w], blank()) }
+    view fn marked(bits: Bytes, bit: u32) -> bool {
+        return bit_and(byte_at(bits, bit / 8), shift_left(1, bit % 8)) != 0
+    }
+    view fn flip(bits: Bytes, bit: u32) -> Bytes {
+        let i = bit / 8
+        let mask = shift_left(1, bit % 8)
+        let n = byte_at(bits, i)
+        return set_byte(bits, i, if bit_and(n, mask) == 0 { n + mask } else { n - mask })
+    }
+    fn mark(id: u32, side: bool, tick: u32, on: bool) {
+        let w = tick / 2048
+        let bits = word(id, side, w)
+        if marked(bits, tick % 2048) != on {
+            let next = flip(bits, tick % 2048)
+            write words[id, side, w] = next
+            if bits == blank() || next == blank() {
+                let summary = read_or(summaries[id, side], blank())
+                if marked(summary, w) != on { write summaries[id, side] = flip(summary, w) }
+            }
+        }
+    }
+
+    // Find the first nonzero byte in either direction by halving the
+    // remaining range. The host can compare whole byte slices at once.
+    struct Search { bits: Bytes, up: bool, lo: u32, hi: u32 }
+    view fn halve(s: Search, i: u32) -> Search {
+        let mid = (s.lo + s.hi) / 2
+        let a = if s.up { s.lo } else { mid }
+        let b = if s.up { mid } else { s.hi }
+        let found = slice(s.bits, a, b) != slice(blank(), 0, b - a)
+        return if found == s.up { Search(hi: mid, ..s) } else { Search(lo: mid, ..s) }
+    }
+    view fn edge(n: u32, up: bool) -> u32 {
+        let a = if (n < 16 && !up) || (bit_and(n, 15) != 0 && up) { 0 } else { 4 }
+        let b = shift_right(n, a)
+        let c = if (b < 4 && !up) || (bit_and(b, 3) != 0 && up) { a } else { a + 2 }
+        let d = shift_right(n, c)
+        return if (d < 2 && !up) || (bit_and(d, 1) != 0 && up) { c } else { c + 1 }
+    }
+    // Inclusive start, 2048 means absent.
+    view fn scan(bits: Bytes, start: u32, up: bool) -> u32 {
+        let i = start / 8
+        let mask = if up { 256 - shift_left(1, start % 8) } else { shift_left(2, start % 8) - 1 }
+        let n = bit_and(byte_at(bits, i), mask)
+        let lo = if up { i + 1 } else { 0 }
+        let hi = if up { 256 } else { i }
+        return if n != 0 { i * 8 + edge(n, up) } else {
+            if slice(bits, lo, hi) == slice(blank(), 0, hi - lo) { 2048 } else {
+                locate(Search(bits: bits, up: up, lo: lo, hi: hi))
+            }
+        }
+    }
+    view fn locate(start: Search) -> u32 {
+        let s = repeat(8, start, halve)
+        return s.lo * 8 + edge(byte_at(s.bits, s.lo), s.up)
+    }
+    view fn beyond(bits: Bytes, pos: u32, up: bool) -> u32 {
+        return if up {
+            if pos == 2047 { 2048 } else { scan(bits, pos + 1, up) }
+        } else {
+            if pos == 0 { 2048 } else { scan(bits, pos - 1, up) }
+        }
+    }
+    // A word beyond the limit is represented by its near frontier. Do
+    // not read that word: it need not be in the transaction footprint.
+    view fn next_tick(id: u32, side: bool, cur: u32, limit: u32) -> u32 {
+        let up = !side
+        let w = cur / 2048
+        let bit = beyond(word(id, side, w), cur % 2048, up)
+        return if bit < 2048 { w * 2048 + bit } else { next_word(id, side, w, limit) }
+    }
+    view fn next_word(id: u32, side: bool, w: u32, limit: u32) -> u32 {
+        let up = !side
+        let next = beyond(read_or(summaries[id, side], blank()), w, up)
+        let front = if up { 0 } else { 2047 }
+        let inside = if up { next <= limit / 2048 } else { next >= limit / 2048 }
+        return if next == 2048 { 4194304 } else {
+            next * 2048 + if inside { scan(word(id, side, next), front, up) } else { front }
+        }
+    }
+
+    view fn top(id: u32, side: bool) -> BestTick {
+        return read_or(tops[id, side], BestTick(empty: true, tick: 0))
+    }
+    pub view fn best(market: u32, is_bid: bool) -> Option<u32> {
+        let b = top(market, is_bid)
+        return if b.empty { none::<u32>() } else { some(b.tick) }
+    }
+    fn change_top(id: u32, side: bool, old: BestTick, next: BestTick) {
+        if old.empty != next.empty || (!next.empty && old.tick != next.tick) {
+            write tops[id, side] = next
+            emit TopChanged(id, side, if old.empty { 0 } else { old.tick }, if next.empty { 0 } else { next.tick })
+        }
+    }
+    view fn crosses(bid: bool, tick: u32, limit: u32) -> bool {
+        return if bid { tick <= limit } else { tick >= limit }
+    }
+    view fn fresh(g: u32) -> Level {
+        return Level(generation: g, head_seq: 0, open_lots: 0u64, slots: empty_vec::<u64>())
+    }
+    view fn reset(l: Level) -> Level {
+        check l.generation < 4294967295 else Overflow
+        return fresh(l.generation + 1)
+    }
+    view fn load_level(id: u32, side: bool, tick: u32) -> Level {
+        return read_or(levels[id, side, tick], fresh(0))
+    }
+    pub view fn level(market: u32, is_bid: bool, tick: u32) -> LevelInfo {
+        let l = load_level(market, is_bid, tick)
+        return LevelInfo(generation: l.generation, head_seq: l.head_seq, depth: len(l.slots), open_lots: l.open_lots)
+    }
+    view fn check_qty(m: Market, qty: u64) {
+        check qty >= m.min_order_lots && qty <= m.max_order_lots else QtyOutOfBounds
+    }
+    view fn check_tick(m: Market, tick: u32) {
+        check tick >= m.tick_min && tick < m.tick_max else TickOutOfBand
+    }
+    fn rest(owner: Address, id: u32, m: Market, bid: bool, tick: u32, qty: u64, nonce: u64, reuse: bool) {
+        check_qty(m, qty)
+        check_tick(m, tick)
+        check reuse || !present(orders[id, owner, nonce]) else OrderExists
+        let prev = load_level(id, bid, tick)
+        let empty = prev.open_lots == 0u64
+        let l = if empty && len(prev.slots) > 0 { reset(prev) } else { prev }
+        let seq = len(l.slots)
+        check seq < m.level_cap else LevelFull
+        check l.open_lots <= 18446744073709551615u64 - qty else Overflow
+        write levels[id, bid, tick] = Level(open_lots: l.open_lots + qty, slots: push(l.slots, qty), ..l)
+        if empty { mark(id, bid, tick, true) }
+        let old = top(id, bid)
+        if old.empty || !crosses(bid, tick, old.tick) {
+            change_top(id, bid, old, BestTick(empty: false, tick: tick))
+        }
+        write orders[id, owner, nonce] = Order(is_bid: bid, tick: tick, generation: l.generation, seq: seq, qty_lots: qty)
+        emit Rested(id, owner, nonce, bid, tick, l.generation, seq)
+    }
+
+    // Only the head can be partially filled. Older generations and
+    // positions before the head have been consumed in full.
+    view fn refundable(o: Order, l: Level) -> u64 {
+        let past = o.generation < l.generation || (o.generation == l.generation && o.seq < l.head_seq)
+        let head = o.generation == l.generation && o.seq == l.head_seq
+        let slot = if head && o.seq < len(l.slots) { get(l.slots, o.seq) } else { 0u64 }
+        return if past { 0u64 } else { if head && slot < o.qty_lots { slot } else { o.qty_lots } }
+    }
+    pub view fn order(market: u32, owner: Address, nonce: u64) -> OrderInfo {
+        let o = require orders[market, owner, nonce] else UnknownOrder
+        let refund = refundable(o, load_level(market, o.is_bid, o.tick))
+        return OrderInfo(is_bid: o.is_bid, tick: o.tick, generation: o.generation, seq: o.seq,
+            qty_lots: o.qty_lots, filled_lots: o.qty_lots - refund, refund_lots: refund)
+    }
+    view fn tombstone(l: Level, i: u32) -> bool {
+        return l.head_seq < len(l.slots) && get(l.slots, l.head_seq) == 0u64
+    }
+    view fn advance(l: Level, i: u32) -> Level { return Level(head_seq: l.head_seq + 1, ..l) }
+    view fn cancel(l: Level, seq: u32, qty: u64) -> Level {
+        check l.open_lots >= qty else Overflow
+        let next = Level(open_lots: l.open_lots - qty, ..l)
+        return if seq == l.head_seq {
+            repeat_while(len(l.slots), advance(next, 0), tombstone, advance)
+        } else { Level(slots: vec_set(l.slots, seq, 0u64), ..next) }
+    }
+    view fn input(m: Market, bid: bool) -> Address { return if bid { m.quote } else { m.base } }
+    view fn escrow(m: Market, bid: bool, tick: u32, qty: u64) -> i128 {
+        return if bid { wide(qty) * wide(tick) * wide(m.tick_size) } else { wide(qty) * wide(m.lot_size) }
+    }
+    struct Payout { bid: bool, paid: i128, refunded: i128 }
+    fn exit(owner: Address, id: u32, m: Market, nonce: u64, remove_order: bool) -> Payout {
+        let o = require orders[id, owner, nonce] else UnknownOrder
+        let l = load_level(id, o.is_bid, o.tick)
+        let refund = refundable(o, l)
+        let filled = o.qty_lots - refund
+        if o.generation == l.generation && refund > 0u64 {
+            write levels[id, o.is_bid, o.tick] = cancel(l, o.seq, refund)
+        }
+        if remove_order { delete orders[id, owner, nonce] }
+        emit Settled(id, owner, nonce, filled, refund)
+        return Payout(bid: o.is_bid, paid: escrow(m, !o.is_bid, o.tick, filled),
+            refunded: escrow(m, o.is_bid, o.tick, refund))
+    }
+    fn transfer(token: Address, from: Address, to: Address, amount: i128) {
+        if amount != 0i128 { call Asset(token).transfer(from, to, amount) }
+    }
+    pub fn settle(owner: Address, market: u32, nonce: u64) -> Tuple<i128, i128> {
+        auth owner
+        let m = load_market(market)
+        let r = exit(owner, market, m, nonce, true)
+        transfer(input(m, !r.bid), self, owner, r.paid)
+        transfer(input(m, r.bid), self, owner, r.refunded)
+        return tuple(r.paid, r.refunded)
+    }
+    view fn accrued(id: u32, token: Address) -> i128 {
+        return read_or(fees[id, token], FeeAccrual(accrued: 0i128)).accrued
+    }
+    pub fn collect_fees(market: u32, token: Address) -> i128 {
+        let c = require config else NotInitialized
+        let m = load_market(market)
+        check token == m.base || token == m.quote else UnknownMarket
+        let amount = accrued(market, token)
+        if amount != 0i128 {
+            write fees[market, token] = FeeAccrual(accrued: 0i128)
+            transfer(token, self, c.fee_recipient, amount)
+        }
+        return amount
+    }
+
+    // Aggregate by token within each phase, never across phases: unspent
+    // escrow cannot fund an earlier payout. Map keys give host address order.
+    struct Net { backed: Map<Address,i128>, incoming: Map<Address,i128>, unspent: Map<Address,i128> }
+    view fn empty_net() -> Net {
+        let zero = empty_map::<Address,i128>()
+        return Net(backed: zero, incoming: zero, unspent: zero)
+    }
+    view fn add(a: i128, b: i128) -> i128 {
+        check a <= 170141183460469231731687303715884105727i128 - b else Overflow
+        return a + b
+    }
+    view fn bump(amounts: Map<Address,i128>, token: Address, amount: i128) -> Map<Address,i128> {
+        return put(amounts, token, add(lookup(amounts, token, 0i128), amount))
+    }
+    struct Payments { from: Address, to: Address, amounts: Map<Address,i128> }
+    fn send(p: Payments, token: Address, i: u32) -> Payments {
+        transfer(token, p.from, p.to, lookup(p.amounts, token, 0i128))
+        return p
+    }
+    fn pay(from: Address, to: Address, amounts: Map<Address,i128>) {
+        let payments = fold(keys(amounts), Payments(from: from, to: to, amounts: amounts), send)
+    }
+    fn flush(user: Address, net: Net) {
+        pay(self, user, net.backed)
+        pay(user, self, net.incoming)
+        pay(self, user, net.unspent)
+    }
+
+    struct Batch {
+        owner: Address, id: u32, m: Market, net: Net, results: Vec<Tuple<i128, i128>>
+    }
+    view fn unique(seen: Vec<u64>, item: ReplaceItem, i: u32) -> Vec<u64> {
+        check !contains(seen, item.nonce) else OrderExists
+        return push(seen, item.nonce)
+    }
+    fn move_order(b: Batch, item: ReplaceItem, i: u32) -> Batch {
+        let opp = top(b.id, !item.is_bid)
+        check opp.empty || !crosses(item.is_bid, opp.tick, item.tick) else Crossed
+        let r = exit(b.owner, b.id, b.m, item.nonce, false)
+        rest(b.owner, b.id, b.m, item.is_bid, item.tick, item.qty_lots, item.nonce, true)
+        let paid = bump(b.net.backed, input(b.m, !r.bid), r.paid)
+        let backed = bump(paid, input(b.m, r.bid), r.refunded)
+        let amount = escrow(b.m, item.is_bid, item.tick, item.qty_lots)
+        let incoming = bump(b.net.incoming, input(b.m, item.is_bid), amount)
+        let net = Net(backed: backed, incoming: incoming, unspent: b.net.unspent)
+        return Batch(net: net, results: push(b.results, tuple(r.paid, r.refunded)), ..b)
+    }
+    pub fn replace_batch(owner: Address, market: u32, items: Vec<ReplaceItem>) -> Vec<Tuple<i128, i128>> {
+        auth owner
+        live()
+        check len(items) <= 40 else BatchTooLarge
+        let m = load_market(market)
+        let seen = fold(items, empty_vec::<u64>(), unique)
+        let init_batch = Batch(owner: owner, id: market, m: m, net: empty_net(), results: empty_vec::<Tuple<i128, i128>>())
+        let b = fold(items, init_batch, move_order)
+        flush(owner, b.net)
+        return b.results
+    }
+    pub fn replace(owner: Address, market: u32, nonce: u64, is_bid: bool, tick: u32, qty_lots: u64) -> Tuple<i128, i128> {
+        let item = ReplaceItem(nonce: nonce, is_bid: is_bid, tick: tick, qty_lots: qty_lots)
+        return get(replace_batch(owner, market, vec(item)), 0)
+    }
+
+    // A full sweep discards the queue in one write. Partial fills walk
+    // slots, leaving consumed entries behind the head untouched.
+    struct Partial { l: Level, left: u64 }
+    view fn consuming(p: Partial, i: u32) -> bool {
+        return p.left > 0u64 && p.l.head_seq < len(p.l.slots)
+    }
+    view fn consume(p: Partial, i: u32) -> Partial {
+        let l = p.l
+        let open = get(l.slots, l.head_seq)
+        let take = if open < p.left { open } else { p.left }
+        let next = if open == take { advance(l, 0) } else {
+            Level(slots: vec_set(l.slots, l.head_seq, open - take), ..l)
+        }
+        return Partial(l: Level(open_lots: l.open_lots - take, ..next), left: p.left - take)
+    }
+    struct Walk {
+        id: u32, bid: bool, limit: u32, size: u64, apply: bool, budget: u32,
+        cur: u32, left: u64, quote: i128, crossed: Vec<CrossedLevel>, moved: bool, empty: bool
+    }
+    view fn crossing(w: Walk, i: u32) -> bool {
+        return !w.empty && w.left > 0u64 && crosses(w.bid, w.cur, w.limit)
+    }
+    view fn onward(w: Walk) -> Walk {
+        let next = next_tick(w.id, !w.bid, w.cur, w.limit)
+        return Walk(cur: if next == 4194304 { w.cur } else { next }, moved: true, empty: next == 4194304, ..w)
+    }
+    fn visit(w: Walk, i: u32) -> Walk {
+        let side = !w.bid
+        let l = load_level(w.id, side, w.cur)
+        let full = l.open_lots <= w.left
+        let take = if full { l.open_lots } else { w.left }
+        let q = wide(take) * wide(w.cur) * wide(w.size)
+        if w.apply {
+            if full {
+                if take > 0u64 { write levels[w.id, side, w.cur] = reset(l) }
+                mark(w.id, side, w.cur, false)
+            } else {
+                let p = repeat_while(len(l.slots), Partial(l: l, left: take), consuming, consume)
+                write levels[w.id, side, w.cur] = p.l
+            }
+            if take > 0u64 {
+                emit Filled(w.id, side, w.cur, take, q)
+                if full { emit Swept(w.id, side, w.cur, l.generation) }
+            }
+        }
+        let trace = if w.apply { w.crossed } else { push(w.crossed, CrossedLevel(tick: w.cur, open_lots: l.open_lots)) }
+        let next = Walk(budget: w.budget - 1, left: w.left - take, quote: add(w.quote, q), crossed: trace, moved: true, ..w)
+        return if full { onward(next) } else { next }
+    }
+    struct WalkResult { state: Walk, blocked: bool }
+    fn walk(id: u32, m: Market, bid: bool, limit: u32, qty: u64, start: u32,
+        recorded: BestTick, budget: u32, apply: bool) -> WalkResult {
+        let cur = if recorded.empty || crosses(bid, recorded.tick, start) { start } else { recorded.tick }
+        let began = recorded.empty || cur == recorded.tick
+        let initial = Walk(id: id, bid: bid, limit: limit, size: m.tick_size, apply: apply, budget: budget,
+            cur: cur, left: qty, quote: 0i128, crossed: empty_vec::<CrossedLevel>(), moved: false, empty: false)
+        // Skip a missing initial bit without spending a level. At the
+        // client's start on a nonempty side even a hole costs one visit.
+        let skip = crossing(initial, 0) && (cur != start || recorded.empty) &&
+            !marked(word(id, !bid, cur / 2048), cur % 2048)
+        let first = if skip { onward(initial) } else { initial }
+        let w = repeat_while(budget, first, crossing, visit)
+        if apply && began && w.moved && (!recorded.empty || w.empty) {
+            change_top(id, !bid, recorded, BestTick(empty: w.empty, tick: w.cur))
+        }
+        let skipped = !began && crosses(bid, recorded.tick, limit)
+        return WalkResult(state: w, blocked: skipped || crossing(w, 0))
+    }
+
+    struct Band { id: u32, side: bool, lo: u32, entries: Vec<DataKey> }
+    view fn level_key(b: Band, c: CrossedLevel, i: u32) -> Band {
+        return Band(entries: push(b.entries, DataKey.Level(b.id, b.side, c.tick)), ..b)
+    }
+    view fn word_key(b: Band, i: u32) -> Band {
+        return Band(entries: push(b.entries, DataKey.TickWord(b.id, b.side, b.lo + i)), ..b)
+    }
+    view fn footprint(w: Walk, m: Market, start: u32) -> Vec<DataKey> {
+        let a = start / 2048
+        let b = w.limit / 2048
+        let lo = if a < b { a } else { b }
+        let hi = if a > b { a } else { b }
+        let seed = if len(w.crossed) == 0 { vec(DataKey.Level(w.id, !w.bid, start)) } else { empty_vec::<DataKey>() }
+        let band = Band(id: w.id, side: !w.bid, lo: lo, entries: seed)
+        let entries = repeat(hi - lo + 1, fold(w.crossed, band, level_key), word_key).entries
+        let opp = push(push(entries, DataKey.TickSummary(w.id, !w.bid)), DataKey.BestTick(w.id, !w.bid))
+        let own = push(push(opp, DataKey.Level(w.id, w.bid, w.limit)), DataKey.TickWord(w.id, w.bid, b))
+        let both = push(push(own, DataKey.TickSummary(w.id, w.bid)), DataKey.BestTick(w.id, w.bid))
+        return push(push(both, DataKey.FeeAccrual(w.id, m.base)), DataKey.FeeAccrual(w.id, m.quote))
+    }
+    pub fn quote_place(market: u32, is_bid: bool, limit_tick: u32, qty: u64) -> QuoteResult {
+        let m = load_market(market)
+        check_tick(m, limit_tick)
+        check_qty(m, qty)
+        let b = top(market, !is_bid)
+        let start = if !b.empty && crosses(is_bid, b.tick, limit_tick) { b.tick } else { limit_tick }
+        let w = walk(market, m, is_bid, limit_tick, qty, start, b, m.max_levels_crossed, false).state
+        return QuoteResult(start_tick: start, crossed: w.crossed, filled_lots: qty - w.left,
+            quote_atoms: w.quote, keys: footprint(w, m, start))
+    }
+
+    fn account(net: Net, m: Market, leg: PlaceLeg, w: Walk, rested: bool) -> Net {
+        let bid = leg.is_bid
+        let filled = leg.qty_lots - w.left
+        let token = input(m, bid)
+        let total = escrow(m, bid, leg.limit_tick, leg.qty_lots)
+        let locked = if rested { escrow(m, bid, leg.limit_tick, w.left) } else { 0i128 }
+        let base = wide(filled) * wide(m.lot_size)
+        let spent = if bid { w.quote } else { base }
+        let back = total - spent - locked
+        let output = if bid { base } else { w.quote }
+        let received = input(m, !bid)
+        // Round up once per leg. The market bounds leave 16x headroom,
+        // so split before multiplying by up to 1000 basis points.
+        let bps = wide(m.taker_fee_bps)
+        let fee = output / 10000i128 * bps + (output % 10000i128 * bps + 9999i128) / 10000i128
+        if fee > 0i128 {
+            write fees[leg.market, received] = FeeAccrual(accrued: add(accrued(leg.market, received), fee))
+        }
+        let backed = if filled > 0u64 { bump(net.backed, received, output - fee) } else { net.backed }
+        return Net(backed: backed, incoming: bump(net.incoming, token, total), unspent: bump(net.unspent, token, back))
+    }
+    struct Route {
+        taker: Address, budget: u32, books: Vec<Market>, rests: Vec<PlaceLeg>,
+        net: Net, results: Vec<Tuple<bool, u64, i128>>
+    }
+    view fn prepare(r: Route, leg: PlaceLeg, i: u32) -> Route {
+        let m = load_market(leg.market)
+        let budget = if m.max_levels_crossed < r.budget { m.max_levels_crossed } else { r.budget }
+        return Route(budget: budget, books: push(r.books, m), ..r)
+    }
+    view fn prevent_cross(leg: PlaceLeg, prior: PlaceLeg, i: u32) -> PlaceLeg {
+        check prior.market != leg.market || prior.is_bid == leg.is_bid ||
+            !crosses(leg.is_bid, prior.limit_tick, leg.limit_tick) else SelfTrade
+        return leg
+    }
+    fn execute_leg(r: Route, item: PlaceLeg, i: u32) -> Route {
+        let m = get(r.books, i)
+        let leg = fold(r.rests, item, prevent_cross)
+        check_qty(m, leg.qty_lots)
+        check_tick(m, leg.limit_tick)
+        check leg.start_tick >= m.tick_min && leg.start_tick < m.tick_max else BadStartTick
+        let b = top(leg.market, !leg.is_bid)
+        check !leg.flags.post_only || b.empty || !crosses(leg.is_bid, b.tick, leg.limit_tick) else Crossed
+        let result = walk(leg.market, m, leg.is_bid, leg.limit_tick, leg.qty_lots, leg.start_tick, b, r.budget, true)
+        let w = result.state
+        check w.left == 0u64 || !leg.flags.fill_or_kill else Unfilled
+        let rested = w.left >= m.min_order_lots && !leg.flags.no_rest && !result.blocked
+        if rested { rest(r.taker, leg.market, m, leg.is_bid, leg.limit_tick, w.left, leg.nonce, false) }
+        let rests = if rested { push(r.rests, leg) } else { r.rests }
+        let out = tuple(rested, leg.qty_lots - w.left, w.quote)
+        return Route(budget: w.budget, rests: rests, net: account(r.net, m, leg, w, rested), results: push(r.results, out), ..r)
+    }
+    pub fn route(taker: Address, legs: Vec<PlaceLeg>) -> Vec<Tuple<bool, u64, i128>> {
+        auth taker
+        live()
+        check len(legs) <= 4 else TooManyLegs
+        let initial = Route(taker: taker, budget: 4294967295, books: empty_vec::<Market>(), rests: empty_vec::<PlaceLeg>(),
+            net: empty_net(), results: empty_vec::<Tuple<bool, u64, i128>>())
+        let prepared = fold(legs, initial, prepare)
+        let r = fold(legs, prepared, execute_leg)
+        flush(taker, r.net)
+        return r.results
+    }
+    pub fn place(taker: Address, market: u32, is_bid: bool, limit_tick: u32, qty_lots: u64,
+        start_tick: u32, nonce: u64, flags: PlaceFlags) -> Tuple<bool, u64, i128> {
+        let leg = PlaceLeg(market: market, is_bid: is_bid, limit_tick: limit_tick, qty_lots: qty_lots,
+            start_tick: start_tick, nonce: nonce, flags: flags)
+        return get(route(taker, vec(leg)), 0)
+    }
+}
