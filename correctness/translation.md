@@ -532,6 +532,11 @@ with error 389. A successful fold writes `total_locked` and the original
 lock vector under the token and wallet key. The event follows the write,
 with the token before the wallet and the same sum in its payload.
 
+The private `expired` callback projects `release_ledger` and checks its
+packed `u32` tag. Equality with the current ledger counts as expired.
+Only the expired branch calls `sum`; the other branch returns the incoming
+accumulator. The ledger import supplies the packed current sequence.
+
 MaxBalance's `get_max_balance` checks the ten bytes of `MaxBalance` at
 the start of the module name. The lookup proof uses the reviewed key's
 byte length for both probes, the conditional renewal and the separation

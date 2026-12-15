@@ -417,6 +417,23 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "initial_lockup_period":
+                    expiry = bytes.fromhex("10 13 58 04 7e 20 00 20 01 20 02 10 29")
+                    for pos, change in [(-31, 0), (-25, 224), (-18, 208), (-15, 4), (-13, 14),
+                                        (-8, 5), (-7, 81), (-1, 0), (1, 18), (2, 87), (6, 1),
+                                        (8, 0), (10, 0), (12, 46), (15, 1)]:
+                        reject_image(preset_bytes, expiry, pos, change, "true", "LockExpiry", "13")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "get_locked_amount"], text=True)
+                    for old, new in [("@get_locked_details", "@other"), (".total_locked", ".locks"),
+                                     ('"checked","-"', '"checked","+"'), ("@fold", "@other"),
+                                     ("0i128", "1i128"), ("<=", "<"), ("ledger_sequence", "other"),
+                                     ("@sum", "@other"), (".release_ledger", ".amount")]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import LockExpiry
+set_option synthInstance.maxSize 512
+example : {wrong} ≠ LockExpiry.reviewed 13 := by decide +kernel
+""")
                     loop = bytes.fromhex("20 02 21 04 42 0b 21 05 20 04 10 11")
                     for pos, change in [(-50, 0), (-48, 58), (-45, 1), (-43, 38), (-33, 160),
                                         (-26, 0), (-24, 18), (-17, 193), (-15, 87), (-6, 224),

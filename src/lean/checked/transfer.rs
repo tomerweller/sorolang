@@ -508,6 +508,26 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
 }
 
 pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if !f.view && f.name == "get_locked_amount" && f.output == "i128" {
+        let c = &ir.contract;
+        let (j, expired) = c
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "expired")?;
+        if expired.public || !expired.view || expired.output != "i128" {
+            return None;
+        }
+        return Some(format!(
+            "(⟨({},{},{}),({j},{},{},{})⟩ : LockExpiry.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            quoted(&expired.name),
+            pairs(&expired.params),
+            body(&expired.body)?
+        ));
+    }
     if !f.view && f.name == "get_locked_details" && f.output == "LockedDetails" {
         let c = &ir.contract;
         let cell = c.storage.get("schedules")?;
