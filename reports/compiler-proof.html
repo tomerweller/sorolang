@@ -49,9 +49,9 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-15T00:20Z">15 Dec 2026 · 00:20 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-15T00:32Z">15 Dec 2026 · 00:32 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>Coverage expansion paused.</strong> Lean checked the first composed Counter proof. The proof starts at a reified typed source table, runs the decoded instructions and compares the result, state and attempted trace. Next: effectful loops, local calls and a real account.</p>
+<p class="lead"><strong>Composition checks underway.</strong> Lean checked Counter from its reified typed source table through decoded execution. The new storage-writing loop and SimpleAccount proofs passed individually. Neither adds another composed source-to-execution result.</p>
 <div class="score">
 <article class="card"><h3>Post-fix artifact replays</h3><strong>30 <span>/ 125</span></strong><meter min="0" max="125" value="30">30 of 125</meter>
 <p>30 identical artifacts uploaded and replayed. No losses or additions against <code>9adf53b</code>. 95 unsupported.</p></article>
@@ -122,7 +122,8 @@ cat target/verification/translation.json</pre>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
-<p id="next"><strong>Counter:</strong> the 276-byte artifact passed decoded execution; a changed TTL threshold failed. The general storage theorem handles successful writes, overflow, write and renewal failures, and rollback. The host assumes a stable typed read and adequate resources. Faithful extraction of the checked IR and production VM correspondence remain assumptions.</p>
+<p><strong>Counter:</strong> the 276-byte artifact passed decoded execution; a changed TTL threshold failed. The general storage theorem handles successful writes, overflow, write and renewal failures, and rollback. The host assumes a stable typed read and adequate resources. Faithful extraction of the checked IR and production VM correspondence remain assumptions.</p>
+<p id="next"><strong>Composition:</strong> the 394-byte fixture writes before each checked addition and shares the arithmetic helper with a second export. A changed write failed. The 534-byte SimpleAccount module uses the same stack transitions. Both exports passed under explicit per-import laws; a changed owner key failed. Full checks are running.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -173,8 +174,8 @@ cat target/verification/translation.json</pre>
 <p>Audit fixes and evidence reporting are in draft PRs #83 and #82. Governor subcall work is parked at <code>e2cbcab</code>.</p>
 <ol><li>Reject both audit mutations with rebound bytes and digest. Recheck original uploads and report losses.</li>
 <li>Separate identity, structural replay, logical agreement and decoded execution in every report.</li>
-<li>Counter: link decoding to reusable execution and host transitions. Check success, overflow, write and TTL failures, attempted observations, committed state, rollback and termination.</li>
-<li>Independently check the IR-to-source relation for Counter and a multi-export contract. Reject changed witnesses.</li>
+<li>Checked in #84: link Counter decoding to reusable execution and host transitions. Check success, overflow, write and TTL failures, attempted observations, committed state, rollback and termination.</li>
+<li>Checked in #85: independently evaluate the IR for Counter and a multi-export contract. Reject changed witnesses.</li>
 <li>Compose repeat with storage, repeat alongside an arithmetic export, and a real account using the same execution semantics. Only then resume the fixed corpus.</li></ol>
 <p>Each section lists the work and its acceptance condition. A merged example establishes only the case described.</p>
 <details open><summary><span class="id">01</span><b>Define the claim and the trust boundary</b><span class="tag work">Partial</span></summary><div>
@@ -246,7 +247,7 @@ cat target/verification/translation.json</pre>
 <section id="checks">
 <h2>Evidence and reproduction</h2>
 <div class="pair">
-<article class="card"><h3>Local checks · #83</h3>
+<article class="card"><h3>Local checks · through #85</h3>
 <p>At <code>333037d</code>, all 48 opt-in tests passed. Independent source mutations changed the increment, constructor write and getter fallback. All failed, as did a changed TTL in the WASM. The original corpus retained 30 replays.</p>
 <p>47 opt-in tests passed, including independent replay with both the embedded bytes and digest rebound. The original modules uploaded; Soroban rejected only the unlinked mutation. Lean rejected the malformed metadata.</p>
 <p>At <code>e73b724</code>, 45 opt-in tests and the original upgrader test passed. The 963-byte artifact replayed independently. A changed operator, migration method or void comparison broke the certificate.</p>
