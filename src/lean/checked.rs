@@ -1159,8 +1159,89 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             quoted(&cell.key)
         ))
     };
+    let member = || {
+        let [make, read, renew, ret] = f.body.as_slice() else {
+            return None;
+        };
+        let [(role, symbol), (index, word)] = f.params.as_slice() else {
+            return None;
+        };
+        let ([record], [req], [key, t, r], [out]) = (
+            make.args.as_slice(),
+            read.args.as_slice(),
+            renew.args.as_slice(),
+            ret.args.as_slice(),
+        ) else {
+            return None;
+        };
+        let [x, y] = record.args.as_slice() else {
+            return None;
+        };
+        let [slot] = req.args.as_slice() else {
+            return None;
+        };
+        let [arg] = slot.args.as_slice() else {
+            return None;
+        };
+        let ty = record.ty().as_str();
+        let [(a, ta), (b, tb)] = c.records.get(ty)?.as_slice() else {
+            return None;
+        };
+        let cell = c.storage.get(&renew.name)?;
+        if symbol != "Symbol"
+            || word != "u32"
+            || f.output != "Address"
+            || make.op != "let"
+            || read.op != "let"
+            || renew.op != "extend"
+            || ret.op != "return"
+            || record.kind() != Kind::Construct
+            || req.kind() != Kind::Require
+            || slot.kind() != Kind::Read
+            || slot.op.strip_prefix('#')? != renew.name
+            || cell.indices != [ty]
+            || cell.ty != "Address"
+            || ta != symbol
+            || tb != word
+        {
+            return None;
+        }
+        let var = |e: &Expr, kind: &str| {
+            (e.kind() == Kind::Value && e.args.is_empty() && e.ty().as_str() == kind)
+                .then(|| quoted(&e.op))
+        };
+        let ttl = |e: &Expr| {
+            var(e, "u32")?;
+            e.op.parse::<u32>().ok()
+        };
+        Some(format!(
+            "(⟨{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}⟩ : CheckedMember.Entry)",
+            quoted(name),
+            f.view,
+            quoted(role),
+            quoted(index),
+            quoted(ty),
+            quoted(a),
+            quoted(b),
+            var(x, symbol)?,
+            var(y, word)?,
+            quoted(&make.name),
+            quoted(&renew.name),
+            cell.class,
+            quoted(&cell.key),
+            var(arg, ty)?,
+            quoted(&req.op),
+            c.errors.get(&req.op)?,
+            quoted(&read.name),
+            var(key, ty)?,
+            ttl(t)?,
+            ttl(r)?,
+            var(out, "Address")?
+        ))
+    };
     optional()
         .or_else(indexed)
+        .or_else(member)
         .ok_or_else(|| (0, "outside checked export evaluator subset".into()))
 }
 

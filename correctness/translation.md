@@ -87,7 +87,7 @@ fails full verification. `soro build` does not require a proof.
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
 `get_admin`, `get_role_admin`, `has_role`, `get_role_member_count` and
-`get_existing_roles` exports in each
+`get_existing_roles` and `get_role_member` exports in each
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
@@ -161,9 +161,29 @@ laws assume immutable symbol and vector operations, faithful vector
 encodings, and a typed final read. The linked source decoder checks each
 element is a symbol; the WASM guard alone checks only the vector tag.
 
+`MemberView.agrees` checks `get_role_member` for a symbol and every
+`u32` index. The source table fixes the record declaration, constructor
+arguments, required read, error name and number, renewal and returned
+local. `MemberView.fields` checks the logical record representation.
+`MemberFrames` executes the two map insertions (role first, then index),
+the long-symbol import and the private helper for `[RoleAccounts, record]`.
+The 12-byte symbol shares a prefix with `RoleAccountsCount`; both its
+length and its bytes are checked. The helper must preserve those bytes.
+
+On a miss the decoded caller requests contract error 2002
+(`IndexOutOfBounds`) and cannot reach renewal. On a hit it validates the
+address tag, reconstructs the same key, requests renewal, and returns the
+saved address only if renewal succeeds. `CheckedMember.Laws` assumes
+faithful argument and address encodings, immutable map operations with
+canonical field ordering (index before role), symbol and vector imports,
+and a stable typed read shared by the presence query and fetch. It relates
+the failure import to the source error and renewal to the modeled storage
+effect. The generated proof checks that the source error stops execution.
+
 Run `python3 -B -m unittest lean.test_views` to check mutations of source
 indices and defaults, absent results, renewal thresholds, inline pushes,
-local stores, symbol bytes and the symbol pointer.
+local stores, symbol bytes, the symbol pointer, record arguments, error
+codes and the returned local.
 
 These are **individual export proofs**. Unreached bodies remain opaque, and
 the metadata comparison does not establish that the contract specification

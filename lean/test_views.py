@@ -29,7 +29,21 @@ class ViewReplay(unittest.TestCase):
                     self.assertIn(expected, result.stdout)
 
             proof = views.admin(soro, source, data, data)
-            check(proof)
+            self.assertEqual(proof.count("end MemberView"), 1)
+            check(proof.replace("end MemberView", """
+def action := eval source entry "manager" 7
+def loc := Location.mk 1 "RoleAccounts" [(recordKey ⟨"manager",7⟩).toVal]
+def pre (raw : Option Val) (ttl : Option Int) : State := {
+  linked := true, cells := fun _ k => if k == loc then raw else none, liveUntil := fun _ => ttl }
+def hit := pre (some (.text "Address" "A")) (some 10)
+#guard (action.run (pre none none)).map Prod.fst == .error (.contract .err_IndexOutOfBounds)
+#guard action.attempted (pre none none) == [.read loc]
+#guard (action.run (pre (some (.text "Symbol" "A")) none)).map Prod.fst == .error .decode
+#guard (action.run hit).map (fun (a,s) => (a,s.liveUntil loc)) == .ok ("A",some 1555200)
+#guard action.attempted hit == [.read loc,.extend loc 1537920 1555200]
+#guard (action.run (pre (some (.text "Address" "A")) none)).map Prod.fst == .error .host
+end MemberView
+"""))
             entry = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
                                              "get_admin"], text=True)
             self.assertEqual(proof.count(entry), 1)
@@ -66,10 +80,11 @@ example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
                 self.assertEqual(original.count(needle), 1)
                 damaged = bytearray(original)
                 offset = original.index(needle) + pos
-                self.assertNotEqual(damaged[offset], new)
                 if isinstance(new, bytes):
+                    self.assertNotEqual(damaged[offset:offset + len(new)], new)
                     damaged[offset:offset + len(new)] = new
                 else:
+                    self.assertNotEqual(damaged[offset], new)
                     damaged[offset] = new
                 spec = views.metadata(original)
                 self.assertEqual(views.metadata(damaged), spec)
@@ -80,6 +95,26 @@ def candidate := {image}.decode {list(damaged)} {list(spec)}
 example : candidate.isSome = {decoded} := by decide +kernel
 example : candidate.any {image}.accepts = false := by decide +kernel
 """)
+
+            member = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
+                                              "get_role_member"], text=True)
+            self.assertEqual(proof.count(member), 1)
+            fields = member.replace('"role","index","key"', '"index","role","key"')
+            code = member.replace(",2002,", ",2003,")
+            check(f"""import CheckedMember
+example : {fields} ≠ CheckedMember.reviewed := by decide +kernel
+example : {code} ≠ CheckedMember.reviewed := by decide +kernel
+""")
+            # Reuse role for the index, change error 2002 to 2003, then
+            # separately perturb the renewal target and the returned local.
+            record = bytes([16, 11, 66, 142, 212, 177, 250, 13, 32, 0, 16, 12,
+                            66, 142, 250, 234, 244, 236, 5, 32, 1, 16, 12, 33, 3])
+            abort = bytes([5, 66, 131, 128, 128, 128, 160, 250, 1, 16, 1, 0, 11, 33, 6])
+            renewal = bytes([16, 85, 66, 1, 66, 132, 128, 128, 128, 128, 240, 221, 11,
+                             66, 132, 128, 128, 128, 128, 224, 238, 11, 16, 7, 26, 32, 6, 11])
+            for needle, pos, new in [(record, 20, 0), (abort, 6, 176),
+                                     (renewal, 18, 144), (renewal, 26, 3)]:
+                reject_image(data, needle, pos, new, "true", "MemberImage")
 
             triple = bytes([65, 208, 2, 32, 0, 55, 3, 0, 65, 216, 2, 32, 1, 55, 3, 0,
                             65, 224, 2, 32, 2, 55, 3, 0])

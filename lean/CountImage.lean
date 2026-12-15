@@ -13,12 +13,12 @@ structure Image extends IndexedImage.Image where
 
 def initial (i : Image) : WasmKeyMemory.Memory := fun j => i.data[j]?.getD 0
 
-def decode (bs metadata : Bytes) : Option Image := do
+def decodeAt (name : String) (arity literalPos helperPos : Nat) (bs metadata : Bytes) : Option Image := do
   let dir ← ExportSlice.directory metadata bs
-  let main ← dir.lookup (← dir.exports.lookup "get_role_member_count".toUTF8.toList)
-  guard (main.arity == 1)
-  let addr : Instruction ← main.code.2[13]?
-  let call : Instruction ← main.code.2[17]?
+  let main ← dir.lookup (← dir.exports.lookup name.toUTF8.toList)
+  guard (main.arity == arity)
+  let addr : Instruction ← main.code.2[literalPos]?
+  let call : Instruction ← main.code.2[helperPos]?
   let (66,w) := addr | none
   let (16,j) := call | none
   let aux ← dir.lookup j
@@ -28,15 +28,27 @@ def decode (bs metadata : Bytes) : Option Image := do
   let links := IndexedFrames.Links.mk j (is.idxOf hasKey) (is.idxOf fetch) (is.idxOf ttl)
   return ⟨⟨main.code,⟨is,aux.code,scratch⟩,links⟩,dir.data,w / 2^32,is.idxOf fromBytes⟩
 
-def accepts (i : Image) : Bool :=
+def decode := decodeAt "get_role_member_count" 1 13 17
+
+def checks (i : Image) (n : Nat) (text : Bytes) : Bool :=
   let p := i.links
   let is := IndexedImage.slots i.toImage
   is[p.helper]? == some pair && is[p.has]? == some hasKey && is[p.get]? == some fetch &&
   is[p.extend]? == some ttl && is[i.idx]? == some fromBytes &&
   WasmKeyMemory.check i.helper.imports 2 i.helper.body == some i.helper.ptr &&
-  decide (i.ptr+17 ≤ i.helper.ptr) && decide (i.helper.ptr+16 ≤ 65536) &&
-  bytes (initial i) i.ptr 17 == CheckedCount.literal &&
-  i.code == (4,caller p i.ptr i.idx ++ [(11,0)])
+  decide (i.ptr+n ≤ i.helper.ptr) && decide (i.helper.ptr+16 ≤ 65536) &&
+  bytes (initial i) i.ptr n == text
+
+theorem checked (i : Image) (n : Nat) (text : Bytes) (ok : checks i n text = true) :
+    KeyReady n text i.helper i.ptr (initial i) ∧
+    IndexedFrames.Linked (IndexedImage.slots i.toImage) i.links ∧
+    (IndexedImage.slots i.toImage)[i.idx]? = some fromBytes := by
+  simp only [checks,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,link⟩,valid⟩,sep⟩,bound⟩,lit⟩ := ok
+  exact ⟨⟨valid,sep,bound,lit⟩,⟨a,b,c,d⟩,link⟩
+
+def accepts (i : Image) : Bool :=
+  checks i 17 CheckedCount.literal && i.code == (4,caller i.links i.ptr i.idx ++ [(11,0)])
 
 def trace (i : Image) (r : Nat) : Trace := Id.run do
   let (11,0)::rev := i.code.2.reverse | return .invalid
@@ -44,12 +56,13 @@ def trace (i : Image) (r : Nat) : Trace := Id.run do
 
 theorem sound (i : Image) (ok : accepts i = true) (r : Nat) (tag : symbol r) :
     Ready i.helper i.ptr (initial i) ∧ trace i r = count i.ptr r := by
-  simp only [accepts,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,link⟩,valid⟩,sep⟩,bound⟩,lit⟩,code⟩ := ok
-  refine ⟨⟨valid,sep,bound,lit⟩,?_⟩
+  simp only [accepts,Bool.and_eq_true,beq_iff_eq] at ok
+  obtain ⟨good,code⟩ := ok
+  obtain ⟨ready,base,link⟩ := checked _ _ _ good
+  refine ⟨ready,?_⟩
   simp only [trace,code,List.reverse_append,List.reverse_cons,List.reverse_nil,
     List.nil_append,List.cons_append,List.reverse_reverse]
-  exact count_run (p := i.links) ⟨a,b,c,d⟩ link _ _ tag
+  exact count_run base link _ _ tag
 
 variable {m : Type → Type} [Monad m] [LawfulMonad m]
 def execute (bs metadata : Bytes) (h : Host m) (role : Nat) : m Nat :=

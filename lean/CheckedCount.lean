@@ -35,8 +35,9 @@ theorem preserved {mem out : Memory} {ptr n start : Nat} (sep : ptr+n ≤ start)
   exact keep _ (by omega)
 
 def literal := "RoleAccountsCount".toUTF8.toList
-def Ready (d : Helper) (ptr : Nat) (mem : Memory) :=
-  CheckedRole.Valid d ∧ ptr+17 ≤ d.ptr ∧ d.ptr+16 ≤ 65536 ∧ bytes mem ptr 17 = literal
+def KeyReady (n : Nat) (text : WasmDecode.Bytes) (d : Helper) (ptr : Nat) (mem : Memory) :=
+  CheckedRole.Valid d ∧ ptr+n ≤ d.ptr ∧ d.ptr+16 ≤ 65536 ∧ bytes mem ptr n = text
+abbrev Ready := KeyReady 17 literal
 
 abbrev Host := CheckedRank.Host
 structure Laws (s : Source m) (h : Host m) (r : String) (role name vec : Nat)
@@ -61,27 +62,38 @@ structure Laws (s : Source m) (h : Host m) (r : String) (role name vec : Nat)
 variable {s : Source m} {h : Host m} {r : String} {role name vec ptr : Nat}
   {bad : m (Option U)} {d : Helper} {mem : Memory}
 
-theorem build (c : Laws s h r role name vec bad) (ok : Ready d ptr mem)
-    (st : ReadStage U) (k : Nat → Trace) :
-    ∃ out, Ready d ptr out ∧ play (dispatch pair h d) (longKey ptr 17 role k) (st,mem) =
+theorem buildPair {n : Nat} {text : WasmDecode.Bytes} {h : Runtime m (σ × Memory)}
+    (ok : KeyReady n text d ptr mem) (st : σ) (k : Nat → Trace)
+    (keyBound : name < 2^64) (argBound : role < 2^64)
+    (symbol : ptr+n ≤ 65536 → bytes mem ptr n = text →
+      h.call fromBytes [pack ptr,pack n] (st,mem) = pure (name,st,mem))
+    (vector : ∀ out p, p+16 ≤ 65536 → WasmKeyMemory.slice out p 2 = [name,role] →
+      h.call WasmKeyMemory.fromMemory [pack p,pack 2] (st,out) = pure (vec,st,out)) :
+    ∃ out, KeyReady n text d ptr out ∧ play (dispatch pair h d) (longKey ptr n role k) (st,mem) =
       play (dispatch pair h d) (k vec) (st,out) := by
   obtain ⟨valid,sep,bound,lit⟩ := ok
   have fits : ∀ i, i < 2 → localArgs [name,role] i < 2^64 := by
     intro i hi
     rcases (show i = 0 ∨ i = 1 by omega) with rfl|rfl
-    · exact c.key
-    · exact c.bound
+    · exact keyBound
+    · exact argBound
   obtain ⟨out,exec,words,keep⟩ := WasmKeyMemory.checked valid _ mem fits
-  have sym := c.symbol st mem ptr (by omega) lit
+  have sym := symbol (by omega) lit
   change (dispatch pair h d).call fromBytes _ _ = _ at sym
   have call : (dispatch pair h d).call pair [name,role] (st,mem) = pure (vec,st,out) := by
     simp only [dispatch,↓reduceIte,exec]
-    exact c.vector st out _ bound words
+    exact vector out _ bound words
   refine ⟨out,⟨valid,sep,bound,(preserved sep keep).trans lit⟩,?_⟩
   simp only [longKey,IndexedFrames.withKey,play,sym,pure_bind,call]
 
+theorem build (c : Laws s h r role name vec bad) (ok : Ready d ptr mem)
+    (st : ReadStage U) (k : Nat → Trace) :
+    ∃ out, Ready d ptr out ∧ play (dispatch pair h d) (longKey ptr 17 role k) (st,mem) =
+      play (dispatch pair h d) (k vec) (st,out) :=
+  buildPair ok st k c.key c.bound (c.symbol st mem ptr) (c.vector st)
+
 omit [LawfulMonad m] in
-theorem hostCall (h : Host m) (d : Helper) (fn : WasmDecode.Import) (ne : fn ≠ pair) :
+theorem hostCall (h : Runtime m (σ × Memory)) (d : Helper) (fn : WasmDecode.Import) (ne : fn ≠ pair) :
     (dispatch pair h d).call fn = h.call fn := by simp [dispatch,ne]
 
 theorem final_ok (c : Laws s h r role name vec bad) (ok : Ready d ptr mem) :

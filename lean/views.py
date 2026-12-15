@@ -43,6 +43,7 @@ EXPORTS = {
     "has_role": ("RankView", "@RANK@"),
     "get_role_member_count": ("CountView", "@COUNT@"),
     "get_existing_roles": ("GroupView", "@GROUP@"),
+    "get_role_member": ("MemberView", "@MEMBER@"),
 }
 
 
@@ -62,9 +63,9 @@ def admin(soro, source, artifact, reference):
         return " ".join(f"{view}.{theorem}" for view, _ in EXPORTS.values())
 
     audit = evidence.Evidence(admin, claims("finishes") + " WasmKeyMemory.checked",
-                              claims("agrees"), claims("composed"), True).audit()
+                              claims("agrees") + " MemberView.fields", claims("composed"), True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
-                      "import GroupImage", "import SoroHost", model, *bodies, audit])
+                      "import GroupImage", "import MemberImage", "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -74,7 +75,7 @@ def prepare(soro, root):
                  "WasmIncrement", "ExportSlice", "CheckedView", "WasmKeyMemory",
                  "IndexedFrames", "CheckedRole", "IndexedImage", "RankFrames", "CheckedRank",
                  "RankImage", "CountFrames", "CheckedCount", "CountImage", "GroupFrames",
-                 "CheckedGroups", "GroupImage"):
+                 "CheckedGroups", "GroupImage", "MemberFrames", "CheckedMember", "MemberImage"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())
