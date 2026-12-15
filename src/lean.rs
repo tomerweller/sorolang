@@ -105,6 +105,7 @@ fn failure(n: &str) -> String {
 
 struct Emitter<'a> {
     c: &'a Contract,
+    snapshots: std::collections::BTreeSet<String>,
     hooks: BTreeMap<String, String>,
     assumptions: std::collections::BTreeSet<String>,
     lines: Vec<String>,
@@ -112,6 +113,50 @@ struct Emitter<'a> {
 }
 
 impl Emitter<'_> {
+    // A field under a conditional may be the only part of a stored record
+    // consumed by that arm. In particular, migration can replace a legacy
+    // map without ever accessing the fields added in the new schema.
+    fn conditional_field(e: &Expr, name: &str, conditional: bool) -> bool {
+        let kind = e.info.as_ref().map(|info| info.kind);
+        if conditional && kind == Some(Kind::Field) && e.args[0].op == name {
+            return true;
+        }
+        e.args.iter().enumerate().any(|(i, arg)| {
+            Self::conditional_field(
+                arg,
+                name,
+                conditional || (i > 0 && kind == Some(Kind::Branch)),
+            )
+        })
+    }
+
+    fn snapshot(&mut self, s: &Stmt, rest: &[Stmt]) -> Result<bool> {
+        let [req] = s.args.as_slice() else {
+            return Ok(false);
+        };
+        if s.op != "let"
+            || req.kind() != Kind::Require
+            || !self.c.records.contains_key(typ(req))
+            || !rest
+                .iter()
+                .flat_map(|s| &s.args)
+                .any(|e| Self::conditional_field(e, &s.name, false))
+            || codec::decoder(self.c, typ(req), "raw", &mut vec![]).is_none()
+        {
+            return Ok(false);
+        }
+        let read = &req.args[0];
+        let name = read.op.trim_start_matches('#');
+        let xs = self.args(&read.args)?;
+        let loc = self.location(name, &read.args, &xs);
+        self.lines.push(format!(
+            "let v_{} : Sum {} Val ← readM (← storageRead {loc} (fun s => (s.s_{} {}).map Sum.inl) false (some (fun raw => if raw.isMap then some (Sum.inr raw) else none))) (throw {})",
+            id(&s.name), ty(self.c, typ(req))?, id(name), xs.join(" "), failure(&req.op)
+        ));
+        self.snapshots.insert(s.name.clone());
+        Ok(true)
+    }
+
     fn args(&mut self, args: &[Expr]) -> Result<Vec<String>> {
         args.iter().map(|e| self.expr(e)).collect()
     }
@@ -165,6 +210,22 @@ impl Emitter<'_> {
         let lean_ty = ty(self.c, t)?;
         use Kind::*;
         let rhs = match kind {
+            Value if self.snapshots.contains(op) => {
+                let decode = codec::decoder(self.c, t, "raw", &mut vec![])
+                    .ok_or_else(|| (e.at, format!("missing snapshot decoder for {t}")))?;
+                format!("(← projectRecord v_{} id (fun raw => {decode}))", id(op))
+            }
+            Field if a[0].kind() == Value && self.snapshots.contains(&a[0].op) => {
+                let field = &op[1..];
+                let decode = codec::decoder(self.c, t, "item", &mut vec![])
+                    .ok_or_else(|| (e.at, format!("missing field decoder for {t}")))?;
+                format!(
+                    "(← projectRecord v_{} (fun x => x.f_{}) (fun raw => do {{ let fields ← raw.fields; let item ← List.lookup {} fields; {decode} }}))",
+                    id(&a[0].op),
+                    id(field),
+                    quoted(field)
+                )
+            }
             Fail => format!("(← throw {})", failure(&op[5..])),
             Value => match op {
                 "true" | "false" => return Ok(op.into()),
@@ -374,6 +435,7 @@ impl Emitter<'_> {
                 "$else" | "$end" => return Ok((s.op == "$else", returned)),
                 "$if" => {
                     let test = self.expr(&s.args[0])?;
+                    let scope = self.snapshots.clone();
                     let outer = std::mem::take(&mut self.lines);
                     let start = body.as_slice();
                     let (has_else, yes_ret) = self.statements(body)?;
@@ -381,6 +443,7 @@ impl Emitter<'_> {
                         self.lines.push("pure ()".into());
                     }
                     let yes = std::mem::take(&mut self.lines).join("; ");
+                    self.snapshots.clone_from(&scope);
                     let no_ret = if has_else {
                         self.statements(body)?.1
                     } else {
@@ -390,6 +453,7 @@ impl Emitter<'_> {
                         self.lines.push("pure ()".into());
                     }
                     let no = std::mem::replace(&mut self.lines, outer).join("; ");
+                    self.snapshots = scope;
                     if start[..start.len() - body.len()]
                         .iter()
                         .any(|s| s.op == "return")
@@ -405,6 +469,9 @@ impl Emitter<'_> {
                     }
                 }
                 _ => {
+                    if self.snapshot(s, body.as_slice())? {
+                        continue;
+                    }
                     if s.op == "return" {
                         returned = true;
                     }
@@ -417,6 +484,7 @@ impl Emitter<'_> {
 
     fn function(&mut self, f: &Func, out: &mut String) -> Result<()> {
         self.next = 0;
+        self.snapshots.clear();
         let name = id(&f.name);
         let ret = ty(self.c, &f.output)?;
         let mut params = String::new();
@@ -479,6 +547,7 @@ fn render(ir: &Typed, shared: bool, report: bool) -> Result<String> {
     let c = &ir.contract;
     let mut gen_lean = Emitter {
         c,
+        snapshots: Default::default(),
         hooks: BTreeMap::new(),
         assumptions: Default::default(),
         lines: vec![],

@@ -502,6 +502,10 @@ fn run_lean(src: &str, vector: &str) -> String {
     let mut model = soro::emit_lean(src).unwrap();
     model += "\n";
     model += vector;
+    run_model(&model)
+}
+
+fn run_model(model: &str) -> String {
     let mut lean = Command::new("lean")
         .arg("-DwarningAsError=true")
         .arg("--stdin")
@@ -518,6 +522,50 @@ fn run_lean(src: &str, vector: &str) -> String {
     let actual = String::from_utf8(out.stdout).unwrap();
     assert!(out.status.success(), "{actual}");
     actual
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn lazy_score_upgrade_reads_only_the_selected_fields() {
+    let cli = env!("CARGO_BIN_EXE_soro");
+    let dir = "examples/openzeppelin/upgradeable";
+    // The original host scenario installs V2 over V1's points-only storage.
+    assert!(
+        Command::new(cli)
+            .args(["test", &format!("{dir}/lazy_v1.soro")])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let out = Command::new(cli)
+        .args(["emit-lean", &format!("{dir}/lazy_v2.soro")])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let mut model = String::from_utf8(out.stdout).unwrap();
+    model.push_str(
+        r#"
+def scoreKey := Location.mk 1 "Score" [.text "Address" "A"]
+def versionKey := Location.mk 1 "ScoreVersion" [.text "Address" "A"]
+def legacy := Val.dict [(.text "Symbol" "points",.number "u32" 100)]
+def initial (score : Val) (version : Option Val) : State := {
+  linked := true, liveUntil := fun _ => some 2000000
+  cells := fun _ k => if k == scoreKey then some score else if k == versionKey then version else none}
+def getA := entry_get_score "A"
+def v2 := Val.number "u32" 2
+def migrated := (R_Score.mk 100 0).toVal
+#guard (getA.run (initial legacy none)).map (fun (x,s) =>
+    (x.toVal,s.cells s.self scoreKey,s.cells s.self versionKey)) ==
+  .ok (migrated,some migrated,some v2)
+#guard getA.attempted (initial legacy (some (.number "u32" 1))) ==
+  [.read scoreKey,.read versionKey,.write versionKey (some v2),.write scoreKey (some migrated)]
+#guard getA.attempted (initial (R_Score.mk 300 5).toVal (some v2)) ==
+  [.read scoreKey,.read versionKey]
+#guard (getA.run (initial legacy (some v2))).map (fun _ => ()) == .error .decode
+#guard (getA.run (initial (.dict []) none)).map (fun _ => ()) == .error .decode
+"#,
+    );
+    run_model(&model);
 }
 
 fn compare(src: &str, vector: &str, observed: &[i128]) {

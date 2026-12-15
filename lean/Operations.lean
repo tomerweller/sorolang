@@ -175,6 +175,15 @@ def readM (value : Option α) (fallback : SoroM α) : SoroM α :=
   | some x => pure x
   | none => fallback
 
+-- A required record is a map handle. A branch may inspect just one field
+-- of an older stored schema before replacing it. Keep the original snapshot
+-- rather than reading storage again when the branch selects a field.
+def projectRecord (snapshot : Sum α Val) (typed : α → β) (decode : Val → Option β) :
+    SoroM β :=
+  match snapshot with
+  | .inl x => pure (typed x)
+  | .inr raw => readM (decode raw) (throw .decode)
+
 def expired (s : State) (loc : Location) : Bool :=
   (s.liveUntil (lifetime loc)).any (· < s.sequence)
 
