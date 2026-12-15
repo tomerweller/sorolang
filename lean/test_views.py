@@ -47,6 +47,48 @@ example : leaf.isSome = true := by decide +kernel
 example : leaf.any (matchesLeaf links key 2) = false := by decide +kernel
 end AdminView
 """)
+            # A rank of zero is encoded as 4, not the missing value 2.
+            # Check the source key independently of both vector layouts.
+            rank = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
+                                            "has_role"], text=True)
+            self.assertEqual(proof.count(rank), 1)
+            wrong = rank.replace('["account","role"],1537920', '["role","account"],1537920')
+            self.assertNotEqual(rank, wrong)
+            check(f"""import CheckedRank
+example : {wrong} ≠ CheckedRank.reviewed := by decide +kernel
+example : CheckedRank.encode (some 0) = 4 := by decide +kernel
+example : CheckedRank.checked (m := Option) none none = some none := rfl
+example : CheckedRank.checked (m := Option) none (some (-1)) = none := rfl
+example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
+""")
+
+            def reject_rank(original, needle, pos, new, decoded):
+                self.assertEqual(original.count(needle), 1)
+                damaged = bytearray(original)
+                offset = original.index(needle) + pos
+                self.assertNotEqual(damaged[offset], new)
+                damaged[offset] = new
+                spec = views.metadata(original)
+                self.assertEqual(views.metadata(damaged), spec)
+                check(f"""import RankImage
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def candidate := RankImage.decode {list(damaged)} {list(spec)}
+example : candidate.isSome = {decoded} := by decide +kernel
+example : candidate.any RankImage.accepts = false := by decide +kernel
+""")
+
+            triple = bytes([65, 208, 2, 32, 0, 55, 3, 0, 65, 216, 2, 32, 1, 55, 3, 0,
+                            65, 224, 2, 32, 2, 55, 3, 0])
+            reject_rank(data, triple, 20, 1, "false")
+            missing = bytes([34, 4, 167, 65, 4, 71, 4, 64, 0, 11, 32, 4, 5, 66, 2, 11, 11])
+            reject_rank(data, missing, 14, 4, "true")
+            inline = root / "inline.wasm"
+            subprocess.run([soro, "build", "examples/openzeppelin/confidential/allowlist_policy.soro",
+                            "--out", inline], check=True)
+            pushes = bytes([66, 142, 212, 177, 186, 135, 183, 206, 0, 16, 3, 32, 0, 16, 3,
+                            32, 1, 16, 3, 34, 3])
+            reject_rank(inline.read_bytes(), pushes, 16, 0, "true")
             role = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
                                             "get_role_admin"], text=True)
             self.assertEqual(proof.count(role), 1)

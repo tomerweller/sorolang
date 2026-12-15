@@ -10,27 +10,29 @@ set_option maxHeartbeats 4000000
 structure Entry where
   name : String
   view : Bool
-  parameter : String
+  parameter : List String
   field : String
   storage : Nat
   key : String
-  probeIndex : String
-  renewIndex : String
+  probeIndex : List String
+  renewIndex : List String
   threshold : Nat
   target : Nat
-  readIndex : String
+  readIndex : List String
   deriving DecidableEq
 
-structure Source (m : Type → Type) where
-  enter : String → String → m Unit
-  present : Nat → String → String → m Bool
-  extend : Nat → String → String → Nat → Nat → m Unit
-  get : Nat → String → String → m (Option String)
-  invalid : m (Option String)
+structure IndexedSource (m : Type → Type) (α β : Type) where
+  enter : String → α → m Unit
+  present : Nat → String → α → m Bool
+  extend : Nat → String → α → Nat → Nat → m Unit
+  get : Nat → String → α → m (Option β)
+  invalid : m (Option β)
+
+abbrev Source (m : Type → Type) := IndexedSource m String String
 
 variable {m : Type → Type} [Monad m] [LawfulMonad m]
 
-def eval (s : Source m) (e : Entry) (arg : String) : m (Option String) := do
+def eval (s : IndexedSource m α β) (e : Entry) (arg : α) : m (Option β) := do
   if e.probeIndex != e.parameter || e.renewIndex != e.parameter || e.readIndex != e.parameter then
     return ← s.invalid
   s.enter e.name arg
@@ -38,15 +40,17 @@ def eval (s : Source m) (e : Entry) (arg : String) : m (Option String) := do
     s.extend e.storage e.key arg e.threshold e.target
   s.get e.storage e.key arg
 
-def reviewed : Entry := ⟨"get_role_admin",false,"role","$roles_managers",1,"RoleAdmin",
-  "role","role",1537920,1555200,"role"⟩
+def reviewed : Entry := ⟨"get_role_admin",false,["role"],"$roles_managers",1,"RoleAdmin",
+  ["role"],["role"],1537920,1555200,["role"]⟩
 
 -- The presence-only read and the subsequent typed read are distinct source
 -- observations. Only the latter can supply a cached fetch.
-inductive Stage where
+inductive ReadStage (β : Type) where
   | probe
   | read
-  | cached (v : String)
+  | cached (v : β)
+
+abbrev Stage := ReadStage String
 
 abbrev Host (m : Type → Type) := Runtime m (Stage × Memory)
 
@@ -58,14 +62,17 @@ structure Helper where
 def Valid (d : Helper) := WasmKeyMemory.check d.imports 2 d.body = some d.ptr
 def localArgs (args : List Nat) : WasmDecode.Locals := fun i => args[i]?.getD 0
 
-def machine (h : Host m) (d : Helper) : Host m := { h with
+def dispatch (marker : WasmDecode.Import) (h : Runtime m (σ × Memory)) (d : Helper) :
+    Runtime m (σ × Memory) := { h with
   call := fun fn args state =>
-    if fn = pair then
+    if fn = marker then
       match WasmKeyMemory.execute d.imports (localArgs args) d.body.2 [] state.2 with
       | .request op words mem => h.call op words (state.1,mem)
       | .trap => do return (← h.trap,state)
       | .invalid => do return (← h.invalid,state)
     else h.call fn args state }
+
+def machine (h : Host m) (d : Helper) : Host m := dispatch pair h d
 
 def key := shortSymbol "RoleAdmin"
 structure Laws (s : Source m) (h : Host m) (enc vec : String → Nat) : Prop where
@@ -80,7 +87,7 @@ structure Laws (s : Source m) (h : Host m) (enc vec : String → Nat) : Prop whe
     (do s.extend 1 "RoleAdmin" role 1537920 1555200; pure (2,.read,mem))
   read : ∀ role mem, h.call hasKey [vec role,1] (.read,mem) =
     (do let v ← s.get 1 "RoleAdmin" role
-        pure (v.isSome.toNat,(v.map Stage.cached).getD .read,mem))
+        pure (v.isSome.toNat,(v.map ReadStage.cached).getD .read,mem))
   fetch : ∀ role v mem, h.call WasmStorage.fetch [vec role,1] (.cached v,mem) =
     pure (enc v,.read,mem)
 
@@ -107,7 +114,7 @@ theorem buildKey (c : Laws s h enc vec) (valid : Valid d) (role : String) (st : 
       · contradiction
     · contradiction
   refine ⟨out,?_⟩
-  simp only [machine,↓reduceIte,exec]
+  simp only [machine,dispatch,↓reduceIte,exec]
   exact c.vector role st out d.ptr ok words
 
 theorem read_ok (c : Laws s h enc vec) (valid : Valid d) (role : String) (mem : Memory) :

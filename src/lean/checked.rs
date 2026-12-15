@@ -1020,11 +1020,13 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         let [test, renew, end, ret] = f.body.as_slice() else {
             return None;
         };
-        let [(param, ty)] = f.params.as_slice() else {
-            return None;
+        let cell = c.storage.get(&renew.name)?;
+        let table = match (cell.ty.as_str(), f.output.as_str()) {
+            ("Symbol", "Option<Symbol>") if cell.indices == ["Symbol"] => "CheckedRole",
+            ("u32", "Option<u32>") if cell.indices == ["Address", "Symbol"] => "CheckedRank",
+            _ => return None,
         };
-        if ty != "Symbol"
-            || f.output != "Option<Symbol>"
+        if !f.params.iter().map(|(_, ty)| ty).eq(cell.indices.iter())
             || test.op != "$if"
             || renew.op != "extend"
             || end.op != "$end"
@@ -1033,19 +1035,29 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         {
             return None;
         }
-        let index = |e: &Expr| {
-            (e.kind() == Kind::Value
-                && e.args.is_empty()
-                && e.ty().as_str() == "Symbol"
-                && e.op == *param)
-                .then(|| quoted(&e.op))
+        let params = f
+            .params
+            .iter()
+            .map(|(n, _)| quoted(n))
+            .collect::<Vec<_>>()
+            .join(",");
+        let index = |args: &[Expr]| {
+            if args.len() != f.params.len() {
+                return None;
+            }
+            let names = args
+                .iter()
+                .zip(&f.params)
+                .map(|(e, (_, ty))| {
+                    (e.kind() == Kind::Value && e.args.is_empty() && e.ty().as_str() == ty)
+                        .then(|| quoted(&e.op))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(format!("[{}]", names.join(",")))
         };
         let read = |s: &Stmt, op| {
             let [e] = s.args.as_slice() else { return None };
             let [slot] = e.args.as_slice() else {
-                return None;
-            };
-            let [arg] = slot.args.as_slice() else {
                 return None;
             };
             if e.kind() != Kind::Builtin(op)
@@ -1054,9 +1066,9 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             {
                 return None;
             }
-            index(arg)
+            index(&slot.args)
         };
-        let [i, t, r] = renew.args.as_slice() else {
+        let [i @ .., t, r] = renew.args.as_slice() else {
             return None;
         };
         let word = |e: &Expr| {
@@ -1065,15 +1077,10 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             }
             e.op.parse::<u32>().ok()
         };
-        let cell = c.storage.get(&renew.name)?;
-        if cell.indices != ["Symbol"] || cell.ty != "Symbol" {
-            return None;
-        }
         Some(format!(
-            "(⟨{},{},{},{},{},{},{},{},{},{},{}⟩ : CheckedRole.Entry)",
+            "(⟨{},{},[{params}],{},{},{},{},{},{},{},{}⟩ : {table}.Entry)",
             quoted(name),
             f.view,
-            quoted(param),
             quoted(&renew.name),
             cell.class,
             quoted(&cell.key),

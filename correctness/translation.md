@@ -86,7 +86,8 @@ fails full verification. `soro build` does not require a proof.
 ### Checking shared exports separately
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
-`get_admin` and `get_role_admin` exports in each [listed contract](../lean/admin-views.txt).
+`get_admin`, `get_role_admin` and `has_role` exports in each
+[listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
 protocol-30 build and uses that build's complete custom sections as the
@@ -116,8 +117,28 @@ later typed read. Only a hit requests renewal (threshold 1,537,920,
 target 1,555,200). Both paths perform a fresh read unless a host operation
 fails. The host models those two observations separately, caching only
 the final value for the fetch. Renewal may fail and stop the computation.
-Run `python3 -B -m unittest lean.test_views` to check mutations of the source
-table, absent result, renewal threshold and local helper.
+
+`RankView.agrees` checks the two-index `has_role` entry. `RankFrames`
+handles two key builders: three pushes onto an empty vector, or a local
+function storing three 64-bit words in linear memory. `RankImage` resolves
+the actual import or private function index and checks all occurrences in
+the caller. The storage key is `[HasRole, account, role]`. The separate
+presence and final read observations follow the same renewal rule as
+`get_role_admin`. Missing membership returns void (word 2); rank zero
+returns a tagged `u32` (word 4). `CheckedRank.present_not_void` proves
+that every valid rank has an encoding distinct from void. The result
+adapter checks the integer range before encoding, reporting a decode
+failure for an out-of-range model value.
+
+`CheckedRank.Laws` is scoped to the queried account and role. It assumes
+faithful 64-bit address and symbol encodings, immutable vector operations
+and the modeled persistent storage and renewal effects. For the private
+helper, the vector import reads three consecutive words from the updated
+memory. The final presence query observes the typed result once and
+caches it for the fetch, independently of the earlier presence test.
+
+Run `python3 -B -m unittest lean.test_views` to check mutations of source
+indices, absent results, renewal thresholds, inline pushes and local stores.
 
 These are **individual export proofs**. Unreached bodies remain opaque, and
 the metadata comparison does not establish that the contract specification
