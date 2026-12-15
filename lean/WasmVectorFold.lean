@@ -54,13 +54,13 @@ theorem width_run (m : Module) (first : m.imports[0]? = some lengthFn)
   funext r
   by_cases ok : r = pack n <;> simp [ok]
 
-theorem guard_run (m : Module) (fuel tag : Nat) (tail : Ops) (l : Locals) :
-    frames m (fuel+7) [] (tagOps 0 tag ++ tail) [] l =
-      if l 0 &&& 255 = tag then frames m (fuel+1) [] tail [] l else .trap := by
-  refine Eq.trans (b := if (if l 0 &&& 255 = tag then 0 else 1 : Nat) = 0 then
+theorem guard_run (m : Module) (fuel : Nat) {i : Nat} (tag : Nat) (tail : Ops) (l : Locals) :
+    frames m (fuel+7) [] (tagOps i tag ++ tail) [] l =
+      if l i &&& 255 = tag then frames m (fuel+1) [] tail [] l else .trap := by
+  refine Eq.trans (b := if (if l i &&& 255 = tag then 0 else 1 : Nat) = 0 then
     frames m (fuel+1) [] tail [] l else .trap) ?_ ?_
   · rfl
-  by_cases ok : l 0 &&& 255 = tag <;> simp [ok]
+  by_cases ok : l i &&& 255 = tag <;> simp [ok]
 
 theorem length_run (fuel i n : Nat) (tail : Ops) (l : Locals) :
     frames image (fuel+6) [] (lengthOps i n ++ tail) [] l =
@@ -143,30 +143,51 @@ def fold (v : Nat) : Nat → Nat → Nat → Trace
   | n+1, i, a => .request getItem [v,pack i] fun w =>
       sized w 32 (sized w 32 (.request pushFn [a,w] fun b => fold v n (i+1) b))
 
+-- The callback may issue further requests before resuming the caller.
+theorem walk (exec : Nat → Locals → Trace) (model : Nat → Nat → Nat → Nat → Trace)
+    (step : Nat → Nat → Nat → (Nat → Nat → Trace) → Trace)
+    (finish : Nat → Nat)
+    (stop : ∀ f l, l 3 ≥ l 4 → exec (f+6) l = .result (finish (l 2)))
+    (more : ∀ f l, ¬l 3 ≥ l 4 → exec (f+28) l =
+      step (l 1) (l 3) (l 2) (fun w b => exec (f+6) (advance l w b)))
+    (nil : ∀ v i a, model v 0 i a = .result (finish a))
+    (cons : ∀ v n i a, model v (n+1) i a =
+      step v (pack i) a (fun _ b => model v n (i+1) b))
+    (fuel n i bound v a : Nat) (l : Locals) (len : i+n = bound)
+    (valid : bound < 2^32) (input : l 1 = v) (acc : l 2 = a)
+    (idx : l 3 = pack i) (limit : l 4 = pack bound) :
+    exec (fuel+n*22+6) l = model v n i a := by
+  induction n generalizing i a l with
+  | zero =>
+    have ge : l 3 ≥ l 4 := by rw [idx,limit]; unfold pack; omega
+    rw [stop _ _ ge,nil,acc]
+  | succ n ih =>
+    have lt : ¬l 3 ≥ l 4 := by rw [idx,limit]; unfold pack; omega
+    have inc : (l 3 + 2^32) % 2^64 = pack (i+1) := by
+      rw [idx]; unfold pack
+      rw [Nat.mod_eq_of_lt (by omega)]
+      omega
+    rw [show fuel+(n+1)*22+6 = fuel+n*22+28 by omega,more _ _ lt,cons]
+    have next (w b : Nat) : exec (fuel+n*22+6) (advance l w b) = model v n (i+1) b := by
+      apply ih (i+1) b (advance l w b) (by omega)
+      · simp [advance,update,input]
+      · simp [advance,update]
+      · simp only [advance,update,↓reduceIte,inc]
+      · simp [advance,update,limit]
+    simp only [next,input,acc,idx]
+
 theorem loop_run (fuel n i bound v a : Nat) (l : Locals) (len : i+n = bound)
     (valid : bound < 2^32) (input : l 1 = v) (acc : l 2 = a)
     (idx : l 3 = pack i) (limit : l 4 = pack bound) :
     loop (fuel+n*22+6) l = fold v n i a := by
-  induction n generalizing i a l with
-  | zero =>
-    have ge : l 3 ≥ l 4 := by rw [idx,limit]; unfold pack; omega
-    rw [test_run (fuel+2),ite_eq_right (by simp [ge]),fold,← acc]
+  refine walk loop fold (fun x j y k => .request getItem [x,j] fun w =>
+    sized w 32 (sized w 32 (.request pushFn [y,w] (k w)))) id ?_ ?_ (by intros; rfl)
+    (by intros; rfl) fuel n i bound v a l len valid input acc idx limit
+  · intro f l ge
+    rw [test_run (f+2),ite_eq_right (by simp [ge])]
     rfl
-  | succ n ih =>
-    have lt : ¬l 3 ≥ l 4 := by rw [idx,limit]; unfold pack; omega
-    have step : (l 3 + 2^32) % 2^64 = pack (i+1) := by
-      rw [idx]; unfold pack
-      rw [Nat.mod_eq_of_lt (by omega)]
-      omega
-    rw [show fuel+(n+1)*22+6 = fuel+n*22+28 by omega,
-      test_run (fuel+n*22+24),ite_eq_left (by simp [lt]),fetch_run (fuel+n*22+2),fold]
-    have next (w b : Nat) : loop (fuel+n*22+2+4) (advance l w b) = fold v n (i+1) b := by
-      apply ih (i+1) b (advance l w b) (by omega)
-      · simp [advance,update,input]
-      · simp [advance,update]
-      · simp only [advance,update,↓reduceIte,step]
-      · simp [advance,update,limit]
-    simp only [next,input,acc,idx]
+  · intro f l lt
+    rw [test_run (f+24),ite_eq_left (by simp [lt]),fetch_run (f+2)]
 
 def initial (v a bound : Nat) :=
   update (update (update (update (locals [v]) 1 v) 2 a) 4 bound) 3 (pack 0)

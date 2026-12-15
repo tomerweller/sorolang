@@ -336,6 +336,18 @@ fn key_fold_composition_preserves_signed_payload() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn signer_membership_uses_the_verification_key() {
+    reject_composition_change(
+        "examples/multisig_1_of_n_account/multisig_1_of_n_account.soro",
+        "lean/execution.py",
+        "--signers",
+        "keys[signature.public_key]",
+        "keys[signature_payload]",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

@@ -431,6 +431,32 @@ compares the stateful computations for two 32-byte inputs and any argument
 vector. `DeployArtifact.terminates` covers arbitrary request replies,
 including malformed results, independently of host termination.
 
+### One-of-N signer registration and authentication
+
+`python3 lean/execution.py --signers FILE.wasm` checks both exports of
+`multisig_1_of_n_account`. `CheckedMembership` resolves the constructor's
+callback, write index, membership index and three verification arguments
+from the typed projection. `SignerArtifact` binds these results to the
+decoded imports, exports, bodies, memory segment and exact metadata.
+
+* The constructor writes unit to the instance key `['Signer', key]` for
+  every 32-byte key in order. An empty vector performs no writes. Repeated
+  keys cause repeated writes. `WasmVectorFold.walk` follows the packed
+  index through the callback and back to the loop header without wrapping.
+  With the actual count `n < 2^32`, `22*n + 25` interpreter steps suffice.
+* `__check_auth` reads `public_key` using the ten bytes at memory offset
+  zero. An absent key raises `UnknownSigner` (1) before signature extraction.
+  For a member, it reads `signature` and asks the Ed25519 host to verify
+  the same public key, the supplied payload and the signature, in that order.
+  The decoded request tree terminates with 52 steps for arbitrary replies.
+
+The correspondence assumes typed handles, accurate vector lengths and
+reads, and pure vector construction, symbol creation and record access.
+Keys and payloads have 32 bytes and signatures have 64. `SignerAgreement.Laws`
+relates each storage, error and verification import to its logical operation.
+Equality before rollback includes attempted writes and verification failures;
+the cryptographic implementation and resource sufficiency remain assumptions.
+
 ### Ed25519 verification and bounded key conversion
 
 `python3 lean/execution.py --key-fold FILE.wasm` checks all three exports of
