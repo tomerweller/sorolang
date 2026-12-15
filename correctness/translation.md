@@ -513,6 +513,11 @@ That maximum cannot be an immediate signed value. The decoded subtraction
 helper therefore exits its fast block at the first tag check. The proof
 follows the branch into widening, signed subtraction and checked narrowing.
 This argument covers a boxed first operand, not arbitrary immediate pairs.
+The private `sum` proof reads the signed `amount` field, rejects negative
+values with error 390, compares the amount to the checked room with error
+391, and checks the final addition. It relates each invocation to `f_sum`
+for every typed total, amount and packed index. This does not by itself
+certify the loop or the `preset_locks` export.
 
 MaxBalance's `get_max_balance` checks the ten bytes of `MaxBalance` at
 the start of the module name. The lookup proof uses the reviewed key's

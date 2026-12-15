@@ -1,0 +1,79 @@
+namespace LockSumView
+open Soro @MODEL@ LockSum
+open AdminView (wasm metadata)
+open SupplyRead (Amount validate)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+set_option synthInstance.maxSize 512
+def entry : Entry := @LOCK_SUM@
+def j := entry.callback.1
+def g := entry.setter.auth.1
+theorem table : entry = reviewed g j := by decide +kernel
+theorem codes : errorCode .err_InvalidAmount = 390 ∧ errorCode .err_MathOverflow = 391 ∧
+    errorCode .err_LockBoundExceeded = 389 ∧ errorCode .err_PresetAlreadyCompleted = 395 :=
+  ⟨rfl,rfl,rfl,rfl⟩
+def image := decode j wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def source : Source SoroM where
+  fail := fun code => throw (.contract (if code = 390 then .err_InvalidAmount else .err_MathOverflow))
+  overflow := throw .arithmetic
+def action (n w : Amount) : SoroM Int := do
+  if entry = reviewed g j then return (← eval source n w).val
+  else throw .decode
+theorem checked_eq (z : Int) (k : Int → SoroM Int) :
+    (do k (← validate (throw .arithmetic) z).val) = (do k (← checked 128 true z)) := by
+  by_cases fit : -(2^127) ≤ z ∧ z < 2^127
+  · have good : inRange 128 true z = true := decide_eq_true fit
+    rw [validate,dite_eq_left fit]
+    simp [checked,good]
+  · have bad : inRange 128 true z = false := decide_eq_false fit
+    rw [validate,dite_eq_right fit]
+    simp [checked,bad]
+theorem agrees (n w : Amount) (x : R_LockedTokens) (idx : Int) (field : x.f_amount = w.val) :
+    action n w = f_sum n.val x idx := by
+  simp only [action,table,↓reduceIte,eval,source,f_sum,field]
+  by_cases neg : w.val < 0
+  · simp [neg,show ¬0 ≤ w.val by omega]
+  have pos : 0 ≤ w.val := by omega
+  have max : SupplyHook.maxValue.val = 170141183460469231731687303715884105727 := by decide
+  simp [neg,pos,max,← checked_eq]
+  apply congrArg (Bind.bind _)
+  funext r
+  by_cases le : w.val ≤ r.val
+  · simpa [le,show ¬ r.val < w.val by omega] using checked_eq (n.val+w.val) pure
+  · simp [le,show r.val < w.val by omega]
+theorem finishes (n v idx : Nat) :
+    ∃ i, image = some i ∧ LockMath.accepts i.math = true ∧
+      RankFrames.Ends (trace i n v idx) ∧
+      (∀ x, RankFrames.Ends (LockMath.limbHelper i.math.up x) ∧
+        RankFrames.Ends (LockMath.limbHelper i.math.down x)) ∧
+      ∀ x y, x &&& 255 ≠ 11 → RankFrames.Ends (LockMath.subtract i.math x y) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨math,eq⟩ := sound ok n v idx
+    obtain ⟨up,down,minus⟩ := LockMath.helpers math
+    refine ⟨i,rfl,math,eq.symm ▸ ends n v,fun x => ?_,fun x y tag => ?_⟩
+    · rw [up,down]
+      exact SupplyHook.helpersEnd x
+    · rw [minus x y tag]
+      exact SupplyHook.arithmeticEnds _ _ _ _ fun _ => .result
+def run (h : SupplyHook.Host SoroM) (n v idx : Nat) : SoroM Nat :=
+  match image with
+  | none => h.invalid
+  | some i => WasmExecution.play (LockMath.machine h i.math) (trace i n v idx) ()
+theorem composed (h : SupplyHook.Host SoroM) (o : SupplyHook.Numbers)
+    (n w : Amount) (x : R_LockedTokens) (v : Nat) (idx : WasmExpr.U)
+    (field : x.f_amount = w.val) (c : Laws source h o v w) :
+    run h (o.num n.val) v (WasmExpr.pack idx.val) =
+      (do return o.num (← f_sum n.val x idx.val)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,agreement ok c,← agrees n w x idx.val field,action,table,
+      ↓reduceIte,bind_assoc,pure_bind]
+end LockSumView

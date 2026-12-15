@@ -562,7 +562,8 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
     let limit = matches!(f.name.as_str(), "set_supply_limit" | "set_max_balance");
     let preset = matches!(f.name.as_str(), "preset_supply_count" | "preset_id_balance");
     let period = f.name == "set_lockup_period";
-    if (limit || preset || period || f.name == "mark_preset_completed")
+    let locks = f.name == "preset_locks";
+    if (limit || preset || period || locks || f.name == "mark_preset_completed")
         && !f.view
         && f.output == "void"
     {
@@ -572,6 +573,7 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             "preset_supply_count" => "counts",
             "preset_id_balance" => "holdings",
             "set_lockup_period" => "periods",
+            "preset_locks" => "schedules",
             _ => "finalized",
         };
         let cell = c.storage.get(slot)?;
@@ -581,12 +583,14 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             .enumerate()
             .find(|(_, g)| g.name == "authorize")?;
         let identity = f.name == "preset_id_balance";
-        let indices: &[&str] = if identity {
+        let indices: &[&str] = if identity || locks {
             &["Address", "Address"]
         } else {
             &["Address"]
         };
-        let value = if period {
+        let value = if locks {
+            "LockedDetails"
+        } else if period {
             "u32"
         } else if limit || preset {
             "i128"
@@ -613,6 +617,29 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             body(&auth.body)?,
             c.errors.get("UnauthorizedRole")?
         );
+        if locks {
+            let (j, sum) = c
+                .functions
+                .iter()
+                .enumerate()
+                .find(|(_, g)| g.name == "sum")?;
+            if sum.public || !sum.view || sum.output != "i128" {
+                return None;
+            }
+            return Some(format!(
+                "(⟨{entry},({j},{},{},{}),{},{},{},{},{},{},{}⟩ : LockSum.Entry)",
+                quoted(&sum.name),
+                pairs(&sum.params),
+                body(&sum.body)?,
+                pairs(c.records.get("LockedTokens")?),
+                pairs(c.records.get("LockedDetails")?),
+                pairs(c.records.get("LockupStatePreset")?),
+                c.errors.get("InvalidAmount")?,
+                c.errors.get("MathOverflow")?,
+                c.errors.get("LockBoundExceeded")?,
+                c.errors.get("PresetAlreadyCompleted")?
+            ));
+        }
         if period {
             let fields = pairs(c.records.get("LockupPeriodSet")?);
             return Some(format!("(⟨{entry},{fields}⟩ : PeriodWrite.Entry)"));

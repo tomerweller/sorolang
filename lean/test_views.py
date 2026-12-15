@@ -417,6 +417,24 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "initial_lockup_period":
+                    callback = bytes.fromhex("20 01 42 8e f2 b3 9d ad b6 02 10 0d 22 03")
+                    for pos, change in [(1, 0), (3, 143), (11, 14), (21, 13), (26, 196), (35, 0),
+                                        (49, 87), (56, 13), (59, 87), (69, 240), (76, 0), (78, 254),
+                                        (89, 126), (91, 14), (93, 1), (95, 87), (114, 88), (121, 13),
+                                        (124, 88), (134, 224), (141, 1), (145, 0), (149, 32), (151, 87)]:
+                        reject_image(preset_bytes, callback, pos, change, "true", "LockSum", "8")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "preset_locks"], text=True)
+                    for old, new in [('"sum","i128"', '"other","i128"'), (".amount", ".release_ledger"),
+                                     ("390", "391"), ("391", "392"), ("512", "513"), ("@fold", "@other"),
+                                     ('"checked","-"', '"checked","+"'), ('"checked","+"', '"checked","-"'),
+                                     ("105727i128", "105726i128"), (">=", ">")]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import LockSum
+set_option synthInstance.maxSize 512
+example : {wrong} ≠ LockSum.reviewed 24 8 := by decide +kernel
+""")
                     check(f"""import LockMath
 set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000

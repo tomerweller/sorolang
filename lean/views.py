@@ -306,6 +306,11 @@ def admin(soro, source, artifact, checked):
                         .replace("@AUX@", ",f_ₘcountries_set_controller" if imported else "")
                         .replace("@FIELD@", "ₘcountries_controllers" if imported else "controllers"))
         bodies.append(template)
+        if marker == "@LOCK_DETAILS@":
+            preset = subprocess.check_output(
+                [soro, "emit-lean", source, "--checked-export", "preset_locks"], text=True)
+            bodies.append(Path("lean/LockSumView.lean.in").read_text()
+                          .replace("@MODEL@", namespace).replace("@LOCK_SUM@", preset))
         if marker == "@ID_BATCH@":
             registry = Path("lean/BalanceRegistryView.lean.in").read_text()
             for hook in ("created", "destroyed"):
@@ -339,6 +344,7 @@ def admin(soro, source, artifact, checked):
         + (" RelationView.finishes LookupView.finishes RegistryFoldView.finishes ReceiveView.finishes" if country else "")
         + (" BalanceRegistryView.finishes DebitView.finishes CreditView.finishes RecoveryView.finishes MoveView.finishes"
            if "get_max_balance" in exports else "")
+        + (" LockSumView.finishes" if "get_locked_details" in exports else "")
         + (" PointView.finishes" if "get_key" in exports else ""),
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
@@ -351,6 +357,7 @@ def admin(soro, source, artifact, checked):
         + "".join(f" {view}.table" for view, marker in exports.values() if marker == "@COUNTRY_CHANGE@")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" PeriodView.table PeriodView.local_eq PeriodWriteView.table LockDetailsView.table LockDetailsView.local_eq"
+           " LockSumView.table LockSumView.codes LockSumView.agrees"
            if "get_lockup_period" in exports else "")
         + (" MaxBalanceView.table MaxWriteView.table MaxWriteView.code IdBalanceView.table"
            " IdPresetView.table IdPresetView.code IdPresetView.local_eq"
@@ -387,6 +394,7 @@ def admin(soro, source, artifact, checked):
         + (" BalanceRegistryView.composed DebitView.composed CreditView.composed CreditView.local_eq"
            " RecoveryView.composed MoveView.composed"
            if "get_max_balance" in exports else "")
+        + (" LockSumView.composed" if "get_locked_details" in exports else "")
         + (" PointView.composed" if "get_key" in exports else ""),
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
@@ -400,7 +408,8 @@ def admin(soro, source, artifact, checked):
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
                       "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
                       "import CountryTransfer", "import IdBatchRuntime", "import BalanceEntry", "import CreditRuntime",
-                      "import BalanceCaller", "import PeriodRead", "import PeriodWrite", "import LockRuntime", "import SoroHost",
+                      "import BalanceCaller", "import PeriodRead", "import PeriodWrite", "import LockRuntime",
+                      "import LockSum", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -437,7 +446,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "IdBatch", "IdBatchRuntime", "BalanceRegistry", "BalanceHook", "BalanceMath", "BalanceRuntime",
                   "BalanceEntry", "BalanceCredit", "CreditRuntime", "BalanceTransfer", "BalanceRecovery",
                   "BalanceMove", "BalanceCaller", "PeriodRead", "PeriodWrite", "LockDetails", "LockRuntime",
-                  "LockMath")
+                  "LockMath", "LockSum")
 
 
 def whole(soro, source, artifact):
