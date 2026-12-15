@@ -350,7 +350,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "Nonnegative", "SupplyEffect", "SupplyWrite", "SupplyRuntime",
                  "SupplyPreset", "SupplyPresetRuntime", "SupplyLimbs", "SupplyHook",
                   "SupplyHookFrames", "SupplyNumbers", "SupplyHookRuntime", "CountryRead",
-                  "CountryFold", "CountryChange", "CountryFrames", "CountryRuntime")
+                  "CountryFold", "CountryChange", "CountryFrames", "CountryRuntime",
+                  "LongUnionTag", "RelationPayload", "RelationCases", "RelationCode", "RelationImage")
 
 
 def whole(soro, source, artifact):

@@ -405,6 +405,13 @@ the decoded membership query without replacing the caller's scope.
 It writes or deletes the key and emits the country event only when
 membership changes. A repeated addition can still renew a present key.
 
+`RelationCode.sound` checks the private country-code decoder separately.
+It follows nested union branches, checking direct and object comparisons,
+the bytes of long case names, and the arity and payload guards for each
+case. `Custom` reads a symbol before the numeric country. The result is
+a tree of host requests for this helper. It does not establish the
+registry reply's representation or certify either public hook.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

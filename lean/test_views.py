@@ -569,6 +569,34 @@ example : {wrong} ≠ PresetRead.reviewed := by decide +kernel
                 subprocess.run([soro, "build", registry, "--protocol", "30", "--out", binary], check=True)
                 registry_bytes = binary.read_bytes()
                 if module.startswith("country"):
+                    # Source function 24 is the private relation decoder in both
+                    # fixtures. This does not certify either public caller.
+                    check(f"""import RelationImage
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+open RelationCode
+def image := decode 24 {list(registry_bytes)} {list(views.metadata(registry_bytes))}
+example (x : Nat) : ∃ i, image = some i ∧ RankFrames.Ends (execute i x) ∧
+    literals i = true ∧ execute i x = requests i.base x := by
+  have ok : image.any accepts = true := by decide +kernel
+  cases eq : image with
+  | none => simp [eq] at ok
+  | some i =>
+    rw [eq,Option.any_some] at ok
+    exact ⟨i,rfl,finishes ok x,sound ok x⟩
+""")
+                    start = bytes.fromhex("20 00 22 02 42 04 10 10 22 01")
+                    person = bytes.fromhex("20 07 42 84 80 80 80 20 10 10 22 16")
+                    org = bytes.fromhex("20 1b 42 84 80 80 80 10 10 10 22 29")
+                    for needle, edits in [
+                        (start, [(5, 5), (22, 176), (31, 3), (44, 82), (51, 16), (54, 82)]),
+                        (person, [(7, 16), (14, 5), (21, 20)]),
+                        (org, [(19, 15), (24, 203), (39, 16), (46, 5), (53, 41)]),
+                        (b"OperatingJurisdiction", [(0, ord("X"))]),
+                    ]:
+                        for pos, new in edits:
+                            reject_image(registry_bytes, needle, pos, new, "true", "RelationCode",
+                                         "24", module="RelationImage")
                     restricted = module == "country_restrict"
                     flag = str(restricted).lower()
                     field = "restricted" if restricted else "allowed"
