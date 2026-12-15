@@ -49,14 +49,14 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-15T03:21Z">15 Dec 2026 · 03:21 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-15T03:29Z">15 Dec 2026 · 03:29 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>Sixteen composed proofs passed the full run.</strong> Lean checks the reified typed program against decoded execution under documented platform assumptions. Artifact replay remains a separate measure.</p>
+<p class="lead"><strong>Twenty composed proofs passed corpus replay.</strong> Lean checks the reified typed program against decoded execution under documented platform assumptions. Artifact replay remains a separate measure.</p>
 <div class="score">
 <article class="card"><h3>Post-fix artifact replays</h3><strong>30 <span>/ 125</span></strong><meter min="0" max="125" value="30">30 of 125</meter>
 <p>30 identical artifacts uploaded and replayed. No losses or additions against <code>9adf53b</code>. 95 unsupported.</p></article>
-<article class="card"><h3>Composed from reified IR</h3><strong>16 <span>/ 125 validated</span></strong>
-<p>Counter, the deployer child, cross-contract A and B, SimpleAccount, ML-DSA, Events, Errors, TTL, Math, Pause, deep authorization B and C, Hello World, Logging and the original upgrade contract at <code>562ac6a</code>. Of the other 109, seven passed individual replay.</p></article>
+<article class="card"><h3>Composed from reified IR</h3><strong>20 <span>/ 125 validated</span></strong>
+<p>Counter, the deployer child, cross-contract A and B, SimpleAccount, ML-DSA, Events, Errors, TTL, Math, Pause, deep authorization B and C, Hello World, Logging, both upgrade contracts, Tallies, Increment with Pause and Alloc. Four more passed individual replay: EthAbi, Custom Types, Deployer and deep authorization A.</p></article>
 <article class="card"><h3>Named operations</h3><strong>45 <span>/ 109</span></strong><meter min="0" max="109" value="45">45 of 109</meter>
 <p>Inventory of selected supported forms only. This does not measure execution proofs.</p></article>
 </div>
@@ -123,7 +123,8 @@ cat target/verification/translation.json</pre>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
 <p><strong>Counter:</strong> the 276-byte artifact passed decoded execution; a changed TTL threshold failed. The general storage theorem handles successful writes, overflow, write and renewal failures, and rollback. The host assumes a stable typed read and adequate resources. Faithful extraction of the checked IR and production VM correspondence remain assumptions.</p>
-<p id="next"><strong>Latest aggregate:</strong> All 16 required compositions and 30 structural replays passed at <code>562ac6a</code>, with no lost or extra paths. All-target Clippy and both the argument-order and upgrade-authorization regressions passed. The 20-path run is underway and the 22-path run is queued.</p>
+<p id="next"><strong>Latest aggregate:</strong> All 20 required compositions and 30 structural replays passed at <code>5083780</code>, with no lost or extra paths. The 22-path corpus run is pending.</p>
+<p><strong>Deep authorization A · individual replay:</strong> At <code>c750711</code>, Lean checked the 501-byte artifact, including the grant to C, its exact method, the current address, the empty subtree and the subsequent call to B. This assumes the grant and dispatch imports implement the logical host operations. Redirecting the grant to B changes only byte 164. All 125 original source digests matched. There are 24 registered compositions.</p>
 <p><strong>Deployer · individual replay:</strong> At <code>a2f4af9</code>, both exports passed on the 481-byte module. The proof follows the owner read and authorization, then checks that creation uses the current contract, code hash, salt and argument vector in order. It assumes the creation import implements the logical deployment hook. Swapping hash and salt changed only offsets 255 and 257 and preserved exact metadata, but failed both independent checks. All 125 pinned digests matched. This is the 23rd registered path.</p>
 <p><strong>Custom types · individual replay:</strong> At <code>5115759</code>, the 513-byte module passed for both exports. The getter constructs a zero record when absent; the increment reads <code>count</code> through a local call and writes both fields after checked addition. Storing the sum rather than the argument in <code>last_incr</code> failed the source and decoded-image checks separately. Tallies passed again with the shared arithmetic proof. All 125 original digests matched.</p>
 <p><strong>EthAbi · individual replay:</strong> At <code>f02f85e</code>, <code>ByteSumArtifact.composed</code> passed on the original 424-byte module. Lean checked both length failures and the three subtractions used when 256-bit addition overflows, under explicit byte and integer host laws. Replacing the second addend with the first failed both independent checks. All 125 pinned digests matched.</p>
