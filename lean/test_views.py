@@ -665,6 +665,30 @@ example : sibling.any accepts = false := by decide +kernel
                                      (34, 49), (37, 1)]:
                         reject_image(registry_bytes, created, pos, new, "true", "CountryHook",
                                      "false 26", mode=flag)
+                    transfer = subprocess.check_output(
+                        [soro, "emit-lean", registry, "--checked-export", "on_transfer"], text=True)
+                    for old, new in [('"value","to"', '"value","_from"'),
+                                     ('"branch","Forced"', '"branch","Standard"'),
+                                     ('"logic","!"', '"logic","||"'),
+                                     ('"Delegated",["Address"]', '"Delegated",[]'),
+                                     ('"@$countries_receive"', '"@other"')]:
+                        wrong = transfer.replace(old, new, 1)
+                        self.assertNotEqual(wrong, transfer)
+                        check(f"""import CountryTransfer
+example : {wrong} ≠ CountryTransfer.reviewed {flag} 27 := by decide +kernel
+""")
+                    wrapper = bytes.fromhex("20 04 20 01 42 8e f0 b8 f5 9d cd 9a 01 10 05 22 06")
+                    kinds = bytes.fromhex("20 02 22 05 42 04 10 10 22 04 22 06 42 c0 00 83")
+                    for needle, edits in [
+                        (wrapper, [(1, 0), (3, 0), (5, 143), (22, 204), (32, 2),
+                                   (34, int(not restricted)), (36, 50)]),
+                        (kinds, [(1, 1), (5, 5), (22, 143), (44, 16), (67, 1), (107, 16),
+                                 (144, 204), (152, 1), (211, 0), (249, 16), (272, 0),
+                                 (285, 1), (287, 0), (289, 2), (291, 49)]),
+                    ]:
+                        for pos, new in edits:
+                            reject_image(registry_bytes, needle, pos, new, "true", "CountryTransfer",
+                                         "27 26", mode=flag)
                     field = "restricted" if restricted else "allowed"
                     symbol = field.title() + "Country"
                     probe = bytes.fromhex("20 01 a7 41 04 47 04 40 00 0b 42 84 80 80 80 " +

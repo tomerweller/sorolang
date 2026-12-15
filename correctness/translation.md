@@ -476,6 +476,14 @@ verified receive body. A successful call discards the private result
 and returns the void word. The host must provide the address field of
 the represented snapshot and satisfy the receive laws after entry.
 
+`CountryTransferView` checks `on_transfer` and its private transfer-kind
+match. All four variants read the recipient field before dispatch. The
+helper compares immediate symbols directly and uses `obj_cmp` for boxed
+tags. A delegated transfer also checks the address payload. Standard and
+delegated transfers call the verified receive function. Forced and recovery
+transfers return without a registry read, so the agreement theorem requires
+no registry-call laws for those variants.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

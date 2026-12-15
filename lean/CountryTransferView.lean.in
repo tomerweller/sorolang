@@ -1,0 +1,91 @@
+namespace CountryTransferView
+open Soro @MODEL@ CountryTransfer WasmExecution
+open AdminView (wasm metadata)
+open TransferKind (Kind exempt VectorLaw fieldFn)
+open CountryHook (transferFn receiveFn)
+open RemovalRuntime (layer host privateCall)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def entry : Entry := @COUNTRY_TRANSFER@
+def index := entry.index
+theorem table : entry = reviewed @RESTRICT@ index := by decide +kernel
+def image := decode index RelationView.registry.index wasm metadata
+theorem verified : image.any (accepts @RESTRICT@) = true := by decide +kernel
+def kind : R_TransferKind → Kind
+  | .c_Standard => .standard
+  | .c_Delegated _ => .delegated
+  | .c_Forced => .forced
+  | .c_Recovery => .recovery
+def enter (a b : R_AccountSnapshot) (n : Int) (k : R_TransferKind) (t : Address) : SoroM Unit :=
+  modify fun s => {s with
+    entry := "on_transfer", scope := [a.toVal,b.toVal,.number "i128" n,k.toVal,.text "Address" t],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def eval (a b : R_AccountSnapshot) (n : Int) (k : R_TransferKind) (t : Address) : SoroM Unit := do
+  enter a b n k t
+  if entry = reviewed @RESTRICT@ index then
+    if exempt (kind k) then pure () else RegistryFoldView.receive t b.f_address
+  else throw .decode
+theorem agrees (a b : R_AccountSnapshot) (n : Int) (k : R_TransferKind) (t : Address)
+    (fit : inRange 128 true n = true) : eval a b n k t = entry_on_transfer a b n k t := by
+  cases k <;> simp [eval,table,RegistryFoldView.agrees,enter,entry_on_transfer,f_on_transfer,
+    f_ₘcountries_transfer,chooseM,kind,exempt,fit]
+def localFn (i : Image) (d : ReceiveView.Runtime) : RemovalRuntime.Local SoroM
+  | ([],[79],4),[u,z,v,m] =>
+    play (layer d.h (CreatedView.dispatchLocal d)) (inner i u z v m) .ready
+  | _,_ => d.h.invalid
+def run (d : ReceiveView.Runtime) (x y w v u : Nat) : SoroM Nat :=
+  match image with
+  | none => d.h.invalid
+  | some i => play (layer d.h (localFn i d)) (outer i x y w v u) .ready
+theorem finishes (x y w v u : Nat) (hx : x &&& 255 = 76) (hy : y &&& 255 = 76)
+    (hw : EmptyHook.tagged w) (hv : v &&& 255 = 75) (hu : u &&& 255 = 77) :
+    ∃ i, image = some i ∧ RankFrames.Ends (outer i x y w v u) ∧
+      ∀ z, RankFrames.Ends (inner i u z v (Bool.toNat @RESTRICT@)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    refine ⟨i,rfl,?_,fun _ => ends ok _ _ _ _⟩
+    rw [outer_run ok hx hy hw hv hu]
+    refine .request fun _ _ => ?_
+    split
+    · exact .request fun _ _ => .result
+    · exact .trap
+theorem inner_eq (d : ReceiveView.Runtime) {i : Image} (ok : accepts @RESTRICT@ i = true)
+    (u z v tagWord : Nat) (k : Kind) (law : VectorLaw d.h k v tagWord) :
+    localFn i d transferFn [u,z,v,Bool.toNat @RESTRICT@] =
+      if exempt k then pure 2 else (do let _ ← ReceiveView.run d u z; pure 2) := by
+  let f := CreatedView.dispatchLocal d
+  change play (layer d.h f) (inner i u z v (Bool.toNat @RESTRICT@)) .ready = _
+  rw [inner_run ok,play,host _ _ EmptySeeds.itemFn (by decide),law.read,pure_bind]
+  change play (layer d.h f) (TransferKind.choose v tagWord (CountryTransfer.invoke u z (Bool.toNat @RESTRICT@))) .ready = _
+  rw [TransferKind.choose_eq f law,CountryTransfer.invoke,privateCall _ _ receiveFn rfl]
+  rfl
+theorem composed (d : ReceiveView.Runtime) (a b : R_AccountSnapshot) (n : Int) (k : R_TransferKind)
+    (t : Address) (x y w v u z tagWord : Nat) (pre : State) (fit : inRange 128 true n = true)
+    (hx : x &&& 255 = 76) (hy : y &&& 255 = 76) (hw : EmptyHook.tagged w)
+    (hv : v &&& 255 = 75) (hu : u &&& 255 = 77)
+    (field : d.h.call fieldFn [y,WasmExpr.shortSymbol "address"] .ready = pure (z,.ready))
+    (tag : z &&& 255 = 77) (law : VectorLaw d.h (kind k) v tagWord)
+    (linked : exempt (kind k) = false → RevokeView.After (enter a b n k t) pre fun _ post =>
+      ReceiveView.Linked d t b.f_address u z post) :
+    (ExceptT.run (do enter a b n k t; run d x y w v u)).run pre =
+      (ExceptT.run (do entry_on_transfer a b n k t; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    rw [← agrees a b n k t fit,eval,bind_assoc]
+    apply RenounceView.bindEq
+    intro q post hq
+    simp only [run,dec,outer_run ok hx hy hw hv hu,requests,table,↓reduceIte,RegistryFoldView.agrees]
+    rw [play,host _ _ fieldFn (by decide),field,pure_bind]
+    simp only [tag,↓reduceIte,privateCall _ _ transferFn rfl,inner_eq d ok u z v tagWord _ law]
+    cases ex : exempt (kind k) with
+    | true => simp [play]
+    | false =>
+      simp only [Bool.false_eq_true,↓reduceIte,bind_assoc,pure_bind,play]
+      exact CreatedView.discard _ _ _ (ReceiveView.composed d t b.f_address u z post (linked ex q post hq))
+end CountryTransferView

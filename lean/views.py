@@ -134,6 +134,7 @@ def selected(checked):
             entries["on_destroyed"] = ("DestroyedView", "@HOOK@")
         if public & {"is_country_allowed", "is_country_restricted"}:
             entries["on_created"] = ("CreatedView", "@COUNTRY_CREATED@")
+            entries["on_transfer"] = ("CountryTransferView", "@COUNTRY_TRANSFER@")
     if ("is_authorized" in entries or "get_compliance_address" in entries or
             public & {"register_key", "get_trusted_issuer_claim_topics", "linked_tokens"}):
         entries["__constructor"] = ("ManagerSeedsView", "@MANAGERSEEDS@")
@@ -231,8 +232,9 @@ def admin(soro, source, artifact, checked):
             template = (Path("lean/CountryView.lean.in").read_text()
                         .replace("@FN@", name).replace("@FIELD@", name.removeprefix("is_country_"))
                         .replace("@RESTRICT@", str(name == "is_country_restricted").lower()))
-        elif marker == "@COUNTRY_CREATED@":
-            template = (Path("lean/CountryCreated.lean.in").read_text()
+        elif marker in ("@COUNTRY_CREATED@", "@COUNTRY_TRANSFER@"):
+            hook = "CountryCreated" if name == "on_created" else "CountryTransferView"
+            template = (Path(f"lean/{hook}.lean.in").read_text()
                         .replace("@RESTRICT@", str("is_country_restricted" in exports).lower()))
         elif marker == "@SUPPLY@":
             field = name.removeprefix("get_supply_")
@@ -298,7 +300,8 @@ def admin(soro, source, artifact, checked):
         + (" ManagerGateView.code" if {"set_identity_registry_storage", "mark_preset_completed"} & exports.keys() else "")
         + (" RegistryView.table" if "set_identity_registry_storage" in exports else "")
         + (" CountryView.table RelationView.table RelationView.receiveTable RelationView.representation RelationView.agrees"
-           " LookupView.fields LookupView.agrees LookupView.preserves RegistryFoldView.agrees ReceiveView.agrees" if country else "")
+           " LookupView.fields LookupView.agrees LookupView.preserves RegistryFoldView.agrees ReceiveView.agrees"
+           " CountryTransferView.table" if country else "")
         + "".join(f" {view}.table" for view, marker in exports.values() if marker == "@COUNTRY_CHANGE@")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
@@ -339,7 +342,7 @@ def admin(soro, source, artifact, checked):
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
                       "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
-                      "import CountryHook", "import SoroHost",
+                      "import CountryTransfer", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -372,7 +375,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "LongUnionTag", "RelationPayload", "RelationCases", "RelationCode", "RelationImage",
                   "RelationValues", "RelationSource", "LookupFrames", "LookupImage", "LookupRuntime",
                   "RegistrySource", "RegistryFold", "RegistryLoop", "RegistryImage", "RegistryReceive", "ReceiveRuntime",
-                  "CountryHook")
+                  "CountryHook", "CountryTransfer")
 
 
 def whole(soro, source, artifact):

@@ -129,6 +129,25 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
         let c = &ir.contract;
         let variants = variants(ir, "TransferKind")?;
         let fields = pairs(c.records.get("AccountSnapshot")?);
+        if let Some((index, helper)) = c
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "$countries_transfer")
+        {
+            if helper.public || helper.view || helper.output != "void" {
+                return None;
+            }
+            return Some(format!(
+                "(⟨({},{},{}),{index},({},{},{}),{fields},[{variants}]⟩ : CountryTransfer.Entry)",
+                quoted(&f.name),
+                pairs(&f.params),
+                body(&f.body)?,
+                quoted(&helper.name),
+                pairs(&helper.params),
+                body(&helper.body)?
+            ));
+        }
         if f.body.is_empty() {
             return Some(format!(
                 "(⟨({},{},[]),{fields},[{variants}]⟩ : EmptyTransfer.Entry)",
