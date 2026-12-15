@@ -488,14 +488,14 @@ struct Program {
     wasm: Vec<u8>,
     schema: syntax::Contract,
     spec: crate::spec::Checked,
-    observations: BTreeMap<String, Vec<(String, crate::lean::spec::infer::Observation)>>,
+    observations: BTreeMap<String, Vec<(String, crate::guarantees::Observation)>>,
 }
 fn compile_contract(c: syntax::Contract, protocol: u32) -> Result<Program> {
     let expanded = crate::modules::expand(c).map_err(err)?;
     let ir = crate::ir::check(expanded).map_err(err)?;
     Ok(Program {
         wasm: crate::backend::emit(&ir, protocol).map_err(err)?,
-        observations: crate::lean::spec::infer::observations(&ir),
+        observations: crate::guarantees::observations(&ir),
         schema: ir.contract,
         spec: ir.spec,
     })
