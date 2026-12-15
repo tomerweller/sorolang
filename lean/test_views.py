@@ -455,6 +455,33 @@ example : {wrong} ≠ ScopedRead.reviewed 3 := by decide +kernel
                     check(f"""import ScopedChange
 example : {wrong} ≠ ScopedChange.reviewed {add} 18 {j} {e} := by decide +kernel
 """)
+                batch = subprocess.check_output(
+                    [soro, "emit-lean", hooks, "--checked-export", f"batch_{fn}s"], text=True)
+                for old, new in [("@fold", "@map"), ('"value","users"', '"value","token"'),
+                                 ('"call","' + fn.removesuffix("_user") + '"', '"call","other"')]:
+                    wrong = batch.replace(old, new)
+                    self.assertNotEqual(wrong, batch)
+                    check(f"""import ScopedBatch
+example : {wrong} ≠ ScopedBatch.reviewed {add} := by decide +kernel
+""")
+                back = bytes([call, 33, 4, 32, 5, 66, 128, 128, 128, 128, 16, 124])
+                self.assertEqual(hook_bytes.count(back), 1)
+                for offset, new in [(-60, 0), (-51, 1), (-41, 5), (-30, 88), (-28, 0),
+                                    (-22, 4), (-12, 204), (-2, 6), (0, 61 - call),
+                                    (2, 3), (10, 32), (15, 1), (22, 1)]:
+                    damaged = bytearray(hook_bytes)
+                    pos = damaged.index(back) + offset
+                    self.assertNotEqual(damaged[pos], new)
+                    damaged[pos] = new
+                    check(f"""import ScopedBatch
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def bs : WasmDecode.Bytes := {list(damaged)}
+def md : WasmDecode.Bytes := {list(views.metadata(hook_bytes))}
+def pair := Prod.mk <$> ScopedChange.decode {args} bs md <*> ScopedBatch.decode {add} bs md
+example : pair.isSome = true := by decide +kernel
+example : pair.any (fun p => ScopedBatch.accepts p.1 p.2) = false := by decide +kernel
+""")
             wide = bytes([32, 1, 66, 255, 1, 131, 34, 3, 66, 11, 82, 32, 3, 66, 197, 0, 82])
             at = hook_bytes.index(wide)
             for pos, value in [(-7, 205), (9, 10), (14, 196), (29, 204), (37, 4)]:

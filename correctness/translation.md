@@ -424,6 +424,17 @@ an event, after the write or deletion. The second topic identifies the
 token and the data map contains the user. The callback returns the token
 for every index; the single-user entry supplies index zero.
 
+`batch_allow_users` and `batch_disallow_users` authorize once, including
+for an empty vector. `AddressFold` proves the decoded block, loop, address
+guard, callback and back edge for lengths below 2³². The packed index
+starts at zero and cannot wrap before the exit test. The host laws supply
+the packed vector length and the address handle at each input position.
+`ScopedBatch` runs the same private callback as the single-user entry,
+carrying the token forward. Its induction relates the resulting requests
+to the indexed source fold in order, including duplicate users. A later
+iteration therefore observes the effects of earlier iterations. The
+execution bound counts decoded steps, not Soroban resource charges.
+
 The `allow` and `disallow` proofs check the private `authorize` body
 and its call to the decoded `has_role` export with the `manager` symbol.
 Only successfully read ranks must fit `u32`. A missing role raises

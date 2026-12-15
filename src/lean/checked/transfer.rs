@@ -58,6 +58,19 @@ fn pairs(xs: &[(String, String)]) -> String {
 pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if matches!(
         f.name.as_str(),
+        "batch_allow_users" | "batch_disallow_users"
+    ) && !f.view
+        && f.output == "void"
+    {
+        return Some(format!(
+            "(({},{},{}) : CheckedRemoval.Function)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?
+        ));
+    }
+    if matches!(
+        f.name.as_str(),
         "allow" | "disallow" | "allow_user" | "disallow_user"
     ) && !f.view
         && f.output == "void"
