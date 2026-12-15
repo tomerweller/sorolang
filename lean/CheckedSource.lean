@@ -22,6 +22,7 @@ inductive Stmt where
   | bind (name : String) (value : Expr)
   | write (name : String) (value : Expr)
   | renew (threshold target : Expr)
+  | emit (topics : List String) (data : Expr)
   | ret (value : Expr)
   deriving DecidableEq
 
@@ -44,6 +45,7 @@ structure Host (m : Type → Type) where
   read : Cell → m (Option Int)
   write : Cell → Int → m Unit
   renew : Int → Int → m Unit
+  emit : List String → Int → m Unit
   checked : Int → m Int
   trap : m Int
   invalid : {α : Type} → m α
@@ -84,6 +86,9 @@ def body (word : Bool) : Env → List Stmt → m (Option Int)
     body word env tail
   | env, .renew t r :: tail => do
     h.renew (← eval h p env t) (← eval h p env r)
+    body word env tail
+  | env, .emit topics data :: tail => do
+    h.emit topics (← eval h p env data)
     body word env tail
 
 def invoke (name : String) (args : List Int) : m (Option Int) := do

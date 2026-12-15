@@ -1,32 +1,21 @@
-import WasmExecution
-import WasmExpr
+import WasmIncrement
 
 namespace WasmStorage
 open WasmExecution WasmDecode WasmExpr
 set_option maxRecDepth 4096
 set_option maxHeartbeats 4000000
 
-def hasKey : Import := ([108],[48],2)
-def fetch : Import := ([108],[49],2)
-def put : Import := ([108],[95],3)
 def extend : Import := ([108],[56],2)
 
 -- Instruction-level lemma for a read/default, checked addition, write
 -- and lifetime extension. The processor itself knows none of these idioms.
-def imports : List Import := [hasKey,fetch,put,extend]
+def imports : List Import := WasmIncrement.links [extend]
 
 def tailOps (key threshold target : Nat) : WasmExecution.Ops :=
-   [(32,2),(66,32),(134,0),(66,4),(132,0),(33,3),(66,key),(32,3),(66,2),
-    (16,2),(26,0),(66,pack threshold),(66,pack target),(16,3),(26,0),(32,3)]
+   WasmIncrement.write key ++ [(66,pack threshold),(66,pack target),(16,3),(26,0),(32,3)]
 
 def addOps (k t r : Nat) : WasmExecution.Ops :=
-   [(66,32),(136,0),(66,4294967300),(66,32),
-    (136,0),(124,0),(34,2),(66,4294967295),(86,0),(4,64),(0,0),(11,0)] ++ tailOps k t r
-
-def readOps (key : Nat) : WasmExecution.Ops := [
-    (66,key),(34,0),(66,2),(16,0),(167,0),(4,126),
-    (32,0),(66,2),(16,1),(34,1),(167,0),(65,4),(71,0),(4,64),(0,0),(11,0),
-    (32,1),(5,0),(66,4),(11,0)]
+   WasmIncrement.bump ++ tailOps k t r
 
 def updateModule (name : WasmDecode.Bytes) (key threshold target : Nat) : WasmDecode.Module :=
   ⟨imports,[0],[(name,4)],[(4,readOps key ++ addOps key threshold target ++ [(11,0)])]⟩
@@ -79,39 +68,12 @@ theorem finishes (k t r : Nat) : Terminates (fun _ _ _ => True) (requests k t r)
       exact .trap
 
 theorem tail_run (k t r fuel : Nat) (l : Locals) :
-    run imports (fuel+17) (tailOps k t r) [] l =
-      commit k t r (((l 2) <<< 32) % 2^64 ||| 4) := by rfl
-
-theorem add_run (k t r fuel w : Nat) (l : Locals) :
-    run imports (fuel+27) (addOps k t r) [w] l = arithmetic k t r w := by
-  let x := ((w >>> 32) + 1) % 2^64
-  refine Eq.trans (b := if (if x > 4294967295 then 1 else 0 : Nat) = 0 then
-    run imports (fuel+17) (tailOps k t r) [] (update l 2 x) else .trap) ?_ ?_
-  · rfl
-  rw [tail_run]
-  rfl
-
-def yesOps : WasmExecution.Ops :=
-  [(32,0),(66,2),(16,1),(34,1),(167,0),(65,4),(71,0),(4,64),(0,0),(11,0),(32,1)]
-
-theorem get_run (k fuel : Nat) (tail : WasmExecution.Ops) (l : Locals) :
-    run imports (fuel+10) (yesOps ++ tail) [] (update l 0 k) =
-    Trace.request fetch [k,2] (fun w =>
-      if (if w % 2^32 = 4 then 0 else 1 : Nat) = 0 then
-        run imports (fuel+1) tail [w] (update (update l 0 k) 1 w)
-      else .trap) := by rfl
-
-theorem has_run (k fuel : Nat) (tail : WasmExecution.Ops) (l : Locals) :
-    run imports (fuel+7) (readOps k ++ tail) [] l =
-    Trace.request hasKey [k,2] (fun b =>
-    if b % 2^32 = 0 then run imports fuel tail [4] (update l 0 k)
-    else run imports (fuel+1) (yesOps ++ tail) [] (update l 0 k)) := by rfl
+    run imports (fuel+18) (tailOps k t r) [] l = commit k t r (l 3) := by rfl
 
 theorem read_run (k t r : Nat) (l : Locals) :
     run imports 49 (readOps k ++ addOps k t r) [] l = requests k t r := by
-  rw [has_run k 42]
-  simp only [get_run k 33,add_run k t r 15,add_run k t r 7]
-  rfl
+  exact WasmIncrement.run_all (fuel := 18) (rest := [extend]) (tail := tailOps k t r)
+    (next := commit k t r) k l (tail_run k t r)
 
 theorem instructions (name : WasmDecode.Bytes) (k t r : Nat) :
     invoke (updateModule name k t r) name [] = requests k t r := by

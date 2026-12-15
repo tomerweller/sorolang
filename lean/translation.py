@@ -76,6 +76,11 @@ def check(source):
             decoded = "WasmExecute.Verified via ExprCertificate.decoded_execution"
             correspondence = "ArithmeticArtifact.agrees"
             composed = "ArithmeticArtifact.composed"
+        if source == Path("examples/events/events.soro"):
+            execution.event(SORO, source, artifact)
+            decoded = "EventAgreement.transfer (conditional host laws)"
+            correspondence = "EventSource.agrees"
+            composed = "EventArtifact.composed"
         if source == Path("examples/simple_account/simple_account.soro"):
             composition.account(SORO, source, artifact)
             decoded = "AccountAgreement.constructor + authenticate (conditional host laws)"

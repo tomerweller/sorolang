@@ -29,6 +29,19 @@ fn stmt(s: &Stmt) -> Option<String> {
         ("let", [x]) => format!(".bind {} {}", quoted(&s.name), expr(x)?),
         ("write", [x]) => format!(".write {} {}", quoted(&s.name), expr(x)?),
         ("extend", [t, r]) if s.name == "instance" => format!(".renew {} {}", expr(t)?, expr(r)?),
+        ("emit", [topics @ .., data]) => {
+            let names = topics
+                .iter()
+                .map(|topic| {
+                    if topic.kind() != Kind::Value || topic.ty().as_str() != "Symbol" {
+                        return None;
+                    }
+                    Some(quoted(topic.op.strip_prefix('\'')?.strip_suffix('\'')?))
+                })
+                .collect::<Option<Vec<_>>>()?
+                .join(",");
+            format!(".emit [{names}] {}", expr(data)?)
+        }
         ("return", [x]) => format!(".ret {}", expr(x)?),
         _ => return None,
     })

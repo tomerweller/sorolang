@@ -286,6 +286,23 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Event counter
+
+`python3 lean/execution.py --events FILE.wasm --out events.lean` checks the
+event counter after artifact replay. `WasmIncrement` derives a storage
+read with a zero default and checked increment before an arbitrary
+continuation. `WasmEventRequests` uses that continuation to prove that
+the write precedes construction of the ordered topic vector and the
+event request. Overflow terminates before the write. The source table
+records the checked IR's symbol topics and data expression; the exact
+metadata check also covers the event declaration and documentation.
+
+The theorem assumes that reads are stable and typed, vector construction
+succeeds, and writes and event requests implement the logical operations.
+Intermediate vector handles are abstract. The result compares the
+uncommitted state and trace, including any attempted writes on failure,
+under the same rollback convention as Counter.
+
 ### Composing a write, a loop and local calls
 
 Run `python3 lean/composition.py` after building `soro`. This is also

@@ -30,6 +30,7 @@ def host : CheckedSource.Host SoroM where
     storageWrite ⟨c.durability,c.key,[]⟩ (some (.number "u32" x))
     modify fun s => {s with s_count := some x}
   renew := renewInstance
+  emit _ _ := throw .decode
   checked := checked 32 false
   trap := throw .trap
   invalid := throw .decode
@@ -78,6 +79,7 @@ def host : CheckedSource.Host SoroM where
     storageWrite ⟨c.durability,c.key,[]⟩ (some (.number "u32" x))
     modify fun s => {s with s_stored := some x}
   renew := renewInstance
+  emit _ _ := throw .decode
   checked := checked 32 false
   trap := throw .trap
   invalid := throw .decode

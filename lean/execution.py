@@ -30,7 +30,7 @@ def check(soro, source, artifact):
     proof = "\n".join([
         "import Lean", host,
         *(library(name) for name in ("WasmTarget", "WasmDecode", "WasmExpr",
-                                     "WasmExecution", "WasmStorage")),
+                                     "WasmExecution", "WasmIncrement", "WasmStorage")),
         shared(soro, source), shared(soro, child), library("CounterExecution"),
         library("CheckedSource"), library("SourceAgreement"),
         "namespace Artifact",
@@ -73,7 +73,7 @@ def check_child(soro, source, artifact):
     proof = "\n".join([
         "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
         *(library(name) for name in ("WasmTarget", "WasmDecode", "WasmExpr", "WasmHost",
-                                     "WasmExecution", "WasmStorage", "WasmAccess")),
+                                     "WasmExecution", "WasmIncrement", "WasmStorage", "WasmAccess")),
         shared(soro, Path("examples/counter/counter.soro")), shared(soro, source),
         library("CounterExecution"), library("CheckedSource"), library("SourceAgreement"),
         library("ChildExecution"),
@@ -105,6 +105,22 @@ end ChildArtifact"""])
     return proof
 
 
+def event(soro, source, artifact):
+    proof = "\n".join([
+        "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
+        *(library(name) for name in ("WasmTarget", "WasmDecode", "WasmExpr", "WasmHost",
+                                     "WasmExecution", "WasmIncrement",
+                                     "WasmByteRequests", "ByteStorage", "WasmEventRequests")),
+        shared(soro, source), library("EventAgreement"), library("CheckedSource"),
+        library("EventSource"),
+        Path("lean/EventArtifact.lean.in").read_text()
+            .replace("@ARTIFACT@", str(list(artifact.read_bytes())))
+            .replace("@PROJECTION@", projection(soro, source))])
+    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
+                   input=proof, text=True, check=True)
+    return proof
+
+
 def arithmetic(soro, source, artifact):
     # Only extend the certificate inside the private corpus workspace,
     # after check-translation has reconstructed it from this source.
@@ -122,9 +138,13 @@ if __name__ == "__main__":
     parser.add_argument("artifact", type=Path)
     parser.add_argument("--soro", default="target/debug/soro")
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--child", action="store_true", help="check the deployer child instead")
+    programs = parser.add_mutually_exclusive_group()
+    programs.add_argument("--child", action="store_true", help="check the deployer child instead")
+    programs.add_argument("--events", action="store_true", help="check the event counter instead")
     args = parser.parse_args()
-    if args.child:
+    if args.events:
+        proof = event(args.soro, Path("examples/events/events.soro"), args.artifact)
+    elif args.child:
         proof = check_child(args.soro, Path("examples/deployer/contract.soro"), args.artifact)
     else:
         proof = check(args.soro, Path("examples/counter/counter.soro"), args.artifact)

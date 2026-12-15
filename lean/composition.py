@@ -15,7 +15,7 @@ def repeat(soro, artifact):
     proof = "\n".join([
         "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
         *(library(n) for n in ("WasmTarget", "WasmDecode", "WasmExpr", "WasmHost",
-                               "WasmExecution", "WasmStorage", "WasmControl", "WasmLoop",
+                               "WasmExecution", "WasmIncrement", "WasmStorage", "WasmControl", "WasmLoop",
                                "WasmFrames", "EffectfulRepeat")),
         shared(soro, source), library("RepeatAgreement"),
         "namespace RepeatArtifact",
