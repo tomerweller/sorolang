@@ -19,10 +19,12 @@ def lookup (key i j : Nat) (missing : Option Nat) : Ops :=
 
 -- The key and fetched value occupy scratch locals i and j. Preserve the
 -- incoming stack, including any pending destination of a later write.
-def read (key : Nat) (no : Trace) (yes : Nat → Trace) := withKey key fun k =>
+def direct (k : Nat) (no : Trace) (yes : Nat → Trace) : Trace :=
   .request hasFn [k,2] fun found =>
     if found % 2^32 = 0 then no else
       .request getFn [k,2] fun a => if a &&& 255 = 77 then yes a else .trap
+
+def read (key : Nat) (no : Trace) (yes : Nat → Trace) := withKey key fun k => direct k no yes
 
 theorem fetch_run (fuel i j : Nat) (l : Locals) (s : List Nat) (tail : Ops) :
     run imports (fuel+10) (fetch i j ++ tail) s l =
@@ -47,5 +49,5 @@ theorem lookup_run (fuel key i j : Nat) (missing : Option Nat) (l : Locals)
     else run imports (fuel+10) (fetch i j ++ tail) s (update l i k)) ?_ ?_
   · cases missing <;> rfl
   have same (k : Nat) : update l i k i = k := by simp [update]
-  simp only [absent,fetch_run,present,read,same]
+  simp only [absent,fetch_run,present,read,direct,same]
 end WasmAddressRead

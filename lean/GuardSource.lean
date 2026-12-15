@@ -32,6 +32,7 @@ def addresses : CheckedAddress.Host SoroM where
   write c a := if c = guardCell then storeGuard a else throw .decode
   auth _ := throw .decode
   upgrade _ := throw .decode
+  deploy _ _ _ := throw .decode
   trap := throw .trap
   invalid := throw .decode
 def words : CheckedSource.Host SoroM where

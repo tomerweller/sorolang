@@ -16,9 +16,9 @@ def spec := WasmHost.metadata (WasmHost.Entry.spec
   ⟨upgrade,[],true,[("new_wasm_hash".toUTF8.toList,.fixed 32)],.done,.unit⟩)
 def cell : CheckedBytes.Cell := ⟨"owner",2,"#Admin",.address⟩
 def reviewed : CheckedAddress.Program := ⟨[cell],[
-  ⟨"__constructor",false,[("admin",.address)],false,[.write "owner" "admin"]⟩,
-  ⟨"version",true,[],true,[.ret 1]⟩,
-  ⟨"upgrade",false,[("new_wasm_hash",.fixed 32)],false,
+  ⟨"__constructor",false,[("admin",.address)],.unit,[.write "owner" "admin"]⟩,
+  ⟨"version",true,[],.word,[.ret 1]⟩,
+  ⟨"upgrade",false,[("new_wasm_hash",.fixed 32)],.unit,
     [.bindRequired "admin" "owner",.auth "admin",.upgrade "new_wasm_hash"]⟩]⟩
 
 def enter (entry : String) (scope : List Val) : SoroM Unit :=
@@ -38,14 +38,16 @@ def host : CheckedAddress.Host SoroM where
   write c a := if c = cell then writeOwner a else throw .decode
   auth := auth
   upgrade := upgradeCode
+  deploy _ _ _ := throw .decode
   trap := throw .trap
   invalid := throw .decode
 
-def encode : Option Nat → Nat
-  | none => 2
-  | some n => WasmExpr.pack n
+def encode : CheckedAddress.Result → SoroM Nat
+  | .unit => pure 2
+  | .word n => pure (WasmExpr.pack n)
+  | .address _ => throw .decode
 def source (p : CheckedAddress.Program) (name : String) (args : List CheckedBytes.Input) :
-    SoroM Nat := do pure (encode (← CheckedAddress.invoke host p name args))
+    SoroM Nat := CheckedAddress.invoke host p name args >>= encode
 
 theorem init_source (hp : p = reviewed) (a : Address) :
     source p "__constructor" [.address a] = (do entry___constructor a; pure 2) := by

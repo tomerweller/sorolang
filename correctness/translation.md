@@ -388,6 +388,30 @@ the composed statements compare the stateful computations, including
 attempted effects, before rollback. Termination of the decoded request
 tree is separate from termination of host operations.
 
+### Owner-authorized deployment
+
+`python3 lean/execution.py --deploy FILE.wasm` checks the constructor
+and `deploy` in `deployer/deployer`. The address evaluator resolves the
+hash, salt and constructor arguments by name and distinguishes address,
+word and unit returns. The decoded machine checks both byte lengths
+and the vector tag. It reads the owner under the direct `admin` symbol,
+traps if absent, requests authorization and then obtains the current
+contract address. The creation request uses that address, the code hash,
+the salt and the argument vector in that order. An authorization failure
+prevents the creation request.
+
+`DeployAgreement.Laws` relates address, byte and vector handles to logical
+values. It requires a stable typed owner read, matching storage writes and
+authorization, and correct size and current-address imports. The creation
+law applies at the actual self address in the post-authorization state.
+The platform must implement the logical deployment hook, including failure,
+constructor effects and the returned address. The default hook uses
+`Network.deploy`; correspondence of the deployed code and constructor
+route to that model is a platform assumption. `DeployArtifact.deployment`
+compares the stateful computations for two 32-byte inputs and any argument
+vector. `DeployArtifact.terminates` covers arbitrary request replies,
+including malformed results, independently of host termination.
+
 ### Owner-authorized upgrades
 
 `python3 lean/execution.py --owner FILE.wasm` checks all three exports of

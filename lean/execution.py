@@ -155,6 +155,13 @@ def indexed(soro, source, artifact):
                    "IndexedArtifact.lean.in", "CheckedIndexed")
 
 
+def deploy(soro, source, artifact):
+    return effects(soro, source, artifact,
+                   ["WasmAuthRequests", "WasmOwner", "WasmAddressRead", "WasmDeploy"],
+                   ["CheckedAddress", "ByteStorage", "AddressStorage", "DeployAgreement"],
+                   "DeployArtifact.lean.in", "CheckedBytes")
+
+
 def owner(soro, source, artifact):
     machines = ["WasmAuthRequests", "WasmOwner", "WasmAddressRead"]
     family = "Owner"
@@ -233,7 +240,8 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path)
     programs = parser.add_mutually_exclusive_group()
     parser.set_defaults(source="counter/counter")
-    for flag, source in (("child", "deployer/contract"), ("events", "events/events"),
+    for flag, source in (("child", "deployer/contract"), ("deploy", "deployer/deployer"),
+                         ("events", "events/events"),
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
                          ("math", "math/math"), ("pause", "pause/pause"), ("parity", "alloc/alloc"),
                          ("owner", "upgrade/old_contract"), ("migration", "upgrade/new_contract"),

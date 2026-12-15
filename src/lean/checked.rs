@@ -437,6 +437,17 @@ fn address_statement(s: &Stmt) -> Option<String> {
         "return" if x.kind() == Kind::Value && x.ty().as_str() == "u32" => {
             format!(".ret {}", x.op.parse::<u32>().ok()?)
         }
+        "return" if x.kind() == Kind::Builtin(crate::ir::Op::Deploy) => {
+            let [hash, salt, args] = x.args.as_slice() else {
+                return None;
+            };
+            format!(
+                ".deploy {} {} {}",
+                var(hash, "Bytes32")?,
+                var(salt, "Bytes32")?,
+                var(args, "Vec<Val>")?
+            )
+        }
         _ => return None,
     })
 }
@@ -456,9 +467,15 @@ fn address_table(ir: &Typed) -> Option<String> {
     }
     let mut exports = vec![];
     for f in &ir.contract.functions {
-        if !f.public || f.imported || !matches!(f.output.as_str(), "void" | "u32") {
+        if !f.public || f.imported {
             return None;
         }
+        let output = match f.output.as_str() {
+            "void" => ".unit",
+            "u32" => ".word",
+            "Address" => ".address",
+            _ => return None,
+        };
         let params = f
             .params
             .iter()
@@ -472,10 +489,9 @@ fn address_table(ir: &Typed) -> Option<String> {
             .collect::<Option<Vec<_>>>()?
             .join(",");
         exports.push(format!(
-            "⟨{},{},[{params}],{},[{body}]⟩",
+            "⟨{},{},[{params}],{output},[{body}]⟩",
             quoted(&f.name),
-            f.view,
-            f.output == "u32"
+            f.view
         ));
     }
     Some(format!(

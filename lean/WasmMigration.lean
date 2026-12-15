@@ -91,6 +91,6 @@ theorem finishes (old new a hash : Nat) :
     Terminates (fun _ _ _ => True) (invoke (image old new) migrate []) ∧
     Terminates (fun _ _ _ => True) (invoke (image old new) upgrade [hash]) := by
   rw [init_run,(constants old new).1,(constants old new).2,migrate_run,upgrade_run]
-  unfold both store carry change WasmAddressRead.read withKey put install sized
+  unfold both store carry change WasmAddressRead.read WasmAddressRead.direct withKey put install sized
   repeat' first | constructor <;> try intro w _ | split
 end WasmMigration

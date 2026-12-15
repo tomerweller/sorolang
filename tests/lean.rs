@@ -276,6 +276,18 @@ fn pair_preserves_last_increment_field() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn deployment_preserves_hash_and_salt_order() {
+    reject_composition_change(
+        "examples/deployer/deployer.soro",
+        "lean/execution.py",
+        "--deploy",
+        "host::deploy(wasm_hash, salt, constructor_args)",
+        "host::deploy(salt, wasm_hash, constructor_args)",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

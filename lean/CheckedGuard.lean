@@ -42,9 +42,9 @@ def invoke (name : String) (args : List CheckedBytes.Input) : m (Option Int) := 
   let some e := p.entries.find? (fun e => e.name == name) | h.word.invalid
   match e.body, args with
   | .address param stmts, [.address a] =>
-    let entry : CheckedAddress.Entry := ⟨name,e.view,[(param,.address)],false,stmts⟩
-    let result ← CheckedAddress.invoke h.address ⟨p.addresses,[entry]⟩ name [.address a]
-    if result.isSome then h.word.invalid else pure none
+    let entry : CheckedAddress.Entry := ⟨name,e.view,[(param,.address)],.unit,stmts⟩
+    let .unit ← CheckedAddress.invoke h.address ⟨p.addresses,[entry]⟩ name [.address a] | h.word.invalid
+    pure none
   | .word guards stmts, [] =>
     h.word.enter name []
     guards.forM (check h p)

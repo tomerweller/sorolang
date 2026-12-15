@@ -41,6 +41,10 @@ class Evidence:
 
 
 CLAIMS = {
+    "deployer/deployer": Evidence(execution.deploy,
+        "DeployAgreement.init_ok DeployAgreement.deploy_ok DeployArtifact.terminates",
+        "DeployAgreement.init_source DeployAgreement.deploy_source",
+        "DeployArtifact.registration DeployArtifact.deployment", True),
     "custom_types/custom_types": Evidence(execution.pair,
         "PairAgreement.getter_ok PairAgreement.increment_ok PairArtifact.terminates",
         "PairSource.getter PairSource.increment", "PairArtifact.getter PairArtifact.increment", True),
