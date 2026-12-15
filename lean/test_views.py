@@ -417,6 +417,24 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "max_balance":
+                    holding = bytes.fromhex("20 00 20 01 10 56 22 02 42 01 10 05")
+                    for pos, change in [(-31, 204), (-17, 204), (-9, 143), (1, 1), (3, 0),
+                                        (9, 0), (11, 6), (16, 143), (26, 1), (28, 0),
+                                        (39, 177), (48, 161), (56, 143), (66, 1), (68, 0),
+                                        (70, 85), (81, 2), (83, 0), (95, 12), (100, 198),
+                                        (109, 3), (112, 2)]:
+                        reject_image(preset_bytes, holding, pos, change, "true", "IdBalance")
+                    reject_image(preset_bytes, holding, 5, 85, "false", "IdBalance")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "get_id_balance"], text=True)
+                    for old, new in [("IdBalance", "Other"), ("#holdings", "#other"),
+                                     ('"value","identity"', '"value","token"'),
+                                     ("501120", "1"), ("518400", "2"), ("0i128", "1i128")]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import IdBalance
+example : {wrong} ≠ IdBalance.reviewed := by decide +kernel
+""")
                     args = ("true", "SupplyRead", '"get_max_balance"', '"MaxBalance".toUTF8.toList')
                     reject_image(preset_bytes, b"MaxBalanceModule", 9, ord("X"), *args)
                     tail = bytes.fromhex("42 04 42 84 80 80 80 a0 01 10 03 20 00 10 55 22 02")

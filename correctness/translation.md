@@ -502,6 +502,13 @@ call stores the limit and emits `max_balance_set` with the token and
 the `max` field. The reviewed setter mode ties the function name, storage
 key, topic, record and field to the same decoded instructions.
 
+`get_id_balance` uses the immediate symbol `IdBalance`, followed by the
+token and identity addresses. The proof runs the decoded three-word
+helper from arbitrary scratch memory, including when rebuilding the
+key for renewal and the final read. Missing holdings return signed zero.
+The nested theorem leaves the caller's entry scope intact; the public
+theorem sets the two-address scope before reading.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe
