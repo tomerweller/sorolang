@@ -1,4 +1,4 @@
-"""Negative replay tests for shared address and indexed role reads."""
+"""Negative replay and linked-effect checks for shared access control."""
 import os
 from pathlib import Path
 import subprocess
@@ -39,22 +39,39 @@ def pre (value : Option Val) (allow : List Address) : State := {
   linked := true, allowed := allow, cells := fun _ k => if k == adminLoc then value else none }
 def chief := some (Val.text "Address" "chief")
 def allowed := pre chief ["chief"]
-def setter := Input.setRole "manager" "root"
+def setterInput := Input.setRole "manager" "root"
 def transfer := Input.transfer "next" 27
-#guard ((gate setter).run (pre none [])).map Prod.fst == .error (.contract .err_AdminNotSet)
-#guard (gate setter).attempted (pre none []) == [.read adminLoc]
+#guard ((gate setterInput).run (pre none [])).map Prod.fst == .error (.contract .err_AdminNotSet)
+#guard (gate setterInput).attempted (pre none []) == [.read adminLoc]
 #guard ((gate transfer).run (pre (some (.text "Symbol" "chief")) ["chief"])).map Prod.fst ==
   .error .decode
 #guard ((gate transfer).run (pre chief ["next"])).map Prod.fst == .error .unauthorized
 #guard ((gate .renounce).run allowed).map Prod.fst == .ok "chief"
 #guard (gate .renounce).attempted allowed ==
   [.read adminLoc,.auth "contract" "renounce_admin" "chief" false []]
-#guard (gate setter).attempted allowed ==
+#guard (gate setterInput).attempted allowed ==
   [.read adminLoc,.auth "contract" "set_role_admin" "chief" false
     [.text "Symbol" "manager",.text "Symbol" "root"]]
 #guard (gate transfer).attempted allowed ==
   [.read adminLoc,.auth "contract" "transfer_admin_role" "chief" false
     [.text "Address" "next",.number "u32" 27]]
+def roleLoc := Location.mk 1 "RoleAdmin" [.text "Symbol" "manager"]
+def change := entry_set_role_admin "manager" "root"
+def prior (v : Val) : State := {allowed with
+  cells := fun _ k => if k == roleLoc then some v else if k == adminLoc then chief else none}
+def observations (old : String) : List Observation :=
+  (gate setterInput).attempted allowed ++ [.read roleLoc,.write roleLoc (some (.text "Symbol" "root")),
+    .event [.text "Symbol" "role_admin_changed",.text "Symbol" "manager"]
+      (.dict [(.text "Symbol" "new_admin_role",.text "Symbol" "root"),
+              (.text "Symbol" "previous_admin_role",.text "Symbol" old)])]
+#guard change.attempted allowed == observations ""
+#guard change.attempted (prior (.text "Symbol" "before")) == observations "before"
+#guard (change.run allowed).map (fun (_,s) => (s.cells s.self roleLoc,s.s_ₘroles_managers "manager")) ==
+  .ok (some (.text "Symbol" "root"),some "root")
+#guard (change.run (prior (.text "Address" "before"))).map Prod.fst == .error .decode
+#guard change.attempted (prior (.text "Address" "before")) ==
+  (gate setterInput).attempted allowed ++ [.read roleLoc]
+#guard change.attempted (pre chief []) == [.read adminLoc]
 end OnlyAdmin
 """
             proof = proof.replace("end OnlyAdmin", auth_cases)
@@ -130,8 +147,33 @@ example : candidate.any {image}.accepts = false := by decide +kernel
             self.assertEqual(proof.count(gate), 1)
             wrong = gate.replace('2001,"","admin"', '2001,"scoped","admin"')
             self.assertNotEqual(gate, wrong)
-            check(f"""import AdminFrames
-example : {wrong} ≠ AdminFrames.expected .setRole := by decide +kernel
+            swapped = gate.replace('"old","admin_role"⟩', '"admin_role","old"⟩')
+            check(f"""import CheckedSetter
+example : {wrong}.gate ≠ AdminFrames.expected .setRole := by decide +kernel
+example : {swapped} ≠ CheckedSetter.reviewed := by decide +kernel
+""")
+            # Keep the decoded gate intact and change just the fallback,
+            # write argument, previous value, or a literal in the event.
+            for needle, pos, new in [
+                (bytes([5, 66, 14, 11, 33, 8]), 2, 2),
+                (bytes([198, 233, 29, 32, 0, 16, 85, 32, 1, 66, 1, 16, 4, 26, 16, 9, 66, 132, 128, 128]), 8, 0),
+                (bytes([32, 8, 16, 12, 66, 132]), 1, 1),
+                (b"role_admin_changed", 0, ord("X")),
+                (b"previous_admin_role", 0, ord("X")),
+                (b"new_admin_role", 0, ord("X")),
+            ]:
+                self.assertEqual(data.count(needle), 1)
+                damaged = bytearray(data)
+                damaged[data.index(needle) + pos] = new
+                self.assertEqual(views.metadata(damaged), views.metadata(data))
+                check(f"""import SetterImage
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def bs : WasmDecode.Bytes := {list(damaged)}
+def md : WasmDecode.Bytes := {list(views.metadata(data))}
+example : (AdminImage.decode .setRole bs md).any (AdminImage.accepts .setRole) = true :=
+  by decide +kernel
+example : SetterImage.verified bs md = false := by decide +kernel
 """)
             # Redirect authorization to a different unary import, change the
             # contract error, and independently corrupt the three call sites.

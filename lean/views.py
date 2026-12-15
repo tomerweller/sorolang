@@ -44,6 +44,7 @@ EXPORTS = {
     "get_role_member_count": ("CountView", "@COUNT@"),
     "get_existing_roles": ("GroupView", "@GROUP@"),
     "get_role_member": ("MemberView", "@MEMBER@"),
+    "set_role_admin": ("SetterView", None),
 }
 
 
@@ -54,11 +55,10 @@ ADMIN_CALLERS = {
 }
 
 
-def only_admin(soro, source, model, namespace):
+def only_admin(model, namespace, entries):
     body = Path("lean/OnlyAdmin.lean.in").read_text().replace("@MODEL@", namespace)
     for name, key in ADMIN_CALLERS.items():
-        entry = subprocess.check_output([soro, "emit-lean", source, "--checked-export", name],
-                                        text=True)
+        entry = entries[name]
         # Supply the untouched model suffix as a witness. Lean must prove
         # that reattaching it to the checked prefix yields the original entry.
         fn = model.split(f"\ndef f_{name} ", 1)[1].split("\ndef ", 1)[0]
@@ -73,26 +73,32 @@ def admin(soro, source, artifact, reference):
     model = execution.shared(soro, source)
     namespace = re.search(r"^namespace (Soro_\w+)$", model, re.MULTILINE)[1]
     bodies = []
+    entries = {
+        name: subprocess.check_output([soro, "emit-lean", source, "--checked-export", name],
+                                      text=True)
+        for name in EXPORTS | ADMIN_CALLERS
+    }
     for name, (view, marker) in EXPORTS.items():
-        entry = subprocess.check_output([soro, "emit-lean", source, "--checked-export", name],
-                                        text=True)
-        template = Path(f"lean/{view}.lean.in").read_text()
-        bodies.append(template.replace("@MODEL@", namespace).replace(marker, entry))
+        template = Path(f"lean/{view}.lean.in").read_text().replace("@MODEL@", namespace)
+        if name == "set_role_admin":
+            bodies.append(only_admin(model, namespace, entries))
+        if marker:
+            template = template.replace(marker, entries[name])
+        bodies.append(template)
     bodies[0] = (bodies[0].replace("@WASM@", str(list(artifact)))
                  .replace("@METADATA@", str(list(metadata(reference)))))
 
     def claims(theorem):
         return " ".join(f"{view}.{theorem}" for view, _ in EXPORTS.values())
 
-    bodies.append(only_admin(soro, source, model, namespace))
     audit = evidence.Evidence(
         admin, claims("finishes") + " WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper",
-        claims("agrees") + " MemberView.fields OnlyAdmin.agrees OnlyAdmin.sourceCall",
+        claims("agrees") + " MemberView.fields SetterView.fields OnlyAdmin.agrees OnlyAdmin.sourceCall",
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
-                      "import SoroHost", model, *bodies, audit])
+                      "import SetterImage", "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -103,7 +109,8 @@ def prepare(soro, root):
                  "IndexedFrames", "CheckedRole", "IndexedImage", "RankFrames", "CheckedRank",
                  "RankImage", "CountFrames", "CheckedCount", "CountImage", "GroupFrames",
                  "CheckedGroups", "GroupImage", "MemberFrames", "CheckedMember", "MemberImage",
-                 "CheckedAdmin", "AdminFrames", "AdminImage"):
+                 "CheckedAdmin", "AdminFrames", "AdminImage", "SetterFrames", "CheckedSetter",
+                 "SetterImage"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())
@@ -125,7 +132,7 @@ def replay(soro, source, env, supplied=None):
         if data != artifact:
             raise ValueError("supplied bytes differ from the original build")
         print(f"{source}: {' '.join(EXPORTS)} "
-              f"; only_admin prefixes: {' '.join(ADMIN_CALLERS)}; "
+              f"; prefix only: {' '.join(k for k in ADMIN_CALLERS if k not in EXPORTS)}; "
               f"{len(data)} bytes {sha256(data).hexdigest()}", flush=True)
 
 
@@ -148,7 +155,7 @@ def main():
             return
         for source in paths:
             replay(args.soro, Path(source), env)
-    print(f"{len(paths)*len(EXPORTS)} individual exports and {len(paths)*len(ADMIN_CALLERS)} "
+    print(f"{len(paths)*len(EXPORTS)} individual exports and {len(paths)*len(ADMIN_CALLERS.keys()-EXPORTS.keys())} "
           f"caller prefixes in {len(paths)} modules; no whole-contract credit")
 
 

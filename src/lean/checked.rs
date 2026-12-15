@@ -1291,7 +1291,7 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             .map(|(n, t)| format!("({},{})", quoted(n), quoted(t)))
             .collect::<Vec<_>>()
             .join(",");
-        Some(format!(
+        let gate = format!(
             "(⟨{},{},[{params}],{},{},⟨{},{},{},{},{},{},{},{},{},{}⟩⟩ : CheckedAdmin.Prefix)",
             quoted(name),
             f.view,
@@ -1307,6 +1307,68 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             quoted(&auth.name),
             quoted(&who.op),
             quoted(&out.op)
+        );
+        let [_, old, put, emit] = f.body.as_slice() else {
+            return Some(gate);
+        };
+        let ([default], [index, value], [topic, role, payload]) = (
+            old.args.as_slice(),
+            put.args.as_slice(),
+            emit.args.as_slice(),
+        ) else {
+            return Some(gate);
+        };
+        let (Kind::Default, "@read_or", [slot, fallback]) =
+            (default.kind(), default.op.as_str(), default.args.as_slice())
+        else {
+            return None;
+        };
+        let [key] = slot.args.as_slice() else {
+            return None;
+        };
+        let [prev, next] = payload.args.as_slice() else {
+            return None;
+        };
+        let ty = payload.ty().as_str();
+        let [(a, ta), (b, tb)] = c.records.get(ty)?.as_slice() else {
+            return None;
+        };
+        let st = c.storage.get(&put.name)?;
+        if old.op != "let"
+            || put.op != "write"
+            || emit.op != "emit"
+            || !emit.name.is_empty()
+            || slot.kind() != Kind::Read
+            || slot.op.strip_prefix('#')? != put.name
+            || st.indices != ["Symbol"]
+            || st.ty != "Symbol"
+            || payload.kind() != Kind::Construct
+            || ta != "Symbol"
+            || tb != "Symbol"
+        {
+            return None;
+        }
+        let literal = |e: &Expr| {
+            variable(e, "Symbol")?;
+            Some(quoted(e.op.strip_prefix('\'')?.strip_suffix('\'')?))
+        };
+        Some(format!(
+            "(⟨{gate},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}⟩ : CheckedSetter.Entry)",
+            quoted(&put.name),
+            st.class,
+            quoted(&st.key),
+            variable(key, "Symbol")?,
+            literal(fallback)?,
+            quoted(&old.name),
+            variable(index, "Symbol")?,
+            variable(value, "Symbol")?,
+            literal(topic)?,
+            variable(role, "Symbol")?,
+            quoted(ty),
+            quoted(a),
+            quoted(b),
+            variable(prev, "Symbol")?,
+            variable(next, "Symbol")?
         ))
     };
     optional()

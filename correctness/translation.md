@@ -86,8 +86,8 @@ fails full verification. `soro build` does not require a proof.
 ### Checking shared exports separately
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
-`get_admin`, `get_role_admin`, `has_role`, `get_role_member_count` and
-`get_existing_roles` and `get_role_member` exports in each
+`get_admin`, `get_role_admin`, `has_role`, `get_role_member_count`,
+`get_existing_roles`, `get_role_member` and `set_role_admin` exports in each
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
@@ -184,7 +184,7 @@ effect. The generated proof checks that the source error stops execution.
 
 The same replay checks `only_admin` through the first local call in
 `set_role_admin`, `transfer_admin_role` and `renounce_admin`. For these
-three exports `--checked-export` emits a `CheckedAdmin.Prefix`, containing
+three exports `--checked-export` includes a `CheckedAdmin.Prefix`, containing
 the caller signature, destination, private target and full helper table.
 `OnlyAdmin.sourceCall` checks the entry scope, helper and remaining source
 statements together against the generated entry. The helper reads the
@@ -206,8 +206,28 @@ remaining code, including any observations made before rollback.
 
 `OnlyAdmin.composeSuffix` states the remaining obligation explicitly:
 the resumed WASM computation must agree with the corresponding source
-statements after authorization. Until those statements are proved, these
-three call sites count as **prefixes only**, not complete exports.
+statements after authorization. `transfer_admin_role` and `renounce_admin`
+count as **prefixes only**.
+
+### Changing a role's administrator
+
+`SetterView.composed` discharges that obligation for `set_role_admin`.
+The checked entry includes the authorization prefix, persistent storage
+field, read default, write, topics, record fields and constructor arguments.
+`SetterView.agrees` checks the remaining statements against the generated
+source continuation. `SetterImage` uses the exact continuation decoded by
+`AdminImage`, including the private two-word vector helper at both calls.
+The helper writes scratch memory below the page limit and above all three
+long symbols. Their bytes must survive both calls.
+
+The decoded program reads `[RoleAdmin, role]` once, using the empty symbol
+(word 14) on a miss and checking the symbol tag on a hit. It writes the
+replacement before emitting `[role_admin_changed, role]` with the previous
+and new role in `AdminChange`. The host laws assume a stable typed read,
+faithful storage and event effects, and immutable vectors and maps. The map
+receives the previous field first; the logical value orders the new field
+first. `SetterView.fields` checks that representation. A failed authorization
+cannot reach the write; a failed write cannot reach the event.
 
 Run `python3 -B -m unittest lean.test_views` to check mutations of source
 indices and defaults, absent results, renewal thresholds, inline pushes,
