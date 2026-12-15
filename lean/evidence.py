@@ -1,0 +1,77 @@
+"""Require Lean declarations for every theorem named in corpus evidence."""
+from dataclasses import dataclass
+from pathlib import Path
+import subprocess
+from typing import Callable
+
+if __package__:
+    from . import composition, execution
+else:
+    import composition
+    import execution
+
+
+@dataclass(frozen=True)
+class Evidence:
+    build: Callable
+    execution: str
+    source: str
+    composed: str
+    conditional: bool = False
+
+    def audit(self):
+        names = (self.execution + " " + self.source + " " + self.composed).split()
+        claims = ", ".join("``" + name for name in names)
+        return """
+#eval show Lean.CoreM Unit from do
+  for claim in [""" + claims + """] do
+    let .thmInfo _ ← Lean.getConstInfo claim | throwError "not a theorem: {claim}"
+    for ax in ← Lean.collectAxioms claim do
+      unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+        throwError "unexpected axiom {ax} in {claim}"
+"""
+
+    def report(self):
+        decoded = " + ".join(self.execution.split())
+        if self.conditional:
+            decoded += " (conditional host laws)"
+        return {"decoded_execution_preservation": decoded,
+                "checked_ir_correspondence": " + ".join(self.source.split()),
+                "composed_theorem": " + ".join(self.composed.split())}
+
+
+CLAIMS = {
+    "counter/counter": Evidence(execution.check, "CounterExecution.transfer", "CounterSource.agrees",
+                                "Artifact.composed"),
+    "deployer/contract": Evidence(execution.check_child, "ChildExecution.constructor ChildExecution.getter",
+                                  "ChildSource.agrees", "ChildArtifact.composed"),
+    "cross_contract/contract_a": Evidence(execution.arithmetic, "ExprCertificate.decoded_execution",
+                                         "ArithmeticArtifact.agrees", "ArithmeticArtifact.composed"),
+    "events/events": Evidence(execution.increment, "EventAgreement.transfer", "EventSource.agrees",
+                              "EventArtifact.composed", True),
+    "errors/errors": Evidence(execution.increment, "WasmLimit.agreement", "LimitAgreement.agrees",
+                              "LimitArtifact.transfer", True),
+    "simple_account/simple_account": Evidence(composition.account,
+        "AccountAgreement.constructor AccountAgreement.authenticate",
+        "AccountSource.constructor AccountSource.authentication",
+        "AccountArtifact.registration AccountArtifact.authentication", True),
+    "ml_dsa_account/ml_dsa_account": Evidence(composition.account,
+        "ContextAgreement.registration ContextAgreement.authentication",
+        "ContextSource.constructor ContextSource.authentication",
+        "ContextArtifact.registration ContextArtifact.authentication", True),
+    "pause/pause": Evidence(execution.flags, "WasmFlags.get_run WasmFlags.set_run",
+                            "FlagAgreement.get_source FlagAgreement.set_source",
+                            "FlagArtifact.getter FlagArtifact.setter"),
+    "math/math": Evidence(execution.scale, "WasmScale.execution", "ScaleAgreement.agrees", "ScaleArtifact.composed"),
+    "ttl/ttl": Evidence(execution.lifetime, "WasmBatch.agreement", "LifetimeAgreement.agrees",
+                        "LifetimeArtifact.transfer", True),
+}
+
+
+def replay(soro, source, artifact):
+    key = Path(source).relative_to("examples").with_suffix("").as_posix()
+    claim = CLAIMS[key]
+    proof = claim.build(soro, source, artifact) + claim.audit()
+    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
+                   input=proof, text=True, check=True)
+    return proof, claim.report()

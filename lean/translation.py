@@ -7,10 +7,10 @@ import subprocess
 import tempfile
 
 if __package__:
-    from . import composition, execution
+    from . import composition, evidence
 else:
     import composition
-    import execution
+    import evidence
 
 
 SORO = "target/debug/soro"
@@ -58,63 +58,14 @@ def check(source):
             raise ValueError(f"{source}: normal and certified builds differ")
         subprocess.run([SORO, "check-translation", source, "--protocol", "30",
                         "--artifact", artifact], check=True, stdout=subprocess.DEVNULL)
-        decoded = "not assessed"
-        correspondence = "not assessed"
-        composed = None
-        if source == Path("examples/counter/counter.soro"):
-            execution.check(SORO, source, artifact)
-            decoded = "CounterExecution.transfer"
-            correspondence = "CounterSource.agrees"
-            composed = "Artifact.composed"
-        if source == Path("examples/deployer/contract.soro"):
-            execution.check_child(SORO, source, artifact)
-            decoded = "ChildExecution.constructor + getter"
-            correspondence = "ChildSource.agrees"
-            composed = "ChildArtifact.composed"
-        if source == Path("examples/cross_contract/contract_a.soro"):
-            execution.arithmetic(SORO, source, artifact)
-            decoded = "WasmExecute.Verified via ExprCertificate.decoded_execution"
-            correspondence = "ArithmeticArtifact.agrees"
-            composed = "ArithmeticArtifact.composed"
-        if source == Path("examples/events/events.soro"):
-            execution.increment(SORO, source, artifact)
-            decoded = "EventAgreement.transfer (conditional host laws)"
-            correspondence = "EventSource.agrees"
-            composed = "EventArtifact.composed"
-        if source == Path("examples/errors/errors.soro"):
-            execution.increment(SORO, source, artifact)
-            decoded = "WasmLimit.agreement (conditional host laws)"
-            correspondence = "LimitAgreement.agrees"
-            composed = "LimitArtifact.transfer"
-        if source == Path("examples/simple_account/simple_account.soro"):
-            composition.account(SORO, source, artifact)
-            decoded = "AccountAgreement.constructor + authenticate (conditional host laws)"
-            correspondence = "AccountSource.constructor + authentication"
-            composed = "AccountArtifact.registration + authentication"
-        if source == Path("examples/ml_dsa_account/ml_dsa_account.soro"):
-            composition.account(SORO, source, artifact)
-            decoded = "ContextAgreement.registration + authentication (conditional host laws)"
-            correspondence = "ContextSource.constructor + authentication"
-            composed = "ContextArtifact.registration + authentication"
-        if source == Path("examples/pause/pause.soro"):
-            execution.flags(SORO, source, artifact)
-            decoded = "WasmFlags.get_run + set_run"
-            correspondence = "FlagAgreement.get_source + set_source"
-            composed = "FlagArtifact.getter + setter"
-        if source == Path("examples/math/math.soro"):
-            execution.scale(SORO, source, artifact)
-            decoded = "WasmScale.execution"
-            correspondence = "ScaleAgreement.agrees"
-            composed = "ScaleArtifact.composed"
-        if source == Path("examples/ttl/ttl.soro"):
-            execution.lifetime(SORO, source, artifact)
-            decoded = "WasmBatch.agreement (conditional host laws)"
-            correspondence = "LifetimeAgreement.agrees"
-            composed = "LifetimeArtifact.transfer"
+        claims = {"decoded_execution_preservation": "not assessed",
+                  "checked_ir_correspondence": "not assessed", "composed_theorem": None}
+        key = source.relative_to("examples").with_suffix("").as_posix()
+        if key in evidence.CLAIMS:
+            _, claims = evidence.replay(SORO, source, artifact)
         return {"artifact_identity": "identical", "sha256": sha256(artifact.read_bytes()).hexdigest(),
-                "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
-                "decoded_execution_preservation": decoded,
-                "checked_ir_correspondence": correspondence, "composed_theorem": composed}
+                 "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
+                 **claims}
 
 
 def main():
@@ -125,6 +76,8 @@ def main():
     composition.check(SORO)
     required = set(BASELINE.read_text().splitlines())
     joined = set(COMPOSED.read_text().splitlines())
+    if joined != {f"examples/{k}.soro" for k in evidence.CLAIMS}:
+        raise SystemExit("Composition theorem registry and required paths disagree")
     if not joined or not joined <= required & original:
         raise SystemExit("Composition baseline must name replayed original contracts")
     if not sources or not required:

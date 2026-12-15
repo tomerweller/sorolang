@@ -184,13 +184,18 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
    independent **checked IR correspondence** theorem must also connect
    the source evaluator to the entry. `not assessed` gives no credit
     for either link; it does not discount existing fragment proofs.
-5. **Composition** requires a single theorem joining both links on the
-   supplied bytes. The report lists `composed_theorem` per replay and
+5. **Composition** requires a theorem joining both links on the supplied
+   bytes for every export. The report lists `composed_theorem` per replay and
    `original.composed` for the pinned corpus. `remaining_composition`
    includes structurally replayed examples that lack this theorem. The
    gate requires the exact paths in
    [`lean/composed-examples.txt`](../lean/composed-examples.txt), independently
-   of the larger structural replay baseline.
+   of the larger structural replay baseline. The
+   [evidence registry](../lean/evidence.py) supplies the exact declaration
+   names to both Lean and the report. Replay rejects a missing theorem,
+   a definition in place of a theorem, or a dependency on an axiom other
+   than `propext`, `Quot.sound` or `Classical.choice`. Reviewing the
+   theorem statements and their platform assumptions remains necessary.
 
 The first execution gate is Counter, including overflow, write failure,
 TTL failure and rollback. A second gate checks the source link for Counter

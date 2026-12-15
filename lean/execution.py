@@ -64,8 +64,6 @@ theorem composed (s : Soro_Counter.State) (wf : WellFormed s) :
       unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
         throwError "unexpected axiom {ax} in {claim}"
 end Artifact"""])
-    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
-                   input=proof, text=True, check=True)
     return proof
 
 
@@ -100,8 +98,6 @@ theorem composed (x : WasmExpr.U) (s : State) (valid : Valid s) :
     unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
       throwError "unexpected axiom {ax}"
 end ChildArtifact"""])
-    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
-                   input=proof, text=True, check=True)
     return proof
 
 
@@ -138,8 +134,6 @@ def effects(soro, source, artifact, machines, agreement, bridge):
         Path("lean", bridge).read_text()
             .replace("@ARTIFACT@", str(list(artifact.read_bytes())))
             .replace("@PROJECTION@", projection(soro, source))])
-    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
-                   input=proof, text=True, check=True)
     return proof
 
 
@@ -151,35 +145,27 @@ def arithmetic(soro, source, artifact):
     proof = "\n".join([certificate, library("CheckedSource"),
                        bridge.replace("@ARTIFACT@", str(list(artifact.read_bytes())))
                        .replace("@PROJECTION@", projection(soro, source))])
-    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
-                   input=proof, text=True, check=True)
+    return proof
 
 
 if __name__ == "__main__":
+    if __package__:
+        from .evidence import replay
+    else:
+        from evidence import replay
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact", type=Path)
     parser.add_argument("--soro", default="target/debug/soro")
     parser.add_argument("--out", type=Path)
     programs = parser.add_mutually_exclusive_group()
-    programs.add_argument("--child", action="store_true", help="check the deployer child instead")
-    programs.add_argument("--events", action="store_true", help="check the event counter instead")
-    programs.add_argument("--errors", action="store_true", help="check the limited counter instead")
-    programs.add_argument("--ttl", action="store_true", help="check all four lifetime exports")
-    programs.add_argument("--math", action="store_true", help="check the local arithmetic call")
-    programs.add_argument("--pause", action="store_true", help="check both boolean storage exports")
+    parser.set_defaults(source="counter/counter")
+    for flag, source in (("child", "deployer/contract"), ("events", "events/events"),
+                         ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
+                         ("math", "math/math"), ("pause", "pause/pause")):
+        programs.add_argument("--" + flag, action="store_const", dest="source",
+                              const=source, help=f"check examples/{source}.soro")
     args = parser.parse_args()
-    if args.pause:
-        proof = flags(args.soro, Path("examples/pause/pause.soro"), args.artifact)
-    elif args.math:
-        proof = scale(args.soro, Path("examples/math/math.soro"), args.artifact)
-    elif args.ttl:
-        proof = lifetime(args.soro, Path("examples/ttl/ttl.soro"), args.artifact)
-    elif args.events or args.errors:
-        name = "events" if args.events else "errors"
-        proof = increment(args.soro, Path("examples", name, name + ".soro"), args.artifact)
-    elif args.child:
-        proof = check_child(args.soro, Path("examples/deployer/contract.soro"), args.artifact)
-    else:
-        proof = check(args.soro, Path("examples/counter/counter.soro"), args.artifact)
+    source = Path("examples", args.source + ".soro")
+    proof, _ = replay(args.soro, source, args.artifact)
     if args.out:
         args.out.write_text(proof)

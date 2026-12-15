@@ -64,12 +64,14 @@ def account(soro, source, artifact):
     bridge = Path("lean", family + "Artifact.lean.in").read_text()
     proof = "\n".join([*prelude, bridge.replace("@ARTIFACT@", str(list(artifact.read_bytes())))
                        .replace("@PROJECTION@", projection(soro, source))])
-    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
-                   input=proof, text=True, check=True)
     return proof
 
 
 if __name__ == "__main__":
+    if __package__:
+        from .evidence import replay
+    else:
+        from evidence import replay
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--soro", default="target/debug/soro")
     accounts = parser.add_mutually_exclusive_group()
@@ -79,7 +81,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.account or args.ml_dsa:
         name = "simple_account" if args.account else "ml_dsa_account"
-        proof = account(args.soro, Path("examples", name, name + ".soro"), args.account or args.ml_dsa)
+        proof, _ = replay(args.soro, Path("examples", name, name + ".soro"), args.account or args.ml_dsa)
         if args.out:
             args.out.write_text(proof)
     elif args.out:
