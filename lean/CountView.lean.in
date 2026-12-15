@@ -1,0 +1,45 @@
+namespace CountView
+open Soro @MODEL@ CheckedCount
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+def entry : Entry := @COUNT@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (CountImage.decode AdminView.wasm AdminView.metadata).any
+    CountImage.accepts = true := by decide +kernel
+
+def source : Source SoroM where
+  enter name role := modify fun s => {s with
+    entry := name, scope := [.text "Symbol" role], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+  present cls k role := do
+    return (← storageRead (Location.mk cls k [.text "Symbol" role])
+      (fun s => (s.s_ₘroles_sizes role).map (fun _ => ())) true (some (fun _ => some ()))).isSome
+  extend cls k role t r := renew (Location.mk cls k [.text "Symbol" role]) t r
+  get cls k role := storageRead (Location.mk cls k [.text "Symbol" role])
+    (fun s => s.s_ₘroles_sizes role) false
+    (some (fun raw => match raw with
+      | .number "u32" n => if inRange 32 false n then some n else none
+      | _ => none))
+  invalid := throw .decode
+
+theorem agrees (r : String) : eval source entry r = entry_get_role_member_count r := by
+  have fallback (v : Option Int) : readM v (pure 0) = pure (v.getD 0) := by cases v <;> rfl
+  rw [table]
+  simp [eval,CheckedRole.eval,source,reviewed,entry_get_role_member_count,
+    f_get_role_member_count,chooseM,fallback]
+  iterate 2 (congr 1; funext hit)
+  cases hit <;> simp
+
+theorem finishes (r : Nat) (tag : IndexedFrames.symbol r) :
+    ∃ i, CountImage.decode AdminView.wasm AdminView.metadata = some i ∧
+      Ready i.helper i.ptr (CountImage.initial i) ∧ RankFrames.Ends (CountImage.trace i r) :=
+  CountImage.terminates _ _ image r tag
+
+theorem composed (h : Host SoroM) (r : String) (role name vec : Nat)
+    (c : Laws source h r role name vec RankView.badRank) :
+    (do source.enter "get_role_member_count" r
+        CountImage.execute AdminView.wasm AdminView.metadata h role) =
+      (do result RankView.badRank (← eval source entry r)) :=
+  CountImage.composed entry table _ _ image source h r role name vec RankView.badRank c
+end CountView

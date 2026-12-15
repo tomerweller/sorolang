@@ -86,7 +86,7 @@ fails full verification. `soro build` does not require a proof.
 ### Checking shared exports separately
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
-`get_admin`, `get_role_admin` and `has_role` exports in each
+`get_admin`, `get_role_admin`, `has_role` and `get_role_member_count` exports in each
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
@@ -137,8 +137,23 @@ helper, the vector import reads three consecutive words from the updated
 memory. The final presence query observes the typed result once and
 caches it for the fetch, independently of the earlier presence test.
 
+`CountView.agrees` checks `get_role_member_count`, including the `read_or`
+fallback. A missing cell returns tagged zero (word 4). A malformed linked
+cell fails decoding. `CountImage` initializes memory from the decoded
+active data segment and checks the 17 bytes at the caller's symbol pointer
+against `RoleAccountsCount`. The helper's two stores must fit in the page
+and start after the literal. `CheckedCount.preserved` proves those bytes
+remain unchanged through repeated key construction, including on the path
+that renews the cell before reading it again.
+
+`CheckedCount.Laws` assumes that `b.j` returns the symbol for those bytes,
+`v.g` returns the vector `[RoleAccountsCount, role]` for the two stored
+words, and neither import modifies memory. The proof uses a tagged role
+argument and the same staged storage and renewal assumptions as `has_role`.
+
 Run `python3 -B -m unittest lean.test_views` to check mutations of source
-indices, absent results, renewal thresholds, inline pushes and local stores.
+indices and defaults, absent results, renewal thresholds, inline pushes,
+local stores, symbol bytes and the symbol pointer.
 
 These are **individual export proofs**. Unreached bodies remain opaque, and
 the metadata comparison does not establish that the contract specification

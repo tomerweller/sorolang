@@ -62,7 +62,7 @@ example : CheckedRank.checked (m := Option) none (some (-1)) = none := rfl
 example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
 """)
 
-            def reject_rank(original, needle, pos, new, decoded):
+            def reject_image(original, needle, pos, new, decoded, image="RankImage"):
                 self.assertEqual(original.count(needle), 1)
                 damaged = bytearray(original)
                 offset = original.index(needle) + pos
@@ -70,25 +70,42 @@ example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
                 damaged[offset] = new
                 spec = views.metadata(original)
                 self.assertEqual(views.metadata(damaged), spec)
-                check(f"""import RankImage
+                check(f"""import {image}
 set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000
-def candidate := RankImage.decode {list(damaged)} {list(spec)}
+def candidate := {image}.decode {list(damaged)} {list(spec)}
 example : candidate.isSome = {decoded} := by decide +kernel
-example : candidate.any RankImage.accepts = false := by decide +kernel
+example : candidate.any {image}.accepts = false := by decide +kernel
 """)
 
             triple = bytes([65, 208, 2, 32, 0, 55, 3, 0, 65, 216, 2, 32, 1, 55, 3, 0,
                             65, 224, 2, 32, 2, 55, 3, 0])
-            reject_rank(data, triple, 20, 1, "false")
+            reject_image(data, triple, 20, 1, "false")
             missing = bytes([34, 4, 167, 65, 4, 71, 4, 64, 0, 11, 32, 4, 5, 66, 2, 11, 11])
-            reject_rank(data, missing, 14, 4, "true")
+            reject_image(data, missing, 14, 4, "true")
             inline = root / "inline.wasm"
             subprocess.run([soro, "build", "examples/openzeppelin/confidential/allowlist_policy.soro",
                             "--out", inline], check=True)
             pushes = bytes([66, 142, 212, 177, 186, 135, 183, 206, 0, 16, 3, 32, 0, 16, 3,
                             32, 1, 16, 3, 34, 3])
-            reject_rank(inline.read_bytes(), pushes, 16, 0, "true")
+            reject_image(inline.read_bytes(), pushes, 16, 0, "true")
+
+            count = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
+                                             "get_role_member_count"], text=True)
+            self.assertEqual(proof.count(count), 1)
+            changed = count.replace("⟩,0⟩", "⟩,1⟩")
+            self.assertNotEqual(count, changed)
+            check(f"""import CheckedCount
+example : {changed} ≠ CheckedCount.reviewed := by decide +kernel
+""")
+            # Change the data without touching the caller, then redirect
+            # only the initial symbol pointer, then return void on absence.
+            reject_image(data, b"RoleAccountsCount", 16, ord("s"), "true", "CountImage")
+            address = bytes([66, 132, 128, 128, 128, 208, 16, 66, 132, 128, 128,
+                             128, 144, 2, 16, 3, 32, 0, 16, 85, 34, 2])
+            reject_image(data, address, 5, 224, "true", "CountImage")
+            zero = missing[:-3] + bytes([4, 11, 11])
+            reject_image(data, zero, 14, 2, "true", "CountImage")
             role = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
                                             "get_role_admin"], text=True)
             self.assertEqual(proof.count(role), 1)

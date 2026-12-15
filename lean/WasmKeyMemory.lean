@@ -89,7 +89,7 @@ theorem stores_run (imports : List Import) (l : Locals) (mem : Memory) (tail : O
     (valid : ∀ i ∈ is, l i < 2^64) :
     ∃ out, execute imports l (stores ptr is tail) [] mem = execute imports l tail [] out ∧
       slice out ptr is.length = is.map l ∧
-      ∀ j, j+8 ≤ ptr → load out j = load mem j := by
+      ∀ j, j < ptr → out j = mem j := by
   induction is generalizing ptr mem with
   | nil => exact ⟨mem,rfl,rfl,fun _ _ => rfl⟩
   | cons i is ih =>
@@ -98,10 +98,15 @@ theorem stores_run (imports : List Import) (l : Locals) (mem : Memory) (tail : O
     obtain ⟨out,eq,read,unchanged⟩ := ih (write mem ptr (l i)) (ptr+8) (by omega)
       (fun j hj => valid j (by simp [hj]))
     refine ⟨out,eq,?_,?_⟩
-    · rw [List.length_cons,slice,unchanged ptr (by omega),readback _ _ _ (valid i (by simp)),read]
+    · have keep : load out ptr = load (write mem ptr (l i)) ptr := by
+        unfold load
+        rw [show List.range 8 = [0,1,2,3,4,5,6,7] by decide]
+        simp only [List.foldr_cons,List.foldr_nil]
+        repeat' rw [unchanged _ (by omega)]
+      rw [List.length_cons,slice,keep,readback _ _ _ (valid i (by simp)),read]
       rfl
     · intro j hj
-      rw [unchanged j (by omega),before _ _ _ _ hj]
+      rw [unchanged j (by omega),outside _ _ _ _ (.inl hj)]
 
 theorem helper {imports : List Import} {idx : Nat} (link : imports[idx]? = some fromMemory)
     (l : Locals) (mem : Memory) (ptr n : Nat) (ok : ptr+8*n ≤ 65536)
@@ -109,7 +114,7 @@ theorem helper {imports : List Import} {idx : Nat} (link : imports[idx]? = some 
     ∃ out, execute imports l (stores ptr (List.range n) (invoke ptr n idx)) [] mem =
       .request fromMemory [WasmExpr.pack ptr,WasmExpr.pack n] out ∧
       slice out ptr n = (List.range n).map l ∧
-      ∀ j, j+8 ≤ ptr → load out j = load mem j := by
+      ∀ j, j < ptr → out j = mem j := by
   obtain ⟨out,eq,read,unchanged⟩ := stores_run imports l mem (invoke ptr n idx) ptr (List.range n)
     (by simpa using ok) (fun i hi => valid i (List.mem_range.mp hi))
   rw [call_step link] at eq
@@ -132,7 +137,7 @@ theorem checked {imports : List Import} {n ptr : Nat} {body : Body}
     ∃ out, execute imports l body.2 [] mem =
       .request fromMemory [WasmExpr.pack ptr,WasmExpr.pack n] out ∧
       slice out ptr n = (List.range n).map l ∧
-      ∀ j, j+8 ≤ ptr → load out j = load mem j := by
+      ∀ j, j < ptr → out j = mem j := by
   unfold check at accepted
   split at accepted
   · dsimp only at accepted

@@ -1024,6 +1024,7 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         let table = match (cell.ty.as_str(), f.output.as_str()) {
             ("Symbol", "Option<Symbol>") if cell.indices == ["Symbol"] => "CheckedRole",
             ("u32", "Option<u32>") if cell.indices == ["Address", "Symbol"] => "CheckedRank",
+            ("u32", "u32") if cell.indices == ["Symbol"] => "CheckedCount",
             _ => return None,
         };
         if !f.params.iter().map(|(_, ty)| ty).eq(cell.indices.iter())
@@ -1055,18 +1056,21 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
                 .collect::<Option<Vec<_>>>()?;
             Some(format!("[{}]", names.join(",")))
         };
+        let slot_indices = |slot: &Expr| {
+            if slot.kind() != Kind::Read || slot.op.strip_prefix('#')? != renew.name {
+                return None;
+            }
+            index(&slot.args)
+        };
         let read = |s: &Stmt, op| {
             let [e] = s.args.as_slice() else { return None };
             let [slot] = e.args.as_slice() else {
                 return None;
             };
-            if e.kind() != Kind::Builtin(op)
-                || slot.kind() != Kind::Read
-                || slot.op.strip_prefix('#')? != renew.name
-            {
+            if e.kind() != Kind::Builtin(op) {
                 return None;
             }
-            index(&slot.args)
+            slot_indices(slot)
         };
         let [i @ .., t, r] = renew.args.as_slice() else {
             return None;
@@ -1077,8 +1081,21 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             }
             e.op.parse::<u32>().ok()
         };
-        Some(format!(
-            "(⟨{},{},[{params}],{},{},{},{},{},{},{},{}⟩ : {table}.Entry)",
+        let (indices, default) = if f.output == "u32" {
+            let [e] = ret.args.as_slice() else {
+                return None;
+            };
+            let (Kind::Default, "@read_or", [slot, fallback]) =
+                (e.kind(), e.op.as_str(), e.args.as_slice())
+            else {
+                return None;
+            };
+            (slot_indices(slot)?, Some(word(fallback)?))
+        } else {
+            (read(ret, Op::Optional)?, None)
+        };
+        let entry = format!(
+            "⟨{},{},[{params}],{},{},{},{},{},{},{},{indices}⟩",
             quoted(name),
             f.view,
             quoted(&renew.name),
@@ -1088,8 +1105,11 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             index(i)?,
             word(t)?,
             word(r)?,
-            read(ret, Op::Optional)?
-        ))
+        );
+        Some(match default {
+            Some(n) => format!("(⟨{entry},{n}⟩ : {table}.Entry)"),
+            None => format!("({entry} : {table}.Entry)"),
+        })
     };
     let optional = || {
         let [ret] = f.body.as_slice() else {
