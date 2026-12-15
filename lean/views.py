@@ -108,6 +108,7 @@ def selected(checked):
             entries["set_identity_registry_storage"] = ("RegistryView", "@REGISTRY@")
         if "is_preset_completed" in public:
             entries["is_preset_completed"] = ("PresetView", "@PRESET@")
+            entries["mark_preset_completed"] = ("PresetMarkView", "@MARK@")
         if public & {"is_user_allowed", "get_time_transfer_limits"}:
             entries["on_created"] = ("CreatedView", "@HOOK@")
         if "on_created" in entries or public & {"is_country_allowed", "is_country_restricted"}:
@@ -138,7 +139,8 @@ def admin(soro, source, artifact, checked):
         for name in exports
     }
     for name, (view, marker) in exports.items():
-        if view in ("MintView", "RegistryView"):
+        if view in ("MintView", "RegistryView") or (
+                view == "PresetMarkView" and "set_identity_registry_storage" not in exports):
             bodies.append(Path("lean/ManagerGateView.lean.in").read_text()
                           .replace("@MODEL@", namespace)
                           .replace("@AUTH_FN@", "f_manager_auth" if view == "MintView" else "f_authorize"))
@@ -222,8 +224,9 @@ def admin(soro, source, artifact, checked):
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
-        + (" ManagerGateView.code RegistryView.table" if "set_identity_registry_storage" in exports else "")
-        + (" PresetView.table" if "is_preset_completed" in exports else "")
+        + (" ManagerGateView.code" if {"set_identity_registry_storage", "mark_preset_completed"} & exports.keys() else "")
+        + (" RegistryView.table" if "set_identity_registry_storage" in exports else "")
+        + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" AssetView.codes MintView.table ClawbackView.table SetAuthorizedView.table"
            " AssetAdminView.table AssetAdminView.code AssetInitView.table AssetInitView.code"
            if "set_authorized" in exports else "")
@@ -255,7 +258,7 @@ def admin(soro, source, artifact, checked):
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
-                      "import AssetInit", "import RegistryRuntime", "import PresetRead", "import SoroHost",
+                      "import AssetInit", "import PresetMark", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -280,7 +283,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "AddressFold", "ScopedBatch", "UnionTag", "TransferKind", "TransferMatch",
                  "TransferFields", "TransferCases", "TransferDispatch", "TransferHook",
                  "AssetCall", "AssetRuntime", "AssetAdmin", "AssetInit", "RegistryWrite", "RegistryRuntime",
-                 "PresetRead")
+                 "PresetRead", "PresetMark")
 
 
 def whole(soro, source, artifact):

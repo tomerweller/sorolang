@@ -289,6 +289,35 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
 }
 
 pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name == "mark_preset_completed" && !f.view && f.output == "void" {
+        let c = &ir.contract;
+        let cell = c.storage.get("finalized")?;
+        let (index, auth) = c
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "authorize")?;
+        if cell.indices != ["Address"]
+            || cell.ty != "Unit"
+            || auth.public
+            || auth.view
+            || auth.output != "void"
+        {
+            return None;
+        }
+        return Some(format!(
+            "(⟨(⟨({},{},{}),{},{}⟩ : PresetRead.Entry),({index},{},{},{}),{}⟩ : PresetMark.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            cell.class,
+            quoted(&cell.key),
+            quoted(&auth.name),
+            pairs(&auth.params),
+            body(&auth.body)?,
+            c.errors.get("UnauthorizedRole")?
+        ));
+    }
     if f.name == "is_preset_completed" && !f.view && f.output == "bool" {
         let cell = ir.contract.storage.get("finalized")?;
         if cell.indices != ["Address"] || cell.ty != "Unit" {

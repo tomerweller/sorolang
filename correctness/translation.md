@@ -393,6 +393,9 @@ probes `[PresetCompleted, token]` without decoding its value. On a hit,
 the decoded code reconstructs the key and renews the entry before returning
 the saved presence bit. Both constructions read the checked 15-byte
 symbol from memory. The key helper writes outside that literal.
+`mark_preset_completed` checks manager authorization, writes the unit
+value and emits `preset_completed` with the token and an empty data map.
+The decoded caller performs the write and event even on repeat calls.
 
 `set_identity_registry_storage` checks the operator’s manager membership
 and authorization before writing the registry address at `[Registry, token]`.

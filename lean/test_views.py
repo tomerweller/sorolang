@@ -410,11 +410,27 @@ example : {altered} ≠ ManagerSeeds.reviewed {args} {order} := by decide +kerne
                 check(f"""import ControllerWrite
 example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
 """)
-            for module in ("max_balance", "initial_lockup_period", "supply_limit"):
+            for module, gate, index in [("max_balance", 57, 22), ("initial_lockup_period", 57, 24),
+                                        ("supply_limit", 47, 14)]:
                 preset = Path(f"examples/openzeppelin/rwa/compliance_{module}.soro")
                 preset_file = root / f"preset-{module}.wasm"
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
+                mark = bytes([32, 1, 16, gate, 26, 66])
+                for pos, new in [(1, 0), (3, gate + 1), (17, 224), (22, 1), (26, 0),
+                                 (28, 2), (46, 144), (53, 1), (62, 1)]:
+                    reject_image(preset_bytes, mark, pos, new, "true", "PresetMark", str(index))
+                for pos in (10, 39):
+                    reject_image(preset_bytes, mark, pos, 152, "false", "PresetMark", str(index))
+                checked_mark = subprocess.check_output(
+                    [soro, "emit-lean", preset, "--checked-export", "mark_preset_completed"], text=True)
+                for old, new in [("PresetCompleted", "Other"), ("'manager'", "'executor'"),
+                                 ("'preset_completed'", "'wrong'"), ("@empty_map", "@other")]:
+                    wrong = checked_mark.replace(old, new)
+                    self.assertNotEqual(wrong, checked_mark)
+                    check(f"""import PresetMark
+example : {wrong} ≠ PresetMark.reviewed {index} := by decide +kernel
+""")
                 reject_image(preset_bytes, b"PresetCompleted", 0, ord("R"), "true", "PresetRead")
                 branch = bytes([34, 2, 167, 4, 64, 66])
                 for pos, new in [(-3, 2), (1, 1), (10, 144), (17, 224), (22, 1),
