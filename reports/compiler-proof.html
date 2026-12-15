@@ -49,14 +49,14 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-14T23:54Z">14 Dec 2026 · 23:54 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-15T00:10Z">15 Dec 2026 · 00:10 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>Coverage expansion paused.</strong> The audit reproduced two false positives. The next milestone is executing Counter’s decoded instructions and proving their effects. A successful replay alone does not establish semantic preservation.</p>
+<p class="lead"><strong>Coverage expansion paused.</strong> Lean checked the first composed Counter proof locally. The proof starts at a reified typed source table, runs the decoded instructions and compares the result, state and attempted trace. Full validation is underway.</p>
 <div class="score">
 <article class="card"><h3>Post-fix artifact replays</h3><strong>30 <span>/ 125</span></strong><meter min="0" max="125" value="30">30 of 125</meter>
 <p>30 identical artifacts uploaded and replayed. No losses or additions against <code>9adf53b</code>. 95 unsupported.</p></article>
 <article class="card"><h3>End-to-end evidence</h3><strong>0 <span>/ 125 credited</span></strong>
-<p>Requires separate checked-IR correspondence and decoded execution for all exports, including failure paths. Existing arithmetic, control and loop lemmas remain useful.</p></article>
+<p>Counter awaits full validation. Its source table and both exports of the deployer child have separate source correspondence proofs. The child still needs decoded execution.</p></article>
 <article class="card"><h3>Named operations</h3><strong>45 <span>/ 109</span></strong><meter min="0" max="109" value="45">45 of 109</meter>
 <p>Inventory of selected supported forms only. This does not measure execution proofs.</p></article>
 </div>
@@ -122,7 +122,7 @@ cat target/verification/translation.json</pre>
 <article class="card"><span class="tag work">In the workspace</span>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
-<p id="next"><strong>Counter execution in progress.</strong> At <code>9adf53b</code> replay accepted an unresolved unused import and a malformed specification. Both are rejected after #83. The pinned host checks upload on ledger 30; protocol 28 also requires zero imports. Governor subcall work is parked at <code>e2cbcab</code>.</p>
+<p id="next"><strong>Counter:</strong> the 276-byte artifact passed decoded execution; a changed TTL threshold failed. The general storage theorem handles successful writes, overflow, write and renewal failures, and rollback. The host assumes a stable typed read and adequate resources. Faithful extraction of the checked IR and production VM correspondence remain assumptions.</p>
 </article></div>
 </section>
 <section id="coverage">
@@ -170,6 +170,7 @@ cat target/verification/translation.json</pre>
 <section id="plan">
 <div class="row"><h2>Detailed plan</h2><button id="expand">Expand all</button></div>
 <h3>Required gates before expanding coverage</h3>
+<p>Audit fixes and evidence reporting are in draft PRs #83 and #82. Governor subcall work is parked at <code>e2cbcab</code>.</p>
 <ol><li>Reject both audit mutations with rebound bytes and digest. Recheck original uploads and report losses.</li>
 <li>Separate identity, structural replay, logical agreement and decoded execution in every report.</li>
 <li>Counter: link decoding to reusable execution and host transitions. Check success, overflow, write and TTL failures, attempted observations, committed state, rollback and termination.</li>
