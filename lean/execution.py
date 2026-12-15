@@ -125,6 +125,13 @@ def flags(soro, source, artifact):
                    ["FlagAgreement"], "FlagArtifact.lean.in")
 
 
+def guarded(soro, source, artifact):
+    return effects(soro, source, artifact,
+                   ["WasmIncrement", "WasmStorage", "WasmLimit", "WasmGuard", "WasmTracked"],
+                   ["CheckedBytes", "CheckedAddress", "CheckedGuard", "GuardSource", "GuardAgreement"],
+                   "GuardArtifact.lean.in")
+
+
 def indexed(soro, source, artifact):
     return effects(soro, source, artifact,
                    ["WasmFrames", "WasmScale", "WasmAuthRequests", "WasmIndexed"],
@@ -214,6 +221,7 @@ if __name__ == "__main__":
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
                          ("math", "math/math"), ("pause", "pause/pause"),
                          ("owner", "upgrade/old_contract"), ("migration", "upgrade/new_contract"),
+                         ("guarded", "increment_with_pause/increment_with_pause"),
                          ("word-dispatch", "cross_contract/contract_b"), ("indexed", "tallies/tallies"),
                          ("auth", "deep_contract_auth/c"), ("dispatch", "deep_contract_auth/b"),
                          ("hello", "hello_world/hello_world"), ("logging", "logging/logging")):

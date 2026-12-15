@@ -228,6 +228,18 @@ fn indexed_composition_preserves_missing_default() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn guarded_increment_preserves_child_method() {
+    reject_composition_change(
+        "examples/increment_with_pause/increment_with_pause.soro",
+        "lean/execution.py",
+        "--guarded",
+        "paused()",
+        "halted()",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

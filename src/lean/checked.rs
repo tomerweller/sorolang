@@ -563,6 +563,94 @@ fn indexed_table(ir: &Typed) -> Option<String> {
     ))
 }
 
+fn guard(ir: &Typed, s: &Stmt) -> Option<String> {
+    let [not] = s.args.as_slice() else {
+        return None;
+    };
+    let [call] = not.args.as_slice() else {
+        return None;
+    };
+    let [receiver] = call.args.as_slice() else {
+        return None;
+    };
+    let [slot] = receiver.args.as_slice() else {
+        return None;
+    };
+    if s.op != "check"
+        || not.op != "!"
+        || call.kind() != Kind::Call
+        || ir.contract.interfaces.get(&call.op)?.output != "bool"
+        || receiver.kind() != Kind::Require
+        || receiver.op != "trap"
+        || receiver.ty().as_str() != "Address"
+    {
+        return None;
+    }
+    Some(format!(
+        "⟨{},{},{}⟩",
+        read_slot(slot)?,
+        quoted(&call.op),
+        ir.contract.errors.get(&s.name)?
+    ))
+}
+
+fn guarded_table(ir: &Typed) -> Option<String> {
+    let mut addresses = vec![];
+    let mut words = vec![];
+    for (name, c) in &ir.contract.storage {
+        if !c.indices.is_empty() || !(0..=2).contains(&c.class) {
+            return None;
+        }
+        let fields = format!("{},{},{}", quoted(name), c.class, quoted(&c.key));
+        match c.ty.as_str() {
+            "Address" => addresses.push(format!("⟨{fields},.address⟩")),
+            "u32" => words.push(format!("⟨{fields},false⟩")),
+            _ => return None,
+        }
+    }
+    let mut entries = vec![];
+    for f in &ir.contract.functions {
+        if !f.public || f.imported {
+            return None;
+        }
+        let name = quoted(&f.name);
+        let view = f.view;
+        entries.push(match (f.params.as_slice(), f.output.as_str()) {
+            ([(arg, ty)], "void") if ty == "Address" => {
+                let body = f
+                    .body
+                    .iter()
+                    .map(address_statement)
+                    .collect::<Option<Vec<_>>>()?
+                    .join(",");
+                format!("⟨{name},{view},.address {} [{body}]⟩", quoted(arg))
+            }
+            ([], "u32") => {
+                let mut rest = f.body.as_slice();
+                let mut guards = vec![];
+                while let Some((s, tail)) = rest.split_first() {
+                    let Some(g) = guard(ir, s) else { break };
+                    guards.push(g);
+                    rest = tail;
+                }
+                let body = rest
+                    .iter()
+                    .map(|s| stmt(ir, s))
+                    .collect::<Option<Vec<_>>>()?
+                    .join(",");
+                format!("⟨{name},{view},.word [{}] [{body}]⟩", guards.join(","))
+            }
+            _ => return None,
+        });
+    }
+    Some(format!(
+        "(⟨[{}],[{}],[{}]⟩ : CheckedGuard.Program)",
+        addresses.join(","),
+        words.join(","),
+        entries.join(",")
+    ))
+}
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
         .or_else(|| byte_table(ir))
@@ -570,5 +658,6 @@ pub fn emit(ir: &Typed) -> crate::Result<String> {
         .or_else(|| word_call(ir))
         .or_else(|| address_table(ir))
         .or_else(|| indexed_table(ir))
+        .or_else(|| guarded_table(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }

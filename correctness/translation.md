@@ -291,6 +291,26 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Guarded increments
+
+`python3 lean/execution.py --guarded FILE.wasm` checks both exports of
+`increment_with_pause`. `CheckedGuard` combines the address evaluator,
+an ordered list of boolean child calls and the numeric statement evaluator.
+The decoded execution proof follows the required `PAUSE` read, calls
+`paused` with an empty argument vector and checks the boolean result.
+A true response requests contract error 1. Only a false response reaches
+Counter's read, checked increment, write and lifetime extension.
+
+The per-import laws require related address handles, stable typed reads,
+successful empty-vector creation and a logical child hook matching the
+ordinary call, including failures. The contract-error import must abort;
+writes and lifetime extensions must match the logical host. No particular
+implementation of the child is assumed. `playTracked` labels an unreachable
+trap using the host request history: a missing guard is a logical trap,
+while overflow after a typed count read is an arithmetic failure. WASM
+itself does not distinguish those labels. `constant_trap` proves that
+using a fixed label recovers the ordinary request interpreter.
+
 ### Address-indexed counters
 
 `python3 lean/execution.py --indexed FILE.wasm` checks both exports of

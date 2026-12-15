@@ -41,6 +41,10 @@ class Evidence:
 
 
 CLAIMS = {
+    "increment_with_pause/increment_with_pause": Evidence(execution.guarded,
+        "GuardAgreement.init_ok GuardAgreement.increment_ok",
+        "GuardSource.constructor GuardSource.increment",
+        "GuardArtifact.registration GuardArtifact.update", True),
     "tallies/tallies": Evidence(execution.indexed,
         "IndexedAgreement.getter_ok IndexedAgreement.increment_ok",
         "IndexedSource.total_source IndexedSource.increment_source",
