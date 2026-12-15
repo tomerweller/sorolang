@@ -41,6 +41,10 @@ class Evidence:
 
 
 CLAIMS = {
+    "upgrade/old_contract": Evidence(execution.owner,
+        "OwnerAgreement.init_ok WasmOwner.constant OwnerAgreement.upgrade_ok",
+        "OwnerAgreement.init_source OwnerAgreement.version_source OwnerAgreement.upgrade_source",
+        "OwnerArtifact.registration OwnerArtifact.getter OwnerArtifact.replacement", True),
     "cross_contract/contract_b": Evidence(execution.word_dispatch, "WasmWordDispatch.agreement",
                                           "WordCallAgreement.agrees", "WordCallArtifact.composed", True),
     "hello_world/hello_world": Evidence(execution.memory, "TextAgreement.execution",

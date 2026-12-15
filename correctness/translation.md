@@ -291,6 +291,25 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Owner-authorized upgrades
+
+`python3 lean/execution.py --owner FILE.wasm` checks all three exports of
+`upgrade/old_contract`. `CheckedAddress` resolves named address cells and
+local bindings, executes effects in order and returns a word or unit.
+The checked table fixes the instance key, the version constant and the
+authorization before the upgrade request. The decoded execution proof
+checks these on the same module, including the hash length check, the
+missing-owner trap and the address tag check. Termination covers every
+reply to each request. Composition assumes a 32-byte hash.
+
+The host laws assume related address and byte handles, successful vector
+construction and a stable typed read across presence and fetch. The
+presence operation performs the logical read; the fetch returns its
+cached address. Writes, authorization in the current scope and code
+replacement must have the effects and failures of their logical host
+operations. The proof covers the request to install the hash, not the
+behavior of the subsequently installed program.
+
 ### Calls returning a word
 
 `python3 lean/execution.py --word-dispatch FILE.wasm` checks

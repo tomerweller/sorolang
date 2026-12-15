@@ -192,6 +192,18 @@ fn word_dispatch_preserves_argument_order() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn upgrade_composition_requires_authorization_before_install() {
+    reject_composition_change(
+        "examples/upgrade/old_contract.soro",
+        "lean/execution.py",
+        "--owner",
+        "auth admin\n        host::upgrade(new_wasm_hash)",
+        "host::upgrade(new_wasm_hash)\n        auth admin",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

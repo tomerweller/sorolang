@@ -385,10 +385,84 @@ fn word_call(ir: &Typed) -> Option<String> {
     ))
 }
 
+fn address_statement(s: &Stmt) -> Option<String> {
+    let [x] = s.args.as_slice() else { return None };
+    let var = |e: &Expr, ty: &str| {
+        (e.kind() == Kind::Value && e.args.is_empty() && e.ty().as_str() == ty)
+            .then(|| quoted(&e.op))
+    };
+    let name = quoted(&s.name);
+    Some(match s.op.as_str() {
+        "let" if x.kind() == Kind::Require && x.op == "trap" && x.ty().as_str() == "Address" => {
+            let [slot] = x.args.as_slice() else {
+                return None;
+            };
+            format!(".bindRequired {name} {}", read_slot(slot)?)
+        }
+        "write" => format!(".write {name} {}", var(x, "Address")?),
+        "auth" if s.name != "scoped" => format!(".auth {}", var(x, "Address")?),
+        "do" | "discard" if x.kind() == Kind::Builtin(crate::ir::Op::Upgrade) => {
+            let [hash] = x.args.as_slice() else {
+                return None;
+            };
+            format!(".upgrade {}", var(hash, "Bytes32")?)
+        }
+        "return" if x.kind() == Kind::Value && x.ty().as_str() == "u32" => {
+            format!(".ret {}", x.op.parse::<u32>().ok()?)
+        }
+        _ => return None,
+    })
+}
+
+fn address_table(ir: &Typed) -> Option<String> {
+    let mut cells = vec![];
+    for (name, c) in &ir.contract.storage {
+        if !c.indices.is_empty() || c.ty != "Address" || !(0..=2).contains(&c.class) {
+            return None;
+        }
+        cells.push(format!(
+            "⟨{},{},{},.address⟩",
+            quoted(name),
+            c.class,
+            quoted(&c.key)
+        ));
+    }
+    let mut exports = vec![];
+    for f in &ir.contract.functions {
+        if !f.public || f.imported || !matches!(f.output.as_str(), "void" | "u32") {
+            return None;
+        }
+        let params = f
+            .params
+            .iter()
+            .map(|(name, t)| Some(format!("({}, {})", quoted(name), byte_type(t)?)))
+            .collect::<Option<Vec<_>>>()?
+            .join(",");
+        let body = f
+            .body
+            .iter()
+            .map(address_statement)
+            .collect::<Option<Vec<_>>>()?
+            .join(",");
+        exports.push(format!(
+            "⟨{},{},[{params}],{},[{body}]⟩",
+            quoted(&f.name),
+            f.view,
+            f.output == "u32"
+        ));
+    }
+    Some(format!(
+        "(⟨[{}],[{}]⟩ : CheckedAddress.Program)",
+        cells.join(","),
+        exports.join(",")
+    ))
+}
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
         .or_else(|| byte_table(ir))
         .or_else(|| text_table(ir))
         .or_else(|| word_call(ir))
+        .or_else(|| address_table(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }
