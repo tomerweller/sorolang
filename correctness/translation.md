@@ -431,6 +431,37 @@ compares the stateful computations for two 32-byte inputs and any argument
 vector. `DeployArtifact.terminates` covers arbitrary request replies,
 including malformed results, independently of host termination.
 
+### Modular account registration and two-pass delegation
+
+`python3 lean/execution.py --delegates FILE.wasm` checks both exports of
+`modular_account`. `CheckedAddressFold` resolves named address vectors,
+unit accumulators, callbacks and errors in the projected checked IR. The
+second fold can use the `verified` binding only after the first succeeds.
+`DelegateArtifact` checks the reviewed table and decodes the exact module
+and metadata. The execution proof uses `WasmExecution.frames` for all
+three private callbacks and for the transition between the two loops.
+
+* `__constructor` stores unit at each persistent `['Signer', address]`
+  key in input order, including duplicates.
+* `__check_auth` fetches the delegated signers. An empty list raises
+  `InsufficientDelegates` (2). The first pass checks membership and raises
+  `UnknownDelegate` (1) on a miss. Only after every check succeeds does
+  the second pass request delegation in the original order.
+
+`AddressFrames.walk` tracks the packed cursor, unit accumulator and live
+vector across local calls. For `n < 2^32` addresses, `23*n + 29` units of
+interpreter fuel suffice for registration and `46*n + 62` for authentication.
+These bounds assume the host returns the designated vector and its true
+length. `DelegateAgreement.count_ok` proves that substituting the known
+length for repeated count requests preserves the stateful computation.
+
+`DelegateAgreement.Laws` assumes typed object handles, pure vector operations,
+stable indexed reads, and storage, rejection and delegation imports matching
+their logical operations. Authentication requires a 32-byte payload and
+unit signature. Its theorem compares the result and full state before
+rollback, including attempted effects on failure. The host supplies the
+signer list and enforces delegation policy.
+
 ### One-of-N signer registration and authentication
 
 `python3 lean/execution.py --signers FILE.wasm` checks both exports of

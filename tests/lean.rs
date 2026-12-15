@@ -348,6 +348,18 @@ fn signer_membership_uses_the_verification_key() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn modular_account_validates_all_members_before_delegating() {
+    reject_composition_change(
+        "examples/modular_account/modular_account.soro",
+        "lean/execution.py",
+        "--delegates",
+        "unit, verify)\n        _ = fold(signers, verified, delegate)",
+        "unit, delegate)\n        _ = fold(signers, verified, verify)",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

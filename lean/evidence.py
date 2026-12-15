@@ -41,6 +41,10 @@ class Evidence:
 
 
 CLAIMS = {
+    "modular_account/modular_account": Evidence(execution.delegates,
+        "DelegateAgreement.init_ok DelegateAgreement.auth_ok DelegateArtifact.finishes",
+        "DelegateSource.constructor DelegateSource.authentication",
+        "DelegateArtifact.constructor DelegateArtifact.authentication", True),
     "multisig_1_of_n_account/multisig_1_of_n_account": Evidence(execution.signers,
         "SignerAgreement.init_ok SignerAgreement.auth_ok SignerArtifact.finishes",
         "SignerSource.constructor SignerSource.auth",

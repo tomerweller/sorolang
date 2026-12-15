@@ -162,6 +162,12 @@ def deploy(soro, source, artifact):
                    "DeployArtifact.lean.in", "CheckedBytes")
 
 
+def delegates(soro, source, artifact):
+    return effects(soro, source, artifact,
+                   ["WasmFrames", "WasmKeyFold", "WasmVectorFold", "WasmDelegates", "AddressFrames"],
+                   ["DelegateSource", "DelegateAgreement"], "DelegateArtifact.lean.in", "CheckedAddressFold")
+
+
 def signers(soro, source, artifact):
     return effects(soro, source, artifact,
                    ["WasmFrames", "WasmKeyFold", "WasmVectorFold", "WasmDelegates",
@@ -281,6 +287,7 @@ if __name__ == "__main__":
                          ("upgrader", "openzeppelin/upgradeable/upgrader"),
                          ("key-fold", "openzeppelin/multisig_smart_account/ed25519_verifier"),
                          ("signers", "multisig_1_of_n_account/multisig_1_of_n_account"),
+                         ("delegates", "modular_account/modular_account"),
                          ("records", "records/records"),
                          ("pair", "custom_types/custom_types"), ("byte-sum", "eth_abi/eth_abi"),
                          ("guarded", "increment_with_pause/increment_with_pause"),
