@@ -395,6 +395,16 @@ caller constructs the key again and requests renewal before returning
 the saved presence bit. The helper proof checks all three memory writes
 and preservation of the literal between calls. A miss skips renewal.
 
+CountryAllow and CountryRestrict authorize the manager before changing
+membership. Single changes construct a singleton vector. Both entry
+forms execute the same private fold, with a packed index and a length
+below `2^32`. The loop proof covers empty vectors and repeated values,
+and checks the `u32` tag on every fetched element. It assumes the host
+returns the vector's length and elements in order. Each callback runs
+the decoded membership query without replacing the caller's scope.
+It writes or deletes the key and emits the country event only when
+membership changes. A repeated addition can still renew a present key.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

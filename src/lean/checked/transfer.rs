@@ -163,10 +163,21 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
             body(&f.body)?
         ));
     }
-    if matches!(
-        f.name.as_str(),
-        "allow" | "disallow" | "allow_user" | "disallow_user"
-    ) && !f.view
+    let country = match f.name.as_str() {
+        "add_allowed_country" | "batch_allow_countries" => Some(("allow", "add")),
+        "remove_allowed_country" | "batch_disallow_countries" => Some(("disallow", "drop_allowed")),
+        "add_country_restriction" | "batch_restrict_countries" => Some(("restrict", "block")),
+        "remove_country_restriction" | "batch_unrestrict_countries" => {
+            Some(("unrestrict", "unblock"))
+        }
+        _ => None,
+    };
+    if (country.is_some()
+        || matches!(
+            f.name.as_str(),
+            "allow" | "disallow" | "allow_user" | "disallow_user"
+        ))
+        && !f.view
         && f.output == "void"
     {
         let c = &ir.contract;
@@ -186,6 +197,20 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
                 body(&g.body)?
             ))
         };
+        if let Some((operation, effect)) = country {
+            return Some(format!(
+                "(⟨({},{},{}),{},{},{},{},{},{}⟩ : CountryChange.Entry)",
+                quoted(&f.name),
+                pairs(&f.params),
+                body(&f.body)?,
+                local("authorize", "void")?,
+                local(&format!("$countries_{operation}"), "void")?,
+                local(&format!("$countries_{operation}_one"), "Address")?,
+                local(&format!("$countries_{effect}"), "void")?,
+                pairs(c.records.get("CountryChange")?),
+                c.errors.get("UnauthorizedRole")?
+            ));
+        }
         if f.name.ends_with("_user") {
             let cell = c.storage.get("allowed")?;
             if cell.ty != "Unit" || cell.indices != ["Address", "Address"] {

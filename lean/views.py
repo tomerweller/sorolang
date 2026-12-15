@@ -109,6 +109,14 @@ def selected(checked):
         for query in ("is_country_allowed", "is_country_restricted"):
             if query in public:
                 entries[query] = ("CountryView", "@COUNTRY@")
+                restricted = query == "is_country_restricted"
+                changes = (["add_country_restriction", "remove_country_restriction",
+                            "batch_restrict_countries", "batch_unrestrict_countries"] if restricted else
+                           ["add_allowed_country", "remove_allowed_country",
+                            "batch_allow_countries", "batch_disallow_countries"])
+                for method in changes:
+                    if method in public:
+                        entries[method] = (method.title().replace("_", "") + "View", "@COUNTRY_CHANGE@")
         if "is_preset_completed" in public:
             entries["is_preset_completed"] = ("PresetView", "@PRESET@")
             entries["mark_preset_completed"] = ("PresetMarkView", "@MARK@")
@@ -194,6 +202,26 @@ def admin(soro, source, artifact, checked):
                         .replace("@VIEW@", view).replace("@FN@", name)
                         .replace("@ADD@", str(adding).lower())
                         .replace("@EFFECT@", "add" if adding else "erase_listing"))
+        elif marker == "@COUNTRY_CHANGE@":
+            restricted = "restrict" in name
+            batch = name.startswith("batch_")
+            add = name.startswith(("add_", "batch_allow_", "batch_restrict_"))
+            op = ("restrict" if add else "unrestrict") if restricted else ("allow" if add else "disallow")
+            effect = ("block" if add else "unblock") if restricted else ("add" if add else "drop_allowed")
+            template = (Path("lean/CountryChangeView.lean.in").read_text()
+                        .replace("@VIEW@", view).replace("@FN@", name)
+                        .replace("@FIELD@", "restricted" if restricted else "allowed")
+                        .replace("@OP@", op).replace("@EFFECT@", effect)
+                        .replace("@MODE@", f"⟨{restricted},{add},{batch}⟩".lower())
+                        .replace("@TYPE@", "List U" if batch else "U")
+                        .replace("@LIST@", "ns" if batch else "[ns]")
+                        .replace("@WORD@", "v" if batch else "pack ns.val")
+                        .replace("@V@", "v" if batch else "_v")
+                        .replace("@ARG@", "(values ns)" if batch else "ns.val")
+                        .replace("@VAL@", '.vector ((values ns).map (.number "u32" ·))'
+                                 if batch else '.number "u32" ns.val')
+                        .replace("@CHECK@", "" if batch else "  have fit := fits ns\n")
+                        .replace("@FIT@", "" if batch else ",fit"))
         elif marker == "@COUNTRY@":
             template = (Path("lean/CountryView.lean.in").read_text()
                         .replace("@FN@", name).replace("@FIELD@", name.removeprefix("is_country_"))
@@ -255,6 +283,7 @@ def admin(soro, source, artifact, checked):
         + (" ManagerGateView.code" if {"set_identity_registry_storage", "mark_preset_completed"} & exports.keys() else "")
         + (" RegistryView.table" if "set_identity_registry_storage" in exports else "")
         + (" CountryView.table" if {"is_country_allowed", "is_country_restricted"} & exports.keys() else "")
+        + "".join(f" {view}.table" for view, marker in exports.values() if marker == "@COUNTRY_CHANGE@")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
            " SupplyWriteView.table SupplyWriteView.code SupplyPresetView.table SupplyPresetView.code"
@@ -292,7 +321,7 @@ def admin(soro, source, artifact, checked):
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
-                      "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRead", "import SoroHost",
+                      "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -320,7 +349,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "PresetRead", "PresetMark", "EmptyTransfer", "SignedLimbs", "SupplyRead",
                  "Nonnegative", "SupplyEffect", "SupplyWrite", "SupplyRuntime",
                  "SupplyPreset", "SupplyPresetRuntime", "SupplyLimbs", "SupplyHook",
-                 "SupplyHookFrames", "SupplyNumbers", "SupplyHookRuntime", "CountryRead")
+                  "SupplyHookFrames", "SupplyNumbers", "SupplyHookRuntime", "CountryRead",
+                  "CountryFold", "CountryChange", "CountryFrames", "CountryRuntime")
 
 
 def whole(soro, source, artifact):

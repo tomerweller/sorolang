@@ -591,6 +591,47 @@ example : {wrong} ≠ PresetRead.reviewed := by decide +kernel
                         check(f"""import CountryRead
 example : {wrong} ≠ CountryRead.reviewed {flag} := by decide +kernel
 """)
+                    for add in (True, False):
+                        delta = int(not add)
+                        op = ("restrict" if restricted else "allow") if add else (
+                            "unrestrict" if restricted else "disallow")
+                        callback = bytes([32, 0, 32, 1, 16, 40 + int(restricted), 80 if add else 167])
+                        loop = bytes.fromhex("20 02 20 04 10 10 22 06 a7 41 04 47 04 40 00 0b 20 06 20 04 10")
+                        loop += bytes([44 + delta])
+                        store = bytes.fromhex("20 00 20 01 10 50") + (
+                            bytes.fromhex("42 02 42 01 10 07") if add else bytes.fromhex("42 01 10 0e"))
+                        for batch in (False, True):
+                            mode = f"⟨{restricted},{add},{batch}⟩".lower()
+                            args = f"{mode} 2 {22+delta} {20+delta} {18+delta}"
+                            def reject(needle, pos, new):
+                                reject_image(registry_bytes, needle, pos, new, "true", "CountryChange", args, mode)
+                            main = bytes.fromhex("20 02 10 1a 1a 20 00") + (
+                                bytes.fromhex("20 01") if batch else bytes.fromhex("10 00 20 01 10 01"))
+                            main += bytes([16, 46 + delta])
+                            reject(main, 1, 0)
+                            reject(main, len(main)-1, 47 - delta)
+                            if batch:
+                                for pos, new in [(3, 3), (10, 5), (17, 4), (21, 45-delta), (31, 17)]:
+                                    reject(loop, pos, new)
+                                reject(callback, 6, 167 if add else 80)
+                                reject(callback, 14, 43-delta)
+                                event = store + bytes.fromhex("1a 10 00 42")
+                                reject(event, 7, 3)
+                                reject(event, len(store)+22, 1)
+                            else:
+                                reject(main, 10, 0)
+                            fn = (f"batch_{op}_countries" if batch else
+                                  ("add_" if add else "remove_") +
+                                  ("country_restriction" if restricted else "allowed_country"))
+                            original = subprocess.check_output(
+                                [soro, "emit-lean", registry, "--checked-export", fn], text=True)
+                            for old in ["@authorize", "@fold", f"@is_country_{field}", "@CountryChange",
+                                        "@vec" if not batch else "Vec<u32>"]:
+                                wrong = original.replace(old, "other", 1)
+                                self.assertNotEqual(wrong, original)
+                                check(f"""import CountryChange
+example : {wrong} ≠ CountryChange.reviewed {args} := by decide +kernel
+""")
                 idx = "(some 15)" if module.startswith("country") else "none"
                 args = f"{gate} {idx}"
                 store = bytes.fromhex("42 8e fc f7 9c ee e5 aa 3b 20 00 10") + bytes([pair, 32, 1, 66, 1, 16, put])
