@@ -56,6 +56,44 @@ fn pairs(xs: &[(String, String)]) -> String {
 }
 
 pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if matches!(f.name.as_str(), "allow" | "disallow") && !f.view && f.output == "void" {
+        let c = &ir.contract;
+        let local = |name: &str| {
+            let (j, g) = c
+                .functions
+                .iter()
+                .enumerate()
+                .find(|(_, g)| g.name == name)?;
+            if g.public || g.view || g.output != "void" {
+                return None;
+            }
+            Some(format!(
+                "({j},{},{},{})",
+                quoted(&g.name),
+                pairs(&g.params),
+                body(&g.body)?
+            ))
+        };
+        let cell = c.storage.get("listed")?;
+        if cell.ty != "Unit" || cell.indices != ["Address"] {
+            return None;
+        }
+        return Some(format!(
+            "(⟨({},{},{}),{},{},{},{},{}⟩ : ListedWrite.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            local("authorize")?,
+            local(if f.name == "allow" {
+                "add"
+            } else {
+                "erase_listing"
+            })?,
+            cell.class,
+            quoted(&cell.key),
+            c.errors.get("UnauthorizedRole")?
+        ));
+    }
     if !matches!(f.name.as_str(), "allowed" | "is_authorized") || f.view || f.output != "bool" {
         return None;
     }

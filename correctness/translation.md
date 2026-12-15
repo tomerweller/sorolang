@@ -402,6 +402,16 @@ program. The host laws relate the memory slice to a vector handle, the
 presence result to the storage observation and the extension to the
 logical lease operation. Neither caller reads memory after its final call.
 
+The `allow` and `disallow` proofs check the private `authorize` body
+and its call to the decoded `has_role` export with the `manager` symbol.
+Only successfully read ranks must fit `u32`. A missing role raises
+`UnauthorizedRole` (2000); operator authorization precedes the presence
+test even for a no-op. Only a membership change writes or deletes the
+persistent unit value and then emits the corresponding account event
+with an empty map. The decoded topic bytes must lie below the pair
+helper's scratch region. Host laws relate vector, map and symbol handles
+to these values and preserve the order of storage and event effects.
+
 ### Empty account hooks
 
 The empty-body proof applies to `on_created` and `on_destroyed` in the

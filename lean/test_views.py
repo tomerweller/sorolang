@@ -265,7 +265,7 @@ example : CheckedRank.checked (m := Option) none (some (-1)) = none := rfl
 example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
 """)
 
-            def reject_image(original, needle, pos, new, decoded, image="RankImage", args=""):
+            def reject_image(original, needle, pos, new, decoded, image="RankImage", args="", mode=""):
                 self.assertEqual(original.count(needle), 1)
                 damaged = bytearray(original)
                 offset = original.index(needle) + pos
@@ -282,7 +282,7 @@ set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000
 def candidate := {image}.decode {args} {list(damaged)} {list(spec)}
 example : candidate.isSome = {decoded} := by decide +kernel
-example : candidate.any {image}.accepts = false := by decide +kernel
+example : candidate.any ({image}.accepts {mode}) = false := by decide +kernel
 """)
 
             missing = bytes([66, 131, 128, 128, 128, 224, 49, 16, 1, 0, 11, 33, 3])
@@ -653,6 +653,24 @@ example : {code} ≠ CheckedMember.reviewed := by decide +kernel
                                (17, 1), (51, 1), (53, 26)]:
                 reject_image(inline.read_bytes(), probe, pos, value, "true", "ListedRead", "4")
             policy = Path("examples/openzeppelin/confidential/allowlist_policy.soro")
+            guard = bytes([16, 58, 34, 2, 66, 1, 16, 7, 80])
+            for mode, index, label, mutations in [
+                ("true", 0, b"user_allowed", [(-131, 1), (-103, 4), (-12, 31), (8, 167), (14, 23)]),
+                ("false", 1, b"user_disallowed", [(-83, 2), (-52, 4), (53, 0), (75, 80), (81, 22)]),
+            ]:
+                args = f"{mode} 8 {index}"
+                for pos, value in mutations:
+                    reject_image(inline.read_bytes(), guard, pos, value, "true", "ListedWrite", args, mode)
+                reject_image(inline.read_bytes(), label, 0, 120, "false", "ListedWrite", args, mode)
+                fn = "allow" if mode == "true" else "disallow"
+                projection = subprocess.check_output(
+                    [soro, "emit-lean", policy, "--checked-export", fn], text=True)
+                for old in ["'manager'", label.decode()]:
+                    altered = projection.replace(old, "other")
+                    self.assertNotEqual(projection, altered)
+                    check(f"""import ListedWrite
+example : {altered} ≠ ListedWrite.reviewed {args} := by decide +kernel
+""")
             for fn, old, new, expected in [
                 ("allowed", "518400", "518401", "ListedRead.reviewed 4"),
                 ("is_authorized", '"@allowed"', '"@renew"', "ListedRead.wrapper"),

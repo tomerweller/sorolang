@@ -81,6 +81,8 @@ def selected(checked):
     if {"allowed", "is_authorized"} <= public:
         entries["allowed"] = ("ListedView", "@LISTED@")
         entries["is_authorized"] = ("PolicyView", "@POLICY@")
+        entries["allow"] = ("AllowView", "@CHANGE@")
+        entries["disallow"] = ("DisallowView", "@CHANGE@")
     if {"name", "get_compliance_address"} <= public:
         entries["name"] = ("LiteralView", "@LITERAL@")
         entries["get_compliance_address"] = ("ControllerView", "@CONTROLLER@")
@@ -112,7 +114,13 @@ def admin(soro, source, artifact, checked):
         for name in exports
     }
     for name, (view, marker) in exports.items():
-        if marker == "@HOOK@":
+        if marker == "@CHANGE@":
+            adding = name == "allow"
+            template = (Path("lean/ListedWriteView.lean.in").read_text()
+                        .replace("@VIEW@", view).replace("@FN@", name)
+                        .replace("@ADD@", str(adding).lower())
+                        .replace("@EFFECT@", "add" if adding else "erase_listing"))
+        elif marker == "@HOOK@":
             template = (Path("lean/EmptyHookView.lean.in").read_text()
                         .replace("@VIEW@", view).replace("@FN@", name))
         else:
@@ -147,7 +155,8 @@ def admin(soro, source, artifact, checked):
         + (" ControllerView.table ControllerView.code ControllerWriteView.table ControllerWriteView.code"
            if "get_compliance_address" in exports else "")
         + (" CreatedView.table" if "on_created" in exports else "")
-        + (" ListedView.table PolicyView.table" if "allowed" in exports else "")
+        + (" ListedView.table PolicyView.table AllowView.table DisallowView.table AllowView.error"
+           if "allowed" in exports else "")
         + (" DestroyedView.table" if "on_destroyed" in exports else "")
         + (" ScoreView.table ScoreView.fields ScoreView.nested MigrationView.table"
            if "get_score" in exports and "__constructor" not in exports else "")
@@ -161,7 +170,7 @@ def admin(soro, source, artifact, checked):
                       "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
-                      "import ListedRead", "import SoroHost", model, *bodies, audit])
+                      "import ListedRuntime", "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -178,7 +187,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
                  "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime",
                  "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport", "RenewRequired",
-                 "EmptyHook", "ControllerWrite", "ListedRead")
+                 "EmptyHook", "ControllerWrite", "ListedRead", "ListedWrite", "ListedRuntime")
 
 
 def whole(soro, source, artifact):
