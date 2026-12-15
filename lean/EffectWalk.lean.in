@@ -1,0 +1,26 @@
+abbrev Action (α : Type) := Unit → α → Int → SoroM Unit
+
+def walk (f : Action α) : List α → Nat → Unit → SoroM Unit
+  | [],_,v => pure v
+  | x::xs,i,v => do
+    let next ← f v x i
+    walk f xs (i+1) next
+
+theorem walk_eq (f : Action α) (xs : List α) (i : Nat) (v : Unit) :
+    walk f xs i v = (xs.zipIdx i).foldlM (fun a p => f a p.1 p.2) v := by
+  induction xs generalizing i v with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [walk,List.zipIdx_cons,List.foldlM_cons]
+    exact congrArg (fun k => f v x i >>= k) (funext (ih (i+1)))
+
+def Agrees (a b : SoroM Unit) : Prop :=
+  ∀ st, step a st = step b st ∧ SoroM.attempted a st = SoroM.attempted b st ∧
+    ∀ e, b.run st = .error e → step a st = (.error e,st)
+
+theorem agrees {a b : SoroM Unit} (h : a = b) : Agrees a b := by
+  subst a
+  intro st
+  refine ⟨rfl,rfl,?_⟩
+  intro e run
+  rw [step,run]

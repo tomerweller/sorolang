@@ -1,0 +1,50 @@
+namespace RankView
+open Soro @MODEL@ CheckedRank
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+def entry : Entry := @RANK@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (RankImage.decode AdminView.wasm AdminView.metadata).any
+    RankImage.accepts = true := by decide +kernel
+
+def indices (ar : Address × String) : List Val :=
+  [.text "Address" ar.1,.text "Symbol" ar.2]
+
+def source : Source SoroM where
+  enter name ar := modify fun s => {s with
+    entry := name, scope := indices ar, pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+  present cls k ar := do
+    return (← storageRead (Location.mk cls k (indices ar))
+      (fun s => (s.s_ₘroles_ranks ar.1 ar.2).map (fun _ => ())) true (some (fun _ => some ()))).isSome
+  extend cls k ar t r := renew (Location.mk cls k (indices ar)) t r
+  get cls k ar := storageRead (Location.mk cls k (indices ar))
+    (fun s => s.s_ₘroles_ranks ar.1 ar.2) false
+    (some (fun raw => match raw with
+      | .number "u32" n => if inRange 32 false n then some n else none
+      | _ => none))
+  invalid := throw .decode
+
+theorem agrees (a : Address) (r : String) :
+    CheckedRole.eval source entry (a,r) = entry_has_role a r := by
+  rw [table]
+  simp [CheckedRole.eval,source,reviewed,indices,entry_has_role,f_has_role,chooseM]
+  iterate 2 (congr 1; funext hit)
+  cases hit <;> simp
+
+theorem finishes (a r : Nat) (ha : a &&& 255 = 77) (hr : IndexedFrames.symbol r) :
+    ∃ i, RankImage.decode AdminView.wasm AdminView.metadata = some i ∧ Valid i.links.build i.helper ∧
+      RankFrames.Ends (RankImage.trace i a r) :=
+  RankImage.terminates _ _ image a r ha hr
+
+def badRank : SoroM (Option WasmExpr.U) := throw .decode
+
+theorem composed (h : Host SoroM) (o : Objects) (a : Address) (r : String)
+    (c : Laws source h o a r badRank) (mem : WasmKeyMemory.Memory) :
+    (do source.enter "has_role" (a,r)
+        RankImage.execute AdminView.wasm AdminView.metadata h (o.addr a) (o.sym r) mem) =
+      (do let v ← CheckedRank.checked badRank (← CheckedRole.eval source entry (a,r))
+          pure (CheckedRank.encode v)) :=
+  RankImage.composed entry table _ _ image source h o a r badRank c mem
+end RankView

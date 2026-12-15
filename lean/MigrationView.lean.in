@@ -1,0 +1,234 @@
+namespace MigrationView
+open Soro @MODEL@
+open WasmExpr (U pack)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+set_option synthInstance.maxSize 512
+
+def entry : CheckedRemoval.Function × CheckedRemoval.Function := @READ@
+theorem table : entry = ScoreRead.reviewed := by decide +kernel
+abbrev Snapshot := Sum R_Score Val
+def scores (a : Address) : SoroM (Option Snapshot) :=
+  storageRead (Location.mk 1 "Score" [.text "Address" a])
+    (fun s => (s.s_scores a).map Sum.inl) false
+    (some (fun raw => if raw.isMap then some (.inr raw) else none))
+def number : Val → Option Int
+  | .number "u32" n => if inRange 32 false n then some n else none
+  | _ => none
+def versions (a : Address) : SoroM (Option Int) :=
+  storageRead (Location.mk 1 "ScoreVersion" [.text "Address" a])
+    (fun s => s.s_versions a) false (some number)
+def points (s : Snapshot) := projectRecord s R_Score.f_points fun raw => do
+  let fields ← raw.fields
+  number (← fields.lookup "points")
+def whole (s : Snapshot) := projectRecord s id fun raw => do
+  let fields ← raw.fields
+  let p ← fields.lookup "points"
+  let l ← fields.lookup "level"
+  return R_Score.mk (← number p) (← number l)
+def migrate (a : Address) (p : Int) : SoroM R_Score := do
+  f_set_score a p 0
+  return R_Score.mk p 0
+def read (a : Address) : SoroM R_Score := do
+  let s ← readM (← scores a) (throw .trap)
+  let v ← readM (← versions a) (pure 1)
+  chooseM (v == 1) (do migrate a (← points s)) (whole s)
+def enter (a : Address) : SoroM Unit :=
+  modify fun s => {s with
+    entry := "get_score", scope := [.text "Address" a],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def eval (a : Address) : SoroM R_Score := do
+  enter a
+  if entry = ScoreRead.reviewed then read a else throw .decode
+
+theorem agrees (a : Address) : eval a = entry_get_score a := by
+  simp [eval,table,entry_get_score,enter,read,f_get_score,
+    scores,versions,points,whole,migrate,f_migrate]
+  rfl
+
+open AdminView (wasm metadata)
+open WasmExecution WasmStorage
+open RemovalRuntime (Host Calls layer host privateCall)
+open ScoreRead (Image decode accepts execute outer selected readVersion requests)
+open RevokeView (After)
+open RenounceView (bindEq)
+theorem image : (decode wasm metadata).any accepts = true := by decide +kernel
+
+structure Objects where
+  words : ScoreWrite.Words
+  snapshot : Snapshot
+  map : Nat
+  version : U
+  points : U
+  encode : R_Score → Nat
+
+def fresh (o : Objects) := R_Score.mk o.points.val 0
+def Canonical (s : Snapshot) (r : R_Score) :=
+  (s = .inl r ∨ s = .inr r.toVal) ∧
+  inRange 32 false r.f_points = true ∧ inRange 32 false r.f_level = true
+
+theorem decode_whole {s : Snapshot} {r : R_Score} (ok : Canonical s r) :
+    whole s = pure r := by
+  obtain ⟨h,p,l⟩ := ok
+  rcases h with rfl|rfl
+  · rfl
+  · have fields : r.toVal.fields = some [("level",.number "u32" r.f_level),
+        ("points",.number "u32" r.f_points)] := by rfl
+    simp [whole,projectRecord,fields,List.lookup,number,p,l,readM]
+
+def Branch (o : Objects) (n : Int) (t : State) :=
+  if n = 1 then After (points o.snapshot) t fun x _ => x = (o.points.val : Int)
+  else ∃ r, Canonical o.snapshot r ∧ o.encode r = o.map
+def Bounds (o : Objects) (a : Address) (pre : State) :=
+  After (enter a) pre fun _ t => After (scores a) t fun v u => ∀ s, v = some s →
+    s = o.snapshot ∧ After (versions a) u fun w z =>
+      (∀ n, w = some n → n = (o.version.val : Int)) ∧ Branch o (w.getD 1) z
+
+structure Laws (i : Image) (h : Host SoroM) (g : Calls SoroM)
+    (o : Objects) (a : Address) : Prop where
+  address : o.words.user &&& 255 = 77
+  userBound : o.words.user < 2^64
+  versionBound : o.words.version < 2^64
+  vector : ∀ xs, g.vector xs = pure (o.words.vec xs)
+  literal : h.call CountFrames.fromBytes [pack i.writer.ptr,pack 12] .ready =
+    pure (o.words.version,.ready)
+  probe : h.call hasKey [o.words.vec [ScoreWrite.key,o.words.user],1] .ready =
+    (do return ((← scores a).isSome.toNat,.ready))
+  missing : h.trap = throw .trap
+  score : h.call fetch [o.words.vec [ScoreWrite.key,o.words.user],1] .ready = pure (o.map,.ready)
+  tag : o.map &&& 255 = 76
+  check : h.call hasKey [o.words.vec [o.words.version,o.words.user],1] .ready =
+    (do return ((← versions a).isSome.toNat,.ready))
+  version : h.call fetch [o.words.vec [o.words.version,o.words.user],1] .ready =
+    pure (pack o.version.val,.ready)
+  project : h.call ScoreRead.lookup [o.map,ScoreWrite.points] .ready =
+    (do return (pack (← points o.snapshot).toNat,.ready))
+  write : ScoreWrite.Laws h g o.words i.writer.ptr (pack o.points.val) (pack 0)
+    (ScoreView.version a) (ScoreView.score a o.points 0)
+  result : o.words.full = o.encode (fresh o)
+
+variable {i : Image} {h : Host SoroM} {g : Calls SoroM} {o : Objects} {a : Address}
+theorem install (ok : accepts i = true) (c : Laws i h g o a) :
+    outer i h g ScoreRead.migrate [o.words.user,pack o.points.val] =
+      (do return o.encode (← migrate a o.points.val)) := by
+  have eq := ScoreView.nested a o.points 0
+  simp only [ScoreView.eval,ScoreView.table,↓reduceIte] at eq
+  change (do ScoreView.version a; ScoreView.score a o.points 0) = f_set_score a o.points.val 0 at eq
+  rw [ScoreRead.install ok o.points c.write,migrate,← eq]
+  simp [c.result,fresh]
+
+def branch (o : Objects) (a : Address) (v : Int) : SoroM Nat := do
+  return o.encode (← chooseM (v == 1) (do migrate a (← points o.snapshot)) (whole o.snapshot))
+
+theorem select_eq (ok : accepts i = true) (c : Laws i h g o a) (v : Nat) (t : State)
+    (bound : Branch o v t) :
+    (ExceptT.run (play (layer h (outer i h g))
+      (selected o.words.user o.map (pack v)) .ready)).run t =
+    (ExceptT.run (branch o a v)).run t := by
+  have same : pack v = pack 1 ↔ v = 1 := by unfold pack; omega
+  by_cases eq : v = 1
+  · subst v
+    have one : ((1 : Nat) : Int) = 1 := rfl
+    simp only [Branch,one,↓reduceIte] at bound
+    simp only [selected,↓reduceIte,play,host h (outer i h g) ScoreRead.lookup (by decide),
+      c.project,bind_assoc,pure_bind,branch,chooseM,one,beq_self_eq_true]
+    apply bindEq
+    intro x u hx
+    rw [bound x u hx,Int.toNat_natCast,ite_eq_left (ScoreView.tag o.points),
+      privateCall _ _ _ rfl,install ok c]
+    simp [play]
+  · have ne : (v : Int) ≠ 1 := by omega
+    simp only [Branch,ne,↓reduceIte] at bound
+    obtain ⟨r,valid,word⟩ := bound
+    simp [selected,same,eq,play,branch,chooseM,ne,decode_whole valid,word]
+
+theorem helperValid (ok : accepts i = true) (c : Laws i h g o a) :
+    CheckedRole.Valid i.writer.helper :=
+  (ScoreWrite.sound (ScoreRead.sound ok).1 _ (pack 0) (pack 0) c.address
+    (by decide) (by decide)).1
+
+theorem version_eq (ok : accepts i = true) (c : Laws i h g o a) (u : State)
+    (bound : After (versions a) u fun w z =>
+      (∀ n, w = some n → n = (o.version.val : Int)) ∧ Branch o (w.getD 1) z) :
+    (ExceptT.run (play (layer h (outer i h g))
+      (readVersion i.writer.ptr o.words.user o.map) .ready)).run u =
+    (ExceptT.run (do branch o a (← readM (← versions a) (pure 1)))).run u := by
+  rw [readVersion,CountFrames.longKey,play,host h (outer i h g) CountFrames.fromBytes (by decide),
+    c.literal]
+  simp only [pure_bind,IndexedFrames.withKey,ScoreRead.pair (helperValid ok c) c.vector
+    c.userBound _ c.versionBound]
+  rw [play,host h (outer i h g) hasKey (by decide),c.check]
+  simp only [bind_assoc,pure_bind]
+  apply bindEq
+  intro w z hz
+  obtain ⟨same,b⟩ := bound w z hz
+  cases w with
+  | none =>
+    simp only [readM,pure_bind]
+    exact select_eq ok c 1 z b
+  | some n =>
+    rw [same n rfl] at b ⊢
+    simp only [readM,pure_bind,Option.isSome_some,Bool.toNat_true,
+      show ¬(1:Nat)%2^32 = 0 by decide,↓reduceIte,play,
+      host h (outer i h g) fetch (by decide),c.version,ScoreView.tag]
+    exact select_eq ok c o.version.val z b
+
+def run (h : Host SoroM) (g : Calls SoroM) (o : Objects) (a : Address) : SoroM Nat := do
+  enter a
+  match decode wasm metadata with
+  | none => h.invalid
+  | some i => execute i h g o.words.user
+
+theorem composed (h : Host SoroM) (g : Calls SoroM) (o : Objects) (a : Address) (pre : State)
+    (laws : ∀ i, decode wasm metadata = some i → Laws i h g o a)
+    (bounds : Bounds o a pre) :
+    (ExceptT.run (run h g o a)).run pre =
+    (ExceptT.run (do return o.encode (← entry_get_score a))).run pre := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have c := laws i dec
+    rw [← agrees]
+    simp only [run,dec,eval,table,↓reduceIte,bind_assoc]
+    apply bindEq
+    intro x t ht
+    rw [ScoreRead.execute,(ScoreRead.sound ok).2.1 _ c.address,requests,
+      ScoreRead.pair (helperValid ok c) c.vector c.userBound _ (by decide),
+      play,host h (outer i h g) hasKey (by decide),c.probe,read]
+    simp only [bind_assoc,pure_bind]
+    apply bindEq
+    intro w u hu
+    cases w with
+    | none =>
+      change (ExceptT.run h.trap).run u = _
+      rw [c.missing]
+      rfl
+    | some s =>
+      obtain ⟨eq,b⟩ := bounds x t ht _ u hu s rfl
+      subst s
+      simp only [readM,pure_bind,Option.isSome_some,Bool.toNat_true,
+        show ¬(1:Nat)%2^32 = 0 by decide,↓reduceIte,play,
+        host h (outer i h g) fetch (by decide),c.score,c.tag]
+      rw [version_eq ok c u b]
+      rfl
+
+theorem finishes (a : Nat) (ha : a &&& 255 = 77) :
+    ∃ i, decode wasm metadata = some i ∧ CheckedRole.Valid i.writer.helper ∧
+      RankFrames.Ends (ScoreRead.frame i i.main 59 [a]) ∧
+      ∀ p : U, RankFrames.Ends (ScoreRead.frame i i.helper 13 [a,pack p.val]) ∧
+        RankFrames.Ends (ScoreWrite.frame i.writer a (pack p.val) (pack 0)) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨w,main,aux⟩ := ScoreRead.sound ok
+    have write := fun p : U => ScoreWrite.sound w _ _ (pack 0) ha (ScoreView.tag p) (by decide)
+    refine ⟨i,rfl,(write 0).1,?_,?_⟩
+    · rw [main a ha]; exact ScoreRead.ends _ _
+    · intro p
+      rw [aux,(write p).2]
+      exact ⟨ScoreRead.migration_ends _ _,ScoreWrite.ends _ _ _ _⟩
+end MigrationView

@@ -1,0 +1,56 @@
+namespace SeedsView
+open Soro @MODEL@ RoleSeeds
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+
+def entry : Entry := @SEEDS@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (decode wasm metadata).any accepts = true := by decide +kernel
+theorem code : errorCode .err_AdminAlreadySet = 2006 := rfl
+
+def enter (a : Address) : SoroM Unit := modify fun s => {s with
+  entry := "__constructor", scope := [.text "Address" a], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def source (a : Address) : Source SoroM where
+  present := do
+    return (← storageRead (Location.mk 2 "#Admin" []) (fun s => s.s_ₘroles_chief.map (fun _ => ()))
+      true (some (fun _ => some ()))).isSome
+  reject := throw (.contract .err_AdminAlreadySet)
+  save := do
+    storageWrite (Location.mk 2 "#Admin" []) (some (.text "Address" a))
+    modify fun s => {s with s_ₘroles_chief := some a}
+def action (a : Address) : SoroM Unit := do
+  enter a
+  if entry = reviewed then eval (source a) else throw .decode
+
+theorem agrees (a : Address) : action a = entry___constructor a := by
+  simp [action,enter,table,eval,source,entry___constructor,f___constructor,
+    f_ₘroles___constructor,foldM]
+
+def run (h : RemovalRuntime.Host SoroM) (a : Address) (w : Nat) : SoroM Nat := do
+  enter a
+  match decode wasm metadata with
+  | none => h.invalid
+  | some i => execute i h w
+theorem composed (h : RemovalRuntime.Host SoroM) (a : Address) (w e k : Nat)
+    (tag : w &&& 255 = 77) (laws : Laws h (source a) w e k) :
+    run h a w = (do entry___constructor a; pure 2) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,agreement ok tag laws (fun _ _ => rfl),
+      ← agrees,action,table,↓reduceIte,bind_assoc]
+
+theorem finishes (a : Nat) (ha : a &&& 255 = 77) :
+    ∃ i, decode wasm metadata = some i ∧ RankFrames.Ends (trace i a) ∧
+      ∀ x y z, EmptySeeds.Valid (helper i [a,x,y,z]) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨i,rfl,ends ok a ha⟩
+end SeedsView

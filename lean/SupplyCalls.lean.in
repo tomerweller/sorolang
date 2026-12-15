@@ -1,0 +1,95 @@
+namespace SupplyActions
+open Soro @MODEL@ SupplyHook WasmExecution
+open SupplyRead (Amount)
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+set_option synthInstance.maxSize 512
+structure Hosts where
+  controller : CheckedRole.Host SoroM
+  count : SupplyRead.Host SoroM
+  limit : SupplyRead.Host SoroM
+  write : RemovalRuntime.Host SoroM
+  calls : RemovalRuntime.Calls SoroM
+def ctl (h : CheckedRole.Host SoroM) (t : Nat) : SoroM Nat :=
+  match RenewRequired.decode wasm metadata with
+  | none => h.invalid
+  | some i => play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
+      (RenewRequired.trace i t) (.probe,CountImage.initial i)
+def read (fn : String) (h : SupplyRead.Host SoroM) (t : Nat) : SoroM Nat :=
+  match SupplyRead.decode fn wasm metadata with
+  | none => h.invalid
+  | some i => play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
+      (SupplyRead.trace i t) (.probe,CountImage.initial i)
+def save (d : Hosts) (t w : Nat) : SoroM Nat :=
+  match SupplyPresetView.image with
+  | none => d.write.invalid
+  | some i =>
+    if i.updateIndex == 40 then
+      play (RemovalRuntime.layer d.write (RemovalRuntime.base i.setter.shared d.write d.calls))
+        (RemovalImage.frame i.setter.shared i.helper 24 [t,w]) .ready
+    else d.write.invalid
+def nested (d : Hosts) : Nested SoroM :=
+  ⟨ctl d.controller,read "get_supply_count" d.count,read "get_supply_limit" d.limit,save d⟩
+theorem linked : SupplyPresetView.image.any (fun i => i.updateIndex == 40) = true := by decide +kernel
+structure Imports (d : Hosts) (h : Host SoroM) (o : Numbers) (addr : Address → Nat)
+    (a : Address) : Prop where
+  numeric : Numeric h o (source a).overflow
+  controller : ∃ name vec, RenewRequired.Laws (ControllerView.source a) d.controller (addr a) name vec addr
+  count : ∃ name vec, SupplyRead.Laws (SupplyCountView.source a) d.count SupplyCountView.text
+    (addr a) name vec o.num (throw .decode)
+  limit : ∃ name vec, SupplyRead.Laws (SupplyLimitView.source a) d.limit SupplyLimitView.text
+    (addr a) name vec o.num (throw .decode)
+  write : ∀ i, SupplyPresetView.image = some i → ∀ x : Amount, ∃ obj name emptyMap,
+    SupplyWrite.EffectLaws (SupplyPresetView.source a x.val a).change
+      (SupplyPresetView.source a x.val a).emit d.write d.calls obj (SupplyPreset.data i)
+      name emptyMap (addr a) (o.num x.val)
+  auth : ∀ c, h.call CheckedAdmin.auth [addr c] () = (do auth c; pure (2,()))
+  fail : ∀ n, n ∈ [390,391,392,394] →
+    h.call MemberFrames.fail [MemberFrames.errorWord n] () = (do reject n; pure (2,()))
+variable {d : Hosts} {h : Host SoroM} {o : Numbers} {addr : Address → Nat} {a : Address}
+theorem save_eq (c : Imports d h o addr a) (x : Amount) :
+    save d (addr a) (o.num x.val) = (do f_update a x.val; pure 2) := by
+  have ok := SupplyPresetView.verified
+  have link := linked
+  cases dec : SupplyPresetView.image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok link
+    obtain ⟨_,_,ctlLaw⟩ := c.controller
+    obtain ⟨_,_,_,law⟩ := c.write i dec x
+    have r := SupplyPreset.sound ok ctlLaw.tag (c.numeric.rep x).tag ctlLaw.tag
+    simp only [save,dec,link,↓reduceIte,r.effect]
+    rw [SupplyWrite.write_eq law i.setter.shared r.valid _ rfl,← SupplyPresetView.update_eq a x.val a,
+      bind_assoc]
+theorem laws (c : Imports d h o addr a) (i : Image)
+    (up : ∀ x, helper i.widenBody x = widen x) (down : ∀ x, helper i.narrowBody x = narrow x) :
+    Laws h i (nested d) (source a) o addr (addr a) := by
+  refine ⟨c.numeric,up,down,?_,c.auth,?_,?_,save_eq c,c.fail,fun _ _ _ _ => rfl⟩
+  · obtain ⟨_,_,law⟩ := c.controller
+    have ok := ControllerView.image
+    cases dec : RenewRequired.decode wasm metadata with
+    | none => simp [dec] at ok
+    | some j =>
+      rw [dec,Option.any_some] at ok
+      obtain ⟨ready,eq⟩ := RenewRequired.sound ok _ law.tag
+      simp only [nested,ctl,dec,eq,RenewRequired.agreement law (fun _ _ => rfl) ready,source]
+  · obtain ⟨_,_,law⟩ := c.count
+    have ok := SupplyCountView.image
+    cases dec : SupplyRead.decode "get_supply_count" wasm metadata with
+    | none => simp [dec] at ok
+    | some j =>
+      rw [dec,Option.any_some] at ok
+      obtain ⟨ready,eq⟩ := SupplyRead.sound ok _ law.tag
+      simp only [nested,read,dec,eq,SupplyRead.agreement law ready,source,SupplyCountView.body,
+        SupplyCountView.table,↓reduceIte,SupplyRead.result,bind_assoc]
+  · obtain ⟨_,_,law⟩ := c.limit
+    have ok := SupplyLimitView.image
+    cases dec : SupplyRead.decode "get_supply_limit" wasm metadata with
+    | none => simp [dec] at ok
+    | some j =>
+      rw [dec,Option.any_some] at ok
+      obtain ⟨ready,eq⟩ := SupplyRead.sound ok _ law.tag
+      simp only [nested,read,dec,eq,SupplyRead.agreement law ready,source,SupplyLimitView.body,
+        SupplyLimitView.table,↓reduceIte,SupplyRead.result,bind_assoc]
+end SupplyActions

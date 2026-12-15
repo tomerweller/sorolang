@@ -1,0 +1,116 @@
+namespace RegistryFoldView
+open Soro @MODEL@ RegistryFold WasmExecution
+open RemovalRuntime (layer host privateCall)
+open EmptySeeds (itemFn lengthFn)
+open WasmExpr (pack)
+open LookupView (state nextFound)
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def image := decode RelationView.registry.index RelationView.entry.stepIndex wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+theorem finishes (n : Nat) (bound : n < 2^32) (l : WasmDecode.Locals)
+    (hr : l 2 = Bool.toNat @RESTRICT@) :
+    ∃ i k, image = some i ∧ execute i n l = requests (l 0) @RESTRICT@ (l 8) k ∧
+      ∀ s, RankFrames.Ends (k s (pack n)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨k,eq,done⟩ := sound ok n bound l @RESTRICT@ hr
+    exact ⟨i,k,rfl,eq,fun s => by rw [done]; exact ends _ _ _ _ _⟩
+
+def localFn (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM) :
+    RemovalRuntime.Local SoroM
+  | ([],[77],3),[a,x,j] => LookupView.run h p a x j
+  | _,_ => h.invalid
+def reject : SoroM Unit :=
+  throw (.contract (if @RESTRICT@ then .err_CountryRestricted else .err_CountryNotAllowed))
+def policy (s : R_Lookup) : SoroM Unit :=
+  if s.f_found = @RESTRICT@ then reject else pure ()
+def evaluate (a : Address) (xs : List R_CountryData) : SoroM Unit := do
+  policy (← foldM xs (state a false) f_ₘcountries_lookup)
+def location (a : Address) := Location.mk 1 "Registry" [.text "Address" a]
+def registry (a : Address) : SoroM Address := do
+  let addr ← readM (← storageRead (location a) (fun s => s.s_ₘcountries_registries a)
+    false (some (fun raw => match raw with | .text "Address" x => some x | _ => none)))
+    (throw (.contract .err_IdentityRegistryNotSet))
+  renew (location a) 501120 518400
+  return addr
+def entries (addr recipient : Address) : SoroM (List R_CountryData) := do
+  ordinary (← dispatch "call:CountryRegistry.get_country_data_entries"
+    [.text "Address" addr,.text "Address" recipient]
+    (fun s => s.hooks.call_CountryRegistry_getₘcountryₘdataₘentries s.toHostState addr recipient))
+def receive (a recipient : Address) : SoroM Unit := do
+  if RelationView.registry = RegistrySource.reviewed RelationView.entry RelationView.registry.index then
+    evaluate a (← entries (← registry a) recipient)
+  else throw .decode
+theorem agrees (a recipient : Address) :
+    receive a recipient = f_ₘcountries_receive a recipient @RESTRICT@ := by
+  rw [receive,ite_eq_left RelationView.receiveTable]
+  simp [registry,entries,evaluate,f_ₘcountries_receive,state,location,chooseM,policy,reject]
+variable {h : RemovalRuntime.Host SoroM} {p : CheckedRole.Host SoroM}
+  {o : LookupFrames.Objects} {a : Address} {v : Nat}
+structure Laws (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM)
+    (o : LookupFrames.Objects) (a : Address) (v : Nat) (xs : List R_CountryData) (j : Nat) : Prop where
+  maps : LookupFrames.MapLaws h o @RESTRICT@
+  fail : h.call MemberFrames.fail [denied @RESTRICT@] .ready = (do reject; pure (2,.ready))
+  item : ∀ k d, xs[k]? = some d → ∃ x w,
+    h.call itemFn [v,pack (j+k)] .ready = pure (x,.ready) ∧ x &&& 255 = 76 ∧
+    ∀ b, LookupView.EntryLaws h p o a b x w d
+theorem terminal (maps : LookupFrames.MapLaws h o @RESTRICT@)
+    (fail : h.call MemberFrames.fail [denied @RESTRICT@] .ready = (do reject; pure (2,.ready)))
+    (b : Bool) :
+    play (layer h (localFn h p)) (verdict @RESTRICT@ (o.state b)) .ready =
+      (do policy (state a b); pure 2) := by
+  rw [verdict,play,host _ _ RenounceFrames.lookup (by decide),maps.foundRead,pure_bind]
+  cases b <;> simp [policy,state,play,host _ _ MemberFrames.fail (by decide),fail]
+  rfl
+theorem walk_eq (xs : List R_CountryData) (j : Nat) (b : Bool)
+    (laws : Laws h p o a v xs j) :
+    play (layer h (localFn h p)) (walk @RESTRICT@ v xs.length j (o.state b)) .ready =
+      (do
+        let s ← (xs.zipIdx j).foldlM (fun u z => f_ₘcountries_lookup u z.1 z.2) (state a b)
+        policy s
+        pure 2) := by
+  induction xs generalizing j b with
+  | nil =>
+    simp only [List.length_nil,walk,List.zipIdx_nil,List.foldlM_nil,pure_bind]
+    exact terminal laws.maps laws.fail b
+  | cons d xs ih =>
+    have rest : Laws h p o a v xs (j+1) := ⟨laws.maps,laws.fail,fun k y hy => by
+      rw [show j+1+k = j+(k+1) by omega]
+      exact laws.item (k+1) y hy⟩
+    obtain ⟨x,w,read,tag,c⟩ := laws.item 0 d rfl
+    rw [Nat.add_zero] at read
+    have cb : localFn h p step [o.state b,x,pack j] =
+        (do return o.state (← nextFound a b d)) := LookupView.step h p o a b x w _ d laws.maps (c b)
+    rw [List.length_cons,walk,play,host _ _ itemFn (by decide),read,pure_bind]
+    simp only [tag,↓reduceIte,privateCall _ _ step rfl,cb,List.zipIdx_cons,
+      List.foldlM_cons,LookupView.preserves,bind_assoc,pure_bind,ih _ _ rest]
+def run (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM) (n : Nat)
+    (l : WasmDecode.Locals) : SoroM Nat :=
+  match image with
+  | none => h.invalid
+  | some i => play (layer h (localFn h p)) (execute i n l) .ready
+theorem composed (xs : List R_CountryData) (l : WasmDecode.Locals)
+    (hr : l 2 = Bool.toNat @RESTRICT@) (token : l 0 = o.tokenWord)
+    (bound : xs.length < 2^32)
+    (len : h.call lengthFn [l 8] .ready = pure (pack xs.length,.ready))
+    (laws : Laws h p o a (l 8) xs 0) :
+    run h p xs.length l = (do evaluate a xs; pure 2) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨k,eq,done⟩ := sound ok xs.length bound l @RESTRICT@ hr
+    have last := laws.maps.last false
+    rw [Bool.toNat_false] at last
+    simp only [run,dec,eq,requests,token,play,host _ _ MemberFrames.newMap (by decide),
+      host _ _ MemberFrames.insert (by decide),host _ _ lengthFn (by decide),
+      laws.maps.empty,laws.maps.first,laws.maps.second,last,len,pure_bind,done]
+    rw [walk_eq xs 0 false laws]
+    simp [evaluate,foldM]
+end RegistryFoldView

@@ -1,0 +1,80 @@
+namespace LockDetailsView
+open Soro @MODEL@ LockDetails
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+def entry : Entry := @LOCK_DETAILS@
+def j := entry.empty.1
+theorem table : entry = reviewed j := by decide +kernel
+def image := decode j wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a b : Address) : SoroM Unit := modify fun s => {s with
+  entry := "get_locked_details", scope := [.text "Address" a,.text "Address" b], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def token (raw : Val) : Option R_LockedTokens := do
+  let fields ← raw.fields
+  let amount ← List.lookup "amount" fields
+  let ledger ← List.lookup "release_ledger" fields
+  return ⟨← (match amount with
+    | .number "i128" n => if inRange 128 true n then some n else none
+    | _ => none), ← (match ledger with
+    | .number "u32" n => if inRange 32 false n then some n else none
+    | _ => none)⟩
+def record (raw : Val) : Option R_LockedDetails := do
+  let fields ← raw.fields
+  let total ← List.lookup "total_locked" fields
+  let items ← List.lookup "locks" fields
+  return ⟨← (match total with
+    | .number "i128" n => if inRange 128 true n then some n else none
+    | _ => none), ← (items.elements.bind fun xs => xs.mapM token)⟩
+def source (a b : Address) : Source SoroM R_LockedDetails where
+  present := do
+    let v ← storageRead (.mk 1 "LockedDetails" [.text "Address" a,.text "Address" b])
+      (fun s => (s.s_schedules a b).map fun _ => ()) true (some fun _ => some ())
+    return v.isSome
+  renew := @MODEL@.renew (.mk 1 "LockedDetails" [.text "Address" a,.text "Address" b]) 501120 518400
+  read := storageRead (.mk 1 "LockedDetails" [.text "Address" a,.text "Address" b])
+    (fun s => s.s_schedules a b) false (some record)
+  zero := ⟨0,[]⟩
+def body (a b : Address) : SoroM R_LockedDetails :=
+  if entry = reviewed j then eval (source a b) else throw .decode
+theorem local_eq (a b : Address) : body a b = f_get_locked_details a b := by
+  have fallback (v : Option R_LockedDetails) :
+      readM v f_empty_details = pure (v.getD ⟨0,[]⟩) := by cases v <;> rfl
+  simp [body,table,eval,source,f_get_locked_details,fallback]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> simp [chooseM] <;> rfl
+def action (a b : Address) : SoroM R_LockedDetails := do enter a b; body a b
+theorem agrees (a b : Address) : action a b = entry_get_locked_details a b := by
+  rw [action,local_eq]
+  rfl
+theorem finishes (a b : Nat) (ha : a &&& 255 = 77) (hb : b &&& 255 = 77) :
+    ∃ i, image = some i ∧ Ready i.helper (initial i) ∧
+      RankFrames.Ends (empty i) ∧ RankFrames.Ends (trace i a b) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,aux,eq⟩ := sound ok a b ha hb
+    exact ⟨i,rfl,ready,aux.symm ▸ (ends a b).1,eq.symm ▸ (ends a b).2⟩
+def read (h : Host SoroM R_LockedDetails) (u v : Nat) : SoroM Nat :=
+  match image with
+  | none => h.invalid
+  | some i => WasmExecution.play (machine h i) (trace i u v) (.probe,initial i)
+theorem nested (h : Host SoroM R_LockedDetails) (o : Objects R_LockedDetails)
+    (a b : Address) (u v : Nat) (c : Laws (source a b) h o u v) :
+    read h u v = (do return o.encode (← body a b)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,aux,eq⟩ := sound ok u v c.token.1 c.wallet.1
+    simp only [read,dec,eq,agreement c ready aux,body,table,↓reduceIte]
+theorem composed (h : Host SoroM R_LockedDetails) (o : Objects R_LockedDetails)
+    (a b : Address) (u v : Nat) (c : Laws (source a b) h o u v) :
+    (do enter a b; read h u v) = (do return o.encode (← entry_get_locked_details a b)) := by
+  rw [nested h o a b u v c,← agrees,action,bind_assoc]
+end LockDetailsView

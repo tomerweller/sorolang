@@ -1,0 +1,27 @@
+namespace EventArtifact
+open Soro_Events WasmExecution EventAgreement
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedSource.Program := @PROJECTION@
+theorem table : program = EventSource.reviewed := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem decoded : WasmDecode.parseExact wasm spec = some module := by decide +kernel
+theorem linked : code = module := by rw [code,decoded]; rfl
+
+theorem finishes : Terminates (fun _ _ _ => True) (invoke code name []) := by
+  rw [linked,module,WasmEventRequests.execution]
+  exact WasmEventRequests.terminates _ _ _
+
+theorem composed (c : Conditions h v) (s : State) (wf : Valid s) :
+    ByteStorage.raw (action h code) s = ByteStorage.raw (EventSource.encoded program) s := by
+  rw [linked]
+  exact EventSource.composed table c s wf
+
+#eval show Lean.CoreM Unit from do
+  for claim in [``finishes, ``composed] do
+    for ax in ← Lean.collectAxioms claim do
+      unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+        throwError "unexpected axiom {ax}"
+end EventArtifact

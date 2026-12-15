@@ -1,0 +1,192 @@
+namespace LockPresetView
+open Soro @MODEL@ LockPreset WasmExecution ManagerGateView
+open AdminView (wasm metadata)
+open RevokeView (calls Readers)
+open LockFoldView (Item zero)
+open WasmExpr (pack)
+open RemovalRuntime (layer privateCall host)
+open EmptySeeds (itemFn lengthFn)
+open MemberFrames (fail errorWord)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+set_option synthInstance.maxSize 512
+def entry : LockSum.Entry := @LOCK_PRESET@
+def g := entry.setter.auth.1
+def j := entry.callback.1
+theorem table : entry = LockSum.reviewed g j := by decide +kernel
+def image := decode g j wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a b : Address) (xs : List Item) (x : Address) : SoroM Unit := modify fun s => {s with
+  entry := "preset_locks", scope := [.text "Address" a,.text "Address" b,
+    .vector ((xs.map Subtype.val).map R_LockedTokens.toVal),.text "Address" x],
+  pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def save (a b : Address) (xs : List Item) (z : Int) : SoroM Unit := do
+  let obj := R_LockedDetails.mk z (xs.map Subtype.val)
+  storageWrite (.mk 1 "LockedDetails" [.text "Address" a,.text "Address" b])
+    (some (.dict [(.text "Symbol" "locks",.vector (obj.f_locks.map R_LockedTokens.toVal)),
+      (.text "Symbol" "total_locked",.number "i128" z)]))
+  modify fun s => {s with s_schedules := fun k l =>
+    if k == a && l == b then some obj else s.s_schedules k l}
+def emit (a b : Address) (z : Int) : SoroM Unit :=
+  modifyLog [.text "Symbol" "lockup_state_preset",.text "Address" a,.text "Address" b]
+    (.dict [(.text "Symbol" "total_locked",.number "i128" z)])
+def closed : SoroM Unit := throw (.contract .err_PresetAlreadyCompleted)
+def excess : SoroM Unit := throw (.contract .err_LockBoundExceeded)
+def body (a b : Address) (xs : List Item) : SoroM Unit := do
+  if ← PresetView.body a then return ← closed
+  if xs.length ≤ 512 then
+    let z ← LockFoldView.action xs
+    save a b xs z
+    emit a b z
+  else excess
+def action (a b : Address) (xs : List Item) (x : Address) : SoroM Unit := do
+  enter a b xs x
+  if entry = LockSum.reviewed g j then
+    ListedWrite.authorize (manager x)
+    body a b xs
+  else throw .decode
+theorem agrees (a b : Address) (xs : List Item) (x : Address) (pre : State)
+    (bounds : Bounds (enter a b xs x) x pre) :
+    (ExceptT.run (action a b xs x)).run pre =
+    (ExceptT.run (entry_preset_locks a b (xs.map Subtype.val) x)).run pre := by
+  simp only [action,table,↓reduceIte]
+  rw [manager_eq _ _ _ bounds]
+  have same : (do f_authorize x; body a b xs) = f_preset_locks a b (xs.map Subtype.val) x := by
+    simp only [body,PresetView.local_eq,LockFoldView.agrees,f_preset_locks]
+    apply congrArg (Bind.bind _)
+    funext _
+    apply congrArg (Bind.bind _)
+    funext done
+    cases done
+    · by_cases limit : xs.length ≤ 512
+      · simp [limit,save,emit,R_LockedDetails.toVal,R_LockupStatePreset.toVal,
+          show ¬ 512 < (xs.length : Int) by omega]
+      · simp [limit,excess,show 512 < (xs.length : Int) by omega]
+    · simp [closed]
+  rw [same]
+  rfl
+structure Runtime where
+  host : RemovalRuntime.Host SoroM
+  readers : Readers
+  completion : CheckedRole.Host SoroM
+  numbers : SupplyHook.Host SoroM
+def nestedCalls (r : Runtime) : Nested SoroM :=
+  ⟨PresetView.nestedRead r.completion,LockSumView.run r.numbers⟩
+def localFn (i : Image) (r : Runtime) := outer i r.host (calls r.readers) (nestedCalls r)
+def machine (i : Image) (r : Runtime) := layer r.host (localFn i r)
+structure Laws (r : Runtime) (o : CheckedRank.Objects) (a b : Address) (xs : List Item)
+    (x : Address) (v : Nat) (nums : SupplyHook.Numbers) (word : Item → Nat) : Prop where
+  token : o.addr a &&& 255 = 77
+  wallet : o.addr b &&& 255 = 77
+  vector : v &&& 255 = 75
+  symbol : o.sym "manager" = ManagerUpgrade.role
+  rank : CheckedRank.Laws nestedSource r.readers.rank o x "manager" RankView.badRank
+  deny : r.host.call fail [errorWord 2000] .ready = (do (manager x).deny; pure (2,.ready))
+  auth : r.host.call CheckedAdmin.auth [o.addr x] .ready = (do (manager x).auth; pure (2,.ready))
+  read : ∃ key vec, PresetRead.Laws (PresetView.source a) r.completion (o.addr a) key vec
+  completed : r.host.call fail [errorWord 395] .ready = (do closed; pure (2,.ready))
+  length : r.host.call lengthFn [v] .ready = pure (pack xs.length,.ready)
+  limit : r.host.call fail [errorWord 389] .ready = (do excess; pure (2,.ready))
+  seed : nums.num 0 = 11
+  item : ∀ t y, xs[t]? = some y →
+    r.host.call itemFn [v,pack t] .ready = pure (word y,.ready) ∧ word y &&& 255 = 76 ∧
+    LockSum.Laws LockSumView.source r.numbers nums (word y) (LockFoldView.value y)
+  effects : ∃ obj, Effects (save a b xs) (emit a b) r.host (calls r.readers) obj
+    (o.addr a) (o.addr b) v nums.num
+variable {r : Runtime} {o : CheckedRank.Objects} {a b : Address} {xs : List Item}
+    {x : Address} {v : Nat} {nums : SupplyHook.Numbers} {word : Item → Nat}
+theorem folded (c : Laws r o a b xs x v nums word) (bound : xs.length < 2^32)
+    (i : Image) (valid : WasmKeyMemory.check i.aux.imports 3 i.aux.body = some i.aux.ptr) :
+    play (machine i r) (LockFold.walk LockFold.sumFn v (LockSave.effect (o.addr a) (o.addr b) v)
+      xs.length 0 11) .ready =
+      (do let z ← LockFoldView.action xs; save a b xs z; emit a b z; pure 2) := by
+  have step := LockFold.walk_eq (fn := LockFold.sumFn) (machine i r) .ready v word
+    (fun n : SupplyRead.Amount => nums.num n.val) LockFoldView.add (LockSave.effect (o.addr a) (o.addr b) v)
+    xs 0 zero (fun t y hy => by rw [Nat.zero_add]; exact (c.item t y hy).1)
+    (fun t y hy => by
+      obtain ⟨_,tag,law⟩ := c.item t y hy
+      refine ⟨tag,fun n => ?_⟩
+      rw [Nat.zero_add]
+      have valid : t < 2^32 := Nat.lt_trans (List.getElem?_eq_some_iff.mp hy).choose bound
+      change (do return (← LockSumView.run r.numbers (nums.num n.val) (word y) (pack t),RemovalRuntime.Cache.ready)) = _
+      rw [LockSumView.composed r.numbers nums n (LockFoldView.value y) y.val _ ⟨t,valid⟩ rfl law,
+        ← LockSumView.agrees n (LockFoldView.value y) y.val _ rfl]
+      simp only [LockSumView.action,LockSumView.table,↓reduceIte,LockFoldView.add,bind_assoc,pure_bind])
+  have seed : nums.num zero.val = 11 := c.seed
+  rw [seed] at step
+  obtain ⟨obj,eff⟩ := c.effects
+  rw [step]
+  simp only [machine,localFn,effect_eq valid eff,LockFoldView.action,bind_assoc,pure_bind]
+def run (r : Runtime) (o : CheckedRank.Objects) (a b : Address) (xs : List Item) (x : Address) (v : Nat) :
+    SoroM Nat := do
+  enter a b xs x
+  match image with
+  | none => r.host.invalid
+  | some i => play (machine i r) (trace i (o.addr a) (o.addr b) v (o.addr x) xs.length) .ready
+theorem check_eq (c : Laws r o a b xs x v nums word) (bound : xs.length < 2^32)
+    (i : Image) (valid : WasmKeyMemory.check i.aux.imports 3 i.aux.body = some i.aux.ptr)
+    (k : Nat → Trace) (loop : k (pack xs.length) =
+      LockFold.walk LockFold.sumFn v (LockSave.effect (o.addr a) (o.addr b) v) xs.length 0 11) :
+    play (machine i r) (LockPreset.checked v k) .ready =
+      (do (if xs.length ≤ 512 then do
+            let z ← LockFoldView.action xs
+            save a b xs z
+            emit a b z
+          else excess)
+          pure 2) := by
+  have len : (machine i r).call lengthFn [v] .ready = pure (pack xs.length,.ready) := c.length
+  have bad : (machine i r).call fail [errorWord 389] .ready = (do excess; pure (2,.ready)) := c.limit
+  have le : pack xs.length ≤ pack 512 ↔ xs.length ≤ 512 := by unfold pack; omega
+  simp only [LockPreset.checked,play,len,pure_bind,le]
+  by_cases good : xs.length ≤ 512
+  · simp only [good,↓reduceIte,play,len,pure_bind,loop,folded c bound i valid,bind_assoc]
+  · simp [good,Nonnegative.denied,play,bad,excess]
+theorem same (c : Laws r o a b xs x v nums word) (bound : xs.length < 2^32) :
+    run r o a b xs x v = (do action a b xs x; pure 2) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨proof,valid,k,eq,loop⟩ := sound ok _ _ _ _ _ c.token c.wallet c.vector c.rank.address.1 bound
+    have gate : localFn i r ListedWrite.gate [o.addr x] = (do ListedWrite.authorize (manager x); pure 2) := by
+      change play (layer r.host (RemovalRuntime.base i.setter.shared r.host (calls r.readers)))
+        (RemovalImage.frame i.setter.shared i.setter.auth 22 [o.addr x]) .ready = _
+      rw [proof.auth,ListedWrite.manager_eq i.setter.shared (manager x) c.deny c.auth
+        (nested r.readers o x c.symbol c.rank) (fun _ _ => rfl)]
+    obtain ⟨key,vec,read⟩ := c.read
+    have query : localFn i r SupplyPreset.probe [o.addr a] =
+        (do return (← PresetView.body a).toNat) := PresetView.read_eq _ _ _ _ _ read
+    simp only [run,dec,eq,action,table,↓reduceIte,requests,machine,
+      privateCall _ _ ListedWrite.gate rfl,gate,privateCall _ _ SupplyPreset.probe rfl,query,
+      body,bind_assoc,pure_bind]
+    apply congrArg (Bind.bind _)
+    funext _
+    apply congrArg (Bind.bind _)
+    funext _
+    apply congrArg (Bind.bind _)
+    funext done
+    cases done
+    · exact check_eq c bound i valid k loop
+    · simp [Nonnegative.denied,play,host _ _ fail (by decide),c.completed,closed]
+theorem composed (c : Laws r o a b xs x v nums word) (bound : xs.length < 2^32)
+    (pre : State) (bounds : Bounds (enter a b xs x) x pre) :
+    (ExceptT.run (run r o a b xs x v)).run pre =
+      (ExceptT.run (do entry_preset_locks a b (xs.map Subtype.val) x; pure (2 : Nat))).run pre := by
+  rw [same c bound]
+  exact PeriodWriteView.result_eq _ _ _ (agrees a b xs x pre bounds)
+theorem finishes (a b v x n : Nat) (ha : a &&& 255 = 77) (hb : b &&& 255 = 77)
+    (hv : v &&& 255 = 75) (hx : x &&& 255 = 77) (bound : n < 2^32) :
+    ∃ i k, image = some i ∧ trace i a b v x n = requests a v x k ∧
+      RankFrames.Ends (k (pack n)) ∧ RankFrames.Ends (RemovalImage.frame i.setter.shared i.setter.auth 22 [x]) ∧
+      WasmKeyMemory.check i.aux.imports 3 i.aux.body = some i.aux.ptr := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨proof,valid,k,eq,loop⟩ := sound ok _ _ _ _ _ ha hb hv hx bound
+    refine ⟨i,k,rfl,eq,?_,(PeriodWrite.ends proof).2,valid⟩
+    rw [loop]
+    exact LockFold.ends _ _ _ _ _ _ (LockSave.ends a b v)
+end LockPresetView

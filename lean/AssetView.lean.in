@@ -1,0 +1,10 @@
+namespace AssetView
+open Soro @MODEL@ AssetCall
+theorem codes : errorCode .err_SACNotSet = 109 ∧ errorCode .err_UnauthorizedRole = 2000 :=
+  ⟨rfl,ManagerGateView.code⟩
+def source (invoke : Address → SoroM Unit) : Source SoroM where
+  read := storageRead (.mk 2 "#Sac" []) (fun s => s.s_asset) false
+    (some (fun raw => match raw with | .text "Address" a => some a | _ => none))
+  missing := throw (.contract .err_SACNotSet)
+  invoke := invoke
+end AssetView

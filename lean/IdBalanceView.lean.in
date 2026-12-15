@@ -1,0 +1,66 @@
+namespace IdBalanceView
+open Soro @MODEL@ IdBalance
+open SupplyRead (Source Host eval result)
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : SupplyRead.Entry := @ID_BALANCE@
+theorem table : entry = reviewed := by decide +kernel
+def image := decode wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a b : Address) : SoroM Unit := modify fun s => {s with
+  entry := "get_id_balance", scope := [.text "Address" a,.text "Address" b], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def source (a b : Address) : Source SoroM where
+  present := do
+    let v ← storageRead (.mk 1 "IdBalance" [.text "Address" a,.text "Address" b])
+      (fun s => (s.s_holdings a b).map fun _ => ()) true (some fun _ => some ())
+    return v.isSome
+  renew := @MODEL@.renew (.mk 1 "IdBalance" [.text "Address" a,.text "Address" b]) 501120 518400
+  read := storageRead (.mk 1 "IdBalance" [.text "Address" a,.text "Address" b])
+    (fun s => s.s_holdings a b) false (some fun raw => match raw with
+      | .number "i128" n => if inRange 128 true n then some n else none
+      | _ => none)
+def body (a b : Address) : SoroM Int :=
+  if entry = reviewed then eval (source a b) else throw .decode
+theorem local_eq (a b : Address) : body a b = f_get_id_balance a b := by
+  have fallback (v : Option Int) : readM v (pure 0) = pure (v.getD 0) := by
+    cases v <;> rfl
+  simp [body,table,eval,source,f_get_id_balance,fallback]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> simp [chooseM]
+def action (a b : Address) : SoroM Int := do enter a b; body a b
+theorem agrees (a b : Address) : action a b = entry_get_id_balance a b := by
+  rw [action,local_eq]
+  rfl
+theorem finishes (x y : Nat) (hx : x &&& 255 = 77) (hy : y &&& 255 = 77) :
+    ∃ i, image = some i ∧ Ready i.helper ∧ RankFrames.Ends (IdBalance.trace i x y) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok x y hx hy
+    exact ⟨i,rfl,ready,eq.symm ▸ ends _ _⟩
+def read (h : Host SoroM) (x y : Nat) (mem : WasmKeyMemory.Memory) : SoroM Nat :=
+  match image with
+  | none => h.invalid
+  | some i =>
+    WasmExecution.play (CheckedRole.dispatch RankFrames.triple h i.helper)
+      (IdBalance.trace i x y) (.probe,mem)
+theorem nested (h : Host SoroM) (a b : Address) (x y vec : Nat) (enc : Int → Nat)
+    (c : Laws (source a b) h x y vec enc (throw .decode)) (mem : WasmKeyMemory.Memory) :
+    read h x y mem = (do result (throw .decode) enc (← body a b)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok x y c.token.1 c.identity.1
+    simp only [read,dec,eq,agreement c ready,body,table,↓reduceIte]
+theorem composed (h : Host SoroM) (a b : Address) (x y vec : Nat) (enc : Int → Nat)
+    (c : Laws (source a b) h x y vec enc (throw .decode)) (mem : WasmKeyMemory.Memory) :
+    (do enter a b; read h x y mem) = (do result (throw .decode) enc (← entry_get_id_balance a b)) := by
+  rw [nested h a b x y vec enc c mem,← agrees,action,bind_assoc]
+end IdBalanceView

@@ -1,0 +1,21 @@
+namespace ScopeArtifact
+open Soro ScopeAgreement ScopeSource WasmScope WasmExecution
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedInvocation.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmMemory.readArity 2 name spec wasm = some (image data) := by decide +kernel
+def code := (WasmMemory.readArity 2 name spec wasm).getD ⟨[],0,[],[]⟩
+theorem linked : code = image data := by rw [code,decoded]; rfl
+
+theorem terminates (x y : Nat) :
+    Terminates (fun _ _ _ => True) (invoke (WasmDispatch.module code name) name [x,y]) := by
+  rw [linked,execution]
+  exact finishes _ _
+
+theorem composed (l : Laws h w) (b c : Address) :
+    action h w code b c = (do source program b c; pure 2) := by
+  rw [linked,agreement l,agrees table]
+end ScopeArtifact

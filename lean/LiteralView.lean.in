@@ -1,0 +1,31 @@
+namespace LiteralView
+open Soro @MODEL@ LiteralExport WasmExecution
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : Entry := @LITERAL@
+def idx := ((ExportSlice.read entry.name.toUTF8.toList metadata wasm).bind fun leaf =>
+  RemovalImage.atCall leaf.code 2).getD 0
+theorem imageOK : (ExportSlice.directory metadata wasm).any (image entry 0 idx) = true :=
+  by decide +kernel
+def enter : SoroM Unit := modify fun s => {s with
+  entry := entry.name, scope := [], pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def eval : SoroM Bytes := do
+  enter
+  return entry.text.toUTF8.toList
+theorem agrees : eval = entry_name := rfl
+theorem finishes : RankFrames.Ends (ExportSlice.execute wasm entry.name.toUTF8.toList metadata []) := by
+  rw [(decoded imageOK).2]
+  exact .request fun _ _ => .result
+theorem composed (h : Runtime SoroM Unit) (encode : Bytes → Nat)
+    (memory : ∀ d, ExportSlice.directory metadata wasm = some d →
+      let n := entry.text.toUTF8.toList.length
+      n ≤ d.data.length → h.call stringFromMemory [WasmExpr.pack 0,WasmExpr.pack n] () =
+        pure (encode (d.data.take n),())) :
+    (do enter; play h (ExportSlice.execute wasm entry.name.toUTF8.toList metadata []) ()) =
+      (do return encode (← entry_name)) := by
+  obtain ⟨⟨d,dir,bound,slice⟩,exec⟩ := decoded imageOK
+  simp only [Nat.zero_add,List.drop_zero] at bound slice
+  rw [← agrees]
+  simp only [exec,request,play,memory d dir bound,slice,eval,bind_assoc,pure_bind]
+end LiteralView

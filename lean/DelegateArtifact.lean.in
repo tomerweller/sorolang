@@ -1,0 +1,36 @@
+namespace DelegateArtifact
+open Soro Soro_ModularAccount AddressFrames DelegateAgreement WasmExecution
+set_option maxRecDepth 16384
+set_option maxHeartbeats 12000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedAddressFold.Program := @PROJECTION@
+theorem table : program = DelegateSource.reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some image := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image := by rw [code,decoded]; rfl
+
+theorem finishes (f v n p ctx : Nat) (vec : v &&& 255 = 75) (tag : ctx &&& 255 = 75)
+    (bound : n < 2^32) :
+    Terminates (replies v n) (enterExport code ctor [v] (f+n*23+29)) ∧
+    Terminates (replies v n) (enterExport code auth [p,2,ctx] (budget f n+22)) := by
+  rw [linked]
+  exact ⟨init_done f v n vec bound,auth_done f v n p ctx tag bound⟩
+
+theorem constructor (c : Laws h o) (f : Nat) (xs : List Address) (bound : xs.length < 2^32) :
+    (do DelegateSource.enter "__constructor" [.vector (xs.map (.text "Address" ·))]
+        play h (enterExport code ctor [o.vector xs] (f+xs.length*23+29)) ()) =
+      (do CheckedAddressFold.init DelegateSource.host program "__constructor" xs; pure 2) := by
+  rw [linked,init_ok c f xs bound,DelegateSource.constructor table xs]
+  simp [DelegateSource.enter,entry___constructor]
+
+theorem authentication (c : Laws h o) (f : Nat) (p : Bytes) (ctx : List Val)
+    (hp : p.length = 32) (st : State) (bound : st.signers.length < 2^32) :
+    raw (do scope p ctx
+            play h (enterExport code auth [o.bytes p,2,o.context ctx]
+              (budget f st.signers.length+22)) ()) st =
+      raw (do CheckedAddressFold.auth DelegateSource.host program "__check_auth" p ctx
+              pure 2) st := by
+  rw [linked,DelegateSource.authentication table]
+  exact auth_ok c f p ctx hp st bound
+end DelegateArtifact

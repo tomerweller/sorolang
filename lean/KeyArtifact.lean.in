@@ -1,0 +1,46 @@
+namespace KeyArtifact
+open Soro Soro_Ed25519Verifier KeyAgreement WasmExecution WasmVectorFold
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedByteFold.Program := @PROJECTION@
+theorem table : program = KeySource.reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some image := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image := by rw [code,decoded]; rfl
+
+theorem terminates (fuel p k s v n : Nat) (bound : n < 2^32) :
+    Terminates (fun _ _ _ => True) (enterExport code verify [p,k,s] (fuel+23)) ∧
+    Terminates (fun _ _ _ => True) (enterExport code canonical [k] (fuel+7)) ∧
+    Terminates (replies n) (enterExport code batch [v] (fuel+n*22+23)) := by
+  rw [linked,verify_run,canonical_run]
+  refine ⟨?_,?_,batch_terminates fuel v n bound⟩
+  · unfold signature WasmByteRequests.sized
+    repeat' first | constructor <;> try intro w _ | split
+  · unfold WasmByteRequests.sized
+    repeat' first | constructor <;> try intro w _ | split
+
+theorem verification (c : Laws h o) (fuel : Nat) (p k s : Bytes)
+    (hk : k.length = 32) (hs : s.length = 64) :
+    (do KeySource.enter "verify" [.bytes "Bytes" p,.bytes "Bytes" k,.bytes "Bytes" s]
+        play h (enterExport code verify [o.bytes p,o.bytes k,o.bytes s] (fuel+23)) ()) =
+      (do return (← CheckedByteFold.predicate KeySource.host program "verify" [p,k,s]).toNat) := by
+  rw [linked,verify_ok c fuel p k s hk hs,KeySource.verify table p k s hk hs]
+  simp [KeySource.enter,entry_verify,hk,hs]
+
+theorem conversion (c : Laws h o) (fuel : Nat) (k : Bytes) (hk : k.length = 32) :
+    (do KeySource.enter "canonicalize_key" [.bytes "Bytes" k]
+        play h (enterExport code canonical [o.bytes k] (fuel+7)) ()) =
+      (do return o.bytes (← CheckedByteFold.convert KeySource.host program true "canonicalize_key" k)) := by
+  rw [linked,canonical_ok c fuel k hk,KeySource.canonical table k hk]
+  simp [KeySource.enter,entry_canonicalize_key,hk]
+
+theorem collection (c : Laws h o) (fuel : Nat) (xs : List Bytes)
+    (bound : xs.length < 2^32) (valid : KeySource.Valid xs) :
+    (do KeySource.enter "batch_canonicalize_key" [.vector (xs.map (.bytes "Bytes" ·))]
+        play h (enterExport code batch [o.vector xs] (fuel+xs.length*22+23)) ()) =
+      (do return o.vector (← CheckedByteFold.batch KeySource.host program "batch_canonicalize_key" xs)) := by
+  rw [linked,batch_ok c fuel xs bound valid,KeySource.batch table xs valid]
+  simp [KeySource.enter,entry_batch_canonicalize_key]
+end KeyArtifact

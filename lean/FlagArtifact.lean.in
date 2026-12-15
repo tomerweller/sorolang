@@ -1,0 +1,32 @@
+namespace FlagArtifact
+open FlagAgreement WasmExecution
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedSource.Flags := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some module := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = module := by rw [code,decoded]; rfl
+
+theorem finishes (w : Nat) :
+    Terminates (fun _ _ _ => True) (invoke code getterName []) ∧
+    Terminates (fun _ _ _ => True) (invoke code setterName [w]) := by
+  rw [linked,module,WasmFlags.get_run,WasmFlags.set_run _ _ distinct]
+  exact WasmFlags.finishes _ _ _
+
+theorem getter : getAction code = source program "paused" [] := by
+  rw [linked]
+  exact get_ok table
+
+theorem setter (b : Bool) : setAction code b = source program "set" [b.toNat] := by
+  rw [linked]
+  exact set_ok table b
+
+#eval show Lean.CoreM Unit from do
+  for claim in [``getter, ``setter, ``finishes] do
+    for ax in ← Lean.collectAxioms claim do
+      unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+        throwError "unexpected axiom {ax}"
+end FlagArtifact

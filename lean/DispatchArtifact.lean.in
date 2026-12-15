@@ -1,0 +1,28 @@
+namespace DispatchArtifact
+open DispatchAgreement WasmExecution
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedBytes.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmMemory.readArity 2 name spec wasm = some (WasmDispatch.image method) :=
+  by decide +kernel
+def code := (WasmMemory.readArity 2 name spec wasm).getD ⟨[],0,[],[]⟩
+theorem linked : code = WasmDispatch.image method := by rw [code,decoded]; rfl
+
+theorem terminates (x y : Nat) :
+    Terminates (fun _ _ _ => True) (invoke (WasmDispatch.module code name) name [x,y]) := by
+  rw [linked,WasmDispatch.execution]
+  exact WasmDispatch.finishes _ _ _
+
+theorem composed (c : Conditions h a t x y sym empty args) :
+    action h code a t x y = (do source program a t; pure 2) := by
+  rw [linked]
+  exact transfer table c
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``terminates do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax}"
+end DispatchArtifact

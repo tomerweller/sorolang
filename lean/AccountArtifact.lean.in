@@ -1,0 +1,42 @@
+namespace AccountArtifact
+open AccountTransitions AccountAgreement WasmExecution ByteStorage Soro_SimpleAccount
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedBytes.Program := @PROJECTION@
+theorem table : program = AccountSource.reviewed := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem decoded : WasmDecode.parseExact wasm spec = some image := by decide +kernel
+theorem linked : code = image := by rw [code,decoded]; rfl
+
+theorem finishes (pk p s c : Nat) :
+    Terminates (fun _ _ _ => True) (invoke code ctor [pk]) ∧
+    Terminates (fun _ _ _ => True) (invoke code auth [p,s,c]) := by
+  rw [linked]
+  exact terminates _ _ _ _
+
+theorem registration (c : Registration h o) (pk : Soro.Bytes) (size : pk.length = 32) :
+    (do enter "__constructor" [.bytes "Bytes" pk]
+        play h (invoke code ctor [o.word pk]) none) =
+      (CheckedBytes.invoke AccountSource.host program "__constructor" [.bytes pk] >>=
+        fun _ => pure 2) := by
+  rw [AccountSource.constructor table pk size]
+  exact AccountAgreement.constructor code linked c pk size
+
+theorem authentication (c : Authentication h o) (p s : Soro.Bytes) (ctx : List Soro.Val)
+    (hp : p.length = 32) (hs : s.length = 64) (hc : context &&& 255 = 75)
+    (st : State) (valid : ValidRead (authState p s ctx st)) :
+    raw (do enter "__check_auth" [.bytes "Bytes" p,.bytes "Bytes" s,.vector ctx]
+            play h (invoke code auth [o.word p,o.word s,context]) none) st =
+      raw (CheckedBytes.invoke AccountSource.host program "__check_auth"
+        [.bytes p,.bytes s,.vector ctx] >>= fun _ => pure 2) st := by
+  rw [AccountSource.authentication table p s ctx hp hs]
+  exact authenticate code linked c p s ctx hp hs hc st valid
+
+#eval show Lean.CoreM Unit from do
+  for claim in [``finishes, ``registration, ``authentication] do
+    for ax in ← Lean.collectAxioms claim do
+      unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+        throwError "unexpected axiom {ax}"
+end AccountArtifact

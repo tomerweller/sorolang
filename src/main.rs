@@ -8,6 +8,14 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
+        "check-translation [FILE.soro] --artifact FILE.wasm [--certificate FILE.lean] [--protocol 28|30]",
+        "Replay a translation certificate without recompiling WASM.",
+    ),
+    (
+        "check-interface [FILE.soro] --artifact FILE.wasm",
+        "Check protocol-30 linkage, exports and metadata without recompiling WASM.",
+    ),
+    (
         "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30]",
         "Run tests, generated traces, audit and proofs, or inspect/save a proof baseline.",
     ),
@@ -29,7 +37,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Print inferred effects, including effects inherited from helpers.",
     ),
     (
-        "emit-lean [FILE.soro] [--shared|--proofs]",
+        "emit-lean [FILE.soro] [--shared|--proofs|--checked-ir|--checked-export NAME]",
         "Print a Lean model, optionally importing SoroHost.",
     ),
     ("lean-host", "Print the shared SoroHost module."),
@@ -88,10 +96,13 @@ fn run() -> Result<(), String> {
     }
     let mut path = None;
     let mut shared = false;
+    let mut checked_ir = false;
+    let mut checked_export = None;
     let mut proofs = false;
     let mut mode = None;
     let mut output = None;
     let mut prove_translation = false;
+    let mut certificate = None;
     let mut protocol = None;
     let mut verify = soro::verification::Options::default();
     while let Some(arg) = args.next() {
@@ -113,8 +124,16 @@ fn run() -> Result<(), String> {
             "--reference" if cmd == "verify" => {
                 verify.reference = Some(args.next().ok_or(usage)?.into())
             }
-            "--artifact" if cmd == "verify" => {
+            "--artifact"
+                if matches!(
+                    cmd.as_str(),
+                    "verify" | "check-translation" | "check-interface"
+                ) && verify.artifact.is_none() =>
+            {
                 verify.artifact = Some(args.next().ok_or(usage)?.into())
+            }
+            "--certificate" if cmd == "check-translation" && certificate.is_none() => {
+                certificate = Some(PathBuf::from(args.next().ok_or(usage)?))
             }
             "--deployment" if cmd == "verify" => {
                 verify.deployment = Some(args.next().ok_or(usage)?.into())
@@ -124,9 +143,19 @@ fn run() -> Result<(), String> {
             }
             "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
             "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
-            "--shared" if cmd == "emit-lean" && !shared && !proofs => shared = true,
-            "--proofs" if cmd == "emit-lean" && !shared && !proofs => proofs = true,
-            "--protocol" if matches!(cmd.as_str(), "build" | "verify") && protocol.is_none() => {
+            "--shared" if cmd == "emit-lean" && !shared && !proofs && !checked_ir => shared = true,
+            "--proofs" if cmd == "emit-lean" && !shared && !proofs && !checked_ir => proofs = true,
+            "--checked-ir" if cmd == "emit-lean" && !shared && !proofs && !checked_ir => {
+                checked_ir = true
+            }
+            "--checked-export" if cmd == "emit-lean" && !shared && !proofs && !checked_ir => {
+                checked_ir = true;
+                checked_export = Some(args.next().ok_or(usage)?);
+            }
+            "--protocol"
+                if matches!(cmd.as_str(), "build" | "verify" | "check-translation")
+                    && protocol.is_none() =>
+            {
                 let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
                 if !matches!(p, 28 | 30) {
                     return Err("supported target protocols: 28, 30".into());
@@ -154,6 +183,8 @@ fn run() -> Result<(), String> {
         cmd.as_str(),
         "build"
             | "check"
+            | "check-translation"
+            | "check-interface"
             | "analyze"
             | "audit"
             | "emit-lean"
@@ -210,6 +241,26 @@ fn run() -> Result<(), String> {
     }
     let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let source = soro::Source::new(&src, path.parent().unwrap());
+    if cmd == "check-interface" {
+        let artifact = verify.artifact.ok_or(usage)?;
+        let wasm = fs::read(&artifact).map_err(|e| format!("{}: {e}", artifact.display()))?;
+        println!("{}", soro::verification::check_interface(&source, &wasm)?);
+        return Ok(());
+    }
+    if cmd == "check-translation" {
+        let artifact = verify.artifact.ok_or(usage)?;
+        let certificate = certificate.unwrap_or_else(|| artifact.with_extension("wasm.lean"));
+        let wasm = fs::read(&artifact).map_err(|e| format!("{}: {e}", artifact.display()))?;
+        let proof = fs::read_to_string(&certificate)
+            .map_err(|e| format!("{}: {e}", certificate.display()))?;
+        let protocol = protocol.unwrap_or(30);
+        soro::verification::check_translation(&source, protocol, &wasm, &proof)?;
+        println!(
+            "Translation checked: {} (protocol {protocol})",
+            artifact.display()
+        );
+        return Ok(());
+    }
     if cmd == "fmt" {
         let text = source
             .format()
@@ -255,6 +306,10 @@ fn run() -> Result<(), String> {
     if matches!(cmd.as_str(), "analyze" | "emit-lean" | "lean-assumptions") {
         let text = if cmd == "analyze" {
             source.analyze()
+        } else if let Some(name) = checked_export {
+            source.emit_checked_export(&name)
+        } else if checked_ir {
+            source.emit_checked_ir()
         } else if shared {
             source.emit_shared_lean()
         } else if proofs {

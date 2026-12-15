@@ -1,0 +1,69 @@
+namespace CountryView
+open Soro @MODEL@ CountryRead
+open WasmExpr (U pack)
+open ListedRead (Source eval)
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : PresetRead.Entry := @COUNTRY@
+def text := (label @RESTRICT@).toUTF8.toList
+theorem table : entry = reviewed @RESTRICT@ := by decide +kernel
+theorem image : (decode @RESTRICT@ wasm metadata).any (accepts text) = true := by decide +kernel
+def enter (a : Address) (n : U) : SoroM Unit := modify fun s => {s with
+  entry := "@FN@", scope := [.text "Address" a,.number "u32" n.val], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def source (a : Address) (n : Int) : Source SoroM where
+  present := do
+    let v ← storageRead (.mk 1 (label @RESTRICT@) [.text "Address" a,.number "u32" n])
+      (fun s => (s.s_ₘcountries_@FIELD@ a n).map fun _ => ()) true (some fun _ => some ())
+    return v.isSome
+  renew := @MODEL@.renew (.mk 1 (label @RESTRICT@) [.text "Address" a,.number "u32" n]) 501120 518400
+def body (a : Address) (n : Int) : SoroM Bool :=
+  if entry = reviewed @RESTRICT@ then eval (source a n) else throw .decode
+theorem local_eq (a : Address) (n : Int) : body a n = f_@FN@ a n := by
+  simp [body,table,eval,source,label,f_@FN@]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> simp [chooseM]
+def action (a : Address) (n : U) : SoroM Bool := do enter a n; body a n.val
+theorem agrees (a : Address) (n : U) : action a n = entry_@FN@ a n.val := by
+  have fit : inRange 32 false n.val = true := by
+    have h : (0 : Int) ≤ n.val ∧ (n.val : Int) < 2^32 := by have := n.isLt; omega
+    exact decide_eq_true h
+  simp [action,local_eq,enter,entry_@FN@,fit]
+theorem tag (n : U) : pack n.val % 2^32 = 4 := by unfold pack; omega
+theorem finishes (a : Nat) (n : U) (ha : a &&& 255 = 77) :
+    ∃ i, decode @RESTRICT@ wasm metadata = some i ∧ Ready text i.helper i.ptr (CountImage.initial i) ∧
+      RankFrames.Ends (trace i a (pack n.val)) := by
+  have ok := image
+  cases dec : decode @RESTRICT@ wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok a _ ha (tag n)
+    exact ⟨i,rfl,ready,eq.symm ▸ ends _ _ _ _⟩
+def probe (h : CheckedRole.Host SoroM) (w b : Nat) : SoroM Nat :=
+  match decode @RESTRICT@ wasm metadata with
+  | none => h.invalid
+  | some i =>
+    WasmExecution.play (CheckedRole.dispatch RankFrames.triple h i.helper)
+      (trace i w b) (.probe,CountImage.initial i)
+theorem probe_eq (h : CheckedRole.Host SoroM) (a : Address) (w : Nat) (n : U)
+    (law : ∃ sym vec, Laws (source a n.val) h text w (pack n.val) sym vec) :
+    probe h w (pack n.val) = (do return (← body a n.val).toNat) := by
+  obtain ⟨_,_,c⟩ := law
+  have ok := image
+  cases dec : decode @RESTRICT@ wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok w _ c.tag (tag n)
+    simp only [probe,dec,eq,agreement c ready,body,table,↓reduceIte]
+def run (h : CheckedRole.Host SoroM) (a : Address) (n : U) (w : Nat) : SoroM Nat := do
+  enter a n
+  probe h w (pack n.val)
+theorem composed (h : CheckedRole.Host SoroM) (a : Address) (n : U) (w sym vec : Nat)
+    (c : Laws (source a n.val) h text w (pack n.val) sym vec) :
+    run h a n w = (do return (← entry_@FN@ a n.val).toNat) := by
+  simp only [run,probe_eq h a w n ⟨_,_,c⟩,← agrees,action,bind_assoc]
+end CountryView

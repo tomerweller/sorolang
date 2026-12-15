@@ -175,6 +175,15 @@ def readM (value : Option α) (fallback : SoroM α) : SoroM α :=
   | some x => pure x
   | none => fallback
 
+-- A required record is a map handle. A branch may inspect just one field
+-- of an older stored schema before replacing it. Keep the original snapshot
+-- rather than reading storage again when the branch selects a field.
+def projectRecord (snapshot : Sum α Val) (typed : α → β) (decode : Val → Option β) :
+    SoroM β :=
+  match snapshot with
+  | .inl x => pure (typed x)
+  | .inr raw => readM (decode raw) (throw .decode)
+
 def expired (s : State) (loc : Location) : Bool :=
   (s.liveUntil (lifetime loc)).any (· < s.sequence)
 
@@ -255,8 +264,12 @@ def fromBE (bs : Bytes) : SoroM Int := do
 def foldM (xs : List β) (init : α) (f : α → β → Int → SoroM α) : SoroM α :=
   xs.zipIdx.foldlM (fun a p => f a p.1 p.2) init
 
+def repeatFrom (f : α → Int → SoroM α) : Nat → Nat → α → SoroM α
+  | 0, _, a => pure a
+  | n+1, i, a => do repeatFrom f n (i+1) (← f a i)
+
 def repeatSteps (count : Int) (init : α) (f : α → Int → SoroM α) : SoroM α :=
-  count.toNat.foldM (fun i _ a => f a (Int.ofNat i)) init
+  repeatFrom f count.toNat 0 init
 
 def repeatWhile (limit : Int) (init : α) (keep : α → Int → SoroM Bool)
     (step : α → Int → SoroM α) : SoroM α :=

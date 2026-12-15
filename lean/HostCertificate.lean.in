@@ -5,6 +5,12 @@ set_option maxRecDepth 8192
 set_option linter.unusedVariables false
 
 structure Inputs where
+  operator : Address := ""
+  signatureBytes : Soro.Bytes := []
+  salt : Soro.Bytes := []
+  constructorArgs : List Val := []
+  flag : Bool
+  data : Soro.Bytes
   who : Address
   hash : Soro.Bytes
   locals : Nat → Int := fun _ => 0
@@ -20,7 +26,7 @@ def value (p : Inputs) : WasmHost.Value → Val
   | .sym s => .text "Symbol" s
 
 def location (p : Inputs) (k : Cell) : Location :=
-  ⟨k.durability, k.key, if k.indexed then [.text "Address" p.who] else []⟩
+  ⟨k.durability, k.name, if k.indexed then [.text "Address" p.who] else []⟩
 
 -- The typed fields mirror the cells in the shared host world.
 def lookup (p : Inputs) (k : Cell) (s : State) : Option Int :=
@@ -29,6 +35,15 @@ def lookup (p : Inputs) (k : Cell) (s : State) : Option Int :=
 def mirror (p : Inputs) (k : Cell) (v : Option Int) (s : State) : State :=
   @MIRROR@ s
 
+def readFlag (p : Inputs) (k : Cell) (fallback : Bool) : SoroM Bool := do
+  let raw ← storageRead (location p k) (fun s => @FLAG_LOOKUP@ none) false
+    (some fun v => match v with | .boolean b => some b | _ => none)
+  readM raw (pure fallback)
+
+def writeFlag (p : Inputs) (k : Cell) : SoroM Unit := do
+  storageWrite (location p k) (some (.boolean p.flag))
+  modify fun s => @FLAG_MIRROR@ s
+
 def update (p : Inputs) (k : Cell) (v : Option Int) : SoroM Unit := do
   storageWrite (location p k) (v.map (.number "u32" ·))
   modify (mirror p k v)
@@ -36,6 +51,30 @@ def update (p : Inputs) (k : Cell) (v : Option Int) : SoroM Unit := do
 def failure : Option Nat → Failure
   | none => .trap
   | some n => @FAILURE@ .decode
+
+def storedAddress (p : Inputs) (k : Cell) (fallback : SoroM Address) : SoroM Address := do
+  let raw ← storageRead (location p k) (fun s => @ADDRESS_LOOKUP@ none) false
+    (some fun v => match v with | .text "Address" a => some a | _ => none)
+  readM raw fallback
+
+def writeAddress (p : Inputs) (k : Cell) (v : Address) : SoroM Unit := do
+  storageWrite (location p k) (some (.text "Address" v))
+  modify fun s => @ADDRESS_MIRROR@ s
+
+def keyBytes (k : Cell) (s : State) : Option Soro.Bytes := @KEY_LOOKUP@ none
+
+def putKey (p : Inputs) (k : Cell) (fresh : Bool) : SoroM Unit := do
+  if fresh then
+    let found ← storageRead (location p k) (fun s => (keyBytes k s).map (fun _ => ()))
+      true (some fun _ => some ())
+    if !(!found.isSome) then throw .trap
+  storageWrite (location p k) (some (.bytes "Bytes" p.data))
+  modify fun s => @KEY_MIRROR@ s
+
+def readKey (p : Inputs) (k : Cell) (size : Nat) : SoroM Soro.Bytes := do
+  let raw ← storageRead (location p k) (fun s => keyBytes k s) false
+    (some fun v => v.rawBytes.filter (fun bs => bs.length == size))
+  readM raw (throw .trap)
 
 def compareInt (c : WasmExpr.Cmp) (x y : Int) : Bool :=
   match c with
@@ -69,6 +108,11 @@ def perform (p : Inputs) : Effect → SoroM Unit
   | .auth => do authorize p.who false (← get).scope
   | .scoped xs => authorize p.who true (xs.map (value p))
   | .write k n => update p k (some (number p n))
+  | .writeAddress k => writeAddress p k p.who
+  | .writeI32 k bits => do
+    let n := Int.bmod bits.val (2^32)
+    storageWrite (location p k) (some (.number "i32" n))
+    modify (mirror p k (some n))
   | .remove k => update p k none
   | .extend k a b => renew (location p k) (number p a) (number p b)
   | .instanceTTL a b => renewInstance (number p a) (number p b)
@@ -85,6 +129,8 @@ def load (p : Inputs) (k : Cell) (fallback : SoroM Int) : SoroM Int := do
 @ARITHMETIC@
 
 def term (p : Inputs) : Term → SoroM Int
+  | .byteLength => pure (Int.ofNat p.data.length)
+  | .byteAt index => do return Int.ofNat (← atIndex p.data (← term p index)).toNat
   | .num n => pure (number p n)
   | .readOr k fallback => load p k (term p fallback)
   | .reader _ k n => load p k (pure n.val)
@@ -98,14 +144,75 @@ def term (p : Inputs) : Term → SoroM Int
     term {p with locals := fun i => if i = 0 then x else 0} body
   | .bin op l r => do operate op (← term p l) (← term p r)
 
+def byteRun (p : Inputs) : List ByteStep → List Int → SoroM (List Int)
+  | [], s => pure s
+  | .num n :: c, s => byteRun p c (number p n :: s)
+  | .length :: c, s => byteRun p c (Int.ofNat p.data.length :: s)
+  | .get :: c, i :: s => do
+    let b ← atIndex p.data i
+    byteRun p c (Int.ofNat b.toNat :: s)
+  | .bin op :: c, b :: a :: s => do
+    let v ← operate op a b
+    byteRun p c (v :: s)
+  | _, _ => throw .decode
+
+-- Arbitrary suffixes include later failures. Equality in SoroM preserves
+-- attempted observations and state, not just successful return values.
+theorem bytes_correct (p : Inputs) (e : ByteExpr) (tail : List ByteStep) (s : List Int) :
+    byteRun p (e.steps ++ tail) s =
+      (do let v ← term p e.term; byteRun p tail (v :: s)) := by
+  induction e generalizing tail s with
+  | num | length => rfl
+  | get _ ih =>
+    simp only [ByteExpr.steps, ByteExpr.term, List.append_assoc, ih, term,
+      List.cons_append, List.nil_append, byteRun, bind_assoc, pure_bind]
+  | bin _ _ _ ia ib =>
+    simp only [ByteExpr.steps, ByteExpr.term, List.append_assoc, ia, ib, term,
+      List.cons_append, List.nil_append, byteRun, bind_assoc]
+
+def ByteAgreement : Prop :=
+  ∀ (p : Inputs) (e : ByteExpr) ctx live i code j,
+    readBytes ctx live i code = some (j,e) →
+    ∀ tail s, byteRun p (((byteProgram ctx code.length code).bind (byteSteps ctx.hs)).getD [] ++ tail) s =
+      (do let v ← term p e.term; byteRun p tail (v :: s))
+
+theorem byte_agreement : ByteAgreement := by
+  intro p e ctx live i code j h tail s
+  rw [readBytes_steps h]
+  exact bytes_correct p e tail s
+
 def runList (p : Inputs) (tail : SoroM α) : List Effect → SoroM α
   | [] => tail
   | e::es => do perform p e; runList p tail es
 
 def helpers : List Op := @HELPERS@
 
+def boolChild (method : String) (target : Address) : SoroM (Reply Bool) :=
+  @BOOL_CHILD@ throw .decode
+
 def runFlow (early : Int → SoroM α) (p : Inputs) : Flow → (Inputs → SoroM α) → SoroM α
   | .done, k => k p
+  | .check cmp err a b rest, k => do
+    let x ← term p a
+    let y ← term p b
+    guardM (compareInt cmp x y) (failure err)
+    runFlow early p rest k
+  | .word j lo hi rest, k => do
+    let v ← fromBE (← sliceM p.data lo hi)
+    runFlow early {p with locals := fun i => if i = j then v else p.locals i} rest k
+  | .rejectChild cell method err rest, k => do
+    let target ← storedAddress p cell (throw .trap)
+    let rejected ← ordinary (← boolChild method target)
+    if !(!rejected) then throw (failure err)
+    runFlow early p rest k
+  | .storeBytes cell fresh rest, k => do putKey p cell fresh; runFlow early p rest k
+  | .authStored cell err dest rest, k => do
+    let a ← storedAddress p cell (throw (failure err))
+    authorize a false (← get).scope
+    if let some target := dest then
+      writeAddress p target (← storedAddress p target (pure a))
+    runFlow early p rest k
+  | .boolWrite cell rest, k => do writeFlag p cell; runFlow early p rest k
   | .actions es rest, k => runList p (runFlow early p rest k) es
   | .save j t rest, k => do
     let v ← term p t
@@ -125,18 +232,21 @@ theorem ite_bind (b : Bool) (x y : SoroM α) (k : α → SoroM β) :
 
 def wasm : WasmExpr.Bytes := @BYTES@
 def errorTable : List (WasmExpr.Bytes × Nat) := @ERRORS@
+def eventTable : List WasmHost.SingleEvent := @EVENTS@
 def ResultType : WasmHost.Exit → Type
-  | .unit => Unit
+  | .concatSum .. => Soro.Bytes
+  | .deploy .. => Address
+  | .unit | .verify .. | .forward .. => Unit
   | .optionalChild .. => Option Int
-  | .childSucceeded .. => Bool
+  | .childSucceeded .. | .boolRead .. => Bool
   | _ => Int
 
 @BEGIN_ENTRY@
 namespace Export@INDEX@
 def flow : Flow := @FLOW@
-def params : List WasmExpr.Bytes := @PARAMS@
+def params : List (WasmExpr.Bytes × WasmHost.Param) := @PARAMS@
 def exitBlock : WasmHost.Exit := @EXIT@
-def descriptor : WasmHost.Entry := ⟨@EXPORT@, @PUBLIC@, params, @ADDRESS@, @HASH@, flow, exitBlock⟩
+def descriptor : WasmHost.Entry := ⟨@EXPORT@, @DOC@, @PUBLIC@, params, flow, exitBlock⟩
 end Export@INDEX@
 @BEGIN_PROOF@
 namespace Export@INDEX@
@@ -145,6 +255,30 @@ def child (p : Inputs) (method : String) (args : List WasmHost.Num) (kind : Stri
     SoroM (Reply Int) := @CHILD@
 
 def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
+  | .forward owner err method migration => do
+    let a ← storedAddress p owner (throw (failure err))
+    authorize a false (← get).scope
+    let _ : Unit ← @FORWARD@
+    match migration with
+    | none => pure ()
+    | some name => do
+      let result : Val ← @MIGRATE@
+      if !(result == Val.unit) then throw .trap
+      pure ()
+  | .concatSum lo hi x y => do
+    let head ← sliceM p.data lo hi
+    pure (head ++ beBytes (wrapSum (p.locals x) (p.locals y)))
+  | .verify scheme k => do
+    let key ← readKey p k scheme.keySize
+    let payload := p.hash
+    let sig := p.signatureBytes
+    let args := [Val.bytes "Bytes" key,.bytes "Bytes" payload,.bytes "Bytes" sig]
+    let _ : Unit ← match scheme with
+    | .ed25519 => @ED_VERIFY@
+    | .mlDsa65 => @ML_VERIFY@
+    pure ()
+  | .deploy h s => @DEPLOY@
+  | .boolRead k d => readFlag p k d
   | .result t => term p t
   | .unreachableTail => throw .decode
   | .child method args => do ordinary (← child p method args "call:")
@@ -154,8 +288,9 @@ def returning (p : Inputs) : (e : WasmHost.Exit) → SoroM (ResultType e)
     pure v.isSome
   | .unit => pure ()
 
-theorem decoded :
-    decodeBody entries helpers descriptor = some (flow,exitBlock) := by decide +kernel
+def readBody := (WasmDecode.parse wasm).bind fun m => decodeBody m entries helpers @INDEX@
+
+theorem decoded : readBody = some (flow,exitBlock) := by decide +kernel
 
 def execute @BINDERS@ : SoroM @RESULT@ := do
   @BEGIN_PUBLIC@
@@ -166,7 +301,7 @@ def execute @BINDERS@ : SoroM @RESULT@ := do
     pending := []
     active := if s.ancestors.isEmpty then [] else s.active}
   @END_PUBLIC@
-  let some (body,_) := decodeBody entries helpers descriptor | throw .decode
+  let some (body,_) := readBody | throw .decode
   runFlow @EARLY@ @INPUTS@ body (fun p => returning p exitBlock)
 
 theorem actions @BINDERS@ :
@@ -174,15 +309,17 @@ theorem actions @BINDERS@ :
   set_option linter.unusedSimpArgs false in
     simp only [execute, decoded]
     simp +decide only [@UNFOLD@, flow, runFlow, runList, perform,
-      choose_bind, ite_bind, term, operate, pure_bind,
-      update, exitBlock, returning, child, ResultType, load, bind_assoc, bind_pure, lookup, mirror, number,
+      choose_bind, ite_bind, term, operate, pure_bind, wrapSum_correct,
+      update, exitBlock, returning, child, ResultType, load, readFlag, writeFlag, storedAddress, writeAddress,
+      bind_assoc, bind_pure, lookup, mirror, number, putKey, readKey, keyBytes, Scheme.keySize, boolChild,
       guard_bind, throw_bind, failure, compareInt, location, value, List.map_cons, List.map_nil, Option.map_some, Option.map_none,
       ↓reduceIte, true_and, false_and] <;> (try simp only [bind_assoc]) <;> rfl
 
 -- Both the committed state and attempted observations matter on failure.
 def Agrees : Prop :=
     entries[@INDEX@]? = some descriptor ∧
-    decodeBody entries helpers descriptor = some (flow,exitBlock) ∧
+    GuardsChecked wasm @INDEX@ descriptor ∧
+    readBody = some (flow,exitBlock) ∧
     ∀ (s : State) @BINDERS@,
       step (@SOURCE@ @ARGS@) s = step (execute @ARGS@) s ∧
       SoroM.attempted (@SOURCE@ @ARGS@) s = SoroM.attempted (execute @ARGS@) s ∧
@@ -190,7 +327,7 @@ def Agrees : Prop :=
         step (@SOURCE@ @ARGS@) s = (.error reason, s))
 
 theorem agrees : Agrees := by
-  refine ⟨rfl, decoded, ?_⟩
+  refine ⟨rfl, check_guards (by decide +kernel), decoded, ?_⟩
   intro s @ARGS@
   rw [actions]
   refine ⟨rfl, rfl, ?_⟩
@@ -200,10 +337,12 @@ end Export@INDEX@
 @END_ENTRY@
 
 theorem transfer :
-    wasm = WasmHost.binary entries errorTable helpers ∧
+    wasm = WasmHost.binary entries errorTable eventTable helpers ∧
     WasmDecode.parse wasm = some (WasmHost.decoded entries helpers) ∧
+    WasmHost.FaithfulRequests ∧ ByteAgreement ∧ WordSafety ∧ VoidAgreement ∧
     entries.length = @COUNT@ ∧ @CLAIMS@ := by
-  exact ⟨by decide +kernel, by decide +kernel, rfl, @PROOFS@⟩
+  exact ⟨by decide +kernel, by decide +kernel, WasmHost.faithful, byte_agreement, word_safe,
+    void_agreement, rfl, @PROOFS@⟩
 
 #eval show Lean.CoreM Unit from do
   for ax in ← Lean.collectAxioms ``transfer do

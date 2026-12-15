@@ -93,6 +93,14 @@ impl<'a> Source<'a> {
     pub fn emit_shared_lean(&self) -> std::result::Result<String, String> {
         self.process(lean::shared)
     }
+    /// Serialize the supported typed source subset as Lean program data.
+    pub fn emit_checked_ir(&self) -> std::result::Result<String, String> {
+        self.process(lean::checked::emit)
+    }
+    /// Serialize a single checked export, without claiming whole-contract coverage.
+    pub fn emit_checked_export(&self, name: &str) -> std::result::Result<String, String> {
+        self.process(|ir| lean::checked::export(ir, name))
+    }
     /// Proof obligations for the generated shared model, checked by `soro verify`.
     pub fn emit_proofs(&self) -> std::result::Result<String, String> {
         self.process(lean::spec::proofs)

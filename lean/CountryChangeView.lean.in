@@ -1,0 +1,110 @@
+namespace @VIEW@
+open Soro @MODEL@ CountryChange WasmExecution
+open WasmExpr (pack U)
+open CountryView (probe probe_eq)
+open AdminView (wasm metadata)
+open RevokeView (Readers calls)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+set_option synthInstance.maxSize 512
+def mode : Mode := @MODE@
+def entry : Entry := @COUNTRY_CHANGE@
+def expected := reviewed mode entry.auth.1 entry.fold.1 entry.step.1 entry.effect.1
+theorem table : entry = expected := by decide +kernel
+def image := decode mode entry.auth.1 entry.fold.1 entry.step.1 entry.effect.1 wasm metadata
+theorem verified : image.any (accepts mode) = true := by decide +kernel
+def items (ns : @TYPE@) : List U := @LIST@
+def values (ns : @TYPE@) := (items ns).map fun n => (n.val : Int)
+def enter (a : Address) (ns : @TYPE@) (x : Address) : SoroM Unit := modify fun s => {s with
+  entry := "@FN@", scope := [.text "Address" a,@VAL@,.text "Address" x], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def source (a x : Address) : Source SoroM where
+  manager := ManagerGateView.manager x
+  read := CountryView.body a
+  save n := do
+    storageWrite (.mk 1 (CountryRead.label mode.restricted) [.text "Address" a,.number "u32" n])
+      (if mode.add then some Val.unit else none)
+    modify fun s => {s with s_ₘcountries_@FIELD@ := fun t y =>
+      if t == a && y == n then (if mode.add then some () else none) else s.s_ₘcountries_@FIELD@ t y}
+  emit n := modifyLog [.text "Symbol" (topic mode),.text "Address" a]
+    (R_CountryChange.toVal (.mk n))
+def action (a : Address) (ns : @TYPE@) (x : Address) : SoroM Unit := do
+  enter a ns x
+  if entry = expected then
+    ListedWrite.authorize (ManagerGateView.manager x)
+    ScopedBatch.changes (change (source a x) mode) (values ns)
+  else throw .decode
+theorem step_eq (a x : Address) (y j : Int) :
+    f_ₘcountries_@OP@_one a y j = (do change (source a x) mode y; pure a) := by
+  simp [f_ₘcountries_@OP@_one,change,source,CountryView.local_eq]
+  apply congrArg (Bind.bind _)
+  funext hit
+  cases hit <;> simp [chooseM,mode,f_ₘcountries_@EFFECT@,CountryRead.label,topic]
+theorem fits (n : U) : inRange 32 false n.val = true := by
+  have h : (0 : Int) ≤ n.val ∧ (n.val : Int) < 2^32 := by have := n.isLt; omega
+  exact decide_eq_true h
+theorem agrees (a : Address) (ns : @TYPE@) (x : Address) (pre : State)
+    (bounds : ManagerGateView.Bounds (enter a ns x) x pre) :
+    (ExceptT.run (action a ns x)).run pre =
+      (ExceptT.run (entry_@FN@ a @ARG@ x)).run pre := by
+  have fold : foldM (values ns) a f_ₘcountries_@OP@_one =
+      (do ScopedBatch.changes (change (source a x) mode) (values ns); pure a) :=
+    CountryFold.fold_eq _ _ _ (step_eq a x) _ 0
+@CHECK@  simp only [action,table,↓reduceIte]
+  rw [ManagerGateView.manager_eq _ _ _ bounds]
+  have body : f_ₘcountries_@OP@ a (values ns) =
+      ScopedBatch.changes (change (source a x) mode) (values ns) := by
+    rw [f_ₘcountries_@OP@,fold]; simp
+  rw [← body]
+  simp [entry_@FN@,f_@FN@,enter,values,items@FIT@]
+def run (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM) (d : Readers)
+    (a : Address) (ns : @TYPE@) (x : Address) (w @V@ z : Nat) : SoroM Nat := do
+  enter a ns x
+  match image with
+  | none => h.invalid
+  | some i =>
+    play (RemovalRuntime.layer h (outer i h (calls d) (probe p) (items ns).length))
+      (RemovalImage.frame i.shared i.main 29 [w,@WORD@,z]) .ready
+theorem encode (left right : SoroM Unit) (pre : State)
+    (eq : (ExceptT.run left).run pre = (ExceptT.run right).run pre) :
+    (ExceptT.run (do left; pure (2 : Nat))).run pre =
+      (ExceptT.run (do right; pure (2 : Nat))).run pre := by
+  simp only [ExceptT.run_bind,StateT.run_bind,eq]
+theorem composed (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM) (d : Readers)
+    (o : CheckedRank.Objects) (a : Address) (ns : @TYPE@) (x : Address) (w v : Nat) (pre : State)
+    (bounds : ManagerGateView.Bounds (enter a ns x) x pre)
+    (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws ManagerGateView.nestedSource d.rank o x "manager" RankView.badRank)
+    (reads : ∀ y ∈ items ns, ∃ sym vec,
+      CountryRead.Laws (CountryView.source a y.val) p CountryView.text w (pack y.val) sym vec)
+    (imports : ∀ i, image = some i →
+      Laws (source a x) h (calls d) (probe p) mode i w (@WORD@) v (o.addr x) (items ns)) :
+    (ExceptT.run (run h p d a ns x w v (o.addr x))).run pre =
+      (ExceptT.run (do entry_@FN@ a @ARG@ x; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have eq := agreement (links ok) (imports i dec) (fun y hy => probe_eq p a w y (reads y hy))
+      (ManagerGateView.nested d o x symbol law) (fun _ _ => rfl)
+    have same : run h p d a ns x w v (o.addr x) = (do action a ns x; pure 2) := by
+      simp only [run,dec,eq,action,table,↓reduceIte,bind_assoc]
+      rfl
+    rw [same]
+    exact encode _ _ pre (agrees a ns x pre bounds)
+theorem finishes (a b x v n : Nat) (ha : a &&& 255 = 77)
+    (hb : if mode.batch then b &&& 255 = 75 else b%2^32 = 4) (hx : x &&& 255 = 77)
+    (bound : n < 2^32) :
+    ∃ i, image = some i ∧ RankFrames.Ends (RemovalImage.frame i.shared i.main 29 [a,b,x]) ∧
+      RankFrames.Ends (RemovalImage.frame i.shared i.auth 22 [x]) ∧
+      (∃ k, loopTrace i n [a,v] = .request EmptySeeds.lengthFn [v] k ∧ RankFrames.Ends (k (pack n))) ∧
+      ∀ w j, RankFrames.Ends (RemovalImage.frame i.shared i.callback 11 [a,w,j]) ∧
+        RankFrames.Ends (RemovalImage.frame i.shared i.change 25 [a,w]) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨i,rfl,ends (links ok) a b x v n ha hb hx bound⟩
+end @VIEW@

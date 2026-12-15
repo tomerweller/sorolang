@@ -1,0 +1,31 @@
+namespace SwapArtifact
+open Soro Soro_Swap WasmExecution SettlementFrames SwapAgreement
+open SwapSource (Valid)
+set_option maxRecDepth 16384
+set_option maxHeartbeats 12000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedSettlement.Program := @PROJECTION@
+theorem table : program = SwapSource.reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some image := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image := by rw [code,decoded]; rfl
+
+theorem finishes (f a b t u x y z w : Nat)
+    (ha : a &&& 255 = 77) (hb : b &&& 255 = 77) (ht : t &&& 255 = 77) (hu : u &&& 255 = 77)
+    (hx : tagged x) (hy : tagged y) (hz : tagged z) (hw : tagged w) :
+    Terminates (fun _ _ _ => True) (enterExport code name [a,b,t,u,x,y,z,w] (f+227)) := by
+  rw [linked,entry_run f a b t u x y z w ha hb ht hu hx hy hz hw]
+  exact order_done _
+
+theorem composed (c : Laws h o) (f : Nat) (a b t u : Address) (x y z w : Int)
+    (hx : Valid x) (hy : Valid y) (hz : Valid z) (hw : Valid w) :
+    (do SwapSource.enter "swap" (CheckedSettlement.args [a,b,t,u] [x,y,z,w])
+        play h (enterExport code name (words o a b t u x y z w) (f+227)) ()) =
+      (do CheckedSettlement.invoke SwapSource.host program "swap" [a,b,t,u] [x,y,z,w]
+          pure 2) := by
+  rw [linked,agreement c f a b t u x y z w hx hy hz hw,
+    SwapSource.agrees table a b t u x y z w hx hy hz hw]
+  unfold Valid at *
+  simp [SwapSource.enter,CheckedSettlement.args,entry_swap,hx,hy,hz,hw]
+end SwapArtifact

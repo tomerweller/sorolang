@@ -1,0 +1,198 @@
+namespace BalanceTransferView
+open Soro @MODEL@ BalanceCaller WasmExecution
+open BalanceEntry (registry)
+open AdminView (wasm metadata)
+open SupplyRead (Amount)
+open SupplyHook (Numbers)
+open RemovalRuntime (layer host privateCall)
+open WasmExpr (pack)
+open RevokeView (After)
+open RecoveryView (identity wallet)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def entry := RecoveryView.entry
+theorem table : entry = RecoveryView.expected := RecoveryView.table
+def image := decode entry.registry.1 entry.recovered.1 entry.move.1 wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a b : R_AccountSnapshot) (n : Int) (k : R_TransferKind) (t : Address) : SoroM Unit :=
+  modify fun s => {s with
+    entry := "on_transfer", scope := [a.toVal,b.toVal,.number "i128" n,k.toVal,.text "Address" t],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def tried (a w : Address) : SoroM (Option Address) := do
+  recover (← @MODEL@.dispatch "try:Registry.stored_identity" [.text "Address" a,.text "Address" w]
+    (fun s => s.hooks.call_Registry_storedₘidentity s.toHostState a w))
+def fallback (r w : Address) (found : Option Address) : SoroM Address :=
+  chooseM found.isSome (readM found (throw .trap)) (RecoveryView.action r w)
+def action (a b : R_AccountSnapshot) (x : Amount) (k : R_TransferKind) (t : Address) : SoroM Unit := do
+  enter a b x.val k t
+  if entry = RecoveryView.expected then
+    let r ← BalanceRegistry.eval (BalanceRegistryView.source t) x.val
+    let dst ← identity r b.f_address
+    let found ← tried r a.f_address
+    let src ← fallback r a.f_address found
+    chooseM (src != dst) (MoveView.action t src dst x.val k) (pure ())
+  else throw .decode
+theorem agrees (a b : R_AccountSnapshot) (x : Amount) (k : R_TransferKind) (t : Address) :
+    action a b x k t = entry_on_transfer a b x.val k t := by
+  have fit : inRange 128 true x.val = true := decide_eq_true x.property
+  simp [action,table,enter,BalanceRegistryView.agrees,identity,tried,fallback,
+    RecoveryView.agrees,MoveView.agrees,entry_on_transfer,f_on_transfer,fit]
+structure Runtime where
+  h : RemovalRuntime.Host SoroM
+  reg : BalanceRegistryView.Runtime
+  move : MoveView.Runtime
+def localFn (d : Runtime) : RemovalRuntime.Local SoroM
+  | ([],[84],2),[t,w] => BalanceRegistryView.run d.reg t w
+  | ([],[87],2),[r,b] => RecoveryView.run d.h r b
+  | ([],[88],5),[t,s,b,w,v] => MoveView.run d.move t s b w v
+  | _,_ => d.h.invalid
+def run (d : Runtime) (x y w v a : Nat) : SoroM Nat :=
+  match image with
+  | none => d.h.invalid
+  | some b => play (layer d.h (localFn d)) (trace b x y w v a) .ready
+theorem finishes (x y w v a : Nat) (hx : x &&& 255 = 76) (hy : y &&& 255 = 76)
+    (hw : EmptyHook.tagged w) (hv : v &&& 255 = 75) (ha : a &&& 255 = 77) :
+    ∃ b, image = some b ∧ RankFrames.Ends (trace b x y w v a) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some b =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨b,rfl,ends ok hx hy hw hv ha⟩
+def QueryLaw (d : Runtime) (fn : WasmDecode.Import) (r x w : Nat) (res : SoroM Nat) :=
+  ∃ name empty args,
+    d.h.call CountFrames.fromBytes [pack 105,pack 15] .ready = pure (name,.ready) ∧
+    d.h.call CheckedView.vector [] .ready = pure (empty,.ready) ∧
+    d.h.call RenounceFrames.lookup [x,TransferBranches.address] .ready = pure (w,.ready) ∧
+    d.h.call CheckedView.push [empty,w] .ready = pure (args,.ready) ∧
+    d.h.call fn [r,name,args] .ready = (do return (← res,.ready))
+theorem query_eq {d : Runtime} {fn : WasmDecode.Import} {r x w : Nat} {res : SoroM Nat}
+    (mark : fn.1 ≠ []) (tag : w &&& 255 = 77) (law : QueryLaw d fn r x w res)
+    (next : Nat → Nat → Trace) :
+    play (layer d.h (localFn d)) (query fn r x next) .ready =
+      (do play (layer d.h (localFn d)) (next w (← res)) .ready) := by
+  obtain ⟨_,_,_,sym,vec,field,push,send⟩ := law
+  simp only [query,play,host _ _ CountFrames.fromBytes (by decide),
+    host _ _ CheckedView.vector (by decide),host _ _ RenounceFrames.lookup (by decide),
+    host _ _ CheckedView.push (by decide),host _ _ fn mark,sym,vec,field,push,send,
+    tag,↓reduceIte,bind_assoc,pure_bind]
+def encoded (addr : Address → Nat) (err : Nat) : Option Address → Nat
+  | none => err
+  | some v => addr v
+structure Calls (d : Runtime) (addr : Address → Nat) (a b : R_AccountSnapshot)
+    (t : Address) (x y err : Nat) : Prop where
+  tag : ∀ z, addr z &&& 255 = 77
+  error : err &&& 255 = 3
+  controller : ∃ name vec, RenewRequired.Laws (ControllerView.source t) d.reg.reader (addr t) name vec addr
+  registry : ∃ key, BalanceRegistry.Laws (BalanceRegistryView.source t) d.reg.h d.reg.g addr (addr t) key
+  dest : ∀ r, QueryLaw d AssetCall.invokeFn (addr r) y (addr b.f_address)
+    (do return addr (← identity r b.f_address))
+  src : ∀ r, QueryLaw d attempt (addr r) x (addr a.f_address)
+    (do return encoded addr err (← tried r a.f_address))
+  walletCall : ∀ r, RecoveryView.Call d.h (addr r) (addr a.f_address) 89 16
+    (do return RecoveryView.encode addr (← wallet r a.f_address))
+  identityCall : ∀ r z, RecoveryView.Call d.h (addr r) (addr z) 105 15
+    (do return addr (← identity r z))
+variable {d : Runtime} {addr : Address → Nat} {a b : R_AccountSnapshot} {t : Address} {x y err : Nat}
+def exec (d : Runtime) (tr : Trace) := play (layer d.h (localFn d)) tr .ready
+theorem resolve_eq (c : Calls d addr a b t x y err) (w v : Nat) (r dst : Address) (opt : Option Address) :
+    exec d (resolve (CheckedRole.localArgs [x,y,w,v,addr t,0,addr r,0,0,addr dst,addr a.f_address])
+      (encoded addr err opt)) =
+      (do let s ← fallback r a.f_address opt; exec d (change (addr t) (addr s) (addr dst) w v)) := by
+  cases opt with
+  | none =>
+    have recEq : localFn d recoverFn [addr r,addr a.f_address] =
+        (do return addr (← f_recovered r a.f_address)) :=
+      RecoveryView.composed d.h addr r a.f_address c.tag (c.walletCall r) (c.identityCall r)
+    simp only [exec,encoded,resolve,c.error,↓reduceIte,selectId,privateCall _ _ recoverFn rfl,
+      fallback,RecoveryView.agrees]
+    change (do let s ← localFn d recoverFn [addr r,addr a.f_address]
+               exec d (change (addr t) s (addr dst) w v)) =
+      (do let s ← f_recovered r a.f_address; exec d (change (addr t) (addr s) (addr dst) w v))
+    rw [recEq,bind_assoc]
+    simp
+  | some z =>
+    have ne : addr z ≠ 2 := by
+      intro eq
+      have tag := c.tag z
+      rw [eq] at tag
+      contradiction
+    simp only [encoded,resolve,c.tag,show (77 : Nat) ≠ 3 by decide,↓reduceIte,selectId,ne,
+      fallback,Option.isSome_some,chooseM,readM,pure_bind]
+    rfl
+def before (a b : R_AccountSnapshot) (t : Address) (n : Int) : SoroM (Address × Address) := do
+  let r ← f_registry t n
+  let dst ← identity r b.f_address
+  let src ← fallback r a.f_address (← tried r a.f_address)
+  pure (src,dst)
+theorem run_eq (c : Calls d addr a b t x y err) (o : Numbers) (n : Amount) (v : Nat)
+    (hx : x &&& 255 = 76) (hy : y &&& 255 = 76) (hv : v &&& 255 = 75)
+    (rep : Nonnegative.Represents n.val (o.num n.val))
+    (cmp : o.num n.val &&& 64 ≠ 0 → ∃ z,
+      d.reg.h.call WideCompare.cmp [o.num n.val,11] .ready = pure (z,.ready) ∧
+      (WasmDecode.signed64 z ≥ 0 ↔ n.val ≥ 0)) :
+    run d x y (o.num n.val) v (addr t) =
+      (do let pair ← before a b t n.val
+          exec d (change (addr t) (addr pair.1) (addr pair.2) (o.num n.val) v)) := by
+  obtain ⟨name,vec,reader⟩ := c.controller
+  obtain ⟨key,reg⟩ := c.registry
+  have regEq : localFn d registry [addr t,o.num n.val] = (do return addr (← f_registry t n.val)) :=
+    BalanceRegistryView.composed d.reg addr t name vec key reader reg _ _ rep cmp
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some body =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,sound ok hx hy rep.tag hv (c.tag t),requests,privateCall _ _ registry rfl,
+      regEq,before,bind_assoc,pure_bind]
+    apply congrArg (Bind.bind _)
+    funext r
+    rw [query_eq (by decide) (c.tag _) (c.dest r),bind_assoc]
+    simp only [pure_bind,c.tag,↓reduceIte]
+    apply congrArg (Bind.bind _)
+    funext dst
+    rw [query_eq (by decide) (c.tag _) (c.src r),bind_assoc]
+    simp only [pure_bind]
+    apply congrArg (Bind.bind _)
+    funext opt
+    exact resolve_eq c _ _ _ _ _
+def applyMove (t : Address) (n : Int) (k : R_TransferKind) (p : Address × Address) :=
+  chooseM (p.1 != p.2) (MoveView.action t p.1 p.2 n k) (pure ())
+theorem composed (c : Calls d addr a b t x y err) (o : Numbers) (n : Amount) (k : R_TransferKind)
+    (v : Nat) (pre : State) (hx : x &&& 255 = 76) (hy : y &&& 255 = 76) (hv : v &&& 255 = 75)
+    (rep : Nonnegative.Represents n.val (o.num n.val))
+    (cmp : o.num n.val &&& 64 ≠ 0 → ∃ z,
+      d.reg.h.call WideCompare.cmp [o.num n.val,11] .ready = pure (z,.ready) ∧
+      (WasmDecode.signed64 z ≥ 0 ↔ n.val ≥ 0))
+    (compare : ∀ s dst, ∃ z, d.h.call WideCompare.cmp [addr s,addr dst] .ready = pure (z,.ready) ∧
+      (z = 0 ↔ s = dst))
+    (linked : After (enter a b n.val k t) pre fun _ post =>
+      After (before a b t n.val) post fun pair u => pair.1 ≠ pair.2 →
+        MoveView.Linked d.move o addr t pair.1 pair.2 n k v u) :
+    (ExceptT.run (do enter a b n.val k t; run d x y (o.num n.val) v (addr t))).run pre =
+      (ExceptT.run (do entry_on_transfer a b n.val k t; pure (2 : Nat))).run pre := by
+  have eq : entry_on_transfer a b n.val k t =
+      (do enter a b n.val k t; applyMove t n.val k (← before a b t n.val)) := by
+    rw [← agrees]
+    simp only [action,table,↓reduceIte,BalanceRegistryView.agrees,applyMove,before,bind_assoc,pure_bind]
+  rw [eq,run_eq c o n v hx hy hv rep cmp,bind_assoc]
+  apply RenounceView.bindEq
+  intro z post hz
+  rw [bind_assoc]
+  apply RenounceView.bindEq
+  intro p u hp
+  obtain ⟨res,call,zero⟩ := compare p.1 p.2
+  rw [exec,change,play,host _ _ WideCompare.cmp (by decide),call,pure_bind]
+  by_cases same : p.1 = p.2
+  · simp [zero,same,applyMove,chooseM,play]
+  have diff : (p.1 != p.2) = true := bne_iff_ne.mpr same
+  simp only [zero,same,↓reduceIte,applyMove,diff,chooseM,MoveView.agrees,
+    privateCall _ _ moveFn rfl,play]
+  have move := MoveView.composed d.move o addr t p.1 p.2 n k v u (linked z post hz p u hp same)
+  have localEq : localFn d moveFn [addr t,addr p.1,addr p.2,o.num n.val,v] =
+      MoveView.run d.move (addr t) (addr p.1) (addr p.2) (o.num n.val) v := rfl
+  rw [localEq,ExceptT.run_bind,StateT.run_bind,move]
+  simp only [ExceptT.run_bind,StateT.run_bind]
+  cases h : (ExceptT.run (f_move_balance t p.1 p.2 n.val k)).run u with
+  | mk res state => cases res <;> rfl
+end BalanceTransferView

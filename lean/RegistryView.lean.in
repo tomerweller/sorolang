@@ -1,0 +1,74 @@
+namespace RegistryView
+open Soro @MODEL@ RegistryWrite ManagerGateView WasmExecution
+open AdminView (wasm metadata)
+open RevokeView (calls Readers)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+set_option synthInstance.maxSize 512
+def entry : Entry := @REGISTRY@
+def g := entry.auth.1
+def idx := entry.write.helper.map Prod.fst
+theorem table : entry = reviewed g idx := by decide +kernel
+def image := decode g idx wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a b x : Address) : SoroM Unit := modify fun s => {s with
+  entry := "set_identity_registry_storage", scope := [.text "Address" a,.text "Address" b,.text "Address" x],
+  pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def save (a b : Address) : SoroM Unit := do
+  storageWrite (.mk 1 "Registry" [.text "Address" a]) (some (.text "Address" b))
+  modify fun s => {s with s_@FIELD@ := fun k => if k == a then some b else s.s_@FIELD@ k}
+def action (a b x : Address) : SoroM Unit := do
+  enter a b x
+  if entry = reviewed g idx then
+    ListedWrite.authorize (manager x)
+    save a b
+  else throw .decode
+theorem agrees (a b x : Address) (pre : State) (bounds : Bounds (enter a b x) x pre) :
+    (ExceptT.run (action a b x)).run pre =
+      (ExceptT.run (entry_set_identity_registry_storage a b x)).run pre := by
+  simp only [action,table,↓reduceIte]
+  rw [manager_eq _ _ _ bounds]
+  simp [enter,save,entry_set_identity_registry_storage,f_set_identity_registry_storage@AUX@]
+def run (h : RemovalRuntime.Host SoroM) (d : Readers) (a b x : Address) (u v z : Nat) : SoroM Nat := do
+  enter a b x
+  match image with
+  | none => h.invalid
+  | some i => play (RemovalRuntime.layer h (outer i h (calls d))) (main i u v z) .ready
+theorem composed (h : RemovalRuntime.Host SoroM) (d : Readers) (o : CheckedRank.Objects)
+    (a b x : Address) (pre : State) (bounds : Bounds (enter a b x) x pre)
+    (ha : o.addr a &&& 255 = 77) (hb : o.addr b &&& 255 = 77) (bound : o.addr a < 2^64)
+    (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank)
+    (fail : h.call MemberFrames.fail [MemberFrames.errorWord 2000] .ready =
+      (do (manager x).deny; pure (2,.ready)))
+    (auth : h.call CheckedAdmin.auth [o.addr x] .ready = (do (manager x).auth; pure (2,.ready)))
+    (v : Nat) (vector : d.vector [key,o.addr a] = pure v)
+    (put : h.call SetterFrames.write [v,o.addr b,1] .ready = (do save a b; pure (2,.ready))) :
+    (ExceptT.run (run h d a b x (o.addr a) (o.addr b) (o.addr x))).run pre =
+      (ExceptT.run (do entry_set_identity_registry_storage a b x; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have eq := agreement (sound ok ha hb law.address.1) (manager x) (save a b) fail auth
+      (nested d o x symbol law) (fun _ _ => rfl) bound v vector put
+    have same : run h d a b x (o.addr a) (o.addr b) (o.addr x) = (do action a b x; pure (2 : Nat)) := by
+      simp only [run,dec,eq,action,table,↓reduceIte,bind_assoc]
+    rw [same,ExceptT.run_bind,StateT.run_bind,agrees a b x pre bounds]
+    rfl
+theorem finishes (a b x : Nat) (ha : a &&& 255 = 77) (hb : b &&& 255 = 77) (hx : x &&& 255 = 77) :
+    ∃ i, image = some i ∧ CheckedRole.Valid i.shared.pair ∧
+      (RankFrames.Ends (main i a b x) ∧ RankFrames.Ends (RemovalImage.frame i.shared i.auth 22 [x]) ∧
+        ∀ j body, i.extra = some (j,body) → RankFrames.Ends (RemovalImage.frame i.shared body 10 [a,b])) ∧
+      ∃ r, RankImage.decode wasm metadata = some r ∧ CheckedRank.Valid r.links.build r.helper ∧
+        RankFrames.Ends (RankImage.trace r x ManagerUpgrade.role) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have proof := sound ok ha hb hx
+    exact ⟨i,rfl,proof.valid,ends proof,RankView.finishes x ManagerUpgrade.role hx
+      (by unfold IndexedFrames.symbol; decide +kernel)⟩
+end RegistryView

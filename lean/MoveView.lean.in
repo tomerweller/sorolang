@@ -1,0 +1,85 @@
+namespace MoveView
+open Soro @MODEL@ BalanceMove WasmExecution
+open AdminView (wasm metadata)
+open TransferKind (VectorLaw Kind exempt)
+open SupplyRead (Amount)
+open SupplyHook (Numbers)
+open RevokeView (After)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def image := decode RecoveryView.entry.move.1 BalanceRegistryView.created.effect.1
+  BalanceRegistryView.destroyed.effect.1 wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def kind : R_TransferKind → Kind
+  | .c_Standard => .standard
+  | .c_Delegated _ => .delegated
+  | .c_Forced => .forced
+  | .c_Recovery => .recovery
+def action (a s d : Address) (n : Int) (k : R_TransferKind) : SoroM Unit := do
+  if RecoveryView.entry = RecoveryView.expected then
+    f_debit a s n
+    f_credit a d n (exempt (kind k))
+  else throw .decode
+theorem agrees (a s d : Address) (n : Int) (k : R_TransferKind) :
+    action a s d n k = f_move_balance a s d n k := by
+  cases k <;> simp [action,RecoveryView.table,f_move_balance,kind] <;> rfl
+structure Runtime where
+  h : RemovalRuntime.Host SoroM
+  op : DebitView.Runtime
+def localFn (r : Runtime) : RemovalRuntime.Local SoroM
+  | ([],[86],3),[a,s,w] => DebitView.run r.op a s w
+  | ([],[85],4),[a,d,w,z] => CreditView.invoke r.op a d w (z != 0)
+  | _,_ => r.h.invalid
+def run (r : Runtime) (a s d w v : Nat) : SoroM Nat :=
+  match image with
+  | none => r.h.invalid
+  | some b => play (RemovalRuntime.layer r.h (localFn r)) (trace b a s d w v) .ready
+theorem finishes (a s d w v : Nat) : ∃ b, image = some b ∧ RankFrames.Ends (trace b a s d w v) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some b =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨b,rfl,ends ok a s d w v⟩
+structure Linked (r : Runtime) (o : Numbers) (addr : Address → Nat) (a s d : Address)
+    (x : Amount) (k : R_TransferKind) (v : Nat) (pre : State) : Prop where
+  debit : ∃ key, DebitView.Imports r.op o a s (addr a) (addr s) key
+  bound : DebitView.Bounds a s pre
+  reached : After (f_debit a s x.val) pre fun _ post =>
+    (∃ key, CreditView.Imports r.op o a d (addr a) (addr d) key) ∧
+    CreditView.Bounds a d x (exempt (kind k)) post
+  vector : ∃ t, VectorLaw r.h (kind k) v t
+theorem composed (r : Runtime) (o : Numbers) (addr : Address → Nat) (a s d : Address)
+    (x : Amount) (k : R_TransferKind) (v : Nat) (pre : State) (link : Linked r o addr a s d x k v pre) :
+    (ExceptT.run (run r (addr a) (addr s) (addr d) (o.num x.val) v)).run pre =
+      (ExceptT.run (do f_move_balance a s d x.val k; pure (2 : Nat))).run pre := by
+  obtain ⟨t,law⟩ := link.vector
+  obtain ⟨key,c⟩ := link.debit
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some b =>
+    rw [dec,Option.any_some] at ok
+    have debit := DebitView.composed r.op o a s _ _ key c x pre link.bound
+    have cr (z : Bool) : localFn r (BalanceEntry.effect true) [addr a,addr d,o.num x.val,z.toNat] =
+        CreditView.invoke r.op (addr a) (addr d) (o.num x.val) z := by cases z <;> rfl
+    have db : localFn r (BalanceEntry.effect false) [addr a,addr s,o.num x.val] =
+        DebitView.run r.op (addr a) (addr s) (o.num x.val) := rfl
+    simp only [run,dec,play_eq ok _ law,db,cr]
+    rw [← agrees,action,ite_eq_left RecoveryView.table]
+    refine Eq.trans (b := (ExceptT.run (do
+      let _ ← (do f_debit a s x.val; pure (2 : Nat))
+      let _ ← CreditView.invoke r.op (addr a) (addr d) (o.num x.val) (exempt (kind k))
+      pure (2 : Nat))).run pre) ?_ ?_
+    · rw [ExceptT.run_bind,StateT.run_bind,debit]
+      rfl
+    simp only [bind_assoc,pure_bind]
+    apply RenounceView.bindEq
+    intro z post hz
+    obtain ⟨⟨key,imports⟩,bound⟩ := link.reached z post hz
+    have eq := CreditView.local_eq r.op o a d _ _ key imports x _ post bound
+    rw [ExceptT.run_bind,StateT.run_bind,eq]
+    simp only [ExceptT.run_bind,StateT.run_bind]
+    cases h : (ExceptT.run (f_credit a d x.val (exempt (kind k)))).run post with
+    | mk res state => cases res <;> rfl
+end MoveView

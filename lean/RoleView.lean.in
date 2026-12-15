@@ -1,0 +1,41 @@
+namespace RoleView
+open Soro @MODEL@ CheckedRole
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+def entry : Entry := @ROLE@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (IndexedImage.decode AdminView.wasm AdminView.metadata).any
+    IndexedImage.accepts = true := by decide +kernel
+
+def source : Source SoroM where
+  enter name role := modify fun s => {s with
+    entry := name, scope := [.text "Symbol" role], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+  present cls k role := do
+    return (← storageRead (Location.mk cls k [.text "Symbol" role])
+      (fun s => (s.s_ₘroles_managers role).map (fun _ => ())) true (some (fun _ => some ()))).isSome
+  extend cls k role t r := renew (Location.mk cls k [.text "Symbol" role]) t r
+  get cls k role := storageRead (Location.mk cls k [.text "Symbol" role])
+    (fun s => s.s_ₘroles_managers role) false
+    (some (fun raw => match raw with | .text "Symbol" a => some a | _ => none))
+  invalid := throw .decode
+
+theorem agrees (role : String) : eval source entry role = entry_get_role_admin role := by
+  rw [table]
+  simp [eval,source,reviewed,entry_get_role_admin,f_get_role_admin,chooseM]
+  iterate 2 (congr 1; funext a)
+  cases a <;> simp
+
+theorem finishes (w : Nat) (tag : IndexedFrames.symbol w) :
+    ∃ i, IndexedImage.decode AdminView.wasm AdminView.metadata = some i ∧ Valid i.helper ∧
+      WasmExecution.Terminates (fun _ _ _ => True) (IndexedImage.trace i w) :=
+  IndexedImage.terminates _ _ image w tag
+
+theorem composed (h : Host SoroM) (enc vec : String → Nat) (c : Laws source h enc vec)
+    (role : String) (mem : WasmKeyMemory.Memory) :
+    (do source.enter "get_role_admin" role
+        IndexedImage.execute AdminView.wasm AdminView.metadata h (enc role) mem) =
+      (do let v ← eval source entry role; pure ((v.map enc).getD 2)) :=
+  IndexedImage.composed entry table _ _ image source h enc vec c role mem
+end RoleView

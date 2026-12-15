@@ -1,0 +1,117 @@
+namespace @VIEW@
+open Soro @MODEL@ WasmExecution ScopedBatch
+open AdminView (wasm metadata)
+open RevokeView (After Fits rankRead rank_eq calls Readers)
+open @SINGLE@ (source nestedSource)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+set_option synthInstance.maxSize 512
+
+def entry : CheckedRemoval.Function := @BATCH@
+theorem table : entry = reviewed @ADD@ := by decide +kernel
+def image := Prod.mk <$> @SINGLE@.image <*> decode @ADD@ wasm metadata
+theorem verified : image.any (fun p => ScopedChange.accepts @ADD@ p.1 && accepts p.1 p.2) = true :=
+  by decide +kernel
+def enter (a : Address) (ys : List Address) (x : Address) :=
+  ScopedView.enter "@FN@" [.text "Address" a,.vector (ys.map (.text "Address" ·)),.text "Address" x]
+def change (a x y : Address) := ScopedChange.update (source a y x) @ADD@
+def action (a : Address) (ys : List Address) (x : Address) : SoroM Unit := do
+  enter a ys x
+  if entry = reviewed @ADD@ then
+    ListedWrite.authorize (source a a x)
+    changes (change a x) ys
+  else throw .decode
+def Bounds (a : Address) (ys : List Address) (x : Address) (pre : State) :=
+  After (enter a ys x) pre fun _ t => After (rankRead x "manager") t fun v _ => Fits v
+theorem agrees (a : Address) (ys : List Address) (x : Address) (pre : State)
+    (bounds : Bounds a ys x pre) :
+    (ExceptT.run (action a ys x)).run pre = (ExceptT.run (entry_@FN@ a ys x)).run pre := by
+  simp only [action,table,↓reduceIte,entry_@FN@]
+  apply RenounceView.bindEq
+  intro u t ht
+  have read : (source a a x).rank =
+      rankRead x "manager" >>= CheckedRank.checked RankView.badRank := rfl
+  have fold : foldM ys a f_@STEP@ = (do changes (change a x) ys; pure a) :=
+    fold_eq _ _ _ (fun y j => (@SINGLE@.callback a y x j).symm) ys 0
+  rw [ListedWrite.authorize,read,f_@FN@,f_authorize,← rank_eq,fold]
+  simp only [bind_assoc,pure_bind]
+  apply RenounceView.bindEq
+  intro v s hv
+  cases v with
+  | none => rfl
+  | some n =>
+    rw [CheckedRank.typed _ _ (bounds u t ht _ s hv n rfl)]
+    simp [source,RevokeView.source]
+
+def run (h : RemovalRuntime.Host SoroM) (d : Readers) (a : Address) (ys : List Address)
+    (x : Address) (w v z : Nat) : SoroM Nat := do
+  enter a ys x
+  match image with
+  | none => h.invalid
+  | some (i,b) =>
+    play (RemovalRuntime.layer h (ScopedChange.outer i h (calls d))) (trace i b w v z ys.length) .ready
+theorem composed (h : RemovalRuntime.Host SoroM) (d : Readers) (o : CheckedRank.Objects)
+    (a : Address) (ys : List Address) (x : Address) (pre : State) (w v : Nat)
+    (word : Address → Nat) (obj : Address → ScopedChange.Objects)
+    (bounds : Bounds a ys x pre) (bound : ys.length < 2^32)
+    (ha : w &&& 255 = 77) (hv : v &&& 255 = 75)
+    (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank)
+    (fail : h.call MemberFrames.fail [MemberFrames.errorWord 2000] .ready =
+      (do (source a a x).deny; pure (2,.ready)))
+    (auth : h.call CheckedAdmin.auth [o.addr x] .ready = (do (source a a x).auth; pure (2,.ready)))
+    (len : h.call EmptySeeds.lengthFn [v] .ready = pure (WasmExpr.pack ys.length,.ready))
+    (get : ∀ k y, ys[k]? = some y → h.call EmptySeeds.itemFn [v,WasmExpr.pack k] .ready =
+      pure (word y,.ready))
+    (imports : ∀ i b, image = some (i,b) → ∀ y ∈ ys,
+      ScopedChange.Laws (source a y x) (ScopedView.source a y) h (obj y) i @ADD@ w (word y) (o.addr x)) :
+    (ExceptT.run (run h d a ys x w v (o.addr x))).run pre =
+      (ExceptT.run (do entry_@FN@ a ys x; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some p =>
+    obtain ⟨i,b⟩ := p
+    rw [dec,Option.any_some,Bool.and_eq_true] at ok
+    have gate : ScopedChange.outer i h (calls d) ListedWrite.gate [o.addr x] =
+        (do ListedWrite.authorize (source a a x); pure 2) := by
+      change play (RemovalRuntime.layer h (RemovalRuntime.base i.shared h (calls d)))
+        (RemovalImage.frame i.shared i.auth 22 [o.addr x]) .ready = _
+      rw [(ScopedChange.sound ok.1 ha ha law.address.1).auth,
+        ListedWrite.manager_eq i.shared _ fail auth (@SINGLE@.nested d o a a x symbol law) (fun _ _ => rfl)]
+    have eq := agreement (change := change a x) ok.2 ha hv law.address.1 ys bound _ gate len get
+      (fun y hy => by
+        have c := imports i b dec y hy
+        exact ⟨c.read.userTag,fun k => ScopedChange.callback_eq c
+          (ScopedChange.sound ok.1 ha c.read.userTag law.address.1)
+          (by simp only [source,ScopedView.body,ScopedView.table,↓reduceIte]) k⟩)
+    simp only [run,dec,eq]
+    have same : (do
+        enter a ys x
+        ListedWrite.authorize (source a a x)
+        changes (change a x) ys
+        pure (2 : Nat)) = (do action a ys x; pure (2 : Nat)) := by
+      simp only [action,table,↓reduceIte,bind_assoc]
+    rw [same,ExceptT.run_bind,StateT.run_bind,agrees a ys x pre bounds]
+    rfl
+theorem finishes (a v x n : Nat) (ha : a &&& 255 = 77) (hv : v &&& 255 = 75)
+    (hx : x &&& 255 = 77) (bound : n < 2^32) :
+    ∃ i b k, image = some (i,b) ∧
+      trace i b a v x n = .request ListedWrite.gate [x] (fun _ => .request EmptySeeds.lengthFn [v] k) ∧
+      RankFrames.Ends (k (WasmExpr.pack n)) ∧
+      (∀ y, y &&& 255 = 77 → ScopedChange.Runs i @ADD@ a y x) ∧
+      RankFrames.Ends (RemovalImage.frame i.shared i.auth 22 [x]) ∧
+      ∃ r, RankImage.decode wasm metadata = some r ∧ CheckedRank.Valid r.links.build r.helper ∧
+        RankFrames.Ends (RankImage.trace r x ManagerUpgrade.role) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some p =>
+    obtain ⟨i,b⟩ := p
+    rw [dec,Option.any_some,Bool.and_eq_true] at ok
+    obtain ⟨k,run,rest⟩ := sound ok.2 ha hv hx bound
+    exact ⟨i,b,k,rfl,run,rest.symm ▸ AddressFold.ends _ _ _ _ _,
+      fun _ hy => ScopedChange.sound ok.1 ha hy hx,
+      (ScopedChange.ends (ScopedChange.sound ok.1 ha ha hx)).2.1,
+      RankView.finishes x ManagerUpgrade.role hx (by unfold IndexedFrames.symbol; decide +kernel)⟩
+end @VIEW@

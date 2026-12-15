@@ -1,0 +1,72 @@
+namespace RelationView
+open Soro @MODEL@ RelationValues WasmExecution
+open AdminView (wasm metadata)
+open WasmExpr (U pack)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def registry : RegistrySource.Entry := @RELATION@
+def entry := registry.nested
+theorem receiveTable : registry = RegistrySource.reviewed entry registry.index := by decide +kernel
+def expected := RelationSource.reviewed @RESTRICT@ entry.index entry.stepIndex entry.queries
+theorem table : entry = expected := by decide +kernel
+def image := RelationCode.decode entry.index wasm metadata
+theorem checked : image.any RelationCode.accepts = true := by decide +kernel
+def parts : R_CountryRelation → Kind × Int
+  | .c_Individual r => match r with
+    | .c_Residence n => (.residence,n)
+    | .c_Citizenship n => (.citizenship,n)
+    | .c_SourceOfFunds n => (.personalFunds,n)
+    | .c_TaxResidency n => (.taxResidency,n)
+    | .c_Custom _ n => (.personalCustom,n)
+  | .c_Organization r => match r with
+    | .c_Incorporation n => (.incorporation,n)
+    | .c_OperatingJurisdiction n => (.operating,n)
+    | .c_TaxJurisdiction n => (.taxJurisdiction,n)
+    | .c_SourceOfFunds n => (.corporateFunds,n)
+    | .c_Custom _ n => (.corporateCustom,n)
+def label : R_CountryRelation → String
+  | .c_Individual (.c_Custom s _) | .c_Organization (.c_Custom s _) => s
+  | _ => ""
+theorem representation (r : R_CountryRelation) :
+    r.toVal = .vector [.text "Symbol" (owner (parts r).1),
+      .vector ([.text "Symbol" (relation (parts r).1)] ++
+        (if custom (parts r).1 then [.text "Symbol" (label r)] else []) ++
+        [.number "u32" (parts r).2])] := by
+  cases r with
+  | c_Individual v => cases v <;> rfl
+  | c_Organization v => cases v <;> rfl
+def eval (r : R_CountryRelation) : SoroM Int :=
+  if entry = expected then pure (parts r).2 else throw .decode
+theorem agrees (r : R_CountryRelation) : eval r = f_ₘcountries_code r := by
+  rw [eval,ite_eq_left table]
+  cases r with
+  | c_Individual v => cases v <;> simp [parts,f_ₘcountries_code]
+  | c_Organization v => cases v <;> simp [parts,f_ₘcountries_code]
+def run (h : RemovalRuntime.Host SoroM) (x : Nat) : SoroM Nat :=
+  match image with
+  | none => h.invalid
+  | some i => play h (RelationCode.execute i x) .ready
+theorem finishes (x : Nat) :
+    ∃ i, image = some i ∧ RelationCode.literals i = true ∧ RankFrames.Ends (RelationCode.execute i x) := by
+  have ok := checked
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨i,rfl,(RelationCode.sound ok x).1,RelationCode.finishes ok x⟩
+def Represents (h : RemovalRuntime.Host SoroM) (x : Nat) (r : R_CountryRelation) :=
+  ∃ n : U, (parts r).2 = (n.val : Int) ∧ ∀ i, image = some i → ∃ outer inner vec,
+    Laws h i.base x (parts r).1 n outer inner vec
+theorem composed (h : RemovalRuntime.Host SoroM) (x : Nat) (r : R_CountryRelation)
+    (law : Represents h x r) :
+    run h x = (do return pack (← f_ₘcountries_code r).toNat) := by
+  obtain ⟨n,fit,laws⟩ := law
+  have ok := checked
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨_,_,_,c⟩ := laws i dec
+    rw [run,dec,← agrees,eval,ite_eq_left table,fit]
+    simp only [agreement ok c,pure_bind,Int.toNat_natCast]
+end RelationView

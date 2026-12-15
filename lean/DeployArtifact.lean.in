@@ -1,0 +1,40 @@
+namespace DeployArtifact
+open Soro Soro_Deployer DeployAgreement WasmDeploy WasmExecution
+open WasmOwner (ctor)
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedAddress.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some (image key) := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image key := by rw [code,decoded]; rfl
+
+theorem terminates (a hash salt args : Nat) :
+    Terminates (fun _ _ _ => True) (invoke code ctor [a]) ∧
+    Terminates (fun _ _ _ => True) (invoke code name [hash,salt,args]) := by
+  rw [linked]
+  exact finishes _ _ _ _ _
+
+def encode (o : Handles) : CheckedAddress.Result → Nat
+  | .unit => 2
+  | .word n => WasmExpr.pack n
+  | .address a => o.addr a
+
+theorem registration (c : Laws h o) (a : Address) :
+    (do enter "__constructor" [.text "Address" a]
+        play h (invoke code ctor [o.addr a]) none) =
+      (do return encode o (← CheckedAddress.invoke host program "__constructor" [.address a])) := by
+  rw [linked,init_ok c,init_source table]
+  simp only [entry___constructor,enter,bind_assoc,pure_bind,encode]
+
+theorem deployment (c : Laws h o) (hash salt : Bytes) (args : List Val)
+    (hc : hash.length = 32) (hs : salt.length = 32) :
+    (do enter "deploy" (scope hash salt args)
+        play h (invoke code name [o.bytes hash,o.bytes salt,o.vector args]) none) =
+      (do return encode o (← CheckedAddress.invoke host program "deploy"
+        [.bytes hash,.bytes salt,.vector args])) := by
+  rw [linked,deploy_ok c hash salt args hc hs,deploy_source table hash salt args hc hs]
+  simp [entry_deploy,hc,hs,enter,scope,encode]
+end DeployArtifact

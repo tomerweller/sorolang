@@ -1,0 +1,76 @@
+namespace FixedView
+open Soro @MODEL@ FixedRead
+open AdminView (wasm metadata)
+open WasmExpr (U)
+open RevokeView (After)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : RenewRequired.Entry := @FIXED@
+theorem table : entry = reviewed := by decide +kernel
+theorem code : errorCode .err_AuditorNotRegistered = 3301 := rfl
+theorem image : (decode wasm metadata).any accepts = true := by decide +kernel
+def enter (a : U) : SoroM Unit := modify fun s => {s with
+  entry := "get_key", scope := [.number "u32" a.val], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def source (a : U) : Source SoroM where
+  get := storageRead (.mk 1 "Key" [.number "u32" a.val]) (fun s => s.s_entries a.val)
+    false (some fun raw => raw.rawBytes.filter (fun bs => bs.length == 64))
+  reject := throw (.contract .err_AuditorNotRegistered)
+  extend := renew (.mk 1 "Key" [.number "u32" a.val]) 501120 518400
+  malformed := throw .decode
+def action (a : U) (enc : Value → Nat) : SoroM Nat := do
+  enter a
+  if entry = reviewed then eval (source a) enc else throw .decode
+def Typed (a : U) (pre : State) :=
+  After (enter a) pre fun _ t => After (source a).get t fun v _ =>
+    ∀ w, v = some w → w.length = 64
+theorem agrees (a : U) (enc : Value → Nat) (pre : State) (ok : Typed a pre) :
+    (ExceptT.run (action a enc)).run pre =
+      (ExceptT.run (do return enc (← entry_get_key a.val))).run pre := by
+  have range : inRange 32 false a.val = true := by
+    have bound := a.isLt
+    simp [inRange]
+    omega
+  simp only [action,table,↓reduceIte,eval,entry_get_key,range,Bool.not_true,Bool.false_eq_true,
+    f_get_key,bind_assoc,pure_bind]
+  apply RenounceView.bindEq
+  intro u t ht
+  apply RenounceView.bindEq
+  intro v z hz
+  cases v with
+  | none => rfl
+  | some w =>
+    dsimp only
+    rw [ite_eq_left (ok u t ht _ z hz w rfl)]
+    simp [source,readM]
+theorem finishes (a : U) :
+    ∃ i, decode wasm metadata = some i ∧ CheckedRole.Valid i.helper ∧
+      RankFrames.Ends (trace i a.val) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨valid,eq⟩ := sound ok a.val
+    exact ⟨i,rfl,valid,eq.symm ▸ ends _⟩
+def execute (h : Host SoroM) (a : U) (mem : WasmKeyMemory.Memory) : SoroM Nat := do
+  enter a
+  match decode wasm metadata with
+  | none => h.invalid
+  | some i =>
+    WasmExecution.play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
+      (trace i a.val) (.probe,mem)
+theorem composed (h : Host SoroM) (a : U) (vec : Nat) (enc : Value → Nat)
+    (mem : WasmKeyMemory.Memory) (pre : State) (ok : Typed a pre)
+    (c : Laws (source a) h a.val vec enc) :
+    (ExceptT.run (execute h a mem)).run pre =
+      (ExceptT.run (do return enc (← entry_get_key a.val))).run pre := by
+  rw [← agrees a enc pre ok]
+  have verified := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at verified
+  | some i =>
+    rw [dec,Option.any_some] at verified
+    obtain ⟨valid,eq⟩ := sound verified a.val
+    simp only [execute,dec,eq,agreement c valid a.isLt (fun _ _ => rfl),action,table,↓reduceIte]
+end FixedView

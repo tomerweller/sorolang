@@ -1,0 +1,161 @@
+namespace TransferView
+open Soro @MODEL@ CheckedTransfer
+open AdminView (wasm metadata)
+open WasmExpr (U pack)
+open CheckedRenounce (word)
+open TransferLocals (frame marker ptr)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+theorem table : OnlyAdmin.transferEntry = reviewed := by decide +kernel
+theorem image : TransferLocals.verified wasm metadata = true := by decide +kernel
+theorem fields (a : Address) (n : Int) :
+    (R_PendingTransfer.mk a n).toVal =
+      .dict [(.text "Symbol" "address",.text "Address" a),
+             (.text "Symbol" "live_until_ledger",.number "u32" n)] ∧
+    (R_Nomination.mk a n).toVal =
+      .dict [(.text "Symbol" "live_until_ledger",.number "u32" n),
+             (.text "Symbol" "new_admin",.text "Address" a)] := ⟨rfl,rfl⟩
+
+def source : Source SoroM where
+  read cls key := do
+    return (← storageRead (Location.mk cls key []) (fun s => s.s_ₘroles_pending)
+      false (some RenounceView.decodePending)).map R_PendingTransfer.f_address
+  delete := RenounceView.source.deletePending
+  maxLive := do return word (← get).maxLive
+  now := do return word (← get).sequence
+  put cls key next d := do
+    let v := R_PendingTransfer.mk next d.val
+    storageWrite (Location.mk cls key []) (some v.toVal)
+    modify fun s => {s with s_ₘroles_pending := some v}
+  extend cls key ttl := renew (Location.mk cls key []) ttl.val ttl.val
+  log old next d := modifyLog [.text "Symbol" "admin_transfer_initiated",.text "Address" old]
+    (R_Nomination.mk next d.val).toVal
+  fail n := if n = errorCode .err_NoPendingTransfer then throw (.contract .err_NoPendingTransfer)
+    else if n = errorCode .err_InvalidPendingAccount then throw (.contract .err_InvalidPendingAccount)
+    else if n = errorCode .err_InvalidTransferDeadline then throw (.contract .err_InvalidTransferDeadline)
+    else throw .decode
+  arithmetic := throw .arithmetic
+
+theorem cancel_eq (a : Address) : cancelSource source reviewed a = f_ₘroles_cancel a := by
+  simp [cancelSource,source,reviewed,RenounceView.source,f_ₘroles_cancel,errorCode]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v with
+  | none => rfl
+  | some p =>
+    by_cases eq : p.f_address = a <;> simp [readM,eq]
+
+def Valid (d : U) (s : State) :=
+  (0 ≤ s.maxLive ∧ s.maxLive < 2^32) ∧
+  ((d.val : Int) ≤ s.maxLive → 0 ≤ s.sequence ∧ s.sequence < 2^32)
+
+theorem readState (s : State) (k : State → SoroM α) :
+    (ExceptT.run ((get : SoroM State) >>= k)).run s = (ExceptT.run (k s)).run s := rfl
+
+theorem nominate_eq (a : Address) (d : U) (s : State) (ok : Valid d s) :
+    (ExceptT.run (nominateSource source reviewed a d)).run s =
+    (ExceptT.run (f_ₘroles_nominate a d.val)).run s := by
+  obtain ⟨hi,lo⟩ := ok
+  have hm : (word s.maxLive).val = s.maxLive.toNat := Nat.mod_eq_of_lt (by omega)
+  simp only [nominateSource,source,change,f_ₘroles_nominate,bind_assoc,pure_bind,readState,
+    chooseM,decide_eq_true_eq,hm]
+  by_cases upper : (d.val : Int) ≤ s.maxLive
+  · have high : d.val ≤ s.maxLive.toNat := by omega
+    specialize lo upper
+    have hn : (word s.sequence).val = s.sequence.toNat := Nat.mod_eq_of_lt (by omega)
+    simp only [upper,high,↓reduceIte,bind_assoc,pure_bind,readState,hn]
+    by_cases lower : s.sequence ≤ (d.val : Int)
+    · have low : d.val ≥ s.sequence.toNat := by omega
+      have diff : 0 ≤ (d.val : Int) - s.sequence ∧ (d.val : Int) - s.sequence < 2^32 := by omega
+      have cast : (s.sequence.toNat : Int) = s.sequence := by omega
+      have bound : (d.val : Int) - s.sequence < 4294967296 := diff.2
+      have ttl : ((d.val - s.sequence.toNat : Nat) : Int) = (d.val : Int) - s.sequence := by omega
+      simp [low,lower,readState,hn,WasmExpr.arith,WasmExpr.narrow,cast,checked,inRange,
+        reviewed,bound,show ¬(d.val : Int) < s.sequence by omega,
+        show ¬4294967296 ≤ (d.val : Int) - s.sequence by omega,ttl]
+    · simp [show ¬d.val ≥ s.sequence.toNat by omega,lower,errorCode]
+  · simp [show ¬d.val ≤ s.maxLive.toNat by omega,upper,errorCode]
+
+theorem agrees (old a : Address) (d : U) (s : State) (ok : d.val ≠ 0 → Valid d s) :
+    (ExceptT.run (eval source OnlyAdmin.transferEntry old a d)).run s =
+      (ExceptT.run (OnlyAdmin.transferRest a d.val old)).run s := by
+  rw [table]
+  simp only [eval,OnlyAdmin.transferRest,chooseM,beq_iff_eq,Int.natCast_eq_zero,bind_pure]
+  by_cases zero : d.val = 0
+  · simp only [zero,↓reduceIte,cancel_eq]
+    simp only [source,zero]
+    rfl
+  · simp only [zero,↓reduceIte]
+    rw [ExceptT.run_bind,StateT.run_bind,nominate_eq a d s (ok zero)]
+    rfl
+
+theorem finishes (l : WasmDecode.Locals) (ok : AdminFrames.valid .transfer l) :
+    ∃ i x, OnlyAdmin.image .transfer = some i ∧ TransferImage.info wasm metadata i = some x ∧
+      RankFrames.Ends (AdminImage.helperTrace i) ∧
+      AdminImage.callerTrace .transfer i l 28 =
+        .request AdminFrames.marker [] (AdminImage.rest .transfer i l 28) ∧
+      (∀ old, RankFrames.Ends (AdminImage.rest .transfer i l 28 old)) ∧
+      RankFrames.Ends (frame i x.cancel.body 46 [l 0]) ∧
+      RankFrames.Ends (frame i x.nominate.body 43 [l 0,l 1]) ∧
+      ∀ a b : U, RankFrames.Ends (TransferFrames.runPair x.subtract (pack a.val) (pack b.val)) := by
+  obtain ⟨i,dec,helper,caller⟩ := OnlyAdmin.finishes .transfer l ok 28
+  obtain ⟨x,extra,run⟩ := TransferImage.resolve OnlyAdmin.transferImage dec
+  have link := TransferLocals.bound OnlyAdmin.transferImage image dec extra
+  refine ⟨i,x,dec,extra,helper,caller,?_,?_,?_,?_⟩
+  · intro old
+    rw [run]
+    exact TransferFrames.done _ _ _ _ _ _ _
+  · rw [link.cancel]
+    exact (TransferBranches.ends (marker x) (ptr x) x.deadline (l 0) (l 1)).1
+  · rw [link.nominate]
+    exact (TransferBranches.ends (marker x) (ptr x) x.deadline (l 0) (l 1)).2
+  · intro a b
+    rw [link.subtract]
+    cases WasmExpr.encoded (WasmExpr.arith .sub a b) with
+    | none => exact .trap
+    | some _ => exact .result
+
+def continueCall (h : Host SoroM) (t : WasmExecution.Trace) : SoroM Nat := do
+  let some i := OnlyAdmin.image .transfer | return ← h.invalid
+  let some x := TransferImage.info wasm metadata i | return ← h.invalid
+  resume i x h t
+
+theorem composed (gate : CheckedAdmin.Host SoroM) (o : Objects)
+    (auth : CheckedAdmin.Laws OnlyAdmin.source gate o.addr)
+    (h : Host SoroM) (trap : h.trap = throw .arithmetic)
+    (laws : ∀ i x, OnlyAdmin.image .transfer = some i → TransferImage.info wasm metadata i = some x →
+      Laws source h o x)
+    (a : Address) (d : U) (pre : State)
+    (bounds : ∀ old s, (ExceptT.run (OnlyAdmin.authorizeEntry (.transfer a d))).run pre =
+      (.ok old,s) → d.val ≠ 0 → Valid d s) :
+    (ExceptT.run (OnlyAdmin.execute (.transfer a d) gate (fun _ => 14) o.addr 28
+      (continueCall h))).run pre =
+    (ExceptT.run (do entry_transfer_admin_role a d.val; pure (2 : Nat))).run pre := by
+  obtain ⟨i,dec,eq⟩ := OnlyAdmin.through (.transfer a d) gate (fun _ => 14) o.addr
+    (fun _ => Or.inl rfl) auth 28 (continueCall h)
+  obtain ⟨x,extra,run⟩ := TransferImage.resolve OnlyAdmin.transferImage dec
+  have link := TransferLocals.bound OnlyAdmin.transferImage image dec extra
+  have stop : Stops source := by
+    intro n _ k t
+    simp only [source]
+    repeat' first | split | rfl
+  have arithmetic : Arithmetic source h := by intro k; rw [trap]; rfl
+  have tail (old : Address) :
+      continueCall h (AdminImage.rest .transfer i (OnlyAdmin.args (fun _ => 14) o.addr
+        (.transfer a d)) 28 (o.addr old)) = (do eval source OnlyAdmin.transferEntry old a d; pure 2) := by
+    change OnlyAdmin.image .transfer = some i at dec
+    simp only [continueCall,dec,extra,run,table]
+    exact agreement (laws i x dec extra) link stop arithmetic old a d
+  have entry : entry_transfer_admin_role a d.val = OnlyAdmin.model (.transfer a d) := rfl
+  rw [eq,entry,← OnlyAdmin.sourceCall]
+  simp only [OnlyAdmin.caller,tail,bind_assoc]
+  change (ExceptT.run (OnlyAdmin.authorizeEntry (.transfer a d) >>= fun old => do
+      eval source OnlyAdmin.transferEntry old a d; pure (2 : Nat))).run pre =
+    (ExceptT.run (OnlyAdmin.authorizeEntry (.transfer a d) >>= fun old => do
+      OnlyAdmin.transferRest a d.val old; pure (2 : Nat))).run pre
+  apply RenounceView.bindEq
+  intro old s ok
+  rw [ExceptT.run_bind,StateT.run_bind,agrees old a d s (bounds old s ok)]
+  rfl
+end TransferView

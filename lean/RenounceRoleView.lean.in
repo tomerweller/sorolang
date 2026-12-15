@@ -1,0 +1,39 @@
+namespace RenounceRoleView
+open Soro @MODEL@ CheckedRemoval RevokeView
+open AdminView (wasm metadata)
+open RemovalRuntime (Host Objects)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 10000000
+def entry : Entry := @SELF@
+theorem table : entry = reviewed true := by decide +kernel
+
+theorem agrees (r c : String) (pre : State) (ok : Bounds true c r c pre) :
+    (ExceptT.run (action entry true c r c)).run pre =
+    (ExceptT.run (entry_renounce_role r c)).run pre := by
+  rw [table,action,entry_renounce_role]
+  apply RenounceView.bindEq
+  intro x t ht
+  change (ExceptT.run (do source.auth c; remove source c r c)).run t = _
+  apply RenounceView.bindEq
+  intro v u hu
+  rw [RevokeView.discard]
+  exact remove_eq c r c u ((ok x t ht).2 v u hu)
+
+theorem composed (h : Host SoroM) (d : Readers) (o : Objects)
+    (laws : Linked h d o) (reads : ReadLaws d o) (r c : String)
+    (pre : State) (ok : Bounds true c r c pre) (names : Covers o true c r c pre) :
+    (ExceptT.run (run true h d o c r c)).run pre =
+    (ExceptT.run (do entry_renounce_role r c; pure (2 : Nat))).run pre := by
+  rw [execute true h d o laws reads c r c pre names,← table,ExceptT.run_bind,StateT.run_bind,
+    agrees r c pre ok]
+  rfl
+
+theorem finishes (r c : Nat) (hr : IndexedFrames.symbol r) (hc : c &&& 255 = 77) :
+    ∃ i, RemovalImage.decode wasm metadata = some i ∧ RemovalImage.Runs i ∧
+      RankFrames.Ends (RemovalImage.frame i i.selfCode 27 [r,c]) ∧
+      RankFrames.Ends (RemovalImage.frame i i.removal (RemovalFrames.fuel i.p) [c,r,c]) := by
+  obtain ⟨i,dec,e,_,_,shared,_,_⟩ := RevokeView.finishes c r c hc hr hc
+  refine ⟨i,dec,e,?_,shared c⟩
+  rw [e.selfCall r c hr hc]
+  exact .request fun _ _ => .request fun _ _ => .result
+end RenounceRoleView

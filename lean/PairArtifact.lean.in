@@ -1,0 +1,38 @@
+namespace PairArtifact
+open Soro_Custom PairSource PairAgreement WasmExecution WasmPair
+open WasmExpr (pack U)
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedPair.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some (image layout) := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image layout := by rw [code,decoded]; rfl
+
+theorem terminates (fuel : Nat) (n : U) :
+    Terminates (fun _ _ _ => True) (enterExport code layout.getter [] (fuel+17)) ∧
+    Terminates (fun _ _ _ => True) (enterExport code layout.setter [pack n.val] (fuel+43)) := by
+  rw [linked,getter_run,setter_run _ distinct]
+  exact finishes _ _
+
+def encode (o : Objects) : R_State ⊕ Int → Nat
+  | .inl r => o.map r
+  | .inr n => pack n.toNat
+
+theorem getter (c : Laws h o typed) (fuel : Nat) :
+    (do enter "get_state" []
+        play h (enterExport code layout.getter [] (fuel+17)) none) =
+      (do return encode o (← CheckedPair.invoke host program "get_state" [])) := by
+  rw [linked,getter_ok c,PairSource.getter table]
+  simp only [entry_get_state,enter,bind_assoc,pure_bind,encode,List.map_nil]
+
+theorem increment (c : Laws h o typed) (n : U) (fuel : Nat) :
+    (do enter "increment" [n.val]
+        play h (enterExport code layout.setter [pack n.val] (fuel+43)) none) =
+      (do return encode o (← CheckedPair.invoke host program "increment" [n.val])) := by
+  rw [linked,increment_ok c,PairSource.increment table]
+  simp only [entry_increment,valid,Bool.not_true,Bool.false_eq_true,↓reduceIte,enter,
+    bind_assoc,pure_bind,encode,List.map_cons,List.map_nil]
+end PairArtifact

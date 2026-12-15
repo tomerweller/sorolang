@@ -1,0 +1,82 @@
+namespace ReceiveView
+open Soro @MODEL@ RegistryReceive WasmExecution
+open RegistryFoldView (location entries evaluate)
+open AdminView (wasm metadata)
+open RemovalRuntime (Host Calls layer base)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def image := decode RelationView.registry.index wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+abbrev ReplyData := List R_CountryData
+def source (a b : Address) : Source SoroM ReplyData where
+  stored := storageRead (location a) (fun s => s.s_ₘcountries_registries a)
+    false (some (fun raw => match raw with | .text "Address" x => some x | _ => none))
+  missing := throw (.contract .err_IdentityRegistryNotSet)
+  extend := renew (location a) 501120 518400
+  invoke := fun x => entries x b
+theorem agrees (a b : Address) :
+    (do evaluate a (← readSource (source a b))) = f_ₘcountries_receive a b @RESTRICT@ := by
+  rw [← RegistryFoldView.agrees,RegistryFoldView.receive,ite_eq_left RelationView.receiveTable]
+  simp [RegistryFoldView.registry,readSource,source,readM]
+  apply congrArg (Bind.bind _)
+  funext x
+  cases x <;> rfl
+structure Runtime where
+  h : Host SoroM
+  g : Calls SoroM
+  p : CheckedRole.Host SoroM
+  size : Nat → Nat
+def run (d : Runtime) (u v : Nat) : SoroM Nat := do
+  match image,RegistryFoldView.image with
+  | some i,some fold =>
+    let w ← play (layer d.h (base i.shared d.h d.g)) (execute i u v @RESTRICT@) .ready
+    play (layer d.h (RegistryFoldView.localFn d.h d.p))
+      (resume i fold (d.size w) u v w @RESTRICT@) .ready
+  | _,_ => d.h.invalid
+structure Linked (d : Runtime) (a b : Address) (u v : Nat) (pre : State) : Prop where
+  objects : ∃ o : Objects ReplyData,
+    (∀ i, image = some i → Laws (source a b) d.h d.g o i.ptr u v) ∧
+    RevokeView.After (readSource (source a b)) pre fun xs _ =>
+      d.size (o.vec xs) = xs.length ∧ xs.length < 2^32 ∧
+      d.h.call EmptySeeds.lengthFn [o.vec xs] .ready = pure (WasmExpr.pack xs.length,.ready) ∧
+      ∃ maps : LookupFrames.Objects, u = maps.tokenWord ∧ RegistryFoldView.Laws d.h d.p maps a (o.vec xs) xs 0
+theorem composed (d : Runtime) (a b : Address) (u v : Nat) (pre : State)
+    (c : Linked d a b u v pre) :
+    (ExceptT.run (run d u v)).run pre =
+      (ExceptT.run (do f_ₘcountries_receive a b @RESTRICT@; pure (2 : Nat))).run pre := by
+  have ok := verified
+  have foldOK := RegistryFoldView.verified
+  obtain ⟨o,laws,reached⟩ := c.objects
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    cases fd : RegistryFoldView.image with
+    | none => simp [fd] at foldOK
+    | some fold =>
+      have eq := agreement ok (laws i dec) (fun _ _ => rfl) @RESTRICT@
+      simp only [run,dec,fd,eq,← agrees,bind_assoc,pure_bind]
+      apply RenounceView.bindEq
+      intro xs post hx
+      obtain ⟨size,bound,len,maps,token,law⟩ := reached xs post hx
+      rw [size,bridge_eq ok]
+      have same := RegistryFoldView.composed xs (locals u v (o.vec xs) @RESTRICT@)
+        rfl token bound len law
+      simp only [RegistryFoldView.run,fd] at same
+      rw [same]
+theorem finishes (u v : Nat) :
+    ∃ i, image = some i ∧ CheckedRole.Valid i.shared.pair ∧
+      RankFrames.Ends (execute i u v @RESTRICT@) ∧
+      ∀ n w, n < 2^32 → ∃ fold k, RegistryFoldView.image = some fold ∧
+        resume i fold n u v w @RESTRICT@ = RegistryFold.requests u @RESTRICT@ w k ∧
+        ∀ s, RankFrames.Ends (k s (WasmExpr.pack n)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    refine ⟨i,rfl,valid ok,RegistryReceive.finishes ok _ _ _,?_⟩
+    intro n w bound
+    obtain ⟨fold,k,fd,eq,ends⟩ := RegistryFoldView.finishes n bound (locals u v w @RESTRICT@) rfl
+    exact ⟨fold,k,fd,(bridge_eq ok fold n u v w @RESTRICT@).trans eq,ends⟩
+end ReceiveView

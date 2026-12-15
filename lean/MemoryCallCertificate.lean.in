@@ -1,0 +1,59 @@
+open Soro Soro_@CONTRACT@ WasmMemory
+namespace MemoryCallCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+def wasm : WasmExpr.Bytes := @BYTES@
+def metadata := WasmExpr.entryMetadata @EXPORT@
+  [(@FIRST@,[0,0,0,19]),(@SECOND@,[0,0,0,19])] []
+def parsed := readArity 2 @EXPORT@ metadata wasm
+def decoded := parsed.bind route
+def method : WasmExpr.Bytes := (String.toUTF8 "@METHOD@").toList
+
+theorem recovered : decoded = some ⟨@AUTH@,@TARGET@,method,@ARG@⟩ := by decide +kernel
+
+def invoke (x y : Address) : SoroM Unit := do
+  modify fun s => {s with
+    entry := "@FUNCTION@", scope := [.text "Address" x,.text "Address" y],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+  let some r := decoded | throw .decode
+  let addr := fun i : Nat => if i == 0 then x else y
+  authorize (addr r.auth) false (← get).scope
+  if r.method != method then throw .decode
+  let dest := addr r.target
+  let value := addr r.arg
+  let reply ← dispatch "call:@INTERFACE@.@METHOD@" [.text "Address" dest, .text "Address" value]
+    (fun s => s.hooks.call_@HOOK@ s.toHostState dest value)
+  let _ ← ordinary reply
+  pure ()
+
+theorem agrees (x y : Address) : entry_@FUNCTION@ x y = invoke x y := by
+  simp [invoke,recovered,entry_@FUNCTION@,f_@FUNCTION@]
+  <;> rfl
+
+theorem transfer :
+    decoded = some ⟨@AUTH@,@TARGET@,method,@ARG@⟩ ∧
+    (∀ l, WasmDecode.block prefixOps [] l =
+      if l 0 % 256 = 77 ∧ l 1 % 256 = 77 then .ok [] l else .trap) ∧
+    (∀ l w, WasmDecode.block (receiptAt 2) [w] l =
+      if w = 2 then .ok [w] (WasmDecode.update l 2 w) else .trap) ∧
+    ∀ (s : State) (x y : Address),
+      step (entry_@FUNCTION@ x y) s = step (invoke x y) s ∧
+      SoroM.attempted (entry_@FUNCTION@ x y) s = SoroM.attempted (invoke x y) s ∧
+      (∀ reason, (invoke x y).run s = .error reason →
+        step (entry_@FUNCTION@ x y) s = (.error reason,s)) := by
+  refine ⟨recovered,?_,receipt_guard 2,?_⟩
+  · intro l
+    rw [prefixOps,address_guard,← List.append_nil (addressGuard 1),address_guard]
+    split <;> simp_all <;> rfl
+  intro s x y
+  rw [agrees]
+  refine ⟨rfl,rfl,?_⟩
+  intro reason h
+  rw [step,h]
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end MemoryCallCertificate

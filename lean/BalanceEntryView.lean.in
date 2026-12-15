@@ -1,0 +1,113 @@
+namespace @VIEW@
+open Soro @MODEL@ BalanceEntry WasmExecution
+open AdminView (wasm metadata)
+open SupplyRead (Amount)
+open SupplyHook (Numbers)
+open RemovalRuntime (layer host privateCall)
+open WasmExpr (pack)
+open RevokeView (After)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+set_option synthInstance.maxSize 512
+def entry := BalanceRegistryView.@ENTRY@
+def expected := BalanceHook.reviewed @CREATE@ BalanceRegistryView.idx entry.effect.1
+theorem table : entry = expected := BalanceRegistryView.table.@SIDE@
+def image := decode @CREATE@ BalanceRegistryView.idx entry.effect.1 wasm metadata
+theorem verified : image.any (accepts @CREATE@) = true := by decide +kernel
+def enter (r : R_AccountSnapshot) (n : Int) (a : Address) : SoroM Unit :=
+  modify fun s => {s with
+    entry := "on_@ENTRY@", scope := [r.toVal,.number "i128" n,.text "Address" a], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+def identity (irs wallet : Address) : SoroM Address := do
+  ordinary (← @MODEL@.dispatch "call:Registry.stored_identity"
+    [.text "Address" irs,.text "Address" wallet]
+    (fun s => s.hooks.call_Registry_storedₘidentity s.toHostState irs wallet))
+def action (r : R_AccountSnapshot) (x : Amount) (a : Address) : SoroM Unit := do
+  enter r x.val a
+  if entry = expected then
+    let irs ← BalanceRegistry.eval (BalanceRegistryView.source a) x.val
+    let y ← identity irs r.f_address
+    f_@EFFECT@ a y x.val@FLAG@
+  else throw .decode
+theorem agrees (r : R_AccountSnapshot) (x : Amount) (a : Address) :
+    action r x a = entry_on_@ENTRY@ r x.val a := by
+  have fit : inRange 128 true x.val = true := decide_eq_true x.property
+  simp [action,table,BalanceRegistryView.agrees,entry_on_@ENTRY@,enter,f_on_@ENTRY@,fit,identity]
+structure Hosts where
+  h : RemovalRuntime.Host SoroM
+  reg : BalanceRegistryView.Runtime
+  op : @OP@View.Runtime
+def localFn (d : Hosts) : RemovalRuntime.Local SoroM
+  | ([],[84],2),[t,w] => BalanceRegistryView.run d.reg t w
+  | @MATCH@ => @OP@View.run d.op t y w
+  | _,_ => d.h.invalid
+def invoke (d : Hosts) (r w t : Nat) : SoroM Nat :=
+  match image with
+  | none => d.h.invalid
+  | some i => play (layer d.h (localFn d)) (trace i r w t) .ready
+theorem finishes (r w t : Nat) (hr : r &&& 255 = 76) (hw : EmptyHook.tagged w)
+    (ht : t &&& 255 = 77) : ∃ i, image = some i ∧ RankFrames.Ends (trace i r w t) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨i,rfl,ends ok r w t hr hw ht⟩
+structure Calls (d : Hosts) (addr : Address → Nat) (a : Address) (r : R_AccountSnapshot)
+    (v ptr : Nat) : Prop where
+  controller : ∃ name vec, RenewRequired.Laws (ControllerView.source a) d.reg.reader (addr a) name vec addr
+  registry : ∃ k, BalanceRegistry.Laws (BalanceRegistryView.source a) d.reg.h d.reg.g addr (addr a) k
+  field : d.h.call RenounceFrames.lookup [v,TransferBranches.address] .ready = pure (addr r.f_address,.ready)
+  send : ∃ name empty args,
+    d.h.call CountFrames.fromBytes [pack ptr,pack 15] .ready = pure (name,.ready) ∧
+    d.h.call CheckedView.vector [] .ready = pure (empty,.ready) ∧
+    d.h.call CheckedView.push [empty,addr r.f_address] .ready = pure (args,.ready) ∧
+    ∀ irs, d.h.call AssetCall.invokeFn [addr irs,name,args] .ready =
+      (do return (addr (← identity irs r.f_address),.ready))
+theorem composed (d : Hosts) (o : Numbers) (addr : Address → Nat)
+    (a : Address) (r : R_AccountSnapshot) (x : Amount) (v : Nat) (pre : State)
+    (hr : v &&& 255 = 76) (rep : Nonnegative.Represents x.val (o.num x.val))
+    (cmp : o.num x.val &&& 64 ≠ 0 → ∃ z,
+      d.reg.h.call WideCompare.cmp [o.num x.val,11] .ready = pure (z,.ready) ∧
+      (WasmDecode.signed64 z ≥ 0 ↔ x.val ≥ 0))
+    (imports : ∀ i, image = some i → Calls d addr a r v i.ptr)
+    (reached : After (enter r x.val a) pre fun _ u =>
+      After (f_registry a x.val) u fun irs s => After (identity irs r.f_address) s fun y t =>
+        @OP@View.Bounds a y@BOUND@ t ∧ ∃ k, @OP@View.Imports d.op o a y (addr a) (addr y) k) :
+    (ExceptT.run (do enter r x.val a; invoke d v (o.num x.val) (addr a))).run pre =
+      (ExceptT.run (do entry_on_@ENTRY@ r x.val a; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have c := imports i dec
+    obtain ⟨name,vec,reader⟩ := c.controller
+    obtain ⟨key,reg⟩ := c.registry
+    obtain ⟨method,empty,args,symbol,init,push,send⟩ := c.send
+    have registryEq : localFn d registry [addr a,o.num x.val] =
+        (do return addr (← f_registry a x.val)) :=
+      BalanceRegistryView.composed d.reg addr a name vec key reader reg _ _ rep cmp
+    have changeEq (y : Address) : localFn d (effect @CREATE@)
+        (BalanceEntry.args @CREATE@ (addr a) (addr y) (o.num x.val)) =
+          @OP@View.run d.op (addr a) (addr y) (o.num x.val) := rfl
+    rw [← agrees,action,ite_eq_left table,BalanceRegistryView.agrees,bind_assoc]
+    apply RenounceView.bindEq
+    intro z u hz
+    simp only [invoke,dec,sound ok _ _ _ hr rep.tag reader.tag,requests,privateCall _ _ registry rfl,registryEq]
+    simp only [bind_assoc,pure_bind,play,host _ _ CountFrames.fromBytes (by decide),
+      host _ _ CheckedView.vector (by decide),host _ _ RenounceFrames.lookup (by decide),
+      host _ _ CheckedView.push (by decide),host _ _ AssetCall.invokeFn (by decide),
+      symbol,init,c.field,push,send,reg.tag,↓reduceIte]
+    apply RenounceView.bindEq
+    intro irs s hs
+    apply RenounceView.bindEq
+    intro y t ht
+    obtain ⟨bound,k,law⟩ := reached z u hz irs s hs y t ht
+    have eq := @OP@View.composed d.op o a y _ _ k law x t bound
+    simp only [layer,show (effect @CREATE@).1 = [] from rfl,↓reduceIte,changeEq,bind_assoc,pure_bind]
+    rw [ExceptT.run_bind,StateT.run_bind,eq]
+    simp only [ExceptT.run_bind,StateT.run_bind]
+    cases h : (ExceptT.run (f_@EFFECT@ a y x.val@FLAG@)).run t with
+    | mk res state => cases res <;> rfl
+end @VIEW@

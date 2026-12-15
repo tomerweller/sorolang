@@ -1,0 +1,95 @@
+open Soro Soro_@CONTRACT@ WasmRecord
+namespace RecordCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+@ARITHMETIC@
+
+def wasm : WasmExpr.Bytes := @BYTES@
+def schema : Schema :=
+  ⟨@NAME@,"@FIRST@","@SECOND@",⟨"@KEY@",@CLASS@,false,false⟩,@GET@,@SET@,@PARAM@⟩
+def plan : Plan := ⟨@A@,@B@⟩
+def location : Location := ⟨schema.cell.durability,schema.cell.name,[]⟩
+
+def decodeU32 : Val → Option Int
+  | .number "u32" n => if inRange 32 false n then some n else none
+  | _ => none
+
+def decodePair (raw : Val) : Option R_@TYPE@ := do
+  let fields ← raw.fields
+  let a ← List.lookup schema.first fields
+  let b ← List.lookup schema.second fields
+  return R_@TYPE@.mk (← decodeU32 a) (← decodeU32 b)
+
+def load (p : Plan) : SoroM R_@TYPE@ := do
+  let raw ← storageRead location (fun s => s.s_@CELL@) false (some decodePair)
+  readM raw (pure (R_@TYPE@.mk p.a p.b))
+
+def getter : SoroM R_@TYPE@ := do
+  modify fun s => {s with
+    entry := "@GETTER@", scope := [], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+  let some p := WasmRecord.read schema wasm | throw .decode
+  load p
+
+def update (x : Int) : SoroM Int := do
+  if !(inRange 32 false x) then throw .decode
+  modify fun s => {s with
+    entry := "@SETTER@", scope := [.number "u32" x], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+  let some p := WasmRecord.read schema wasm | throw .decode
+  let pair ← load p
+  let v ← liftValue (narrow (pair.f_@FIRST@ + x))
+  storageWrite location (some (.dict [
+    (.text "Symbol" schema.first,.number "u32" v),
+    (.text "Symbol" schema.second,.number "u32" x)]))
+  modify fun s => {s with s_@CELL@ := some (R_@TYPE@.mk v x)}
+  pure v
+
+theorem recovered : WasmRecord.read schema wasm = some plan := by decide +kernel
+
+theorem getter_eq : entry_@GETTER@ = getter := by
+  simp only [getter,recovered,entry_@GETTER@,f_@GETTER@,bind_pure,load]
+  <;> rfl
+
+theorem update_eq (x : Int) : entry_@SETTER@ x = update x := by
+  simp only [update,recovered,entry_@SETTER@,f_@SETTER@,f_@GETTER@,load,
+    bind_assoc,bind_pure,checked_eq]
+  <;> rfl
+
+def Agrees (a b : SoroM α) : Prop :=
+  ∀ s, step a s = step b s ∧ SoroM.attempted a s = SoroM.attempted b s ∧
+    ∀ reason, b.run s = .error reason → step a s = (.error reason,s)
+
+theorem agrees {a b : SoroM α} (h : a = b) : Agrees a b := by
+  subst a
+  intro s
+  refine ⟨rfl,rfl,?_⟩
+  intro reason run
+  rw [step,run]
+
+-- The body reader consumes this exact block after unpacking both u32s.
+theorem add_block (a b : U) (s : List Nat) (l : WasmDecode.Locals) :
+    WasmDecode.block (arithmeticOps .add 2) (b.val::a.val::s) l =
+      match encoded (arith .add a b) with
+      | none => .trap
+      | some word => .ok (word::s) (WasmDecode.update l 2 ((a.val+b.val) % 2^64)) := by
+  rw [arithmetic_execution,← checked_correct]
+  rfl
+
+theorem transfer :
+    wasm = WasmRecord.binary schema plan ∧ WasmRecord.read schema wasm = some plan ∧
+    (∀ s l, WasmDecode.block (u32Guard 0) s l =
+      if l 0 % 2^32 = 4 then .ok s l else .trap) ∧
+    (∀ (a b : U) s l, WasmDecode.block (arithmeticOps .add 2) (b.val::a.val::s) l =
+      match encoded (arith .add a b) with
+      | none => .trap
+      | some word => .ok (word::s) (WasmDecode.update l 2 ((a.val+b.val) % 2^64))) ∧
+    Agrees entry_@GETTER@ getter ∧ ∀ x, Agrees (entry_@SETTER@ x) (update x) :=
+  ⟨by decide +kernel,recovered,guard_execution 0,add_block,agrees getter_eq,fun x => agrees (update_eq x)⟩
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end RecordCertificate

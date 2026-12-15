@@ -1,0 +1,31 @@
+namespace EmptyTransferView
+open Soro @MODEL@ EmptyTransfer WasmExecution
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : Entry := @EMPTY_TRANSFER@
+def name := entry.main.1.toUTF8.toList
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (ExportSlice.read name metadata wasm).any accepts = true := by decide +kernel
+def enter (a b : R_AccountSnapshot) (n : Int) (v : R_TransferKind) (t : Address) : SoroM Unit :=
+  modify fun s => {s with
+    entry := entry.main.1, scope := [a.toVal,b.toVal,.number "i128" n,v.toVal,.text "Address" t],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+theorem agrees (a b : R_AccountSnapshot) (n : Int) (v : R_TransferKind) (t : Address)
+    (valid : inRange 128 true n = true) :
+    (do enter a b n v t; pure ()) = entry_on_transfer a b n v t := by
+  simp [enter,entry_on_transfer,f_on_transfer,table,reviewed,valid]
+theorem finishes (a b n v t : Nat) (ha : a &&& 255 = 76) (hb : b &&& 255 = 76)
+    (hn : EmptyHook.tagged n) (hv : v &&& 255 = 75) (ht : t &&& 255 = 77) :
+    RankFrames.Ends (ExportSlice.execute wasm name metadata [a,b,n,v,t]) := by
+  rw [decoded image a b n v t ha hb hn hv ht]
+  exact .result
+theorem composed (a b : R_AccountSnapshot) (n : Int) (v : R_TransferKind) (t : Address)
+    (x y w k z : Nat) (ha : x &&& 255 = 76) (hb : y &&& 255 = 76)
+    (hn : EmptyHook.tagged w) (hv : k &&& 255 = 75) (ht : z &&& 255 = 77)
+    (valid : inRange 128 true n = true) (h : Runtime SoroM Unit) :
+    (do enter a b n v t; play h (ExportSlice.execute wasm name metadata [x,y,w,k,z]) ()) =
+      (do entry_on_transfer a b n v t; pure (2 : Nat)) := by
+  rw [decoded image x y w k z ha hb hn hv ht,← agrees a b n v t valid]
+  simp [play]
+end EmptyTransferView

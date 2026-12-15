@@ -1,0 +1,24 @@
+namespace ScaleArtifact
+open Soro_Math ScaleAgreement WasmExecution
+open WasmExpr (pack U)
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedSource.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some (WasmScale.image name 2) := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+
+theorem composed (a b : U) (s : State) (fuel : Nat) :
+    SoroM.attempted (action program a b) s = [] ∧
+    Matches (action program a b) s (frame a b s)
+      (enterExport code name [pack a.val,pack b.val] (fuel+32)) := by
+  rw [code,decoded]
+  exact transfer table a b s fuel
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``composed do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax}"
+end ScaleArtifact

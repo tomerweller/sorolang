@@ -1,0 +1,89 @@
+open Soro Soro_@CONTRACT@ WasmSettlement
+namespace SettlementCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 12000000
+
+def wasm : WasmExpr.Bytes := @BYTES@
+def schema : Schema := ⟨@NAME@,[@PARAMS@],[@ERRORS@],"@METHOD@"⟩
+def plan : Plan := ⟨@B@,@A@,⟨2,0,1,4,7⟩,⟨3,1,0,6,5⟩⟩
+def decoded := WasmSettlement.read schema wasm
+theorem recovered : decoded = some plan := by decide +kernel
+
+def send (asset src dest : Address) (amount : Int) : SoroM Unit := do
+  ordinary (← dispatch "call:@INTERFACE@.@METHOD@"
+    [.text "Address" asset,.text "Address" src,.text "Address" dest,.number "i128" amount]
+    (fun st => st.hooks.call_@HOOK@ st.toHostState asset src dest amount))
+
+def narrow (n : Int) : SoroM Int := do
+  if !(WasmWide.highOK true n) then throw .arithmetic
+  pure n
+
+def settle (addr : Nat → Address) (num : Nat → Int) (leg : Leg) : SoroM Unit := do
+  let asset := addr leg.token
+  let seller := addr leg.seller
+  let buyer := addr leg.buyer
+  let offered := num leg.offered
+  let due := num leg.due
+  let _ ← send asset seller (← get).self offered
+  let _ ← send asset (← get).self buyer due
+  let who := (← get).self
+  let change ← narrow (offered - due)
+  let _ ← send asset who seller change
+  pure ()
+
+def failure (code : Nat) : Failure :=
+  if code == @B@ then .contract .err_@LOW_B@
+  else if code == @A@ then .contract .err_@LOW_A@ else .decode
+
+def run (a b ta tb : Address) (x y z w : Int) : SoroM Unit := do
+  let some p := decoded | throw .decode
+  if !(inRange 128 true x) then throw .decode
+  if !(inRange 128 true y) then throw .decode
+  if !(inRange 128 true z) then throw .decode
+  if !(inRange 128 true w) then throw .decode
+  modify fun st => {st with
+    entry := "@ENTRY@",pending := [],active := if st.ancestors.isEmpty then [] else st.active,
+    scope := [.text "Address" a,.text "Address" b,.text "Address" ta,.text "Address" tb,
+      .number "i128" x,.number "i128" y,.number "i128" z,.number "i128" w]}
+  if !decide (z ≥ y) then throw (failure p.lowB)
+  if !decide (x ≥ w) then throw (failure p.lowA)
+  authorize a true [.text "Address" ta,.text "Address" tb,.number "i128" x,.number "i128" y]
+  authorize b true [.text "Address" tb,.text "Address" ta,.number "i128" z,.number "i128" w]
+  let addr := fun i : Nat => [a,b,ta,tb][i]?.getD ""
+  let num := fun i : Nat => [x,y,z,w][i-4]?.getD 0
+  let _ ← settle addr num p.first
+  let _ ← settle addr num p.second
+  pure ()
+
+theorem high (x : Int) : narrow x = checked 128 true x := by
+  simp only [narrow,WasmWide.high_signed]
+  rfl
+
+theorem agree (a b ta tb : Address) (x y z w : Int) :
+    entry_@ENTRY@ a b ta tb x y z w = run a b ta tb x y z w := by
+  simp only [run,recovered,entry_@ENTRY@,f_@ENTRY@,f_@SETTLE@,settle,send,high,bind_assoc]
+  <;> rfl
+
+theorem transfer :
+    decoded = some plan ∧
+    (∀ x y : Int, (256*x + 11 ≥ 256*y + 11) ↔ x ≥ y) ∧
+    (∀ x y : Int, (-(2^127) ≤ x ∧ x < 2^127) → (-(2^127) ≤ y ∧ y < 2^127) →
+      (-(2^255) ≤ x-y ∧ x-y < 2^255) ∧
+      WasmWide.highOK true (x-y) = decide (-(2^127) ≤ x-y ∧ x-y < 2^127)) ∧
+    ∀ st a b ta tb x y z w,
+      let src := entry_@ENTRY@ a b ta tb x y z w
+      let dst := run a b ta tb x y z w
+      step src st = step dst st ∧ SoroM.attempted src st = SoroM.attempted dst st ∧
+      ∀ e, dst.run st = .error e → step src st = (.error e,st) := by
+  refine ⟨recovered,immediate,difference,?_⟩
+  intro st a b ta tb x y z w
+  rw [agree]
+  refine ⟨rfl,rfl,?_⟩
+  intro e h
+  rw [step,h]
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end SettlementCertificate

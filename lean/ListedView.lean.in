@@ -1,0 +1,57 @@
+namespace ListedView
+open Soro @MODEL@ ListedRead WasmExecution
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+set_option synthInstance.maxSize 512
+def entry : Entry := @LISTED@
+def index := entry.index
+theorem table : entry = reviewed index := by decide +kernel
+def image := decode index wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def source (a : Address) : Source SoroM where
+  present := do
+    let hit ← storageRead (Location.mk 1 "Allowed" [.text "Address" a])
+      (fun s => (s.s_listed a).map fun _ => ()) true (some fun _ => some ())
+    return hit.isSome
+  renew := @MODEL@.renew (Location.mk 1 "Allowed" [.text "Address" a]) 501120 518400
+def enter (name : String) (scope : List Val) : SoroM Unit := modify fun s => {s with
+  entry := name, scope := scope, pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def body (a : Address) : SoroM Bool :=
+  if entry = reviewed index then eval (source a) else throw .decode
+theorem local_eq (a : Address) : body a = f_allowed a := by
+  simp [body,table,eval,source,f_allowed,f_renew]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> rfl
+def action (a : Address) : SoroM Bool := do
+  enter "allowed" [.text "Address" a]
+  body a
+theorem agrees (a : Address) : action a = entry_allowed a := by
+  rw [action,local_eq]
+  rfl
+theorem finishes (x : Nat) (tag : x &&& 255 = 77) :
+    ∃ i, image = some i ∧ CheckedRole.Valid i.helper ∧
+      RankFrames.Ends (frame i i.main [x]) ∧ RankFrames.Ends (frame i i.aux [x]) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨i,rfl,(sound ok tag).valid,ends (sound ok tag)⟩
+def run (h : CheckedRole.Host SoroM) (mem : WasmKeyMemory.Memory) (a : Address) (x : Nat) :
+    SoroM Nat := do
+  enter "allowed" [.text "Address" a]
+  match image with
+  | none => h.invalid
+  | some i => play (reader i h) (frame i i.main [x]) (.probe,mem)
+theorem composed (h : CheckedRole.Host SoroM) (mem : WasmKeyMemory.Memory) (a : Address)
+    (x vec : Nat) (c : Laws (source a) h x vec) :
+    run h mem a x = (do return (← entry_allowed a).toNat) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,agreement c (sound ok c.tag),← agrees,action,body,table,↓reduceIte,bind_assoc]
+end ListedView

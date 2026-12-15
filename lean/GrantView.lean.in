@@ -1,0 +1,230 @@
+namespace GrantView
+open Soro @MODEL@ CheckedGrant
+open WasmExpr (U)
+open AdminView (wasm metadata)
+open RemovalRuntime (Host Objects)
+open RevokeView (source localized After Fits GroupBounds GateBounds GateNames rankRead rawSize
+  rank_eq groupRead group_eq gate_eq then_eq localGate Readers ReadLaws calls siblings)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+
+def entry : Entry := @GRANT@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (GrantImage.decode wasm metadata).any GrantImage.accepts = true :=
+  by decide +kernel
+theorem code : errorCode .err_MaxRolesExceeded = 2010 := rfl
+
+def effects : Effects SoroM where
+  full := throw (.contract .err_MaxRolesExceeded)
+  overflow := throw .arithmetic
+  log r a c := modifyLog [.text "Symbol" "role_granted",.text "Symbol" r,.text "Address" a]
+    (R_RoleChange.mk c).toVal
+def enter (a r c : String) : SoroM Unit :=
+  modify fun s => {s with
+    entry := "grant_role", scope := [.text "Address" a,.text "Symbol" r,.text "Address" c],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+
+theorem group_eqn (r : String) (pre : State) (ok : GroupBounds pre) :
+    (ExceptT.run (group source effects r)).run pre =
+    (ExceptT.run (f_ₘroles_new_group r)).run pre := by
+  have groups : source.groups = groupRead >>= RevokeView.bounded := rfl
+  rw [group,groups,bind_assoc,f_ₘroles_new_group,← group_eq]
+  apply RenounceView.bindEq
+  intro xs t h
+  rw [RevokeView.bounded,dite_eq_left (ok xs t h),pure_bind]
+  by_cases lt : xs.length < 256
+  · simp [lt,show ¬256 ≤ (xs.length : Int) by omega,source]
+  · simp [lt,show 256 ≤ (xs.length : Int) by omega,effects]
+
+def finish (a r c : String) (n : Int) : SoroM Unit := do
+  let next ← checked 32 false (n+1)
+  storageWrite (.mk 1 "RoleAccountsCount" [.text "Symbol" r]) (some (.number "u32" next))
+  modify fun s => {s with s_ₘroles_sizes := fun k => if k == r then some next else s.s_ₘroles_sizes k}
+  effects.log r a c
+
+theorem grow_eq (a r c : String) (n : U) :
+    grow source effects a r c n = finish a r c n.val := by
+  have one : (1 : U).val = 1 := rfl
+  simp only [grow,WasmExpr.arith,one,Int.natCast_one,WasmExpr.narrow,finish,checked]
+  split
+  next ok =>
+    have range : inRange 32 false ((n.val : Int)+1) = true := by simp [inRange]; omega
+    have cast : (((n.val : Int)+1).toNat : Int) = (n.val : Int)+1 := by omega
+    simp only [store,source,cast,range,Bool.not_true,Bool.false_eq_true,↓reduceIte,pure_bind,bind_assoc]
+  next bad =>
+    have range : inRange 32 false ((n.val : Int)+1) = false := by simp [inRange]; omega
+    rw [range]
+    rfl
+
+def after (a r c : String) (n : Int) : SoroM Unit := do
+  chooseM (n == 0) (f_ₘroles_new_group r) (pure ())
+  let k := R_RoleAccountKey.mk r n
+  storageWrite (.mk 1 "RoleAccounts" [k.toVal]) (some (.text "Address" a))
+  modify fun s => {s with s_ₘroles_members := fun x => if x == k then some a else s.s_ₘroles_members x}
+  storageWrite (.mk 1 "HasRole" (RankView.indices (a,r))) (some (.number "u32" n))
+  modify fun s => {s with s_ₘroles_ranks := fun x y =>
+    if x == a && y == r then some n else s.s_ₘroles_ranks x y}
+  finish a r c n
+
+theorem start_eq (a r c : String) (n : U) (pre : State) (ok : n.val = 0 → GroupBounds pre) :
+    (ExceptT.run (start source effects a r c n)).run pre =
+    (ExceptT.run (after a r c n.val)).run pre := by
+  rw [start,after,chooseM]
+  have z : ((n.val : Int) == 0) = true ↔ n.val = 0 := by simp
+  simp only [z,CheckedGrant.insert,grow_eq]
+  simp only [source,Option.map_some,bind_assoc]
+  by_cases eq : n.val = 0
+  · rw [ite_eq_left eq,ite_eq_left eq]
+    exact then_eq _ _ _ pre (group_eqn _ _ (ok eq))
+  · rw [ite_eq_right eq,ite_eq_right eq,pure_bind] <;> rfl
+
+def AppendBounds (r : String) (pre : State) :=
+  After (rawSize r) pre fun v u => Fits v ∧ (v.getD 0 = 0 → GroupBounds u)
+def GrantBounds (a r : String) (pre : State) :=
+  After (rankRead a r) pre fun v t => Fits v ∧ (v = none → AppendBounds r t)
+structure Bounds (o : Objects) (a r c : String) (pre : State) : Prop where
+  account : o.account a = a
+  caller : o.account c = c
+  role : o.role r = r
+  reached : After (enter a r c) pre fun _ t => GateBounds c r t ∧ GateNames o c r t ∧
+    After (CheckedRemoval.gate source c r) t fun _ u => GrantBounds a r u
+
+theorem append_eq (a r c : String) (pre : State) (ok : AppendBounds r pre) :
+    (ExceptT.run (CheckedGrant.append source effects a r c)).run pre =
+    (ExceptT.run (f_ₘroles_append a r c)).run pre := by
+  have model : f_ₘroles_append a r c = (do
+      let n ← readM (← rawSize r) (pure 0)
+      after a r c n) := by
+    simp [f_ₘroles_append,after,finish,effects,RankView.indices,rawSize,CountView.source]
+  have size : source.size r = rawSize r >>= CheckedRank.checked RankView.badRank := rfl
+  rw [model,CheckedGrant.append,size,bind_assoc]
+  apply RenounceView.bindEq
+  intro v u hv
+  obtain ⟨fits,bounds⟩ := ok v u hv
+  cases v with
+  | none =>
+    simp only [CheckedRank.checked,readM,pure_bind,Option.getD_none]
+    exact start_eq a r c 0 u (fun _ => bounds rfl)
+  | some num =>
+    have hn := fits num rfl
+    let n : U := ⟨num.toNat,by omega⟩
+    have he : num = (n.val : Int) := by unfold n; simp; omega
+    rw [CheckedRank.typed _ _ hn,pure_bind,readM,pure_bind]
+    refine Eq.trans (start_eq a r c n u (fun z => bounds (by simp; omega))) ?_
+    rw [← he]
+
+theorem grant_eq (a r c : String) (pre : State) (ok : GrantBounds a r pre) :
+    (ExceptT.run (grant source effects a r c)).run pre =
+    (ExceptT.run (f_ₘroles_grant a r c)).run pre := by
+  have rank : source.rank a r = rankRead a r >>= CheckedRank.checked RankView.badRank := rfl
+  rw [grant,rank,bind_assoc,f_ₘroles_grant,← rank_eq]
+  apply RenounceView.bindEq
+  intro v t hv
+  obtain ⟨fit,bounds⟩ := ok v t hv
+  cases v with
+  | none =>
+    simp only [CheckedRank.checked,pure_bind,Option.isSome_none,Bool.false_eq_true,↓reduceIte,
+      chooseM,Bool.not_false,RevokeView.discard]
+    exact append_eq _ _ _ _ (bounds rfl)
+  | some n =>
+    rw [CheckedRank.typed _ _ (fit n rfl)]
+    rfl
+
+def localEffects (o : Objects) : Effects SoroM := {effects with
+  log := fun r a c => effects.log (o.role r) (o.account a) (o.account c)}
+
+theorem localGrant (o : Objects) (a r c : String) (ha : o.account a = a) (hr : o.role r = r)
+    (hc : o.account c = c) :
+    grant (localized o) (localEffects o) a r c = grant source effects a r c := by
+  have growLocal (n : U) : grow (localized o) (localEffects o) a r c n =
+      grow source effects a r c n := by
+    unfold grow
+    generalize WasmExpr.arith .add n 1 = w
+    cases w <;> simp only [store,localized,localEffects,hr,ha,hc]
+  simp only [grant,CheckedGrant.append,start,CheckedGrant.insert,growLocal,group]
+  simp only [localized,localEffects,ha,hr,Option.map_some]
+
+def action (o : Objects) (a r c : String) : SoroM Unit := do
+  enter a r c
+  eval (localized o) (localEffects o) entry a r c
+
+theorem agrees (o : Objects) (a r c : String) (pre : State) (ok : Bounds o a r c pre) :
+    (ExceptT.run (action o a r c)).run pre =
+    (ExceptT.run (entry_grant_role a r c)).run pre := by
+  rw [action,table,entry_grant_role]
+  apply RenounceView.bindEq
+  intro x t ht
+  obtain ⟨gb,gn,tail⟩ := ok.reached x t ht
+  change (ExceptT.run (do CheckedRemoval.gate (localized o) c r
+                          grant (localized o) (localEffects o) a r c)).run t = _
+  rw [localGrant o a r c ok.account ok.role ok.caller,f_grant_role]
+  simp only [RevokeView.discard]
+  refine Eq.trans (then_eq _ _ _ _ (localGate o c r ok.caller ok.role t gn)) ?_
+  refine Eq.trans ?_ (then_eq _ _ (fun _ => f_ₘroles_grant a r c) t (gate_eq c r t gb))
+  apply RenounceView.bindEq
+  intro v u hu
+  exact grant_eq a r c u (tail v u hu)
+
+def run (h : Host SoroM) (d : Readers) (o : Objects) (a r c : String) : SoroM Nat := do
+  enter a r c
+  match GrantImage.decode wasm metadata with
+  | some i => GrantRuntime.execute i h (calls d) (throw .arithmetic) (o.addr a) (o.sym r) (o.addr c)
+  | none => h.invalid
+
+theorem composed (h : Host SoroM) (d : Readers) (o : Objects)
+    (laws : ∀ i, GrantImage.decode wasm metadata = some i →
+      GrantRuntime.Laws (localized o) (localEffects o) h (calls d) o i)
+    (reads : ReadLaws d o) (a r c : String) (pre : State) (ok : Bounds o a r c pre) :
+    (ExceptT.run (run h d o a r c)).run pre =
+    (ExceptT.run (do entry_grant_role a r c; pure (2 : Nat))).run pre := by
+  have accepted := image
+  have stop : GrantRuntime.Stops (localized o) (localEffects o) := by
+    constructor
+    · intro n _ k t
+      simp only [localized,source]
+      repeat' first | split | rfl
+    · intro k t; rfl
+    · intro k t; rfl
+  cases dec : GrantImage.decode wasm metadata with
+  | none => simp [dec] at accepted
+  | some i =>
+    rw [dec,Option.any_some] at accepted
+    have eq := GrantRuntime.composed (laws i dec) (GrantImage.sound accepted) (siblings d o reads)
+      stop a r c ok.role ok.caller
+    rw [← table] at eq
+    have trap : (throw .arithmetic : SoroM Nat) = (do (localEffects o).overflow; pure 2) := rfl
+    simp only [run,dec,trap,eq]
+    rw [← bind_assoc,ExceptT.run_bind,StateT.run_bind]
+    have ag := agrees o a r c pre ok
+    unfold action at ag
+    rw [ag]
+    rfl
+
+open RemovalImage (frame)
+theorem finishes (a r c : Nat) (ha : a &&& 255 = 77) (hr : IndexedFrames.symbol r)
+    (hc : c &&& 255 = 77) :
+    ∃ i, GrantImage.decode wasm metadata = some i ∧ GrantImage.Runs i ∧
+      RankFrames.Ends (frame i.shared i.main 34 [a,r,c]) ∧
+      RankFrames.Ends (frame i.shared i.shared.gate 59 [c,r]) ∧
+      RankFrames.Ends (frame i.shared i.grantBody 14 [a,r,c]) ∧
+      RankFrames.Ends (frame i.shared i.appendBody (GrantAppend.fuel i.shared.p) [a,r,c]) ∧
+      RankFrames.Ends (frame i.shared i.groupBody 20 [r]) := by
+  have ok := image
+  cases dec : GrantImage.decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have e := GrantImage.sound ok
+    refine ⟨i,rfl,e,?_,?_,?_,?_,?_⟩
+    · rw [e.entry a r c ha hr hc]
+      exact .request fun _ _ => .request fun _ _ => .result
+    · rw [e.shared.gate]; exact RemovalRuntime.gate_done _ _
+    · rw [e.grant,GrantFrames.grantTrace]
+      apply WasmExecution.Terminates.request
+      intro _ _
+      split
+      · exact .request fun _ _ => .result
+      · exact .result
+    · rw [e.append]; exact GrantAppend.done _ _ _ _ _ _
+    · rw [e.group]; exact GrantFrames.group_done _ _
+end GrantView
