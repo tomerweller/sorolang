@@ -223,6 +223,13 @@ def admin(soro, source, artifact, checked):
                         .replace("@CHECK@", "" if batch else "  have fit := fits ns\n")
                         .replace("@FIT@", "" if batch else ",fit"))
         elif marker == "@COUNTRY@":
+            # The private decoder has its own evidence. Do not add its
+            # public caller to selected coverage until the hook composes.
+            projection = subprocess.check_output(
+                [soro, "emit-lean", source, "--checked-export", "on_created"], text=True)
+            bodies.append(Path("lean/RelationView.lean.in").read_text()
+                          .replace("@RELATION@", projection).replace("@MODEL@", namespace)
+                          .replace("@RESTRICT@", str(name == "is_country_restricted").lower()))
             template = (Path("lean/CountryView.lean.in").read_text()
                         .replace("@FN@", name).replace("@FIELD@", name.removeprefix("is_country_"))
                         .replace("@RESTRICT@", str(name == "is_country_restricted").lower()))
@@ -273,16 +280,18 @@ def admin(soro, source, artifact, checked):
     def claims(theorem):
         return " ".join(f"{view}.{theorem}" for view, _ in exports.values())
 
+    country = bool({"is_country_allowed", "is_country_restricted"} & exports.keys())
     audit = evidence.Evidence(
         admin, claims("finishes") + " AdminView.interfaceBound WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
         " OnlyAdmin.transferCaller OnlyAdmin.transferTTL"
+        + (" RelationView.finishes" if country else "")
         + (" PointView.finishes" if "get_key" in exports else ""),
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
         + (" ManagerGateView.code" if {"set_identity_registry_storage", "mark_preset_completed"} & exports.keys() else "")
         + (" RegistryView.table" if "set_identity_registry_storage" in exports else "")
-        + (" CountryView.table" if {"is_country_allowed", "is_country_restricted"} & exports.keys() else "")
+        + (" CountryView.table RelationView.table RelationView.representation RelationView.agrees" if country else "")
         + "".join(f" {view}.table" for view, marker in exports.values() if marker == "@COUNTRY_CHANGE@")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
@@ -310,6 +319,7 @@ def admin(soro, source, artifact, checked):
         + (" SeedsView.table SeedsView.code LegacyWriteView.table LegacyWriteView.fields"
            " LegacyReadView.table" if "get_score" in exports and "__constructor" in exports else ""),
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix"
+        + (" RelationView.composed" if country else "")
         + (" PointView.composed" if "get_key" in exports else ""),
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
@@ -321,7 +331,8 @@ def admin(soro, source, artifact, checked):
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
-                      "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime", "import SoroHost",
+                      "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
+                      "import RelationSource", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -351,7 +362,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "SupplyPreset", "SupplyPresetRuntime", "SupplyLimbs", "SupplyHook",
                   "SupplyHookFrames", "SupplyNumbers", "SupplyHookRuntime", "CountryRead",
                   "CountryFold", "CountryChange", "CountryFrames", "CountryRuntime",
-                  "LongUnionTag", "RelationPayload", "RelationCases", "RelationCode", "RelationImage")
+                  "LongUnionTag", "RelationPayload", "RelationCases", "RelationCode", "RelationImage",
+                  "RelationValues", "RelationSource")
 
 
 def whole(soro, source, artifact):

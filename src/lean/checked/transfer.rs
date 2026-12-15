@@ -104,13 +104,12 @@ pub(super) fn asset_call(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
     ))
 }
 
-pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
-    if f.name == "on_transfer" && !f.view && f.output == "void" {
-        let c = &ir.contract;
-        let crate::syntax::Schema::Union(cases) = c.schemas.get("TransferKind")? else {
-            return None;
-        };
-        let variants = cases
+fn variants(ir: &Typed, name: &str) -> Option<String> {
+    let crate::syntax::Schema::Union(cases) = ir.contract.schemas.get(name)? else {
+        return None;
+    };
+    Some(
+        cases
             .iter()
             .map(|(name, payload)| {
                 let fields = payload
@@ -121,7 +120,14 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
                 format!("({},[{fields}])", quoted(name))
             })
             .collect::<Vec<_>>()
-            .join(",");
+            .join(","),
+    )
+}
+
+pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name == "on_transfer" && !f.view && f.output == "void" {
+        let c = &ir.contract;
+        let variants = variants(ir, "TransferKind")?;
         let fields = pairs(c.records.get("AccountSnapshot")?);
         if f.body.is_empty() {
             return Some(format!(
@@ -305,6 +311,34 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
 }
 
 pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name == "on_created"
+        && !f.view
+        && f.output == "void"
+        && !f.body.is_empty()
+        && ir.contract.schemas.contains_key("CountryRelation")
+    {
+        let (index, helper) = ir
+            .contract
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "$countries_code")?;
+        if helper.public || !helper.view || helper.output != "u32" {
+            return None;
+        }
+        return Some(format!(
+            "(⟨({},{},{}),{index},({},{},{}),[{}],[{}],[{}]⟩ : RelationSource.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            quoted(&helper.name),
+            pairs(&helper.params),
+            body(&helper.body)?,
+            variants(ir, "CountryRelation")?,
+            variants(ir, "IndividualCountryRelation")?,
+            variants(ir, "OrganizationCountryRelation")?
+        ));
+    }
     if matches!(f.name.as_str(), "on_created" | "on_destroyed")
         && !f.body.is_empty()
         && !f.view

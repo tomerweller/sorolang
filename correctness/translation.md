@@ -408,9 +408,21 @@ membership changes. A repeated addition can still renew a present key.
 `RelationCode.sound` checks the private country-code decoder separately.
 It follows nested union branches, checking direct and object comparisons,
 the bytes of long case names, and the arity and payload guards for each
-case. `Custom` reads a symbol before the numeric country. The result is
-a tree of host requests for this helper. It does not establish the
-registry reply's representation or certify either public hook.
+case. `Custom` reads a symbol before the numeric country.
+
+`RelationView` uses the private function index from checked IR. Its
+reviewed table includes the three union declarations, nested matches,
+payload bindings and return expressions. For every logical relation it
+checks the vector encoding and agrees with the generated source function.
+The decoded result is the packed country code under `RelationValues.Laws`:
+vector reads expose the specified lengths, tags and elements; long labels
+produce boxed symbols; and object comparison returns zero exactly for
+equal names. Direct comparisons use immediate symbol encodings. A custom
+label needs only a valid symbol tag because its contents are discarded.
+The `u32` bound applies to the selected payload, not to arbitrary integers
+in the logical model. These laws describe successful reads, not a proof
+that a registry returns well-formed objects. This private result gives
+no public-hook coverage.
 
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of

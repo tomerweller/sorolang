@@ -599,6 +599,31 @@ example (x : Nat) : ∃ i, image = some i ∧ RankFrames.Ends (execute i x) ∧
                                          "24", module="RelationImage")
                     restricted = module == "country_restrict"
                     flag = str(restricted).lower()
+                    relation = subprocess.check_output(
+                        [soro, "emit-lean", registry, "--checked-export", "on_created"], text=True)
+                    for old, new in [
+                        ('"match:","u32",6', '"match:","u32",5'),
+                        ('"branch","Residence"', '"branch","Citizenship"'),
+                        ('"branch","OperatingJurisdiction"', '"branch","TaxJurisdiction"'),
+                        ('"value","c","u32"', '"value","label","Symbol"'),
+                        ('"Custom",["Symbol","u32"]', '"Custom",["u32","Symbol"]'),
+                        ('"Individual",["IndividualCountryRelation"]', '"Individual",["OrganizationCountryRelation"]'),
+                        ('"value","person"', '"value","org"'),
+                        (f'"value","{flag}","bool"', '"value","other","bool"'),
+                    ]:
+                        wrong = relation.replace(old, new, 1)
+                        self.assertNotEqual(wrong, relation)
+                        check(f"""import RelationSource
+example : {wrong} ≠ RelationSource.reviewed {flag} 24 := by decide +kernel
+""")
+                    check(f"""import RelationSource
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+open RelationCode
+def sibling := decode 25 {list(registry_bytes)} {list(views.metadata(registry_bytes))}
+example : sibling.isSome = true := by decide +kernel
+example : sibling.any accepts = false := by decide +kernel
+""")
                     field = "restricted" if restricted else "allowed"
                     symbol = field.title() + "Country"
                     probe = bytes.fromhex("20 01 a7 41 04 47 04 40 00 0b 42 84 80 80 80 " +
