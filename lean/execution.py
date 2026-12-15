@@ -125,6 +125,13 @@ def flags(soro, source, artifact):
                    ["FlagAgreement"], "FlagArtifact.lean.in")
 
 
+def word_dispatch(soro, source, artifact):
+    return effects(soro, source, artifact,
+                   ["WasmAuthRequests", "WasmMemory", "WasmMemoryCall", "WasmDispatch",
+                    "WasmWordDispatch"], ["WordCallAgreement"], "WordCallArtifact.lean.in",
+                   "CheckedDispatch")
+
+
 def dispatch(soro, source, artifact):
     return effects(soro, source, artifact,
                    ["WasmAuthRequests", "WasmMemory", "WasmMemoryCall", "WasmDispatch"],
@@ -188,6 +195,7 @@ if __name__ == "__main__":
     for flag, source in (("child", "deployer/contract"), ("events", "events/events"),
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
                          ("math", "math/math"), ("pause", "pause/pause"),
+                         ("word-dispatch", "cross_contract/contract_b"),
                          ("auth", "deep_contract_auth/c"), ("dispatch", "deep_contract_auth/b"),
                          ("hello", "hello_world/hello_world"), ("logging", "logging/logging")):
         programs.add_argument("--" + flag, action="store_const", dest="source",

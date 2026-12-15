@@ -332,9 +332,63 @@ fn text_table(ir: &Typed) -> Option<String> {
     ))
 }
 
+fn word_call(ir: &Typed) -> Option<String> {
+    let [f] = ir.contract.functions.as_slice() else {
+        return None;
+    };
+    let [(address, ty), params @ ..] = f.params.as_slice() else {
+        return None;
+    };
+    let [ret] = f.body.as_slice() else {
+        return None;
+    };
+    let [call] = ret.args.as_slice() else {
+        return None;
+    };
+    let [target, args @ ..] = call.args.as_slice() else {
+        return None;
+    };
+    if !ir.contract.storage.is_empty()
+        || !f.public
+        || f.imported
+        || f.output != "u32"
+        || ret.op != "return"
+        || ty != "Address"
+        || params.iter().any(|(_, t)| t != "u32")
+        || call.kind() != Kind::Call
+        || ir.contract.interfaces.get(&call.op)?.output != "u32"
+        || target.kind() != Kind::Value
+        || target.op != *address
+        || !target.args.is_empty()
+        || args.iter().any(|x| {
+            x.kind() != Kind::Value || !x.args.is_empty() || !params.iter().any(|(n, _)| n == &x.op)
+        })
+    {
+        return None;
+    }
+    Some(format!(
+        "(⟨{},{},{},[{}],{},{},[{}]⟩ : CheckedDispatch.Entry)",
+        quoted(&f.name),
+        f.view,
+        quoted(address),
+        params
+            .iter()
+            .map(|(n, _)| quoted(n))
+            .collect::<Vec<_>>()
+            .join(","),
+        quoted(&call.op),
+        quoted(&target.op),
+        args.iter()
+            .map(|x| quoted(&x.op))
+            .collect::<Vec<_>>()
+            .join(",")
+    ))
+}
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
         .or_else(|| byte_table(ir))
         .or_else(|| text_table(ir))
+        .or_else(|| word_call(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }

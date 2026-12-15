@@ -180,6 +180,18 @@ fn memory_composition_rejects_changed_literals() {
     }
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn word_dispatch_preserves_argument_order() {
+    reject_composition_change(
+        "examples/cross_contract/contract_b.soro",
+        "lean/execution.py",
+        "--word-dispatch",
+        ".add(x, y)",
+        ".add(y, x)",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

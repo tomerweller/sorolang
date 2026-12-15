@@ -1,0 +1,23 @@
+namespace WordCallArtifact
+open WordCallAgreement WasmExecution WasmWordDispatch
+open WasmExpr (pack)
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedDispatch.Entry := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some (image name sym) := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image name sym := by rw [code,decoded]; rfl
+
+theorem terminates (w x y : Nat) (tag : w &&& 255 = 77) :
+    Terminates (fun _ _ _ => True) (invoke code name [w,pack x,pack y]) := by
+  rw [linked,execution _ _ _ _ _ tag]
+  exact finishes _ _ _ _
+
+theorem composed (c : Conditions h a x y w empty one two reply) :
+    target code h a x y w = (do let z ← source program a x y; pure (pack z.toNat)) := by
+  rw [linked]
+  exact transfer table c
+end WordCallArtifact

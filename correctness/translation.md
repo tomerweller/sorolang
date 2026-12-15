@@ -291,6 +291,24 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Calls returning a word
+
+`python3 lean/execution.py --word-dispatch FILE.wasm` checks
+`cross_contract/contract_b`. `CheckedDispatch` resolves named arguments in
+the checked entry and calls the logical interface in source order.
+The shared WASM machine checks the address and numeric tags, constructs
+the argument vector, calls the short symbol `add`, then checks the
+returned word. The execution theorem covers arbitrary replies, including
+a trap for a bad result tag. The composition equates the entire host
+computation with the source computation followed by ABI encoding.
+
+This assumes an address handle representing the logical destination,
+successful vector allocation and appends, and an ordinary call with
+the same effects and failures as the typed logical hook. Successful
+hook results must be in the `u32` range. The callee is not assumed to
+perform addition. Even if it does, swapping the operands changes the
+observed request and fails the checked table and module comparisons.
+
 ### Address authorization
 
 `python3 lean/execution.py --auth FILE.wasm --out auth.lean` checks

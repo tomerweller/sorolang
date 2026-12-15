@@ -41,6 +41,8 @@ class Evidence:
 
 
 CLAIMS = {
+    "cross_contract/contract_b": Evidence(execution.word_dispatch, "WasmWordDispatch.agreement",
+                                          "WordCallAgreement.agrees", "WordCallArtifact.composed", True),
     "hello_world/hello_world": Evidence(execution.memory, "TextAgreement.execution",
                                        "TextAgreement.agrees", "TextArtifact.composed"),
     "logging/logging": Evidence(execution.memory, "LogAgreement.execution",
