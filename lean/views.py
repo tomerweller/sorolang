@@ -82,6 +82,8 @@ def selected(checked):
     if any(name == "set_score" and arity == 3 for name, _, arity in checked["exports"]):
         entries["set_score"] = ("ScoreView", "@SCORE@")
         entries["get_score"] = ("MigrationView", "@READ@")
+    elif any(name == "set_score" and arity == 2 for name, _, arity in checked["exports"]):
+        entries["__constructor"] = ("SeedsView", "@SEEDS@")
     return entries
 
 
@@ -119,14 +121,16 @@ def admin(soro, source, artifact, checked):
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
         + (" ScoreView.table ScoreView.fields ScoreView.nested MigrationView.table"
-           if "set_score" in exports else ""),
+           if "get_score" in exports else "")
+        + (" SeedsView.table SeedsView.code" if "__constructor" in exports else ""),
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
                       "import SetterImage", "import RenounceImage", "import CheckedTransfer",
                       "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
-                      "import ScoreSource", "import ScoreRuntime", "import SoroHost", model, *bodies, audit])
+                      "import ScoreSource", "import ScoreRuntime", "import RoleSeeds",
+                      "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -141,7 +145,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "RemovalEffects", "RemovalMove", "RemovalErase", "RemovalFrames", "RemovalCallers",
                  "RemovalImage", "CheckedRemoval", "RemovalRuntime", "RemovalAgreement", "RemovalGate",
                  "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
-                 "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime")
+                 "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime",
+                 "WasmFrames", "EmptySeeds", "RoleSeeds")
 
 
 def whole(soro, source, artifact):

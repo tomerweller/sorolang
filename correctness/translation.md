@@ -354,6 +354,17 @@ to overflow after typed count decoding; authorization retains its own traps.
 These selected-export proofs do not validate unrelated exports or derive
 the complete module metadata from checked IR.
 
+### Initialization with empty role lists
+
+Leaderboard V1 supplies three empty vectors to the access-control
+initializer. The constructor proof checks its actual private target,
+the administrator presence check, the `AdminAlreadySet` error and the
+instance write. The two folds execute the decoded block and loop labels.
+Given the host's packed-zero length for a fresh empty vector, each
+`br_if 1` exits the enclosing block before fetching an element or invoking
+a callback. No behavior of the unreachable callbacks is assumed. This
+argument does not cover nonempty seed lists.
+
 ### Versioned score writes
 
 The three-argument `set_score` proof checks the address and both unsigned

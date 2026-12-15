@@ -317,6 +317,26 @@ example : {wrong_version} ≠ ScoreWrite.reviewed := by decide +kernel
 set_option synthInstance.maxSize 512
 example : {changed} ≠ ScoreRead.reviewed := by decide +kernel
 """)
+            legacy_source = Path("examples/openzeppelin/upgradeable/lazy_v1.soro")
+            legacy_file = root / "legacy.wasm"
+            subprocess.run([soro, "build", legacy_source, "--protocol", "30",
+                            "--out", legacy_file], check=True)
+            legacy = legacy_file.read_bytes()
+            for needle, pos, new, decoded in [
+                (bytes([16, 0, 16, 0, 16, 0, 16, 28]), 7, 29, "false"),
+                (bytes([32, 7, 32, 8, 90, 13, 1]), 4, 84, "true"),
+                (bytes([32, 12, 32, 13, 90, 13, 1]), 6, 0, "true"),
+                (bytes([32, 5, 16, 12, 33, 8, 66, 4, 33, 7]), 1, 0, "true"),
+                (bytes([66, 2, 16, 3, 26, 32, 1, 33, 5]), 1, 1, "true"),
+            ]:
+                reject_image(legacy, needle, pos, new, decoded, "RoleSeeds")
+            seed = subprocess.check_output(
+                [soro, "emit-lean", legacy_source, "--checked-export", "__constructor"], text=True)
+            changed_seed = seed.replace('"@empty_vec"', '"@other"', 1)
+            self.assertNotEqual(changed_seed, seed)
+            check(f"""import RoleSeeds
+example : {changed_seed} ≠ RoleSeeds.reviewed := by decide +kernel
+""")
 
             for needle, pos, new, decoded in [
                 (bytes([16, 68, 26, 32, 0, 32, 1, 32, 2, 16, 71]), 4, 2, "true"),

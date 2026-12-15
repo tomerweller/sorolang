@@ -68,6 +68,34 @@ pub(super) fn upgrade(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     ))
 }
 
+pub(super) fn seeds(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name != "__constructor" || f.view || f.output != "void" {
+        return None;
+    }
+    let c = &ir.contract;
+    let init = c
+        .functions
+        .iter()
+        .find(|g| g.name == "$roles___constructor")?;
+    let admin = c.storage.get("$roles_chief")?;
+    if init.public || init.view || init.output != "void" || !admin.indices.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "(⟨({},{},{}),({},{},{}),{},{},{},{}⟩ : RoleSeeds.Entry)",
+        quoted(&f.name),
+        pairs(&f.params),
+        body(&f.body)?,
+        quoted(&init.name),
+        pairs(&init.params),
+        body(&init.body)?,
+        admin.class,
+        quoted(&admin.key),
+        quoted(&admin.ty),
+        c.errors.get("AdminAlreadySet")?
+    ))
+}
+
 pub(super) fn score(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if f.name == "get_score" && !f.view && f.output == "Score" {
         let migrate = ir.contract.functions.iter().find(|g| g.name == "migrate")?;
