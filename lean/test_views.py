@@ -433,6 +433,28 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 check(f"""import ScopedRead
 example : {wrong} ≠ ScopedRead.reviewed 3 := by decide +kernel
 """)
+            for add, j, e, call, effect, branch in [
+                ("true", 7, 5, 30, 28, 80), ("false", 8, 6, 31, 29, 167)
+            ]:
+                args = f"{add} 3 18 {j} {e}"
+                caller = bytes([32, 2, 16, 41, 26, 32, 0, 32, 1, 66, 4, 16, call])
+                callback = bytes([16, 27, branch, 4, 64, 32, 0, 32, 1, 16, effect])
+                for pattern, edits in [
+                    (caller, [(1, 1), (3, 26), (6, 1), (10, 5), (12, 61 - call)]),
+                    (callback, [(1, 26), (2, 247 - branch), (8, 0), (10, 57 - effect), (14, 1)]),
+                ]:
+                    for pos, new in edits:
+                        reject_image(hook_bytes, pattern, pos, new, "true", "ScopedChange", args, add)
+                fn = "allow_user" if add == "true" else "disallow_user"
+                change = subprocess.check_output(
+                    [soro, "emit-lean", hooks, "--checked-export", fn], text=True)
+                for old, new in [("@is_user_allowed", "@renew"), ("'manager'", "'admin'"),
+                                 ("@Membership", "@Other"), ("AllowedUser", "Allowed")]:
+                    wrong = change.replace(old, new)
+                    self.assertNotEqual(wrong, change)
+                    check(f"""import ScopedChange
+example : {wrong} ≠ ScopedChange.reviewed {add} 18 {j} {e} := by decide +kernel
+""")
             wide = bytes([32, 1, 66, 255, 1, 131, 34, 3, 66, 11, 82, 32, 3, 66, 197, 0, 82])
             at = hook_bytes.index(wide)
             for pos, value in [(-7, 205), (9, 10), (14, 196), (29, 204), (37, 4)]:

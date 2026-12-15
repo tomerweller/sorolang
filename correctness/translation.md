@@ -416,6 +416,14 @@ scratch buffers. The host laws identify each intermediate handle, the
 presence observation and the successful branch's lease extension. A miss
 returns false without invoking the renewal.
 
+`allow_user` and `disallow_user` check the manager role and authenticate
+the operator before running the private membership callback. Each callback
+uses the same decoded reader. An existing entry is renewed even when the
+requested operation is a no-op or deletes the entry. Only a change emits
+an event, after the write or deletion. The second topic identifies the
+token and the data map contains the user. The callback returns the token
+for every index; the single-user entry supplies index zero.
+
 The `allow` and `disallow` proofs check the private `authorize` body
 and its call to the decoded `has_role` export with the `manager` symbol.
 Only successfully read ranks must fit `u32`. A missing role raises

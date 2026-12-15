@@ -56,15 +56,20 @@ fn pairs(xs: &[(String, String)]) -> String {
 }
 
 pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
-    if matches!(f.name.as_str(), "allow" | "disallow") && !f.view && f.output == "void" {
+    if matches!(
+        f.name.as_str(),
+        "allow" | "disallow" | "allow_user" | "disallow_user"
+    ) && !f.view
+        && f.output == "void"
+    {
         let c = &ir.contract;
-        let local = |name: &str| {
+        let local = |name: &str, output: &str| {
             let (j, g) = c
                 .functions
                 .iter()
                 .enumerate()
                 .find(|(_, g)| g.name == name)?;
-            if g.public || g.view || g.output != "void" {
+            if g.public || g.view || g.output != output {
                 return None;
             }
             Some(format!(
@@ -74,6 +79,26 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
                 body(&g.body)?
             ))
         };
+        if f.name.ends_with("_user") {
+            let cell = c.storage.get("allowed")?;
+            if cell.ty != "Unit" || cell.indices != ["Address", "Address"] {
+                return None;
+            }
+            let add = f.name == "allow_user";
+            return Some(format!(
+                "(⟨({},{},{}),{},{},{},{},{},{},{}⟩ : ScopedChange.Entry)",
+                quoted(&f.name),
+                pairs(&f.params),
+                body(&f.body)?,
+                local("authorize", "void")?,
+                local(if add { "allow" } else { "disallow" }, "Address")?,
+                local(if add { "add" } else { "delist" }, "void")?,
+                cell.class,
+                quoted(&cell.key),
+                pairs(c.records.get("Membership")?),
+                c.errors.get("UnauthorizedRole")?
+            ));
+        }
         let cell = c.storage.get("listed")?;
         if cell.ty != "Unit" || cell.indices != ["Address"] {
             return None;
@@ -83,12 +108,15 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
             quoted(&f.name),
             pairs(&f.params),
             body(&f.body)?,
-            local("authorize")?,
-            local(if f.name == "allow" {
-                "add"
-            } else {
-                "erase_listing"
-            })?,
+            local("authorize", "void")?,
+            local(
+                if f.name == "allow" {
+                    "add"
+                } else {
+                    "erase_listing"
+                },
+                "void"
+            )?,
             cell.class,
             quoted(&cell.key),
             c.errors.get("UnauthorizedRole")?

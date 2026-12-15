@@ -80,6 +80,8 @@ def selected(checked):
     public = {name for name, _, _ in checked["exports"]}
     if {"is_user_allowed", "batch_allow_users"} <= public:
         entries["is_user_allowed"] = ("ScopedView", "@SCOPED@")
+        entries["allow_user"] = ("AllowUserView", "@SCOPED_CHANGE@")
+        entries["disallow_user"] = ("DisallowUserView", "@SCOPED_CHANGE@")
     if {"get_key", "register_key", "rotate_key"} <= public:
         entries["get_key"] = ("FixedView", "@FIXED@")
         entries["register_key"] = ("RegisterView", "@REGISTER@")
@@ -123,7 +125,13 @@ def admin(soro, source, artifact, checked):
         for name in exports
     }
     for name, (view, marker) in exports.items():
-        if marker in ("@REGISTER@", "@ROTATE@"):
+        if marker == "@SCOPED_CHANGE@":
+            adding = name == "allow_user"
+            template = (Path("lean/ScopedChangeView.lean.in").read_text()
+                        .replace("@VIEW@", view).replace("@FN@", name)
+                        .replace("@ADD@", str(adding).lower()).replace("@STEP@", name.removesuffix("_user"))
+                        .replace("@EFFECT@", "add" if adding else "delist"))
+        elif marker in ("@REGISTER@", "@ROTATE@"):
             if marker == "@REGISTER@":
                 bodies.append(Path("lean/PointView.lean.in").read_text().replace("@MODEL@", namespace)
                               .replace("@REGISTER@", entries["register_key"])
@@ -174,7 +182,8 @@ def admin(soro, source, artifact, checked):
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
-        + (" ScopedView.table" if "is_user_allowed" in exports else "")
+        + (" ScopedView.table AllowUserView.table DisallowUserView.table AllowUserView.code"
+           if "is_user_allowed" in exports else "")
         + (" FixedView.table FixedView.code PointView.table PointView.codes PointView.agrees"
            " PointRuntime.assembled RegisterView.codes RotateView.codes" if "get_key" in exports else "")
         + (" ControllerView.table ControllerView.code ControllerWriteView.table ControllerWriteView.code"
@@ -199,7 +208,7 @@ def admin(soro, source, artifact, checked):
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
-                      "import KeyRuntime", "import ScopedRead", "import SoroHost", model, *bodies, audit])
+                      "import KeyRuntime", "import ScopedRuntime", "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -219,7 +228,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "EmptyHook", "ControllerWrite", "ListedRead", "ListedWrite", "ListedRuntime",
                  "SingletonSeeds", "ManagerSeeds", "SeedRuntime", "FixedRead", "FixedRuntime",
                  "WideCompare", "PointGuards", "PointBody", "PointRuntime", "PointSource",
-                 "KeyUpdate", "KeyRuntime", "ScopedRead")
+                 "KeyUpdate", "KeyRuntime", "ScopedRead", "ScopedChange", "ScopedRuntime")
 
 
 def whole(soro, source, artifact):

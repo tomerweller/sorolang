@@ -54,11 +54,13 @@ structure Laws (s : Source m) (h : Host m) (g : Calls m) (o : Objects)
 
 variable {s : Source m} {h : Host m} {g : Calls m} {o : Objects}
   {add : Bool} {a x : Nat} {i : Image}
-theorem auth_eq (c : Laws s h g o add a x i.ptr)
+theorem manager_eq (shared : RemovalImage.Image) (s : Source m)
+    (fail : h.call MemberFrames.fail [MemberFrames.errorWord 2000] .ready = (do s.deny; pure (2,.ready)))
+    (auth : h.call CheckedAdmin.auth [x] .ready = (do s.auth; pure (2,.ready)))
     (nested : g.rank x ManagerUpgrade.role = (do return CheckedRank.encode (← s.rank)))
     (stop : ∀ k t : Unit → m Nat, (s.deny >>= k) = (s.deny >>= t)) :
-    play (layer h (base i.shared h g)) (guarded x) .ready = (do authorize s; pure 2) := by
-  let f := base i.shared h g
+    play (layer h (base shared h g)) (guarded x) .ready = (do authorize s; pure 2) := by
+  let f := base shared h g
   change play (layer h f) _ _ = _
   rw [guarded,privateCall _ _ _ rfl,show f rank [x,ManagerUpgrade.role] = g.rank x ManagerUpgrade.role from rfl,nested]
   simp only [authorize,bind_assoc,pure_bind]
@@ -68,12 +70,12 @@ theorem auth_eq (c : Laws s h g o add a x i.ptr)
   | none =>
     simp only [show CheckedRank.encode none = 2 from rfl,Option.isSome_none,Bool.not_false,
       ↓reduceIte,TransferBranches.abort,play,host h f MemberFrames.fail (by decide),
-      c.fail,bind_assoc,pure_bind]
+      fail,bind_assoc,pure_bind]
     exact stop _ _
   | some n =>
     simp only [show CheckedRank.encode (some n) ≠ 2 from CheckedRank.present_not_void n,
       Option.isSome_some,Bool.not_true,Bool.false_eq_true,↓reduceIte,play,
-      host h f CheckedAdmin.auth (by decide),c.auth,bind_assoc,pure_bind]
+      host h f CheckedAdmin.auth (by decide),auth,bind_assoc,pure_bind]
 
 omit [LawfulMonad m] in
 theorem build (c : Laws s h g o add a x i.ptr) (r : Runs i add a x) :
@@ -115,7 +117,7 @@ theorem agreement (c : Laws s h g o add a x i.ptr) (r : Runs i add a x)
   let f := outer i h g
   have auth : f gate [x] = (do authorize s; pure 2) := by
     change play (layer h (base i.shared h g)) (frame i.shared i.guardBody 22 [x]) .ready = _
-    rw [r.guard,auth_eq c nested stop]
+    rw [r.guard,manager_eq i.shared s c.fail c.auth nested stop]
   have effectEq : f effect [a] = (do s.change; s.emit; pure 2) := by
     change play (layer h (base i.shared h g)) (frame i.shared i.change 22 [a]) .ready = _
     rw [r.effect,change_eq c r]
