@@ -471,12 +471,13 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
         ));
     }
     let limit = matches!(f.name.as_str(), "set_supply_limit" | "set_max_balance");
-    let preset = f.name == "preset_supply_count";
+    let preset = matches!(f.name.as_str(), "preset_supply_count" | "preset_id_balance");
     if (limit || preset || f.name == "mark_preset_completed") && !f.view && f.output == "void" {
         let c = &ir.contract;
         let slot = match f.name.as_str() {
             "set_supply_limit" | "set_max_balance" => "limits",
             "preset_supply_count" => "counts",
+            "preset_id_balance" => "holdings",
             _ => "finalized",
         };
         let cell = c.storage.get(slot)?;
@@ -485,7 +486,13 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             .iter()
             .enumerate()
             .find(|(_, g)| g.name == "authorize")?;
-        if cell.indices != ["Address"]
+        let identity = f.name == "preset_id_balance";
+        let indices: &[&str] = if identity {
+            &["Address", "Address"]
+        } else {
+            &["Address"]
+        };
+        if cell.indices != indices
             || cell.ty != if limit || preset { "i128" } else { "Unit" }
             || auth.public
             || auth.view
@@ -506,11 +513,16 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             c.errors.get("UnauthorizedRole")?
         );
         if preset {
+            let (helper, record) = if identity {
+                ("preset", "IdBalancePreset")
+            } else {
+                ("update", "SupplyCountUpdated")
+            };
             let (id, update) = c
                 .functions
                 .iter()
                 .enumerate()
-                .find(|(_, g)| g.name == "update")?;
+                .find(|(_, g)| g.name == helper)?;
             if update.public || update.view || update.output != "void" {
                 return None;
             }
@@ -521,7 +533,7 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
                 body(&update.body)?,
                 c.errors.get("InvalidAmount")?,
                 c.errors.get("PresetAlreadyCompleted")?,
-                pairs(c.records.get("SupplyCountUpdated")?)
+                pairs(c.records.get(record)?)
             ));
         }
         if limit {

@@ -38,21 +38,7 @@ theorem agrees (a : Address) (n : Int) (x : Address) (pre : State)
   rw [manager_eq _ _ _ bounds,PresetView.local_eq,applyChange,update_eq]
   by_cases pos : n ≥ 0 <;>
     simp [enter,entry_preset_supply_count,f_preset_supply_count,valid,pos,SupplyWriteView.bad,completed]
-def nestedRead (h : CheckedRole.Host SoroM) (a : Nat) : SoroM Nat :=
-  match PresetRead.decode wasm metadata with
-  | none => h.invalid
-  | some i => play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
-      (PresetRead.trace i a) (.probe,CountImage.initial i)
-theorem read_eq (h : CheckedRole.Host SoroM) (a : Address) (v name vec : Nat)
-    (law : PresetRead.Laws (PresetView.source a) h v name vec) :
-    nestedRead h v = (do return (← PresetView.body a).toNat) := by
-  have ok := PresetView.image
-  cases dec : PresetRead.decode wasm metadata with
-  | none => simp [dec] at ok
-  | some i =>
-    rw [dec,Option.any_some] at ok
-    obtain ⟨ready,eq⟩ := PresetRead.sound ok v law.tag
-    simp only [nestedRead,dec,eq,PresetRead.agreement law ready,PresetView.body,PresetView.table,↓reduceIte]
+open PresetView (nestedRead read_eq)
 def run (h : RemovalRuntime.Host SoroM) (d : Readers) (reader : CheckedRole.Host SoroM)
     (a : Address) (n : Int) (x : Address) (v w z : Nat) : SoroM Nat := do
   enter a n x

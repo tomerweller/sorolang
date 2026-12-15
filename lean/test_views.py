@@ -417,6 +417,29 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "max_balance":
+                    caller = bytes.fromhex("20 03 10 39 1a 20 00 20 01 20 02 10 2c")
+                    helper = bytes.fromhex("20 02 22 03 42 c0 00 83 50 04 7f 20 03 42 0b 59")
+                    for needle, edits in [
+                        (caller, [(1, 0), (3, 56), (6, 1), (8, 0), (10, 3), (12, 43), (15, 0)]),
+                        (helper, [(1, 1), (15, 90), (22, 5), (25, 90), (35, 240),
+                                  (42, 1), (44, 40), (54, 192), (61, 143), (71, 1), (73, 0),
+                                  (75, 85), (77, 1), (79, 0), (97, 160), (104, 1), (108, 0),
+                                  (114, 143), (123, 0), (130, 1)]),
+                    ]:
+                        for pos, change in edits:
+                            reject_image(preset_bytes, needle, pos, change, "true", "IdPreset", "22 9")
+                    reject_image(preset_bytes, b"id_balance_preset", 0, ord("X"), "false", "IdPreset", "22 9")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "preset_id_balance"], text=True)
+                    for old, new in [("@authorize", "@other"), ("@preset", "@other"), (">=", ">"),
+                                     ("@is_preset_completed", "@other"), ("390", "391"), ("395", "394"),
+                                     ("holdings", "other"), ("IdBalancePreset", "Other"),
+                                     ('"value","identity"', '"value","token"')]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import IdPreset
+example : {wrong} ≠ IdPreset.reviewed 22 9 := by decide +kernel
+""")
                     holding = bytes.fromhex("20 00 20 01 10 56 22 02 42 01 10 05")
                     for pos, change in [(-31, 204), (-17, 204), (-9, 143), (1, 1), (3, 0),
                                         (9, 0), (11, 6), (16, 143), (26, 1), (28, 0),

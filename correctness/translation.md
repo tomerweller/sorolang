@@ -509,6 +509,13 @@ key for renewal and the final read. Missing holdings return signed zero.
 The nested theorem leaves the caller's entry scope intact; the public
 theorem sets the two-address scope before reading.
 
+`preset_id_balance` authenticates the operator before calling the private
+`preset` function. The decoded helper rejects a negative balance with
+error 390 before querying preset completion. On a completed preset it
+fails with error 395. Otherwise it writes the identity holding and then
+emits `id_balance_preset` with token and identity in that order. The
+completion query runs under the caller's scope, including on renewal.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe
