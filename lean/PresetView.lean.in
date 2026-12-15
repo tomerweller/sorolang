@@ -1,0 +1,56 @@
+namespace PresetView
+open Soro @MODEL@ PresetRead
+open ListedRead (Source eval)
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : Entry := @PRESET@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (decode wasm metadata).any accepts = true := by decide +kernel
+def enter (a : Address) : SoroM Unit := modify fun s => {s with
+  entry := "is_preset_completed", scope := [.text "Address" a], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def source (a : Address) : Source SoroM where
+  present := do
+    let v ← storageRead (.mk 1 "PresetCompleted" [.text "Address" a])
+      (fun s => (s.s_finalized a).map fun _ => ()) true (some fun _ => some ())
+    return v.isSome
+  renew := @MODEL@.renew (.mk 1 "PresetCompleted" [.text "Address" a]) 501120 518400
+def body (a : Address) : SoroM Bool :=
+  if entry = reviewed then eval (source a) else throw .decode
+theorem local_eq (a : Address) : body a = f_is_preset_completed a := by
+  simp [body,table,eval,source,f_is_preset_completed]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> simp [chooseM]
+def action (a : Address) : SoroM Bool := do enter a; body a
+theorem agrees (a : Address) : action a = entry_is_preset_completed a := by
+  rw [action,local_eq]
+  rfl
+theorem finishes (a : Nat) (ha : a &&& 255 = 77) :
+    ∃ i, decode wasm metadata = some i ∧ CheckedCount.KeyReady 15 text i.helper i.ptr (CountImage.initial i) ∧
+      RankFrames.Ends (trace i a) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok a ha
+    exact ⟨i,rfl,ready,eq.symm ▸ ends _ _⟩
+def run (h : CheckedRole.Host SoroM) (a : Address) (w : Nat) : SoroM Nat := do
+  enter a
+  match decode wasm metadata with
+  | none => h.invalid
+  | some i => WasmExecution.play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
+      (trace i w) (.probe,CountImage.initial i)
+theorem composed (h : CheckedRole.Host SoroM) (a : Address) (w name vec : Nat)
+    (c : Laws (source a) h w name vec) :
+    run h a w = (do return (← entry_is_preset_completed a).toNat) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok w c.tag
+    simp only [run,dec,eq,agreement c ready,← agrees,action,body,table,↓reduceIte,bind_assoc]
+end PresetView

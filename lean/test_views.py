@@ -410,6 +410,25 @@ example : {altered} ≠ ManagerSeeds.reviewed {args} {order} := by decide +kerne
                 check(f"""import ControllerWrite
 example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
 """)
+            for module in ("max_balance", "initial_lockup_period", "supply_limit"):
+                preset = Path(f"examples/openzeppelin/rwa/compliance_{module}.soro")
+                preset_file = root / f"preset-{module}.wasm"
+                subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
+                preset_bytes = preset_file.read_bytes()
+                reject_image(preset_bytes, b"PresetCompleted", 0, ord("R"), "true", "PresetRead")
+                branch = bytes([34, 2, 167, 4, 64, 66])
+                for pos, new in [(-3, 2), (1, 1), (10, 144), (17, 224), (22, 1),
+                                 (26, 2), (33, 177), (42, 161), (50, 0)]:
+                    reject_image(preset_bytes, branch, pos, new, "true", "PresetRead")
+                checked_preset = subprocess.check_output(
+                    [soro, "emit-lean", preset, "--checked-export", "is_preset_completed"], text=True)
+                for old, new in [("PresetCompleted", "Other"), ("@present", "@absent"),
+                                 ("501120", "501121"), ("518400", "518401")]:
+                    wrong = checked_preset.replace(old, new)
+                    self.assertNotEqual(wrong, checked_preset)
+                    check(f"""import PresetRead
+example : {wrong} ≠ PresetRead.reviewed := by decide +kernel
+""")
             for module, gate, pair, put in [
                 ("country_allow", 2, 79, 7), ("country_restrict", 2, 79, 7),
                 ("max_balance", 22, 85, 4), ("time_transfers_limits", 20, 83, 4),

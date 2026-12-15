@@ -289,6 +289,20 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
 }
 
 pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name == "is_preset_completed" && !f.view && f.output == "bool" {
+        let cell = ir.contract.storage.get("finalized")?;
+        if cell.indices != ["Address"] || cell.ty != "Unit" {
+            return None;
+        }
+        return Some(format!(
+            "(⟨({},{},{}),{},{}⟩ : PresetRead.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            cell.class,
+            quoted(&cell.key)
+        ));
+    }
     let registry = f.name == "set_identity_registry_storage";
     if (registry || f.name == "set_compliance_address") && !f.view && f.output == "void" {
         let c = &ir.contract;
