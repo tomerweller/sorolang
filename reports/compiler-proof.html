@@ -49,14 +49,14 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-15T01:00Z">15 Dec 2026 · 01:00 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-15T01:04Z">15 Dec 2026 · 01:04 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>Two complete source-to-execution proofs.</strong> The full run checked Counter and both deployer child exports under the documented platform assumptions. The arithmetic export passed separately. Its full-corpus run is underway.</p>
+<p class="lead"><strong>Four composed proofs passed the full run.</strong> Lean checks the reified typed program against decoded execution under documented platform assumptions. Artifact replay remains a separate measure.</p>
 <div class="score">
 <article class="card"><h3>Post-fix artifact replays</h3><strong>30 <span>/ 125</span></strong><meter min="0" max="125" value="30">30 of 125</meter>
 <p>30 identical artifacts uploaded and replayed. No losses or additions against <code>9adf53b</code>. 95 unsupported.</p></article>
-<article class="card"><h3>Composed from reified IR</h3><strong>2 <span>/ 125 validated</span></strong>
-<p>Counter and the deployer child at <code>b8736f0</code>. A changed getter failed. The other 123 contracts still need a validated composition.</p></article>
+<article class="card"><h3>Composed from reified IR</h3><strong>4 <span>/ 125 validated</span></strong>
+<p>Counter, the deployer child, cross-contract A and SimpleAccount at <code>17eeb82</code>. The other 121 contracts still need a validated composition.</p></article>
 <article class="card"><h3>Named operations</h3><strong>45 <span>/ 109</span></strong><meter min="0" max="109" value="45">45 of 109</meter>
 <p>Inventory of selected supported forms only. This does not measure execution proofs.</p></article>
 </div>
@@ -123,7 +123,7 @@ cat target/verification/translation.json</pre>
 <h2>Current work</h2>
 <p id="current">The replay gate now checks every original source path and its SHA-256 digest. A missing or changed unsupported contract fails the run. New examples cannot substitute for originals. The report lists every remaining path under <code>original.remaining</code>.</p>
 <p><strong>Counter:</strong> the 276-byte artifact passed decoded execution; a changed TTL threshold failed. The general storage theorem handles successful writes, overflow, write and renewal failures, and rollback. The host assumes a stable typed read and adequate resources. Faithful extraction of the checked IR and production VM correspondence remain assumptions.</p>
-<p id="next"><strong>Composition:</strong> the 394-byte fixture writes before each checked addition and shares the arithmetic helper with a second export. A changed write failed. SimpleAccount and ML-DSA use shared byte checks and storage transitions. Their source-to-execution proofs passed individually, conditional on the logical verification and object-handle laws. Full corpus runs are pending.</p>
+<p id="next"><strong>Composition:</strong> the 394-byte fixture writes before each checked addition and shares the arithmetic helper with a second export. A changed write failed. SimpleAccount passed the full gate. ML-DSA passed individually under logical verification and object-handle laws; its full corpus run is pending. Next: event topics and payloads after a checked increment.</p>
 </article></div>
 </section>
 <section id="coverage">
