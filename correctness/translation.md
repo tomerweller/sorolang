@@ -449,9 +449,23 @@ length. Composition also assumes faithful vector and record operations,
 the callback laws for each entry and either accumulator bit, and a host
 failure that raises the indicated contract error. The checked source
 table covers the complete receive function, including its registry read,
-renewal and external call. Agreement with the generated source model for
-that prefix is separate from decoded execution of the suffix. The fold
-proof alone does not certify the external call or either public hook.
+renewal and external call.
+
+`ReceiveView` joins the decoded prefix to this fold on the same private
+function and module bytes. It executes the two-word key helper for the
+required read and again for renewal. Absence raises error 396. On a hit,
+the call uses the fetched registry address, the checked 24-byte method
+name `get_country_data_entries` and a vector containing just the recipient.
+The two intervening local instructions copy the returned handle to the
+fold's vector slot. The suffix uses the original token and policy mode;
+it does not read temporary locals from the prefix.
+
+The storage host models one logical read by caching the address between
+the presence test and fetch. The call host agrees with ordinary dispatch,
+including child errors, observations and world updates. Only successful
+replies require a bounded length, the corresponding execution fuel and
+typed registry data. The equality compares the result and state before
+rollback. It does not verify the external registry implementation.
 
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
