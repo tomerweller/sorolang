@@ -1,0 +1,5 @@
+examples/counter/counter.soro
+examples/cross_contract/contract_a.soro
+examples/deployer/contract.soro
+examples/ml_dsa_account/ml_dsa_account.soro
+examples/simple_account/simple_account.soro

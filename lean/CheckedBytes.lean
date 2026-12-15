@@ -17,6 +17,7 @@ structure Cell where
   deriving DecidableEq
 
 inductive Expr where
+  | empty
   | arg (name : String) (ty : Ty)
   | required (name : String) (ty : Ty)
   deriving DecidableEq
@@ -25,6 +26,7 @@ inductive Stmt where
   | absent (name : String)
   | write (name : String) (value : Expr)
   | verify (key payload signature : Expr)
+  | verifyMlDsa (key payload signature context : Expr)
   deriving DecidableEq
 
 structure Entry where
@@ -45,6 +47,7 @@ structure Host (m : Type → Type) where
   read : Cell → m (Option Bytes)
   write : Cell → Bytes → m Unit
   verify : Bytes → Bytes → Bytes → m Unit
+  verifyMlDsa : Bytes → Bytes → Bytes → Bytes → m Unit
   trap : {α : Type} → m α
   invalid : {α : Type} → m α
 
@@ -71,6 +74,7 @@ def requireValue : Option Bytes → m Bytes
   | none => h.trap
 
 def eval (env : Env) : Expr → m Bytes
+  | .empty => pure []
   | .arg name ty => do
     let some (.bytes bs) := env.lookup name | h.invalid
     if accepts ty (.bytes bs) then pure bs else h.invalid
@@ -86,6 +90,8 @@ def statement (env : Env) : Stmt → m Unit
     let some c := resolve p name | h.invalid
     h.write c (← eval h p env x)
   | .verify k a b => do h.verify (← eval h p env k) (← eval h p env a) (← eval h p env b)
+  | .verifyMlDsa k a b c => do
+    h.verifyMlDsa (← eval h p env k) (← eval h p env a) (← eval h p env b) (← eval h p env c)
 
 def invoke (name : String) (args : List Input) : m Unit := do
   let some e := p.exports.find? (fun e => e.name == name) | h.invalid

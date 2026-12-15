@@ -21,6 +21,7 @@ def host : CheckedBytes.Host SoroM where
   read c := if c = owner then readKey else throw .decode
   write c bs := if c = owner then store bs else throw .decode
   verify := signature
+  verifyMlDsa _ _ _ _ := throw .decode
   trap := throw .trap
   invalid := throw .decode
 

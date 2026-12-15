@@ -1,8 +1,10 @@
 import AccountTransitions
+import ByteStorage
 import examples.simple_account.simple_account
 
 namespace AccountAgreement
 open Soro Soro_SimpleAccount WasmExecution AccountTransitions
+open WasmByteRequests ByteStorage
 set_option maxHeartbeats 3000000
 
 def cell : Location := ⟨2,"#Owner",[]⟩
@@ -25,77 +27,34 @@ def enter (entry : String) (scope : List Val) : SoroM Unit :=
 
 -- Per-import platform contracts. Object words stand for related logical
 -- values, not bitwise equality between handles from different VMs.
-abbrev Machine := Runtime SoroM (Option Nat)
-structure Objects where
-  word : Soro.Bytes → Nat
-  empty : Nat
-  ownerKey : Nat
-
-structure Common (h : Machine) (o : Objects) : Prop where
-  trap : h.trap = throw .trap
-  size : ∀ bs, h.call lengthFn [o.word bs] none = pure (WasmExpr.pack bs.length,none)
-  newVec : h.call vectorFn [] none = pure (o.empty,none)
-  push : h.call pushFn [o.empty,owner] none = pure (o.ownerKey,none)
-
-structure Registration (h : Machine) (o : Objects) : Prop extends Common h o where
+structure Registration (h : Machine Failure State) (o : Objects) : Prop extends Common h o owner .trap where
   has : h.call hasFn [o.ownerKey,2] none =
     (do let old ← present; pure (old.isSome.toNat,none))
   put : ∀ bs, h.call putFn [o.ownerKey,o.word bs,2] none =
     (do store bs; pure (2,none))
 
-structure Authentication (h : Machine) (o : Objects) : Prop extends Common h o where
+structure Authentication (h : Machine Failure State) (o : Objects) : Prop extends Common h o owner .trap where
   has : h.call hasFn [o.ownerKey,2] none =
     (do let old ← readKey; pure (old.isSome.toNat,old.map o.word))
   fetch : ∀ bs, h.call getFn [o.ownerKey,2] (some (o.word bs)) = pure (o.word bs,none)
   verify : ∀ pk p s, h.call verifyFn [o.word pk,o.word p,o.word s] none =
     (do signature pk p s; pure (2,none))
 
-theorem length_ok (c : Common h o) (bs : Soro.Bytes) (len : bs.length = n)
-    (next : Trace) :
-    play h (sized (o.word bs) n next) none = play h next none := by
-  rw [sized,play,c.size]
-  simp only [pure_bind,len,↓reduceIte]
-
-theorem key_ok (c : Common h o) (k : Nat → Trace) :
-    play h (makeKey k) none = play h (k o.ownerKey) none := by
-  rw [makeKey,play,c.newVec]
-  simp only [pure_bind,play,c.push]
-
 theorem register_ok (c : Registration h o) (pk : Soro.Bytes) (size : pk.length = 32) :
     play h (register (o.word pk)) none =
       (f___constructor pk >>= fun _ => pure 2) := by
-  rw [register,length_ok c.toCommon pk size,key_ok c.toCommon,play,c.has]
+  rw [register,length_ok c.toCommon pk size,makeKey,key_ok c.toCommon,play,c.has]
   simp only [bind_assoc,pure_bind,f___constructor]
   apply congrArg (fun f => present >>= f)
   funext old
   cases old with
   | none =>
-    simp only [Option.isSome_none,Bool.toNat_false,↓reduceIte,key_ok c.toCommon,play,c.put,
+    simp only [Option.isSome_none,Bool.toNat_false,↓reduceIte,makeKey,key_ok c.toCommon,play,c.put,
       bind_assoc,pure_bind,store,Bool.not_false,Bool.not_true,Bool.false_eq_true]
     rfl
   | some _ => exact c.trap
 
-def raw (a : SoroM α) (s : State) := (ExceptT.run a).run s
-
-def ValidRead (st : State) := ∀ pk t, raw readKey st = (.ok (some pk),t) → pk.length = 32
-
-theorem after_read (st : State) (valid : ValidRead st)
-    (f g : Option Soro.Bytes → SoroM Nat)
-    (no : f none = g none)
-    (yes : ∀ pk, pk.length = 32 → f (some pk) = g (some pk)) :
-    raw (readKey >>= f) st = raw (readKey >>= g) st := by
-  unfold raw
-  rw [ExceptT.run_bind,StateT.run_bind]
-  conv => rhs; rw [ExceptT.run_bind,StateT.run_bind]
-  cases he : (ExceptT.run readKey).run st with
-  | mk result t =>
-    cases result with
-    | error _ => rfl
-    | ok old =>
-      change raw (f old) t = raw (g old) t
-      cases old with
-      | none => rw [no]
-      | some pk => rw [yes pk (valid pk t he)]
+def ValidRead := Valid readKey 32
 
 theorem auth_ok (c : Authentication h o) (p s : Soro.Bytes) (ctx : List Val)
     (hp : p.length = 32) (hs : s.length = 64) (hc : context &&& 255 = 75)
@@ -103,7 +62,7 @@ theorem auth_ok (c : Authentication h o) (p s : Soro.Bytes) (ctx : List Val)
     raw (play h (checkAuth (o.word p) (o.word s) context) none) st =
       raw (f___check_auth p s ctx >>= fun _ => pure 2) st := by
   rw [checkAuth,length_ok c.toCommon p hp,length_ok c.toCommon s hs,
-    ite_eq_left hc,verify,key_ok c.toCommon,play,c.has]
+    ite_eq_left hc,verify,makeKey,key_ok c.toCommon,play,c.has]
   simp only [bind_assoc,pure_bind,f___check_auth]
   apply after_read st valid
   · exact c.trap

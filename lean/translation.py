@@ -16,6 +16,7 @@ else:
 SORO = "target/debug/soro"
 REPORT = Path("target/verification/translation.json")
 BASELINE = Path("lean/replayed-examples.txt")
+COMPOSED = Path("lean/composed-examples.txt")
 CORPUS = Path("lean/example-corpus.sha256")
 
 
@@ -80,6 +81,11 @@ def check(source):
             decoded = "AccountAgreement.constructor + authenticate (conditional host laws)"
             correspondence = "AccountSource.constructor + authentication"
             composed = "AccountArtifact.registration + authentication"
+        if source == Path("examples/ml_dsa_account/ml_dsa_account.soro"):
+            composition.account(SORO, source, artifact)
+            decoded = "ContextAgreement.registration + authentication (conditional host laws)"
+            correspondence = "ContextSource.constructor + authentication"
+            composed = "ContextArtifact.registration + authentication"
         return {"artifact_identity": "identical", "sha256": sha256(artifact.read_bytes()).hexdigest(),
                 "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
                 "decoded_execution_preservation": decoded,
@@ -93,6 +99,9 @@ def main():
     original = original_sources(sources)
     composition.check(SORO)
     required = set(BASELINE.read_text().splitlines())
+    joined = set(COMPOSED.read_text().splitlines())
+    if not joined or not joined <= required & original:
+        raise SystemExit("Composition baseline must name replayed original contracts")
     if not sources or not required:
         raise SystemExit("Missing examples or empty translation baseline")
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -115,6 +124,9 @@ def main():
           f"all examples: {len(replayed)}/{len(sources)}; report: {REPORT}")
     if lost:
         raise SystemExit(f"Lost translation coverage: {lost}")
+    if joined != composed:
+        raise SystemExit(f"Composition baseline mismatch: lost={sorted(joined - composed)}, "
+                         f"added={sorted(composed - joined)}")
     if added:
         raise SystemExit(f"Add newly replayed examples to {BASELINE}: {added}")
 

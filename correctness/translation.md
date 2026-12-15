@@ -187,7 +187,10 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
 5. **Composition** requires a single theorem joining both links on the
    supplied bytes. The report lists `composed_theorem` per replay and
    `original.composed` for the pinned corpus. `remaining_composition`
-   includes structurally replayed examples that lack this theorem.
+   includes structurally replayed examples that lack this theorem. The
+   gate requires the exact paths in
+   [`lean/composed-examples.txt`](../lean/composed-examples.txt), independently
+   of the larger structural replay baseline.
 
 The first execution gate is Counter, including overflow, write failure,
 TTL failure and rollback. A second gate checks the source link for Counter
@@ -642,6 +645,20 @@ operations. Correspondence starts at the projected table, assuming faithful
 extraction from the typed IR. The relation uses a single abstract handle
 per byte string and assumes the supplied context word represents the
 context vector (only the vector tag is inspected).
+
+For `ml_dsa_account`, the same argument checks, vector-tag rule, typed
+storage lookup and required-read branch lemmas apply with key length
+1952 and signature length 3309. The decoded trace also constructs an
+empty byte string and passes its handle as the fourth verification
+operand. `ContextAgreement.Laws` assumes that the construction succeeds
+and that the host implements the logical ML-DSA-65 request. Its constructor
+writes without a prior absence check. Both signatures are modeled as
+host decisions, including errors.
+
+After the ordinary artifact replay, produce a self-contained proof for
+either account with `python3 lean/composition.py --account FILE.wasm
+--out account.lean` or `python3 lean/composition.py --ml-dsa FILE.wasm
+--out account.lean`. Replay it with `lean -DwarningAsError=true account.lean`.
 
 In `increment_with_pause` a required address read feeds a no-argument
 child call. The decoder checks the method symbol, empty argument vector,

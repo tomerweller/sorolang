@@ -1,0 +1,42 @@
+namespace ContextArtifact
+open ContextSignature ContextAgreement ByteStorage WasmExecution Soro_MlDsaAccount
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedBytes.Program := @PROJECTION@
+theorem table : program = ContextSource.reviewed := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem decoded : WasmDecode.parseExact wasm spec = some module := by decide +kernel
+theorem linked : code = module := by rw [code,decoded]; rfl
+
+theorem finishes (pk p s c : Nat) :
+    Terminates (fun _ _ _ => True) (invoke code ctor [pk]) ∧
+    Terminates (fun _ _ _ => True) (invoke code auth [p,s,c]) := by
+  rw [linked]
+  exact terminates key 1952 3309 pk p s c
+
+theorem registration (c : Laws h o) (pk : Soro.Bytes) (size : pk.length = 1952) :
+    (do enter "__constructor" [.bytes "Bytes" pk]
+        play h (invoke code ctor [o.word pk]) none) =
+      (CheckedBytes.invoke ContextSource.host program "__constructor" [.bytes pk] >>=
+        fun _ => pure 2) := by
+  rw [linked,ContextSource.constructor table pk size]
+  exact ContextAgreement.registration c pk size
+
+theorem authentication (c : Laws h o) (p s : Soro.Bytes) (ctx : List Soro.Val)
+    (hp : p.length = 32) (hs : s.length = 3309) (hc : context &&& 255 = 75)
+    (st : State) (valid : Valid readKey 1952 (authState p s ctx st)) :
+    raw (do enter "__check_auth" [.bytes "Bytes" p,.bytes "Bytes" s,.vector ctx]
+            play h (invoke code auth [o.word p,o.word s,context]) none) st =
+      raw (CheckedBytes.invoke ContextSource.host program "__check_auth"
+        [.bytes p,.bytes s,.vector ctx] >>= fun _ => pure 2) st := by
+  rw [linked,ContextSource.authentication table p s ctx hp hs]
+  exact ContextAgreement.authentication c p s ctx hp hs hc st valid
+
+#eval show Lean.CoreM Unit from do
+  for claim in [``finishes, ``registration, ``authentication] do
+    for ax in ← Lean.collectAxioms claim do
+      unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+        throwError "unexpected axiom {ax}"
+end ContextArtifact

@@ -94,6 +94,7 @@ fn byte_expr(e: &Expr) -> Option<String> {
     let ty = byte_type(e.ty())?;
     match (e.kind(), e.op.as_str(), e.args.as_slice()) {
         (Kind::Value, name, []) => Some(format!("(.arg {} ({ty}))", quoted(name))),
+        (Kind::Builtin(_), "@empty_bytes", []) => Some(".empty".into()),
         (Kind::Require, "trap", [slot]) => Some(format!("(.required {} ({ty}))", read_slot(slot)?)),
         _ => None,
     }
@@ -123,6 +124,18 @@ fn byte_stmt(s: &Stmt) -> Option<String> {
                 byte_expr(key)?,
                 byte_expr(payload)?,
                 byte_expr(signature)?
+            ))
+        }
+        ("do", _, [e]) if matches!(e.kind(), Kind::Builtin(_)) && e.op == "@verify_ml_dsa_65" => {
+            let [key, payload, signature, context] = e.args.as_slice() else {
+                return None;
+            };
+            Some(format!(
+                ".verifyMlDsa {} {} {} {}",
+                byte_expr(key)?,
+                byte_expr(payload)?,
+                byte_expr(signature)?,
+                byte_expr(context)?
             ))
         }
         _ => None,
