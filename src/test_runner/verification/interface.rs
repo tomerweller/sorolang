@@ -9,6 +9,10 @@ use wasmparser::{ExternalKind, Parser, Payload, ValType, Validator};
 /// custom sections and function directory to checked IR. This deliberately
 /// says nothing about the implementation of an exported function.
 pub fn check_interface(source: &Source<'_>, wasm: &[u8]) -> Result<Json> {
+    source.process(|ir| checked(ir, wasm).map_err(|e| (0, e)))
+}
+
+pub(super) fn checked(ir: &crate::ir::Typed, wasm: &[u8]) -> Result<Json> {
     Validator::new().validate_all(wasm).map_err(err)?;
     let mut types = Vec::new();
     let mut imports = 0;
@@ -65,37 +69,44 @@ pub fn check_interface(source: &Source<'_>, wasm: &[u8]) -> Result<Json> {
             _ => return Err("unexpected module section".into()),
         }
     }
-    source.process(|ir| {
-        let c = &ir.contract;
-        let mut abi = spec::definitions(c)?;
-        let mut expected = Vec::new();
-        let mut public = Vec::new();
-        for (i, f) in c.functions.iter().enumerate() {
-            if locals.get(i) != Some(&f.params.len()) {
-                return Err((f.at, format!("wrong function arity for {}", f.name)));
-            }
-            if f.public {
-                expected.push((f.name.as_str(), ExternalKind::Func, imports + i));
-                public.push((&f.name, i, f.params.len()));
-                abi.extend(spec::function(c, f)?);
-            }
+    let c = &ir.contract;
+    let mut abi = spec::definitions(c).map_err(err)?;
+    let mut expected = Vec::new();
+    let mut public = Vec::new();
+    for (i, f) in c.functions.iter().enumerate() {
+        if locals.get(i) != Some(&f.params.len()) {
+            return Err(format!("wrong function arity for {}", f.name));
         }
-        if memory {
-            expected.push(("memory", ExternalKind::Memory, 0));
+        if f.public {
+            expected.push((f.name.as_str(), ExternalKind::Func, imports + i));
+            public.push((&f.name, i, f.params.len()));
+            abi.extend(spec::function(c, f).map_err(err)?);
         }
-        if exports != expected {
-            return Err((0, "export directory differs from checked IR".into()));
+    }
+    if memory {
+        expected.push(("memory", ExternalKind::Memory, 0));
+    }
+    if exports != expected {
+        return Err("export directory differs from checked IR".into());
+    }
+    let mut metadata = Vec::new();
+    for (name, data) in [
+        (meta::ENV_META_V0_SECTION_NAME, meta::XDR.as_slice()),
+        ("contractspecv0", abi.as_slice()),
+    ] {
+        CustomSection {
+            name: name.into(),
+            data: data.into(),
         }
-        let mut metadata = Vec::new();
-        for (name, data) in [(meta::ENV_META_V0_SECTION_NAME, meta::XDR.as_slice()), ("contractspecv0", abi.as_slice())] {
-            CustomSection { name: name.into(), data: data.into() }.append_to(&mut metadata);
-        }
-        // Anchor at a parsed section boundary, never a suffix inside XDR.
-        if custom != 2 || wasm.get(boundary..) != Some(metadata.as_slice()) {
-            return Err((0, "custom sections differ from checked IR".into()));
-        }
-        translation::upload(30, wasm).map_err(|e| (0, e))?;
-        Ok(json!({"protocol":30, "sha256":hex_hash(&digest(wasm)), "metadata":metadata,
-            "exports":public, "arities":c.functions.iter().map(|f| f.params.len()).collect::<Vec<_>>() }))
-    })
+        .append_to(&mut metadata);
+    }
+    // Anchor at a parsed section boundary, never a suffix inside XDR.
+    if custom != 2 || wasm.get(boundary..) != Some(metadata.as_slice()) {
+        return Err("custom sections differ from checked IR".into());
+    }
+    translation::upload(30, wasm)?;
+    Ok(
+        json!({"protocol":30, "sha256":hex_hash(&digest(wasm)), "metadata":metadata,
+            "exports":public, "arities":c.functions.iter().map(|f| f.params.len()).collect::<Vec<_>>() }),
+    )
 }

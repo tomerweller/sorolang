@@ -1,4 +1,4 @@
-"""Replay individual shared exports. This is not whole-contract evidence."""
+"""Replay selected exports, or build exhaustive evidence for a registered module."""
 import argparse
 from hashlib import sha256
 import os
@@ -129,10 +129,7 @@ def admin(soro, source, artifact, checked):
                       "import ScoreSource", "import ScoreRuntime", "import SoroHost", model, *bodies, audit])
 
 
-def prepare(soro, root):
-    env = dict(os.environ, LEAN_PATH=str(root))
-    (root / "SoroHost.lean").write_bytes(subprocess.check_output([soro, "lean-host"]))
-    for name in ("SoroHost", "WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
+LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "WasmIncrement", "ExportSlice", "CheckedView", "WasmKeyMemory",
                  "IndexedFrames", "CheckedRole", "IndexedImage", "RankFrames", "CheckedRank",
                  "RankImage", "CountFrames", "CheckedCount", "CountImage", "GroupFrames",
@@ -144,7 +141,31 @@ def prepare(soro, root):
                  "RemovalEffects", "RemovalMove", "RemovalErase", "RemovalFrames", "RemovalCallers",
                  "RemovalImage", "CheckedRemoval", "RemovalRuntime", "RemovalAgreement", "RemovalGate",
                  "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
-                 "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime"):
+                 "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime")
+
+
+def whole(soro, source, artifact):
+    data = artifact.read_bytes()
+    checked = translation.interface(soro, source, artifact, data)
+    exports = selected(checked)
+    public = [name for name, _, _ in checked["exports"]]
+    if len(public) != len(exports) or set(public) != set(exports):
+        raise ValueError("proofs do not cover the complete public directory")
+    # Construct from source and bytes independently, never execute a supplied
+    # Lean file. Only the reviewed libraries are inlined in place of imports.
+    proof = admin(soro, source, data, checked).split("import SoroHost\n", 1)[1]
+    complete = Path("lean/CompleteViews.lean.in").read_text()
+    names = ",".join(str(list(name.encode())) for name in exports)
+    claims = ",".join("``" + view + ".composed" for view, _ in exports.values())
+    return "\n".join(["import Lean", subprocess.check_output([soro, "lean-host"], text=True),
+                      *(execution.library(name) for name in LIBRARIES), proof,
+                      complete.replace("@NAMES@", names).replace("@CLAIMS@", claims)])
+
+
+def prepare(soro, root):
+    env = dict(os.environ, LEAN_PATH=str(root))
+    (root / "SoroHost.lean").write_bytes(subprocess.check_output([soro, "lean-host"]))
+    for name in ("SoroHost", *LIBRARIES):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())

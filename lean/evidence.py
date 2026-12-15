@@ -40,7 +40,25 @@ class Evidence:
                 "composed_theorem": " + ".join(self.composed.split())}
 
 
+def complete_views(soro, source, artifact):
+    if __package__:
+        from . import views
+    else:
+        import views
+    return views.whole(soro, source, artifact)
+
+
+def view_claims(theorem):
+    # Keep the required names independent of the selected-export runner.
+    names = ("Admin Role Rank Count Group Member Setter Renounce Transfer Accept "
+             "Revoke RenounceRole Grant Manager Score Migration")
+    return " ".join(f"{name}View.{theorem}" for name in names.split())
+
+
 CLAIMS = {
+    "openzeppelin/upgradeable/lazy_v2": Evidence(complete_views,
+        "CompleteViews.exhaustive AdminView.interfaceBound " + view_claims("finishes"),
+        view_claims("agrees"), view_claims("composed"), True),
     "swap/swap": Evidence(execution.swap,
         "SettlementArithmetic.change_ok SwapAgreement.settle_ok SwapAgreement.agreement SwapArtifact.finishes",
         "SwapSource.agrees", "SwapArtifact.composed", True),

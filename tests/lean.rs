@@ -411,6 +411,51 @@ fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str,
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn complete_exports_reject_rebound_migration_and_unproved_siblings() {
+    use sha2::{Digest, Sha256};
+    let text = include_str!("../examples/openzeppelin/upgradeable/lazy_v2.soro");
+    let dir = std::path::Path::new("examples/openzeppelin/upgradeable");
+    let extra = text.replace(
+        "pub fn upgrade",
+        "pub fn sibling() -> u32 { return 1 }\n    pub fn upgrade",
+    );
+    let unsupported = soro::Source::new(&extra, dir);
+    assert!(
+        soro::verification::compile_certified(&unsupported, 30)
+            .unwrap_err()
+            .contains("outside translation proof coverage")
+    );
+
+    let source = soro::Source::new(text, dir);
+    let (bytes, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    // Reverse only the migration condition, retaining a valid, uploadable
+    // module and the exact interface. Rebind both witnesses to the new bytes.
+    let mut changed = bytes.clone();
+    let branch = [
+        5, 66, 132, 128, 128, 128, 16, 11, 66, 132, 128, 128, 128, 16, 81,
+    ];
+    let pos = changed
+        .windows(branch.len())
+        .position(|w| w == branch)
+        .unwrap();
+    changed[pos + branch.len() - 1] = 82;
+    soro::verification::check_interface(&source, &changed).unwrap();
+    let rebound = proof
+        .replace(&format!("{bytes:?}"), &format!("{changed:?}"))
+        .replace(
+            &format!("{:x}", Sha256::digest(&bytes)),
+            &format!("{:x}", Sha256::digest(&changed)),
+        );
+    let reason =
+        soro::verification::check_translation(&source, 30, &changed, &rebound).unwrap_err();
+    assert!(
+        reason.contains("WASM preservation proof failed"),
+        "{reason}"
+    );
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn independent_replay_checks_linkage_and_actual_spec() {
     use sha2::{Digest, Sha256};
     use soroban_env_host::{Env as _, EnvBase as _, Host};

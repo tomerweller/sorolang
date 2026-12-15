@@ -18,6 +18,7 @@ mod key_fold;
 mod memory;
 mod record;
 mod settlement;
+mod views;
 
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
 const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
@@ -419,6 +420,20 @@ pub(super) fn certificate(
         _ => return Err("unsupported translation protocol".into()),
     };
     let combined;
+    if protocol == 30 && views::covers(ir) {
+        let model = crate::lean::shared(ir).map_err(err)?;
+        let bridge = views::bridge(ir, wasm, &model)?;
+        return prove(
+            protocol,
+            source,
+            wasm,
+            &model,
+            &views::semantics(),
+            &bridge,
+            supplied,
+        )
+        .map(Some);
+    }
     let (semantics, bridge) = if let Some(op) = template {
         let bridge = include_str!("../../../lean/CalcCertificate.lean.in")
             .replace("@OP@", op)

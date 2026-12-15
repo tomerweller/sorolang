@@ -19,6 +19,7 @@ examples/ml_dsa_account/ml_dsa_account.soro
 examples/modular_account/modular_account.soro
 examples/multisig_1_of_n_account/multisig_1_of_n_account.soro
 examples/openzeppelin/multisig_smart_account/ed25519_verifier.soro
+examples/openzeppelin/upgradeable/lazy_v2.soro
 examples/openzeppelin/upgradeable/upgrader.soro
 examples/pause/pause.soro
 examples/records/records.soro

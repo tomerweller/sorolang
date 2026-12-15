@@ -100,6 +100,24 @@ An implementation change that preserves the interface can pass this check.
 It does not count as artifact identity, structural translation replay,
 agreement with a logical model or decoded-execution preservation.
 
+### Complete public directories
+
+The protocol-30 certificate for `openzeppelin/upgradeable/lazy_v2` combines
+the 13 shared access-control proofs below, the manager-authorized upgrade,
+and both score operations. All use the same embedded bytes and metadata.
+`CompleteViews.exhaustive` checks that the decoded public function names
+and the proof registry cover each other. `AdminView.interfaceBound` binds
+their order, indices and arities. The separate memory export is checked
+by the module parser. A new sibling function requires its own proof.
+
+`build --prove-translation` bundles the library definitions, model,
+checked tables and proofs into one Lean file. `check-translation` reconstructs
+it from the checked source and supplied WASM without instruction lowering.
+The aggregate additionally assembles a fresh proof from the checkout and
+audits the termination, source and composition theorems for all 16 exports.
+The result is a family of entry theorems under their documented host laws,
+not a verification of arbitrary future code installed by an upgrade.
+
 ### Checking shared exports separately
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
