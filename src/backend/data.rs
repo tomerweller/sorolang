@@ -8,15 +8,16 @@ impl Lower<'_> {
         &mut self,
         cache: Option<usize>,
         params: impl ExactSizeIterator<Item = usize>,
-    ) -> usize {
-        let values = cache.map(|pos| pos + 8).unwrap_or_else(|| {
-            let pos = self.literals.len().next_multiple_of(8);
-            self.literals.resize(pos + params.len() * 8, 0xff);
-            pos
-        });
+    ) {
+        if cache.is_none() {
+            *self.scratch = (*self.scratch).max(params.len() * 8);
+        }
         for (i, param) in params.enumerate() {
+            match cache {
+                Some(pos) => self.push(I::I32Const((pos + 8 + i * 8) as i32)),
+                None => self.ops.push(Op::Scratch(i * 8)),
+            }
             self.seq([
-                I::I32Const((values + i * 8) as i32),
                 I::LocalGet(param as u32),
                 I::I64Store(MemArg {
                     offset: 0,
@@ -26,7 +27,6 @@ impl Lower<'_> {
                 }),
             ]);
         }
-        values
     }
     // Build large records in one host call instead of copying a growing
     // immutable map for every field.
@@ -89,10 +89,13 @@ impl Lower<'_> {
         }
         let symbols = self.literals.len();
         self.literals.extend(keys);
-        let values = self.store_args(cache, sorted.into_iter().map(|(param, _)| param));
-        for n in [symbols, values, fields.len()] {
-            self.push(I::I64Const(((n as i64) << 32) | 4));
+        self.store_args(cache, sorted.into_iter().map(|(param, _)| param));
+        self.push(I::I64Const(((symbols as i64) << 32) | 4));
+        match cache {
+            Some(pos) => self.push(I::I64Const((((pos + 8) as i64) << 32) | 4)),
+            None => self.ops.push(Op::ScratchVal(0)),
         }
+        self.push(I::I64Const(((fields.len() as i64) << 32) | 4));
         self.host("map_new_from_linear_memory");
         if let Some(pos) = cache {
             let map = self.slot();

@@ -35,6 +35,8 @@ compiler output, using symbolic inputs and Certora's Soroban host model.
 | Token | `mint` reachability witness | Violated |
 | Token | `mint` remove authorization call | Violated |
 | Token | `mint` remove supply write | Violated |
+| Token | `mint` wrong instance owner key (two populated keys, distinct addresses) | Violated |
+| Token | `mint` wrong instance owner key reachability witness | Violated |
 
 ## Compiler lowering notes
 
@@ -70,9 +72,12 @@ analyze unmodified Soro release WASM without verification-only rewrites:
   object arithmetic.
 - The probe records each original WASM SHA-256, requires a byte-exact round trip
   through WAT after stripping synthesized names, adds three verification imports
-  and one rule, and checks that every original export and function body is
-  unchanged after accounting for import-index relocation. These are checks on
-  the instrumented copies under Certora's model, not proofs about the live host.
+  and one rule, and checks on every positive rule that all original imports,
+  exports and function bodies are unchanged after accounting for import-index
+  relocation. The `mint` rule encodes the declared `owner` instance key
+  independently via Soroban's `SymbolSmall` layout rather than extracting it
+  from compiled code. These are checks on the instrumented copies under
+  Certora's model, not proofs about the live host.
 
 ## Reproduce
 

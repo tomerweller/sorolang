@@ -69,11 +69,38 @@ def find_unique_callee(wat, caller_id, first_defined):
     return f"$#func{callees.pop()}"
 
 
+def symbol_small(text):
+    """Encode a <=9-character Soroban SymbolSmall independently of compiled WASM."""
+    if not text or len(text) > 9:
+        raise ValueError(f"invalid SymbolSmall: {text!r}")
+    acc = 0
+    for ch in text:
+        if ch == "_":
+            code = 1
+        elif "0" <= ch <= "9":
+            code = 2 + ord(ch) - ord("0")
+        elif "A" <= ch <= "Z":
+            code = 12 + ord(ch) - ord("A")
+        elif "a" <= ch <= "z":
+            code = 38 + ord(ch) - ord("a")
+        else:
+            raise ValueError(f"invalid SymbolSmall character: {ch!r}")
+        acc = (acc << 6) | code
+    return (acc << 8) | 14
+
+
 def check_bodies(wat, path):
-    """Every original export and defined body must match after import-index relocation."""
+    """Every original import, export and defined body must match after relocation."""
     stripped = wasm("strip", "-d", "^name$", path)
     actual = wasm("print", "--name-unnamed", data=stripped).decode()
-    import_count = len(re.findall(r"^  \(import ", wat, re.M))
+    before_imports = re.findall(r"^  \(import .*$", wat, re.M)
+    after_imports = re.findall(r"^  \(import .*$", actual, re.M)
+    if (
+        len(after_imports) != len(before_imports) + ADDED_IMPORTS
+        or after_imports[: len(before_imports)] != before_imports
+    ):
+        raise ValueError("instrumentation changed original imports")
+    import_count = len(before_imports)
     bodies = r"^  \(func .*?^  \)"
     before = re.findall(bodies, wat, re.M | re.S)
     after = re.findall(bodies, actual, re.M | re.S)
@@ -206,7 +233,13 @@ def run_token_suite(jar, out):
         if int(n) >= import_count
     ]
     move = move_callees[0]
-    owner_key = re.search(r"i64\.const (\d+)\n    local\.tee \$#local\d+\n    i64\.const 2\n    call " + re.escape(has_data), func_body(wat, mint))[1]
+    # Bind the instance owner key independently from the declared storage field,
+    # rather than reading it back from the compiled mint body.
+    token_source = Path("examples/token/token.soro").read_text()
+    if "instance owner: Address\n" not in token_source:
+        raise ValueError("expected default instance owner: Address declaration")
+    owner_key = symbol_small("owner")
+    alt_key = symbol_small("alt")
 
     # Small non-negative i128 values fit in tag 11 with payload <= 2^32 - 1
     # (1099511627531 = ((2^32 - 1) << 8) | 11), keeping sums within small i128.
@@ -270,7 +303,7 @@ def run_token_suite(jar, out):
     (call $assert (i64.eq (call {supply}) (local.get $s)))
   )
 """
-    prove(jar, out, "token-self-transfer-original", wat, "check_self_transfer", self_rule, "SUCCESS")
+    prove(jar, out, "token-self-transfer-original", wat, "check_self_transfer", self_rule, "SUCCESS", True)
     prove(jar, out, "token-self-transfer-reachable", wat, "check_self_transfer", reachable_rule(self_rule), "FAIL")
 
     burn_rule = f"""
@@ -297,7 +330,7 @@ def run_token_suite(jar, out):
     (call $assert (i64.eq (call {supply}) (i64.sub (local.get $s) (local.get $delta))))
   )
 """
-    prove(jar, out, "token-burn-original", wat, "check_burn", burn_rule, "SUCCESS")
+    prove(jar, out, "token-burn-original", wat, "check_burn", burn_rule, "SUCCESS", True)
     prove(jar, out, "token-burn-reachable", wat, "check_burn", reachable_rule(burn_rule), "FAIL")
     prove(
         jar, out, "token-burn-skip-auth",
@@ -310,15 +343,19 @@ def run_token_suite(jar, out):
         "check_burn", burn_rule, "FAIL",
     )
 
-    mint_rule = f"""
+    mint_setup = f"""
   (func (export "check_mint") (param $to i64) (param $other i64) (param $n i32)
-    (local $admin i64) (local $a i64) (local $b i64) (local $s i64) (local $delta i64)
+    (local $admin i64) (local $impostor i64) (local $a i64) (local $b i64) (local $s i64) (local $delta i64)
     (call $assume (i64.eq (i64.and (local.get $to) (i64.const 255)) (i64.const 77)))
     (call $assume (i64.eq (i64.and (local.get $other) (i64.const 255)) (i64.const 77)))
     (call $assume (i64.ne (call {obj_cmp} (local.get $to) (local.get $other)) (i64.const 0)))
     (call $assume (i32.wrap_i64 (call {has_data} (i64.const {owner_key}) (i64.const 2))))
+    (call $assume (i32.wrap_i64 (call {has_data} (i64.const {alt_key}) (i64.const 2))))
     (local.set $admin (call {get_data} (i64.const {owner_key}) (i64.const 2)))
+    (local.set $impostor (call {get_data} (i64.const {alt_key}) (i64.const 2)))
     (call $assume (i64.eq (i64.and (local.get $admin) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.eq (i64.and (local.get $impostor) (i64.const 255)) (i64.const 77)))
+    (call $assume (i64.ne (call {obj_cmp} (local.get $admin) (local.get $impostor)) (i64.const 0)))
     (local.set $a (call {balance} (local.get $to)))
     (local.set $b (call {balance} (local.get $other)))
     (local.set $s (call {supply}))
@@ -329,13 +366,15 @@ def run_token_suite(jar, out):
     (local.set $delta (i64.shl (i64.extend_i32_u (local.get $n)) (i64.const 8)))
     (call $assume (i64.gt_u (local.get $delta) (i64.const 0)))
     (drop (call {mint} (local.get $to) (i64.or (local.get $delta) (i64.const 11))))
-    (call $assert (i32.wrap_i64 (call $auth (local.get $admin))))
+"""
+    mint_rule = mint_setup + f"""    (call $assert (i32.wrap_i64 (call $auth (local.get $admin))))
     (call $assert (i64.eq (call {balance} (local.get $to)) (i64.add (local.get $a) (local.get $delta))))
     (call $assert (i64.eq (call {balance} (local.get $other)) (local.get $b)))
     (call $assert (i64.eq (call {supply}) (i64.add (local.get $s) (local.get $delta))))
   )
 """
-    prove(jar, out, "token-mint-original", wat, "check_mint", mint_rule, "SUCCESS")
+    mint_call_reachable = mint_setup + "    (call $assert (i32.const 0))\n  )\n"
+    prove(jar, out, "token-mint-original", wat, "check_mint", mint_rule, "SUCCESS", True)
     prove(jar, out, "token-mint-reachable", wat, "check_mint", reachable_rule(mint_rule), "FAIL")
     prove(
         jar, out, "token-mint-skip-auth",
@@ -346,6 +385,12 @@ def run_token_suite(jar, out):
         jar, out, "token-mint-skip-supply",
         mutate_func(wat, issue, f"i64.const 2\n    call {put}\n    drop", "drop drop"),
         "check_mint", mint_rule, "FAIL",
+    )
+    wrong_key = mutate_func(wat, mint, f"i64.const {owner_key}", f"i64.const {alt_key}")
+    prove(jar, out, "token-mint-wrong-key", wrong_key, "check_mint", mint_rule, "FAIL")
+    prove(
+        jar, out, "token-mint-wrong-key-reachable",
+        wrong_key, "check_mint", mint_call_reachable, "FAIL",
     )
 
 

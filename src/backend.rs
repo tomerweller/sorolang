@@ -17,6 +17,8 @@ enum Op {
     LocalCall(u32),
     Host(&'static str),
     Convert(Conversion),
+    Scratch(usize),
+    ScratchVal(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -42,6 +44,7 @@ struct Lower<'a> {
     slots: u32,
     ops: Vec<Op>,
     literals: &'a mut Vec<u8>,
+    scratch: &'a mut usize,
     records: &'a BTreeMap<String, usize>,
     arithmetic: &'a BTreeMap<String, usize>,
     // A record projection is immutable. Cache the already validated value
@@ -647,6 +650,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let mut code = CodeSection::new();
     let mut specs = spec::definitions(c)?;
     let mut literals = vec![];
+    let mut scratch = 0usize;
     // Byte folds often retain the same parser state for many iterations.
     // Keep the last constructed accumulator and its fields in WASM memory.
     records.retain(|name, offset| {
@@ -688,6 +692,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             slots: 0,
             ops: vec![],
             literals: &mut literals,
+            scratch: &mut scratch,
         }
         .lower()?;
         for op in &ops {
@@ -728,6 +733,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             slots: arity,
             ops: vec![],
             literals: &mut literals,
+            scratch: &mut scratch,
         };
         if let Conversion::Arithmetic(op) = kind {
             for index in 0..2 {
@@ -741,11 +747,9 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         } else if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
             lower.fixed(kind);
         } else if let Conversion::Key(n) = kind {
-            let pos = lower.store_args(None, 0..n as usize);
-            lower.seq([
-                I::I64Const(((pos as i64) << 32) | 4),
-                I::I64Const(((n as i64) << 32) | 4),
-            ]);
+            lower.store_args(None, 0..n as usize);
+            lower.ops.push(Op::ScratchVal(0));
+            lower.push(I::I64Const(((n as i64) << 32) | 4));
             lower.host("vec_new_from_linear_memory");
         } else if let Conversion::Record(index) = kind {
             let (name, fields) = c.records.iter().nth(index).unwrap();
@@ -777,6 +781,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         }
     }
     let base = ids.len() as u32;
+    let scratch_base = literals.len().next_multiple_of(8);
+    let memory_bytes = scratch_base + scratch;
     for (index, (arity, slots, ops)) in bodies.into_iter().enumerate() {
         if let Some(f) = c.functions.get(index).filter(|f| f.public) {
             exports.export(&f.name, ExportKind::Func, base + index as u32);
@@ -796,6 +802,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 Op::LocalCall(i) => I::Call(base + i),
                 Op::Host(n) => I::Call(ids[n]),
                 Op::Convert(kind) => I::Call(base + helpers[&kind]),
+                Op::Scratch(off) => I::I32Const((scratch_base + off) as i32),
+                Op::ScratchVal(off) => I::I64Const((((scratch_base + off) as i64) << 32) | 4),
             })
             .peekable();
         while let Some(i) = instructions.next() {
@@ -819,10 +827,10 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     }
     module.section(&types).section(&imports).section(&functions);
     let arena = !c.local_records.is_empty();
-    if arena || !literals.is_empty() {
+    if arena || memory_bytes > 0 {
         let mut memory = MemorySection::new();
         memory.memory(MemoryType {
-            minimum: literals.len().div_ceil(65536).max(1) as u64,
+            minimum: memory_bytes.div_ceil(65536).max(1) as u64,
             maximum: None,
             memory64: false,
             shared: false,
@@ -839,7 +847,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 mutable: true,
                 shared: false,
             },
-            &ConstExpr::i32_const(literals.len().next_multiple_of(8) as i32),
+            &ConstExpr::i32_const(memory_bytes.next_multiple_of(8) as i32),
         );
         module.section(&globals);
     }
