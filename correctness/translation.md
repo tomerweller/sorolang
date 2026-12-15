@@ -86,9 +86,9 @@ fails full verification. `soro build` does not require a proof.
 ### Checking shared exports separately
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
-`get_admin` export in each [listed contract](../lean/admin-views.txt).
-To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro
---artifact FILE.wasm`. The command compares the supplied bytes to a normal
+`get_admin` and `get_role_admin` exports in each [listed contract](../lean/admin-views.txt).
+To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
+and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
 protocol-30 build and uses that build's complete custom sections as the
 metadata reference.
 
@@ -101,20 +101,29 @@ the address tag check. The proof assumes faithful vector construction,
 tagged addresses and a stable typed read: the presence test observes the
 logical cell once and a hit supplies the cached value to the fetch.
 
-These are **individual export proofs**. Other bodies remain opaque, and
+`RoleView.agrees` connects the checked indexed read to the entry model.
+`IndexedImage` resolves the private helper called at all three key-building
+sites. `IndexedFrames` runs the caller with a local dispatch slot; the
+slot executes the decoded helper against the current memory, passing its
+updated memory to the host. `WasmKeyMemory.checked` proves the helper
+stores the key symbol followed by the role, and requests a vector of the
+two words. This assumes the vector import reads the indicated slice in
+order, and the symbol handles are faithful 64-bit words. Both immediate
+and object symbols are supported.
+
+`CheckedRole.Laws` distinguishes the initial presence check from the
+later typed read. Only a hit requests renewal (threshold 1,537,920,
+target 1,555,200). Both paths perform a fresh read unless a host operation
+fails. The host models those two observations separately, caching only
+the final value for the fetch. Renewal may fail and stop the computation.
+Run `python3 -B -m unittest lean.test_views` to check mutations of the source
+table, absent result, renewal threshold and local helper.
+
+These are **individual export proofs**. Unreached bodies remain opaque, and
 the metadata comparison does not establish that the contract specification
 matches the source. The command does not certify sibling exports, validate
 all host links or upload a module. It contributes no whole-contract credit
 to either translation baseline.
-
-Some indexed storage reads also use a private function that stores words
-consecutively and passes the buffer to the vector import `v.g`.
-`WasmKeyMemory.checked` proves that a matching helper presents its arguments
-in order at the request, for any arity fitting the page and any initial
-memory. It checks the actual import binding, aligned store immediates,
-offsets, bounds and packed pointer and length. The theorem stops at the
-request; its use in a caller additionally requires linking the private
-function index and interpreting the host reply.
 
 ## Reading the emitted bytes
 

@@ -46,16 +46,23 @@ def admin(soro, source, artifact, reference):
     body = (body.replace("@MODEL@", namespace).replace("@ENTRY@", entry)
             .replace("@WASM@", str(list(artifact)))
             .replace("@METADATA@", str(list(metadata(reference)))))
-    audit = evidence.Evidence(admin, "AdminView.finishes", "AdminView.agrees",
-                              "AdminView.composed", True).audit()
-    return "\n".join(["import Lean", "import CheckedView", "import SoroHost", model, body, audit])
+    role = subprocess.check_output([soro, "emit-lean", source, "--checked-export", "get_role_admin"],
+                                   text=True)
+    indexed = (Path("lean/RoleView.lean.in").read_text()
+               .replace("@MODEL@", namespace).replace("@ROLE@", role))
+    audit = evidence.Evidence(admin, "AdminView.finishes RoleView.finishes WasmKeyMemory.checked",
+                              "AdminView.agrees RoleView.agrees",
+                              "AdminView.composed RoleView.composed", True).audit()
+    return "\n".join(["import Lean", "import IndexedImage", "import SoroHost", model, body,
+                      indexed, audit])
 
 
 def prepare(soro, root):
     env = dict(os.environ, LEAN_PATH=str(root))
     (root / "SoroHost.lean").write_bytes(subprocess.check_output([soro, "lean-host"]))
     for name in ("SoroHost", "WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
-                 "WasmIncrement", "ExportSlice", "CheckedView"):
+                 "WasmIncrement", "ExportSlice", "CheckedView", "WasmKeyMemory",
+                 "IndexedFrames", "CheckedRole", "IndexedImage"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())
@@ -76,7 +83,7 @@ def replay(soro, source, env, supplied=None):
                        text=True, env=env, check=True)
         if data != artifact:
             raise ValueError("supplied bytes differ from the original build")
-        print(f"{source}: get_admin {len(data)} bytes {sha256(data).hexdigest()}", flush=True)
+        print(f"{source}: get_admin get_role_admin {len(data)} bytes {sha256(data).hexdigest()}", flush=True)
 
 
 def main():
@@ -98,7 +105,7 @@ def main():
             return
         for source in paths:
             replay(args.soro, Path(source), env)
-    print(f"{len(paths)} individual get_admin exports; no whole-contract credit")
+    print(f"{len(paths)*2} individual exports in {len(paths)} modules; no whole-contract credit")
 
 
 if __name__ == "__main__":

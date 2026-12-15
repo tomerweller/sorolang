@@ -1015,6 +1015,75 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         .iter()
         .find(|f| f.public && f.name == name)
         .ok_or_else(|| (0, "missing public export".into()))?;
+    let indexed = || {
+        use crate::ir::Op;
+        let [test, renew, end, ret] = f.body.as_slice() else {
+            return None;
+        };
+        let [(param, ty)] = f.params.as_slice() else {
+            return None;
+        };
+        if ty != "Symbol"
+            || f.output != "Option<Symbol>"
+            || test.op != "$if"
+            || renew.op != "extend"
+            || end.op != "$end"
+            || !end.args.is_empty()
+            || ret.op != "return"
+        {
+            return None;
+        }
+        let index = |e: &Expr| {
+            (e.kind() == Kind::Value
+                && e.args.is_empty()
+                && e.ty().as_str() == "Symbol"
+                && e.op == *param)
+                .then(|| quoted(&e.op))
+        };
+        let read = |s: &Stmt, op| {
+            let [e] = s.args.as_slice() else { return None };
+            let [slot] = e.args.as_slice() else {
+                return None;
+            };
+            let [arg] = slot.args.as_slice() else {
+                return None;
+            };
+            if e.kind() != Kind::Builtin(op)
+                || slot.kind() != Kind::Read
+                || slot.op.strip_prefix('#')? != renew.name
+            {
+                return None;
+            }
+            index(arg)
+        };
+        let [i, t, r] = renew.args.as_slice() else {
+            return None;
+        };
+        let word = |e: &Expr| {
+            if e.kind() != Kind::Value || !e.args.is_empty() || e.ty().as_str() != "u32" {
+                return None;
+            }
+            e.op.parse::<u32>().ok()
+        };
+        let cell = c.storage.get(&renew.name)?;
+        if cell.indices != ["Symbol"] || cell.ty != "Symbol" {
+            return None;
+        }
+        Some(format!(
+            "(⟨{},{},{},{},{},{},{},{},{},{},{}⟩ : CheckedRole.Entry)",
+            quoted(name),
+            f.view,
+            quoted(param),
+            quoted(&renew.name),
+            cell.class,
+            quoted(&cell.key),
+            read(test, Op::Present)?,
+            index(i)?,
+            word(t)?,
+            word(r)?,
+            read(ret, Op::Optional)?
+        ))
+    };
     let optional = || {
         let [ret] = f.body.as_slice() else {
             return None;
@@ -1046,7 +1115,9 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             quoted(&cell.key)
         ))
     };
-    optional().ok_or_else(|| (0, "outside checked export evaluator subset".into()))
+    optional()
+        .or_else(indexed)
+        .ok_or_else(|| (0, "outside checked export evaluator subset".into()))
 }
 
 pub fn emit(ir: &Typed) -> crate::Result<String> {

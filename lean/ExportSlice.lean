@@ -11,7 +11,14 @@ structure Leaf where
   code : Body
   deriving DecidableEq
 
-def read (name metadata : Bytes) : Bytes → Option Leaf
+structure Directory where
+  imports : List Import
+  arities : List Nat
+  exports : List Export
+  bodies : List Bytes
+  data : Bytes
+
+def directory (metadata : Bytes) : Bytes → Option Directory
   | 0::97::115::109::1::0::0::0::bs => do
     let (ts,bs) ← readSection 1 bs
     let types ← vector functionType ts
@@ -27,21 +34,28 @@ def read (name metadata : Bytes) : Bytes → Option Leaf
     let (exports,es) ← many exported (count-1) es
     let (mem,[2,0]) ← chunk es | none
     guard (mem == "memory".toUTF8.toList)
-    let i ← exports.lookup name
-    guard (imports.length ≤ i)
-    let j := i - imports.length
-    let arity ← types[← ids[j]?]?
+    let arities ← ids.mapM (fun i => types[i]?)
     let (cs,bs) ← readSection 10 bs
     let bodies ← vector chunk cs
     guard (bodies.length == ids.length)
-    let (n,code) ← declarations (← bodies[j]?)
-    let ops ← instructions code.length code
-    guard (ops.getLast? == some (11,0))
     let (1::0::65::0::11::segment,bs) ← readSection 11 bs | none
     let (data,[]) ← chunk segment | none
     guard (data.length ≤ 65536 && bs == metadata)
-    return ⟨imports,arity,n,ops⟩
+    return ⟨imports,arities,exports,bodies,data⟩
   | _ => none
+
+def Directory.lookup (d : Directory) (i : Nat) : Option Leaf := do
+  guard (d.imports.length ≤ i)
+  let j := i - d.imports.length
+  let arity ← d.arities[j]?
+  let (n,code) ← declarations (← d.bodies[j]?)
+  let ops ← instructions code.length code
+  guard (ops.getLast? == some (11,0))
+  return ⟨d.imports,arity,n,ops⟩
+
+def read (name metadata bs : Bytes) : Option Leaf := do
+  let d ← directory metadata bs
+  d.lookup (← d.exports.lookup name)
 
 def execute (bs name metadata : Bytes) (args : List Nat) : Trace := Id.run do
   let some leaf := read name metadata bs | return .invalid
