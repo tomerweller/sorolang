@@ -541,6 +541,14 @@ widening and narrowing helpers check signed limbs; a failed narrowing
 prevents the write. The signed holding bound applies only after a
 successful reached read. The hook and nested calls share the hook scope.
 
+`on_created` resolves the recipient's stored identity and calls `credit`
+with exemption disabled. The proof checks the two limbs of the signed
+maximum, the checked subtraction that computes remaining room, error 391,
+and the checked addition. It proves both branches of the private credit:
+exempt calls skip the maximum read, while ordinary calls reject an excess
+with error 393. Only successful checks reach the holdings write. A range
+bound on the maximum is needed only for a successful, reached read.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

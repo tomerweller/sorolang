@@ -40,11 +40,16 @@ theorem agrees (a b : Address) (x : Amount) (pre : State) (bound : Bounds a b pr
 structure Runtime where
   h : SupplyHook.Host SoroM
   reader : SupplyRead.Host SoroM
-  limit : Nat → SoroM Nat
+  limit : SupplyRead.Host SoroM
   key : List Nat → SoroM Nat
   memory : WasmKeyMemory.Memory
+def readLimit (d : Runtime) (v : Nat) : SoroM Nat :=
+  match SupplyRead.decode "get_max_balance" wasm metadata with
+  | none => d.limit.invalid
+  | some i => play (CheckedRole.dispatch IndexedFrames.pair d.limit i.helper)
+      (SupplyRead.trace i v) (.probe,CountImage.initial i)
 def nested (d : Runtime) : Nested SoroM :=
-  ⟨fun a b => IdBalanceView.read d.reader a b d.memory,d.limit,d.key,d.memory⟩
+  ⟨fun a b => IdBalanceView.read d.reader a b d.memory,readLimit d,d.key,d.memory⟩
 def run (d : Runtime) (a b w : Nat) : SoroM Nat :=
   match image with
   | none => d.h.invalid

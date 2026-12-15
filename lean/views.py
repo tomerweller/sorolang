@@ -127,6 +127,7 @@ def selected(checked):
             entries["preset_id_balance"] = ("IdPresetView", "@ID_PRESET@")
             entries["batch_preset_id_balances"] = ("IdBatchView", "@ID_BATCH@")
             entries["on_destroyed"] = ("DestroyedView", "@BALANCE_HOOK@")
+            entries["on_created"] = ("CreatedView", "@BALANCE_HOOK@")
         if {"get_supply_count", "get_supply_limit"} <= public:
             entries["on_transfer"] = ("EmptyTransferView", "@EMPTY_TRANSFER@")
             entries["get_supply_count"] = ("SupplyCountView", "@SUPPLY@")
@@ -259,11 +260,15 @@ def admin(soro, source, artifact, checked):
                         .replace("@TOPIC@", "max_balance_set" if maximum else "supply_limit_set")
                         .replace("@FIELD@", "max" if maximum else "limit"))
         elif marker == "@BALANCE_HOOK@":
+            create = name == "on_created"
             template = (Path("lean/BalanceEntryView.lean.in").read_text()
-                        .replace("@VIEW@", view).replace("@ENTRY@", "destroyed")
-                        .replace("@CREATE@", "false").replace("@SIDE@", "2")
-                        .replace("@EFFECT@", "debit").replace("@FLAG@", "")
-                        .replace("@OP@", "Debit").replace("@MATCH@", "([],[86],3),[t,y,w]"))
+                        .replace("@VIEW@", view).replace("@ENTRY@", name.removeprefix("on_"))
+                        .replace("@CREATE@", str(create).lower()).replace("@SIDE@", "1" if create else "2")
+                        .replace("@EFFECT@", "credit" if create else "debit")
+                        .replace("@FLAG@", " false" if create else "")
+                        .replace("@BOUND@", " x false" if create else "")
+                        .replace("@OP@", "Credit" if create else "Debit")
+                        .replace("@MATCH@", "([],[85],4),[t,y,w,0]" if create else "([],[86],3),[t,y,w]"))
         elif marker == "@SUPPLY_HOOK@":
             if name == "on_created":
                 for lib in ("SupplyActions", "SupplyCalls"):
@@ -299,11 +304,11 @@ def admin(soro, source, artifact, checked):
         if marker == "@ID_BATCH@":
             registry = Path("lean/BalanceRegistryView.lean.in").read_text()
             for hook in ("created", "destroyed"):
-                projection = entries.get("on_" + hook) or subprocess.check_output(
-                    [soro, "emit-lean", source, "--checked-export", "on_" + hook], text=True)
+                projection = entries["on_" + hook]
                 registry = registry.replace(f"@{hook.upper()}@", projection)
             bodies.append(registry.replace("@MODEL@", namespace))
             bodies.append(Path("lean/DebitView.lean.in").read_text().replace("@MODEL@", namespace))
+            bodies.append(Path("lean/CreditView.lean.in").read_text().replace("@MODEL@", namespace))
         if marker == "@COUNTRY@":
             for helper in ("LookupView", "RegistryFoldView", "ReceiveView"):
                 bodies.append(Path(f"lean/{helper}.lean.in").read_text()
@@ -324,7 +329,7 @@ def admin(soro, source, artifact, checked):
         admin, claims("finishes") + " AdminView.interfaceBound WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
         " OnlyAdmin.transferCaller OnlyAdmin.transferTTL"
         + (" RelationView.finishes LookupView.finishes RegistryFoldView.finishes ReceiveView.finishes" if country else "")
-        + (" BalanceRegistryView.finishes DebitView.finishes" if "get_max_balance" in exports else "")
+        + (" BalanceRegistryView.finishes DebitView.finishes CreditView.finishes" if "get_max_balance" in exports else "")
         + (" PointView.finishes" if "get_key" in exports else ""),
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
@@ -340,6 +345,7 @@ def admin(soro, source, artifact, checked):
            " IdPresetView.table IdPresetView.code IdPresetView.local_eq"
            " IdBatchView.table IdBatchView.code IdBatchView.local_eq"
            " BalanceRegistryView.table BalanceRegistryView.codes BalanceRegistryView.agrees DebitView.agrees"
+           " CreditView.agrees"
            if "get_max_balance" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
            " SupplyWriteView.table SupplyWriteView.code SupplyPresetView.table SupplyPresetView.code"
@@ -367,7 +373,8 @@ def admin(soro, source, artifact, checked):
            " LegacyReadView.table" if "get_score" in exports and "__constructor" in exports else ""),
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix"
         + (" RelationView.composed LookupView.composed RegistryFoldView.composed ReceiveView.composed" if country else "")
-        + (" BalanceRegistryView.composed DebitView.composed" if "get_max_balance" in exports else "")
+        + (" BalanceRegistryView.composed DebitView.composed CreditView.composed CreditView.local_eq"
+           if "get_max_balance" in exports else "")
         + (" PointView.composed" if "get_key" in exports else ""),
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
@@ -380,7 +387,8 @@ def admin(soro, source, artifact, checked):
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
                       "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
-                      "import CountryTransfer", "import IdBatchRuntime", "import BalanceEntry", "import SoroHost",
+                      "import CountryTransfer", "import IdBatchRuntime", "import BalanceEntry", "import CreditRuntime",
+                      "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -415,7 +423,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "RegistrySource", "RegistryFold", "RegistryLoop", "RegistryImage", "RegistryReceive", "ReceiveRuntime",
                   "CountryHook", "CountryTransfer", "IdBalance", "IdPreset", "IdPresetRuntime",
                   "IdBatch", "IdBatchRuntime", "BalanceRegistry", "BalanceHook", "BalanceMath", "BalanceRuntime",
-                  "BalanceEntry")
+                  "BalanceEntry", "BalanceCredit", "CreditRuntime")
 
 
 def whole(soro, source, artifact):

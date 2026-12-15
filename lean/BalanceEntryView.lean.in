@@ -73,7 +73,7 @@ theorem composed (d : Hosts) (o : Numbers) (addr : Address → Nat)
     (imports : ∀ i, image = some i → Calls d addr a r v i.ptr)
     (reached : After (enter r x.val a) pre fun _ u =>
       After (f_registry a x.val) u fun irs s => After (identity irs r.f_address) s fun y t =>
-        @OP@View.Bounds a y t ∧ ∃ k, @OP@View.Imports d.op o a y (addr a) (addr y) k) :
+        @OP@View.Bounds a y@BOUND@ t ∧ ∃ k, @OP@View.Imports d.op o a y (addr a) (addr y) k) :
     (ExceptT.run (do enter r x.val a; invoke d v (o.num x.val) (addr a))).run pre =
       (ExceptT.run (do entry_on_@ENTRY@ r x.val a; pure (2 : Nat))).run pre := by
   have ok := verified

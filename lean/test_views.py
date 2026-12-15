@@ -417,6 +417,32 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "max_balance":
+                    credit = bytes.fromhex("20 00 20 01 10 29 21 04")
+                    for pos, change in [(1, 1), (3, 0), (5, 40), (9, 3), (11, 254), (22, 126),
+                                        (28, 2), (32, 19), (34, 87), (53, 88), (63, 88), (73, 224),
+                                        (80, 2), (84, 4), (88, 18), (90, 87), (94, 2), (99, 0),
+                                        (102, 4), (104, 1), (106, 41), (125, 88), (135, 88),
+                                        (147, 160), (154, 143), (164, 1), (166, 0), (168, 85),
+                                        (170, 4), (172, 0)]:
+                        reject_image(preset_bytes, credit, pos, change, "true", "BalanceMath", "14",
+                                     module="BalanceCredit", decoder="creditImage", predicate="validCredit")
+                    created = bytes.fromhex("21 06 20 02 20 06 20 01 42 00 10 31")
+                    for pos, change in [(1, 1), (3, 2), (5, 41), (18, 224), (25, 2), (27, 143),
+                                        (44, 203), (56, 21), (64, 203), (76, 0), (78, 2),
+                                        (80, 0), (82, 1), (84, 50), (87, 1)]:
+                        reject_image(preset_bytes, created, pos - 73, change,
+                                     "true", "BalanceEntry", "true 4 14", "true")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "on_created"], text=True)
+                    for old, new in [("@credit", "@debit"), ('"false"', '"true"'), ("@get_id_balance", "@other"),
+                                     ("391", "392"), ("393", "394"), ("727i128", "726i128"), ("||", "&&"),
+                                     ("@get_max_balance", "@other"), ("holdings", "other"),
+                                     ('"checked","+"', '"checked","-"')]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import BalanceHook
+example : {wrong} ≠ BalanceHook.reviewed true 4 14 := by decide +kernel
+""")
                     debit = bytes.fromhex("20 00 20 01 10 29 21 03")
                     wide = bytes.fromhex("20 01 10 1c 22 02 42 3f 87")
                     narrow = bytes.fromhex("20 01 10 1f 21 02 20 01 10 20")
