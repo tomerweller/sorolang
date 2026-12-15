@@ -348,6 +348,24 @@ The proof executes the decoded pair helper for each key and checks its
 scratch area against the `ScoreVersion` literal. `ScoreView.through` omits
 entry initialization for internal calls from a migration.
 
+### Reading and migrating scores
+
+`MigrationView.composed` compares the encoded result and attempted state
+of `get_score` with the generated entry. It checks the required score read
+before the version read, the absent-version default of 1, and the call to
+the private migration body. That body executes the decoded `set_score`
+with level zero and constructs the return map again. Missing scores trap.
+
+On a successful version read the value must fit `u32`. For version 1 only
+the selected points projection must fit `u32` when it succeeds. A legacy
+map need not have a level. For other versions WASM returns the original
+map without inspecting its fields. That path requires a canonical current
+record with both fields in range; `decode_whole` establishes its logical
+decoding. A malformed current map is outside that relation. As elsewhere,
+the host laws relate presence and cached fetch to one storage observation,
+assume faithful object handles and map projections, and relate storage
+failures to the model. The representatives are local to the invocation.
+
 ### Manager-authorized upgrades
 
 When the checked public directory also includes `upgrade`, the shared

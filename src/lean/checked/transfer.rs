@@ -69,6 +69,21 @@ pub(super) fn upgrade(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
 }
 
 pub(super) fn score(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name == "get_score" && !f.view && f.output == "Score" {
+        let migrate = ir.contract.functions.iter().find(|g| g.name == "migrate")?;
+        if migrate.public || migrate.view || migrate.output != "Score" {
+            return None;
+        }
+        return Some(format!(
+            "((({},{},{}),({},{},{})) : ScoreRead.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            quoted(&migrate.name),
+            pairs(&migrate.params),
+            body(&migrate.body)?
+        ));
+    }
     if f.name != "set_score" || f.view || f.output != "void" {
         return None;
     }

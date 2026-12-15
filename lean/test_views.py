@@ -297,6 +297,26 @@ example : {wrong_role} ≠ ManagerUpgrade.reviewed := by decide +kernel
             check(f"""import ScoreWrite
 example : {wrong_version} ≠ ScoreWrite.reviewed := by decide +kernel
 """)
+            default = bytes([5, 66, 132, 128, 128, 128, 16, 11, 66, 132, 128, 128, 128, 16, 81])
+            migrate = bytes([32, 0, 32, 1, 66, 4, 16, 23, 26, 16, 2])
+            select = bytes([16, 24, 5, 32, 3, 11, 11])
+            field = bytes([142, 240, 249, 217, 203, 174, 3, 16, 6, 34, 6])
+            for needle, pos, new, decoded in [
+                (default, 6, 32, "true"), (default, 14, 82, "true"),
+                (migrate, 5, 2, "true"), (migrate, 7, 32, "true"),
+                (select, 1, 26, "false"), (select, 4, 0, "true"), (field, 1, 241, "true")
+            ]:
+                reject_image(upgrade, needle, pos, new, decoded, "ScoreRead")
+            getter = subprocess.check_output(
+                [soro, "emit-lean", upgrade_source, "--checked-export", "get_score"], text=True)
+            for old, new in [(".points", ".level"), ("@set_score", "@get_score"),
+                             ('"value","1","u32"', '"value","2","u32"')]:
+                changed = getter.replace(old, new, 1)
+                self.assertNotEqual(changed, getter)
+                check(f"""import ScoreSource
+set_option synthInstance.maxSize 512
+example : {changed} ≠ ScoreRead.reviewed := by decide +kernel
+""")
 
             for needle, pos, new, decoded in [
                 (bytes([16, 68, 26, 32, 0, 32, 1, 32, 2, 16, 71]), 4, 2, "true"),
