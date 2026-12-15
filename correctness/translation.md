@@ -423,6 +423,25 @@ void without a host request. The logical entry records its argument scope
 and validates the signed amount range. The unused record fields and boxed
 amount are not unpacked by this WASM body.
 
+### Initialization with one manager
+
+`ManagerSeeds` checks the constructor that gives a single account the
+`manager` role. It resolves the private initializer and both seed callbacks
+by their indices in checked IR. After the existing-administrator check
+and write, the account fold runs the role fold. Both step through the
+decoded block and loop labels, read item zero, check its tag, execute the
+callback, increment the packed index and exit on the next comparison.
+The executor vector is empty, so its callback is unreachable.
+
+The host laws specify lengths and items for just the newly built vectors.
+The role callback reads the administrator from storage, including its
+missing and malformed paths. Its call target is the private grant body
+checked for `grant_role`, not the public authorization wrapper. The proof
+uses that body's rank, append, group, event and checked-addition proofs
+in the constructor's scope. The representation and range assumptions on
+the administrator, rank and group size apply on successful reads along
+that path.
+
 ### Initialization with empty role lists
 
 Leaderboard V1 supplies three empty vectors to the access-control

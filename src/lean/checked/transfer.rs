@@ -243,7 +243,7 @@ pub(super) fn seeds(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if init.public || init.view || init.output != "void" || !admin.indices.is_empty() {
         return None;
     }
-    Some(format!(
+    let entry = format!(
         "(⟨({},{},{}),({},{},{}),{},{},{},{}⟩ : RoleSeeds.Entry)",
         quoted(&f.name),
         pairs(&f.params),
@@ -255,6 +255,32 @@ pub(super) fn seeds(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
         quoted(&admin.key),
         quoted(&admin.ty),
         c.errors.get("AdminAlreadySet")?
+    );
+    if f.params.len() != 2 {
+        return Some(entry);
+    }
+    let helper = |name: &str, output: &str| {
+        let (j, g) = c
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == name)?;
+        if g.public || g.view || g.output != output {
+            return None;
+        }
+        Some(format!(
+            "({j},{},{},{})",
+            quoted(&g.name),
+            pairs(&g.params),
+            body(&g.body)?
+        ))
+    };
+    let index = c.functions.iter().position(|g| g.name == init.name)?;
+    Some(format!(
+        "(⟨{entry},{index},{},{},{}⟩ : ManagerSeeds.Entry)",
+        helper("$roles_seed_account", "Vec<Symbol>")?,
+        helper("$roles_seed_role", "Address")?,
+        c.errors.get("AdminNotSet")?
     ))
 }
 

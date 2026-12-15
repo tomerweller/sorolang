@@ -91,6 +91,9 @@ def selected(checked):
             entries["on_created"] = ("CreatedView", "@HOOK@")
         if "on_created" in entries or public & {"is_country_allowed", "is_country_restricted"}:
             entries["on_destroyed"] = ("DestroyedView", "@HOOK@")
+    if ("is_authorized" in entries or public & {"register_key", "get_trusted_issuer_claim_topics"} or
+            "get_compliance_address" in entries and not public & {"is_country_allowed", "is_country_restricted"}):
+        entries["__constructor"] = ("ManagerSeedsView", "@MANAGERSEEDS@")
     if any(name == "upgrade" for name, _, _ in checked["exports"]):
         entries["upgrade"] = ("ManagerView", "@UPGRADE@")
     if any(name == "set_score" and arity == 3 for name, _, arity in checked["exports"]):
@@ -160,8 +163,10 @@ def admin(soro, source, artifact, checked):
         + (" DestroyedView.table" if "on_destroyed" in exports else "")
         + (" ScoreView.table ScoreView.fields ScoreView.nested MigrationView.table"
            if "get_score" in exports and "__constructor" not in exports else "")
+        + (" ManagerSeedsView.table ManagerSeedsView.code"
+           if "ManagerSeedsView" in (v for v, _ in exports.values()) else "")
         + (" SeedsView.table SeedsView.code LegacyWriteView.table LegacyWriteView.fields"
-           " LegacyReadView.table" if "__constructor" in exports else ""),
+           " LegacyReadView.table" if "get_score" in exports and "__constructor" in exports else ""),
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
@@ -170,7 +175,7 @@ def admin(soro, source, artifact, checked):
                       "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
-                      "import ListedRuntime", "import SoroHost", model, *bodies, audit])
+                      "import ListedRuntime", "import SeedRuntime", "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -187,7 +192,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
                  "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime",
                  "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport", "RenewRequired",
-                 "EmptyHook", "ControllerWrite", "ListedRead", "ListedWrite", "ListedRuntime")
+                 "EmptyHook", "ControllerWrite", "ListedRead", "ListedWrite", "ListedRuntime",
+                 "SingletonSeeds", "ManagerSeeds", "SeedRuntime")
 
 
 def whole(soro, source, artifact):

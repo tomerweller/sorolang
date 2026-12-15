@@ -653,6 +653,19 @@ example : {code} ≠ CheckedMember.reviewed := by decide +kernel
                                (17, 1), (51, 1), (53, 26)]:
                 reject_image(inline.read_bytes(), probe, pos, value, "true", "ListedRead", "4")
             policy = Path("examples/openzeppelin/confidential/allowlist_policy.soro")
+            seed = bytes([16, 32, 33, 6, 32, 7])
+            for pos, value in [(-157, 32), (-57, 7), (-27, 0), (-19, 11), (-11, 204),
+                               (1, 33), (7, 129), (16, 1), (58, 0), (142, 0), (160, 11),
+                               (178, 32), (189, 125), (224, 1), (243, 204), (266, 45)]:
+                reject_image(inline.read_bytes(), seed, pos, value, "true", "ManagerSeeds", "9 10 11")
+            constructor = subprocess.check_output(
+                [soro, "emit-lean", policy, "--checked-export", "__constructor"], text=True)
+            for old in ["'manager'", "$roles_seed_role", "@$roles_grant", "AdminNotSet"]:
+                altered = constructor.replace(old, "other")
+                self.assertNotEqual(constructor, altered)
+                check(f"""import ManagerSeeds
+example : {altered} ≠ ManagerSeeds.reviewed 9 10 11 := by decide +kernel
+""")
             guard = bytes([16, 58, 34, 2, 66, 1, 16, 7, 80])
             for mode, index, label, mutations in [
                 ("true", 0, b"user_allowed", [(-131, 1), (-103, 4), (-12, 31), (8, 167), (14, 23)]),
