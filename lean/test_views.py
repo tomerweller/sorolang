@@ -265,7 +265,7 @@ example : CheckedRank.checked (m := Option) none (some (-1)) = none := rfl
 example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
 """)
 
-            def reject_image(original, needle, pos, new, decoded, image="RankImage"):
+            def reject_image(original, needle, pos, new, decoded, image="RankImage", args=""):
                 self.assertEqual(original.count(needle), 1)
                 damaged = bytearray(original)
                 offset = original.index(needle) + pos
@@ -280,7 +280,7 @@ example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
                 check(f"""import {image}
 set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000
-def candidate := {image}.decode {list(damaged)} {list(spec)}
+def candidate := {image}.decode {args} {list(damaged)} {list(spec)}
 example : candidate.isSome = {decoded} := by decide +kernel
 example : candidate.any {image}.accepts = false := by decide +kernel
 """)
@@ -297,6 +297,25 @@ example : candidate.any {image}.accepts = false := by decide +kernel
             self.assertNotEqual(controller, altered)
             check(f"""import RenewRequired
 example : {altered} ≠ RenewRequired.reviewed "controllers" := by decide +kernel
+""")
+            gate = bytes([16, 63, 34, 3, 66, 2, 82, 69])
+            for pos, value in [(1, 62), (6, 81), (36, 1), (57, 0), (59, 2), (61, 2)]:
+                reject_image(data, gate, pos, value, "true", "ControllerWrite", "none")
+            country = Path("examples/openzeppelin/rwa/compliance_country_allow.soro")
+            country_file = root / "country.wasm"
+            subprocess.run([soro, "build", country, "--protocol", "30", "--out", country_file], check=True)
+            country_bytes = country_file.read_bytes()
+            reject_image(country_bytes, bytes([16, 57, 34, 3, 66, 2, 82, 69]), 43, 38,
+                         "true", "ControllerWrite", "(some 13)")
+            reject_image(country_bytes, bytes([16, 6, 32, 0, 16, 79, 32, 1, 66, 1, 16, 7, 26, 66, 2]),
+                         7, 0, "true", "ControllerWrite", "(some 13)")
+            writer = subprocess.check_output(
+                [soro, "emit-lean", country, "--checked-export", "set_compliance_address"], text=True)
+            for old in ['"auth"', '"$countries_controllers"']:
+                altered = writer.replace(old, '"other"')
+                self.assertNotEqual(writer, altered)
+                check(f"""import ControllerWrite
+example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
 """)
             hooks = Path("examples/openzeppelin/rwa/compliance_transfer_allow.soro")
             hook_file = root / "hooks.wasm"

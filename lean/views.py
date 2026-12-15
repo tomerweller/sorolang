@@ -81,6 +81,7 @@ def selected(checked):
     if {"name", "get_compliance_address"} <= public:
         entries["name"] = ("LiteralView", "@LITERAL@")
         entries["get_compliance_address"] = ("ControllerView", "@CONTROLLER@")
+        entries["set_compliance_address"] = ("ControllerWriteView", "@WRITE_CONTROLLER@")
         if public & {"is_user_allowed", "get_time_transfer_limits"}:
             entries["on_created"] = ("CreatedView", "@HOOK@")
         if "on_created" in entries or public & {"is_country_allowed", "is_country_restricted"}:
@@ -118,9 +119,10 @@ def admin(soro, source, artifact, checked):
             bodies.append(only_admin(model, namespace, entries))
         if marker:
             template = template.replace(marker, entries[name])
-        if view == "ControllerView":
-            imported = '"$countries_controllers"' in entries[name]
+        if view in ("ControllerView", "ControllerWriteView"):
+            imported = '"$countries_controllers"' in entries["get_compliance_address"]
             template = (template.replace("@SLOT@", "$countries_controllers" if imported else "controllers")
+                        .replace("@AUX@", ",f_ₘcountries_set_controller" if imported else "")
                         .replace("@FIELD@", "ₘcountries_controllers" if imported else "controllers"))
         bodies.append(template)
     public = [f"({list(name.encode())},{index},{arity})"
@@ -139,7 +141,8 @@ def admin(soro, source, artifact, checked):
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
-        + (" ControllerView.table ControllerView.code" if "get_compliance_address" in exports else "")
+        + (" ControllerView.table ControllerView.code ControllerWriteView.table ControllerWriteView.code"
+           if "get_compliance_address" in exports else "")
         + (" CreatedView.table" if "on_created" in exports else "")
         + (" DestroyedView.table" if "on_destroyed" in exports else "")
         + (" ScoreView.table ScoreView.fields ScoreView.nested MigrationView.table"
@@ -153,7 +156,7 @@ def admin(soro, source, artifact, checked):
                       "import SetterImage", "import RenounceImage", "import CheckedTransfer",
                       "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
-                      "import LiteralExport", "import RenewRequired", "import EmptyHook",
+                      "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import SoroHost", model, *bodies, audit])
 
 
@@ -171,7 +174,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
                  "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime",
                  "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport", "RenewRequired",
-                 "EmptyHook")
+                 "EmptyHook", "ControllerWrite")
 
 
 def whole(soro, source, artifact):

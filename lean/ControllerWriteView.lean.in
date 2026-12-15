@@ -1,0 +1,120 @@
+namespace ControllerWriteView
+open Soro @MODEL@ ControllerWrite WasmExecution
+open AdminView (wasm metadata)
+open RevokeView (After)
+open RenounceView (bindEq)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+set_option synthInstance.maxSize 512
+def entry : Entry := @WRITE_CONTROLLER@
+def index := entry.helper.map Prod.fst
+theorem table : entry = reviewed index := by decide +kernel
+theorem code : errorCode .err_AdminNotSet = 2001 := rfl
+def image := decode index wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a b c : Address) : SoroM Unit := modify fun s => {s with
+  entry := "set_compliance_address", scope := [.text "Address" a,.text "Address" b,.text "Address" c],
+  pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def save (a b : Address) : SoroM Unit := do
+  storageWrite (Location.mk 1 "Compliance" [.text "Address" a]) (some (.text "Address" b))
+  modify fun s => {s with s_@FIELD@ := fun k => if k == a then some b else s.s_@FIELD@ k}
+def auth (x : Address) : SoroM Unit := do authorize x false (← get).scope
+def read := AdminView.source.read 2 "#Admin"
+def action (a b c : Address) : SoroM Unit := do
+  enter a b c
+  if entry = reviewed index then
+    let some x ← read | throw (.contract .err_AdminNotSet)
+    auth x
+    save a b
+  else throw .decode
+theorem agrees (a b c : Address) : action a b c = entry_set_compliance_address a b c := by
+  simp [action,enter,table,read,AdminView.source,auth,save,entry_set_compliance_address,
+    f_set_compliance_address,f_get_admin@AUX@]
+  apply congrArg (Bind.bind _)
+  funext _
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> rfl
+
+abbrev Gate := Runtime SoroM (Option Address)
+def getter (g : Gate) := play g (ExportSlice.execute wasm AdminView.name metadata []) none
+theorem getter_eq (g : Gate) (addr : Address → Nat)
+    (cg : CheckedView.Laws AdminView.source g addr 2 "Admin") :
+    getter g = (do let v ← read; pure ((v.map addr).getD 2)) := by
+  rw [getter,CheckedView.decoded _ _ _ _ _ _ AdminView.image]
+  simp only [CheckedView.requests,AdminView.key,play,cg.newVec,cg.append,cg.has,pure_bind,bind_assoc,read]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v with
+  | none => rfl
+  | some x => simp [play,cg.get,cg.tag]
+
+def run (h : CheckedRole.Host SoroM) (g : Gate) (a b c : Address) (x y z : Nat) : SoroM Nat := do
+  enter a b c
+  match image with
+  | none => h.invalid
+  | some i => play (calls i h (getter g)) (frame i i.main 44 [x,y,z]) (.probe,CountImage.initial i.base)
+theorem composed (h : CheckedRole.Host SoroM) (g : Gate) (addr : Address → Nat)
+    (a b c : Address) (name vec : Nat) (pre : State)
+    (cg : CheckedView.Laws AdminView.source g addr 2 "Admin")
+    (laws : ∀ i, image = some i → Laws h (addr a) (addr b) name vec i.base.ptr (save a b))
+    (missing : ∀ mem, h.call MemberFrames.fail [MemberFrames.errorWord 2001] (.probe,mem) =
+      throw (.contract .err_AdminNotSet))
+    (authorized : After (enter a b c) pre fun _ t => After read t fun v _ =>
+      ∀ x, v = some x → ∀ mem, h.call CheckedAdmin.auth [addr x] (.probe,mem) =
+        (do auth x; pure (2,.probe,mem))) :
+    (ExceptT.run (run h g a b c (addr a) (addr b) (addr c))).run pre =
+      (ExceptT.run (do entry_set_compliance_address a b c; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,main,aux⟩ := sound ok _ _ _ (cg.tag a) (cg.tag b) (cg.tag c)
+    rw [← agrees]
+    simp only [run,dec,action,table,↓reduceIte,bind_assoc]
+    apply bindEq
+    intro u t ht
+    let mem := CountImage.initial i.base
+    have start : (calls i h (getter g)).call admin [] (.probe,mem) =
+        (do let v ← read; pure ((v.map addr).getD 2,.probe,mem)) := by
+      simp [calls,getter_eq g addr cg]
+    rw [main,requests,play,start]
+    simp only [bind_assoc,pure_bind]
+    apply bindEq
+    intro v _ hv
+    cases v with
+    | none =>
+      have failed : (calls i h (getter g)).call MemberFrames.fail [MemberFrames.errorWord 2001]
+          (.probe,mem) = throw (.contract .err_AdminNotSet) := missing mem
+      simp only [Option.map_none,Option.getD_none,↓reduceIte,TransferBranches.abort,play,failed]
+      rfl
+    | some x =>
+      have ne : addr x ≠ 2 := by
+        intro eq
+        have tag := cg.tag x
+        rw [eq] at tag
+        contradiction
+      have granted : (calls i h (getter g)).call CheckedAdmin.auth [addr x] (.probe,mem) =
+          (do auth x; pure (2,.probe,mem)) := authorized u t ht _ _ hv x rfl mem
+      simp only [Option.map_some,Option.getD_some,ne,↓reduceIte,play,granted,bind_assoc,pure_bind]
+      unfold mem
+      rw [suffix_eq (getter g) (laws i dec) ready aux]
+
+theorem finishes (a b c : Nat) (ha : a &&& 255 = 77) (hb : b &&& 255 = 77) (hc : c &&& 255 = 77) :
+    RankFrames.Ends (ExportSlice.execute wasm AdminView.name metadata []) ∧
+    ∃ i, image = some i ∧ CheckedRole.Valid i.base.helper ∧
+      RankFrames.Ends (frame i i.main 44 [a,b,c]) ∧
+      ∀ j body, i.extra = some (j,body) → RankFrames.Ends (frame i body 12 [a,b]) := by
+  refine ⟨AdminView.finishes,?_⟩
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,main,aux⟩ := sound ok a b c ha hb hc
+    refine ⟨i,rfl,ready.1,main.symm ▸ ends i a b,?_⟩
+    intro j body h
+    rw [aux j body h]
+    exact done _ _ _
+end ControllerWriteView

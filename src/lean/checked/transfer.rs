@@ -73,6 +73,49 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
 }
 
 pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name == "set_compliance_address" && !f.view && f.output == "void" {
+        let c = &ir.contract;
+        let (aux, slot) = match f.body.last()?.op.as_str() {
+            "write" => ("none".to_owned(), f.body.last()?.name.as_str()),
+            "do" => {
+                let (index, helper) = c
+                    .functions
+                    .iter()
+                    .enumerate()
+                    .find(|(_, g)| g.name == "$countries_set_controller")?;
+                if helper.public || helper.view || helper.output != "void" {
+                    return None;
+                }
+                let [write] = helper.body.as_slice() else {
+                    return None;
+                };
+                (
+                    format!(
+                        "some ({index},{},{},{})",
+                        quoted(&helper.name),
+                        pairs(&helper.params),
+                        body(&helper.body)?
+                    ),
+                    write.name.as_str(),
+                )
+            }
+            _ => return None,
+        };
+        let cell = c.storage.get(slot)?;
+        if cell.indices != ["Address"] || cell.ty != "Address" {
+            return None;
+        }
+        return Some(format!(
+            "(⟨({},{},{}),{},{},{},{}⟩ : ControllerWrite.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            aux,
+            cell.class,
+            quoted(&cell.key),
+            c.errors.get("AdminNotSet")?
+        ));
+    }
     if f.name != "get_compliance_address" || f.output != "Address" {
         return None;
     }

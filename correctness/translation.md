@@ -377,6 +377,18 @@ that scratch writes preserve the `Compliance` literal between requests.
 The source table distinguishes local storage from imported country
 policy storage. Both implementations use the same host laws.
 
+`set_compliance_address` runs the decoded `get_admin` body without
+replacing the setter’s authorization scope. A missing administrator
+raises `AdminNotSet` (2001). On a hit, authorization of the returned
+administrator must succeed before the persistent write. The third
+address is part of the scope, not the principal. The two country
+modules call a private setter; the checked function index selects its
+actual two-argument body. The other five modules write inline. Both
+paths execute the pair helper against the decoded `Compliance` bytes.
+The host laws cover the getter, authorization, symbol and vector
+creation, and storage write. Scratch memory after the private setter
+is unobserved: its caller only drops the result and returns void.
+
 ### Empty account hooks
 
 The empty-body proof applies to `on_created` and `on_destroyed` in the
