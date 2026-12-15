@@ -421,7 +421,9 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                                  (28, 2), (46, 144), (53, 1), (62, 1)]:
                     reject_image(preset_bytes, mark, pos, new, "true", "PresetMark", str(index))
                 for pos in (10, 39):
-                    reject_image(preset_bytes, mark, pos, 152, "false", "PresetMark", str(index))
+                    # Bit 4 of the fifth LEB byte is bit 32 of the packed pointer.
+                    moved = preset_bytes[preset_bytes.index(mark) + pos] ^ 0x10
+                    reject_image(preset_bytes, mark, pos, moved, "false", "PresetMark", str(index))
                 checked_mark = subprocess.check_output(
                     [soro, "emit-lean", preset, "--checked-export", "mark_preset_completed"], text=True)
                 for old, new in [("PresetCompleted", "Other"), ("'manager'", "'executor'"),
