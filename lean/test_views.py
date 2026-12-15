@@ -265,6 +265,26 @@ example : candidate.isSome = {decoded} := by decide +kernel
 example : candidate.any {image}.accepts = false := by decide +kernel
 """)
 
+            upgrade_source = Path("examples/openzeppelin/upgradeable/lazy_v2.soro")
+            upgrade_file = root / "upgrade.wasm"
+            subprocess.run([soro, "build", upgrade_source, "--protocol", "30",
+                            "--out", upgrade_file], check=True)
+            upgrade = upgrade_file.read_bytes()
+            # A different role, sibling target, membership branch, principal
+            # or hash breaks the proof even though the ABI remains unchanged.
+            gate_call = bytes([142, 238, 170, 214, 185, 182, 202, 1, 16, 27, 66, 2, 82, 69])
+            change = bytes([32, 1, 16, 9, 26, 32, 0, 16, 10, 26])
+            for needle, pos, new in [(gate_call, 1, 239), (gate_call, 9, 32),
+                                     (gate_call, 12, 81), (change, 1, 0), (change, 6, 1)]:
+                reject_image(upgrade, needle, pos, new, "true", "ManagerUpgrade")
+            entry_upgrade = subprocess.check_output(
+                [soro, "emit-lean", upgrade_source, "--checked-export", "upgrade"], text=True)
+            wrong_role = entry_upgrade.replace("'manager'", "'minter'")
+            self.assertNotEqual(wrong_role, entry_upgrade)
+            check(f"""import ManagerUpgrade
+example : {wrong_role} ≠ ManagerUpgrade.reviewed := by decide +kernel
+""")
+
             for needle, pos, new, decoded in [
                 (bytes([16, 68, 26, 32, 0, 32, 1, 32, 2, 16, 71]), 4, 2, "true"),
                 (bytes([16, 62, 66, 2, 82, 69, 4, 64, 32, 0, 32, 1, 32, 2, 16, 70]), 4, 81, "true"),

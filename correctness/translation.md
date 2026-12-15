@@ -336,6 +336,21 @@ to overflow after typed count decoding; authorization retains its own traps.
 These selected-export proofs do not validate unrelated exports or derive
 the complete module metadata from checked IR.
 
+### Manager-authorized upgrades
+
+When the checked public directory also includes `upgrade`, the shared
+replay checks the `Bytes32` and operator arguments, the literal `manager`
+role, and the actual local call to `has_role`. `ManagerView.nested` executes
+that reader without replacing the outer authorization scope. Missing rank
+returns `UnauthorizedRole` before authentication. With a rank, the operator
+must authenticate before the original hash is passed to `upgradeCode`.
+The proof compares attempted state, including renewal on the rank path.
+
+`ManagerView.composed` assumes a valid 32-byte hash, the decoded rank
+reader's host laws and a `u32` rank on successful reads. `ManagerUpgrade.Laws`
+relates hash length, failure, authorization and upgrade imports to their
+logical effects. Installation does not prove properties of the new code.
+
 ### Changing a role's administrator
 
 `SetterView.composed` discharges that obligation for `set_role_admin`.

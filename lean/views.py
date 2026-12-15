@@ -75,16 +75,24 @@ def only_admin(model, namespace, entries):
     return body
 
 
+def selected(checked):
+    entries = EXPORTS.copy()
+    if any(name == "upgrade" for name, _, _ in checked["exports"]):
+        entries["upgrade"] = ("ManagerView", "@UPGRADE@")
+    return entries
+
+
 def admin(soro, source, artifact, checked):
     model = execution.shared(soro, source)
     namespace = re.search(r"^namespace (Soro_\w+)$", model, re.MULTILINE)[1]
     bodies = []
+    exports = selected(checked)
     entries = {
         name: subprocess.check_output([soro, "emit-lean", source, "--checked-export", name],
                                       text=True)
-        for name in EXPORTS
+        for name in exports
     }
-    for name, (view, marker) in EXPORTS.items():
+    for name, (view, marker) in exports.items():
         template = Path(f"lean/{view}.lean.in").read_text().replace("@MODEL@", namespace)
         if name == "set_role_admin":
             bodies.append(only_admin(model, namespace, entries))
@@ -99,19 +107,21 @@ def admin(soro, source, artifact, checked):
                  .replace("@PUBLIC@", "[" + ",".join(public) + "]"))
 
     def claims(theorem):
-        return " ".join(f"{view}.{theorem}" for view, _ in EXPORTS.values())
+        return " ".join(f"{view}.{theorem}" for view, _ in exports.values())
 
     audit = evidence.Evidence(
         admin, claims("finishes") + " AdminView.interfaceBound WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
         " OnlyAdmin.transferCaller OnlyAdmin.transferTTL",
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
-         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code",
+        " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
+        + (" ManagerView.error ManagerView.table" if "upgrade" in exports else ""),
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
                       "import SetterImage", "import RenounceImage", "import CheckedTransfer",
-                      "import CheckedAccept", "import GrantAgreement", "import SoroHost", model, *bodies, audit])
+                      "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
+                      "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -128,7 +138,8 @@ def prepare(soro, root):
                  "CheckedTransfer", "RequiredRead", "AcceptFrames", "AcceptImage", "CheckedAccept",
                  "RemovalEffects", "RemovalMove", "RemovalErase", "RemovalFrames", "RemovalCallers",
                  "RemovalImage", "CheckedRemoval", "RemovalRuntime", "RemovalAgreement", "RemovalGate",
-                 "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement"):
+                 "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
+                 "ManagerUpgrade"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())
@@ -150,8 +161,10 @@ def replay(soro, source, env, supplied=None):
                        text=True, env=env, check=True)
         if data != artifact:
             raise ValueError("supplied bytes differ from the original build")
-        print(f"{source}: {' '.join(EXPORTS)}; "
+        exports = selected(checked)
+        print(f"{source}: {' '.join(exports)}; "
               f"{len(data)} bytes {sha256(data).hexdigest()}", flush=True)
+        return len(exports)
 
 
 def main():
@@ -171,9 +184,8 @@ def main():
         if args.source:
             replay(args.soro, args.source, env, args.artifact)
             return
-        for source in paths:
-            replay(args.soro, Path(source), env)
-    print(f"{len(paths)*len(EXPORTS)} individual exports in {len(paths)} modules; "
+        count = sum(replay(args.soro, Path(source), env) for source in paths)
+    print(f"{count} individual exports in {len(paths)} modules; "
           "no whole-contract credit")
 
 

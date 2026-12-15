@@ -55,6 +55,19 @@ fn pairs(xs: &[(String, String)]) -> String {
     format!("[{}]", rows.join(","))
 }
 
+pub(super) fn upgrade(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name != "upgrade" || f.view || f.output != "void" {
+        return None;
+    }
+    Some(format!(
+        "(⟨({},{},{}),{}⟩ : ManagerUpgrade.Entry)",
+        quoted(&f.name),
+        pairs(&f.params),
+        body(&f.body)?,
+        ir.contract.errors.get("UnauthorizedRole")?
+    ))
+}
+
 pub(super) fn accept(ir: &Typed, name: &str, stmts: &[Stmt]) -> Option<String> {
     let c = &ir.contract;
     let admin = c.storage.get("$roles_chief")?;
