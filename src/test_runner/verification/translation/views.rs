@@ -79,7 +79,7 @@ pub(super) fn semantics(ir: &Typed) -> String {
     let extra: &[&str] = match family(ir) {
         Family::Current => &[],
         Family::Legacy => &libraries!["WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore"],
-        Family::Policy => &libraries![
+        Family::Policy | Family::Auditor => &libraries![
             "WasmFrames",
             "EmptySeeds",
             "RoleSeeds",
@@ -91,7 +91,23 @@ pub(super) fn semantics(ir: &Typed) -> String {
             "SeedRuntime"
         ],
     };
-    for source in sources.into_iter().chain(extra.iter().copied()) {
+    let keys: &[&str] = if matches!(family(ir), Family::Auditor) {
+        &libraries![
+            "RenewRequired",
+            "FixedRead",
+            "FixedRuntime",
+            "WideCompare",
+            "PointGuards",
+            "PointBody",
+            "PointRuntime",
+            "PointSource",
+            "KeyUpdate",
+            "KeyRuntime"
+        ]
+    } else {
+        &[]
+    };
+    for source in sources.into_iter().chain(extra.iter().chain(keys).copied()) {
         for line in source.lines().filter(|l| !l.starts_with("import ")) {
             writeln!(out, "{line}").unwrap();
         }
@@ -147,16 +163,26 @@ const POLICY: &[View] = &[
     ("disallow", "DisallowView", "CHANGE", WRITE),
     view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
 ];
+const KEY_UPDATE: &str = include_str!("../../../../lean/KeyView.lean.in");
+const AUDITOR: &[View] = &[
+    view!("get_key", "FixedView", "FIXED"),
+    ("register_key", "RegisterView", "REGISTER", KEY_UPDATE),
+    ("rotate_key", "RotateView", "ROTATE", KEY_UPDATE),
+    view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
+];
 
 enum Family {
     Current,
     Legacy,
     Policy,
+    Auditor,
 }
 
 fn family(ir: &Typed) -> Family {
     let public = ir.contract.functions.iter().filter(|f| f.public);
-    if public.clone().any(|f| f.name == "is_authorized") {
+    if public.clone().any(|f| f.name == "register_key") {
+        Family::Auditor
+    } else if public.clone().any(|f| f.name == "is_authorized") {
         Family::Policy
     } else if public
         .clone()
@@ -173,6 +199,7 @@ fn registry(ir: &Typed) -> impl Iterator<Item = &'static View> + Clone + use<> {
         Family::Current => CURRENT,
         Family::Legacy => LEGACY,
         Family::Policy => POLICY,
+        Family::Auditor => AUDITOR,
     })
 }
 
@@ -199,6 +226,24 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     for &(name, proof, key, template) in registry(ir) {
         let entry = checked::export(ir, name).map_err(err)?;
         let mut body = template.to_owned();
+        if key == "REGISTER" {
+            let point = include_str!("../../../../lean/PointView.lean.in")
+                .replace("@REGISTER@", &entry)
+                .replace("@ROTATE@", &checked::export(ir, "rotate_key").map_err(err)?);
+            writeln!(out, "{point}").unwrap();
+            for theorem in ["table", "codes", "finishes", "agrees", "composed"] {
+                claims.push(format!("``PointView.{theorem}"));
+            }
+            claims.push("``PointRuntime.assembled".to_owned());
+        }
+        if matches!(key, "REGISTER" | "ROTATE") {
+            body = body
+                .replace("@VIEW@", proof)
+                .replace("@FN@", name)
+                .replace("@ROT@", &(key == "ROTATE").to_string())
+                .replace("@ENTRY@", name.trim_end_matches("_key"));
+            claims.push(format!("``{proof}.codes"));
+        }
         if key == "MANAGERSEEDS" {
             body = body.replace("@COMPANION@", "");
         }

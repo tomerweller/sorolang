@@ -107,7 +107,10 @@ The protocol-30 certificates for `openzeppelin/upgradeable/lazy_v1` and
 manager-authorized upgrade, and both score operations. V1 also includes
 the constructor. `openzeppelin/confidential/allowlist_policy` combines the
 same 13 access-control proofs with `allowed`, `is_authorized`, `allow`,
-`disallow` and the singleton manager constructor. Each module's proofs
+`disallow` and the singleton manager constructor. The 17 exports of
+`openzeppelin/confidential/auditor` combine those 13 shared proofs with
+the singleton manager constructor, `get_key`, `register_key` and
+`rotate_key`. Each module's proofs
 use the same embedded bytes and metadata.
 `CompleteViews.exhaustive` checks that the decoded public function names
 and the proof registry cover each other. `AdminView.interfaceBound` binds
