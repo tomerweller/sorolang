@@ -55,6 +55,23 @@ fn pairs(xs: &[(String, String)]) -> String {
     format!("[{}]", rows.join(","))
 }
 
+pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if !f.body.is_empty() || f.view || f.output != "void" {
+        return None;
+    }
+    let [(.., record), (_, amount), (_, token)] = f.params.as_slice() else {
+        return None;
+    };
+    Some(format!(
+        "(⟨{},[{},{},{}],{}⟩ : EmptyHook.Entry)",
+        quoted(&f.name),
+        quoted(record),
+        quoted(amount),
+        quoted(token),
+        pairs(ir.contract.records.get(record)?)
+    ))
+}
+
 pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if f.name != "get_compliance_address" || f.output != "Address" {
         return None;

@@ -377,6 +377,17 @@ that scratch writes preserve the `Compliance` literal between requests.
 The source table distinguishes local storage from imported country
 policy storage. Both implementations use the same host laws.
 
+### Empty account hooks
+
+The empty-body proof applies to `on_created` and `on_destroyed` in the
+transfer allow-list and time-limit modules, and to `on_destroyed` in both
+country modules. The checked projection requires an empty body and fixes
+the account snapshot fields and argument types. The decoded entry checks
+the map, small or boxed signed amount, and address tags before returning
+void without a host request. The logical entry records its argument scope
+and validates the signed amount range. The unused record fields and boxed
+amount are not unpacked by this WASM body.
+
 ### Initialization with empty role lists
 
 Leaderboard V1 supplies three empty vectors to the access-control

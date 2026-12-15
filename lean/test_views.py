@@ -298,6 +298,24 @@ example : candidate.any {image}.accepts = false := by decide +kernel
             check(f"""import RenewRequired
 example : {altered} ≠ RenewRequired.reviewed "controllers" := by decide +kernel
 """)
+            hooks = Path("examples/openzeppelin/rwa/compliance_transfer_allow.soro")
+            hook_file = root / "hooks.wasm"
+            subprocess.run([soro, "build", hooks, "--protocol", "30", "--out", hook_file], check=True)
+            hook_bytes = hook_file.read_bytes()
+            wide = bytes([32, 1, 66, 255, 1, 131, 34, 3, 66, 11, 82, 32, 3, 66, 197, 0, 82])
+            at = hook_bytes.index(wide)
+            for pos, value in [(-7, 205), (9, 10), (14, 196), (29, 204), (37, 4)]:
+                changed = bytearray(hook_bytes)
+                self.assertNotEqual(changed[at + pos], value)
+                changed[at + pos] = value
+                check(f"""import EmptyHook
+set_option maxRecDepth 65536
+example : (ExportSlice.read "on_created".toUTF8.toList {list(views.metadata(hook_bytes))}
+    {list(changed)}).any EmptyHook.accepts = false := by decide +kernel
+""")
+            with self.assertRaises(subprocess.CalledProcessError):
+                subprocess.check_output([soro, "emit-lean", source, "--checked-export", "on_created"],
+                                        stderr=subprocess.PIPE)
             upgrade_source = Path("examples/openzeppelin/upgradeable/lazy_v2.soro")
             upgrade_file = root / "upgrade.wasm"
             subprocess.run([soro, "build", upgrade_source, "--protocol", "30",
