@@ -94,7 +94,12 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
             c.errors.get("UnauthorizedRole")?
         ));
     }
-    if !matches!(f.name.as_str(), "allowed" | "is_authorized") || f.view || f.output != "bool" {
+    if !matches!(
+        f.name.as_str(),
+        "allowed" | "is_authorized" | "is_user_allowed"
+    ) || f.view
+        || f.output != "bool"
+    {
         return None;
     }
     let entry = format!(
@@ -116,11 +121,16 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
         return None;
     };
     let cell = ir.contract.storage.get(&extend.name)?;
+    let indices: &[&str] = if f.name == "is_user_allowed" {
+        &["Address", "Address"]
+    } else {
+        &["Address"]
+    };
     if helper.public
         || helper.view
         || helper.output != "bool"
         || cell.ty != "Unit"
-        || cell.indices != ["Address"]
+        || cell.indices != indices
     {
         return None;
     }

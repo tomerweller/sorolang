@@ -414,6 +414,25 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
             hook_file = root / "hooks.wasm"
             subprocess.run([soro, "build", hooks, "--protocol", "30", "--out", hook_file], check=True)
             hook_bytes = hook_file.read_bytes()
+            # The probe and renewal must independently rebuild [AllowedUser, token, user].
+            probe = bytes([32, 1, 16, 9, 34, 2, 66, 1, 16, 5, 167, 4, 126])
+            renewal = bytes([32, 1, 16, 9, 66, 1, 66, 132, 128, 128, 128, 128, 176, 233, 3])
+            for pattern, edits in [
+                (probe, [(-3, 1), (1, 0), (7, 2), (10, 80), (16, 0), (18, 28), (21, 1)]),
+                (renewal, [(1, 0), (5, 2), (12, 177), (21, 161), (28, 0)]),
+            ]:
+                for pos, new in edits:
+                    reject_image(hook_bytes, pattern, pos, new, "true", "ScopedRead", "3")
+            reject_image(hook_bytes, b"AllowedUser", 0, ord("X"), "false", "ScopedRead", "3")
+            scoped = subprocess.check_output(
+                [soro, "emit-lean", hooks, "--checked-export", "is_user_allowed"], text=True)
+            for old, new in [("501120", "501121"), ('"value","user"', '"value","token"'),
+                             ("AllowedUser", "Allowed"), ("@renew", "@other")]:
+                wrong = scoped.replace(old, new)
+                self.assertNotEqual(wrong, scoped)
+                check(f"""import ScopedRead
+example : {wrong} ≠ ScopedRead.reviewed 3 := by decide +kernel
+""")
             wide = bytes([32, 1, 66, 255, 1, 131, 34, 3, 66, 11, 82, 32, 3, 66, 197, 0, 82])
             at = hook_bytes.index(wide)
             for pos, value in [(-7, 205), (9, 10), (14, 196), (29, 204), (37, 4)]:

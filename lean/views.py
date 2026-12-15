@@ -78,6 +78,8 @@ def only_admin(model, namespace, entries):
 def selected(checked):
     entries = EXPORTS.copy()
     public = {name for name, _, _ in checked["exports"]}
+    if {"is_user_allowed", "batch_allow_users"} <= public:
+        entries["is_user_allowed"] = ("ScopedView", "@SCOPED@")
     if {"get_key", "register_key", "rotate_key"} <= public:
         entries["get_key"] = ("FixedView", "@FIXED@")
         entries["register_key"] = ("RegisterView", "@REGISTER@")
@@ -172,6 +174,7 @@ def admin(soro, source, artifact, checked):
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
+        + (" ScopedView.table" if "is_user_allowed" in exports else "")
         + (" FixedView.table FixedView.code PointView.table PointView.codes PointView.agrees"
            " PointRuntime.assembled RegisterView.codes RotateView.codes" if "get_key" in exports else "")
         + (" ControllerView.table ControllerView.code ControllerWriteView.table ControllerWriteView.code"
@@ -196,7 +199,7 @@ def admin(soro, source, artifact, checked):
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
-                      "import KeyRuntime", "import SoroHost", model, *bodies, audit])
+                      "import KeyRuntime", "import ScopedRead", "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -216,7 +219,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "EmptyHook", "ControllerWrite", "ListedRead", "ListedWrite", "ListedRuntime",
                  "SingletonSeeds", "ManagerSeeds", "SeedRuntime", "FixedRead", "FixedRuntime",
                  "WideCompare", "PointGuards", "PointBody", "PointRuntime", "PointSource",
-                 "KeyUpdate", "KeyRuntime")
+                 "KeyUpdate", "KeyRuntime", "ScopedRead")
 
 
 def whole(soro, source, artifact):

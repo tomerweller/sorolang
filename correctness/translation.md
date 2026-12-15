@@ -408,6 +408,14 @@ program. The host laws relate the memory slice to a vector handle, the
 presence result to the storage observation and the extension to the
 logical lease operation. Neither caller reads memory after its final call.
 
+`ScopedView` covers `is_user_allowed` in `compliance_transfer_allow`.
+Both address tags are checked. The probe and the private renewal each
+construct `[AllowedUser, token, user]` using the decoded symbol literal
+and three ordered vector pushes. The literal must lie below live key
+scratch buffers. The host laws identify each intermediate handle, the
+presence observation and the successful branch's lease extension. A miss
+returns false without invoking the renewal.
+
 The `allow` and `disallow` proofs check the private `authorize` body
 and its call to the decoded `has_role` export with the `manager` symbol.
 Only successfully read ranks must fit `u32`. A missing role raises
