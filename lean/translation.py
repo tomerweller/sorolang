@@ -77,10 +77,15 @@ def check(source):
             correspondence = "ArithmeticArtifact.agrees"
             composed = "ArithmeticArtifact.composed"
         if source == Path("examples/events/events.soro"):
-            execution.event(SORO, source, artifact)
+            execution.increment(SORO, source, artifact)
             decoded = "EventAgreement.transfer (conditional host laws)"
             correspondence = "EventSource.agrees"
             composed = "EventArtifact.composed"
+        if source == Path("examples/errors/errors.soro"):
+            execution.increment(SORO, source, artifact)
+            decoded = "WasmLimit.agreement (conditional host laws)"
+            correspondence = "LimitAgreement.agrees"
+            composed = "LimitArtifact.transfer"
         if source == Path("examples/simple_account/simple_account.soro"):
             composition.account(SORO, source, artifact)
             decoded = "AccountAgreement.constructor + authenticate (conditional host laws)"

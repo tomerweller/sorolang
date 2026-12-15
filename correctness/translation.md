@@ -303,6 +303,14 @@ Intermediate vector handles are abstract. The result compares the
 uncommitted state and trace, including any attempted writes on failure,
 under the same rollback convention as Counter.
 
+The `--errors` option checks the limited counter. Here the increment
+leaves its tagged result on the stack for comparison with the limit.
+`WasmLimit` proves that a sum above five requests a contract error before
+any write. The host law maps this request to `LimitReached` (code 1).
+Arithmetic overflow traps earlier. The projected table records the
+comparison operands and resolved error code; the metadata check also
+binds that code to its exported name.
+
 ### Composing a write, a loop and local calls
 
 Run `python3 lean/composition.py` after building `soro`. This is also

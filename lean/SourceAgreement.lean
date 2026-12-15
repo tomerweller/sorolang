@@ -31,6 +31,7 @@ def host : CheckedSource.Host SoroM where
     modify fun s => {s with s_count := some x}
   renew := renewInstance
   emit _ _ := throw .decode
+  reject _ := throw .decode
   checked := checked 32 false
   trap := throw .trap
   invalid := throw .decode
@@ -80,6 +81,7 @@ def host : CheckedSource.Host SoroM where
     modify fun s => {s with s_stored := some x}
   renew := renewInstance
   emit _ _ := throw .decode
+  reject _ := throw .decode
   checked := checked 32 false
   trap := throw .trap
   invalid := throw .decode

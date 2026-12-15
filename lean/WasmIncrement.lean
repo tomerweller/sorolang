@@ -22,11 +22,14 @@ set_option maxRecDepth 4096
 set_option maxHeartbeats 3000000
 
 -- A read with a zero default and a checked increment before an arbitrary
--- effectful continuation. The continuation sees the tagged sum in slot 3.
-def links (rest : List Import) := hasKey::fetch::put::rest
-def bump : Ops := [(66,32),(136,0),(66,4294967300),(66,32),(136,0),(124,0),
+-- effectful continuation. It can keep the tagged sum on the stack or
+-- spill it to slot 3 before proceeding.
+def reads (rest : List Import) := hasKey::fetch::rest
+def links (rest : List Import) := reads (put::rest)
+def compute : Ops := [(66,32),(136,0),(66,4294967300),(66,32),(136,0),(124,0),
   (34,2),(66,4294967295),(86,0),(4,64),(0,0),(11,0),
-  (32,2),(66,32),(134,0),(66,4),(132,0),(33,3)]
+  (32,2),(66,32),(134,0),(66,4),(132,0)]
+def bump := compute ++ [(33,3)]
 def write (k : Nat) : Ops := [(66,k),(32,3),(66,2),(16,2),(26,0)]
 def inc (next : Nat → Trace) (w : Nat) : Trace :=
   let x := ((w >>> 32) + 1) % 2^64
@@ -55,33 +58,41 @@ theorem write_run (fuel k : Nat) (l : Locals) :
       .request put [k,l 3,2] fun _ => run (links rest) fuel tail [] l := by rfl
 
 theorem bump_run (w : Nat) (l : Locals)
-    (h : ∀ l : Locals, run (links rest) fuel tail [] l = next (l 3)) :
-    run (links rest) (fuel+16) (bump ++ tail) [w] l = inc next w := by
+    (h : ∀ (l : Locals) (v : Nat), run (reads rest) fuel tail [v] l = next v) :
+    run (reads rest) (fuel+15) (compute ++ tail) [w] l = inc next w := by
   let x := ((w >>> 32) + 1) % 2^64
   refine Eq.trans (b := if (if x > 4294967295 then 1 else 0 : Nat) = 0 then
-    run (links rest) fuel tail [] (update (update l 2 x) 3 ((x <<< 32) % 2^64 ||| 4))
+    run (reads rest) fuel tail [((x <<< 32) % 2^64 ||| 4)] (update l 2 x)
     else .trap) ?_ ?_
   · rfl
   rw [h]
   rfl
 
 theorem fetch_run (fuel k : Nat) (l : Locals) (xs : Ops) :
-    run (links rest) (fuel+10) (yesOps ++ xs) [] (update l 0 k) =
+    run (reads rest) (fuel+10) (yesOps ++ xs) [] (update l 0 k) =
     Trace.request fetch [k,2] (fun w =>
       if (if w % 2^32 = 4 then 0 else 1 : Nat) = 0 then
-        run (links rest) (fuel+1) xs [w] (update (update l 0 k) 1 w)
+        run (reads rest) (fuel+1) xs [w] (update (update l 0 k) 1 w)
       else .trap) := by rfl
 
 theorem present_run (fuel k : Nat) (l : Locals) (xs : Ops) :
-    run (links rest) (fuel+7) (readOps k ++ xs) [] l =
+    run (reads rest) (fuel+7) (readOps k ++ xs) [] l =
     Trace.request hasKey [k,2] (fun b =>
-    if b % 2^32 = 0 then run (links rest) fuel xs [4] (update l 0 k)
-    else run (links rest) (fuel+1) (yesOps ++ xs) [] (update l 0 k)) := by rfl
+    if b % 2^32 = 0 then run (reads rest) fuel xs [4] (update l 0 k)
+    else run (reads rest) (fuel+1) (yesOps ++ xs) [] (update l 0 k)) := by rfl
+
+theorem run_stack (k : Nat) (l : Locals)
+    (h : ∀ (extra : Nat) (l : Locals) (w : Nat),
+      run (reads rest) (extra+fuel) tail [w] l = next w) :
+    run (reads rest) (8+fuel+15+7) (readOps k ++ (compute ++ tail)) [] l = requests k next := by
+  rw [present_run (8+fuel+15),show 8+fuel+15+1 = 0+fuel+14+10 by omega]
+  simp only [fetch_run (0+fuel+14),bump_run _ _ (h 0),bump_run _ _ (h 8)]
+  rfl
 
 theorem run_all (k : Nat) (l : Locals)
     (h : ∀ (extra : Nat) (l : Locals), run (links rest) (extra+fuel) tail [] l = next (l 3)) :
     run (links rest) (8+fuel+16+7) (readOps k ++ (bump ++ tail)) [] l = requests k next := by
-  rw [present_run (8+fuel+16),show 8+fuel+16+1 = 0+fuel+15+10 by omega]
-  simp only [fetch_run (0+fuel+15),bump_run _ _ (h 0),bump_run _ _ (h 8)]
-  rfl
+  refine run_stack (rest := put::rest) (fuel := fuel+1) (tail := (33,3)::tail) k l ?_
+  intro extra ls w
+  exact h extra (update ls 3 w)
 end WasmIncrement

@@ -23,6 +23,7 @@ inductive Stmt where
   | write (name : String) (value : Expr)
   | renew (threshold target : Expr)
   | emit (topics : List String) (data : Expr)
+  | checkLe (x y : Expr) (errorCode : Nat)
   | ret (value : Expr)
   deriving DecidableEq
 
@@ -46,6 +47,7 @@ structure Host (m : Type → Type) where
   write : Cell → Int → m Unit
   renew : Int → Int → m Unit
   emit : List String → Int → m Unit
+  reject : Nat → m Unit
   checked : Int → m Int
   trap : m Int
   invalid : {α : Type} → m α
@@ -89,6 +91,11 @@ def body (word : Bool) : Env → List Stmt → m (Option Int)
     body word env tail
   | env, .emit topics data :: tail => do
     h.emit topics (← eval h p env data)
+    body word env tail
+  | env, .checkLe x y code :: tail => do
+    let a ← eval h p env x
+    let b ← eval h p env y
+    if !(decide (a ≤ b)) then h.reject code
     body word env tail
 
 def invoke (name : String) (args : List Int) : m (Option Int) := do

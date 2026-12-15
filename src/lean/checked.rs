@@ -24,10 +24,17 @@ fn expr(e: &Expr) -> Option<String> {
     })
 }
 
-fn stmt(s: &Stmt) -> Option<String> {
+fn stmt(ir: &Typed, s: &Stmt) -> Option<String> {
     Some(match (s.op.as_str(), s.args.as_slice()) {
         ("let", [x]) => format!(".bind {} {}", quoted(&s.name), expr(x)?),
         ("write", [x]) => format!(".write {} {}", quoted(&s.name), expr(x)?),
+        ("check", [e]) if e.kind() == Kind::Compare && e.op == "<=" => {
+            let [x, y] = e.args.as_slice() else {
+                return None;
+            };
+            let code = ir.contract.errors.get(&s.name)?;
+            format!(".checkLe {} {} {code}", expr(x)?, expr(y)?)
+        }
         ("extend", [t, r]) if s.name == "instance" => format!(".renew {} {}", expr(t)?, expr(r)?),
         ("emit", [topics @ .., data]) => {
             let names = topics
@@ -79,7 +86,7 @@ fn table(ir: &Typed) -> Option<String> {
         let body = f
             .body
             .iter()
-            .map(stmt)
+            .map(|s| stmt(ir, s))
             .collect::<Option<Vec<_>>>()?
             .join(",");
         exports.push(format!(

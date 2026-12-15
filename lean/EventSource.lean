@@ -25,6 +25,7 @@ def host : CheckedSource.Host SoroM where
     storageWrite ⟨c.durability,c.key,[]⟩ (some (.number "u32" x))
     modify fun s => {s with s_count := some x}
   emit topics n := modifyLog (topics.map (.text "Symbol" ·)) (.number "u32" n)
+  reject _ := throw .decode
   renew := renewInstance
   checked := checked 32 false
   trap := throw .trap

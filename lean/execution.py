@@ -105,15 +105,18 @@ end ChildArtifact"""])
     return proof
 
 
-def event(soro, source, artifact):
+def increment(soro, source, artifact):
+    limited = source == Path("examples/errors/errors.soro")
+    machine = "WasmLimit" if limited else "WasmEventRequests"
+    agreement = ["LimitAgreement"] if limited else ["EventAgreement", "EventSource"]
+    bridge = "LimitArtifact.lean.in" if limited else "EventArtifact.lean.in"
     proof = "\n".join([
         "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
         *(library(name) for name in ("WasmTarget", "WasmDecode", "WasmExpr", "WasmHost",
                                      "WasmExecution", "WasmIncrement",
-                                     "WasmByteRequests", "ByteStorage", "WasmEventRequests")),
-        shared(soro, source), library("EventAgreement"), library("CheckedSource"),
-        library("EventSource"),
-        Path("lean/EventArtifact.lean.in").read_text()
+                                     "WasmByteRequests", "ByteStorage", machine)),
+        shared(soro, source), library("CheckedSource"), *(library(n) for n in agreement),
+        Path("lean", bridge).read_text()
             .replace("@ARTIFACT@", str(list(artifact.read_bytes())))
             .replace("@PROJECTION@", projection(soro, source))])
     subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
@@ -141,9 +144,11 @@ if __name__ == "__main__":
     programs = parser.add_mutually_exclusive_group()
     programs.add_argument("--child", action="store_true", help="check the deployer child instead")
     programs.add_argument("--events", action="store_true", help="check the event counter instead")
+    programs.add_argument("--errors", action="store_true", help="check the limited counter instead")
     args = parser.parse_args()
-    if args.events:
-        proof = event(args.soro, Path("examples/events/events.soro"), args.artifact)
+    if args.events or args.errors:
+        name = "events" if args.events else "errors"
+        proof = increment(args.soro, Path("examples", name, name + ".soro"), args.artifact)
     elif args.child:
         proof = check_child(args.soro, Path("examples/deployer/contract.soro"), args.artifact)
     else:
