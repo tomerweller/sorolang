@@ -1,0 +1,44 @@
+namespace GroupView
+open Soro @MODEL@ CheckedGroups
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+def entry : Entry := @GROUP@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (GroupImage.decode AdminView.wasm AdminView.metadata).any
+    GroupImage.accepts = true := by decide +kernel
+
+def source : Source SoroM where
+  enter name _ := modify fun s => {s with
+    entry := name, scope := [], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+  present cls k _ := do
+    return (← storageRead (Location.mk cls k [])
+      (fun s => s.s_ₘroles_groups.map (fun _ => ())) true (some (fun _ => some ()))).isSome
+  extend cls k _ t r := renew (Location.mk cls k []) t r
+  get cls k _ := storageRead (Location.mk cls k []) (fun s => s.s_ₘroles_groups) false
+    (some (fun raw => raw.elements.bind fun xs => xs.mapM fun item =>
+      match item with | .text "Symbol" a => some a | _ => none))
+  invalid := throw .decode
+
+theorem agrees : eval source entry = entry_get_existing_roles := by
+  have fallback (v : Option (List String)) : readM v (pure []) = pure (v.getD []) := by
+    cases v <;> rfl
+  rw [table]
+  simp [eval,CheckedRole.eval,source,reviewed,entry_get_existing_roles,
+    f_get_existing_roles,chooseM,fallback]
+  iterate 2 (congr 1; funext hit)
+  cases hit <;> simp
+
+theorem finishes :
+    ∃ i, GroupImage.decode AdminView.wasm AdminView.metadata = some i ∧
+      Ready i.ptr (GroupImage.initial i) ∧ RankFrames.Ends (GroupImage.trace i) :=
+  GroupImage.terminates _ _ image
+
+theorem composed (h : Host SoroM) (vec : List String → Nat) (name : Nat)
+    (c : Laws source h vec name) :
+    (do source.enter "get_existing_roles" ()
+        GroupImage.execute AdminView.wasm AdminView.metadata h) =
+      (do return vec (← eval source entry)) :=
+  GroupImage.composed entry table _ _ image source h vec name c
+end GroupView

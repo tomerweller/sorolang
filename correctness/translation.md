@@ -86,7 +86,8 @@ fails full verification. `soro build` does not require a proof.
 ### Checking shared exports separately
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
-`get_admin`, `get_role_admin`, `has_role` and `get_role_member_count` exports in each
+`get_admin`, `get_role_admin`, `has_role`, `get_role_member_count` and
+`get_existing_roles` exports in each
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
@@ -150,6 +151,15 @@ that renews the cell before reading it again.
 `v.g` returns the vector `[RoleAccountsCount, role]` for the two stored
 words, and neither import modifies memory. The proof uses a tagged role
 argument and the same staged storage and renewal assumptions as `has_role`.
+
+`GroupView.agrees` checks `get_existing_roles`. The logical storage
+location is `#ExistingRoles`; the WASM key is a one-element vector
+containing the symbol `ExistingRoles`. `GroupImage` checks the literal
+at its decoded offset, including offset zero. `GroupFrames` executes the
+empty-vector call on a miss and the vector tag guard on a hit. The host
+laws assume immutable symbol and vector operations, faithful vector
+encodings, and a typed final read. The linked source decoder checks each
+element is a symbol; the WASM guard alone checks only the vector tag.
 
 Run `python3 -B -m unittest lean.test_views` to check mutations of source
 indices and defaults, absent results, renewal thresholds, inline pushes,

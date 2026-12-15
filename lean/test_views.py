@@ -67,7 +67,10 @@ example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
                 damaged = bytearray(original)
                 offset = original.index(needle) + pos
                 self.assertNotEqual(damaged[offset], new)
-                damaged[offset] = new
+                if isinstance(new, bytes):
+                    damaged[offset:offset + len(new)] = new
+                else:
+                    damaged[offset] = new
                 spec = views.metadata(original)
                 self.assertEqual(views.metadata(damaged), spec)
                 check(f"""import {image}
@@ -106,6 +109,22 @@ example : {changed} ≠ CheckedCount.reviewed := by decide +kernel
             reject_image(data, address, 5, 224, "true", "CountImage")
             zero = missing[:-3] + bytes([4, 11, 11])
             reject_image(data, zero, 14, 2, "true", "CountImage")
+
+            # For groups the logical location uses a '#' prefix, but
+            # only the unprefixed symbol belongs in the WASM key.
+            groups = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
+                                              "get_existing_roles"], text=True)
+            self.assertEqual(proof.count(groups), 1)
+            wrong = groups.replace("#ExistingRoles", "ExistingRoles")
+            self.assertNotEqual(groups, wrong)
+            check(f"""import CheckedGroups
+example : {wrong} ≠ CheckedGroups.reviewed := by decide +kernel
+""")
+            reject_image(data, b"ExistingRoles", 0, ord("e"), "true", "GroupImage")
+            empty = bytes([34, 2, 66, 255, 1, 131, 66, 203, 0, 82, 4, 64, 0, 11,
+                           32, 2, 5, 16, 9, 11, 11])
+            reject_image(data, empty, 17, bytes([66, 2]), "true", "GroupImage")
+            reject_image(data, empty, 7, 205, "true", "GroupImage")
 
             # Relocate both stores and the vector import together. The
             # helper remains valid, but now overwrites the symbol at 133.

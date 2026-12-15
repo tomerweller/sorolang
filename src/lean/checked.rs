@@ -1025,6 +1025,7 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             ("Symbol", "Option<Symbol>") if cell.indices == ["Symbol"] => "CheckedRole",
             ("u32", "Option<u32>") if cell.indices == ["Address", "Symbol"] => "CheckedRank",
             ("u32", "u32") if cell.indices == ["Symbol"] => "CheckedCount",
+            ("Vec<Symbol>", "Vec<Symbol>") if cell.indices.is_empty() => "CheckedGroups",
             _ => return None,
         };
         if !f.params.iter().map(|(_, ty)| ty).eq(cell.indices.iter())
@@ -1057,7 +1058,12 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             Some(format!("[{}]", names.join(",")))
         };
         let slot_indices = |slot: &Expr| {
-            if slot.kind() != Kind::Read || slot.op.strip_prefix('#')? != renew.name {
+            let field = if cell.indices.is_empty() {
+                slot.op.as_str()
+            } else {
+                slot.op.strip_prefix('#')?
+            };
+            if slot.kind() != Kind::Read || field != renew.name {
                 return None;
             }
             index(&slot.args)
@@ -1081,7 +1087,7 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             }
             e.op.parse::<u32>().ok()
         };
-        let (indices, default) = if f.output == "u32" {
+        let (indices, default) = if f.output == cell.ty {
             let [e] = ret.args.as_slice() else {
                 return None;
             };
@@ -1090,7 +1096,18 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             else {
                 return None;
             };
-            (slot_indices(slot)?, Some(word(fallback)?))
+            let default = match f.output.as_str() {
+                "u32" => word(fallback)?.to_string(),
+                "Vec<Symbol>"
+                    if fallback.kind() == Kind::Builtin(Op::EmptyVec)
+                        && fallback.args.is_empty()
+                        && fallback.ty().as_str() == "Vec<Symbol>" =>
+                {
+                    "[]".into()
+                }
+                _ => return None,
+            };
+            (slot_indices(slot)?, Some(default))
         } else {
             (read(ret, Op::Optional)?, None)
         };

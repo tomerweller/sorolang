@@ -37,33 +37,34 @@ def metadata(data):
     return data[pos:]
 
 
+EXPORTS = {
+    "get_admin": ("AdminView", "@ENTRY@"),
+    "get_role_admin": ("RoleView", "@ROLE@"),
+    "has_role": ("RankView", "@RANK@"),
+    "get_role_member_count": ("CountView", "@COUNT@"),
+    "get_existing_roles": ("GroupView", "@GROUP@"),
+}
+
+
 def admin(soro, source, artifact, reference):
     model = execution.shared(soro, source)
     namespace = re.search(r"^namespace (Soro_\w+)$", model, re.MULTILINE)[1]
-    entry = subprocess.check_output([soro, "emit-lean", source, "--checked-export", "get_admin"],
-                                    text=True)
-    body = Path("lean/AdminView.lean.in").read_text()
-    body = (body.replace("@MODEL@", namespace).replace("@ENTRY@", entry)
-            .replace("@WASM@", str(list(artifact)))
-            .replace("@METADATA@", str(list(metadata(reference)))))
-    role = subprocess.check_output([soro, "emit-lean", source, "--checked-export", "get_role_admin"],
-                                   text=True)
-    indexed = (Path("lean/RoleView.lean.in").read_text()
-               .replace("@MODEL@", namespace).replace("@ROLE@", role))
-    rank = subprocess.check_output([soro, "emit-lean", source, "--checked-export", "has_role"],
-                                   text=True)
-    membership = (Path("lean/RankView.lean.in").read_text()
-                  .replace("@MODEL@", namespace).replace("@RANK@", rank))
-    count = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
-                                     "get_role_member_count"], text=True)
-    sizes = (Path("lean/CountView.lean.in").read_text()
-             .replace("@MODEL@", namespace).replace("@COUNT@", count))
-    audit = evidence.Evidence(admin,
-        "AdminView.finishes RoleView.finishes RankView.finishes CountView.finishes WasmKeyMemory.checked",
-        "AdminView.agrees RoleView.agrees RankView.agrees CountView.agrees",
-        "AdminView.composed RoleView.composed RankView.composed CountView.composed", True).audit()
+    bodies = []
+    for name, (view, marker) in EXPORTS.items():
+        entry = subprocess.check_output([soro, "emit-lean", source, "--checked-export", name],
+                                        text=True)
+        template = Path(f"lean/{view}.lean.in").read_text()
+        bodies.append(template.replace("@MODEL@", namespace).replace(marker, entry))
+    bodies[0] = (bodies[0].replace("@WASM@", str(list(artifact)))
+                 .replace("@METADATA@", str(list(metadata(reference)))))
+
+    def claims(theorem):
+        return " ".join(f"{view}.{theorem}" for view, _ in EXPORTS.values())
+
+    audit = evidence.Evidence(admin, claims("finishes") + " WasmKeyMemory.checked",
+                              claims("agrees"), claims("composed"), True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
-                      "import SoroHost", model, body, indexed, membership, sizes, audit])
+                      "import GroupImage", "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -72,7 +73,8 @@ def prepare(soro, root):
     for name in ("SoroHost", "WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "WasmIncrement", "ExportSlice", "CheckedView", "WasmKeyMemory",
                  "IndexedFrames", "CheckedRole", "IndexedImage", "RankFrames", "CheckedRank",
-                 "RankImage", "CountFrames", "CheckedCount", "CountImage"):
+                 "RankImage", "CountFrames", "CheckedCount", "CountImage", "GroupFrames",
+                 "CheckedGroups", "GroupImage"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())
@@ -93,7 +95,7 @@ def replay(soro, source, env, supplied=None):
                        text=True, env=env, check=True)
         if data != artifact:
             raise ValueError("supplied bytes differ from the original build")
-        print(f"{source}: get_admin get_role_admin has_role get_role_member_count "
+        print(f"{source}: {' '.join(EXPORTS)} "
               f"{len(data)} bytes {sha256(data).hexdigest()}", flush=True)
 
 
@@ -116,7 +118,7 @@ def main():
             return
         for source in paths:
             replay(args.soro, Path(source), env)
-    print(f"{len(paths)*4} individual exports in {len(paths)} modules; no whole-contract credit")
+    print(f"{len(paths)*len(EXPORTS)} individual exports in {len(paths)} modules; no whole-contract credit")
 
 
 if __name__ == "__main__":
