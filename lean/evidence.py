@@ -41,6 +41,9 @@ class Evidence:
 
 
 CLAIMS = {
+    "swap/swap": Evidence(execution.swap,
+        "SettlementArithmetic.change_ok SwapAgreement.settle_ok SwapAgreement.agreement SwapArtifact.finishes",
+        "SwapSource.agrees", "SwapArtifact.composed", True),
     "modular_account/modular_account": Evidence(execution.delegates,
         "DelegateAgreement.init_ok DelegateAgreement.auth_ok DelegateArtifact.finishes",
         "DelegateSource.constructor DelegateSource.authentication",

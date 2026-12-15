@@ -360,6 +360,18 @@ fn modular_account_validates_all_members_before_delegating() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn settlement_refunds_the_seller() {
+    reject_composition_change(
+        "examples/swap/swap.soro",
+        "lean/execution.py",
+        "--swap",
+        "self, seller, offered - due",
+        "self, buyer, offered - due",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

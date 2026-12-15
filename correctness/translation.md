@@ -431,6 +431,38 @@ compares the stateful computations for two 32-byte inputs and any argument
 vector. `DeployArtifact.terminates` covers arbitrary request replies,
 including malformed results, independently of host termination.
 
+### Swap: signed amounts and ordered token calls
+
+`python3 lean/execution.py --swap FILE.wasm` checks `swap/swap` against
+the supplied bytes. `CheckedSettlement` evaluates named arguments, minimum
+checks, scoped authorization, private calls, current-address expressions
+and checked subtraction. `SwapArtifact.composed` joins the reviewed table
+and the exact decoded module, including the three private WASM functions.
+
+The entry checks B's offer first (`TooLittleB`, 1), then A's (`TooLittleA`,
+2). It authorizes each seller with that seller's token order, offer and
+minimum. Each settlement deposits the offer, pays the buyer and refunds
+the difference to the seller. The proof compares the stateful computations
+before rollback: a failure stops the remaining calls while retaining the
+attempted observations. It does not require positive amounts or distinct
+addresses. Whether a token accepts a particular transfer is a host result.
+
+`SettlementFrames` executes the local calls with the shared WASM stack
+machine. The request tree terminates for correctly tagged inputs and
+arbitrary host replies with 227 units of interpreter fuel. `SignedLimbs`
+proves signed immediate ordering and retagging, and that testing both high
+limbs against the sign extension of the retained half accepts exactly the
+differences in the `i128` range. The overflow trap maps to an arithmetic
+failure after the deposit and payment and before the refund.
+
+`SettlementArithmetic.Laws` assumes faithful numeric encodings, object
+comparison, limb extraction and assembly, and signed `i256` subtraction.
+`SwapAgreement.Laws` assumes logical object handles, pure vector operations,
+current-address lookup, and scoped authorization, contract errors and
+unit-returning token calls matching the corresponding host operations.
+The transfer hook determines child effects and failures. Properties of the
+token contracts themselves require separate interface guarantees.
+
 ### Modular account registration and two-pass delegation
 
 `python3 lean/execution.py --delegates FILE.wasm` checks both exports of

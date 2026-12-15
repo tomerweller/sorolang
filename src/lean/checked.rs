@@ -1005,6 +1005,7 @@ fn invocation_table(ir: &Typed) -> Option<String> {
 mod address_fold;
 mod byte_fold;
 mod indexed_record;
+mod settlement;
 
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
@@ -1019,6 +1020,7 @@ pub fn emit(ir: &Typed) -> crate::Result<String> {
         .or_else(|| indexed_record::program(ir))
         .or_else(|| byte_fold::program(ir))
         .or_else(|| address_fold::program(ir))
+        .or_else(|| settlement::program(ir))
         .or_else(|| invocation_table(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }

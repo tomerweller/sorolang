@@ -23,6 +23,7 @@ examples/openzeppelin/upgradeable/upgrader.soro
 examples/pause/pause.soro
 examples/records/records.soro
 examples/simple_account/simple_account.soro
+examples/swap/swap.soro
 examples/tallies/tallies.soro
 examples/ttl/ttl.soro
 examples/upgrade/new_contract.soro

@@ -162,6 +162,13 @@ def deploy(soro, source, artifact):
                    "DeployArtifact.lean.in", "CheckedBytes")
 
 
+def swap(soro, source, artifact):
+    return effects(soro, source, artifact,
+                   ["WasmFrames", "WasmWide", "WasmSettlement", "SettlementFrames", "SignedLimbs"],
+                   ["SwapSource", "SettlementArithmetic", "SwapAgreement"],
+                   "SwapArtifact.lean.in", "CheckedSettlement")
+
+
 def delegates(soro, source, artifact):
     return effects(soro, source, artifact,
                    ["WasmFrames", "WasmKeyFold", "WasmVectorFold", "WasmDelegates", "AddressFrames"],
@@ -288,6 +295,7 @@ if __name__ == "__main__":
                          ("key-fold", "openzeppelin/multisig_smart_account/ed25519_verifier"),
                          ("signers", "multisig_1_of_n_account/multisig_1_of_n_account"),
                          ("delegates", "modular_account/modular_account"),
+                         ("swap", "swap/swap"),
                          ("records", "records/records"),
                          ("pair", "custom_types/custom_types"), ("byte-sum", "eth_abi/eth_abi"),
                          ("guarded", "increment_with_pause/increment_with_pause"),
