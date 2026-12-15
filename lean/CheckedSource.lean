@@ -14,6 +14,7 @@ structure Cell where
 inductive Expr where
   | lit (n : Nat)
   | signedLit (n : Int)
+  | flag (b : Bool)
   | localVar (name : String)
   | readOr (name : String) (fallback : Expr)
   | required (name : String)
@@ -46,6 +47,12 @@ structure Program where
   helpers : List Entry
   deriving DecidableEq
 
+-- A homogeneous boolean interface: parameters, non-void returns and
+-- cells all represent booleans. The host injects them as zero and one.
+structure Flags where
+  program : Program
+  deriving DecidableEq
+
 structure Host (m : Type → Type) where
   enter : String → List Int → m Unit
   guardArg : Int → m Unit
@@ -72,6 +79,7 @@ def fallback (value : Option Int) (missing : m Int) : m Int :=
 def expression (call : String → Int → m Int) (env : Env) : Expr → m Int
   | .lit n => if n < 2^32 then pure n else h.invalid
   | .signedLit n => if -(2^31) ≤ n ∧ n < 2^31 then pure n else h.invalid
+  | .flag b => pure b.toNat
   | .localVar name => match env.lookup name with
     | some x => pure x
     | none => h.invalid

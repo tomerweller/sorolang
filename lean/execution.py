@@ -124,6 +124,11 @@ def scale(soro, source, artifact):
                    ["ScaleAgreement"], "ScaleArtifact.lean.in")
 
 
+def flags(soro, source, artifact):
+    return effects(soro, source, artifact, ["WasmIncrement", "WasmFlags"],
+                   ["FlagAgreement"], "FlagArtifact.lean.in")
+
+
 def effects(soro, source, artifact, machines, agreement, bridge):
     proof = "\n".join([
         "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
@@ -161,8 +166,11 @@ if __name__ == "__main__":
     programs.add_argument("--errors", action="store_true", help="check the limited counter instead")
     programs.add_argument("--ttl", action="store_true", help="check all four lifetime exports")
     programs.add_argument("--math", action="store_true", help="check the local arithmetic call")
+    programs.add_argument("--pause", action="store_true", help="check both boolean storage exports")
     args = parser.parse_args()
-    if args.math:
+    if args.pause:
+        proof = flags(args.soro, Path("examples/pause/pause.soro"), args.artifact)
+    elif args.math:
         proof = scale(args.soro, Path("examples/math/math.soro"), args.artifact)
     elif args.ttl:
         proof = lifetime(args.soro, Path("examples/ttl/ttl.soro"), args.artifact)

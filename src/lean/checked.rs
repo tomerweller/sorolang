@@ -11,10 +11,11 @@ fn expr(e: &Expr) -> Option<String> {
         let n = e.op.strip_suffix("i32")?.parse::<i32>().ok()?;
         return Some(format!("(.signedLit ({n}))"));
     }
-    if e.ty().as_str() != "u32" {
+    if !matches!(e.ty().as_str(), "u32" | "bool") {
         return None;
     }
     Some(match (e.kind(), e.op.as_str(), e.args.as_slice()) {
+        (Kind::Value, op @ ("true" | "false"), []) => format!("(.flag {op})"),
         (Kind::Value, op, []) => match op.parse::<u32>() {
             Ok(n) => format!("(.lit {n})"),
             Err(_) => format!("(.localVar {})", quoted(op)),
@@ -67,9 +68,16 @@ fn stmt(ir: &Typed, s: &Stmt) -> Option<String> {
 
 fn table(ir: &Typed) -> Option<String> {
     let c = &ir.contract;
+    // The evaluator uses 0/1 for booleans. Keep boolean signatures and
+    // cells distinct from numeric ones even when no literal is present.
+    let flags = c.storage.values().any(|cell| cell.ty == "bool")
+        || c.functions
+            .iter()
+            .any(|f| f.output == "bool" || f.params.iter().any(|(_, ty)| ty == "bool"));
+    let scalar = if flags { "bool" } else { "u32" };
     let mut cells = vec![];
     for (name, cell) in &c.storage {
-        if !matches!(cell.ty.as_str(), "u32" | "i32")
+        if !(cell.ty == scalar || !flags && cell.ty == "i32")
             || !cell.indices.is_empty()
             || !(0..=2).contains(&cell.class)
         {
@@ -87,8 +95,8 @@ fn table(ir: &Typed) -> Option<String> {
     let mut helpers = vec![];
     for f in &c.functions {
         if f.imported
-            || !matches!(f.output.as_str(), "u32" | "void")
-            || f.params.iter().any(|(_, ty)| ty != "u32")
+            || !(f.output == scalar || f.output == "void")
+            || f.params.iter().any(|(_, ty)| ty != scalar)
         {
             return None;
         }
@@ -120,15 +128,20 @@ fn table(ir: &Typed) -> Option<String> {
             "⟨{},{},[{params}],{},[{body}]⟩",
             quoted(&f.name),
             f.view,
-            f.output == "u32"
+            f.output == scalar
         ));
     }
-    Some(format!(
+    let data = format!(
         "⟨[{}],[{}],[{}]⟩",
         cells.join(","),
         exports.join(","),
         helpers.join(",")
-    ))
+    );
+    Some(if flags {
+        format!("(CheckedSource.Flags.mk {data})")
+    } else {
+        data
+    })
 }
 
 fn byte_type(t: &str) -> Option<String> {

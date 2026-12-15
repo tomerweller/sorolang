@@ -286,6 +286,17 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Boolean storage
+
+`python3 lean/execution.py --pause FILE.wasm --out pause.lean` checks
+both exports of Pause. `CheckedSource.Flags` distinguishes interfaces
+with boolean cells, arguments and results from numeric interfaces.
+The scalar evaluator represents false and true as zero and one.
+`WasmFlags` proves the getter and setter on the shared decoded machine.
+The storage adapter assumes a stable typed read between the presence
+check and fetch. Missing values select the declared default. The proofs
+compare the complete logical computations for both boolean inputs.
+
 ### Local arithmetic calls
 
 `python3 lean/execution.py --math FILE.wasm --out math.lean` checks the
