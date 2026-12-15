@@ -49,14 +49,14 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-15T00:32Z">15 Dec 2026 · 00:32 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-15T00:40Z">15 Dec 2026 · 00:40 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
 <p class="lead"><strong>Composition checks underway.</strong> Lean checked Counter from its reified typed source table through decoded execution. The new storage-writing loop and SimpleAccount proofs passed individually. Neither adds another composed source-to-execution result.</p>
 <div class="score">
 <article class="card"><h3>Post-fix artifact replays</h3><strong>30 <span>/ 125</span></strong><meter min="0" max="125" value="30">30 of 125</meter>
 <p>30 identical artifacts uploaded and replayed. No losses or additions against <code>9adf53b</code>. 95 unsupported.</p></article>
-<article class="card"><h3>Composed from reified IR</h3><strong>1 <span>/ 125 · Counter</span></strong>
-<p>2 checked source tables. 1 decoded execution proof joined to its source. The deployer child has source agreement for both exports but still needs decoded execution.</p></article>
+<article class="card"><h3>Composed from reified IR</h3><strong>1 <span>/ 125 validated</span></strong>
+<p>Counter passed the full gate. Both exports of the deployer child passed local composition at <code>b8736f0</code>; a changed getter failed. Corpus validation is underway.</p></article>
 <article class="card"><h3>Named operations</h3><strong>45 <span>/ 109</span></strong><meter min="0" max="109" value="45">45 of 109</meter>
 <p>Inventory of selected supported forms only. This does not measure execution proofs.</p></article>
 </div>
@@ -335,16 +335,17 @@ const changes=[
  [66,"Guarded slices and wrapping U256 addition","Draft","Passed"],
  [70,"Two-field record storage and local getter calls","Draft","Passed"],
  [73,"Nested authorization and child dispatch","Draft","Passed"],
- [75,"Signature verification and ordered key-vector fold","Draft","Running"],
- [76,"Membership before delegated authorization","Draft","Running"],
- [77,"One-of-N signer and signature record checks","Draft","Running"],
- [79,"Upgrade forwarding and dynamic migration receipts","Draft","Running"],
- [80,"Indexed records, enum dispatch, TTL and events","Draft","Running"],
- [81,"Scoped settlement and signed amounts","Draft","Running"],
+ [75,"Signature verification and ordered key-vector fold","Draft","Passed"],
+ [76,"Membership before delegated authorization","Draft","Passed"],
+ [77,"One-of-N signer and signature record checks","Draft","Passed"],
+ [79,"Upgrade forwarding and dynamic migration receipts","Draft","Passed"],
+ [80,"Indexed records, enum dispatch, TTL and events","Draft","Passed"],
+ [81,"Scoped settlement and signed amounts","Draft","Passed"],
  [83,"Host upload and exact metadata sections","Draft","Running"],
- [82,"Separate replay from execution and source evidence","Draft","Running"],
+ [82,"Separate replay from execution and source evidence","Draft","Passed"],
  [84,"Counter decoded execution and transactional host transitions","Draft","Running"],
- [85,"Source tables and composed Counter proof","Draft","Running"]
+ [85,"Source tables and composed Counter proof","Draft","Running"],
+ [86,"Storage-writing repeat and a shared arithmetic helper","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
