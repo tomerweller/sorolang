@@ -29,7 +29,7 @@ def reviewed : CheckedSource.Program :=
       .write "transient" (.signedLit 2)]⟩,
      ⟨"extend_persistent",false,[],false,[.renewCell "durable" (.lit 1000) (.lit 5000)]⟩,
      ⟨"extend_instance",false,[],false,[.renew (.lit 2000) (.lit 10000)]⟩,
-     ⟨"extend_temporary",false,[],false,[.renewCell "transient" (.lit 3000) (.lit 7000)]⟩]⟩
+     ⟨"extend_temporary",false,[],false,[.renewCell "transient" (.lit 3000) (.lit 7000)]⟩],[]⟩
 
 def store (d : Nat) (key : String) (x : Int) : SoroM Unit := do
   storageWrite ⟨d,key,[]⟩ (some (.number "i32" x))
@@ -57,7 +57,7 @@ def host : CheckedSource.Host SoroM where
 theorem agrees (hp : p = reviewed) (i : Method) :
     CheckedSource.invoke host p (name i) [] = (do entry i; pure none) := by
   subst p
-  cases i <;> simp [CheckedSource.invoke,reviewed,CheckedSource.body,CheckedSource.eval,
+  cases i <;> simp [CheckedSource.invoke,reviewed,CheckedSource.body,CheckedSource.eval,CheckedSource.expression,
     CheckedSource.findCell,host,name,entry,entry_setup,entry_extend_persistent,
     entry_extend_instance,entry_extend_temporary,f_setup,f_extend_persistent,
     f_extend_instance,f_extend_temporary,store,bind_assoc] <;> rfl

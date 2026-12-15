@@ -10,7 +10,7 @@ def reviewed : CheckedSource.Program :=
    [⟨"increment",false,[],true,[
     .bind "next" (.add (.readOr "count" (.lit 0)) (.lit 1)),
     .write "count" (.localVar "next"),
-    .emit ["COUNTER","increment"] (.localVar "next"),.ret (.localVar "next")]⟩]⟩
+    .emit ["COUNTER","increment"] (.localVar "next"),.ret (.localVar "next")]⟩],[]⟩
 
 def host : CheckedSource.Host SoroM where
   enter name args := modify fun s => {s with
@@ -39,7 +39,7 @@ theorem agrees (hp : p = reviewed) :
     CheckedSource.invoke host p "increment" [] =
       (entry_increment >>= fun n => pure (some n)) := by
   subst p
-  simp [CheckedSource.invoke,reviewed,CheckedSource.body,CheckedSource.eval,
+  simp [CheckedSource.invoke,reviewed,CheckedSource.body,CheckedSource.eval,CheckedSource.expression,
     CheckedSource.findCell,host,entry_increment,f_increment,bind_assoc,read_eq]
   <;> rfl
 

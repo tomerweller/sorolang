@@ -133,6 +133,18 @@ fn lifetime_composition_rejects_changed_durability() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn local_call_composition_rejects_changed_helper() {
+    reject_composition_change(
+        "examples/math/math.soro",
+        "lean/execution.py",
+        "--math",
+        "n * 2",
+        "n * 3",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

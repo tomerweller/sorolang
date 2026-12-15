@@ -119,6 +119,11 @@ def lifetime(soro, source, artifact):
                    "LifetimeArtifact.lean.in")
 
 
+def scale(soro, source, artifact):
+    return effects(soro, source, artifact, ["WasmFrames", "WasmScale"],
+                   ["ScaleAgreement"], "ScaleArtifact.lean.in")
+
+
 def effects(soro, source, artifact, machines, agreement, bridge):
     proof = "\n".join([
         "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
@@ -155,8 +160,11 @@ if __name__ == "__main__":
     programs.add_argument("--events", action="store_true", help="check the event counter instead")
     programs.add_argument("--errors", action="store_true", help="check the limited counter instead")
     programs.add_argument("--ttl", action="store_true", help="check all four lifetime exports")
+    programs.add_argument("--math", action="store_true", help="check the local arithmetic call")
     args = parser.parse_args()
-    if args.ttl:
+    if args.math:
+        proof = scale(args.soro, Path("examples/math/math.soro"), args.artifact)
+    elif args.ttl:
         proof = lifetime(args.soro, Path("examples/ttl/ttl.soro"), args.artifact)
     elif args.events or args.errors:
         name = "events" if args.events else "errors"

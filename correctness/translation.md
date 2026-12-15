@@ -286,6 +286,23 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Local arithmetic calls
+
+`python3 lean/execution.py --math FILE.wasm --out math.lean` checks the
+private `double` function and the public `sum` export together. The
+source evaluator looks up a unary helper in a separate table, evaluates
+its argument in the caller and binds the parameter in a fresh environment.
+It accepts single-expression helpers and bounds call depth by the number
+of helpers. The reviewed table fixes the complete acyclic call graph.
+
+`WasmScale.execution` uses the same local call frames as the effectful
+repeat proof. It preserves the first operand across the call, propagates
+multiplication overflow before the addition, and handles overflow of the
+addition separately. `ScaleArtifact.composed` relates the decoded result
+to the checked source computation for every pair of typed inputs and
+every execution budget of at least 32 steps per path. It checks the
+successful frame, rollback on either trap, and absence of observations.
+
 ### Event counter
 
 `python3 lean/execution.py --events FILE.wasm --out events.lean` checks the

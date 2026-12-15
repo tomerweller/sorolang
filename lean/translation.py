@@ -96,6 +96,11 @@ def check(source):
             decoded = "ContextAgreement.registration + authentication (conditional host laws)"
             correspondence = "ContextSource.constructor + authentication"
             composed = "ContextArtifact.registration + authentication"
+        if source == Path("examples/math/math.soro"):
+            execution.scale(SORO, source, artifact)
+            decoded = "WasmScale.execution"
+            correspondence = "ScaleAgreement.agrees"
+            composed = "ScaleArtifact.composed"
         if source == Path("examples/ttl/ttl.soro"):
             execution.lifetime(SORO, source, artifact)
             decoded = "WasmBatch.agreement (conditional host laws)"

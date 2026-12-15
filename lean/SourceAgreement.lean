@@ -15,7 +15,7 @@ def program : CheckedSource.Program :=
   ⟨[⟨"count",2,"COUNTER",false⟩],
    [⟨"increment",false,[],true,[
     .bind "next" (.add (.readOr "count" (.lit 0)) (.lit 1)),
-    .write "count" (.localVar "next"),.renew (.lit 50) (.lit 100),.ret (.localVar "next")]⟩]⟩
+    .write "count" (.localVar "next"),.renew (.lit 50) (.lit 100),.ret (.localVar "next")]⟩],[]⟩
 
 def host : CheckedSource.Host SoroM where
   enter name args := modify fun s => {s with
@@ -41,7 +41,7 @@ theorem agrees {p} (hp : p = program) :
     CheckedSource.invoke host p "increment" [] =
       (entry_increment >>= fun n => pure (some n)) := by
   subst p
-  simp [CheckedSource.invoke,program,CheckedSource.body,CheckedSource.eval,
+  simp [CheckedSource.invoke,program,CheckedSource.body,CheckedSource.eval,CheckedSource.expression,
     CheckedSource.findCell,host,entry_increment,f_increment,bind_assoc,read_eq]
   <;> rfl
 
@@ -66,7 +66,7 @@ theorem read_eq (x : Option Int) (k : SoroM Int) :
 def program : CheckedSource.Program :=
   ⟨[⟨"stored",2,"value",false⟩],
    [⟨"__constructor",false,["value"],false,[.write "stored" (.localVar "value")]⟩,
-    ⟨"value",true,[],true,[.ret (.required "stored")]⟩]⟩
+    ⟨"value",true,[],true,[.ret (.required "stored")]⟩],[]⟩
 
 def host : CheckedSource.Host SoroM where
   enter name args := modify fun s => {s with
@@ -97,10 +97,10 @@ theorem agrees {p} (hp : p = program) :
   constructor
   · intro n
     cases hn : inRange 32 false n <;>
-      simp [CheckedSource.invoke,program,CheckedSource.body,CheckedSource.eval,
+      simp [CheckedSource.invoke,program,CheckedSource.body,CheckedSource.eval,CheckedSource.expression,
         CheckedSource.findCell,host,entry___constructor,f___constructor,hn]
     <;> rfl
-  · simp [CheckedSource.invoke,program,CheckedSource.body,CheckedSource.eval,
+  · simp [CheckedSource.invoke,program,CheckedSource.body,CheckedSource.eval,CheckedSource.expression,
       CheckedSource.findCell,host,entry_value,f_value,read_eq]
     <;> rfl
 end ChildSource

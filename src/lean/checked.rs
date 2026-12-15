@@ -24,6 +24,10 @@ fn expr(e: &Expr) -> Option<String> {
         }
         (Kind::Require, "trap", [slot]) => format!("(.required {})", read_slot(slot)?),
         (Kind::Checked, "+", [a, b]) => format!("(.add {} {})", expr(a)?, expr(b)?),
+        (Kind::Checked, "*", [a, b]) => format!("(.mul {} {})", expr(a)?, expr(b)?),
+        (Kind::LocalCall, name, [x]) => {
+            format!("(.call {} {})", quoted(name.strip_prefix('@')?), expr(x)?)
+        }
         _ => return None,
     })
 }
@@ -80,9 +84,9 @@ fn table(ir: &Typed) -> Option<String> {
         ));
     }
     let mut exports = vec![];
+    let mut helpers = vec![];
     for f in &c.functions {
-        if !f.public
-            || f.imported
+        if f.imported
             || !matches!(f.output.as_str(), "u32" | "void")
             || f.params.iter().any(|(_, ty)| ty != "u32")
         {
@@ -100,14 +104,31 @@ fn table(ir: &Typed) -> Option<String> {
             .map(|s| stmt(ir, s))
             .collect::<Option<Vec<_>>>()?
             .join(",");
-        exports.push(format!(
+        let dest = if f.public {
+            &mut exports
+        } else {
+            if f.params.len() != 1
+                || f.output != "u32"
+                || f.body.len() != 1
+                || f.body[0].op != "return"
+            {
+                return None;
+            }
+            &mut helpers
+        };
+        dest.push(format!(
             "⟨{},{},[{params}],{},[{body}]⟩",
             quoted(&f.name),
             f.view,
             f.output == "u32"
         ));
     }
-    Some(format!("⟨[{}],[{}]⟩", cells.join(","), exports.join(",")))
+    Some(format!(
+        "⟨[{}],[{}],[{}]⟩",
+        cells.join(","),
+        exports.join(","),
+        helpers.join(",")
+    ))
 }
 
 fn byte_type(t: &str) -> Option<String> {

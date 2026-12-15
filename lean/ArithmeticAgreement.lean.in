@@ -6,7 +6,7 @@ set_option maxRecDepth 8192
 def bytes : WasmDecode.Bytes := @ARTIFACT@
 def source : CheckedSource.Program := @PROJECTION@
 def reviewed : CheckedSource.Program :=
-  ⟨[],[⟨"add",true,["x","y"],true,[.ret (.add (.localVar "x") (.localVar "y"))]⟩]⟩
+  ⟨[],[⟨"add",true,["x","y"],true,[.ret (.add (.localVar "x") (.localVar "y"))]⟩],[]⟩
 
 def host : CheckedSource.Host SoroM where
   enter name args := modify fun s => {s with
@@ -39,7 +39,7 @@ theorem evaluate {m : Type → Type} [Monad m] [LawfulMonad m] (h : CheckedSourc
       h.enter "add" [x,y]
       return some (← h.checked (x+y))) := by
   have second : [("x",x),("y",y)].lookup "y" = some y := rfl
-  simp [CheckedSource.invoke,reviewed,CheckedSource.body,CheckedSource.eval,
+  simp [CheckedSource.invoke,reviewed,CheckedSource.body,CheckedSource.eval,CheckedSource.expression,
     second,bind_assoc,List.forM]
 
 theorem agrees (x y : U) : action x y = entry_add x.val y.val := by

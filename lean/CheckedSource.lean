@@ -18,6 +18,8 @@ inductive Expr where
   | readOr (name : String) (fallback : Expr)
   | required (name : String)
   | add (left right : Expr)
+  | mul (left right : Expr)
+  | call (name : String) (arg : Expr)
   deriving DecidableEq
 
 inductive Stmt where
@@ -41,6 +43,7 @@ structure Entry where
 structure Program where
   cells : List Cell
   exports : List Entry
+  helpers : List Entry
   deriving DecidableEq
 
 structure Host (m : Type → Type) where
@@ -66,7 +69,7 @@ def fallback (value : Option Int) (missing : m Int) : m Int :=
   | some x => pure x
   | none => missing
 
-def eval (env : Env) : Expr → m Int
+def expression (call : String → Int → m Int) (env : Env) : Expr → m Int
   | .lit n => if n < 2^32 then pure n else h.invalid
   | .signedLit n => if -(2^31) ≤ n ∧ n < 2^31 then pure n else h.invalid
   | .localVar name => match env.lookup name with
@@ -74,11 +77,26 @@ def eval (env : Env) : Expr → m Int
     | none => h.invalid
   | .readOr name fallback => do
     let some c := findCell p name | h.invalid
-    CheckedSource.fallback (← h.read c) (eval env fallback)
+    CheckedSource.fallback (← h.read c) (expression call env fallback)
   | .required name => do
     let some c := findCell p name | h.invalid
     fallback (← h.read c) h.trap
-  | .add a b => do h.checked ((← eval env a) + (← eval env b))
+  | .add a b => do h.checked ((← expression call env a) + (← expression call env b))
+  | .mul a b => do h.checked ((← expression call env a) * (← expression call env b))
+  | .call name arg => do call name (← expression call env arg)
+
+-- Unary, single-expression helpers. Calls use a fresh environment and
+-- do not re-enter the public invocation frame.
+def localCall : Nat → String → Int → m Int
+  | 0, _, _ => h.invalid
+  | depth+1, name, x => do
+    let some f := p.helpers.find? (fun e => e.name == name) | h.invalid
+    let [param] := f.params | h.invalid
+    let [.ret e] := f.body | h.invalid
+    if !f.returnsWord then h.invalid
+    expression h p (localCall depth) [(param,x)] e
+
+def eval := expression h p (localCall h p p.helpers.length)
 
 def body (word : Bool) : Env → List Stmt → m (Option Int)
   | _, [] => if word then h.invalid else pure none
