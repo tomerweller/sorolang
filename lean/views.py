@@ -201,7 +201,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime",
                  "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport", "RenewRequired",
                  "EmptyHook", "ControllerWrite", "ListedRead", "ListedWrite", "ListedRuntime",
-                 "SingletonSeeds", "ManagerSeeds", "SeedRuntime", "FixedRead", "FixedRuntime")
+                 "SingletonSeeds", "ManagerSeeds", "SeedRuntime", "FixedRead", "FixedRuntime",
+                 "WideCompare")
 
 
 def whole(soro, source, artifact):

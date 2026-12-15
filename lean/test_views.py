@@ -289,6 +289,33 @@ example : candidate.any ({image}.accepts {mode}) = false := by decide +kernel
             auditor = Path("examples/openzeppelin/confidential/auditor.soro")
             auditor_file = root / "auditor.wasm"
             subprocess.run([soro, "build", auditor, "--protocol", "30", "--out", auditor_file], check=True)
+            # Pin the five comparison windows in the private validation body.
+            # These checks do not confer coverage on either public update.
+            auditor_bytes = auditor_file.read_bytes()
+            check(f"""import Lean
+import WideCompare
+import ExportSlice
+open WideCompare WasmExecution
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def windows : Option Bool := do
+  let d ← ExportSlice.directory {list(views.metadata(auditor_bytes))} {list(auditor_bytes)}
+  let leaf ← d.lookup d.imports.length
+  let sites : List (Nat × Test × Nat) :=
+    [(24,.ne,6),(47,.ne,8),(75,.lt,10),(96,.lt,12),(134,.eq,14)]
+  return d.imports[3]? == some cmp && sites.all fun (offset,test,j) =>
+    ((leaf.code.2.drop offset).take 18 == ops test j 3)
+example : windows = some true := by decide +kernel
+example : Ordered 1 2 (2^64-1) := by unfold Ordered; decide +kernel
+example : reply .lt (2^64-1) = 1 := by decide +kernel
+example : result .lt (2^64-1) 0 = 0 := by decide +kernel
+example : reply .lt 0 = 0 := by decide +kernel
+example : reply .lt 1 = 0 := by decide +kernel
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``WideCompare.composed do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {{ax}}"
+""")
             key_read = bytes([16, 61, 34, 1, 66, 1, 16, 8])
             for pos, new in [(-13, 5), (-6, 143), (5, 2), (16, 8), (20, 16), (27, 9), (28, 81),
                              (41, 192), (51, 143), (58, 60), (67, 177), (76, 161), (80, 16), (83, 1)]:

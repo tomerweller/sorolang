@@ -426,6 +426,18 @@ void without a host request. The logical entry records its argument scope
 and validates the signed amount range. The unused record fields and boxed
 amount are not unpacked by this WASM body.
 
+### Unsigned wide comparisons
+
+`WideCompare.composed` covers the decoded comparison sequence for two
+unsigned 256-bit values. For immediate operands it derives equality and
+order from the common tag and payload encoding. If either operand is
+boxed, the host must compare the represented values in argument order,
+return zero exactly for equality and return a negative signed 64-bit
+word exactly for less-than. The proof treats object handles as opaque.
+The replay test checks all five comparison sequences in the auditor's
+private point validator. These fragments alone establish neither public
+key update.
+
 ### Fixed-length byte reads
 
 The auditor's `get_key` proof uses a mathematical unsigned 32-bit identifier.

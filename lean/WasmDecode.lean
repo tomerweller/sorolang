@@ -173,6 +173,7 @@ abbrev Machine := List Nat → Locals → Outcome
 -- Keep the large modulus behind a definition during symbolic execution.
 def sub64 (a b : Nat) := (2^64 + a - b) % 2^64
 def signed64 (w : Nat) := (Int.ofNat w).bmod (2^64)
+def signedLT (a b : Nat) : Nat := if signed64 a < signed64 b then 1 else 0
 def shrSigned64 (w b : Nat) :=
   ((signed64 w / (2 : Int)^(b%64)) % 2^64).toNat
 
@@ -188,6 +189,7 @@ def next (k : Machine) : Instruction → Machine
   | (69,_), a::s, l | (80,_), a::s, l => k ((if a = 0 then 1 else 0)::s) l
   | (81,_), b::a::s, l => k ((if a = b then 1 else 0)::s) l
   | (71,_), b::a::s, l | (82,_), b::a::s, l => k ((if a = b then 0 else 1)::s) l
+  | (83,_), b::a::s, l => k (signedLT a b::s) l
   | (84,_), b::a::s, l => k ((if a < b then 1 else 0)::s) l
   | (86,_), b::a::s, l => k ((if a > b then 1 else 0)::s) l
   | (88,_), b::a::s, l => k ((if a ≤ b then 1 else 0)::s) l
