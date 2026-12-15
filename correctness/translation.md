@@ -452,6 +452,10 @@ their results, even when the sender qualifies. Two misses raise 388.
 
 ### Asset administration calls
 
+The three-address constructor executes the manager initialization loops,
+including the private grant, before storing the third argument at `[Sac]`.
+The write is reached only after the empty executor loop exits successfully.
+
 `mint`, `clawback` and `set_authorized` in `sac_admin_wrapper` run the
 private manager check before reading the instance key `[Sac]`. A missing
 role raises 2000. An absent target raises 109. On success, the required

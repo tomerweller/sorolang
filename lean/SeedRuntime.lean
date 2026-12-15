@@ -66,7 +66,7 @@ def Grants (s : Source m) (grant : Local m) (o : Words) (addr : String → Nat) 
 def Stops (s : Source m) := ∀ k t : Unit → m Nat,
   (s.missing >>= k) = (s.missing >>= t) ∧ (s.reject >>= k) = (s.reject >>= t)
 
-theorem role_eq (ok : Runs i) (c : Laws s h r o addr) (g : Grants s grant o addr) (stop : Stops s) :
+theorem role_eq (ok : Inner i) (c : Laws s h r o addr) (g : Grants s grant o addr) (stop : Stops s) :
     doRole i r grant roleStep [o.manager,role,pack 0] = (do seed s; pure o.manager) := by
   simp only [doRole,↓reduceIte,ok.seed,seedTrace,AcceptFrames.chief,play,
     host r grant vector (by decide),host r grant push (by decide),host r grant hasKey (by decide),
@@ -85,7 +85,7 @@ theorem role_eq (ok : Runs i) (c : Laws s h r o addr) (g : Grants s grant o addr
       c.fetch,pure_bind,c.tag]
     simp only [layer,show GrantFrames.grant.1 = [] by rfl,↓reduceIte,g a,bind_assoc,pure_bind]
 
-theorem account_eq (ok : Runs i) (c : Laws s h r o addr) (g : Grants s grant o addr) (stop : Stops s) :
+theorem account_eq (ok : Inner i) (c : Laws s h r o addr) (g : Grants s grant o addr) (stop : Stops s) :
     doAccount i h r grant accountStep [o.roles,o.manager,pack 0] = (do seed s; pure o.roles) := by
   obtain ⟨_,len,_,item,step⟩ := ok.inner o.roles o.manager
   obtain ⟨_,next,done⟩ := step role (by unfold IndexedFrames.symbol; decide +kernel)
@@ -99,7 +99,7 @@ theorem account_eq (ok : Runs i) (c : Laws s h r o addr) (g : Grants s grant o a
     simp [layer,f,show roleStep.1 = [] from rfl,e]
   simp only [eq,bind_assoc,pure_bind,done,play]
 
-theorem init_eq (ok : Runs i) (c : Laws s h r o addr) (g : Grants s grant o addr) (stop : Stops s) :
+theorem init_eq (ok : Inner i) (c : Laws s h r o addr) (g : Grants s grant o addr) (stop : Stops s) :
     doInit i h r grant RoleSeeds.marker [o.admin,o.accounts,o.roles,o.empty] = (do eval s; pure 2) := by
   obtain ⟨_,len,_,item,step⟩ := ok.account o.admin o.accounts o.roles o.empty o.key
   obtain ⟨_,next,done⟩ := step o.manager c.manager
@@ -131,13 +131,12 @@ theorem agreement (ok : Runs i) (c : Laws s h r o addr) (g : Grants s grant o ad
   let f := doInit i h r grant
   have eq : (layer h f).call RoleSeeds.marker [o.admin,o.accounts,o.roles,o.empty] .ready =
       (do eval s; pure (2,.ready)) := by
-    have e := init_eq ok c g stop
+    have e := init_eq ok.toInner c g stop
     simp [layer,f,show RoleSeeds.marker.1 = [] from rfl,e]
   change play (layer h f) (invokeMain i o.admin o.manager) .ready = _
   simp only [ok.main _ _ c.admin c.manager,caller,play,host h f vector (by decide),
     host h f push (by decide),c.base.blank,c.accountVec,c.roleVec,pure_bind,eq,bind_assoc]
-def Finished (i : Image) (o : Words) : Prop :=
-  RankFrames.Ends (invokeMain i o.admin o.manager) ∧
+def InnerFinished (i : Image) (o : Words) : Prop :=
   (∃ k, loops i i.init 77 [o.admin,o.accounts,o.roles,o.empty] =
     AcceptFrames.chief k ∧ ∀ key, ∃ next, k key = .request hasKey [key,2] next ∧
       (∀ b, b ≠ 0 → RankFrames.Ends (next b)) ∧
@@ -147,13 +146,10 @@ def Finished (i : Image) (o : Words) : Prop :=
   One (loops i i.inner 48 [o.roles,o.manager,pack 0]) o.roles o.manager roleStep
     IndexedFrames.symbol (fun _ tr => tr = .result o.roles) ∧
   RankFrames.Ends (straight i i.seed [o.manager,role,pack 0])
-theorem ends (ok : Runs i) (a : o.admin &&& 255 = 77) (b : o.manager &&& 255 = 77) :
-    Finished i o := by
-  unfold Finished
-  rw [ok.main _ _ a b,ok.init,ok.seed]
-  refine ⟨.request fun _ _ => .request fun _ _ => .request fun _ _ =>
-    .request fun _ _ => .request fun _ _ => .request fun _ _ => .result,
-    ⟨_,rfl,?_⟩,ok.inner _ _,?_⟩
+theorem inner_ends (ok : Inner i) (o : Words) : InnerFinished i o := by
+  unfold InnerFinished
+  rw [ok.init,ok.seed]
+  refine ⟨⟨_,rfl,?_⟩,ok.inner _ _,?_⟩
   · intro k
     refine ⟨_,rfl,?_,_,rfl,ok.account _ _ _ _ k⟩
     intro w ne
@@ -166,4 +162,12 @@ theorem ends (ok : Runs i) (a : o.admin &&& 255 = 77) (b : o.manager &&& 255 = 7
     split
     · exact .request fun _ _ => .result
     · exact .trap
+def Finished (i : Image) (o : Words) : Prop :=
+  RankFrames.Ends (invokeMain i o.admin o.manager) ∧ InnerFinished i o
+theorem ends (ok : Runs i) (a : o.admin &&& 255 = 77) (b : o.manager &&& 255 = 77) :
+    Finished i o := by
+  refine ⟨?_,inner_ends ok.toInner o⟩
+  rw [ok.main _ _ a b]
+  exact .request fun _ _ => .request fun _ _ => .request fun _ _ =>
+    .request fun _ _ => .request fun _ _ => .request fun _ _ => .result
 end ManagerSeeds

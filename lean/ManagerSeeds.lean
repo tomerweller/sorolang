@@ -64,7 +64,7 @@ structure Image where
   get : Nat
   extra : Extra
   companion : Body
-def decode (idx j k : Nat) (bs md : Bytes) (extra : Extra := none) : Option Image := do
+def decode (idx j k : Nat) (bs md : Bytes) (extra : Extra := none) (arity : Nat := 2) : Option Image := do
   let dir ← ExportSlice.directory md bs
   let shared ← GrantImage.decode bs md
   let n := dir.imports.length
@@ -72,7 +72,7 @@ def decode (idx j k : Nat) (bs md : Bytes) (extra : Extra := none) : Option Imag
     let leaf ← dir.lookup t
     guard (leaf.arity == arity)
     pure leaf.code
-  let main ← lookup (← dir.exports.lookup "__constructor".toUTF8.toList) 2
+  let main ← lookup (← dir.exports.lookup "__constructor".toUTF8.toList) arity
   let init ← lookup (n+idx) 4
   let inner ← lookup (n+j) 3
   let seed ← lookup (n+k) 3
@@ -105,17 +105,18 @@ def seedOps (p : RemovalEffects.Links) (j : Nat) : Ops :=
    (167,0),(4,126),(32,3),(66,2),(16,p.get),(34,4),(66,255),(131,0),(66,77),
    (82,0),(4,64),(0,0),(11,0),(32,4),(5,0),(66,errorWord 2001),(16,p.abort),(0,0),
    (11,0),(16,j),(26,0),(32,0)]
-def accepts (i : Image) :=
+def helpers (i : Image) :=
   let p := i.shared.shared.p
   let q := i.shared.q
   GrantImage.accepts i.shared && RemovalImage.linked i.slots p i.shared.shared.q &&
   i.slots[i.index]? == some RoleSeeds.marker && i.slots[i.first]? == some accountStep &&
   i.slots[i.second]? == some roleStep && i.slots[q.entry]? == some GrantFrames.grant &&
   i.slots[q.len]? == some lengthFn && i.slots[i.get]? == some itemFn &&
-  linked i && i.main == (0,mainOps p i.index i.extra ++ [(11,0)]) &&
   i.init == (11,initOps p (accounts q.len i.get i.first i.skip) ++ [(11,0)]) &&
   i.inner == (6,roles q.len i.get i.second ++ [(11,0)]) &&
   i.seed == (2,seedOps p q.entry ++ [(11,0)])
+def accepts (i : Image) := helpers i && linked i &&
+  i.main == (0,mainOps i.shared.shared.p i.index i.extra ++ [(11,0)])
 
 def straight (i : Image) (b : Body) (args : List Nat) (fuel : Nat := 33) : Trace := Id.run do
   let (11,0)::rev := b.2.reverse | return .invalid
@@ -306,9 +307,9 @@ theorem main_run (i : Image) (h : RemovalEffects.Linked i.slots p)
       rw [core_run h link]
       rfl
 
-structure Runs (i : Image) : Prop where
-  main : ∀ a m, a &&& 255 = 77 → m &&& 255 = 77 →
-    invokeMain i a m = caller a m
+structure Inner (i : Image) : Prop where
+  links : RemovalEffects.Linked i.slots i.shared.shared.p
+  index : i.slots[i.index]? = some RoleSeeds.marker
   init : ∀ a xs rs z, loops i i.init 77 [a,xs,rs,z] =
     AcceptFrames.chief fun k => .request hasKey [k,2] fun b =>
       if b = 0 then store a (frames (module i.slots) 61 []
@@ -322,12 +323,11 @@ structure Runs (i : Image) : Prop where
     (fun _ tr => tr = .result rs)
   seed : ∀ m r, straight i i.seed [m,r,pack 0] = seedTrace m r
   grant : GrantImage.accepts i.shared = true
-theorem sound {i : Image} (ok : accepts i = true) : Runs i := by
-  simp only [accepts,Bool.and_eq_true,beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨grant,links⟩,index⟩,first⟩,second⟩,entry⟩,len⟩,get⟩,aux⟩,main⟩,init⟩,inner⟩,seed⟩ := ok
+theorem helpers_sound {i : Image} (ok : helpers i = true) : Inner i := by
+  simp only [helpers,Bool.and_eq_true,beq_iff_eq] at ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨grant,links⟩,index⟩,first⟩,second⟩,entry⟩,len⟩,get⟩,init⟩,inner⟩,seed⟩ := ok
   have h := (RemovalImage.links links).1
-  refine ⟨?_,?_,?_,?_,?_,grant⟩
-  · exact main_run i h index aux main
+  refine ⟨h,index,?_,?_,?_,?_,grant⟩
   · intro a xs rs z
     simp [loops,init]
     exact init_run h (localArgs [a,xs,rs,z]) _
@@ -339,4 +339,12 @@ theorem sound {i : Image} (ok : accepts i = true) : Runs i := by
   · intro m r
     simp [straight,seed]
     exact seed_run h entry (localArgs [m,r,pack 0])
+structure Runs (i : Image) : Prop extends Inner i where
+  main : ∀ a m, a &&& 255 = 77 → m &&& 255 = 77 →
+    invokeMain i a m = caller a m
+theorem sound {i : Image} (ok : accepts i = true) : Runs i := by
+  simp only [accepts,Bool.and_eq_true,beq_iff_eq] at ok
+  obtain ⟨⟨checked,aux⟩,main⟩ := ok
+  have h := helpers_sound checked
+  exact ⟨h,main_run i h.links h.index aux main⟩
 end ManagerSeeds

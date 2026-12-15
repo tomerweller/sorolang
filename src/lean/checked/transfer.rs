@@ -445,7 +445,10 @@ pub(super) fn seeds(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
         quoted(&admin.ty),
         c.errors.get("AdminAlreadySet")?
     );
-    if f.params.len() != 2 {
+    let asset = (f.params.len() == 3)
+        .then(|| c.storage.get("asset"))
+        .flatten();
+    if f.params.len() != 2 && asset.is_none() {
         return Some(entry);
     }
     let helper = |name: &str, output: &str| {
@@ -466,6 +469,7 @@ pub(super) fn seeds(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     };
     let index = c.functions.iter().position(|g| g.name == init.name)?;
     let companion = match f.body.len() {
+        2 if asset.is_some() => "none".to_owned(),
         1 => "none".to_owned(),
         2 => {
             let name = ["$binder___constructor", "$countries___constructor"]
@@ -475,12 +479,23 @@ pub(super) fn seeds(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
         }
         _ => return None,
     };
-    Some(format!(
+    let manager = format!(
         "(⟨{entry},{index},{},{},{},{companion}⟩ : ManagerSeeds.Entry)",
         helper("$roles_seed_account", "Vec<Symbol>")?,
         helper("$roles_seed_role", "Address")?,
         c.errors.get("AdminNotSet")?
-    ))
+    );
+    if let Some(cell) = asset {
+        if !cell.indices.is_empty() || cell.ty != "Address" {
+            return None;
+        }
+        return Some(format!(
+            "(⟨{manager},{},{}⟩ : AssetInit.Entry)",
+            cell.class,
+            quoted(&cell.key)
+        ));
+    }
+    Some(manager)
 }
 
 pub(super) fn score(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {

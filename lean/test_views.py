@@ -414,6 +414,19 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
             asset_file = root / "asset.wasm"
             subprocess.run([soro, "build", wrapper, "--protocol", "30", "--out", asset_file], check=True)
             asset = asset_file.read_bytes()
+            seed_call = bytes([16, 29, 26, 16, 0, 66, 142, 208, 166, 15])
+            for pos, new in [(-22, 1), (-18, 2), (-12, 143), (1, 30), (6, 143),
+                             (13, 1), (15, 1), (17, 7), (20, 1)]:
+                reject_image(asset, seed_call, pos, new, "true", "AssetInit", "6 7 8")
+            constructor = subprocess.check_output(
+                [soro, "emit-lean", wrapper, "--checked-export", "__constructor"], text=True)
+            for old, new in [("#Sac", "#Other"), ('"value","sac"', '"value","manager"'),
+                             ("'manager'", "'executor'"), ("@empty_vec", "@vec")]:
+                wrong = constructor.replace(old, new)
+                self.assertNotEqual(wrong, constructor)
+                check(f"""import AssetInit
+example : {wrong} ≠ AssetInit.reviewed 6 7 8 := by decide +kernel
+""")
             admin_gate = bytes([16, 34, 34, 2, 66, 2, 82, 69])
             for pos, new in [(1, 35), (6, 81), (11, 132), (23, 1), (28, 82), (34, 1),
                              (41, 143), (50, 1), (59, 1), (69, 204), (80, 132),
