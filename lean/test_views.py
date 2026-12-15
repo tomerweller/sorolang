@@ -416,6 +416,29 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 preset_file = root / f"preset-{module}.wasm"
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
+                if module == "supply_limit":
+                    guards = bytes.fromhex("20 00 42 ff 01 83 42 cc 00 52 04 40 00 0b 20 01 42 ff 01 83 42 cc 00")
+                    self.assertEqual(preset_bytes.count(guards), 1)
+                    start = preset_bytes.index(guards)
+                    for pos, new in [(7, 205), (21, 205), (35, 4), (37, 12), (42, 198),
+                                     (45, 114), (57, 204), (71, 203), (79, 0)]:
+                        changed = bytearray(preset_bytes)
+                        self.assertNotEqual(changed[start + pos], new)
+                        changed[start + pos] = new
+                        check(f"""import EmptyTransfer
+set_option maxRecDepth 65536
+def leaf := ExportSlice.read "on_transfer".toUTF8.toList {list(views.metadata(preset_bytes))} {list(changed)}
+example : leaf.isSome = true := by decide +kernel
+example : leaf.any EmptyTransfer.accepts = false := by decide +kernel
+""")
+                    empty = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "on_transfer"], text=True)
+                    for old, new in [("Delegated", "Other"), ("balance", "other"), ("i128", "u128")]:
+                        wrong = empty.replace(old, new, 1)
+                        self.assertNotEqual(wrong, empty)
+                        check(f"""import EmptyTransfer
+example : {wrong} ≠ EmptyTransfer.reviewed := by decide +kernel
+""")
                 mark = bytes([32, 1, 16, gate, 26, 66])
                 for pos, new in [(1, 0), (3, gate + 1), (17, 224), (22, 1), (26, 0),
                                  (28, 2), (46, 144), (53, 1), (62, 1)]:

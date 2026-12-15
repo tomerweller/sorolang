@@ -107,14 +107,6 @@ pub(super) fn asset_call(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
 pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if f.name == "on_transfer" && !f.view && f.output == "void" {
         let c = &ir.contract;
-        let (index, helper) = c
-            .functions
-            .iter()
-            .enumerate()
-            .find(|(_, g)| g.name == "permitted")?;
-        if helper.public || helper.view || helper.output != "bool" {
-            return None;
-        }
         let crate::syntax::Schema::Union(cases) = c.schemas.get("TransferKind")? else {
             return None;
         };
@@ -130,6 +122,22 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
             })
             .collect::<Vec<_>>()
             .join(",");
+        let fields = pairs(c.records.get("AccountSnapshot")?);
+        if f.body.is_empty() {
+            return Some(format!(
+                "(⟨({},{},[]),{fields},[{variants}]⟩ : EmptyTransfer.Entry)",
+                quoted(&f.name),
+                pairs(&f.params)
+            ));
+        }
+        let (index, helper) = c
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "permitted")?;
+        if helper.public || helper.view || helper.output != "bool" {
+            return None;
+        }
         return Some(format!(
             "(⟨({},{},{}),{index},({},{},{}),{},[{variants}],{}⟩ : TransferKind.Entry)",
             quoted(&f.name),
@@ -138,7 +146,7 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
             quoted(&helper.name),
             pairs(&helper.params),
             body(&helper.body)?,
-            pairs(c.records.get("AccountSnapshot")?),
+            fields,
             c.errors.get("UserNotAllowed")?
         ));
     }

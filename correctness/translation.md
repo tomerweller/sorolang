@@ -388,6 +388,11 @@ that scratch writes preserve the `Compliance` literal between requests.
 The source table distinguishes local storage from imported country
 policy storage. Both implementations use the same host laws.
 
+SupplyLimit's `on_transfer` returns unit without host calls. The checked
+entry has an empty body. Decoded execution checks both snapshot tags,
+the immediate or boxed amount, the transfer-kind vector and the token
+address. No snapshot fields or variant payloads are read.
+
 `is_preset_completed` in MaxBalance, InitialLockupPeriod and SupplyLimit
 probes `[PresetCompleted, token]` without decoding its value. On a hit,
 the decoded code reconstructs the key and renews the entry before returning
