@@ -582,6 +582,33 @@ fn complete_supply_rejects_rebound_unsigned_comparison_and_unproved_siblings() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn complete_balance_rejects_rebound_identity_branch_and_unproved_siblings() {
+    let text = include_str!("../examples/openzeppelin/rwa/compliance_max_balance.soro");
+    let dir = std::path::Path::new("examples/openzeppelin/rwa");
+    let extra = text.replace(
+        "fn authorize",
+        "pub fn sibling() -> u32 { return 1 }\n    fn authorize",
+    );
+    assert!(
+        soro::verification::compile_certified(&soro::Source::new(&extra, dir), 30)
+            .unwrap_err()
+            .contains("outside translation proof coverage")
+    );
+    let source = soro::Source::new(text, dir);
+    let (bytes, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    // Invert the same-identity skip while preserving the ABI and all call targets.
+    let branch = [34, 14, 32, 9, 16, 8, 66, 0, 82, 4, 64];
+    let pos = bytes
+        .windows(branch.len())
+        .position(|w| w == branch)
+        .unwrap();
+    let mut changed = bytes.clone();
+    changed[pos + 8] = 81;
+    reject_rebound(&source, bytes, proof, changed);
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn complete_country_rejects_rebound_policy_and_unproved_siblings() {
     let dir = std::path::Path::new("examples/openzeppelin/rwa");
     for (text, flag) in [

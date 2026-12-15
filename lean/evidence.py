@@ -62,6 +62,9 @@ def directory(specific):
 
 
 CLAIMS = {
+    "openzeppelin/rwa/compliance_max_balance": directory(
+        "Literal Controller ControllerWrite Registry Preset PresetMark MaxBalance MaxWrite "
+        "IdBalance IdPreset IdBatch Destroyed Created BalanceTransfer ManagerSeeds"),
     "openzeppelin/rwa/compliance_country_allow": directory(
         "Literal Controller ControllerWrite Registry Country AddAllowedCountry RemoveAllowedCountry "
         "BatchAllowCountries BatchDisallowCountries Destroyed Created CountryTransfer ManagerSeeds"),

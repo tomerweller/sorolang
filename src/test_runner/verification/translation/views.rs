@@ -84,6 +84,7 @@ pub(super) fn semantics(ir: &Typed) -> String {
         | Family::TransferAllow
         | Family::Country(_)
         | Family::Asset
+        | Family::Balance
         | Family::Supply => &libraries![
             "WasmFrames",
             "EmptySeeds",
@@ -97,6 +98,76 @@ pub(super) fn semantics(ir: &Typed) -> String {
         ],
     };
     let specific: &[&str] = match family(ir) {
+        Family::Balance => &libraries![
+            "LiteralExport",
+            "RenewRequired",
+            "ControllerWrite",
+            "RegistryWrite",
+            "RegistryRuntime",
+            "PresetRead",
+            "PresetMark",
+            "WideCompare",
+            "SignedLimbs",
+            "Nonnegative",
+            "SupplyEffect",
+            "EmptyHook",
+            "SupplyWrite",
+            "SupplyRuntime",
+            "SupplyRead",
+            "IdBalance",
+            "SupplyPreset",
+            "SupplyPresetRuntime",
+            "IdPreset",
+            "IdPresetRuntime",
+            "AddressFold",
+            "ScopedRead",
+            "ScopedChange",
+            "ScopedRuntime",
+            "ScopedBatch",
+            "UnionTag",
+            "LongUnionTag",
+            "RelationPayload",
+            "RelationCases",
+            "RelationCode",
+            "RelationImage",
+            "RelationValues",
+            "RelationSource",
+            "LookupFrames",
+            "CountryRead",
+            "LookupImage",
+            "LookupRuntime",
+            "RegistryFold",
+            "RegistryLoop",
+            "RegistrySource",
+            "RegistryImage",
+            "IdBatch",
+            "IdBatchRuntime",
+            "AssetCall",
+            "RegistryReceive",
+            "ReceiveRuntime",
+            "BalanceRegistry",
+            "BalanceHook",
+            "SupplyLimbs",
+            "SupplyHook",
+            "SupplyNumbers",
+            "SupplyHookRuntime",
+            "SupplyHookFrames",
+            "BalanceMath",
+            "BalanceRuntime",
+            "BalanceCredit",
+            "CreditRuntime",
+            "TransferKind",
+            "TransferMatch",
+            "TransferFields",
+            "TransferCases",
+            "TransferDispatch",
+            "BalanceEntry",
+            "BalanceTransfer",
+            "BalanceRecovery",
+            "TransferHook",
+            "BalanceMove",
+            "BalanceCaller"
+        ],
         Family::Country(_) => &libraries![
             "LiteralExport",
             "RenewRequired",
@@ -354,6 +425,38 @@ const COUNTRY_RESTRICT: &[View] = country!(
 );
 
 const SUPPLY_READ: &str = include_str!("../../../../lean/SupplyView.lean.in");
+const BALANCE_HOOK: &str = include_str!("../../../../lean/BalanceEntryView.lean.in");
+const BALANCE: &[View] = &[
+    view!("name", "LiteralView", "LITERAL"),
+    view!("get_compliance_address", "ControllerView", "CONTROLLER"),
+    view!(
+        "set_compliance_address",
+        "ControllerWriteView",
+        "WRITE_CONTROLLER"
+    ),
+    view!("set_identity_registry_storage", "RegistryView", "REGISTRY"),
+    view!("is_preset_completed", "PresetView", "PRESET"),
+    view!("mark_preset_completed", "PresetMarkView", "MARK"),
+    ("get_max_balance", "MaxBalanceView", "SUPPLY", SUPPLY_READ),
+    (
+        "set_max_balance",
+        "MaxWriteView",
+        "SUPPLY_WRITE",
+        include_str!("../../../../lean/SupplyWriteView.lean.in"),
+    ),
+    view!("get_id_balance", "IdBalanceView", "ID_BALANCE"),
+    view!("preset_id_balance", "IdPresetView", "ID_PRESET"),
+    view!("batch_preset_id_balances", "IdBatchView", "ID_BATCH"),
+    (
+        "on_destroyed",
+        "DestroyedView",
+        "BALANCE_HOOK",
+        BALANCE_HOOK,
+    ),
+    ("on_created", "CreatedView", "BALANCE_HOOK", BALANCE_HOOK),
+    view!("on_transfer", "BalanceTransferView", "BALANCE_TRANSFER"),
+    view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
+];
 const SUPPLY_HOOK: &str = include_str!("../../../../lean/SupplyHookView.lean.in");
 const SUPPLY: &[View] = &[
     view!("name", "LiteralView", "LITERAL"),
@@ -391,6 +494,7 @@ enum Family {
     Auditor,
     TransferAllow,
     Country(bool),
+    Balance,
     Supply,
     Asset,
 }
@@ -401,6 +505,8 @@ fn family(ir: &Typed) -> Family {
         Family::Country(false)
     } else if public.clone().any(|f| f.name == "is_country_restricted") {
         Family::Country(true)
+    } else if public.clone().any(|f| f.name == "batch_preset_id_balances") {
+        Family::Balance
     } else if public.clone().any(|f| f.name == "preset_supply_count") {
         Family::Supply
     } else if public.clone().any(|f| f.name == "set_authorized") {
@@ -431,6 +537,7 @@ fn registry(ir: &Typed) -> impl Iterator<Item = &'static View> + Clone + use<> {
         Family::Country(false) => COUNTRY_ALLOW,
         Family::Country(true) => COUNTRY_RESTRICT,
         Family::Supply => SUPPLY,
+        Family::Balance => BALANCE,
         Family::Asset => ASSET,
     })
 }
@@ -491,7 +598,7 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     for &(name, proof, key, template) in registry(ir) {
         let entry = checked::export(ir, name).map_err(err)?;
         let mut body = template.replace("@VIEW@", proof).replace("@FN@", name);
-        if matches!(key, "MARK" | "REGISTRY") {
+        if key == "REGISTRY" || (key == "MARK" && !matches!(family(ir), Family::Balance)) {
             out.push_str(
                 &include_str!("../../../../lean/ManagerGateView.lean.in")
                     .replace("@AUTH_FN@", "f_authorize"),
@@ -501,17 +608,115 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
         if key == "SUPPLY" {
             let (field, symbol) = if name == "get_supply_count" {
                 ("counts", "SupplyCount")
+            } else if name == "get_max_balance" {
+                ("limits", "MaxBalance")
             } else {
                 ("limits", "SupplyLimit")
             };
             body = body.replace("@FIELD@", field).replace("@KEY@", symbol);
         }
         if key == "SUPPLY_WRITE" {
+            let balance = name == "set_max_balance";
             body = body
-                .replace("@MODE@", ".supply")
-                .replace("@KEY@", "SupplyLimit")
-                .replace("@TOPIC@", "supply_limit_set")
-                .replace("@FIELD@", "limit");
+                .replace("@MODE@", if balance { ".balance" } else { ".supply" })
+                .replace("@KEY@", if balance { "MaxBalance" } else { "SupplyLimit" })
+                .replace(
+                    "@TOPIC@",
+                    if balance {
+                        "max_balance_set"
+                    } else {
+                        "supply_limit_set"
+                    },
+                )
+                .replace("@FIELD@", if balance { "max" } else { "limit" });
+        }
+        if matches!(family(ir), Family::Balance) {
+            if key == "REGISTRY" {
+                body = body.replace("@FIELD@", "registries").replace("@AUX@", "");
+            }
+            if matches!(
+                key,
+                "CONTROLLER"
+                    | "WRITE_CONTROLLER"
+                    | "REGISTRY"
+                    | "ID_BALANCE"
+                    | "ID_PRESET"
+                    | "ID_BATCH"
+                    | "BALANCE_HOOK"
+                    | "BALANCE_TRANSFER"
+            ) {
+                claims.push(format!("``{proof}.table"));
+            }
+            if matches!(
+                key,
+                "CONTROLLER" | "WRITE_CONTROLLER" | "ID_PRESET" | "ID_BATCH"
+            ) {
+                claims.push(format!("``{proof}.code"));
+            }
+            if key == "ID_BATCH" {
+                let registry = include_str!("../../../../lean/BalanceRegistryView.lean.in")
+                    .replace(
+                        "@CREATED@",
+                        &checked::export(ir, "on_created").map_err(err)?,
+                    )
+                    .replace(
+                        "@DESTROYED@",
+                        &checked::export(ir, "on_destroyed").map_err(err)?,
+                    );
+                let recovery = include_str!("../../../../lean/RecoveryView.lean.in").replace(
+                    "@TRANSFER@",
+                    &checked::export(ir, "on_transfer").map_err(err)?,
+                );
+                for helper in [
+                    registry.as_str(),
+                    include_str!("../../../../lean/DebitView.lean.in"),
+                    include_str!("../../../../lean/CreditView.lean.in"),
+                    recovery.as_str(),
+                    include_str!("../../../../lean/MoveView.lean.in"),
+                ] {
+                    writeln!(body, "\n{helper}").unwrap();
+                }
+                for view in [
+                    "BalanceRegistryView",
+                    "DebitView",
+                    "CreditView",
+                    "RecoveryView",
+                    "MoveView",
+                ] {
+                    for theorem in ["finishes", "agrees", "composed"] {
+                        claims.push(format!("``{view}.{theorem}"));
+                    }
+                }
+                for claim in [
+                    "BalanceRegistryView.table",
+                    "BalanceRegistryView.codes",
+                    "RecoveryView.table",
+                    "IdPresetView.local_eq",
+                    "IdBatchView.local_eq",
+                    "CreditView.local_eq",
+                ] {
+                    claims.push(format!("``{claim}"));
+                }
+            }
+            if key == "BALANCE_HOOK" {
+                let create = name == "on_created";
+                body = body
+                    .replace("@ENTRY@", name.trim_start_matches("on_"))
+                    .replace("@CREATE@", &create.to_string())
+                    .replace("@SIDE@", if create { "1" } else { "2" })
+                    .replace("@EFFECT@", if create { "credit" } else { "debit" })
+                    .replace("@FLAG@", if create { " false" } else { "" })
+                    .replace("@BOUND@", if create { " x false" } else { "" })
+                    .replace("@OP@", if create { "Credit" } else { "Debit" })
+                    .replace(
+                        "@MATCH@",
+                        if create {
+                            "([],[85],4),[t,y,w,0]"
+                        } else {
+                            "([],[86],3),[t,y,w]"
+                        },
+                    );
+            }
         }
         if key == "SUPPLY_HOOK" {
             let create = name == "on_created";

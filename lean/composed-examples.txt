@@ -23,6 +23,7 @@ examples/openzeppelin/confidential/auditor.soro
 examples/openzeppelin/multisig_smart_account/ed25519_verifier.soro
 examples/openzeppelin/rwa/compliance_country_allow.soro
 examples/openzeppelin/rwa/compliance_country_restrict.soro
+examples/openzeppelin/rwa/compliance_max_balance.soro
 examples/openzeppelin/rwa/compliance_supply_limit.soro
 examples/openzeppelin/rwa/compliance_transfer_allow.soro
 examples/openzeppelin/sac_admin_wrapper/sac_admin_wrapper.soro
