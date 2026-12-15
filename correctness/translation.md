@@ -251,6 +251,25 @@ reified checked program: faithful extraction from the in-memory Rust IR,
 parsing and type checking are not proved by Lean. A standalone certificate
 must be compared with the fresh projection and original WASM.
 
+### Composing a write, a loop and local calls
+
+Run `python3 lean/composition.py` after building `soro`. This is also
+required by the corpus gate. The separate `effectful_repeat.soro` fixture
+is outside the 125 examples. It has two public exports. One folds over
+indices with a private callback that writes the current accumulator
+before adding the index. Both the callback and the arithmetic export
+call the same checked addition helper.
+
+`WasmFrames` extends the stack transitions with zero-arity block and
+loop labels, branches and direct calls. The continuation of a suspended
+host request retains the caller. `EffectfulRepeat` proves the resulting
+trace for every pair of valid input words by induction on the remaining
+iterations. It establishes a sufficient execution depth, not a fee or
+budget bound. `RepeatAgreement` uses the same storage handler as Counter
+and proves equality to the generated actions, including failure after a
+write. This fixture demonstrates execution composition; it does not add
+an independently evaluated source table.
+
 ### Checking whole examples
 
 With Lean 4.36 on PATH, run `cargo build --locked` and then

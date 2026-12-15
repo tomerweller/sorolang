@@ -7,8 +7,9 @@ import subprocess
 import tempfile
 
 if __package__:
-    from . import execution
+    from . import composition, execution
 else:
+    import composition
     import execution
 
 
@@ -71,6 +72,7 @@ def main():
     sources = sorted(p for p in Path("examples").rglob("*.soro")
                      if not p.name.endswith(".test.soro"))
     original = original_sources(sources)
+    composition.check(SORO)
     required = set(BASELINE.read_text().splitlines())
     if not sources or not required:
         raise SystemExit("Missing examples or empty translation baseline")
