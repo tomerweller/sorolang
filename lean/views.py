@@ -47,6 +47,28 @@ EXPORTS = {
 }
 
 
+ADMIN_CALLERS = {
+    "set_role_admin": "SET",
+    "transfer_admin_role": "TRANSFER",
+    "renounce_admin": "RENOUNCE",
+}
+
+
+def only_admin(soro, source, model, namespace):
+    body = Path("lean/OnlyAdmin.lean.in").read_text().replace("@MODEL@", namespace)
+    for name, key in ADMIN_CALLERS.items():
+        entry = subprocess.check_output([soro, "emit-lean", source, "--checked-export", name],
+                                        text=True)
+        # Supply the untouched model suffix as a witness. Lean must prove
+        # that reattaching it to the checked prefix yields the original entry.
+        fn = model.split(f"\ndef f_{name} ", 1)[1].split("\ndef ", 1)[0]
+        rest = fn.splitlines()[3:]
+        if not rest:
+            raise ValueError(f"missing continuation for {name}")
+        body = body.replace(f"@{key}@", entry).replace(f"@{key}_REST@", "\n".join(rest))
+    return body
+
+
 def admin(soro, source, artifact, reference):
     model = execution.shared(soro, source)
     namespace = re.search(r"^namespace (Soro_\w+)$", model, re.MULTILINE)[1]
@@ -62,10 +84,15 @@ def admin(soro, source, artifact, reference):
     def claims(theorem):
         return " ".join(f"{view}.{theorem}" for view, _ in EXPORTS.values())
 
-    audit = evidence.Evidence(admin, claims("finishes") + " WasmKeyMemory.checked",
-                              claims("agrees") + " MemberView.fields", claims("composed"), True).audit()
+    bodies.append(only_admin(soro, source, model, namespace))
+    audit = evidence.Evidence(
+        admin, claims("finishes") + " WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper",
+        claims("agrees") + " MemberView.fields OnlyAdmin.agrees OnlyAdmin.sourceCall",
+        claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
+        True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
-                      "import GroupImage", "import MemberImage", "import SoroHost", model, *bodies, audit])
+                      "import GroupImage", "import MemberImage", "import AdminImage",
+                      "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -75,7 +102,8 @@ def prepare(soro, root):
                  "WasmIncrement", "ExportSlice", "CheckedView", "WasmKeyMemory",
                  "IndexedFrames", "CheckedRole", "IndexedImage", "RankFrames", "CheckedRank",
                  "RankImage", "CountFrames", "CheckedCount", "CountImage", "GroupFrames",
-                 "CheckedGroups", "GroupImage", "MemberFrames", "CheckedMember", "MemberImage"):
+                 "CheckedGroups", "GroupImage", "MemberFrames", "CheckedMember", "MemberImage",
+                 "CheckedAdmin", "AdminFrames", "AdminImage"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())
@@ -97,6 +125,7 @@ def replay(soro, source, env, supplied=None):
         if data != artifact:
             raise ValueError("supplied bytes differ from the original build")
         print(f"{source}: {' '.join(EXPORTS)} "
+              f"; only_admin prefixes: {' '.join(ADMIN_CALLERS)}; "
               f"{len(data)} bytes {sha256(data).hexdigest()}", flush=True)
 
 
@@ -119,7 +148,8 @@ def main():
             return
         for source in paths:
             replay(args.soro, Path(source), env)
-    print(f"{len(paths)*len(EXPORTS)} individual exports in {len(paths)} modules; no whole-contract credit")
+    print(f"{len(paths)*len(EXPORTS)} individual exports and {len(paths)*len(ADMIN_CALLERS)} "
+          f"caller prefixes in {len(paths)} modules; no whole-contract credit")
 
 
 if __name__ == "__main__":

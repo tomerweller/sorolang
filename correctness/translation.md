@@ -180,10 +180,39 @@ and a stable typed read shared by the presence query and fetch. It relates
 the failure import to the source error and renewal to the modeled storage
 effect. The generated proof checks that the source error stops execution.
 
+### Shared administrator authorization
+
+The same replay checks `only_admin` through the first local call in
+`set_role_admin`, `transfer_admin_role` and `renounce_admin`. For these
+three exports `--checked-export` emits a `CheckedAdmin.Prefix`, containing
+the caller signature, destination, private target and full helper table.
+`OnlyAdmin.sourceCall` checks the entry scope, helper and remaining source
+statements together against the generated entry. The helper reads the
+instance `#Admin` cell. Absence raises `AdminNotSet` (2001); a present
+address must authorize the caller's original argument vector before the
+helper returns it. The local call does not start a new authorization scope.
+
+`AdminImage` resolves the local index in each caller, checks all helper
+instructions and import bindings, and checks that all three callers use
+the same private function. `OnlyAdmin.through` proves the decoded argument
+guards, private call and assignment of the result for any continuation
+and remaining instruction budget. It uses the address-read laws from
+`get_admin` and assumes that `x.5` raises the modeled contract error and
+`a.0` implements the modeled unscoped authorization. The source model
+supplies the credential and authorization effects, including rejection.
+`OnlyAdmin.rejected` proves that a failed read or authorization yields
+the same error and attempted state as the source entry regardless of the
+remaining code, including any observations made before rollback.
+
+`OnlyAdmin.composeSuffix` states the remaining obligation explicitly:
+the resumed WASM computation must agree with the corresponding source
+statements after authorization. Until those statements are proved, these
+three call sites count as **prefixes only**, not complete exports.
+
 Run `python3 -B -m unittest lean.test_views` to check mutations of source
 indices and defaults, absent results, renewal thresholds, inline pushes,
 local stores, symbol bytes, the symbol pointer, record arguments, error
-codes and the returned local.
+codes, authorization imports, call targets and local assignments.
 
 These are **individual export proofs**. Unreached bodies remain opaque, and
 the metadata comparison does not establish that the contract specification

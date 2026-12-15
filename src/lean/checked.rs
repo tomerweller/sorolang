@@ -1239,9 +1239,80 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             var(out, "Address")?
         ))
     };
+    // A caller prefix, not a projection of the remaining statements.
+    // Resolve the private function through the checked call expression.
+    let authorized = || {
+        let first = f.body.first()?;
+        let [call] = first.args.as_slice() else {
+            return None;
+        };
+        if first.op != "let"
+            || call.kind() != Kind::LocalCall
+            || !call.args.is_empty()
+            || call.ty().as_str() != "Address"
+            || f.output != "void"
+        {
+            return None;
+        }
+        let target = call.op.strip_prefix('@')?;
+        let helper = c.functions.iter().find(|g| g.name == target)?;
+        let [read, auth, ret] = helper.body.as_slice() else {
+            return None;
+        };
+        let ([req], [who], [out]) = (
+            read.args.as_slice(),
+            auth.args.as_slice(),
+            ret.args.as_slice(),
+        ) else {
+            return None;
+        };
+        let [slot] = req.args.as_slice() else {
+            return None;
+        };
+        let cell = c.storage.get(&slot.op)?;
+        if helper.public
+            || !helper.params.is_empty()
+            || helper.output != "Address"
+            || read.op != "let"
+            || req.kind() != Kind::Require
+            || !cell.indices.is_empty()
+            || cell.ty != "Address"
+            || auth.op != "auth"
+            || ret.op != "return"
+            || ![who, out].iter().all(|e| {
+                e.kind() == Kind::Value && e.args.is_empty() && e.ty().as_str() == "Address"
+            })
+        {
+            return None;
+        }
+        let params = f
+            .params
+            .iter()
+            .map(|(n, t)| format!("({},{})", quoted(n), quoted(t)))
+            .collect::<Vec<_>>()
+            .join(",");
+        Some(format!(
+            "(⟨{},{},[{params}],{},{},⟨{},{},{},{},{},{},{},{},{},{}⟩⟩ : CheckedAdmin.Prefix)",
+            quoted(name),
+            f.view,
+            quoted(&first.name),
+            quoted(target),
+            helper.view,
+            read_slot(slot)?,
+            cell.class,
+            quoted(&cell.key),
+            quoted(&read.name),
+            quoted(&req.op),
+            c.errors.get(&req.op)?,
+            quoted(&auth.name),
+            quoted(&who.op),
+            quoted(&out.op)
+        ))
+    };
     optional()
         .or_else(indexed)
         .or_else(member)
+        .or_else(authorized)
         .ok_or_else(|| (0, "outside checked export evaluator subset".into()))
 }
 

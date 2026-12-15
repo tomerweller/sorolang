@@ -29,6 +29,35 @@ class ViewReplay(unittest.TestCase):
                     self.assertIn(expected, result.stdout)
 
             proof = views.admin(soro, source, data, data)
+            self.assertEqual(proof.count("end OnlyAdmin"), 1)
+            auth_cases = """
+def gate (x : Input) : SoroM Address := do
+  enter x
+  eval source (entry (caller x)).helper
+def adminLoc := Location.mk 2 "#Admin" []
+def pre (value : Option Val) (allow : List Address) : State := {
+  linked := true, allowed := allow, cells := fun _ k => if k == adminLoc then value else none }
+def chief := some (Val.text "Address" "chief")
+def allowed := pre chief ["chief"]
+def setter := Input.setRole "manager" "root"
+def transfer := Input.transfer "next" 27
+#guard ((gate setter).run (pre none [])).map Prod.fst == .error (.contract .err_AdminNotSet)
+#guard (gate setter).attempted (pre none []) == [.read adminLoc]
+#guard ((gate transfer).run (pre (some (.text "Symbol" "chief")) ["chief"])).map Prod.fst ==
+  .error .decode
+#guard ((gate transfer).run (pre chief ["next"])).map Prod.fst == .error .unauthorized
+#guard ((gate .renounce).run allowed).map Prod.fst == .ok "chief"
+#guard (gate .renounce).attempted allowed ==
+  [.read adminLoc,.auth "contract" "renounce_admin" "chief" false []]
+#guard (gate setter).attempted allowed ==
+  [.read adminLoc,.auth "contract" "set_role_admin" "chief" false
+    [.text "Symbol" "manager",.text "Symbol" "root"]]
+#guard (gate transfer).attempted allowed ==
+  [.read adminLoc,.auth "contract" "transfer_admin_role" "chief" false
+    [.text "Address" "next",.number "u32" 27]]
+end OnlyAdmin
+"""
+            proof = proof.replace("end OnlyAdmin", auth_cases)
             self.assertEqual(proof.count("end MemberView"), 1)
             check(proof.replace("end MemberView", """
 def action := eval source entry "manager" 7
@@ -94,6 +123,35 @@ set_option maxHeartbeats 30000000
 def candidate := {image}.decode {list(damaged)} {list(spec)}
 example : candidate.isSome = {decoded} := by decide +kernel
 example : candidate.any {image}.accepts = false := by decide +kernel
+""")
+
+            gate = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
+                                            "set_role_admin"], text=True)
+            self.assertEqual(proof.count(gate), 1)
+            wrong = gate.replace('2001,"","admin"', '2001,"scoped","admin"')
+            self.assertNotEqual(gate, wrong)
+            check(f"""import AdminFrames
+example : {wrong} ≠ AdminFrames.expected .setRole := by decide +kernel
+""")
+            # Redirect authorization to a different unary import, change the
+            # contract error, and independently corrupt the three call sites.
+            grant = bytes([34, 2, 16, 2, 26, 32, 2, 11])
+            absent = bytes([5, 66, 131, 128, 128, 128, 144, 250, 1, 16, 1, 0, 11, 34, 2])
+            for caller, needle, pos, new in [
+                ("renounce", grant, 3, 16), ("transfer", absent, 6, 160),
+                ("setRole", bytes([16, 78, 33, 4]), 3, 3),
+                ("transfer", bytes([16, 78, 33, 2]), 1, 79),
+                ("renounce", bytes([16, 78, 33, 0]), 3, 1),
+            ]:
+                self.assertEqual(data.count(needle), 1)
+                damaged = bytearray(data)
+                damaged[data.index(needle) + pos] = new
+                self.assertEqual(views.metadata(damaged), views.metadata(data))
+                check(f"""import AdminImage
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def candidate := AdminImage.decode .{caller} {list(damaged)} {list(views.metadata(data))}
+example : candidate.any (AdminImage.accepts .{caller}) = false := by decide +kernel
 """)
 
             member = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
