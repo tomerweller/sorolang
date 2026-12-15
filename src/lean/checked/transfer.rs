@@ -195,14 +195,16 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             c.errors.get("AdminNotSet")?
         ));
     }
-    if f.name != "get_compliance_address" || f.output != "Address" {
-        return None;
-    }
+    let (index, output, missing) = match f.name.as_str() {
+        "get_compliance_address" => ("Address", "Address", "ComplianceNotSet"),
+        "get_key" => ("u32", "Bytes64", "AuditorNotRegistered"),
+        _ => return None,
+    };
     let [_, extend, _] = f.body.as_slice() else {
         return None;
     };
     let cell = ir.contract.storage.get(&extend.name)?;
-    if cell.indices != ["Address"] || cell.ty != "Address" {
+    if cell.indices != [index] || cell.ty != output || f.output != output {
         return None;
     }
     Some(format!(
@@ -213,7 +215,7 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
         f.view,
         cell.class,
         quoted(&cell.key),
-        ir.contract.errors.get("ComplianceNotSet")?
+        ir.contract.errors.get(missing)?
     ))
 }
 

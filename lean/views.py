@@ -78,6 +78,8 @@ def only_admin(model, namespace, entries):
 def selected(checked):
     entries = EXPORTS.copy()
     public = {name for name, _, _ in checked["exports"]}
+    if {"get_key", "register_key", "rotate_key"} <= public:
+        entries["get_key"] = ("FixedView", "@FIXED@")
     if {"allowed", "is_authorized"} <= public:
         entries["allowed"] = ("ListedView", "@LISTED@")
         entries["is_authorized"] = ("PolicyView", "@POLICY@")
@@ -159,6 +161,7 @@ def admin(soro, source, artifact, checked):
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
+        + (" FixedView.table FixedView.code" if "get_key" in exports else "")
         + (" ControllerView.table ControllerView.code ControllerWriteView.table ControllerWriteView.code"
            if "get_compliance_address" in exports else "")
         + (" CreatedView.table" if "on_created" in exports else "")
@@ -179,7 +182,8 @@ def admin(soro, source, artifact, checked):
                       "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
-                      "import ListedRuntime", "import SeedRuntime", "import SoroHost", model, *bodies, audit])
+                      "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
+                      "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -197,7 +201,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime",
                  "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport", "RenewRequired",
                  "EmptyHook", "ControllerWrite", "ListedRead", "ListedWrite", "ListedRuntime",
-                 "SingletonSeeds", "ManagerSeeds", "SeedRuntime")
+                 "SingletonSeeds", "ManagerSeeds", "SeedRuntime", "FixedRead", "FixedRuntime")
 
 
 def whole(soro, source, artifact):

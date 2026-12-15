@@ -426,6 +426,18 @@ void without a host request. The logical entry records its argument scope
 and validates the signed amount range. The unused record fields and boxed
 amount are not unpacked by this WASM body.
 
+### Fixed-length byte reads
+
+The auditor's `get_key` proof uses a mathematical unsigned 32-bit identifier.
+It checks the packed argument, executes the pair helper for the persistent
+`Key` lookup and checks error 3301 on absence. A successful fetch must pass
+the decoded byte-length check before a second pair construction and lifetime
+extension. The returned word is the fetched object, not the renewal result.
+The host supplies the object length and the vector constructed from the
+checked memory slice. Source agreement assumes 64 bytes only for a value
+successfully read on this path. The decoded trace also covers the trap
+on a wrong length. This getter does not establish either key update.
+
 ### Initialization with one manager
 
 `ManagerSeeds` checks the constructor that gives a single account the

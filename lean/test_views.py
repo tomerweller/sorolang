@@ -286,6 +286,22 @@ example : candidate.isSome = {decoded} := by decide +kernel
 example : candidate.any ({image}.accepts {mode}) = false := by decide +kernel
 """)
 
+            auditor = Path("examples/openzeppelin/confidential/auditor.soro")
+            auditor_file = root / "auditor.wasm"
+            subprocess.run([soro, "build", auditor, "--protocol", "30", "--out", auditor_file], check=True)
+            key_read = bytes([16, 61, 34, 1, 66, 1, 16, 8])
+            for pos, new in [(-13, 5), (-6, 143), (5, 2), (16, 8), (20, 16), (27, 9), (28, 81),
+                             (41, 192), (51, 143), (58, 60), (67, 177), (76, 161), (80, 16), (83, 1)]:
+                reject_image(auditor_file.read_bytes(), key_read, pos, new, "true", "FixedRead")
+            getter = subprocess.check_output(
+                [soro, "emit-lean", auditor, "--checked-export", "get_key"], text=True)
+            for old, new in [("Bytes64", "Bytes32"), ("501120", "501121"), ("3301", "3300")]:
+                altered = getter.replace(old, new)
+                self.assertNotEqual(getter, altered)
+                check(f"""import FixedRead
+example : {altered} ≠ FixedRead.reviewed := by decide +kernel
+""")
+
             missing = bytes([66, 131, 128, 128, 128, 224, 49, 16, 1, 0, 11, 33, 3])
             for pos, new, decoded in [
                 (-33, 0, "false"), (-10, 204, "true"), (5, 240, "true"),
