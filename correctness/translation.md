@@ -186,8 +186,8 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
    for either link; it does not discount existing fragment proofs.
 
 The first execution gate is Counter, including overflow, write failure,
-TTL failure and rollback. Next, check the source link for Counter and a
-multi-export contract, including witness mutations. Before expanding the
+TTL failure and rollback. A second gate checks the source link for Counter
+and a multi-export contract, including witness mutations. Before expanding the
 corpus, compose storage with repeat, repeat with another arithmetic export,
 and calls in a real account without contract-specific interpreters.
 
@@ -227,6 +227,29 @@ reasoning, not a claim that archival can occur between a successful read
 and write in the shared model. Host operations must terminate; resources,
 production VM correspondence and the checked-IR source link are separate
 obligations. This result does not extend to other `Flow` certificates.
+
+### Independent source evaluation
+
+The same execution command also checks `Counter` and the constructor
+and getter of `examples/deployer/contract.soro`. Inspect the data with
+`target/debug/soro emit-lean examples/counter/counter.soro --checked-ir`.
+The Rust projection walks typed expressions, statements, storage and
+export signatures without consulting the WASM or the Lean entry emitter.
+It rejects unsupported nodes. Lean compares the resulting program with
+the complete reviewed tables in `SourceAgreement.lean` before applying
+the correspondence theorems. `CheckedSource.invoke` uses its own local
+environment, storage lookup, expression evaluator and statement order.
+It shares the logical host operations with the entry model.
+
+`Artifact.composed` joins the source and execution results for Counter:
+the entire uncommitted result and state of the decoded invocation equal
+those of the independently evaluated program with an encoded return.
+The child contract has source correspondence only. Changing the proposed
+increment, constructor write or getter fallback without changing the
+reviewed table fails the kernel check. This argument begins at the
+reified checked program: faithful extraction from the in-memory Rust IR,
+parsing and type checking are not proved by Lean. A standalone certificate
+must be compared with the fresh projection and original WASM.
 
 ### Checking whole examples
 

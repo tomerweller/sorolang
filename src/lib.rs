@@ -93,6 +93,10 @@ impl<'a> Source<'a> {
     pub fn emit_shared_lean(&self) -> std::result::Result<String, String> {
         self.process(lean::shared)
     }
+    /// Serialize the supported typed source subset as CheckedSource.Program data.
+    pub fn emit_checked_ir(&self) -> std::result::Result<String, String> {
+        self.process(lean::checked::emit)
+    }
     /// Proof obligations for the generated shared model, checked by `soro verify`.
     pub fn emit_proofs(&self) -> std::result::Result<String, String> {
         self.process(lean::spec::proofs)

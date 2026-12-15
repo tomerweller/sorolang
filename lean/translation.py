@@ -77,6 +77,13 @@ def main():
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = dict(zip(map(str, sources), pool.map(check, sources), strict=True))
     replayed = {name for name, row in results.items() if row["structural_replay"] == "passed"}
+    counter = "examples/counter/counter.soro"
+    child = "examples/deployer/contract.soro"
+    if counter in replayed:
+        # The combined proof checks both complete source tables, but only
+        # Counter has a decoded execution theorem.
+        results[counter]["checked_ir_correspondence"] = "CounterSource.agrees"
+        results[child]["checked_ir_correspondence"] = "ChildSource.agrees"
     lost = sorted(required - replayed)
     added = sorted(replayed - required)
     count = len(original & replayed)

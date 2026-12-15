@@ -1,6 +1,7 @@
 //! Shallow embedding of checked IR. Sequence effects before forming Lean
 //! expressions: even an unused argument may change state or abort the call.
 mod builtins;
+pub(crate) mod checked;
 mod codec;
 mod host;
 pub(crate) mod spec;

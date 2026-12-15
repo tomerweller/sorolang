@@ -33,7 +33,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Print inferred effects, including effects inherited from helpers.",
     ),
     (
-        "emit-lean [FILE.soro] [--shared|--proofs]",
+        "emit-lean [FILE.soro] [--shared|--proofs|--checked-ir]",
         "Print a Lean model, optionally importing SoroHost.",
     ),
     ("lean-host", "Print the shared SoroHost module."),
@@ -92,6 +92,7 @@ fn run() -> Result<(), String> {
     }
     let mut path = None;
     let mut shared = false;
+    let mut checked_ir = false;
     let mut proofs = false;
     let mut mode = None;
     let mut output = None;
@@ -135,8 +136,11 @@ fn run() -> Result<(), String> {
             }
             "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
             "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
-            "--shared" if cmd == "emit-lean" && !shared && !proofs => shared = true,
-            "--proofs" if cmd == "emit-lean" && !shared && !proofs => proofs = true,
+            "--shared" if cmd == "emit-lean" && !shared && !proofs && !checked_ir => shared = true,
+            "--proofs" if cmd == "emit-lean" && !shared && !proofs && !checked_ir => proofs = true,
+            "--checked-ir" if cmd == "emit-lean" && !shared && !proofs && !checked_ir => {
+                checked_ir = true
+            }
             "--protocol"
                 if matches!(cmd.as_str(), "build" | "verify" | "check-translation")
                     && protocol.is_none() =>
@@ -284,6 +288,8 @@ fn run() -> Result<(), String> {
     if matches!(cmd.as_str(), "analyze" | "emit-lean" | "lean-assumptions") {
         let text = if cmd == "analyze" {
             source.analyze()
+        } else if checked_ir {
+            source.emit_checked_ir()
         } else if shared {
             source.emit_shared_lean()
         } else if proofs {

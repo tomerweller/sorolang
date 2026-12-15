@@ -10,6 +10,61 @@ use std::{
 };
 
 #[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn execution_checks_decoded_code_and_both_source_tables() {
+    let root = std::env::temp_dir().join(format!("soro-execution-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let counter = include_str!("../examples/counter/counter.soro");
+    let child = include_str!("../examples/deployer/contract.soro");
+    let artifact = root.join("counter.wasm");
+    let output = root.join("counter.lean");
+    let bytes = soro::compile(counter).unwrap();
+    std::fs::write(&artifact, &bytes).unwrap();
+    assert!(
+        Command::new("python3")
+            .args([
+                "-B",
+                "lean/execution.py",
+                "--soro",
+                env!("CARGO_BIN_EXE_soro"),
+                "--out"
+            ])
+            .arg(&output)
+            .arg(&artifact)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let proof = std::fs::read_to_string(output).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let changed = soro::compile(&counter.replace("threshold: 50", "threshold: 51")).unwrap();
+    assert_ne!(changed, bytes);
+    reject_proof(&proof.replace(&format!("{bytes:?}"), &format!("{changed:?}")));
+    for (src, other) in [
+        (counter, counter.replace("+ 1", "+ 2")),
+        (
+            child,
+            child.replace("write stored = value", "write stored = 0"),
+        ),
+        (
+            child,
+            child.replace("require stored else trap", "read_or(stored, 0)"),
+        ),
+    ] {
+        let table = |s: &str| {
+            soro::Source::new(s, std::path::Path::new("."))
+                .emit_checked_ir()
+                .unwrap()
+        };
+        let original = table(src);
+        assert_eq!(proof.matches(&original).count(), 1);
+        let changed = table(&other);
+        assert_ne!(original, changed);
+        reject_proof(&proof.replace(&original, &changed));
+    }
+}
+
+#[test]
 #[ignore = "requires Lean 4"]
 fn independent_replay_checks_linkage_and_actual_spec() {
     use sha2::{Digest, Sha256};

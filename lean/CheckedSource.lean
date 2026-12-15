@@ -1,0 +1,96 @@
+import Std
+
+-- Source semantics for a first-order u32 subset. No WASM instructions,
+-- lowering decisions, or recovered target expressions enter this table.
+namespace CheckedSource
+
+structure Cell where
+  name : String
+  durability : Nat
+  key : String
+  deriving DecidableEq
+
+inductive Expr where
+  | lit (n : Nat)
+  | localVar (name : String)
+  | readOr (name : String) (fallback : Expr)
+  | required (name : String)
+  | add (left right : Expr)
+  deriving DecidableEq
+
+inductive Stmt where
+  | bind (name : String) (value : Expr)
+  | write (name : String) (value : Expr)
+  | renew (threshold target : Expr)
+  | ret (value : Expr)
+  deriving DecidableEq
+
+structure Entry where
+  name : String
+  view : Bool
+  params : List String
+  returnsWord : Bool
+  body : List Stmt
+  deriving DecidableEq
+
+structure Program where
+  cells : List Cell
+  exports : List Entry
+  deriving DecidableEq
+
+structure Host (m : Type → Type) where
+  enter : String → List Int → m Unit
+  guardArg : Int → m Unit
+  read : Cell → m (Option Int)
+  write : Cell → Int → m Unit
+  renew : Int → Int → m Unit
+  checked : Int → m Int
+  trap : m Int
+  invalid : {α : Type} → m α
+
+variable {m : Type → Type} [Monad m] (h : Host m) (p : Program)
+abbrev Env := List (String × Int)
+
+def findCell (name : String) : Option Cell := p.cells.find? (fun c => c.name == name)
+
+def fallback (value : Option Int) (missing : m Int) : m Int :=
+  match value with
+  | some x => pure x
+  | none => missing
+
+def eval (env : Env) : Expr → m Int
+  | .lit n => if n < 2^32 then pure n else h.invalid
+  | .localVar name => match env.lookup name with
+    | some x => pure x
+    | none => h.invalid
+  | .readOr name fallback => do
+    let some c := findCell p name | h.invalid
+    CheckedSource.fallback (← h.read c) (eval env fallback)
+  | .required name => do
+    let some c := findCell p name | h.invalid
+    fallback (← h.read c) h.trap
+  | .add a b => do h.checked ((← eval env a) + (← eval env b))
+
+def body (word : Bool) : Env → List Stmt → m (Option Int)
+  | _, [] => if word then h.invalid else pure none
+  | env, [.ret e] => if word then do return some (← eval h p env e) else h.invalid
+  | _, .ret _ :: _ => h.invalid
+  | env, .bind x e :: tail => do
+    let n ← eval h p env e
+    body word ((x,n)::env) tail
+  | env, .write x e :: tail => do
+    let some c := findCell p x | h.invalid
+    h.write c (← eval h p env e)
+    body word env tail
+  | env, .renew t r :: tail => do
+    h.renew (← eval h p env t) (← eval h p env r)
+    body word env tail
+
+def invoke (name : String) (args : List Int) : m (Option Int) := do
+  let some e := p.exports.find? (fun f => f.name == name) | h.invalid
+  if e.params.length != args.length then h.invalid
+  args.forM h.guardArg
+  h.enter name args
+  body h p e.returnsWord (e.params.zip args) e.body
+
+end CheckedSource
