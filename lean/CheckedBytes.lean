@@ -26,6 +26,7 @@ inductive Expr where
 
 inductive Stmt where
   | auth (arg : String)
+  | callUnit (method target arg : String)
   | absent (name : String)
   | write (name : String) (value : Expr)
   | verify (key payload signature : Expr)
@@ -47,6 +48,7 @@ structure Program where
 structure Host (m : Type → Type) where
   enter : String → List Val → m Unit
   auth : Address → m Unit
+  callUnit : String → Address → Address → m Unit
   present : Cell → m (Option Unit)
   read : Cell → m (Option Bytes)
   write : Cell → Bytes → m Unit
@@ -94,6 +96,10 @@ def statement (env : Env) : Stmt → m Unit
   | .auth name => do
     let some (.address who) := env.lookup name | h.invalid
     h.auth who
+  | .callUnit method target arg => do
+    let some (.address callee) := env.lookup target | h.invalid
+    let some (.address value) := env.lookup arg | h.invalid
+    h.callUnit method callee value
   | .absent name => do
     let some c := resolve p name | h.invalid
     if (← h.present c).isSome then h.trap else pure ()

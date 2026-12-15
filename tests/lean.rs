@@ -157,6 +157,18 @@ fn flag_composition_rejects_inverted_default() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn dispatch_composition_rejects_changed_method_in_memory() {
+    reject_composition_change(
+        "examples/deep_contract_auth/b.soro",
+        "lean/execution.py",
+        "--dispatch",
+        "authorized_fn_c",
+        "authorized_fn_d",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

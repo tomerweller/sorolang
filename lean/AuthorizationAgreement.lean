@@ -20,6 +20,7 @@ def requireAuth (a : Address) : SoroM Unit := do authorize a false (← get).sco
 def host : CheckedBytes.Host SoroM where
   enter := enter
   auth := requireAuth
+  callUnit _ _ _ := throw .decode
   present _ := throw .decode
   read _ := throw .decode
   write _ _ := throw .decode

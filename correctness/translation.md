@@ -302,6 +302,17 @@ The independent table fixes the address parameter and the unscoped
 authorization statement. This proof concerns the receiving contract;
 it does not establish the parent contracts' authorization trees.
 
+`--dispatch` checks `deep_contract_auth/b`. The memory reader binds
+the initial data segment, exported memory, function signature, imports
+and metadata to the same bytes as the instruction proof. `WasmDispatch`
+derives the authorization request, symbol read from memory, argument
+vector construction, child invocation and unit receipt check in order.
+The host laws relate address and object handles to their logical values,
+require successful symbol and vector creation, and map the call to the
+logical child hook, including rejection. The statement compares the
+complete computations, including the attempted host call. It does not
+require that the deployed child actually implement any particular code.
+
 ### Boolean storage
 
 `python3 lean/execution.py --pause FILE.wasm --out pause.lean` checks

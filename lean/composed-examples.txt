@@ -1,5 +1,6 @@
 examples/counter/counter.soro
 examples/cross_contract/contract_a.soro
+examples/deep_contract_auth/b.soro
 examples/deep_contract_auth/c.soro
 examples/deployer/contract.soro
 examples/errors/errors.soro

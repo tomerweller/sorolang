@@ -167,7 +167,7 @@ fn byte_expr(e: &Expr) -> Option<String> {
     }
 }
 
-fn byte_stmt(s: &Stmt) -> Option<String> {
+fn byte_stmt(ir: &Typed, s: &Stmt) -> Option<String> {
     match (s.op.as_str(), s.name.as_str(), s.args.as_slice()) {
         ("auth", mode, [arg])
             if mode != "scoped" && arg.kind() == Kind::Value && arg.ty().as_str() == "Address" =>
@@ -187,6 +187,24 @@ fn byte_stmt(s: &Stmt) -> Option<String> {
             Some(format!(".absent {}", read_slot(slot)?))
         }
         ("write", name, [x]) => Some(format!(".write {} {}", quoted(name), byte_expr(x)?)),
+        ("do", _, [e]) if e.kind() == Kind::Call => {
+            let [target, arg] = e.args.as_slice() else {
+                return None;
+            };
+            if ir.contract.interfaces.get(&e.op)?.output != "void"
+                || [target, arg]
+                    .iter()
+                    .any(|x| x.kind() != Kind::Value || x.ty().as_str() != "Address")
+            {
+                return None;
+            }
+            Some(format!(
+                ".callUnit {} {} {}",
+                quoted(&e.op),
+                quoted(&target.op),
+                quoted(&arg.op)
+            ))
+        }
         ("do", _, [e]) if matches!(e.kind(), Kind::Builtin(_)) && e.op == "@verify_ed25519" => {
             let [key, payload, signature] = e.args.as_slice() else {
                 return None;
@@ -242,7 +260,7 @@ fn byte_table(ir: &Typed) -> Option<String> {
         let body = f
             .body
             .iter()
-            .map(byte_stmt)
+            .map(|s| byte_stmt(ir, s))
             .collect::<Option<Vec<_>>>()?
             .join(",");
         exports.push(format!(

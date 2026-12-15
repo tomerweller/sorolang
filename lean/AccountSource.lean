@@ -18,6 +18,7 @@ def reviewed : CheckedBytes.Program :=
 def host : CheckedBytes.Host SoroM where
   enter := enter
   auth _ := throw .decode
+  callUnit _ _ _ := throw .decode
   present c := if c = owner then present else throw .decode
   read c := if c = owner then readKey else throw .decode
   write c bs := if c = owner then store bs else throw .decode
