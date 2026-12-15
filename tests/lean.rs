@@ -580,6 +580,40 @@ fn complete_supply_rejects_rebound_unsigned_comparison_and_unproved_siblings() {
     reject_rebound(&source, bytes, proof, changed);
 }
 
+#[test]
+#[ignore = "requires Lean 4"]
+fn complete_country_rejects_rebound_policy_and_unproved_siblings() {
+    let dir = std::path::Path::new("examples/openzeppelin/rwa");
+    for (text, flag) in [
+        (
+            include_str!("../examples/openzeppelin/rwa/compliance_country_allow.soro"),
+            0,
+        ),
+        (
+            include_str!("../examples/openzeppelin/rwa/compliance_country_restrict.soro"),
+            1,
+        ),
+    ] {
+        let extra = text.replace(
+            "fn authorize",
+            "pub fn sibling() -> u32 { return 1 }\n    fn authorize",
+        );
+        assert!(
+            soro::verification::compile_certified(&soro::Source::new(&extra, dir), 30)
+                .unwrap_err()
+                .contains("outside translation proof coverage")
+        );
+        let source = soro::Source::new(text, dir);
+        let (bytes, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+        // Invert the policy passed to the transfer helper without changing the ABI.
+        let call = [32, 6, 32, 3, 66, flag, 16, 51, 26, 66, 2];
+        let pos = bytes.windows(call.len()).position(|w| w == call).unwrap();
+        let mut changed = bytes.clone();
+        changed[pos + 5] ^= 1;
+        reject_rebound(&source, bytes, proof, changed);
+    }
+}
+
 fn reject_rebound(source: &soro::Source<'_>, bytes: Vec<u8>, proof: String, changed: Vec<u8>) {
     use sha2::{Digest, Sha256};
     soro::verification::check_interface(source, &changed).unwrap();

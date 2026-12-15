@@ -62,6 +62,12 @@ def directory(specific):
 
 
 CLAIMS = {
+    "openzeppelin/rwa/compliance_country_allow": directory(
+        "Literal Controller ControllerWrite Registry Country AddAllowedCountry RemoveAllowedCountry "
+        "BatchAllowCountries BatchDisallowCountries Destroyed Created CountryTransfer ManagerSeeds"),
+    "openzeppelin/rwa/compliance_country_restrict": directory(
+        "Literal Controller ControllerWrite Registry Country AddCountryRestriction RemoveCountryRestriction "
+        "BatchRestrictCountries BatchUnrestrictCountries Destroyed Created CountryTransfer ManagerSeeds"),
     "openzeppelin/confidential/allowlist_policy": directory("Listed Policy Allow Disallow ManagerSeeds"),
     "openzeppelin/confidential/auditor": directory("Fixed Register Rotate ManagerSeeds"),
     "openzeppelin/rwa/compliance_supply_limit": directory(

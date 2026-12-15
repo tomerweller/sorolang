@@ -484,6 +484,14 @@ delegated transfers call the verified receive function. Forced and recovery
 transfers return without a registry read, so the agreement theorem requires
 no registry-call laws for those variants.
 
+Both country modules require all 26 public exports, including the
+constructor, in the decoded directory. The certificate checks the
+private relation decoder, lookup, fold and receive proofs against the
+same bytes as the public hooks. Independent replay reconstructs these
+proofs from the original source and supplied artifact. A policy-bit
+change at the transfer call preserves the interface but invalidates the
+execution proof even when the certificate bytes and digest are rebound.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

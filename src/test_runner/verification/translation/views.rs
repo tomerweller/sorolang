@@ -82,6 +82,7 @@ pub(super) fn semantics(ir: &Typed) -> String {
         Family::Policy
         | Family::Auditor
         | Family::TransferAllow
+        | Family::Country(_)
         | Family::Asset
         | Family::Supply => &libraries![
             "WasmFrames",
@@ -96,6 +97,56 @@ pub(super) fn semantics(ir: &Typed) -> String {
         ],
     };
     let specific: &[&str] = match family(ir) {
+        Family::Country(_) => &libraries![
+            "LiteralExport",
+            "RenewRequired",
+            "EmptyHook",
+            "ControllerWrite",
+            "WideCompare",
+            "ScopedRead",
+            "ScopedChange",
+            "ScopedRuntime",
+            "AddressFold",
+            "ScopedBatch",
+            "UnionTag",
+            "TransferKind",
+            "TransferMatch",
+            "TransferFields",
+            "TransferCases",
+            "TransferDispatch",
+            "TransferHook",
+            "AssetCall",
+            "RegistryWrite",
+            "RegistryRuntime",
+            "PresetRead",
+            "PresetMark",
+            "SignedLimbs",
+            "Nonnegative",
+            "SupplyEffect",
+            "CountryRead",
+            "CountryFold",
+            "CountryChange",
+            "CountryFrames",
+            "CountryRuntime",
+            "LongUnionTag",
+            "RelationPayload",
+            "RelationCases",
+            "RelationCode",
+            "RelationImage",
+            "RelationValues",
+            "RelationSource",
+            "LookupFrames",
+            "LookupImage",
+            "LookupRuntime",
+            "RegistrySource",
+            "RegistryFold",
+            "RegistryLoop",
+            "RegistryImage",
+            "RegistryReceive",
+            "ReceiveRuntime",
+            "CountryHook",
+            "CountryTransfer"
+        ],
         Family::Supply => &libraries![
             "LiteralExport",
             "RenewRequired",
@@ -270,6 +321,38 @@ const TRANSFER_ALLOW: &[View] = &[
     view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
 ];
 
+const COUNTRY_CHANGE: &str = include_str!("../../../../lean/CountryChangeView.lean.in");
+macro_rules! country {
+    ($query:literal, $(($name:literal,$view:literal)),+) => {
+        &[
+            view!("name","LiteralView","LITERAL"),
+            view!("get_compliance_address","ControllerView","CONTROLLER"),
+            view!("set_compliance_address","ControllerWriteView","WRITE_CONTROLLER"),
+            view!("set_identity_registry_storage","RegistryView","REGISTRY"),
+            view!($query,"CountryView","COUNTRY"),
+            $(($name,$view,"COUNTRY_CHANGE",COUNTRY_CHANGE),)+
+            ("on_destroyed","DestroyedView","HOOK",HOOK),
+            ("on_created","CreatedView","COUNTRY_CREATED",include_str!("../../../../lean/CountryCreated.lean.in")),
+            view!("on_transfer","CountryTransferView","COUNTRY_TRANSFER"),
+            view!("__constructor","ManagerSeedsView","MANAGERSEEDS"),
+        ]
+    };
+}
+const COUNTRY_ALLOW: &[View] = country!(
+    "is_country_allowed",
+    ("add_allowed_country", "AddAllowedCountryView"),
+    ("remove_allowed_country", "RemoveAllowedCountryView"),
+    ("batch_allow_countries", "BatchAllowCountriesView"),
+    ("batch_disallow_countries", "BatchDisallowCountriesView")
+);
+const COUNTRY_RESTRICT: &[View] = country!(
+    "is_country_restricted",
+    ("add_country_restriction", "AddCountryRestrictionView"),
+    ("remove_country_restriction", "RemoveCountryRestrictionView"),
+    ("batch_restrict_countries", "BatchRestrictCountriesView"),
+    ("batch_unrestrict_countries", "BatchUnrestrictCountriesView")
+);
+
 const SUPPLY_READ: &str = include_str!("../../../../lean/SupplyView.lean.in");
 const SUPPLY_HOOK: &str = include_str!("../../../../lean/SupplyHookView.lean.in");
 const SUPPLY: &[View] = &[
@@ -307,13 +390,18 @@ enum Family {
     Policy,
     Auditor,
     TransferAllow,
+    Country(bool),
     Supply,
     Asset,
 }
 
 fn family(ir: &Typed) -> Family {
     let public = ir.contract.functions.iter().filter(|f| f.public);
-    if public.clone().any(|f| f.name == "preset_supply_count") {
+    if public.clone().any(|f| f.name == "is_country_allowed") {
+        Family::Country(false)
+    } else if public.clone().any(|f| f.name == "is_country_restricted") {
+        Family::Country(true)
+    } else if public.clone().any(|f| f.name == "preset_supply_count") {
         Family::Supply
     } else if public.clone().any(|f| f.name == "set_authorized") {
         Family::Asset
@@ -340,6 +428,8 @@ fn registry(ir: &Typed) -> impl Iterator<Item = &'static View> + Clone + use<> {
         Family::Policy => POLICY,
         Family::Auditor => AUDITOR,
         Family::TransferAllow => TRANSFER_ALLOW,
+        Family::Country(false) => COUNTRY_ALLOW,
+        Family::Country(true) => COUNTRY_RESTRICT,
         Family::Supply => SUPPLY,
         Family::Asset => ASSET,
     })
@@ -349,6 +439,39 @@ pub(super) fn covers(ir: &Typed) -> bool {
     let public = ir.contract.functions.iter().filter(|f| f.public);
     public.clone().count() == registry(ir).count()
         && registry(ir).all(|(name, ..)| public.clone().any(|f| f.name == *name))
+}
+
+fn country_change(body: String, name: &str, restricted: bool) -> String {
+    let batch = name.starts_with("batch_");
+    let add = name.starts_with("add_")
+        || matches!(name, "batch_allow_countries" | "batch_restrict_countries");
+    let (op, effect) = match (restricted, add) {
+        (true, true) => ("restrict", "block"),
+        (true, false) => ("unrestrict", "unblock"),
+        (false, true) => ("allow", "add"),
+        (false, false) => ("disallow", "drop_allowed"),
+    };
+    body.replace("@OP@", op)
+        .replace("@EFFECT@", effect)
+        .replace("@MODE@", &format!("⟨{restricted},{add},{batch}⟩"))
+        .replace("@TYPE@", if batch { "List U" } else { "U" })
+        .replace("@LIST@", if batch { "ns" } else { "[ns]" })
+        .replace("@WORD@", if batch { "v" } else { "pack ns.val" })
+        .replace("@V@", if batch { "v" } else { "_v" })
+        .replace("@ARG@", if batch { "(values ns)" } else { "ns.val" })
+        .replace(
+            "@VAL@",
+            if batch {
+                r#".vector ((values ns).map (.number "u32" ·))"#
+            } else {
+                r#".number "u32" ns.val"#
+            },
+        )
+        .replace(
+            "@CHECK@",
+            if batch { "" } else { "  have fit := fits ns\n" },
+        )
+        .replace("@FIT@", if batch { "" } else { ",fit" })
 }
 
 pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
@@ -368,7 +491,7 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     for &(name, proof, key, template) in registry(ir) {
         let entry = checked::export(ir, name).map_err(err)?;
         let mut body = template.replace("@VIEW@", proof).replace("@FN@", name);
-        if key == "MARK" {
+        if matches!(key, "MARK" | "REGISTRY") {
             out.push_str(
                 &include_str!("../../../../lean/ManagerGateView.lean.in")
                     .replace("@AUTH_FN@", "f_authorize"),
@@ -455,7 +578,68 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
                 )
                 .replace("@EFFECT@", if adding { "add" } else { "delist" });
         }
-        if matches!(key, "CONTROLLER" | "WRITE_CONTROLLER") {
+        if let Family::Country(restricted) = family(ir) {
+            if key == "COUNTRY" {
+                let relation = include_str!("../../../../lean/RelationView.lean.in")
+                    .replace(
+                        "@RELATION@",
+                        &checked::export(ir, "on_created").map_err(err)?,
+                    )
+                    .replace("@RESTRICT@", &restricted.to_string());
+                writeln!(out, "{relation}").unwrap();
+                for helper in [
+                    include_str!("../../../../lean/LookupView.lean.in"),
+                    include_str!("../../../../lean/RegistryFoldView.lean.in"),
+                    include_str!("../../../../lean/ReceiveView.lean.in"),
+                ] {
+                    body.push('\n');
+                    body.push_str(helper);
+                }
+                for view in [
+                    "RelationView",
+                    "LookupView",
+                    "RegistryFoldView",
+                    "ReceiveView",
+                ] {
+                    for theorem in ["finishes", "agrees", "composed"] {
+                        claims.push(format!("``{view}.{theorem}"));
+                    }
+                }
+                for claim in [
+                    "RelationView.table",
+                    "RelationView.receiveTable",
+                    "RelationView.representation",
+                    "LookupView.fields",
+                    "LookupView.preserves",
+                ] {
+                    claims.push(format!("``{claim}"));
+                }
+            }
+            if key == "COUNTRY_CHANGE" {
+                body = country_change(body, name, restricted);
+            }
+            if key.starts_with("COUNTRY")
+                || matches!(key, "REGISTRY" | "CONTROLLER" | "WRITE_CONTROLLER" | "HOOK")
+            {
+                claims.push(format!("``{proof}.table"));
+            }
+            if matches!(key, "CONTROLLER" | "WRITE_CONTROLLER") {
+                claims.push(format!("``{proof}.code"));
+                body = body
+                    .replace("@SLOT@", "$countries_controllers")
+                    .replace("@FIELD@", "ₘcountries_controllers")
+                    .replace("@AUX@", ",f_ₘcountries_set_controller");
+            }
+            if key == "REGISTRY" {
+                body = body
+                    .replace("@FIELD@", "ₘcountries_registries")
+                    .replace("@AUX@", ",f_ₘcountries_set_registry");
+            }
+            body = body
+                .replace("@RESTRICT@", &restricted.to_string())
+                .replace("@FIELD@", if restricted { "restricted" } else { "allowed" })
+                .replace("@COMPANION@", ",f_ₘcountries___constructor");
+        } else if matches!(key, "CONTROLLER" | "WRITE_CONTROLLER") {
             body = body
                 .replace("@SLOT@", "controllers")
                 .replace("@FIELD@", "controllers")
