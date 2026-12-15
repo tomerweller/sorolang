@@ -109,7 +109,7 @@ Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/
 
 - External imports use local source files under `packages/` or beside the importing file. Recoverable calls (`try call`) support void and selected scalar results. Read-only analysis is conservative.
 - Validation of nested values at the contract boundary is partial. See the [correctness evidence](correctness/README.md) for what the tests cover.
-- Lean proofs establish properties of the typed contract model under explicit assumptions. Separate [translation certificates](correctness/translation.md) cover supported WASM builds. Neither verifies the live Soroban host. See [verification evidence](spec/lean-manifest.md) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
+- Lean proofs establish properties of the typed contract model under explicit assumptions. They do not verify the emitted WASM or the live Soroban host. See [verification evidence](spec/lean-manifest.md) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
 
 ## Working on Soro
 

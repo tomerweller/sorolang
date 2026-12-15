@@ -16,7 +16,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Run inline and companion tests on the local host.",
     ),
     (
-        "build [FILE.soro] [--protocol 28|30] [--out FILE.wasm] [--prove-translation]",
+        "build [FILE.soro] [--protocol 28|30] [--out FILE.wasm]",
         "Write a WASM module.",
     ),
     ("modules", "List built-in standard imports."),
@@ -91,7 +91,6 @@ fn run() -> Result<(), String> {
     let mut proofs = false;
     let mut mode = None;
     let mut output = None;
-    let mut prove_translation = false;
     let mut protocol = None;
     let mut verify = soro::verification::Options::default();
     while let Some(arg) = args.next() {
@@ -132,9 +131,6 @@ fn run() -> Result<(), String> {
                     return Err("supported target protocols: 28, 30".into());
                 }
                 protocol = Some(p);
-            }
-            "--prove-translation" if cmd == "build" && !prove_translation => {
-                prove_translation = true;
             }
             "--out" if cmd == "build" && output.is_none() => {
                 let out = PathBuf::from(args.next().ok_or(usage)?);
@@ -270,21 +266,11 @@ fn run() -> Result<(), String> {
         );
         return Ok(());
     }
-    let protocol = protocol.unwrap_or(30);
-    let (wasm, proof) = if prove_translation {
-        soro::verification::compile_certified(&source, protocol)
-            .map(|(wasm, proof)| (wasm, Some(proof)))
-    } else {
-        source.compile(protocol).map(|wasm| (wasm, None))
-    }
-    .map_err(|msg| format!("{}:{msg}", path.display()))?;
+    let wasm = source
+        .compile(protocol.unwrap_or(30))
+        .map_err(|msg| format!("{}:{msg}", path.display()))?;
     if cmd == "build" {
         let out = output.unwrap_or_else(|| path.with_extension("wasm"));
-        if let Some(proof) = proof {
-            let certificate = out.with_extension("wasm.lean");
-            fs::write(&certificate, proof).map_err(|e| e.to_string())?;
-            println!("Translation checked: {}", certificate.display());
-        }
         fs::write(&out, &wasm).map_err(|e| e.to_string())?;
         println!("{} ({} bytes)", out.display(), wasm.len());
     }

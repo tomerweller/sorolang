@@ -28,8 +28,8 @@ and runs `soro verify` on each contract. Tallies always runs with
 `--deep --cases 12`; the other five use the default profile. Only Tallies
 gets [contract mutations](https://tomerweller.com/sorolang/testing/#interpret-contract-mutations)
 in this suite. The job also compares selected host and model traces.
-Checking a baseline alone establishes neither host coverage nor a
-[translation certificate](../correctness/translation.md).
+Checking a baseline alone does not establish host coverage or prove that
+the emitted WASM implements the model.
 
 | Check | What it establishes |
 | --- | --- |

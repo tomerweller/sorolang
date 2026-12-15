@@ -11,7 +11,6 @@ and proof in a companion module so regeneration cannot overwrite them.
 | Reuse a proof across contracts | [Swap](../examples/swap/swap.spec.lean) and its [transfer interface](Interfaces/Fungible.lean) |
 | Apply an assumed method guarantee | [SingleOffer.withdraw](../examples/single_offer/single_offer.spec.lean) |
 | Prove that an installed hash selects verified code | [Deployment bindings](Proofs/Binding.lean) |
-| Check emitted WASM against the entry model | [Translation certificates and coverage](../correctness/translation.md) |
 | Connect several contracts | [NetworkSpec](NetworkSpec.lean), including credential replay and token allowance checks |
 | Inspect assumptions and failure modes | [Host semantics](../spec/verification.md#interpreting-soroban) |
 | Compare Soro + Lean with Certora Sunbeam | [Working notes and proposed experiments](sunbeam.md) |
