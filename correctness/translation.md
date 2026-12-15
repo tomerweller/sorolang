@@ -525,6 +525,13 @@ reads the balance at the same index. The callback executes the private
 duplicates. Its termination proof uses the supplied identity length for
 the repeated length request and proves the packed index cannot wrap.
 
+MaxBalance's private `registry` helper runs the controller getter under
+the hook's scope, requests authorization and checks the signed amount
+before reading `Registry`. It returns error 390 for a negative amount
+and 396 for missing storage. A successful read validates the address and
+rebuilds the key for renewal. Both hook projections identify the same
+private body. This helper alone gives no public export credit.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

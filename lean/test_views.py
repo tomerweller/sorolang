@@ -417,6 +417,23 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "max_balance":
+                    registry = bytes.fromhex("20 00 10 25 10 02 1a 20 01 22 02")
+                    for pos, change in [(1, 1), (3, 40), (5, 1), (8, 0), (22, 90), (29, 5),
+                                        (32, 90), (42, 240), (49, 143), (58, 1), (60, 86),
+                                        (64, 0), (73, 0), (83, 203), (98, 208), (107, 143),
+                                        (116, 1), (118, 86), (120, 0), (127, 177)]:
+                        reject_image(preset_bytes, registry, pos, change, "true", "BalanceRegistry", "4")
+                    for fn, create, idx in [("on_created", "true", 14), ("on_destroyed", "false", 15)]:
+                        projection = subprocess.check_output(
+                            [soro, "emit-lean", preset, "--checked-export", fn], text=True)
+                        for old, new in [("@registry", "@other"), ("@get_compliance_address", "@other"),
+                                         (">=", ">"), ("#registries", "#other"), ("501120", "501121"),
+                                         ("518400", "518401"), ("396", "395"), ("390", "391")]:
+                            wrong = projection.replace(old, new, 1)
+                            self.assertNotEqual(wrong, projection)
+                            check(f"""import BalanceHook
+example : {wrong} ≠ BalanceHook.reviewed {create} 4 {idx} := by decide +kernel
+""")
                     batch = bytes.fromhex("20 03 10 39 1a 20 01 10 10 20 02 10 10 51")
                     callback = bytes.fromhex("8e e6 aa 98 9d 07 10 0e 22 03")
                     for needle, edits in [

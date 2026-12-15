@@ -49,6 +49,24 @@ fn body(stmts: &[Stmt]) -> Option<String> {
     Some(format!("[{}]", out.join(",")))
 }
 
+fn private_call(ir: &Typed, name: &str, output: &str) -> Option<String> {
+    let (j, g) = ir
+        .contract
+        .functions
+        .iter()
+        .enumerate()
+        .find(|(_, g)| g.name == name)?;
+    if g.public || g.view || g.output != output {
+        return None;
+    }
+    Some(format!(
+        "({j},{},{},{})",
+        quoted(&g.name),
+        pairs(&g.params),
+        body(&g.body)?
+    ))
+}
+
 fn pairs(xs: &[(String, String)]) -> String {
     let rows = xs
         .iter()
@@ -206,22 +224,7 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
         && f.output == "void"
     {
         let c = &ir.contract;
-        let local = |name: &str, output: &str| {
-            let (j, g) = c
-                .functions
-                .iter()
-                .enumerate()
-                .find(|(_, g)| g.name == name)?;
-            if g.public || g.view || g.output != output {
-                return None;
-            }
-            Some(format!(
-                "({j},{},{},{})",
-                quoted(&g.name),
-                pairs(&g.params),
-                body(&g.body)?
-            ))
-        };
+        let local = |name: &str, output: &str| private_call(ir, name, output);
         if f.name == "batch_preset_id_balances" {
             return Some(format!(
                 "(⟨({},{},{}),{},{},{}⟩ : IdBatch.Entry)",
@@ -341,6 +344,38 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
 }
 
 pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if matches!(f.name.as_str(), "on_created" | "on_destroyed")
+        && !f.view
+        && f.output == "void"
+        && ir.contract.storage.contains_key("holdings")
+    {
+        let c = &ir.contract;
+        let slot = c.storage.get("registries")?;
+        if slot.indices != ["Address"] || slot.ty != "Address" {
+            return None;
+        }
+        let effect = if f.name == "on_created" {
+            "credit"
+        } else {
+            "debit"
+        };
+        return Some(format!(
+            "(⟨({},{},{}),{},{},{},{},{},{},{},{},{},{}⟩ : BalanceHook.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            private_call(ir, "registry", "Address")?,
+            private_call(ir, effect, "void")?,
+            pairs(c.records.get("AccountSnapshot")?),
+            slot.class,
+            quoted(&slot.key),
+            c.errors.get("InvalidAmount")?,
+            c.errors.get("IdentityRegistryNotSet")?,
+            c.errors.get("MathOverflow")?,
+            c.errors.get("MathUnderflow")?,
+            c.errors.get("MaxBalanceExceeded")?
+        ));
+    }
     if f.name == "on_created"
         && !f.view
         && f.output == "void"
