@@ -49,7 +49,7 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-15T02:10Z">15 Dec 2026 · 02:10 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-15T02:18Z">15 Dec 2026 · 02:18 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
 <p class="lead"><strong>Fourteen composed proofs passed the full run.</strong> Lean checks the reified typed program against decoded execution under documented platform assumptions. Artifact replay remains a separate measure.</p>
 <div class="score">
@@ -125,6 +125,7 @@ cat target/verification/translation.json</pre>
 <p><strong>Counter:</strong> the 276-byte artifact passed decoded execution; a changed TTL threshold failed. The general storage theorem handles successful writes, overflow, write and renewal failures, and rollback. The host assumes a stable typed read and adequate resources. Faithful extraction of the checked IR and production VM correspondence remain assumptions.</p>
 <p id="next"><strong>Latest aggregate:</strong> All 14 required compositions and 30 structural replays passed, with no lost or extra paths. Changing “Hello” to “Hallo” failed independently in the two memory proofs.</p>
 <p><strong>Owner upgrade · individual replay:</strong> All three exports of the 454-byte original upgrade module passed. The proof checks the owner write, constant version and authorization before code replacement. It assumes stable typed storage and logical host behavior, including failures.</p>
+<p><strong>Owner migration · individual replay:</strong> At <code>118d893</code> all five exports of the 715-byte successor passed, and the original upgrade module passed again with the shared read theorem. Migration preserves a stored successor and defaults to the current owner only when absent. Reading the wrong cell failed source and byte replay separately. Lean also confirmed the altered image retained exact metadata. The pending 16-path run predates this 17th path.</p>
 <p><strong>Cross-contract B · individual replay:</strong> At <code>050644d</code>, the 273-byte caller passed source, artifact and execution checks under typed child-call and vector host laws. Swapping the two arguments changed only bytes 118 and 122. Lean confirmed the altered module still decoded with the expected metadata but differed from the proved image. This path awaits a later full run.</p>
 </article></div>
 </section>
@@ -357,7 +358,7 @@ const changes=[
  [91,"Shared byte transitions and ML-DSA composition","Draft","Passed"],
  [92,"Ordered event emission after a shared checked increment","Draft","Passed"],
  [94,"Contract rejection and arithmetic overflow before writes","Draft","Passed"],
- [93,"Sequences of writes and lifetime extensions","Draft","Running"],
+ [93,"Sequences of writes and lifetime extensions","Draft","Passed"],
  [95,"Local arithmetic call and two overflow paths","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
