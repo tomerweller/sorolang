@@ -83,6 +83,39 @@ under `artifacts` record separate identity checks. `--quick` only runs the
 template screen for the two exact sources. A missing or failed proof for a recognized program
 fails full verification. `soro build` does not require a proof.
 
+### Checking shared exports separately
+
+After `cargo build --locked`, run `python3 lean/views.py` to check the
+`get_admin` export in each [listed contract](../lean/admin-views.txt).
+To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro
+--artifact FILE.wasm`. The command compares the supplied bytes to a normal
+protocol-30 build and uses that build's complete custom sections as the
+metadata reference.
+
+`emit-lean --checked-export get_admin` projects a single typed entry.
+`AdminView.agrees` compares the reviewed optional address read with the
+generated entry model. `ExportSlice` resolves the export index, type and
+body in the full module. `CheckedView` checks the four import bindings
+and executes the decoded instructions, including the absent branch and
+the address tag check. The proof assumes faithful vector construction,
+tagged addresses and a stable typed read: the presence test observes the
+logical cell once and a hit supplies the cached value to the fetch.
+
+These are **individual export proofs**. Other bodies remain opaque, and
+the metadata comparison does not establish that the contract specification
+matches the source. The command does not certify sibling exports, validate
+all host links or upload a module. It contributes no whole-contract credit
+to either translation baseline.
+
+Some indexed storage reads also use a private function that stores words
+consecutively and passes the buffer to the vector import `v.g`.
+`WasmKeyMemory.checked` proves that a matching helper presents its arguments
+in order at the request, for any arity fitting the page and any initial
+memory. It checks the actual import binding, aligned store immediates,
+offsets, bounds and packed pointer and length. The theorem stops at the
+request; its use in a caller additionally requires linking the private
+function index and interpreting the host reply.
+
 ## Reading the emitted bytes
 
 The expression and host certificates require two checks on the same byte

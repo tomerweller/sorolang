@@ -1007,6 +1007,48 @@ mod byte_fold;
 mod indexed_record;
 mod settlement;
 
+/// Project one public entry independently of unrelated functions in its module.
+pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
+    let c = &ir.contract;
+    let f = c
+        .functions
+        .iter()
+        .find(|f| f.public && f.name == name)
+        .ok_or_else(|| (0, "missing public export".into()))?;
+    let optional = || {
+        let [ret] = f.body.as_slice() else {
+            return None;
+        };
+        let [value] = ret.args.as_slice() else {
+            return None;
+        };
+        let [slot] = value.args.as_slice() else {
+            return None;
+        };
+        if !f.params.is_empty()
+            || f.output != "Option<Address>"
+            || ret.op != "return"
+            || value.kind() != Kind::Builtin(crate::ir::Op::Optional)
+            || value.ty().as_str() != "Option<Address>"
+        {
+            return None;
+        }
+        let field = read_slot(slot)?;
+        let cell = c.storage.get(slot.op.trim_start_matches('#'))?;
+        if !cell.indices.is_empty() || cell.ty != "Address" {
+            return None;
+        }
+        Some(format!(
+            "(⟨{},{},{field},{},{},.optionalAddress {field}⟩ : CheckedView.Entry)",
+            quoted(name),
+            f.view,
+            cell.class,
+            quoted(&cell.key)
+        ))
+    };
+    optional().ok_or_else(|| (0, "outside checked export evaluator subset".into()))
+}
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
         .or_else(|| byte_table(ir))
