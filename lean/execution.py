@@ -125,6 +125,13 @@ def flags(soro, source, artifact):
                    ["FlagAgreement"], "FlagArtifact.lean.in")
 
 
+def indexed(soro, source, artifact):
+    return effects(soro, source, artifact,
+                   ["WasmFrames", "WasmScale", "WasmAuthRequests", "WasmIndexed"],
+                   ["ByteStorage", "IndexedSource", "IndexedAgreement"],
+                   "IndexedArtifact.lean.in", "CheckedIndexed")
+
+
 def owner(soro, source, artifact):
     machines = ["WasmAuthRequests", "WasmOwner", "WasmAddressRead"]
     family = "Owner"
@@ -207,7 +214,7 @@ if __name__ == "__main__":
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
                          ("math", "math/math"), ("pause", "pause/pause"),
                          ("owner", "upgrade/old_contract"), ("migration", "upgrade/new_contract"),
-                         ("word-dispatch", "cross_contract/contract_b"),
+                         ("word-dispatch", "cross_contract/contract_b"), ("indexed", "tallies/tallies"),
                          ("auth", "deep_contract_auth/c"), ("dispatch", "deep_contract_auth/b"),
                          ("hello", "hello_world/hello_world"), ("logging", "logging/logging")):
         programs.add_argument("--" + flag, action="store_const", dest="source",

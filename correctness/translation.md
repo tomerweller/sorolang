@@ -291,6 +291,27 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Address-indexed counters
+
+`python3 lean/execution.py --indexed FILE.wasm` checks both exports of
+`tallies/tallies`. `CheckedIndexed` resolves address-indexed cells and
+local calls by name. The local call to `total` runs with a fresh local
+environment and preserves the `increment` invocation scope. The decoded
+frame machine executes the call and resumes the caller only on success.
+The proofs cover all execution budgets of at least 26 steps for `total`
+and 43 for `increment`, and every `u32` increment. They check the zero
+default and distinguish arithmetic overflow before a write from a host
+failure during a write.
+
+The platform must represent the supplied address and construct the
+ordered vector key from the `Counter` symbol and that address. A stable,
+typed persistent lookup represents the logical read: presence records
+the read and the fetch consumes the cached word. Authorization and writes
+must match the logical host, including failures. Under these assumptions
+the composed statements compare the stateful computations, including
+attempted effects, before rollback. Termination of the decoded request
+tree is separate from termination of host operations.
+
 ### Owner-authorized upgrades
 
 `python3 lean/execution.py --owner FILE.wasm` checks all three exports of

@@ -216,6 +216,18 @@ fn migration_composition_preserves_existing_successor() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn indexed_composition_preserves_missing_default() {
+    reject_composition_change(
+        "examples/tallies/tallies.soro",
+        "lean/execution.py",
+        "--indexed",
+        "read_or(totals[user], 0)",
+        "read_or(totals[user], 1)",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

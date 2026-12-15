@@ -41,6 +41,10 @@ class Evidence:
 
 
 CLAIMS = {
+    "tallies/tallies": Evidence(execution.indexed,
+        "IndexedAgreement.getter_ok IndexedAgreement.increment_ok",
+        "IndexedSource.total_source IndexedSource.increment_source",
+        "IndexedArtifact.total IndexedArtifact.increment", True),
     "upgrade/new_contract": Evidence(execution.owner,
         "MigrationAgreement.init_ok WasmMigration.constants MigrationAgreement.migrate_ok MigrationAgreement.upgrade_ok",
         "MigrationAgreement.init_source MigrationAgreement.constants_source "

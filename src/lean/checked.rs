@@ -468,11 +468,107 @@ fn address_table(ir: &Typed) -> Option<String> {
     ))
 }
 
+fn variable(e: &Expr, ty: &str) -> Option<String> {
+    (e.kind() == Kind::Value && e.args.is_empty() && e.ty().as_str() == ty).then(|| quoted(&e.op))
+}
+
+fn indexed_expr(e: &Expr) -> Option<String> {
+    if e.ty().as_str() != "u32" {
+        return None;
+    }
+    Some(match (e.kind(), e.op.as_str(), e.args.as_slice()) {
+        (Kind::Value, name, []) => match name.parse::<u32>() {
+            Ok(n) => format!("(.lit {n})"),
+            Err(_) => format!("(.word {})", quoted(name)),
+        },
+        (Kind::Default, "@read_or", [slot, fallback]) if slot.kind() == Kind::Read => {
+            let [index] = slot.args.as_slice() else {
+                return None;
+            };
+            format!(
+                "(.readOr {} {} {})",
+                quoted(slot.op.strip_prefix('#')?),
+                variable(index, "Address")?,
+                indexed_expr(fallback)?
+            )
+        }
+        (Kind::LocalCall, name, [index]) => format!(
+            "(.call {} {})",
+            quoted(name.strip_prefix('@')?),
+            variable(index, "Address")?
+        ),
+        (Kind::Checked, "+", [x, y]) => format!("(.add {} {})", indexed_expr(x)?, indexed_expr(y)?),
+        _ => return None,
+    })
+}
+
+fn indexed_statement(s: &Stmt) -> Option<String> {
+    Some(match (s.op.as_str(), s.args.as_slice()) {
+        ("auth", [who]) if s.name != "scoped" => format!(".auth {}", variable(who, "Address")?),
+        ("let", [x]) => format!(".bind {} {}", quoted(&s.name), indexed_expr(x)?),
+        ("write", [who, x]) => format!(
+            ".write {} {} {}",
+            quoted(&s.name),
+            variable(who, "Address")?,
+            indexed_expr(x)?
+        ),
+        ("return", [x]) => format!(".ret {}", indexed_expr(x)?),
+        _ => return None,
+    })
+}
+
+fn indexed_table(ir: &Typed) -> Option<String> {
+    let mut cells = vec![];
+    for (name, c) in &ir.contract.storage {
+        if c.indices != ["Address"] || c.ty != "u32" || !(0..=2).contains(&c.class) {
+            return None;
+        }
+        cells.push(format!("⟨{},{},{}⟩", quoted(name), c.class, quoted(&c.key)));
+    }
+    let mut entries = vec![];
+    for f in &ir.contract.functions {
+        let [(arg, ty), rest @ ..] = f.params.as_slice() else {
+            return None;
+        };
+        if f.imported
+            || ty != "Address"
+            || f.output != "u32"
+            || rest.iter().any(|(_, t)| t != "u32")
+        {
+            return None;
+        }
+        let words = rest
+            .iter()
+            .map(|(n, _)| quoted(n))
+            .collect::<Vec<_>>()
+            .join(",");
+        let body = f
+            .body
+            .iter()
+            .map(indexed_statement)
+            .collect::<Option<Vec<_>>>()?
+            .join(",");
+        entries.push(format!(
+            "⟨{},{},{},{},[{words}],[{body}]⟩",
+            quoted(&f.name),
+            f.public,
+            f.view,
+            quoted(arg)
+        ));
+    }
+    Some(format!(
+        "(⟨[{}],[{}]⟩ : CheckedIndexed.Program)",
+        cells.join(","),
+        entries.join(",")
+    ))
+}
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
         .or_else(|| byte_table(ir))
         .or_else(|| text_table(ir))
         .or_else(|| word_call(ir))
         .or_else(|| address_table(ir))
+        .or_else(|| indexed_table(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }
