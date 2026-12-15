@@ -7,6 +7,23 @@ an API or syntax, update affected libraries, examples, tests and documentation.
 Use the [change-specific checks](tests/README.md#choose-local-checks) before
 pushing. Put example tests in adjacent `.test.soro` files so CI discovers them.
 
+# Contract ports
+
+Require behavioral parity and no cost regressions against the pinned upstream
+contract before merging a port or a change to one. Compare the published ABI
+and contract-spec metadata. Run both WASMs with the same host, protocol,
+initial state and inputs. Check results, errors, authorization, ordered events,
+storage, TTLs and rollback, including failure paths and worst-case workloads.
+
+Keep reproducible differential tests that fail on mismatches or higher costs
+for any individual operation. Compare metered CPU, memory, ledger I/O and
+applicable fees and rent. Preserve upstream resource limits and cost tests.
+Report the reference revision, commands and per-operation results in the PR.
+
+Fix discrepancies in the port, language or compiler. Never hide regressions
+with averages, weaker checks, skipped cases or a slower reference build.
+If parity cannot be demonstrated, report the blocker and leave the PR open.
+
 # Merging changes
 
 All repository changes must go through a pull request. Work on a branch and
