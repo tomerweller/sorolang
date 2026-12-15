@@ -183,7 +183,11 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
    return or failure, attempted observations and committed state. An
    independent **checked IR correspondence** theorem must also connect
    the source evaluator to the entry. `not assessed` gives no credit
-   for either link; it does not discount existing fragment proofs.
+    for either link; it does not discount existing fragment proofs.
+5. **Composition** requires a single theorem joining both links on the
+   supplied bytes. The report lists `composed_theorem` per replay and
+   `original.composed` for the pinned corpus. `remaining_composition`
+   includes structurally replayed examples that lack this theorem.
 
 The first execution gate is Counter, including overflow, write failure,
 TTL failure and rollback. A second gate checks the source link for Counter
@@ -244,12 +248,30 @@ It shares the logical host operations with the entry model.
 `Artifact.composed` joins the source and execution results for Counter:
 the entire uncommitted result and state of the decoded invocation equal
 those of the independently evaluated program with an encoded return.
-The child contract has source correspondence only. Changing the proposed
+Changing the proposed
 increment, constructor write or getter fallback without changing the
 reviewed table fails the kernel check. This argument begins at the
 reified checked program: faithful extraction from the in-memory Rust IR,
 parsing and type checking are not proved by Lean. A standalone certificate
 must be compared with the fresh projection and original WASM.
+
+### Deployer child: both exports
+
+```sh
+target/debug/soro build examples/deployer/contract.soro --prove-translation --out target/child.wasm
+target/debug/soro check-translation examples/deployer/contract.soro --artifact target/child.wasm
+python3 lean/execution.py --child target/child.wasm --out target/child.execution.lean
+lean -DwarningAsError=true target/child.execution.lean
+```
+
+`ChildArtifact.composed` checks the projected table and full metadata,
+then joins the constructor and getter to `CheckedSource.invoke`. The
+constructor accepts a tagged `u32` and returns the unit word after a
+successful write. The getter traps when storage is absent. The proof
+compares uncommitted results and states, including attempted observations.
+It assumes a stable logical read yielding absence or a valid `u32`, the
+same transaction boundary and platform assumptions as Counter. The
+`WasmAccess` lemmas handle an arbitrary short key on the shared machine.
 
 ### Composing a write, a loop and local calls
 

@@ -1,4 +1,4 @@
-"""Measure byte identity and independent replay, not end-to-end preservation."""
+"""Measure artifact replay and separately count kernel-checked compositions."""
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
@@ -58,16 +58,25 @@ def check(source):
         subprocess.run([SORO, "check-translation", source, "--protocol", "30",
                         "--artifact", artifact], check=True, stdout=subprocess.DEVNULL)
         decoded = "not assessed"
+        correspondence = "not assessed"
+        composed = None
         if source == Path("examples/counter/counter.soro"):
             execution.check(SORO, source, artifact)
             decoded = "CounterExecution.transfer"
+            correspondence = "CounterSource.agrees"
+            composed = "Artifact.composed"
+        if source == Path("examples/deployer/contract.soro"):
+            execution.check_child(SORO, source, artifact)
+            decoded = "ChildExecution.constructor + getter"
+            correspondence = "ChildSource.agrees"
+            composed = "ChildArtifact.composed"
         if source == Path("examples/simple_account/simple_account.soro"):
             composition.account(SORO, source, artifact)
             decoded = "AccountArtifact.registration + authentication (conditional host laws)"
         return {"artifact_identity": "identical", "sha256": sha256(artifact.read_bytes()).hexdigest(),
                 "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
                 "decoded_execution_preservation": decoded,
-                "checked_ir_correspondence": "not assessed"}
+                "checked_ir_correspondence": correspondence, "composed_theorem": composed}
 
 
 def main():
@@ -82,23 +91,20 @@ def main():
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = dict(zip(map(str, sources), pool.map(check, sources), strict=True))
     replayed = {name for name, row in results.items() if row["structural_replay"] == "passed"}
-    counter = "examples/counter/counter.soro"
-    child = "examples/deployer/contract.soro"
-    if counter in replayed:
-        # The combined proof checks both complete source tables, but only
-        # Counter has a decoded execution theorem.
-        results[counter]["checked_ir_correspondence"] = "CounterSource.agrees"
-        results[child]["checked_ir_correspondence"] = "ChildSource.agrees"
+    composed = {name for name in original & replayed if results[name]["composed_theorem"]}
     lost = sorted(required - replayed)
     added = sorted(replayed - required)
     count = len(original & replayed)
     report = {"protocol": 30, "total": len(sources), "replayed": len(replayed),
               "original": {"total": len(original), "replayed": count,
-                           "remaining": sorted(original - replayed)},
+                            "remaining": sorted(original - replayed),
+                            "composed": len(composed),
+                            "remaining_composition": sorted(original - composed)},
               "lost": lost, "added": added, "examples": results}
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(report, indent=2) + "\n")
     print(f"Original artifact replays: {count}/{len(original)}; "
+          f"composed: {len(composed)}/{len(original)}; "
           f"all examples: {len(replayed)}/{len(sources)}; report: {REPORT}")
     if lost:
         raise SystemExit(f"Lost translation coverage: {lost}")

@@ -66,6 +66,39 @@ fn execution_checks_decoded_code_and_both_source_tables() {
 
 #[test]
 #[ignore = "requires Lean 4"]
+fn child_execution_rejects_changed_getter() {
+    let child = include_str!("../examples/deployer/contract.soro");
+    let changed = child.replace("require stored else trap", "read_or(stored, 0)");
+    let bytes = soro::compile(child).unwrap();
+    let altered = soro::compile(&changed).unwrap();
+    assert_ne!(bytes, altered);
+    let root = std::env::temp_dir().join(format!("soro-child-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let wasm = root.join("child.wasm");
+    let proof = root.join("child.lean");
+    std::fs::write(&wasm, &bytes).unwrap();
+    let status = Command::new("python3")
+        .args([
+            "-B",
+            "lean/execution.py",
+            "--child",
+            "--soro",
+            env!("CARGO_BIN_EXE_soro"),
+            "--out",
+        ])
+        .arg(&proof)
+        .arg(wasm)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let text = std::fs::read_to_string(proof).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(text.matches(&format!("{bytes:?}")).count(), 1);
+    reject_proof(&text.replace(&format!("{bytes:?}"), &format!("{altered:?}")));
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
 fn independent_replay_checks_linkage_and_actual_spec() {
     use sha2::{Digest, Sha256};
     use soroban_env_host::{Env as _, EnvBase as _, Host};

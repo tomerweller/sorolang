@@ -69,12 +69,52 @@ end Artifact"""])
     return proof
 
 
+def check_child(soro, source, artifact):
+    proof = "\n".join([
+        "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
+        *(library(name) for name in ("WasmTarget", "WasmDecode", "WasmExpr", "WasmHost",
+                                     "WasmExecution", "WasmStorage", "WasmAccess")),
+        shared(soro, Path("examples/counter/counter.soro")), shared(soro, source),
+        library("CounterExecution"), library("CheckedSource"), library("SourceAgreement"),
+        library("ChildExecution"),
+        "namespace ChildArtifact",
+        "open ChildExecution WasmExecution Soro_Child",
+        "set_option maxRecDepth 8192",
+        "set_option maxHeartbeats 8000000",
+        f"def wasm : WasmDecode.Bytes := {list(artifact.read_bytes())}",
+        f"def program : CheckedSource.Program := {projection(soro, source)}",
+        """theorem table : program = ChildSource.program := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm metadata = some image := by decide +kernel
+def code := (WasmDecode.parseExact wasm metadata).getD ⟨[],[],[],[]⟩
+theorem linked : code = image := by rw [code,decoded]; rfl
+theorem composed (x : WasmExpr.U) (s : State) (valid : Valid s) :
+    Terminates (fun _ _ _ => True) (invoke code ctor [WasmExpr.pack x.val]) ∧
+    Terminates (fun _ _ _ => True) (invoke code value []) ∧
+    action code "__constructor" [x] = encoded program "__constructor" [x.val] ∧
+    raw (action code "value" []) s = raw (encoded program "value" []) s := by
+  rw [linked,init_run,value_run]
+  obtain ⟨write,read⟩ := WasmAccess.finishes key (WasmExpr.pack x.val)
+  exact ⟨write,read,ChildExecution.constructor table x,getter table s valid⟩
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``composed do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax}"
+end ChildArtifact"""])
+    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
+                   input=proof, text=True, check=True)
+    return proof
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact", type=Path)
     parser.add_argument("--soro", default="target/debug/soro")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--child", action="store_true", help="check the deployer child instead")
     args = parser.parse_args()
-    proof = check(args.soro, Path("examples/counter/counter.soro"), args.artifact)
+    if args.child:
+        proof = check_child(args.soro, Path("examples/deployer/contract.soro"), args.artifact)
+    else:
+        proof = check(args.soro, Path("examples/counter/counter.soro"), args.artifact)
     if args.out:
         args.out.write_text(proof)
