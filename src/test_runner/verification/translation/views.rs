@@ -506,6 +506,13 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
             };
             body = body.replace("@FIELD@", field).replace("@KEY@", symbol);
         }
+        if key == "SUPPLY_WRITE" {
+            body = body
+                .replace("@MODE@", ".supply")
+                .replace("@KEY@", "SupplyLimit")
+                .replace("@TOPIC@", "supply_limit_set")
+                .replace("@FIELD@", "limit");
+        }
         if key == "SUPPLY_HOOK" {
             let create = name == "on_created";
             if create {

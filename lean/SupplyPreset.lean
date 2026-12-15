@@ -38,7 +38,7 @@ structure Image where
   readIndex : Nat
   updateIndex : Nat
 def data (i : Image) : SupplyEffect.Data :=
-  ⟨i.setter.key,i.setter.topic,20,WasmExpr.shortSymbol "supply"⟩
+  ⟨i.setter.key,11,i.setter.topic,20,WasmExpr.shortSymbol "supply"⟩
 def decode (g u : Nat) (bs md : Bytes) : Option Image := do
   let d ← ExportSlice.directory md bs
   let s ← RemovalImage.decode bs md

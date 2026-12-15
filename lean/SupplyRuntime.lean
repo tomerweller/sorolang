@@ -23,7 +23,7 @@ structure EffectLaws (saveAction emitAction : m Unit) (h : Host m) (g : Calls m)
     (o : ListedWrite.Objects) (d : SupplyEffect.Data) (name emptyMap a w : Nat) : Prop where
   bound : a < 2^64
   fits : name < 2^64
-  key : h.call fromBytes [pack d.key,pack 11] .ready = pure (name,.ready)
+  key : h.call fromBytes [pack d.key,pack d.keyLen] .ready = pure (name,.ready)
   build : g.vector [name,a] = pure o.vec
   save : h.call SetterFrames.write [o.vec,w,1] .ready = (do saveAction; pure (2,.ready))
   empty : h.call vector [] .ready = pure (o.empty,.ready)
@@ -33,9 +33,9 @@ structure EffectLaws (saveAction emitAction : m Unit) (h : Host m) (g : Calls m)
   map : h.call MemberFrames.newMap [] .ready = pure (emptyMap,.ready)
   field : h.call MemberFrames.insert [emptyMap,d.field,w] .ready = pure (o.data,.ready)
   event : h.call SetterFrames.event [o.topics,o.data] .ready = (do emitAction; pure (2,.ready))
-structure Laws (s : ListedWrite.Source m) (bad : m Unit) (h : Host m) (g : Calls m)
+structure Laws (mode : Mode) (s : ListedWrite.Source m) (bad : m Unit) (h : Host m) (g : Calls m)
     (o : ListedWrite.Objects) (i : Image) (n : Int) (name emptyMap a w x : Nat) : Prop extends
-    GateLaws s bad h n a w x, EffectLaws s.change s.emit h g o (data i) name emptyMap a w
+    GateLaws s bad h n a w x, EffectLaws s.change s.emit h g o (data mode i) name emptyMap a w
 def change (s : ListedWrite.Source m) (bad : m Unit) (n : Int) : m Unit :=
   if n ≥ 0 then do s.change; s.emit else bad
 theorem write_eq {save emit : m Unit} {h : Host m} {g : Calls m}
@@ -64,7 +64,7 @@ theorem write_eq {save emit : m Unit} {h : Host m} {g : Calls m}
     c.key,c.empty,c.symbol,c.first,c.second,c.map,c.field,c.event]
 theorem agreement {s : ListedWrite.Source m} {bad : m Unit} {h : Host m} {g : Calls m}
     {o : ListedWrite.Objects} {i : Image} {n : Int} {name emptyMap a w x : Nat}
-    (c : Laws s bad h g o i n name emptyMap a w x) (r : Runs i a w x)
+    {mode : Mode} (c : Laws mode s bad h g o i n name emptyMap a w x) (r : Runs mode i a w x)
     (rank : g.rank x ManagerUpgrade.role = (do return CheckedRank.encode (← s.rank)))
     (stop : ∀ k t : Unit → m Nat, (s.deny >>= k) = (s.deny >>= t))
     (halt : ∀ k t : Unit → m Nat, (bad >>= k) = (bad >>= t)) :

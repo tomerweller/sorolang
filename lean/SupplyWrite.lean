@@ -15,46 +15,62 @@ structure Entry where
   invalid : Nat
   fields : List (String × String)
   deriving DecidableEq
-def reviewed (g : Nat) : Entry :=
+inductive Mode where
+  | supply | balance
+def Mode.fn : Mode → String
+  | .supply => "set_supply_limit"
+  | .balance => "set_max_balance"
+def Mode.key : Mode → String
+  | .supply => "SupplyLimit"
+  | .balance => "MaxBalance"
+def Mode.field : Mode → String
+  | .supply => "limit"
+  | .balance => "max"
+def Mode.topic : Mode → String
+  | .supply => "supply_limit_set"
+  | .balance => "max_balance_set"
+def reviewed (mode : Mode) (g : Nat) : Entry :=
   let a := ("value","token","Address",0)
-  let w := ("value","limit","i128",0)
-  ⟨⟨⟨("set_supply_limit",[("token","Address"),("limit","i128"),("operator","Address")],
+  let w := ("value",mode.field,"i128",0)
+  let record := mode.key ++ "Set"
+  ⟨⟨⟨(mode.fn,[("token","Address"),(mode.field,"i128"),("operator","Address")],
     [("stmt","do","",1),("call","@authorize","void",1),("value","operator","Address",0),
      ("stmt","check","InvalidAmount",1),("compare",">=","bool",2),w,("value","0i128","i128",0),
      ("stmt","write","limits",2),a,w,("stmt","emit","",3),
-     ("value","'supply_limit_set'","Symbol",0),a,("construct","@SupplyLimitSet","SupplyLimitSet",1),w]),
-    1,"SupplyLimit"⟩,(PresetMark.reviewed g).auth,2000⟩,390,[("limit","i128")]⟩
+     ("value","'" ++ mode.topic ++ "'","Symbol",0),a,("construct","@" ++ record,record,1),w]),
+    1,mode.key⟩,(PresetMark.reviewed g).auth,2000⟩,390,[(mode.field,"i128")]⟩
 abbrev Image := PresetMark.Image
-def decode (g : Nat) (bs md : Bytes) : Option Image := do
+def decode (mode : Mode) (g : Nat) (bs md : Bytes) : Option Image := do
   let d ← ExportSlice.directory md bs
   let s ← RemovalImage.decode bs md
   let j := d.imports.length+g
-  let main ← d.lookup (← d.exports.lookup "set_supply_limit".toUTF8.toList)
+  let main ← d.lookup (← d.exports.lookup mode.fn.toUTF8.toList)
   let auth ← d.lookup j
   guard (main.arity == 3 && auth.arity == 1)
   let key := RemovalImage.offset main.code 54
   let topic := RemovalImage.offset main.code 64
-  let limit := max (key+11) (topic+16)
-  guard (RenounceImage.literal d.data key 11 "SupplyLimit" &&
-    RenounceImage.literal d.data topic 16 "supply_limit_set" && limit ≤ s.pair.ptr &&
+  let limit := max (key+mode.key.utf8ByteSize) (topic+mode.topic.utf8ByteSize)
+  guard (RenounceImage.literal d.data key mode.key.utf8ByteSize mode.key &&
+    RenounceImage.literal d.data topic mode.topic.utf8ByteSize mode.topic && limit ≤ s.pair.ptr &&
     s.triple.all fun t => decide (limit ≤ t.ptr))
   return ⟨{s with slots := s.slots.set j gate},main.code,auth.code,j,key,topic⟩
-def data (i : Image) : SupplyEffect.Data := ⟨i.key,i.topic,16,WasmExpr.shortSymbol "limit"⟩
+def data (mode : Mode) (i : Image) : SupplyEffect.Data :=
+  ⟨i.key,mode.key.utf8ByteSize,i.topic,mode.topic.utf8ByteSize,WasmExpr.shortSymbol mode.field⟩
 def prefixOps (i : Image) (tail : Ops) :=
   let s := i.shared
   addr 0 ++ (EmptyHook.number ++ (addr 2 ++ (32,2)::(16,i.g)::(26,0)::(32,1)::
     (Nonnegative.compareOps 4 s.q.cmp ++ (Nonnegative.guardOps s.p.abort 390 ++ tail))))
-def ops (i : Image) := prefixOps i (SupplyEffect.ops i.shared.p (data i))
-def accepts (i : Image) :=
+def ops (mode : Mode) (i : Image) := prefixOps i (SupplyEffect.ops i.shared.p (data mode i))
+def accepts (mode : Mode) (i : Image) :=
   let s := i.shared
   RemovalImage.linked s.slots s.p s.q && s.slots[i.g]? == some gate &&
   WasmKeyMemory.check s.pair.imports 2 s.pair.body == some s.pair.ptr &&
-  i.auth == (0,guardOps s ++ [(11,0)]) && i.main == (2,ops i ++ [(11,0)])
-def requests (i : Image) (a w x : Nat) := Trace.request gate [x] fun _ =>
-  Nonnegative.test w 390 (SupplyEffect.requests (data i) a w)
-structure Runs (i : Image) (a w x : Nat) : Prop where
+  i.auth == (0,guardOps s ++ [(11,0)]) && i.main == (2,ops mode i ++ [(11,0)])
+def requests (mode : Mode) (i : Image) (a w x : Nat) := Trace.request gate [x] fun _ =>
+  Nonnegative.test w 390 (SupplyEffect.requests (data mode i) a w)
+structure Runs (mode : Mode) (i : Image) (a w x : Nat) : Prop where
   valid : CheckedRole.Valid i.shared.pair
-  entry : frame i.shared i.main 63 [a,w,x] = requests i a w x
+  entry : frame i.shared i.main 63 [a,w,x] = requests mode i a w x
   auth : frame i.shared i.auth 22 [x] = guarded x
 variable {i : Image} {a w x : Nat}
 theorem prefix_run (ha : a &&& 255 = 77) (hw : EmptyHook.tagged w) (hx : x &&& 255 = 77)
@@ -76,8 +92,9 @@ theorem prefix_run (ha : a &&& 255 = 77) (hw : EmptyHook.tagged w) (hx : x &&& 2
   intro k
   rw [show 21+3+k = k+24 by omega]
   exact done k _ rfl rfl
-theorem sound (ok : accepts i = true) (ha : a &&& 255 = 77) (hw : EmptyHook.tagged w)
-    (hx : x &&& 255 = 77) : Runs i a w x := by
+variable {mode : Mode}
+theorem sound (ok : accepts mode i = true) (ha : a &&& 255 = 77) (hw : EmptyHook.tagged w)
+    (hx : x &&& 255 = 77) : Runs mode i a w x := by
   simp only [accepts,Bool.and_eq_true,beq_iff_eq] at ok
   obtain ⟨⟨⟨⟨links,g⟩,valid⟩,auth⟩,entry⟩ := ok
   obtain ⟨p,q⟩ := RemovalImage.links links
@@ -87,7 +104,7 @@ theorem sound (ok : accepts i = true) (ha : a &&& 255 = 77) (hw : EmptyHook.tagg
     rw [SupplyEffect.sound p k,a0,w1]
   · rw [frame_run _ _ _ _ _ _ auth]
     exact guard_run _ p q.auth (localArgs [x])
-theorem ends (r : Runs i a w x) :
+theorem ends (r : Runs mode i a w x) :
     RankFrames.Ends (frame i.shared i.main 63 [a,w,x]) ∧ RankFrames.Ends (frame i.shared i.auth 22 [x]) := by
   rw [r.entry,r.auth]
   have bad : RankFrames.Ends (Nonnegative.denied 390) := .request fun _ _ => .trap

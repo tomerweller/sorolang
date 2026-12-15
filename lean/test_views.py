@@ -433,6 +433,32 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                         check(f"""import SupplyRead
 example : {wrong} ≠ SupplyRead.reviewed "get_max_balance" "limits" "MaxBalance" := by decide +kernel
 """)
+                if module in ("max_balance", "supply_limit"):
+                    maximum = module == "max_balance"
+                    mode = ".balance" if maximum else ".supply"
+                    args = ("SupplyWrite", f"{mode} {index}", mode)
+                    limit_write = bytes.fromhex(
+                        f"20 02 10 {gate:02x} 1a 20 01 22 04 42 c0 00 83 50 04 7f "
+                        "20 04 42 0b 59 05 20 04 42 0b 10 08 42 00 59 0b "
+                        "45 04 40 42 83 80 80 80 e0 30 10 01 00 0b 42 04")
+                    field_end = 100 if maximum else 102
+                    for pos, change in [(1, 0), (6, 0), (10, 193), (19, 12), (20, 90),
+                                        (25, 12), (27, 5), (30, 90), (40, 240), (58, 2),
+                                        (62, 0), (64, 0), (89, 2), (95, 143), (field_end, 0),
+                                        (field_end + 7, 0)]:
+                        reject_image(preset_bytes, limit_write, pos, change, "true", *args)
+                    reject_image(preset_bytes, limit_write, 75, 192, "false", *args)
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", f"set_{module}"], text=True)
+                    record = "MaxBalanceSet" if maximum else "SupplyLimitSet"
+                    for old, new in [(">=", ">"), ("390", "391"), ("@authorize", "@other"),
+                                     (module + "_set", "other"), ("0i128", "1i128"),
+                                     (record, "Other"), ("limits", "counts")]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import SupplyWrite
+example : {wrong} ≠ SupplyWrite.reviewed {mode} {index} := by decide +kernel
+""")
                 if module == "supply_limit":
                     for create, suffix, edits in [
                         ("true", "42 ff ff", [(68, 126), (78, 16), (99, 88), (109, 88),
@@ -480,25 +506,6 @@ example : {wrong} ≠ SupplyHook.reviewed {create} := by decide +kernel
                         self.assertNotEqual(wrong, projected)
                         check(f"""import SupplyPreset
 example : {wrong} ≠ SupplyPreset.reviewed 14 7 := by decide +kernel
-""")
-                    limit_write = bytes.fromhex(
-                        "20 02 10 2f 1a 20 01 22 04 42 c0 00 83 50 04 7f "
-                        "20 04 42 0b 59 05 20 04 42 0b 10 08 42 00 59 0b "
-                        "45 04 40 42 83 80 80 80 e0 30 10 01 00 0b 42 04")
-                    for pos, change in [(1, 0), (6, 0), (10, 193), (19, 12), (20, 90),
-                                        (25, 12), (27, 5), (30, 90), (40, 240), (58, 2),
-                                        (62, 0), (64, 0), (89, 2), (95, 143), (102, 0), (109, 0)]:
-                        reject_image(preset_bytes, limit_write, pos, change, "true", "SupplyWrite", "14")
-                    reject_image(preset_bytes, limit_write, 75, 192, "false", "SupplyWrite", "14")
-                    projection = subprocess.check_output(
-                        [soro, "emit-lean", preset, "--checked-export", "set_supply_limit"], text=True)
-                    for old, new in [(">=", ">"), ("390", "391"), ("@authorize", "@other"),
-                                     ("supply_limit_set", "other"), ("0i128", "1i128"),
-                                     ("SupplyLimitSet", "Other"), ("limits", "counts")]:
-                        wrong = projection.replace(old, new, 1)
-                        self.assertNotEqual(wrong, projection)
-                        check(f"""import SupplyWrite
-example : {wrong} ≠ SupplyWrite.reviewed 14 := by decide +kernel
 """)
                     for field, pointer, literal in [
                             ("count", "84 80 80 80 b0 03", b"SupplyCountPresetCompleted"),

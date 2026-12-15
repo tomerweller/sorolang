@@ -469,12 +469,12 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             quoted(&cell.key)
         ));
     }
-    let limit = f.name == "set_supply_limit";
+    let limit = matches!(f.name.as_str(), "set_supply_limit" | "set_max_balance");
     let preset = f.name == "preset_supply_count";
     if (limit || preset || f.name == "mark_preset_completed") && !f.view && f.output == "void" {
         let c = &ir.contract;
         let slot = match f.name.as_str() {
-            "set_supply_limit" => "limits",
+            "set_supply_limit" | "set_max_balance" => "limits",
             "preset_supply_count" => "counts",
             _ => "finalized",
         };
@@ -527,7 +527,11 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             return Some(format!(
                 "(⟨{entry},{},{}⟩ : SupplyWrite.Entry)",
                 c.errors.get("InvalidAmount")?,
-                pairs(c.records.get("SupplyLimitSet")?)
+                pairs(c.records.get(if f.name == "set_max_balance" {
+                    "MaxBalanceSet"
+                } else {
+                    "SupplyLimitSet"
+                })?)
             ));
         }
         return Some(entry);

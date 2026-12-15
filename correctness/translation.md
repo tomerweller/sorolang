@@ -496,6 +496,11 @@ MaxBalance's `get_max_balance` checks the ten bytes of `MaxBalance` at
 the start of the module name. The lookup proof uses the reviewed key's
 byte length for both probes, the conditional renewal and the separation
 between the literal and the pair helper's scratch buffer.
+`set_max_balance` authenticates the manager before comparing the signed
+amount against zero. Negative inputs fail with error 390. A successful
+call stores the limit and emits `max_balance_set` with the token and
+the `max` field. The reviewed setter mode ties the function name, storage
+key, topic, record and field to the same decoded instructions.
 
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of

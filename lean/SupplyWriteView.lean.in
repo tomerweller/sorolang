@@ -1,4 +1,4 @@
-namespace SupplyWriteView
+namespace @VIEW@
 open Soro @MODEL@ SupplyWrite ManagerGateView WasmExecution
 open AdminView (wasm metadata)
 open RevokeView (calls Readers)
@@ -7,34 +7,34 @@ set_option maxHeartbeats 20000000
 set_option synthInstance.maxSize 512
 def entry : Entry := @SUPPLY_WRITE@
 def g := entry.setter.auth.1
-theorem table : entry = reviewed g := by decide +kernel
+theorem table : entry = reviewed @MODE@ g := by decide +kernel
 theorem code : errorCode .err_InvalidAmount = 390 := rfl
-def image := decode g wasm metadata
-theorem verified : image.any accepts = true := by decide +kernel
+def image := decode @MODE@ g wasm metadata
+theorem verified : image.any (accepts @MODE@) = true := by decide +kernel
 def enter (a : Address) (n : Int) (x : Address) : SoroM Unit := modify fun s => {s with
-  entry := "set_supply_limit", scope := [.text "Address" a,.number "i128" n,.text "Address" x],
+  entry := "@FN@", scope := [.text "Address" a,.number "i128" n,.text "Address" x],
   pending := [], active := if s.ancestors.isEmpty then [] else s.active}
 def bad : SoroM Unit := throw (.contract .err_InvalidAmount)
 def source (a : Address) (n : Int) (x : Address) : ListedWrite.Source SoroM := {manager x with
   change := do
-    storageWrite (.mk 1 "SupplyLimit" [.text "Address" a]) (some (.number "i128" n))
+    storageWrite (.mk 1 "@KEY@" [.text "Address" a]) (some (.number "i128" n))
     modify fun s => {s with s_limits := fun k => if k == a then some n else s.s_limits k}
-  emit := modifyLog [.text "Symbol" "supply_limit_set",.text "Address" a]
-    (.dict [(.text "Symbol" "limit",.number "i128" n)])}
+  emit := modifyLog [.text "Symbol" "@TOPIC@",.text "Address" a]
+    (.dict [(.text "Symbol" "@FIELD@",.number "i128" n)])}
 def action (a : Address) (n : Int) (x : Address) : SoroM Unit := do
   enter a n x
-  if entry = reviewed g then
+  if entry = reviewed @MODE@ g then
     ListedWrite.authorize (manager x)
     SupplyWrite.change (source a n x) bad n
   else throw .decode
 theorem agrees (a : Address) (n : Int) (x : Address) (pre : State)
     (valid : inRange 128 true n = true) (bounds : Bounds (enter a n x) x pre) :
-    (ExceptT.run (action a n x)).run pre = (ExceptT.run (entry_set_supply_limit a n x)).run pre := by
+    (ExceptT.run (action a n x)).run pre = (ExceptT.run (entry_@FN@ a n x)).run pre := by
   simp only [action,table,↓reduceIte]
   rw [manager_eq _ _ _ bounds]
   by_cases pos : n ≥ 0 <;>
-    simp [enter,source,entry_set_supply_limit,f_set_supply_limit,valid,SupplyWrite.change,
-      pos,bad,R_SupplyLimitSet.toVal]
+    simp [enter,source,entry_@FN@,f_@FN@,valid,SupplyWrite.change,
+      pos,bad,R_@KEY@Set.toVal]
 def run (h : RemovalRuntime.Host SoroM) (d : Readers)
     (a : Address) (n : Int) (x : Address) (u w z : Nat) : SoroM Nat := do
   enter a n x
@@ -48,10 +48,10 @@ theorem composed (h : RemovalRuntime.Host SoroM) (d : Readers) (o : CheckedRank.
     (bounds : Bounds (enter a n x) x pre) (symbol : o.sym "manager" = ManagerUpgrade.role)
     (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank)
     (obj : ListedWrite.Objects) (name emptyMap w : Nat)
-    (imports : ∀ i, image = some i → Laws (source a n x) bad h (calls d) obj i n name emptyMap
+    (imports : ∀ i, image = some i → Laws @MODE@ (source a n x) bad h (calls d) obj i n name emptyMap
       (o.addr a) w (o.addr x)) :
     (ExceptT.run (run h d a n x (o.addr a) w (o.addr x))).run pre =
-      (ExceptT.run (do entry_set_supply_limit a n x; pure (2 : Nat))).run pre := by
+      (ExceptT.run (do entry_@FN@ a n x; pure (2 : Nat))).run pre := by
   have ok := verified
   cases dec : image with
   | none => simp [dec] at ok
@@ -80,4 +80,4 @@ theorem finishes (a w x : Nat) (ha : a &&& 255 = 77) (hw : EmptyHook.tagged w)
     have proof := sound ok ha hw hx
     exact ⟨i,rfl,proof.valid,ends proof,RankView.finishes x ManagerUpgrade.role hx
       (by unfold IndexedFrames.symbol; decide +kernel)⟩
-end SupplyWriteView
+end @VIEW@

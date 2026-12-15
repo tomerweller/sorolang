@@ -12,6 +12,7 @@ set_option maxHeartbeats 2000000
 
 structure Data where
   key : Nat
+  keyLen : Nat
   topic : Nat
   len : Nat
   field : Nat
@@ -19,13 +20,13 @@ def eventOps (p : Links) (d : Data) :=
   RenounceFrames.make p.base d.topic d.len ++
     [(32,0),(16,p.append),(16,p.map),(66,d.field),(32,1),(16,p.add),(16,p.log),(26,0),(66,2)]
 def ops (p : Links) (d : Data) :=
-  literal d.key 11 p.sym ++
+  literal d.key d.keyLen p.sym ++
     (32,0)::(16,p.pair)::(32,1)::(66,1)::(16,p.put)::(26,0)::eventOps p d
 def emitted (d : Data) (a w : Nat) := RenounceFrames.vec d.topic d.len fun v =>
   .request CheckedView.push [v,a] fun t => .request MemberFrames.newMap [] fun m =>
     .request MemberFrames.insert [m,d.field,w] fun obj =>
       .request SetterFrames.event [t,obj] fun _ => .result 2
-def requests (d : Data) (a w : Nat) := longKey d.key 11 a fun k =>
+def requests (d : Data) (a w : Nat) := longKey d.key d.keyLen a fun k =>
   .request SetterFrames.write [k,w,1] fun _ => emitted d a w
 
 variable {is : List Import} {p : Links}

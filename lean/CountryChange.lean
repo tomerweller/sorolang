@@ -106,7 +106,7 @@ def decode (m : Mode) (g f j e : Nat) (bs md : Bytes) : Option Image := do
   let slots := ((((s.slots.set (n+g) gate).set (n+f) batch).set (n+j) step).set (n+e) effect).set q query
   return ⟨{s with slots := slots},main.code,auth.code,fold.code,cb.code,change.code,
     n+g,n+f,n+j,n+e,q,d.imports.idxOf lengthFn,d.imports.idxOf itemFn,k,
-    ⟨key,event,size,WasmExpr.shortSymbol "country"⟩⟩
+    ⟨key,keyLen m,event,size,WasmExpr.shortSymbol "country"⟩⟩
 def mainOps (m : Mode) (i : Image) :=
   let p := i.shared.p
   let arg := if m.batch then [(32,1)] else [(16,p.newVec),(32,1),(16,p.append)]

@@ -122,6 +122,7 @@ def selected(checked):
             entries["mark_preset_completed"] = ("PresetMarkView", "@MARK@")
         if "get_max_balance" in public:
             entries["get_max_balance"] = ("MaxBalanceView", "@SUPPLY@")
+            entries["set_max_balance"] = ("MaxWriteView", "@SUPPLY_WRITE@")
         if {"get_supply_count", "get_supply_limit"} <= public:
             entries["on_transfer"] = ("EmptyTransferView", "@EMPTY_TRANSFER@")
             entries["get_supply_count"] = ("SupplyCountView", "@SUPPLY@")
@@ -245,6 +246,14 @@ def admin(soro, source, artifact, checked):
             template = (Path("lean/SupplyView.lean.in").read_text()
                         .replace("@VIEW@", view).replace("@FN@", name)
                         .replace("@FIELD@", field).replace("@KEY@", key))
+        elif marker == "@SUPPLY_WRITE@":
+            maximum = name == "set_max_balance"
+            template = (Path("lean/SupplyWriteView.lean.in").read_text()
+                        .replace("@VIEW@", view).replace("@FN@", name)
+                        .replace("@MODE@", ".balance" if maximum else ".supply")
+                        .replace("@KEY@", "MaxBalance" if maximum else "SupplyLimit")
+                        .replace("@TOPIC@", "max_balance_set" if maximum else "supply_limit_set")
+                        .replace("@FIELD@", "max" if maximum else "limit"))
         elif marker == "@SUPPLY_HOOK@":
             if name == "on_created":
                 for lib in ("SupplyActions", "SupplyCalls"):
@@ -308,7 +317,7 @@ def admin(soro, source, artifact, checked):
            " CountryTransferView.table" if country else "")
         + "".join(f" {view}.table" for view, marker in exports.values() if marker == "@COUNTRY_CHANGE@")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
-        + (" MaxBalanceView.table" if "get_max_balance" in exports else "")
+        + (" MaxBalanceView.table MaxWriteView.table MaxWriteView.code" if "get_max_balance" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
            " SupplyWriteView.table SupplyWriteView.code SupplyPresetView.table SupplyPresetView.code"
            " SupplyActions.codes SupplyActions.linked"
