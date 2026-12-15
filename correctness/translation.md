@@ -356,6 +356,15 @@ to overflow after typed count decoding; authorization retains its own traps.
 These selected-export proofs do not validate unrelated exports or derive
 the complete module metadata from checked IR.
 
+### Returning a string literal
+
+The seven compliance modules with a constant `name` export share a
+nullary string-return proof. `LiteralExport.decoded` checks the import,
+packed offset and length, and the exact UTF-8 slice of the active data
+segment. `LiteralView` compares the typed literal with the generated
+entry and assumes the host creates a string representing that slice.
+The decoded body makes one host request with no intervening memory write.
+
 ### Initialization with empty role lists
 
 Leaderboard V1 supplies three empty vectors to the access-control

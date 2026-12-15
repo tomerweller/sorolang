@@ -1474,6 +1474,30 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         .or_else(|| transfer::score(ir, f))
         .or_else(|| transfer::seeds(ir, f))
         .or_else(|| {
+            let [ret] = f.body.as_slice() else {
+                return None;
+            };
+            let [value] = ret.args.as_slice() else {
+                return None;
+            };
+            if !f.view
+                || !f.params.is_empty()
+                || f.output != "String"
+                || ret.op != "return"
+                || value.kind() != Kind::Value
+                || value.ty().as_str() != "String"
+                || !value.args.is_empty()
+            {
+                return None;
+            }
+            let text = value.op.strip_prefix('"')?.strip_suffix('"')?;
+            Some(format!(
+                "(⟨{},{}⟩ : LiteralExport.Entry)",
+                quoted(name),
+                quoted(text)
+            ))
+        })
+        .or_else(|| {
             if name != "accept_admin_transfer"
                 || f.view
                 || !f.params.is_empty()

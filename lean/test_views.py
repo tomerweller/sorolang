@@ -30,6 +30,26 @@ class ViewReplay(unittest.TestCase):
 
             interface = views.translation.interface(soro, source, artifact, data)
             proof = views.admin(soro, source, data, interface)
+            literal = subprocess.check_output(
+                [soro, "emit-lean", source, "--checked-export", "name"], text=True)
+            self.assertEqual(proof.count(literal), 1)
+            code = bytes([66, 4, 66, 132, 128, 128, 128, 128, 2, 16, 0])
+            for needle, pos, value in [(b"MaxBalanceModule", 0, ord("N")),
+                                       (code, 1, 2), (code, 8, 1), (code, 10, 1)]:
+                self.assertEqual(data.count(needle), 1)
+                changed = bytearray(data)
+                changed[data.index(needle) + pos] = value
+                check(f"""import LiteralExport
+set_option maxRecDepth 65536
+example : (ExportSlice.directory {list(views.metadata(data))} {list(changed)}).any
+    (LiteralExport.image {literal} 0 0) = false := by decide +kernel
+""")
+            check(f"""import LiteralExport
+set_option maxRecDepth 65536
+example : (ExportSlice.directory {list(views.metadata(data))} {list(data)}).any
+    (LiteralExport.image {literal.replace("MaxBalanceModule", "Other")} 0 0) = false :=
+  by decide +kernel
+""")
             self.assertEqual(proof.count("end OnlyAdmin"), 1)
             auth_cases = """
 def gate (x : Input) : SoroM Address := do

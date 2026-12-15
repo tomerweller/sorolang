@@ -77,6 +77,9 @@ def only_admin(model, namespace, entries):
 
 def selected(checked):
     entries = EXPORTS.copy()
+    public = {name for name, _, _ in checked["exports"]}
+    if {"name", "get_compliance_address"} <= public:
+        entries["name"] = ("LiteralView", "@LITERAL@")
     if any(name == "upgrade" for name, _, _ in checked["exports"]):
         entries["upgrade"] = ("ManagerView", "@UPGRADE@")
     if any(name == "set_score" and arity == 3 for name, _, arity in checked["exports"]):
@@ -133,7 +136,7 @@ def admin(soro, source, artifact, checked):
                       "import SetterImage", "import RenounceImage", "import CheckedTransfer",
                       "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
-                      "import SoroHost", model, *bodies, audit])
+                      "import LiteralExport", "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -149,7 +152,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "RemovalImage", "CheckedRemoval", "RemovalRuntime", "RemovalAgreement", "RemovalGate",
                  "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
                  "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime",
-                 "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore")
+                 "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport")
 
 
 def whole(soro, source, artifact):
