@@ -454,6 +454,9 @@ example : (LockMath.decode {list(preset_bytes)} {list(views.metadata(preset_byte
   LockMath.accepts = true := by decide +kernel
 """)
                     minus = bytes.fromhex("02 40 20 00 42 ff 01 83 42 0b 52 0d 00")
+                    for pos, change in [(20, 13), (23, 1), (27, 7), (28, 136), (35, 136), (41, 2),
+                                        (46, 9), (50, 136), (55, 1), (59, 7), (63, 131), (64, 26)]:
+                        reject_image(preset_bytes, minus, pos, change, "true", "LockMath")
                     for pos, change in [(3, 1), (9, 13), (10, 81), (12, 1), (42, 124), (53, 81),
                                         (62, 13), (67, 1), (69, 88), (71, 0), (73, 88), (75, 16), (77, 87)]:
                         reject_image(preset_bytes, minus, pos, change, "true", "LockMath")

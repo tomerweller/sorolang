@@ -512,7 +512,11 @@ The lock sum's room check subtracts the running total from `2^127−1`.
 That maximum cannot be an immediate signed value. The decoded subtraction
 helper therefore exits its fast block at the first tag check. The proof
 follows the branch into widening, signed subtraction and checked narrowing.
-This argument covers a boxed first operand, not arbitrary immediate pairs.
+For arbitrary pairs, `LockMath.subtract_eq` also checks the immediate path.
+It proves that signed shifts recover the two payloads and that shifting the
+difference left and back preserves it exactly when it fits in 56 signed
+bits. Otherwise execution falls through to the same widened subtraction.
+The result encoding assumes canonical immediate words for small integers.
 The private `sum` proof reads the signed `amount` field, rejects negative
 values with error 390, compares the amount to the checked room with error
 391, and checks the final addition. It relates each invocation to `f_sum`
