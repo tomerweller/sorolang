@@ -2,6 +2,9 @@
 
 The [gates](PLAN.md) apply to specific pairs of programs on protocol 30. They do not establish equivalence to arbitrary Rust SDK contracts. C10 requires an independent review and remains open until a reviewer records a decision on a frozen commit.
 
+The [local Certora Sunbeam experiment](sunbeam/) checks a Soro-compiled
+counter and three WASM mutations. It also reproduces a prover failure on Tallies.
+
 ## Reproduce
 
 Use Python 3.11+, Rust 1.95.0 with `wasm32v1-none`, Stellar CLI 30.0.1, wasm-tools 1.264.0 and Lean 4.36.0. The [CI workflow](../.github/workflows/ci.yml) pins the tools. From the repository root:
