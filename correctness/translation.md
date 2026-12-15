@@ -435,6 +435,18 @@ to the indexed source fold in order, including duplicate users. A later
 iteration therefore observes the effects of earlier iterations. The
 execution bound counts decoded steps, not Soroban resource charges.
 
+`on_transfer` checks both snapshot tags, the immediate or boxed i128
+amount tag, the transfer-kind vector and the token tag. The source amount
+must fit i128. The amount and the balances are unused. The vector laws
+relate the leading symbol and vector length to the source case. Immediate
+symbols compare directly; for boxed symbols the host comparison must
+return zero exactly on a match. `Delegated` additionally checks the
+address tag of its unused payload. `Forced` and `Recovery` bypass both
+account projections. For `Standard` and `Delegated`, the host must supply
+the snapshots' address fields. The decoded `permitted` helper calls the
+membership reader for the sender and then the recipient before combining
+their results, even when the sender qualifies. Two misses raise 388.
+
 The `allow` and `disallow` proofs check the private `authorize` body
 and its call to the decoded `has_role` export with the `manager` symbol.
 Only successfully read ranks must fit `u32`. A missing role raises

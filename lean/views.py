@@ -84,6 +84,7 @@ def selected(checked):
         entries["disallow_user"] = ("DisallowUserView", "@SCOPED_CHANGE@")
         entries["batch_allow_users"] = ("BatchAllowView", "@BATCH@")
         entries["batch_disallow_users"] = ("BatchDisallowView", "@BATCH@")
+        entries["on_transfer"] = ("TransferHookView", "@TRANSFER_HOOK@")
     if {"get_key", "register_key", "rotate_key"} <= public:
         entries["get_key"] = ("FixedView", "@FIXED@")
         entries["register_key"] = ("RegisterView", "@REGISTER@")
@@ -191,7 +192,7 @@ def admin(soro, source, artifact, checked):
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
         + (" ScopedView.table AllowUserView.table DisallowUserView.table AllowUserView.code"
-           " BatchAllowView.table BatchDisallowView.table"
+           " BatchAllowView.table BatchDisallowView.table TransferHookView.table TransferHookView.code"
            if "is_user_allowed" in exports else "")
         + (" FixedView.table FixedView.code PointView.table PointView.codes PointView.agrees"
            " PointRuntime.assembled RegisterView.codes RotateView.codes" if "get_key" in exports else "")
@@ -217,7 +218,8 @@ def admin(soro, source, artifact, checked):
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
-                      "import KeyRuntime", "import ScopedBatch", "import SoroHost", model, *bodies, audit])
+                      "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import SoroHost",
+                      model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -238,7 +240,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "SingletonSeeds", "ManagerSeeds", "SeedRuntime", "FixedRead", "FixedRuntime",
                  "WideCompare", "PointGuards", "PointBody", "PointRuntime", "PointSource",
                  "KeyUpdate", "KeyRuntime", "ScopedRead", "ScopedChange", "ScopedRuntime",
-                 "AddressFold", "ScopedBatch")
+                 "AddressFold", "ScopedBatch", "UnionTag", "TransferKind", "TransferMatch",
+                 "TransferFields", "TransferCases", "TransferDispatch", "TransferHook")
 
 
 def whole(soro, source, artifact):

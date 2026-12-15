@@ -16,6 +16,7 @@ fn expression(e: &Expr, out: &mut Vec<String>) -> Option<()> {
         Kind::Construct => "construct",
         Kind::LocalCall => "call",
         Kind::Branch => "branch",
+        Kind::Match => "match",
         _ => return None,
     };
     out.push(format!(
@@ -56,6 +57,43 @@ fn pairs(xs: &[(String, String)]) -> String {
 }
 
 pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name == "on_transfer" && !f.view && f.output == "void" {
+        let c = &ir.contract;
+        let (index, helper) = c
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "permitted")?;
+        if helper.public || helper.view || helper.output != "bool" {
+            return None;
+        }
+        let crate::syntax::Schema::Union(cases) = c.schemas.get("TransferKind")? else {
+            return None;
+        };
+        let variants = cases
+            .iter()
+            .map(|(name, payload)| {
+                let fields = payload
+                    .iter()
+                    .map(|ty| quoted(ty))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                format!("({},[{fields}])", quoted(name))
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        return Some(format!(
+            "(⟨({},{},{}),{index},({},{},{}),{},[{variants}],{}⟩ : TransferKind.Entry)",
+            quoted(&f.name),
+            pairs(&f.params),
+            body(&f.body)?,
+            quoted(&helper.name),
+            pairs(&helper.params),
+            body(&helper.body)?,
+            pairs(c.records.get("AccountSnapshot")?),
+            c.errors.get("UserNotAllowed")?
+        ));
+    }
     if matches!(
         f.name.as_str(),
         "batch_allow_users" | "batch_disallow_users"

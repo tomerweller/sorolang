@@ -1,0 +1,81 @@
+namespace TransferHookView
+open Soro @MODEL@ TransferKind WasmExecution
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+def entry : Entry := @TRANSFER_HOOK@
+def index := entry.index
+theorem table : entry = reviewed index := by decide +kernel
+theorem code : errorCode .err_UserNotAllowed = 388 := rfl
+def image := decode ScopedView.index index wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def kind : R_TransferKind → Kind
+  | .c_Standard => .standard
+  | .c_Delegated _ => .delegated
+  | .c_Forced => .forced
+  | .c_Recovery => .recovery
+def enter (a b : R_AccountSnapshot) (n : Int) (k : R_TransferKind) (t : Address) : SoroM Unit :=
+  ScopedView.enter "on_transfer" [a.toVal,b.toVal,.number "i128" n,k.toVal,.text "Address" t]
+def deny : SoroM Unit := throw (.contract .err_UserNotAllowed)
+def action (a b : R_AccountSnapshot) (n : Int) (k : R_TransferKind) (t : Address) : SoroM Unit := do
+  enter a b n k t
+  if entry = reviewed index then
+    eval (kind k) (ScopedView.source t a.f_address) (ScopedView.source t b.f_address) deny
+  else throw .decode
+theorem reader (t x : Address) :
+    ListedRead.eval (ScopedView.source t x) = f_is_user_allowed t x := by
+  simpa only [ScopedView.body,ScopedView.table,↓reduceIte] using ScopedView.local_eq t x
+theorem helper (t x y : Address) :
+    permitted (ScopedView.source t x) (ScopedView.source t y) = f_permitted t x y := by
+  simp only [permitted,reader,f_permitted]
+  apply congrArg (Bind.bind _)
+  funext sender
+  cases sender <;> simp [chooseM]
+theorem agrees (a b : R_AccountSnapshot) (n : Int) (k : R_TransferKind) (t : Address)
+    (valid : inRange 128 true n = true) : action a b n k t = entry_on_transfer a b n k t := by
+  cases k <;> simp [action,table,entry_on_transfer,valid,enter,ScopedView.enter,eval,kind,exempt,
+    helper,f_on_transfer,chooseM,deny]
+def execute (h : RemovalRuntime.Host SoroM) (a b : R_AccountSnapshot) (n : Int)
+    (k : R_TransferKind) (t : Address) (x y z v u : Nat) : SoroM Nat := do
+  enter a b n k t
+  match image with
+  | none => h.invalid
+  | some i =>
+    play (RemovalRuntime.layer h (outer i h)) (RemovalImage.frame i.shared i.main 131 [x,y,z,v,u]) .ready
+theorem composed (h : RemovalRuntime.Host SoroM) (a b : R_AccountSnapshot) (n : Int)
+    (k : R_TransferKind) (t : Address) (x y z v u w : Nat)
+    (valid : inRange 128 true n = true) (hx : x &&& 255 = 76) (hy : y &&& 255 = 76)
+    (hz : EmptyHook.tagged z) (hv : v &&& 255 = 75) (hu : u &&& 255 = 77)
+    (law : VectorLaw h (kind k) v w)
+    (imports : ∀ i, image = some i → exempt (kind k) = false →
+      Ordinary i h x y u (ScopedView.source t a.f_address) (ScopedView.source t b.f_address) deny) :
+    execute h a b n k t x y z v u = (do entry_on_transfer a b n k t; pure (2 : Nat)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨aux,main⟩ := sound ok hx hy hz hv hu
+    simp only [execute,dec,main,agreement aux law (imports i dec) (fun _ _ => rfl),
+      ← agrees a b n k t valid,action,table,↓reduceIte,bind_assoc]
+theorem finishes (x y z v u : Nat) (hx : x &&& 255 = 76) (hy : y &&& 255 = 76)
+    (hz : EmptyHook.tagged z) (hv : v &&& 255 = 75) (hu : u &&& 255 = 77) :
+    ∃ i, image = some i ∧ RankFrames.Ends (RemovalImage.frame i.shared i.main 131 [x,y,z,v,u]) ∧
+      (∀ a b, RankFrames.Ends (RemovalImage.frame i.shared i.aux 14 [u,a,b])) ∧
+      ∀ a, a &&& 255 = 77 →
+        RankFrames.Ends (RemovalImage.frame i.read.shared i.read.main 30 [u,a]) ∧
+        RankFrames.Ends (RemovalImage.frame i.read.shared i.read.aux 16 [u,a]) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨aux,main⟩ := sound ok hx hy hz hv hu
+    refine ⟨i,rfl,main.symm ▸ ends x y v u,?_,?_⟩
+    · intro a b
+      rw [private_run aux]
+      exact .request fun _ _ => .request fun _ _ => .result
+    · intro a ha
+      simp only [privateOK,Bool.and_eq_true] at aux
+      exact ScopedRead.ends (ScopedRead.sound aux.1.1 hu ha)
+end TransferHookView

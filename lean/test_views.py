@@ -266,7 +266,7 @@ example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
 """)
 
             def reject_image(original, needle, pos, new, decoded, image="RankImage", args="", mode="",
-                             suffix=""):
+                             suffix="", module=None):
                 self.assertEqual(original.count(needle), 1)
                 damaged = bytearray(original)
                 offset = original.index(needle) + pos
@@ -278,7 +278,7 @@ example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
                     damaged[offset] = new
                 spec = views.metadata(original)
                 self.assertEqual(views.metadata(damaged), spec)
-                check(f"""import {image}
+                check(f"""import {module or image}
 set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000
 def candidate := {image}.decode {args} {list(damaged)} {list(spec)} {suffix}
@@ -481,6 +481,30 @@ def md : WasmDecode.Bytes := {list(views.metadata(hook_bytes))}
 def pair := Prod.mk <$> ScopedChange.decode {args} bs md <*> ScopedBatch.decode {add} bs md
 example : pair.isSome = true := by decide +kernel
 example : pair.any (fun p => ScopedBatch.accepts p.1 p.2) = false := by decide +kernel
+""")
+            # Reusing the sender in the second call loses recipient renewal.
+            helper = bytes([32, 0, 32, 1, 16, 27, 33, 3, 32, 0, 32, 2, 16, 27])
+            match = bytes([32, 3, 34, 7, 66, 4, 16, 15, 34, 6, 34, 8])
+            project = bytes([34, 12, 167, 4, 126, 66, 1, 5, 32, 4, 32, 0])
+            for needle, edits in [
+                (helper, [(3, 2), (5, 26), (11, 1), (13, 26), (17, 4), (25, 3)]),
+                (match, [(5, 5), (30, 82), (46, 1), (67, 1), (135, 129), (152, 1),
+                         (211, 0), (272, 0)]),
+                (project, [(6, 0), (9, 3), (11, 1), (13, 143), (40, 0), (67, 13),
+                           (69, 30), (71, 167), (75, 132)]),
+            ]:
+                for pos, new in edits:
+                    reject_image(hook_bytes, needle, pos, new, "true", "TransferKind", "3 13",
+                                 module="TransferMatch")
+            hook = subprocess.check_output(
+                [soro, "emit-lean", hooks, "--checked-export", "on_transfer"], text=True)
+            for old, new in [("Forced", "Standard"), ("Delegated", "Recovery"), ("388", "389"),
+                             (".address", ".balance"), ("recipient", "sender"), ("||", "&&"),
+                             ("@is_user_allowed", "@renew")]:
+                wrong = hook.replace(old, new)
+                self.assertNotEqual(wrong, hook)
+                check(f"""import TransferKind
+example : {wrong} ≠ TransferKind.reviewed 13 := by decide +kernel
 """)
             wide = bytes([32, 1, 66, 255, 1, 131, 34, 3, 66, 11, 82, 32, 3, 66, 197, 0, 82])
             at = hook_bytes.index(wide)
