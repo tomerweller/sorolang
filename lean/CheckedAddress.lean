@@ -8,6 +8,10 @@ inductive Stmt where
   | write (cell name : String)
   | writeDefault (dest src fallback : String)
   | auth (name : String)
+  | authRequired (cell error : String) (code : Nat)
+  | callUnit (method target hash operator : String)
+  | invoke (name target method args : String)
+  | checkUnit (name : String)
   | upgrade (hash : String)
   | deploy (hash salt args : String)
   | ret (value : Nat)
@@ -44,6 +48,9 @@ structure Host (m : Type → Type) where
   deploy : Bytes → Bytes → List Val → m Address
   trap : {α : Type} → m α
   invalid : {α : Type} → m α
+  fail : {α : Type} → String → Nat → m α := fun _ _ => invalid
+  callUnit : String → Address → Bytes → Address → m Unit := fun _ _ _ _ => invalid
+  invoke : Address → String → List Val → m Val := fun _ _ _ => invalid
 
 variable {m : Type → Type} [Monad m] (h : Host m) (p : Program)
 def resolve (name : String) := p.cells.find? (fun c => c.name == name && c.ty == .address)
@@ -75,6 +82,26 @@ def body (out : Output) (env : Env) : List Stmt → m Result
   | .auth n :: rest => do
     let some (.address a) := env.lookup n | h.invalid
     h.auth a
+    body out env rest
+  | .authRequired cell err code :: rest => do
+    let some c := resolve p cell | h.invalid
+    let some a ← h.read c | h.fail err code
+    h.auth a
+    body out env rest
+  | .callUnit method target hash operator :: rest => do
+    let some (.address t) := env.lookup target | h.invalid
+    let some (.bytes bs) := env.lookup hash | h.invalid
+    let some (.address a) := env.lookup operator | h.invalid
+    h.callUnit method t bs a
+    body out env rest
+  | .invoke n target method args :: rest => do
+    let some (.address t) := env.lookup target | h.invalid
+    let some (.vector vs) := env.lookup args | h.invalid
+    let v ← h.invoke t method vs
+    body out ((n,.raw v)::env) rest
+  | .checkUnit n :: rest => do
+    let some (.raw v) := env.lookup n | h.invalid
+    if !(v == .unit) then h.trap
     body out env rest
   | .upgrade n :: rest => do
     let some (.bytes bs) := env.lookup n | h.invalid

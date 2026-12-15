@@ -1,0 +1,42 @@
+namespace UpgraderArtifact
+open Soro Soro_Upgrader UpgraderSource UpgraderAgreement WasmUpgrader WasmExecution
+open WasmOwner (ctor upgrade)
+set_option maxRecDepth 16384
+set_option maxHeartbeats 12000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedAddress.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some (image key 2100) := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image key 2100 := by rw [code,decoded]; rfl
+
+theorem terminates (a t op hash d : Nat) :
+    Terminates (fun _ _ _ => True) (invoke code ctor [a]) ∧
+    Terminates (fun _ _ _ => True) (invoke code upgrade [t,op,hash]) ∧
+    Terminates (fun _ _ _ => True) (invoke code both [t,op,hash,d]) := by
+  rw [linked]
+  exact finishes _ _ _ _ _ _ _
+
+theorem registration (c : Laws h o) (a : Address) :
+    (do enter "__constructor" [.text "Address" a]
+        play h (invoke code ctor [o.addr a]) none) =
+      source program "__constructor" [.address a] := by
+  rw [linked,init_ok c,init_source table]
+  simp only [entry___constructor,enter,bind_assoc]
+
+theorem forward (c : Laws h o) (t op : Address) (bs : Bytes) (size : bs.length = 32) :
+    (do enter "upgrade" [.text "Address" t,.text "Address" op,.bytes "Bytes" bs]
+        play h (invoke code upgrade [o.addr t,o.addr op,o.word bs]) none) =
+      source program "upgrade" [.address t,.address op,.bytes bs] := by
+  rw [linked,upgrade_ok c t op bs size,upgrade_source table t op bs size]
+  simp [entry_upgrade,size,enter]
+
+theorem migration (c : Laws h o) (t op : Address) (bs : Bytes) (vs : List Val)
+    (size : bs.length = 32) :
+    (do enter "upgrade_and_migrate" [.text "Address" t,.text "Address" op,.bytes "Bytes" bs,.vector vs]
+        play h (invoke code both [o.addr t,o.addr op,o.word bs,o.vector vs]) none) =
+      source program "upgrade_and_migrate" [.address t,.address op,.bytes bs,.vector vs] := by
+  rw [linked,both_ok c t op bs vs size,both_source table t op bs vs size]
+  simp [entry_upgrade_and_migrate,size,enter]
+end UpgraderArtifact

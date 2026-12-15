@@ -41,6 +41,10 @@ class Evidence:
 
 
 CLAIMS = {
+    "openzeppelin/upgradeable/upgrader": Evidence(execution.upgrader,
+        "UpgraderAgreement.init_ok UpgraderAgreement.upgrade_ok UpgraderAgreement.both_ok UpgraderArtifact.terminates",
+        "UpgraderSource.init_source UpgraderSource.upgrade_source UpgraderSource.both_source",
+        "UpgraderArtifact.registration UpgraderArtifact.forward UpgraderArtifact.migration", True),
     "deployer/deployer": Evidence(execution.deploy,
         "DeployAgreement.init_ok DeployAgreement.deploy_ok DeployArtifact.terminates",
         "DeployAgreement.init_source DeployAgreement.deploy_source",

@@ -162,6 +162,14 @@ def deploy(soro, source, artifact):
                    "DeployArtifact.lean.in", "CheckedBytes")
 
 
+def upgrader(soro, source, artifact):
+    return effects(soro, source, artifact,
+                   ["WasmAuthRequests", "WasmOwner", "WasmAddressRead", "WasmMemory",
+                    "WasmMemoryCall", "WasmUpgrader"],
+                   ["CheckedAddress", "ByteStorage", "AddressStorage", "UpgraderSource",
+                    "UpgraderAgreement"], "UpgraderArtifact.lean.in", "CheckedBytes")
+
+
 def owner(soro, source, artifact):
     machines = ["WasmAuthRequests", "WasmOwner", "WasmAddressRead"]
     family = "Owner"
@@ -251,6 +259,7 @@ if __name__ == "__main__":
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
                          ("math", "math/math"), ("pause", "pause/pause"), ("parity", "alloc/alloc"),
                          ("owner", "upgrade/old_contract"), ("migration", "upgrade/new_contract"),
+                         ("upgrader", "openzeppelin/upgradeable/upgrader"),
                          ("pair", "custom_types/custom_types"), ("byte-sum", "eth_abi/eth_abi"),
                          ("guarded", "increment_with_pause/increment_with_pause"),
                          ("word-dispatch", "cross_contract/contract_b"), ("indexed", "tallies/tallies"),

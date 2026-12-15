@@ -431,6 +431,30 @@ compares the stateful computations for two 32-byte inputs and any argument
 vector. `DeployArtifact.terminates` covers arbitrary request replies,
 including malformed results, independently of host termination.
 
+### Forwarded upgrades and migration
+
+`python3 lean/execution.py --upgrader FILE.wasm` checks all three exports
+of `openzeppelin/upgradeable/upgrader`. The constructor stores the owner.
+Both other exports read the instance key `['Owner']`, report `OwnerNotSet`
+(2100) if absent, authorize the stored address and call the target's
+`upgrade` with the 32-byte hash followed by the operator. Only
+`upgrade_and_migrate` then calls `migrate` on the same target with the
+supplied argument vector. The checked evaluator binds the dynamic result
+and checks it against unit. The decoded proof covers both immediate
+equality and the object-comparison import, and traps on a non-unit result.
+
+`UpgraderAgreement.Laws` assumes stable typed storage, correct address
+and vector handles, byte lengths, vector construction, error reporting,
+authorization and the two external dispatches. A successful typed upgrade
+must return unit. For dynamic results, the immediate encoding must identify
+unit exactly, and the host comparison for object words must return zero
+exactly for unit. The proof assumes that the external routes implement
+the logical hooks; it does not establish the target's migration behavior.
+Equality of the stateful computations includes attempted effects before a
+failure, including a successful upgrade followed by a failed migration.
+The same rollback rule applies to both computations. Termination of each
+decoded request tree is checked independently of the host laws.
+
 ### Owner-authorized upgrades
 
 `python3 lean/execution.py --owner FILE.wasm` checks all three exports of

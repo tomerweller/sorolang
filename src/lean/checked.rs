@@ -402,7 +402,7 @@ fn word_call(ir: &Typed) -> Option<String> {
     ))
 }
 
-fn address_statement(s: &Stmt) -> Option<String> {
+fn address_statement(ir: &Typed, s: &Stmt) -> Option<String> {
     let [x] = s.args.as_slice() else { return None };
     let var = |e: &Expr, ty: &str| {
         (e.kind() == Kind::Value && e.args.is_empty() && e.ty().as_str() == ty)
@@ -427,7 +427,52 @@ fn address_statement(s: &Stmt) -> Option<String> {
             )
         }
         "write" => format!(".write {name} {}", var(x, "Address")?),
+        "auth" if s.name != "scoped" && x.kind() == Kind::Require => {
+            let [slot] = x.args.as_slice() else {
+                return None;
+            };
+            format!(
+                ".authRequired {} {} {}",
+                read_slot(slot)?,
+                quoted(&x.op),
+                ir.contract.errors.get(&x.op)?
+            )
+        }
         "auth" if s.name != "scoped" => format!(".auth {}", var(x, "Address")?),
+        "do" if x.kind() == Kind::Call && ir.contract.interfaces.get(&x.op)?.output == "void" => {
+            let [target, hash, operator] = x.args.as_slice() else {
+                return None;
+            };
+            format!(
+                ".callUnit {} {} {} {}",
+                quoted(&x.op),
+                var(target, "Address")?,
+                var(hash, "Bytes32")?,
+                var(operator, "Address")?
+            )
+        }
+        "let" if x.kind() == Kind::Builtin(crate::ir::Op::Invoke) => {
+            let [target, symbol, data] = x.args.as_slice() else {
+                return None;
+            };
+            var(symbol, "Symbol")?;
+            let literal = symbol.op.strip_prefix('\'')?.strip_suffix('\'')?;
+            format!(
+                ".invoke {name} {} {} {}",
+                var(target, "Address")?,
+                quoted(literal),
+                var(data, "Vec<Val>")?
+            )
+        }
+        "check" if s.name == "trap" && x.kind() == Kind::Compare && x.op == "==" => {
+            let [value, unit] = x.args.as_slice() else {
+                return None;
+            };
+            if unit.kind() != Kind::Builtin(crate::ir::Op::VoidVal) || !unit.args.is_empty() {
+                return None;
+            }
+            format!(".checkUnit {}", var(value, "Val")?)
+        }
         "do" | "discard" if x.kind() == Kind::Builtin(crate::ir::Op::Upgrade) => {
             let [hash] = x.args.as_slice() else {
                 return None;
@@ -485,7 +530,7 @@ fn address_table(ir: &Typed) -> Option<String> {
         let body = f
             .body
             .iter()
-            .map(address_statement)
+            .map(|s| address_statement(ir, s))
             .collect::<Option<Vec<_>>>()?
             .join(",");
         exports.push(format!(
@@ -748,7 +793,7 @@ fn guarded_table(ir: &Typed) -> Option<String> {
                 let body = f
                     .body
                     .iter()
-                    .map(address_statement)
+                    .map(|s| address_statement(ir, s))
                     .collect::<Option<Vec<_>>>()?
                     .join(",");
                 format!("⟨{name},{view},.address {} [{body}]⟩", quoted(arg))

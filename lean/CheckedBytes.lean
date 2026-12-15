@@ -61,11 +61,13 @@ inductive Input where
   | address (a : Address)
   | bytes (bs : Bytes)
   | vector (items : List Val)
+  | raw (value : Val)
 
 def Input.val : Input → Val
   | .address a => .text "Address" a
   | .bytes bs => .bytes "Bytes" bs
   | .vector vs => .vector vs
+  | .raw v => v
 
 def accepts : Ty → Input → Bool
   | .address, .address _ => true

@@ -300,6 +300,18 @@ fn scoped_grant_preserves_nested_destination() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn upgrader_migrates_the_upgraded_target() {
+    reject_composition_change(
+        "examples/openzeppelin/upgradeable/upgrader.soro",
+        "lean/execution.py",
+        "--upgrader",
+        "invoke(contract_address, 'migrate', migration_data)",
+        "invoke(operator, 'migrate', migration_data)",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);
