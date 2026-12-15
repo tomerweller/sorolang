@@ -82,6 +82,7 @@ def selected(checked):
         entries["mint"] = ("MintView", "@ASSET@")
         entries["clawback"] = ("ClawbackView", "@ASSET@")
         entries["set_authorized"] = ("SetAuthorizedView", "@ASSET@")
+        entries["set_admin"] = ("AssetAdminView", "@ASSET_ADMIN@")
     if {"is_user_allowed", "batch_allow_users"} <= public:
         entries["is_user_allowed"] = ("ScopedView", "@SCOPED@")
         entries["allow_user"] = ("AllowUserView", "@SCOPED_CHANGE@")
@@ -209,6 +210,7 @@ def admin(soro, source, artifact, checked):
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
         + (" AssetView.codes MintView.table ClawbackView.table SetAuthorizedView.table"
+           " AssetAdminView.table AssetAdminView.code"
            if "set_authorized" in exports else "")
         + (" ScopedView.table AllowUserView.table DisallowUserView.table AllowUserView.code"
            " BatchAllowView.table BatchDisallowView.table TransferHookView.table TransferHookView.code"
@@ -237,7 +239,7 @@ def admin(soro, source, artifact, checked):
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
-                      "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetRuntime", "import SoroHost",
+                      "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -261,7 +263,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "KeyUpdate", "KeyRuntime", "ScopedRead", "ScopedChange", "ScopedRuntime",
                  "AddressFold", "ScopedBatch", "UnionTag", "TransferKind", "TransferMatch",
                  "TransferFields", "TransferCases", "TransferDispatch", "TransferHook",
-                 "AssetCall", "AssetRuntime")
+                 "AssetCall", "AssetRuntime", "AssetAdmin")
 
 
 def whole(soro, source, artifact):

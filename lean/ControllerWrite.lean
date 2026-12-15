@@ -107,26 +107,32 @@ theorem saved (sym : i.slots[i.base.idx]? = some fromBytes)
   rw [load i.slots 6,const_run i.slots 5,call put 4 _ _ _ rfl]
   rfl
 
-def unwrap (auth : Nat) (tail : Ops) : Ops :=
-  [(32,3),(34,4),(66,2),(81,0),(4,64),(0,0),(11,0),(32,4),(16,auth),(26,0)] ++ tail
-theorem split_gate (is : List Import) (abort auth f w : Nat) (tail : Ops) (l : Locals) :
-    run is (f+6) ([(34,3),(66,2),(82,0),(69,0),(4,64),(66,errorWord 2001),(16,abort),
-      (0,0),(11,0)] ++ unwrap auth tail) [w] l =
-    if w = 2 then run is f ((16,abort)::(0,0)::unwrap auth tail) [errorWord 2001] (update l 3 w)
-    else run is (f+1) (unwrap auth tail) [] (update l 3 w) := by
+def unwrap (j auth : Nat) (tail : Ops) : Ops :=
+  [(32,j),(34,j+1),(66,2),(81,0),(4,64),(0,0),(11,0),(32,j+1),(16,auth),(26,0)] ++ tail
+theorem split_gate (is : List Import) (j abort auth f w : Nat) (tail : Ops) (l : Locals) :
+    run is (f+6) ([(34,j),(66,2),(82,0),(69,0),(4,64),(66,errorWord 2001),(16,abort),
+      (0,0),(11,0)] ++ unwrap j auth tail) [w] l =
+    if w = 2 then run is f ((16,abort)::(0,0)::unwrap j auth tail) [errorWord 2001] (update l j w)
+    else run is (f+1) (unwrap j auth tail) [] (update l j w) := by
   refine Eq.trans (b := if (if (if w = 2 then 0 else 1 : Nat) = 0 then 1 else 0 : Nat) = 0
-    then run is (f+1) (unwrap auth tail) [] (update l 3 w)
-    else run is f ((16,abort)::(0,0)::unwrap auth tail) [errorWord 2001] (update l 3 w)) ?_ ?_
+    then run is (f+1) (unwrap j auth tail) [] (update l j w)
+    else run is f ((16,abort)::(0,0)::unwrap j auth tail) [errorWord 2001] (update l j w)) ?_ ?_
   · rfl
   by_cases eq : w = 2 <;> simp [eq]
 
-theorem unwrap_run (is : List Import) (auth f w : Nat) (tail : Ops) (l : Locals) (ne : w ≠ 2) :
-    run is (f+6) (unwrap auth tail) [] (update l 3 w) =
-    run is f ((16,auth)::(26,0)::tail) [w] (update (update l 3 w) 4 w) := by
+theorem unwrap_run (is : List Import) (j auth f w : Nat) (tail : Ops) (l : Locals) (ne : w ≠ 2) :
+    run is (f+6) (unwrap j auth tail) [] (update l j w) =
+    run is f ((16,auth)::(26,0)::tail) [w] (update (update l j w) (j+1) w) := by
   refine Eq.trans (b := if (if w = 2 then 1 else 0 : Nat) = 0 then
-    run is f ((16,auth)::(26,0)::tail) [w] (update (update l 3 w) 4 w)
+    run is f ((16,auth)::(26,0)::tail) [w] (update (update l j w) (j+1) w)
     else .trap) ?_ ?_
-  · rfl
+  · let v := update l j w j
+    let u := update (update l j w) (j+1) v
+    refine Eq.trans (b := if (if v = 2 then 1 else 0 : Nat) = 0 then
+      run is f ((16,auth)::(26,0)::tail) [u (j+1)] u else .trap) rfl ?_
+    rw [show u (j+1) = v by simp [u,update]]
+    unfold u
+    rw [show v = w by simp [v,update]]
   simp [ne]
 
 theorem gate_run (missing : i.slots[i.abort]? = some fail)
@@ -135,12 +141,12 @@ theorem gate_run (missing : i.slots[i.abort]? = some fail)
     run i.slots 25 (gate i) [w] l =
       if w = 2 then TransferBranches.abort 2001 else
         .request CheckedAdmin.auth [w] fun _ => suffix i (l 0) (l 1) := by
-  refine Eq.trans (split_gate i.slots i.abort i.authorize 19 w (rest i) l) ?_
+  refine Eq.trans (split_gate i.slots 3 i.abort i.authorize 19 w (rest i) l) ?_
   split
   · rw [call missing 18 _ _ _ rfl]
     rfl
   rename_i ne
-  rw [unwrap_run _ _ 14 _ _ _ ne,call auth 13 _ _ _ rfl]
+  rw [unwrap_run _ 3 _ 14 _ _ _ ne,call auth 13 _ _ _ rfl]
   simp only [drop_run i.slots 12,tail]
   rfl
 theorem sound (ok : accepts i = true) (a b c : Nat)

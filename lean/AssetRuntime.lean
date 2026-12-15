@@ -32,7 +32,7 @@ def outer (i : Image) (h : Host m) (g : Calls m) : Local m
   | _,_ => h.invalid
 -- Retain the logical target from the fetch through dispatch. Distinct
 -- invocations need not assign the same handle to an address.
-structure Laws (s : Source m) (h : Host m) (o : Objects) (op : Method) (a b : Nat) : Prop where
+structure Target (s : Source m) (h : Host m) (o : Objects) : Prop where
   empty : ∀ st, h.call vector [] st = pure (o.empty,st)
   build : h.call push [o.empty,key] .ready = pure (o.keyVec,.ready)
   read : h.call hasKey [o.keyVec,2] .ready =
@@ -40,6 +40,8 @@ structure Laws (s : Source m) (h : Host m) (o : Objects) (op : Method) (a b : Na
   fetch : ∀ t, h.call WasmStorage.fetch [o.keyVec,2] (.addr t) = pure (o.address t,.addr t)
   tag : ∀ t, o.address t &&& 255 = 77
   fail : h.call MemberFrames.fail [MemberFrames.errorWord 109] .ready = (do s.missing; pure (2,.ready))
+structure Laws (s : Source m) (h : Host m) (o : Objects) (op : Method) (a b : Nat) : Prop
+    extends Target s h o where
   label : op = .authorize → ∀ t, h.call CountFrames.fromBytes [pack 0,pack 14] (.addr t) =
     pure (o.long,.addr t)
   first : ∀ t, h.call push [o.empty,a] (.addr t) = pure (o.first,.addr t)
@@ -63,9 +65,10 @@ theorem send_eq (c : Laws s h o op a b) (f : Local m) (t : String) :
   · rename_i eq
     rw [ite_eq_right eq] at sentEq
     exact sentEq
-theorem required_eq (c : Laws s h o op a b) (f : Local m)
+theorem target_eq (c : Target s h o) (f : Local m) (j : Nat) (next : Nat → Trace)
+    (sent : ∀ t, play (layer h f) (next (o.address t)) (.addr t) = (do s.invoke t; pure 2))
     (stop : ∀ k t : Unit → m Nat, (s.missing >>= k) = (s.missing >>= t)) :
-    play (layer h f) (required (slot op) (send op a b)) .ready = (do eval s; pure 2) := by
+    play (layer h f) (required j next) .ready = (do eval s; pure 2) := by
   simp only [required,RequiredRead.requests,play,host h f vector (by decide),host h f push (by decide),
     host h f hasKey (by decide),c.empty,c.build,c.read,pure_bind,bind_assoc,eval]
   apply congrArg (Bind.bind _)
@@ -78,7 +81,7 @@ theorem required_eq (c : Laws s h o op a b) (f : Local m)
     exact stop _ _
   | some t =>
     simp only [Option.isSome_some,Bool.toNat_true,show (1:Nat)%2^32 ≠ 0 by decide,↓reduceIte,
-      Option.map_some,Option.getD_some,play,host h f fetch (by decide),c.fetch,pure_bind,c.tag,send_eq c f]
+      Option.map_some,Option.getD_some,play,host h f fetch (by decide),c.fetch,pure_bind,c.tag,sent]
 theorem agreement {g : Calls m} (c : Laws s h o op a b) (r : Runs i op a b x)
     (manager : ListedWrite.Source m)
     (fail : h.call MemberFrames.fail [MemberFrames.errorWord 2000] .ready = (do manager.deny; pure (2,.ready)))
@@ -94,7 +97,7 @@ theorem agreement {g : Calls m} (c : Laws s h o op a b) (r : Runs i op a b x)
     rw [r.auth,ListedWrite.manager_eq i.shared manager fail auth nested deny]
   change play (layer h f) _ _ = _
   rw [r.main,requests,privateCall _ _ _ rfl,guardEq]
-  simp only [bind_assoc,pure_bind,required_eq c f stop]
+  simp only [bind_assoc,pure_bind,target_eq c.toTarget f (slot op) (send op a b) (send_eq c f) stop]
 theorem ends (r : Runs i op a b x) :
     RankFrames.Ends (frame i.shared i.main 66 [a,b,x]) ∧ RankFrames.Ends (frame i.shared i.aux 22 [x]) := by
   rw [r.main,r.auth]

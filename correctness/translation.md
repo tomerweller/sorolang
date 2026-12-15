@@ -450,7 +450,7 @@ the snapshots' address fields. The decoded `permitted` helper calls the
 membership reader for the sender and then the recipient before combining
 their results, even when the sender qualifies. Two misses raise 388.
 
-### Manager-authorized asset calls
+### Asset administration calls
 
 `mint`, `clawback` and `set_authorized` in `sac_admin_wrapper` run the
 private manager check before reading the instance key `[Sac]`. A missing
@@ -459,6 +459,12 @@ address remains on the operand stack while the method symbol and ordered
 argument vector are built. The first two method names are immediate
 symbols; `set_authorized` uses a checked 14-byte literal. The decoded
 caller checks for a void reply.
+
+`set_admin` instead executes `get_admin`, raises 2001 when there is no
+administrator, and requests authorization from the returned address.
+The operator stays in the authorization scope but only the new administrator
+is passed to the asset contract. The same required target read and void
+reply check apply.
 
 The host laws connect the target read, address and amount or boolean
 arguments, and the ordinary external dispatch to the source model. The

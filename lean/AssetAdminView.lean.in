@@ -1,0 +1,112 @@
+namespace AssetAdminView
+open Soro @MODEL@ AssetAdmin WasmExecution
+open AdminView (wasm metadata)
+open RemovalRuntime (Host Local layer host privateCall)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+def entry : AssetCall.Entry := @ASSET_ADMIN@
+def index := entry.index
+theorem table : entry = reviewed index := by decide +kernel
+theorem code : errorCode .err_AdminNotSet = 2001 := rfl
+def image := decode wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a x : Address) : SoroM Unit :=
+  modify fun s => {s with
+    entry := "set_admin", scope := [.text "Address" a,.text "Address" x],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def invoke (a t : Address) : SoroM Unit := do
+  ordinary (← dispatch "call:Asset.set_admin" [.text "Address" t,.text "Address" a]
+    (fun s => s.hooks.call_Asset_setₘadmin s.toHostState t a))
+def read := AdminView.source.read 2 "#Admin"
+def auth (x : Address) : SoroM Unit := do authorize x false (← get).scope
+def action (a x : Address) : SoroM Unit := do
+  enter a x
+  if entry = reviewed index then
+    let some who ← read | throw (.contract .err_AdminNotSet)
+    auth who
+    AssetCall.eval (AssetView.source (invoke a))
+  else throw .decode
+theorem agrees (a x : Address) : action a x = entry_set_admin a x := by
+  simp [action,enter,table,read,AdminView.source,auth,entry_set_admin,f_set_admin,f_get_admin,
+    AssetCall.eval,AssetView.source,invoke]
+  apply congrArg (Bind.bind _)
+  funext _
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v with
+  | none => rfl
+  | some who =>
+    simp [readM]
+    apply congrArg (Bind.bind _)
+    funext _
+    apply congrArg (Bind.bind _)
+    funext _
+    apply congrArg (Bind.bind _)
+    funext target
+    cases target <;> simp
+abbrev Gate := Runtime SoroM (Option Address)
+def getter (g : Gate) : Local SoroM
+  | ([],[1],0),[] => play g (ExportSlice.execute wasm AdminView.name metadata []) none
+  | _,_ => throw .trap
+theorem getter_eq (g : Gate) (addr : Address → Nat)
+    (cg : CheckedView.Laws AdminView.source g addr 2 "Admin") :
+    getter g ControllerWrite.admin [] = (do let v ← read; pure ((v.map addr).getD 2)) := by
+  rw [ControllerWrite.admin,getter,CheckedView.decoded _ _ _ _ _ _ AdminView.image]
+  simp only [CheckedView.requests,AdminView.key,play,cg.newVec,cg.append,cg.has,pure_bind,bind_assoc,read]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v with
+  | none => rfl
+  | some x => simp [play,cg.get,cg.tag]
+def run (h : Host SoroM) (g : Gate) (a x : Address) (u z : Nat) : SoroM Nat := do
+  enter a x
+  match image with
+  | none => h.invalid
+  | some i => play (layer h (getter g)) (RemovalImage.frame i.shared i.main 57 [u,z]) .ready
+theorem composed (h : Host SoroM) (g : Gate) (addr : Address → Nat) (a x : Address)
+    (o : AssetCall.Objects) (pre : State) (cg : CheckedView.Laws AdminView.source g addr 2 "Admin")
+    (imports : Laws (AssetView.source (invoke a)) h o (addr a))
+    (missing : h.call MemberFrames.fail [MemberFrames.errorWord 2001] .ready = throw (.contract .err_AdminNotSet))
+    (authorized : RevokeView.After (enter a x) pre fun _ t => RevokeView.After read t fun v _ =>
+      ∀ who, v = some who → h.call CheckedAdmin.auth [addr who] .ready = (do auth who; pure (2,.ready))) :
+    (ExceptT.run (run h g a x (addr a) (addr x))).run pre =
+      (ExceptT.run (do entry_set_admin a x; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    rw [← agrees]
+    simp only [run,dec,action,table,↓reduceIte,bind_assoc]
+    apply RenounceView.bindEq
+    intro u t ht
+    rw [sound ok _ _ (cg.tag a) (cg.tag x),requests,privateCall _ _ _ rfl,getter_eq g addr cg]
+    simp only [bind_assoc,pure_bind]
+    apply RenounceView.bindEq
+    intro v _ hv
+    cases v with
+    | none =>
+      simp only [Option.map_none,Option.getD_none,↓reduceIte,TransferBranches.abort,play,
+        host h (getter g) MemberFrames.fail (by decide),missing]
+      rfl
+    | some who =>
+      have ne : addr who ≠ 2 := by
+        intro eq
+        have tag := cg.tag who
+        rw [eq] at tag
+        contradiction
+      simp only [Option.map_some,Option.getD_some,ne,↓reduceIte,play,
+        host h (getter g) CheckedAdmin.auth (by decide),authorized u t ht _ _ hv who rfl,
+        bind_assoc,pure_bind,required_eq imports (getter g) (fun _ _ => rfl)]
+theorem finishes (a x : Nat) (ha : a &&& 255 = 77) (hx : x &&& 255 = 77) :
+    RankFrames.Ends (ExportSlice.execute wasm AdminView.name metadata []) ∧
+    ∃ i, image = some i ∧ RankFrames.Ends (RemovalImage.frame i.shared i.main 57 [a,x]) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    refine ⟨AdminView.finishes,i,rfl,?_⟩
+    rw [sound ok a x ha hx]
+    exact ends a
+end AssetAdminView
