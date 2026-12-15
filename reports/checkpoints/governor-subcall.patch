@@ -1,29 +1,8 @@
-From e2cbcabe70c66a535d6fb65f5efb39264fd4f162 Mon Sep 17 00:00:00 2001
-From: Tomer Weller <tomer.weller@gmail.com>
-Date: Mon, 14 Dec 2026 18:42:25 -0500
-Subject: [PATCH] WIP: checkpoint unvalidated governor subcall work before
- audit remediation
-
----
- correctness/translation.md                    |  11 ++
- lean/SubcallCertificate.lean.in               | 121 ++++++++++++++++++
- lean/WasmSubcall.lean                         |  70 ++++++++++
- src/test_runner/verification/translation.rs   |  15 +++
- .../verification/translation/subcall.rs       | 109 ++++++++++++++++
- tests/lean.rs                                 |  18 +++
- 6 files changed, 344 insertions(+)
- create mode 100644 lean/SubcallCertificate.lean.in
- create mode 100644 lean/WasmSubcall.lean
- create mode 100644 src/test_runner/verification/translation/subcall.rs
-
 diff --git a/correctness/translation.md b/correctness/translation.md
 index 9b18c99..83c08a0 100644
 --- a/correctness/translation.md
 +++ b/correctness/translation.md
-@@ -263,6 +263,17 @@ suffix, assuming faithful vector length, lookup and push. `fold_eq`
- proves the corresponding result for the checked model's indexed fold.
- Malformed vector elements are outside the typed entry theorem.
- 
+@@ -265,0 +266,11 @@ Malformed vector elements are outside the typed entry theorem.
 +### Governor subcalls
 +
 +The `governor/subcall` checker covers the four exported functions of
@@ -35,9 +14,6 @@ index 9b18c99..83c08a0 100644
 +It assumes faithful child replies and the modeled token transfer.
 +The governor that deploys this fixture requires its own certificate.
 +
- ### Scoped token settlement
- 
- `WasmSettlement` checks the `swap` module, including both scoped
 diff --git a/lean/SubcallCertificate.lean.in b/lean/SubcallCertificate.lean.in
 new file mode 100644
 index 0000000..446c2e1
@@ -245,18 +221,9 @@ diff --git a/src/test_runner/verification/translation.rs b/src/test_runner/verif
 index d1970d2..f4db194 100644
 --- a/src/test_runner/verification/translation.rs
 +++ b/src/test_runner/verification/translation.rs
-@@ -18,6 +18,7 @@ mod key_fold;
- mod memory;
- mod record;
- mod settlement;
+@@ -20,0 +21 @@ mod settlement;
 +mod subcall;
- 
- const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
- const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
-@@ -470,6 +471,20 @@ pub(super) fn certificate(
-             machine.trim_start_matches("import WasmExpr\n")
-         );
-         (combined.as_str(), bridge)
+@@ -472,0 +474,14 @@ pub(super) fn certificate(
 +    } else if protocol == 30
 +        && let Some(bridge) = subcall::witness(&ir.contract, wasm)
 +    {
@@ -271,9 +238,6 @@ index d1970d2..f4db194 100644
 +                .trim_start_matches("import WasmHost\nimport WasmMemoryCall\n")
 +        );
 +        (combined.as_str(), bridge)
-     } else if protocol == 30
-         && let Some(bridge) = settlement::witness(&ir.contract, wasm)
-     {
 diff --git a/src/test_runner/verification/translation/subcall.rs b/src/test_runner/verification/translation/subcall.rs
 new file mode 100644
 index 0000000..199a6be
@@ -393,10 +357,7 @@ diff --git a/tests/lean.rs b/tests/lean.rs
 index 8a123ff..89689da 100644
 --- a/tests/lean.rs
 +++ b/tests/lean.rs
-@@ -906,6 +906,24 @@ fn deployment_distinguishes_hash_and_salt() {
-     );
- }
- 
+@@ -908,0 +909,18 @@ fn deployment_distinguishes_hash_and_salt() {
 +#[test]
 +#[ignore = "requires Lean 4"]
 +fn subcall_certificate_checks_both_routes_and_parent_auth() {
@@ -415,9 +376,3 @@ index 8a123ff..89689da 100644
 +    }
 +}
 +
- #[test]
- #[ignore = "requires Lean 4"]
- fn forwarding_binds_operator_migration_and_void_receipt() {
--- 
-2.56.1
-

@@ -7,5 +7,5 @@ snapshots are outside the proof registry and do not establish coverage.
 - `LockAmount.lean` and `LockAmountView.lean.in` were in progress in
   `lean/` on top of `10b0bdd` when work stopped.
 - `governor-subcall.patch` preserves `e2cbcab` against `9adf53b`. It predates
-  the revised proof architecture. Inspect it against that base rather than
-  applying it directly to the newer checker.
+  the revised proof architecture. To reproduce the snapshot, use
+  `git apply --unidiff-zero` with this patch in a checkout of `9adf53b`.
