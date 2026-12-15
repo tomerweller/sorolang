@@ -421,7 +421,7 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                     self.assertEqual(preset_bytes.count(guards), 1)
                     start = preset_bytes.index(guards)
                     for pos, new in [(7, 205), (21, 205), (35, 4), (37, 12), (42, 198),
-                                     (45, 114), (57, 204), (71, 203), (79, 0)]:
+                                     (45, 71), (57, 204), (71, 203), (79, 0)]:
                         changed = bytearray(preset_bytes)
                         self.assertNotEqual(changed[start + pos], new)
                         changed[start + pos] = new
