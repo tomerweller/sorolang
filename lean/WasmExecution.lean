@@ -74,6 +74,21 @@ def execute (bytes name : Bytes) (args : List Nat) : Trace :=
 theorem execute_decoded (h : parse bytes = some m) :
     execute bytes name args = invoke m name args := by rw [execute,h]
 
+-- A host may maintain a private object table or a read cache in σ.
+-- A failed monadic request never invokes the success continuation.
+structure Runtime (m : Type → Type) (σ : Type) where
+  call : Import → List Nat → σ → m (Nat × σ)
+  trap : m Nat
+  invalid : m Nat
+
+def play {m : Type → Type} [Monad m] (h : Runtime m σ) : Trace → σ → m Nat
+  | .result w, _ => pure w
+  | .trap, _ => h.trap
+  | .invalid, _ | .exhausted, _ => h.invalid
+  | .request fn args k, s => do
+    let (w,t) ← h.call fn args s
+    play h (k w) t
+
 -- Receipts outside the host relation need not represent valid ABI words.
 inductive Terminates (reply : Import → List Nat → Nat → Prop) : Trace → Prop where
   | result : Terminates reply (.result w)

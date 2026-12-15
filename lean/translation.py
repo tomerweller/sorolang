@@ -61,6 +61,9 @@ def check(source):
         if source == Path("examples/counter/counter.soro"):
             execution.check(SORO, source, artifact)
             decoded = "CounterExecution.transfer"
+        if source == Path("examples/simple_account/simple_account.soro"):
+            composition.account(SORO, source, artifact)
+            decoded = "AccountArtifact.registration + authentication (conditional host laws)"
         return {"artifact_identity": "identical", "sha256": sha256(artifact.read_bytes()).hexdigest(),
                 "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
                 "decoded_execution_preservation": decoded,

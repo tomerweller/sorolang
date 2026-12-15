@@ -587,6 +587,21 @@ preserves the verification request and modeled host reply, including
 failure and rollback. Cryptographic correctness and the platform's
 choice of authentication payload are host assumptions.
 
+For `simple_account`, the corpus check additionally runs
+`AccountTransitions` on the exact parsed module. It executes both
+exports on `WasmExecution`, deriving their request trees for arbitrary
+argument words and proving that every reply path terminates or traps.
+`AccountAgreement` uses the shared `play` operation to compare those
+trees to the generated entries on ABI-valid inputs. The result is
+conditional on per-import laws, not an implementation of cryptography:
+length and vector operations must represent their logical values,
+presence and fetch must share a stable owner lookup, a stored owner
+must be 32 bytes, and writes and Ed25519 verification must implement
+the corresponding logical host operations. Successful unit calls return
+word 2. The host uses abstract handles, not production object indices.
+Equality includes the uncommitted state and attempted trace on failure.
+This account does not yet have a checked source table.
+
 In `increment_with_pause` a required address read feeds a no-argument
 child call. The decoder checks the method symbol, empty argument vector,
 call import and boolean receipt guard. A true reply raises the decoded
