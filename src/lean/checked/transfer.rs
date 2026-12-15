@@ -316,23 +316,24 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             quoted(&cell.key)
         ));
     }
-    if f.name == "mark_preset_completed" && !f.view && f.output == "void" {
+    let limit = f.name == "set_supply_limit";
+    if (limit || f.name == "mark_preset_completed") && !f.view && f.output == "void" {
         let c = &ir.contract;
-        let cell = c.storage.get("finalized")?;
+        let cell = c.storage.get(if limit { "limits" } else { "finalized" })?;
         let (index, auth) = c
             .functions
             .iter()
             .enumerate()
             .find(|(_, g)| g.name == "authorize")?;
         if cell.indices != ["Address"]
-            || cell.ty != "Unit"
+            || cell.ty != if limit { "i128" } else { "Unit" }
             || auth.public
             || auth.view
             || auth.output != "void"
         {
             return None;
         }
-        return Some(format!(
+        let entry = format!(
             "(⟨(⟨({},{},{}),{},{}⟩ : PresetRead.Entry),({index},{},{},{}),{}⟩ : PresetMark.Entry)",
             quoted(&f.name),
             pairs(&f.params),
@@ -343,7 +344,15 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             pairs(&auth.params),
             body(&auth.body)?,
             c.errors.get("UnauthorizedRole")?
-        ));
+        );
+        if limit {
+            return Some(format!(
+                "(⟨{entry},{},{}⟩ : SupplyWrite.Entry)",
+                c.errors.get("InvalidAmount")?,
+                pairs(c.records.get("SupplyLimitSet")?)
+            ));
+        }
+        return Some(entry);
     }
     if f.name == "is_preset_completed" && !f.view && f.output == "bool" {
         let cell = ir.contract.storage.get("finalized")?;

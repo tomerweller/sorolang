@@ -1,0 +1,76 @@
+import SupplyWrite
+namespace SupplyWrite
+open WasmExecution RemovalRuntime
+open WasmExpr (pack shortSymbol)
+open CountFrames (fromBytes longKey)
+open CheckedView (vector push)
+open CheckedRole (localArgs)
+open PresetMark (outer)
+open ListedWrite (gate authorize)
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+variable {m : Type → Type} [Monad m] [LawfulMonad m]
+structure Laws (s : ListedWrite.Source m) (bad : m Unit) (h : Host m) (g : Calls m)
+    (o : ListedWrite.Objects) (i : Image) (n : Int) (name emptyMap a w x : Nat) : Prop where
+  token : a &&& 255 = 77
+  bound : a < 2^64
+  fits : name < 2^64
+  amount : Nonnegative.Represents n w
+  fail : h.call MemberFrames.fail [MemberFrames.errorWord 2000] .ready = (do s.deny; pure (2,.ready))
+  auth : h.call CheckedAdmin.auth [x] .ready = (do s.auth; pure (2,.ready))
+  compare : w &&& 64 ≠ 0 → ∃ r, h.call WideCompare.cmp [w,11] .ready = pure (r,.ready) ∧
+    (WasmDecode.signed64 r ≥ 0 ↔ n ≥ 0)
+  invalid : h.call MemberFrames.fail [MemberFrames.errorWord 390] .ready = (do bad; pure (2,.ready))
+  key : h.call fromBytes [pack i.key,pack 11] .ready = pure (name,.ready)
+  build : g.vector [name,a] = pure o.vec
+  save : h.call SetterFrames.write [o.vec,w,1] .ready = (do s.change; pure (2,.ready))
+  empty : h.call vector [] .ready = pure (o.empty,.ready)
+  symbol : h.call fromBytes [pack i.topic,pack 16] .ready = pure (o.label,.ready)
+  first : h.call push [o.empty,o.label] .ready = pure (o.first,.ready)
+  second : h.call push [o.first,a] .ready = pure (o.topics,.ready)
+  map : h.call MemberFrames.newMap [] .ready = pure (emptyMap,.ready)
+  field : h.call MemberFrames.insert [emptyMap,shortSymbol "limit",w] .ready = pure (o.data,.ready)
+  event : h.call SetterFrames.event [o.topics,o.data] .ready = (do s.emit; pure (2,.ready))
+def change (s : ListedWrite.Source m) (bad : m Unit) (n : Int) : m Unit :=
+  if n ≥ 0 then do s.change; s.emit else bad
+theorem agreement {s : ListedWrite.Source m} {bad : m Unit} {h : Host m} {g : Calls m}
+    {o : ListedWrite.Objects} {i : Image} {n : Int} {name emptyMap a w x : Nat}
+    (c : Laws s bad h g o i n name emptyMap a w x) (r : Runs i a w x)
+    (rank : g.rank x ManagerUpgrade.role = (do return CheckedRank.encode (← s.rank)))
+    (stop : ∀ k t : Unit → m Nat, (s.deny >>= k) = (s.deny >>= t))
+    (halt : ∀ k t : Unit → m Nat, (bad >>= k) = (bad >>= t)) :
+    play (layer h (outer i h g)) (RemovalImage.frame i.shared i.main 63 [a,w,x]) .ready =
+      (do authorize s; change s bad n; pure 2) := by
+  let f := outer i h g
+  have gateEq : f gate [x] = (do authorize s; pure 2) := by
+    change play (layer h (base i.shared h g)) (RemovalImage.frame i.shared i.auth 22 [x]) .ready = _
+    rw [r.auth,ListedWrite.manager_eq i.shared s c.fail c.auth rank stop]
+  have build : f IndexedFrames.pair [name,a] = pure o.vec := by
+    have bounds : ∀ j, j < 2 → localArgs [name,a] j < 2^64 := by
+      intro j hj
+      rcases (show j = 0 ∨ j = 1 by omega) with rfl|rfl
+      · exact c.fits
+      · exact c.bound
+    obtain ⟨out,exec,words,_⟩ := WasmKeyMemory.checked r.valid _ (fun _ => 0) bounds
+    change keyCall h g i.shared.pair [name,a] = _
+    simp only [keyCall,exec,List.length_cons,List.length_nil,true_and,↓reduceIte,words]
+    exact c.build
+  have pairEq : (layer h f).call IndexedFrames.pair [name,a] .ready = pure (o.vec,.ready) := by
+    simp [layer,show IndexedFrames.pair.1 = [] from rfl,build]
+  change play (layer h f) _ _ = _
+  rw [r.entry,requests,privateCall _ _ _ rfl,gateEq]
+  simp only [bind_assoc,pure_bind]
+  apply congrArg (Bind.bind _)
+  funext _
+  rw [Nonnegative.agreement (layer h f) .ready n _ _ _ c.amount c.compare,change]
+  split
+  · simp only [SupplyEffect.requests,longKey,IndexedFrames.withKey,pairEq,pure_bind,
+      play,host h f SetterFrames.write (by decide),c.save,bind_assoc,SupplyEffect.emitted,
+      RenounceFrames.vec,data,host h f vector (by decide),host h f fromBytes (by decide),
+      host h f push (by decide),host h f MemberFrames.newMap (by decide),
+      host h f MemberFrames.insert (by decide),host h f SetterFrames.event (by decide),
+      c.key,c.empty,c.symbol,c.first,c.second,c.map,c.field,c.event]
+  · simp only [Nonnegative.denied,play,host h f MemberFrames.fail (by decide),
+      c.invalid,bind_assoc,pure_bind]
+    exact halt _ _
+end SupplyWrite

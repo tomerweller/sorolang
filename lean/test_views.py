@@ -417,6 +417,25 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "supply_limit":
+                    limit_write = bytes.fromhex(
+                        "20 02 10 2f 1a 20 01 22 04 42 c0 00 83 50 04 7f "
+                        "20 04 42 0b 59 05 20 04 42 0b 10 08 42 00 59 0b "
+                        "45 04 40 42 83 80 80 80 e0 30 10 01 00 0b 42 04")
+                    for pos, change in [(1, 0), (6, 0), (10, 193), (19, 12), (20, 90),
+                                        (25, 12), (27, 5), (30, 90), (40, 240), (58, 2),
+                                        (62, 0), (64, 0), (89, 2), (95, 143), (102, 0), (109, 0)]:
+                        reject_image(preset_bytes, limit_write, pos, change, "true", "SupplyWrite", "14")
+                    reject_image(preset_bytes, limit_write, 75, 192, "false", "SupplyWrite", "14")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "set_supply_limit"], text=True)
+                    for old, new in [(">=", ">"), ("390", "391"), ("@authorize", "@other"),
+                                     ("supply_limit_set", "other"), ("0i128", "1i128"),
+                                     ("SupplyLimitSet", "Other"), ("limits", "counts")]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import SupplyWrite
+example : {wrong} ≠ SupplyWrite.reviewed 14 := by decide +kernel
+""")
                     for field, pointer, literal in [
                             ("count", "84 80 80 80 b0 03", b"SupplyCountPresetCompleted"),
                             ("limit", "04", b"SupplyLimitModuleCompliance")]:

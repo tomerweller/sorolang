@@ -113,6 +113,7 @@ def selected(checked):
             entries["on_transfer"] = ("EmptyTransferView", "@EMPTY_TRANSFER@")
             entries["get_supply_count"] = ("SupplyCountView", "@SUPPLY@")
             entries["get_supply_limit"] = ("SupplyLimitView", "@SUPPLY@")
+            entries["set_supply_limit"] = ("SupplyWriteView", "@SUPPLY_WRITE@")
         if public & {"is_user_allowed", "get_time_transfer_limits"}:
             entries["on_created"] = ("CreatedView", "@HOOK@")
         if "on_created" in entries or public & {"is_country_allowed", "is_country_restricted"}:
@@ -237,6 +238,7 @@ def admin(soro, source, artifact, checked):
         + (" RegistryView.table" if "set_identity_registry_storage" in exports else "")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
+           " SupplyWriteView.table SupplyWriteView.code"
            if "get_supply_count" in exports else "")
         + (" AssetView.codes MintView.table ClawbackView.table SetAuthorizedView.table"
            " AssetAdminView.table AssetAdminView.code AssetInitView.table AssetInitView.code"
@@ -270,7 +272,7 @@ def admin(soro, source, artifact, checked):
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
-                      "import SoroHost",
+                      "import SupplyRuntime", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -295,7 +297,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "AddressFold", "ScopedBatch", "UnionTag", "TransferKind", "TransferMatch",
                  "TransferFields", "TransferCases", "TransferDispatch", "TransferHook",
                  "AssetCall", "AssetRuntime", "AssetAdmin", "AssetInit", "RegistryWrite", "RegistryRuntime",
-                 "PresetRead", "PresetMark", "EmptyTransfer", "SignedLimbs", "SupplyRead")
+                 "PresetRead", "PresetMark", "EmptyTransfer", "SignedLimbs", "SupplyRead",
+                 "Nonnegative", "SupplyEffect", "SupplyWrite", "SupplyRuntime")
 
 
 def whole(soro, source, artifact):

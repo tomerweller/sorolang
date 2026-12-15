@@ -396,6 +396,15 @@ value must have an immediate or boxed i128 tag. The host model supplies
 boxed handles; the result relation checks the signed range and uses the
 exact immediate encoding for small integers.
 
+For `set_supply_limit`, decoded execution checks the manager role and
+authorization before comparing the limit against signed zero. The direct
+path compares the signed immediate against word 11. The boxed path assumes
+that `obj_cmp` returns a signed result with the correct sign; it never
+orders object handles. Negative limits fail with error 390 before any
+write. On success the setter stores the amount under `[SupplyLimit, token]`
+and emits `supply_limit_set` with the token and a one-field `limit` map.
+The proof checks the key and topic bytes and the decoded pair helper.
+
 SupplyLimit's `on_transfer` returns unit without host calls. The checked
 entry has an empty body. Decoded execution checks both snapshot tags,
 the immediate or boxed amount, the transfer-kind vector and the token

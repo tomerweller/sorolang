@@ -22,11 +22,11 @@ theorem record_run (is : List Import) (l : Locals) (t : Ops) (tag : l 0 &&& 255 
     run is 25 t [] l else .trap) ?_ ?_
   · rfl
   rw [tag]; rfl
-theorem number_run (is : List Import) (l : Locals) (t : Ops) (tag : tagged (l 1)) :
-    run is 25 (number ++ t) [] l = run is 14 t [] (update l 3 (l 1 &&& 255)) := by
+theorem number_run (is : List Import) (l : Locals) (t : Ops) (tag : tagged (l 1)) (f : Nat) :
+    run is (f+12) (number ++ t) [] l = run is (f+1) t [] (update l 3 (l 1 &&& 255)) := by
   let u := update l 3 (l 1 &&& 255)
   refine Eq.trans (b := if ((if l 1 &&& 255 = 11 then 0 else 1 : Nat) &&&
-    (if u 3 = 69 then 0 else 1 : Nat)) = 0 then run is 14 t [] u else .trap) ?_ ?_
+    (if u 3 = 69 then 0 else 1 : Nat)) = 0 then run is (f+1) t [] u else .trap) ?_ ?_
   · rfl
   rw [show u 3 = l 1 &&& 255 by simp [u,update]]
   unfold u
@@ -42,7 +42,7 @@ theorem decoded {bs name md : Bytes} (ok : (ExportSlice.read name md bs).any acc
     let l : Locals := fun i => [x,n,a][i]?.getD 0
     simp only [ExportSlice.execute,h,arity,code]
     change run leaf.imports 31 ops [] l = _
-    rw [ops,record_run _ l _ map,number_run _ l _ num,
+    rw [ops,record_run _ l _ map,number_run _ l _ num 13,
       RemovalCallers.addr_run _ 7 2 (update l 3 (l 1 &&& 255)) _ addr]
     rfl
 end EmptyHook
