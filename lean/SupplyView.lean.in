@@ -23,10 +23,12 @@ def source (a : Address) : Source SoroM where
 def body (a : Address) : SoroM Int :=
   if entry = reviewed "@FN@" "@FIELD@" "@KEY@" then eval (source a) else throw .decode
 theorem local_eq (a : Address) : body a = f_@FN@ a := by
-  simp [body,table,eval,source,f_@FN@]
+  have fallback (v : Option Int) : readM v (pure 0) = pure (v.getD 0) := by
+    cases v <;> rfl
+  simp [body,table,eval,source,f_@FN@,fallback]
   apply congrArg (Bind.bind _)
   funext v
-  cases v <;> simp [chooseM] <;> congr 1 <;> funext w <;> cases w <;> simp [readM]
+  cases v <;> simp [chooseM]
 def action (a : Address) : SoroM Int := do enter a; body a
 theorem agrees (a : Address) : action a = entry_@FN@ a := by
   rw [action,local_eq]
