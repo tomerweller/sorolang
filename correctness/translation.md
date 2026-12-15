@@ -235,6 +235,17 @@ fit `u32` only on reached reads after successful authorization; cancellation
 requires neither ledger bound. These laws do not establish production host
 behavior, resource sufficiency or preservation of sibling exports.
 
+### Accepting a transfer (execution only)
+
+`AcceptView.finishes` checks the decoded `accept_admin_transfer` request
+tree. `RequiredRead.runs` handles the two mandatory reads with separate
+local slots, storage classes, tags and missing-value errors. The frame
+checks the inclusive deadline, requests authorization from the pending
+address, deletes the pending record, writes the administrator and emits
+the event with the previous administrator. The checker validates all four
+long symbols against the data segment. Source agreement is still pending,
+so this export is excluded from the count.
+
 ### Changing a role's administrator
 
 `SetterView.composed` discharges that obligation for `set_role_admin`.

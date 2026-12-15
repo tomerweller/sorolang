@@ -247,6 +247,23 @@ example : {image}.verified bs md = false := by decide +kernel
                 (bytes([66,0,32,2,32,2,16,7,26,66,2,11]), 5, 1),
             ]:
                 reject_tail("transfer", "TransferLocals", needle, pos, new)
+            # Reject strict expiry at equality and authorization of the
+            # current administrator instead of the pending account.
+            for needle, pos, new in [
+                (bytes.fromhex("2206a74104470440000b20065845"), 12, 84),
+                (bytes.fromhex("220742ff018342cd00520440000b200710021a1009"), 15, 2),
+            ]:
+                self.assertEqual(data.count(needle), 1)
+                damaged = bytearray(data)
+                damaged[data.index(needle) + pos] = new
+                check(f"""import AcceptImage
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def bs : WasmDecode.Bytes := {list(damaged)}
+def md : WasmDecode.Bytes := {list(views.metadata(data))}
+example : (ExportSlice.read AcceptImage.name md bs).isSome = true := by decide +kernel
+example : AcceptImage.verified bs md = false := by decide +kernel
+""")
             transfer = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
                                                 "transfer_admin_role"], text=True)
             self.assertEqual(proof.count(transfer), 1)
