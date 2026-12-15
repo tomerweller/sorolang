@@ -2,7 +2,7 @@ use soroban_env_host::{
     Env, Host, Symbol, TryFromVal,
     xdr::{Limits, ReadXdr, ScSpecEntry, ScSpecTypeDef},
 };
-use wasmparser::{Parser, Payload};
+use wasmparser::{BlockType, Operator, Parser, Payload};
 
 #[test]
 fn local_records_survive_nested_calls_and_memory_growth() {
@@ -191,4 +191,68 @@ fn client_can_read_the_exported_signature() {
     assert_eq!(f.name.0.as_slice(), b"answer");
     assert!(f.inputs.is_empty());
     assert_eq!(f.outputs.as_slice(), &[ScSpecTypeDef::U32]);
+}
+
+#[test]
+fn emits_local_if_joins_and_bulk_vector_keys() {
+    let nested = r#"
+    contract Nested {
+        persistent scores[Address]: i128 key 'Score'
+        persistent sole[Address]: u32 key singleton
+
+        pub fn pick(user: Address, a: i128, b: i128, flag: bool) -> i128 {
+            let best = if a > b { if flag { a } else { b } } else { b }
+            write scores[user] = best
+            write sole[user] = if best >= 0i128 { 1 } else { 0 }
+            return read_or(scores[user], 0i128)
+        }
+    }
+    test "nested joins" {
+        assert pick(self, 10i128, 5i128, true) == 10i128
+        assert pick(self, 10i128, 5i128, false) == 5i128
+        assert pick(self, -2i128, 3i128, true) == 3i128
+    }"#;
+    assert_eq!(soro::run_tests(nested).unwrap(), 1);
+    let tallies = std::fs::read_to_string("examples/tallies/tallies.soro").unwrap();
+    let token = std::fs::read_to_string("examples/token/token.soro").unwrap();
+    for (name, source, bulk_only) in [
+        ("nested", nested, true),
+        ("tallies", tallies.as_str(), true),
+        ("token", token.as_str(), false),
+    ] {
+        let wasm = soro::compile(source).unwrap();
+        let mut imports = vec![];
+        for payload in Parser::new(0).parse_all(&wasm) {
+            match payload.unwrap() {
+                Payload::ImportSection(reader) => {
+                    for import in reader.into_imports() {
+                        let import = import.unwrap();
+                        imports.push((import.module, import.name));
+                    }
+                }
+                Payload::CodeSectionEntry(body) => {
+                    for op in body.get_operators_reader().unwrap() {
+                        if let Operator::If { blockty } = op.unwrap() {
+                            assert_eq!(
+                                blockty,
+                                BlockType::Empty,
+                                "{name} emitted value-returning if"
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            imports.contains(&("v", "g")),
+            "{name} should build vector keys via vec_new_from_linear_memory"
+        );
+        if bulk_only {
+            assert!(
+                !imports.contains(&("v", "6")),
+                "{name} should not use incremental vec_push_back for storage keys"
+            );
+        }
+    }
 }

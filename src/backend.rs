@@ -68,9 +68,8 @@ impl Lower<'_> {
             return self.expr(&args[0]);
         }
         if st.key == "@" {
-            self.host("vec_new");
             self.expr(&args[0])?;
-            self.host("vec_push_back");
+            self.ops.push(Op::Convert(Conversion::Key(1)));
             return Ok(());
         }
         if let Some(text) = st.key.strip_prefix('"') {
@@ -83,14 +82,13 @@ impl Lower<'_> {
             return Ok(());
         }
         let arity = args.len() + 1;
-        // Each site saves one two-byte push call per element. Amortize
-        // the helper, import and scratch space across frequent key shapes.
-        let bulk = (2..=32).contains(&arity)
-            && self
-                .arithmetic
-                .get(&format!("key:{arity}"))
-                .is_some_and(|&uses| uses >= 12 && uses * arity >= 32);
-        let push_each = !bulk && (st.key.starts_with('#') || !args.is_empty());
+        let tuple = st.key.starts_with('#') || !args.is_empty();
+        // One host allocation builds vector keys in a single call and gives
+        // verifiers the complete key value. Incremental vec_push_back leaves
+        // the key's digest unconstrained in Certora's Soroban model, even
+        // though the live host accepts it.
+        let bulk = tuple && (1..=32).contains(&arity);
+        let push_each = tuple && !bulk;
         if push_each {
             self.host("vec_new")
         }
@@ -532,8 +530,75 @@ impl Lower<'_> {
             self.push(I::I64Const(2));
         }
         self.push(I::End);
-        Ok((self.slots - f.params.len() as u32, self.ops))
+        let ops = join_results(self.ops, &mut self.slots);
+        Ok((self.slots - f.params.len() as u32, ops))
     }
+}
+
+/// Materialize structured if results in fresh locals before the join. This is
+/// ordinary stack lowering: neither arm nor its trapping behavior changes.
+/// Certora 8.22.0 cannot translate the equivalent value-returning if form.
+fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
+    let mut out = Vec::with_capacity(ops.len());
+    let mut frames: Vec<Option<(u32, bool)>> = vec![];
+    let mut pool = vec![];
+    let mut depth = 0usize;
+    for op in ops {
+        match op {
+            Op::Wasm(I::If(BlockType::Result(ty))) => {
+                if depth == pool.len() {
+                    pool.push(*slots);
+                    *slots += 1;
+                }
+                let local = pool[depth];
+                depth += 1;
+                // Function temporaries are i64; narrow i32 joins on reload.
+                frames.push(Some((local, ty == ValType::I32)));
+                out.push(Op::Wasm(I::If(BlockType::Empty)));
+            }
+            Op::Wasm(I::If(_)) | Op::Wasm(I::Block(_)) | Op::Wasm(I::Loop(_)) => {
+                frames.push(None);
+                out.push(op);
+            }
+            Op::Wasm(I::Else) => {
+                if let Some(Some((local, narrow))) = frames.last()
+                    && !matches!(
+                        out.last(),
+                        Some(Op::Wasm(I::Unreachable | I::Return | I::Br(_)))
+                    )
+                {
+                    if *narrow {
+                        out.push(Op::Wasm(I::I64ExtendI32U));
+                    }
+                    out.push(Op::Wasm(I::LocalSet(*local)));
+                }
+                out.push(op);
+            }
+            Op::Wasm(I::End) => {
+                if let Some((local, narrow)) = frames.pop().flatten() {
+                    depth -= 1;
+                    if !matches!(
+                        out.last(),
+                        Some(Op::Wasm(I::Unreachable | I::Return | I::Br(_)))
+                    ) {
+                        if narrow {
+                            out.push(Op::Wasm(I::I64ExtendI32U));
+                        }
+                        out.push(Op::Wasm(I::LocalSet(local)));
+                    }
+                    out.push(op);
+                    out.push(Op::Wasm(I::LocalGet(local)));
+                    if narrow {
+                        out.push(Op::Wasm(I::I32WrapI64));
+                    }
+                } else {
+                    out.push(op);
+                }
+            }
+            _ => out.push(op),
+        }
+    }
+    out
 }
 
 pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
@@ -546,7 +611,6 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         use crate::ir::Kind;
         if let Some(info) = &e.info {
             let key = match info.kind {
-                Kind::Read => Some(format!("key:{}", e.args.len() + 1)),
                 Kind::Construct => Some(e.op.clone()),
                 Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
                 Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
@@ -571,13 +635,6 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let mut records = BTreeMap::new();
     for f in &c.functions {
         for stmt in &f.body {
-            if matches!(stmt.op.as_str(), "write" | "extend" | "delete")
-                && let Some(st) = c.storage.get(&stmt.name)
-            {
-                *arithmetic
-                    .entry(format!("key:{}", st.indices.len() + 1))
-                    .or_default() += 1;
-            }
             for expr in &stmt.args {
                 count_ops(expr, &mut arithmetic, &mut records);
             }
@@ -698,7 +755,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.convert(kind);
         }
         lower.push(I::End);
-        bodies.push((arity as usize, lower.slots - arity, lower.ops));
+        let ops = join_results(std::mem::take(&mut lower.ops), &mut lower.slots);
+        bodies.push((arity as usize, lower.slots - arity, ops));
     }
     for (_, _, ops) in &bodies {
         for op in ops {
