@@ -648,6 +648,22 @@ example : {code} ≠ CheckedMember.reviewed := by decide +kernel
             pushes = bytes([66, 142, 212, 177, 186, 135, 183, 206, 0, 16, 3, 32, 0, 16, 3,
                             32, 1, 16, 3, 34, 3])
             reject_image(inline.read_bytes(), pushes, 16, 0, "true")
+            probe = bytes([16, 58, 34, 1, 66, 1, 16, 7, 167, 4, 126])
+            for pos, value in [(-46, 177), (-37, 161), (-30, 0), (5, 2), (14, 27),
+                               (17, 1), (51, 1), (53, 26)]:
+                reject_image(inline.read_bytes(), probe, pos, value, "true", "ListedRead", "4")
+            policy = Path("examples/openzeppelin/confidential/allowlist_policy.soro")
+            for fn, old, new, expected in [
+                ("allowed", "518400", "518401", "ListedRead.reviewed 4"),
+                ("is_authorized", '"@allowed"', '"@renew"', "ListedRead.wrapper"),
+            ]:
+                projection = subprocess.check_output(
+                    [soro, "emit-lean", policy, "--checked-export", fn], text=True)
+                altered = projection.replace(old, new)
+                self.assertNotEqual(projection, altered)
+                check(f"""import ListedRead
+example : {altered} ≠ {expected} := by decide +kernel
+""")
 
             count = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
                                              "get_role_member_count"], text=True)

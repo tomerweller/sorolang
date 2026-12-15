@@ -389,6 +389,19 @@ The host laws cover the getter, authorization, symbol and vector
 creation, and storage write. Scratch memory after the private setter
 is unobserved: its caller only drops the result and returns void.
 
+### Allowlist presence and renewal
+
+`allowed` tests the persistent `Allowed` key for the supplied account.
+An absent listing returns false without fetching or extending it. On a
+hit the private `renew` function rebuilds the pair in scratch memory,
+extends the lease (501120 to 518400), then returns true. `is_authorized`
+checks both address tags and calls that same public body with the account
+alone, retaining the two-argument entry scope. `ListedRead` follows the
+decoded local calls and checks the private function index from the typed
+program. The host laws relate the memory slice to a vector handle, the
+presence result to the storage observation and the extension to the
+logical lease operation. Neither caller reads memory after its final call.
+
 ### Empty account hooks
 
 The empty-body proof applies to `on_created` and `on_destroyed` in the

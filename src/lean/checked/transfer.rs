@@ -55,6 +55,47 @@ fn pairs(xs: &[(String, String)]) -> String {
     format!("[{}]", rows.join(","))
 }
 
+pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if !matches!(f.name.as_str(), "allowed" | "is_authorized") || f.view || f.output != "bool" {
+        return None;
+    }
+    let entry = format!(
+        "({},{},{})",
+        quoted(&f.name),
+        pairs(&f.params),
+        body(&f.body)?
+    );
+    if f.name == "is_authorized" {
+        return Some(format!("({entry} : CheckedRemoval.Function)"));
+    }
+    let (index, helper) = ir
+        .contract
+        .functions
+        .iter()
+        .enumerate()
+        .find(|(_, g)| g.name == "renew")?;
+    let [extend, _] = helper.body.as_slice() else {
+        return None;
+    };
+    let cell = ir.contract.storage.get(&extend.name)?;
+    if helper.public
+        || helper.view
+        || helper.output != "bool"
+        || cell.ty != "Unit"
+        || cell.indices != ["Address"]
+    {
+        return None;
+    }
+    Some(format!(
+        "(⟨{entry},{index},({},{},{}),{},{}⟩ : ListedRead.Entry)",
+        quoted(&helper.name),
+        pairs(&helper.params),
+        body(&helper.body)?,
+        cell.class,
+        quoted(&cell.key)
+    ))
+}
+
 pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if !f.body.is_empty() || f.view || f.output != "void" {
         return None;

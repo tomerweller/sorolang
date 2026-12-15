@@ -78,6 +78,9 @@ def only_admin(model, namespace, entries):
 def selected(checked):
     entries = EXPORTS.copy()
     public = {name for name, _, _ in checked["exports"]}
+    if {"allowed", "is_authorized"} <= public:
+        entries["allowed"] = ("ListedView", "@LISTED@")
+        entries["is_authorized"] = ("PolicyView", "@POLICY@")
     if {"name", "get_compliance_address"} <= public:
         entries["name"] = ("LiteralView", "@LITERAL@")
         entries["get_compliance_address"] = ("ControllerView", "@CONTROLLER@")
@@ -144,6 +147,7 @@ def admin(soro, source, artifact, checked):
         + (" ControllerView.table ControllerView.code ControllerWriteView.table ControllerWriteView.code"
            if "get_compliance_address" in exports else "")
         + (" CreatedView.table" if "on_created" in exports else "")
+        + (" ListedView.table PolicyView.table" if "allowed" in exports else "")
         + (" DestroyedView.table" if "on_destroyed" in exports else "")
         + (" ScoreView.table ScoreView.fields ScoreView.nested MigrationView.table"
            if "get_score" in exports and "__constructor" not in exports else "")
@@ -157,7 +161,7 @@ def admin(soro, source, artifact, checked):
                       "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
-                      "import SoroHost", model, *bodies, audit])
+                      "import ListedRead", "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -174,7 +178,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
                  "ManagerUpgrade", "ScoreWrite", "ScoreSource", "ScoreRead", "ScoreRuntime",
                  "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport", "RenewRequired",
-                 "EmptyHook", "ControllerWrite")
+                 "EmptyHook", "ControllerWrite", "ListedRead")
 
 
 def whole(soro, source, artifact):
