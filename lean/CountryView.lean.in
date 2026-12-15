@@ -28,8 +28,8 @@ theorem local_eq (a : Address) (n : Int) : body a n = f_@FN@ a n := by
 def action (a : Address) (n : U) : SoroM Bool := do enter a n; body a n.val
 theorem agrees (a : Address) (n : U) : action a n = entry_@FN@ a n.val := by
   have fit : inRange 32 false n.val = true := by
-    have h := n.property
-    simp [inRange]; omega
+    have h : (0 : Int) ≤ n.val ∧ (n.val : Int) < 2^32 := by have := n.isLt; omega
+    exact decide_eq_true h
   simp [action,local_eq,enter,entry_@FN@,fit]
 theorem tag (n : U) : pack n.val % 2^32 = 4 := by unfold pack; omega
 theorem finishes (a : Nat) (n : U) (ha : a &&& 255 = 77) :
@@ -46,7 +46,8 @@ def run (h : CheckedRole.Host SoroM) (a : Address) (n : U) (w : Nat) : SoroM Nat
   enter a n
   match decode @RESTRICT@ wasm metadata with
   | none => h.invalid
-  | some i => WasmExecution.play (CheckedRole.dispatch RankFrames.triple h i.helper)
+  | some i =>
+    WasmExecution.play (CheckedRole.dispatch RankFrames.triple h i.helper)
       (trace i w (pack n.val)) (.probe,CountImage.initial i)
 theorem composed (h : CheckedRole.Host SoroM) (a : Address) (n : U) (w sym vec : Nat)
     (c : Laws (source a n.val) h text w (pack n.val) sym vec) :
