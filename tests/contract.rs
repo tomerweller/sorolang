@@ -5,6 +5,45 @@ use soroban_env_host::{
 use wasmparser::{Parser, Payload};
 
 #[test]
+fn local_records_survive_nested_calls_and_memory_growth() {
+    let source = r#"
+    contract C {
+        local struct Pair { x: u32, y: u32 }
+        local struct State { original: Pair, current: Pair }
+        view fn step(s: State, i: u32) -> State {
+            let next = Pair(x: s.current.y, y: s.current.x + 1)
+            return State(current: next, ..s)
+        }
+        pub view fn run(n: u32) -> u32 {
+            let p = Pair(x: 7, y: 8)
+            let s = repeat(n, State(original: p, current: p), step)
+            return s.current.x + s.original.x
+        }
+    }
+    test "growth" {
+        assert run(5000) == 2514
+        assert run(0) == 14
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn local_records_never_become_host_values() {
+    for member in [
+        "pub fn f(p: P) -> u32 { return p.n }",
+        "pub fn f() -> P { return P(n: 0) }",
+        "persistent saved: Option<P> pub fn f() {}",
+        "struct Outer { p: P } pub fn f() {}",
+        "pub fn f() { let x = vec(P(n: 1)) }",
+        "pub fn f() -> Bytes { return to_xdr(P(n: 1)) }",
+        "pub fn f() -> bool { return P(n: 1) == P(n: 1) }",
+    ] {
+        let source = format!("contract C {{ local struct P {{ n: u32 }} {member} }}");
+        assert!(soro::compile(&source).is_err(), "{member}");
+    }
+}
+
+#[test]
 fn documentation_and_event_only_types_reach_the_wasm_spec() {
     use soroban_env_host::xdr::{Limited, ScSpecEventDataFormat, ScSpecEventParamLocationV0};
     let source = r#"

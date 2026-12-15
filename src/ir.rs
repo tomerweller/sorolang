@@ -18,6 +18,7 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
         })
         .chain(["tuple", "read_or"].map(String::from))
 }
+mod local;
 mod types;
 pub use types::{Shape, Type};
 pub use types::{
@@ -531,6 +532,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         }
         f.body = body;
     }
+    local::check(&c)?;
     c.functions.retain(|f| reachable.contains(&f.name));
     order.retain(|name| reachable.contains(name));
     effects.retain(|name, _| reachable.contains(name));

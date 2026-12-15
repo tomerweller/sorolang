@@ -7,6 +7,10 @@ title: Records, enums and unions
 
 ## Records and tuple structs
 
+`pub struct` includes a record in the contract spec even when only storage uses it. Ordinary records enter the spec through public signatures and published events.
+
+Use `local struct` for temporary named records such as a loop cursor. The compiler keeps each immutable value in WASM memory until the invocation ends. Each construction uses eight bytes per field; bound the number of iterations accordingly. A local record can contain 1–32 fields and can pass through private helpers and loop accumulators. It cannot be stored, serialized, compared, put in a container, emitted or passed through a public or external signature. Convert the fields to a regular record to publish a result.
+
 `Entry(amount: amount, status: Status.Open)` names each field in declaration order. `entry.status` reads a field by name. To replace fields on a local record, use `Entry(status: Status.Closed, ..entry)`. The base must be a local of the same type. Override expressions run once in declaration order. A tuple struct instead has numbered positions: `get(item, 0)` requires an in-range literal index.
 
 ```soro

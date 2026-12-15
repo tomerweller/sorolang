@@ -93,7 +93,8 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         work.push(f.output.as_str());
         work.extend(f.params.iter().map(|(_, t)| t.as_str()));
     }
-    for event in c.events.values() {
+    work.extend(c.public_records.iter().map(String::as_str));
+    for event in c.events.values().filter(|e| !e.private) {
         work.extend(event.fields.iter().map(|(_, t)| t.as_str()));
     }
     while let Some(t) = work.pop() {
@@ -219,7 +220,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         }));
     }
     if !c.errors.is_empty() {
-        let cases = c
+        let mut cases = c
             .errors
             .iter()
             .map(|(n, &value)| ScSpecUdtErrorEnumCaseV0 {
@@ -228,13 +229,25 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
                 doc: c.doc(&format!("error {n}")),
             })
             .collect::<Vec<_>>();
+        if !c.error_order.is_empty() {
+            cases.sort_by_key(|case| {
+                c.error_order
+                    .iter()
+                    .position(|n| c.errors[n] == case.value)
+                    .unwrap_or(usize::MAX)
+            });
+        }
         entries.push(ScSpecEntry::UdtErrorEnumV0(ScSpecUdtErrorEnumV0 {
+            doc: c.doc("errors"),
             name: "Error".try_into().unwrap(),
             cases: cases.try_into().unwrap(),
             ..Default::default()
         }));
     }
     for (name, event) in &c.events {
+        if event.private {
+            continue;
+        }
         let mut params = vec![];
         for (i, (field, t)) in event.fields.iter().enumerate() {
             params.push(ScSpecEventParamV0 {

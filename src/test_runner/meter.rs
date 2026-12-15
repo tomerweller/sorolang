@@ -10,6 +10,8 @@ pub(super) struct Snapshot {
 }
 
 pub(super) struct Call {
+    #[cfg(test)]
+    pub resources: Option<soroban_env_host::InvocationResources>,
     pub id: ContractId,
     pub before: Storage,
     pub success: bool,
@@ -107,6 +109,84 @@ fn protocol_invocations() {
     compare(&["protocol"], false);
 }
 
+#[cfg(test)]
+fn spec_entries(wasm: &[u8]) -> Vec<ScSpecEntry> {
+    let mut entries = vec![];
+    let mut exports = vec![];
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        let payload = payload.unwrap();
+        if let wasmparser::Payload::ExportSection(section) = &payload {
+            for export in section.clone() {
+                let export = export.unwrap();
+                if export.kind == wasmparser::ExternalKind::Func {
+                    exports.push(export.name.as_bytes());
+                }
+            }
+        }
+        if let wasmparser::Payload::CustomSection(section) = payload
+            && section.name() == "contractspecv0"
+        {
+            let mut data = section.data();
+            while !data.is_empty() {
+                entries.push(
+                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap(),
+                );
+            }
+        }
+    }
+    assert!(!entries.is_empty());
+    let mut functions = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            ScSpecEntry::FunctionV0(f) => Some(f.name.0.as_slice()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    functions.sort();
+    exports.sort();
+    assert_eq!(exports, functions, "exports disagree with contract spec");
+    entries.sort();
+    entries
+}
+
+#[cfg(test)]
+fn costs(r: &soroban_env_host::InvocationResources) -> [i64; 16] {
+    // SDK mainnet snapshot (2026-07-10), including conservative rent.
+    let fee = r.estimate_fees(
+        &soroban_env_host::fees::FeeConfiguration {
+            fee_per_instruction_increment: 7,
+            fee_per_disk_read_entry: 1563,
+            fee_per_write_entry: 2500,
+            fee_per_disk_read_1kb: 447,
+            fee_per_write_1kb: 875,
+            fee_per_historical_1kb: 4059,
+            fee_per_contract_event_1kb: 5000,
+            fee_per_transaction_size_1kb: 406,
+        },
+        12000,
+        1215,
+        2430,
+    );
+    [
+        r.instructions,
+        r.mem_bytes,
+        r.disk_read_entries.into(),
+        r.memory_read_entries.into(),
+        r.write_entries.into(),
+        r.disk_read_bytes.into(),
+        r.write_bytes.into(),
+        r.contract_events_size_bytes.into(),
+        r.persistent_rent_ledger_bytes,
+        r.persistent_entry_rent_bumps.into(),
+        r.temporary_rent_ledger_bytes,
+        r.temporary_entry_rent_bumps.into(),
+        fee.total,
+        fee.persistent_entry_rent,
+        fee.temporary_entry_rent,
+        fee.persistent_entry_rent / 12,
+    ]
+}
+
 // SDK 20 loads only protocol-20 modules. Keep this test-only target out of
 // the public compiler and check every imported host function as usual.
 #[test]
@@ -138,6 +218,7 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
         atomic::{AtomicUsize, Ordering},
     };
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
+    let strict = std::env::var_os("SORO_STRICT_PARITY").is_some();
     let mut prepared = vec![];
     let mut work = vec![];
     for inventory in inventories {
@@ -158,6 +239,13 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
             let rust = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
                 .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let case_idx = prepared.len();
+            if strict {
+                assert_eq!(
+                    spec_entries(&soro.wasm),
+                    spec_entries(&rust),
+                    "{case} contract spec"
+                );
+            }
             let prefix = format!("{case}::");
             prepared.push((
                 (*case).to_string(),
@@ -216,6 +304,9 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                     let mut rows = vec![];
                     let mut regressions = vec![];
                     for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                        assert_eq!(x.success, y.success);
+                        assert_eq!(x.before, y.before);
+                        assert_eq!(x.ledger, y.ledger);
                         assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
                         assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
                         assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
@@ -228,10 +319,21 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                         // After an upgrade both sides can be running the same
                         // fixture. That is not a Rust/Soro comparison.
                         if x.implementation == y.implementation {
+                            if strict {
+                                assert_eq!(x.name, "__constructor", "expected distinct WASMs");
+                            }
                             continue;
                         }
-                        let row = format!("{case} {name} #{i} {} {} {}", x.name, x.cpu, y.cpu);
-                        if x.cpu > y.cpu {
+                        let mut row = format!("{case} {name} #{i} {} {} {}", x.name, x.cpu, y.cpu);
+                        let higher = if strict {
+                            let a = costs(x.resources.as_ref().unwrap());
+                            let b = costs(y.resources.as_ref().unwrap());
+                            row.push_str(&format!(" {a:?} {b:?}"));
+                            a.iter().zip(b).any(|(&v, limit)| v > limit)
+                        } else {
+                            x.cpu > y.cpu
+                        };
+                        if higher {
                             regressions.push(row.clone());
                         }
                         rows.push(row);
@@ -253,7 +355,7 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
     }
     println!("Measured {total} calls, {} regressions", regressions.len());
     assert!(total > 0, "no matching calls");
-    if enforce_cost {
+    if enforce_cost || strict {
         assert!(regressions.is_empty(), "{}", regressions.join("\n"));
     }
 }

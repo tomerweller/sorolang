@@ -1,0 +1,30 @@
+name: PageBook parity
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pagebook-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pagebook:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      RUSTUP_TOOLCHAIN: 1.95.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
+      - run: python3 examples/pagebook/replay.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pagebook-per-operation
+          path: |
+            target/pagebook.csv
+            target/pagebook-*.log
