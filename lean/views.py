@@ -145,6 +145,15 @@ def admin(soro, source, artifact, checked):
                         .replace("@AUX@", ",f_ₘcountries_set_controller" if imported else "")
                         .replace("@FIELD@", "ₘcountries_controllers" if imported else "controllers"))
         bodies.append(template)
+    # The private validator is shared by both updates. Auditing the callee
+    # does not put either caller in the set of certified public exports.
+    if "get_key" in exports:
+        point = Path("lean/PointView.lean.in").read_text().replace("@MODEL@", namespace)
+        for operation in ("register", "rotate"):
+            witness = subprocess.check_output(
+                [soro, "emit-lean", source, "--checked-export", operation + "_key"], text=True)
+            point = point.replace(f"@{operation.upper()}@", witness)
+        bodies.append(point)
     public = [f"({list(name.encode())},{index},{arity})"
               for name, index, arity in checked["exports"]]
     bodies[0] = (bodies[0].replace("@WASM@", str(list(artifact)))
@@ -157,11 +166,13 @@ def admin(soro, source, artifact, checked):
 
     audit = evidence.Evidence(
         admin, claims("finishes") + " AdminView.interfaceBound WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
-        " OnlyAdmin.transferCaller OnlyAdmin.transferTTL",
+        " OnlyAdmin.transferCaller OnlyAdmin.transferTTL"
+        + (" PointView.finishes" if "get_key" in exports else ""),
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
-        + (" FixedView.table FixedView.code" if "get_key" in exports else "")
+        + (" FixedView.table FixedView.code PointView.table PointView.codes PointView.agrees"
+           " PointRuntime.assembled" if "get_key" in exports else "")
         + (" ControllerView.table ControllerView.code ControllerWriteView.table ControllerWriteView.code"
            if "get_compliance_address" in exports else "")
         + (" CreatedView.table" if "on_created" in exports else "")
@@ -174,7 +185,8 @@ def admin(soro, source, artifact, checked):
            if "ManagerSeedsView" in (v for v, _ in exports.values()) else "")
         + (" SeedsView.table SeedsView.code LegacyWriteView.table LegacyWriteView.fields"
            " LegacyReadView.table" if "get_score" in exports and "__constructor" in exports else ""),
-        claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
+        claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix"
+        + (" PointView.composed" if "get_key" in exports else ""),
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
@@ -183,7 +195,7 @@ def admin(soro, source, artifact, checked):
                       "import ScoreSource", "import ScoreRuntime", "import RoleSeeds", "import LegacyScore",
                       "import LiteralExport", "import RenewRequired", "import EmptyHook", "import ControllerWrite",
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
-                      "import SoroHost", model, *bodies, audit])
+                      "import PointSource", "import SoroHost", model, *bodies, audit])
 
 
 LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
@@ -202,7 +214,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore", "LiteralExport", "RenewRequired",
                  "EmptyHook", "ControllerWrite", "ListedRead", "ListedWrite", "ListedRuntime",
                  "SingletonSeeds", "ManagerSeeds", "SeedRuntime", "FixedRead", "FixedRuntime",
-                 "WideCompare")
+                 "WideCompare", "PointGuards", "PointBody", "PointRuntime", "PointSource")
 
 
 def whole(soro, source, artifact):

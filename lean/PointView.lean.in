@@ -1,0 +1,103 @@
+namespace PointView
+open Soro @MODEL@ PointSource PointRuntime
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+def register : Entry := @REGISTER@
+def rotate : Entry := @ROTATE@
+def idx := register.index
+theorem table : register = reviewed false idx ∧ rotate = reviewed true idx := by decide +kernel
+theorem codes : errorCode .err_IdentityPoint = 3302 ∧ errorCode .err_PointNotOnCurve = 3303 ∧
+    Field.bn = (modulus : Int) := by exact ⟨rfl,rfl,rfl⟩
+def image := decode idx wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+
+def failWith (n : Nat) : SoroM Nat :=
+  if n = 3302 then throw (.contract .err_IdentityPoint) else throw (.contract .err_PointNotOnCurve)
+def action (bs : Bytes) : SoroM Nat :=
+  if register = reviewed false idx ∧ rotate = reviewed true idx then
+    eval failWith (left bs) (right bs)
+  else throw .decode
+
+theorem bytes_eq (bs : Bytes) (n : Nat) :
+    bs.foldl (fun z b => 256*z + Int.ofNat b.toNat) (Int.ofNat n) =
+    Int.ofNat (bs.foldl (fun z b => 256*z + b.toNat) n) := by
+  induction bs generalizing n with
+  | nil => rfl
+  | cons b bs ih =>
+    simp only [List.foldl_cons]
+    exact ih (256*n+b.toNat)
+theorem cast_mul (a b : Nat) :
+    (Int.ofNat a * Int.ofNat b) % Field.bn = Int.ofNat (fieldMul a b) := by
+  unfold fieldMul
+  rw [codes.2.2]
+  exact (Int.natCast_emod (a*b) modulus).symm
+theorem cast_sub (a b : Nat) :
+    (Int.ofNat a - Int.ofNat b) % Field.bn = Int.ofNat (fieldSub a b) := by
+  unfold fieldSub
+  rw [codes.2.2]
+  exact (Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))).symm
+theorem agrees (bs : Bytes) (size : bs.length = 64) :
+    action bs = (do f_validate bs; pure 2) := by
+  simp only [action,table.1,table.2,and_self,↓reduceIte]
+  have lo : (do fromBE (← sliceM bs 0 32)) = pure (Int.ofNat (left bs)) := by
+    simp [sliceM,fromBE,size,left,number]
+    exact congrArg (pure (f := SoroM)) (bytes_eq (bs.take 32) 0)
+  have hi : (do fromBE (← sliceM bs 32 64)) = pure (Int.ofNat (right bs)) := by
+    simp [sliceM,fromBE,size,right,number]
+    exact congrArg (pure (f := SoroM)) (bytes_eq ((bs.drop 32).take 32) 0)
+  unfold f_validate
+  rw [← bind_assoc,lo,pure_bind]
+  rw [← bind_assoc,hi,pure_bind]
+  have eq (x y : Nat) : ((Int.ofNat y * Int.ofNat y) % Field.bn ==
+      (((Int.ofNat x * Int.ofNat x) % Field.bn * Int.ofNat x) % Field.bn - 17) % Field.bn) =
+      decide (square y = rhs x) := by
+    rw [cast_mul,cast_mul,cast_mul,show (17 : Int) = Int.ofNat 17 from rfl,cast_sub]
+    apply Bool.eq_iff_iff.mpr
+    rw [beq_iff_eq,decide_eq_true_eq]
+    exact Int.ofNat_inj
+  have prime : (21888242871839275222246405745257275088548364400416034343698204186575808495617 : Int) =
+      Field.bn := rfl
+  have nz : ∀ n, (Int.ofNat n != 0) = decide (n ≠ 0) := by
+    intro n; apply Bool.eq_iff_iff.mpr; simp
+  have lt : ∀ n, decide (Int.ofNat n < Field.bn) = decide (n < modulus) := by
+    intro n; simp [codes.2.2]
+  have nonzero (a b : Nat) :
+      (if decide (a ≠ 0) then pure true else pure (decide (b ≠ 0)) : SoroM Bool) =
+        pure (!decide (a = 0 ∧ b = 0)) := by
+    by_cases h : a = 0 <;> simp [h]
+  have range (a b : Nat) :
+      (if decide (a < modulus) then pure (decide (b < modulus)) else pure false : SoroM Bool) =
+        pure (decide (a < modulus ∧ b < modulus)) := by
+    by_cases h : a < modulus <;> simp [h]
+  simp only [prime,eq,nz,lt,chooseM,nonzero,range,pure_bind]
+  simp only [Bool.not_not,decide_eq_true_eq,eval,failWith,
+    show ¬(3303:Nat) = 3302 by decide,↓reduceIte]
+  by_cases zero : left bs = 0 ∧ right bs = 0
+  · simp only [zero]; rfl
+  simp only [zero,↓reduceIte]
+  by_cases good : left bs < modulus ∧ right bs < modulus
+  · by_cases onCurve : square (right bs) = rhs (left bs) <;> simp [good,onCurve] <;> rfl
+  · simp [good]
+
+theorem finishes (point : Nat) :
+    ∃ leaf, image = some leaf ∧ Ends (trace leaf point) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some leaf =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨leaf,rfl,(sound ok point).symm ▸ ends _⟩
+theorem composed (h : WasmExecution.Runtime SoroM σ) (st : σ)
+    (bs : Bytes) (point : Nat) (size : bs.length = 64)
+    (laws : Laws h st failWith point bs) :
+    ∃ leaf, image = some leaf ∧ WasmExecution.play h (trace leaf point) st =
+      (do f_validate bs; pure 2) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some leaf =>
+    rw [dec,Option.any_some] at ok
+    refine ⟨leaf,rfl,?_⟩
+    rw [sound ok,agreement laws,← agrees bs size,action,ite_eq_left table]
+end PointView

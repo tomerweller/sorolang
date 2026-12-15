@@ -438,6 +438,22 @@ The replay test checks all five comparison sequences in the auditor's
 private point validator. These fragments alone establish neither public
 key update.
 
+`PointView` checks the private validator called from `register_key` and
+`rotate_key`. Both checked projections identify the same function index.
+The decoder checks both call sites, the import signatures and all 160
+instructions in that body. For a 64-byte input, the proof follows the two
+big-endian coordinate reads, short-circuit identity and range checks, and
+the equation `y² = x³ − 17` in the BN254 scalar field. Reduction must not
+replace the range check. Error 3302 precedes error 3303.
+
+This theorem assumes successful pure host operations for slicing,
+conversion, integer construction, comparison and field arithmetic on
+the reached operands. It relates their replies to the coordinate values,
+the modulus assembled from four limbs and the modular products and
+difference. A contract-error request must stop execution. The validator
+proof covers the private call only; the public authorization, storage
+updates and event data require separate composition.
+
 ### Fixed-length byte reads
 
 The auditor's `get_key` proof uses a mathematical unsigned 32-bit identifier.

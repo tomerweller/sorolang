@@ -292,6 +292,21 @@ example : candidate.any ({image}.accepts {mode}) = false := by decide +kernel
             # Pin the five comparison windows in the private validation body.
             # These checks do not confer coverage on either public update.
             auditor_bytes = auditor_file.read_bytes()
+            first_slice = bytes([32, 0, 66, 4, 66, 132, 128, 128, 128, 128, 4, 16, 0])
+            for pos, new in [(10, 5), (34, 1), (44, 170), (86, 1), (116, 81), (162, 2),
+                             (206, 83), (216, 84), (252, 84), (279, 6), (293, 5), (322, 82)]:
+                reject_image(auditor_bytes, first_slice, pos, new, "true", "PointSource", "0")
+            for pos in (426, 592):
+                reject_image(auditor_bytes, first_slice, pos, 29, "false", "PointSource", "0")
+            for fn, rotate in [("register_key", "false"), ("rotate_key", "true")]:
+                projection = subprocess.check_output(
+                    [soro, "emit-lean", auditor, "--checked-export", fn], text=True)
+                for old, new in [("17u256", "18u256"), ("@bn_fr_sub", "@bn_fr_mul"), ("&&", "||")]:
+                    wrong = projection.replace(old, new)
+                    self.assertNotEqual(wrong, projection)
+                    check(f"""import PointSource
+example : {wrong} ≠ PointSource.reviewed {rotate} 0 := by decide +kernel
+""")
             check(f"""import Lean
 import WideCompare
 import ExportSlice

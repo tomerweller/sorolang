@@ -1476,6 +1476,7 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         .or_else(|| transfer::controller(ir, f))
         .or_else(|| transfer::empty_hook(ir, f))
         .or_else(|| transfer::listing(ir, f))
+        .or_else(|| transfer::auditor(ir, f))
         .or_else(|| {
             let [ret] = f.body.as_slice() else {
                 return None;

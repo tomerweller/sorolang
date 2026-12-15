@@ -219,6 +219,32 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
     ))
 }
 
+pub(super) fn auditor(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if !matches!(f.name.as_str(), "register_key" | "rotate_key") || f.view || f.output != "void" {
+        return None;
+    }
+    let c = &ir.contract;
+    let (idx, check) = c
+        .functions
+        .iter()
+        .enumerate()
+        .find(|(_, g)| g.name == "validate")?;
+    if check.public || !check.view || check.output != "void" {
+        return None;
+    }
+    Some(format!(
+        "(⟨({},{},{}),{idx},({},{},{}),{},{}⟩ : PointSource.Entry)",
+        quoted(&f.name),
+        pairs(&f.params),
+        body(&f.body)?,
+        quoted(&check.name),
+        pairs(&check.params),
+        body(&check.body)?,
+        c.errors.get("IdentityPoint")?,
+        c.errors.get("PointNotOnCurve")?
+    ))
+}
+
 pub(super) fn upgrade(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     if f.name != "upgrade" || f.view || f.output != "void" {
         return None;
