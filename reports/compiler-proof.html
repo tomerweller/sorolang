@@ -49,14 +49,14 @@ meter::-moz-meter-bar{background:#00745c}.checkpoint{display:grid;grid-template-
 <main>
 <section>
 <div class="row"><a class="label" href="https://github.com/tomerweller/sorolang/issues/25">Issue #25 · Open ↗</a>
-<small>Snapshot · <time datetime="2026-12-15T00:10Z">15 Dec 2026 · 00:10 UTC</time></small></div>
+<small>Snapshot · <time datetime="2026-12-15T00:20Z">15 Dec 2026 · 00:20 UTC</time></small></div>
 <h1>Certify all 125 Soro examples</h1>
-<p class="lead"><strong>Coverage expansion paused.</strong> Lean checked the first composed Counter proof locally. The proof starts at a reified typed source table, runs the decoded instructions and compares the result, state and attempted trace. Full validation is underway.</p>
+<p class="lead"><strong>Coverage expansion paused.</strong> Lean checked the first composed Counter proof. The proof starts at a reified typed source table, runs the decoded instructions and compares the result, state and attempted trace. Next: effectful loops, local calls and a real account.</p>
 <div class="score">
 <article class="card"><h3>Post-fix artifact replays</h3><strong>30 <span>/ 125</span></strong><meter min="0" max="125" value="30">30 of 125</meter>
 <p>30 identical artifacts uploaded and replayed. No losses or additions against <code>9adf53b</code>. 95 unsupported.</p></article>
-<article class="card"><h3>End-to-end evidence</h3><strong>0 <span>/ 125 credited</span></strong>
-<p>Counter awaits full validation. Its source table and both exports of the deployer child have separate source correspondence proofs. The child still needs decoded execution.</p></article>
+<article class="card"><h3>Composed from reified IR</h3><strong>1 <span>/ 125 · Counter</span></strong>
+<p>2 checked source tables. 1 decoded execution proof joined to its source. The deployer child has source agreement for both exports but still needs decoded execution.</p></article>
 <article class="card"><h3>Named operations</h3><strong>45 <span>/ 109</span></strong><meter min="0" max="109" value="45">45 of 109</meter>
 <p>Inventory of selected supported forms only. This does not measure execution proofs.</p></article>
 </div>
@@ -247,6 +247,7 @@ cat target/verification/translation.json</pre>
 <h2>Evidence and reproduction</h2>
 <div class="pair">
 <article class="card"><h3>Local checks · #83</h3>
+<p>At <code>333037d</code>, all 48 opt-in tests passed. Independent source mutations changed the increment, constructor write and getter fallback. All failed, as did a changed TTL in the WASM. The original corpus retained 30 replays.</p>
 <p>47 opt-in tests passed, including independent replay with both the embedded bytes and digest rebound. The original modules uploaded; Soroban rejected only the unlinked mutation. Lean rejected the malformed metadata.</p>
 <p>At <code>e73b724</code>, 45 opt-in tests and the original upgrader test passed. The 963-byte artifact replayed independently. A changed operator, migration method or void comparison broke the certificate.</p>
 <p>At <code>c361538</code>, all 44 opt-in tests and four one-of-N tests passed. The 861-byte artifact replayed independently. The proof requires ABI-valid keys and signature fields.</p>
@@ -340,7 +341,9 @@ const changes=[
  [80,"Indexed records, enum dispatch, TTL and events","Draft","Running"],
  [81,"Scoped settlement and signed amounts","Draft","Running"],
  [83,"Host upload and exact metadata sections","Draft","Running"],
- [82,"Separate replay from execution and source evidence","Draft","Running"]
+ [82,"Separate replay from execution and source evidence","Draft","Running"],
+ [84,"Counter decoded execution and transactional host transitions","Draft","Running"],
+ [85,"Source tables and composed Counter proof","Draft","Running"]
 ];
 const rows=document.querySelector("#changes");
 for(const [n,title,status,ci="Passed"] of changes){
