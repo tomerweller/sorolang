@@ -549,6 +549,13 @@ exempt calls skip the maximum read, while ordinary calls reject an excess
 with error 393. Only successful checks reach the holdings write. A range
 bound on the maximum is needed only for a successful, reached read.
 
+For `on_transfer`, the checked source table distinguishes the attempted
+source lookup from the ordinary destination lookup. The private `recovered`
+proof checks both method literals and executes the decoded option test.
+An absent recovery wallet selects the original account; a present address
+selects the replacement. Both paths call `stored_identity` and validate its
+address result. This helper alone does not establish the public transfer.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

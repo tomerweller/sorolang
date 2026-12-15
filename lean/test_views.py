@@ -417,6 +417,25 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "max_balance":
+                    recovered = bytes.fromhex("20 00 42 84 80 80 80 90 0b")
+                    for pos, change in [(1, 1), (7, 160), (14, 144), (21, 0), (25, 21),
+                                        (31, 1), (32, 81), (42, 204), (55, 1), (61, 160),
+                                        (78, 81), (87, 82), (93, 1), (96, 0), (101, 21), (109, 204)]:
+                        reject_image(preset_bytes, recovered, pos, change, "true", "BalanceRecovery", "17")
+                    for literal in (b"get_recovered_to", b"stored_identity"):
+                        reject_image(preset_bytes, literal, 0, 88, "false", "BalanceRecovery", "17")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "on_transfer"], text=True)
+                    for old, new in [('"attempt"', '"external"'), ("@recovered", "@other"),
+                                     ("get_recovered_to", "stored_identity"), ("@is_some", "@is_none"),
+                                     ('"account","Address",0', '"irs","Address",0'), ("!=", "=="),
+                                     ("@debit", "@credit"), ("@credit", "@debit"),
+                                     ('"false","bool"', '"true","bool"'), ("Recovery", "Forced")]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import BalanceTransfer
+example : {wrong} ≠ BalanceTransfer.reviewed 4 17 16 := by decide +kernel
+""")
                     credit = bytes.fromhex("20 00 20 01 10 29 21 04")
                     for pos, change in [(1, 1), (3, 0), (5, 40), (9, 3), (11, 254), (22, 126),
                                         (28, 2), (32, 19), (34, 87), (53, 88), (63, 88), (73, 224),

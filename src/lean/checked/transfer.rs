@@ -16,6 +16,7 @@ fn expression(e: &Expr, out: &mut Vec<String>) -> Option<()> {
         Kind::Construct => "construct",
         Kind::LocalCall => "call",
         Kind::Call => "external",
+        Kind::TryCall => "attempt",
         Kind::Branch => "branch",
         Kind::Match => "match",
         _ => return None,
@@ -147,6 +148,17 @@ pub(super) fn listing(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
         let c = &ir.contract;
         let variants = variants(ir, "TransferKind")?;
         let fields = pairs(c.records.get("AccountSnapshot")?);
+        if c.functions.iter().any(|g| g.name == "move_balance") {
+            return Some(format!(
+                "(⟨({},{},{}),{},{},{},{fields},[{variants}]⟩ : BalanceTransfer.Entry)",
+                quoted(&f.name),
+                pairs(&f.params),
+                body(&f.body)?,
+                private_call(ir, "registry", "Address")?,
+                private_call(ir, "recovered", "Address")?,
+                private_call(ir, "move_balance", "void")?
+            ));
+        }
         if let Some((index, helper)) = c
             .functions
             .iter()

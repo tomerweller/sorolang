@@ -1,0 +1,79 @@
+namespace RecoveryView
+open Soro @MODEL@ BalanceRecovery WasmExecution
+open AdminView (wasm metadata)
+open WasmExpr (pack)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def entry := @TRANSFER@
+def expected := BalanceTransfer.reviewed BalanceRegistryView.idx entry.recovered.1 entry.move.1
+theorem table : entry = expected := by decide +kernel
+def image := decode entry.recovered.1 wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def wallet (a w : Address) : SoroM (Option Address) := do
+  ordinary (← @MODEL@.dispatch "call:Registry.get_recovered_to" [.text "Address" a,.text "Address" w]
+    (fun s => s.hooks.call_Registry_getₘrecoveredₘto s.toHostState a w))
+def identity (a w : Address) : SoroM Address := do
+  ordinary (← @MODEL@.dispatch "call:Registry.stored_identity" [.text "Address" a,.text "Address" w]
+    (fun s => s.hooks.call_Registry_storedₘidentity s.toHostState a w))
+def action (a w : Address) : SoroM Address :=
+  if entry = expected then do identity a ((← wallet a w).getD w) else throw .decode
+theorem agrees (a w : Address) : action a w = f_recovered a w := by
+  simp [action,table,f_recovered,wallet,identity]
+  apply congrArg (Bind.bind _)
+  funext reply
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> simp [chooseM,readM]
+def run (h : RemovalRuntime.Host SoroM) (a w : Nat) : SoroM Nat :=
+  match image with
+  | none => h.invalid
+  | some b => play h (trace b a w) .ready
+theorem finishes (a w : Nat) : ∃ b, image = some b ∧ RankFrames.Ends (trace b a w) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some b =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨b,rfl,ends ok a w⟩
+def encode (addr : Address → Nat) : Option Address → Nat
+  | none => 2
+  | some v => addr v
+def Call (h : RemovalRuntime.Host SoroM) (a w ptr n : Nat) (result : SoroM Nat) :=
+  ∃ name empty args,
+    h.call CountFrames.fromBytes [pack ptr,pack n] .ready = pure (name,.ready) ∧
+    h.call CheckedView.vector [] .ready = pure (empty,.ready) ∧
+    h.call CheckedView.push [empty,w] .ready = pure (args,.ready) ∧
+    h.call AssetCall.invokeFn [a,name,args] .ready = (do return (← result,.ready))
+theorem query_eq {h : RemovalRuntime.Host SoroM} {a w ptr n : Nat} {result : SoroM Nat}
+    (c : Call h a w ptr n result) (next : Nat → Trace) :
+    play h (query a w ptr n next) .ready = (do play h (next (← result)) .ready) := by
+  obtain ⟨_,_,_,sym,vec,push,invoke⟩ := c
+  simp only [query,play,sym,vec,push,invoke,bind_assoc,pure_bind]
+theorem composed (h : RemovalRuntime.Host SoroM) (addr : Address → Nat) (a w : Address)
+    (tag : ∀ v, addr v &&& 255 = 77)
+    (first : Call h (addr a) (addr w) 89 16 (do return encode addr (← wallet a w)))
+    (second : ∀ v, Call h (addr a) (addr v) 105 15 (do return addr (← identity a v))) :
+    run h (addr a) (addr w) = (do return addr (← f_recovered a w)) := by
+  have stored (v : Address) : play h (lookup (addr a) (addr v)) .ready =
+      (do return addr (← identity a v)) := by
+    simp only [lookup,query_eq (second v),bind_assoc,pure_bind,tag,↓reduceIte,play]
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some b =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,sound ok,requests,query_eq first,← agrees,action,table,↓reduceIte,
+      bind_assoc,pure_bind]
+    apply congrArg (Bind.bind _)
+    funext opt
+    cases opt with
+    | none => exact stored w
+    | some v =>
+      have ne : addr v ≠ 2 := by
+        intro eq
+        have t := tag v
+        rw [eq] at t
+        contradiction
+      simp only [encode,ne,tag,↓reduceIte]
+      exact stored v
+end RecoveryView
