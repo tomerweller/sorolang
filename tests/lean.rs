@@ -552,6 +552,34 @@ fn complete_asset_rejects_rebound_operator_and_unproved_siblings() {
     reject_rebound(&source, bytes, proof, changed);
 }
 
+#[test]
+#[ignore = "requires Lean 4"]
+fn complete_supply_rejects_rebound_unsigned_comparison_and_unproved_siblings() {
+    let text = include_str!("../examples/openzeppelin/rwa/compliance_supply_limit.soro");
+    let dir = std::path::Path::new("examples/openzeppelin/rwa");
+    let extra = text.replace(
+        "fn authorize",
+        "pub fn sibling() -> u32 { return 1 }\n    fn authorize",
+    );
+    let unsupported = soro::Source::new(&extra, dir);
+    assert!(
+        soro::verification::compile_certified(&unsupported, 30)
+            .unwrap_err()
+            .contains("outside translation proof coverage")
+    );
+    let source = soro::Source::new(text, dir);
+    let (bytes, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    // A negative obj_cmp result must pass the limit check, not fail as a large u64.
+    let comparison = [32, 9, 32, 10, 16, 8, 66, 0, 87];
+    let mut changed = bytes.clone();
+    let pos = changed
+        .windows(comparison.len())
+        .position(|w| w == comparison)
+        .unwrap();
+    changed[pos + 8] = 88;
+    reject_rebound(&source, bytes, proof, changed);
+}
+
 fn reject_rebound(source: &soro::Source<'_>, bytes: Vec<u8>, proof: String, changed: Vec<u8>) {
     use sha2::{Digest, Sha256};
     soro::verification::check_interface(source, &changed).unwrap();

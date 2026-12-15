@@ -64,6 +64,9 @@ def directory(specific):
 CLAIMS = {
     "openzeppelin/confidential/allowlist_policy": directory("Listed Policy Allow Disallow ManagerSeeds"),
     "openzeppelin/confidential/auditor": directory("Fixed Register Rotate ManagerSeeds"),
+    "openzeppelin/rwa/compliance_supply_limit": directory(
+        "Literal Controller ControllerWrite Preset PresetMark EmptyTransfer SupplyCount "
+        "SupplyLimit SupplyWrite SupplyPreset Created Destroyed ManagerSeeds"),
     "openzeppelin/rwa/compliance_transfer_allow": directory(
         "Scoped AllowUser DisallowUser BatchAllow BatchDisallow TransferHook Literal "
         "Controller ControllerWrite Created Destroyed ManagerSeeds"),

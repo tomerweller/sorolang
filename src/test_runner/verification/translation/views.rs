@@ -79,7 +79,11 @@ pub(super) fn semantics(ir: &Typed) -> String {
     let extra: &[&str] = match family(ir) {
         Family::Current => &[],
         Family::Legacy => &libraries!["WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore"],
-        Family::Policy | Family::Auditor | Family::TransferAllow | Family::Asset => &libraries![
+        Family::Policy
+        | Family::Auditor
+        | Family::TransferAllow
+        | Family::Asset
+        | Family::Supply => &libraries![
             "WasmFrames",
             "EmptySeeds",
             "RoleSeeds",
@@ -92,6 +96,39 @@ pub(super) fn semantics(ir: &Typed) -> String {
         ],
     };
     let specific: &[&str] = match family(ir) {
+        Family::Supply => &libraries![
+            "LiteralExport",
+            "RenewRequired",
+            "EmptyHook",
+            "ControllerWrite",
+            "WideCompare",
+            "ScopedRead",
+            "ScopedChange",
+            "UnionTag",
+            "TransferKind",
+            "TransferMatch",
+            "TransferFields",
+            "TransferCases",
+            "TransferDispatch",
+            "EmptyTransfer",
+            "RegistryWrite",
+            "RegistryRuntime",
+            "PresetRead",
+            "PresetMark",
+            "SignedLimbs",
+            "SupplyRead",
+            "Nonnegative",
+            "SupplyEffect",
+            "SupplyWrite",
+            "SupplyRuntime",
+            "SupplyPreset",
+            "SupplyPresetRuntime",
+            "SupplyLimbs",
+            "SupplyHook",
+            "SupplyHookFrames",
+            "SupplyNumbers",
+            "SupplyHookRuntime"
+        ],
         Family::Asset => &libraries![
             "RenewRequired",
             "EmptyHook",
@@ -233,6 +270,28 @@ const TRANSFER_ALLOW: &[View] = &[
     view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
 ];
 
+const SUPPLY_READ: &str = include_str!("../../../../lean/SupplyView.lean.in");
+const SUPPLY_HOOK: &str = include_str!("../../../../lean/SupplyHookView.lean.in");
+const SUPPLY: &[View] = &[
+    view!("name", "LiteralView", "LITERAL"),
+    view!("get_compliance_address", "ControllerView", "CONTROLLER"),
+    view!(
+        "set_compliance_address",
+        "ControllerWriteView",
+        "WRITE_CONTROLLER"
+    ),
+    view!("is_preset_completed", "PresetView", "PRESET"),
+    view!("mark_preset_completed", "PresetMarkView", "MARK"),
+    view!("on_transfer", "EmptyTransferView", "EMPTY_TRANSFER"),
+    ("get_supply_count", "SupplyCountView", "SUPPLY", SUPPLY_READ),
+    ("get_supply_limit", "SupplyLimitView", "SUPPLY", SUPPLY_READ),
+    view!("set_supply_limit", "SupplyWriteView", "SUPPLY_WRITE"),
+    view!("preset_supply_count", "SupplyPresetView", "SUPPLY_PRESET"),
+    ("on_created", "CreatedView", "SUPPLY_HOOK", SUPPLY_HOOK),
+    ("on_destroyed", "DestroyedView", "SUPPLY_HOOK", SUPPLY_HOOK),
+    view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
+];
+
 const ASSET_METHOD: &str = include_str!("../../../../lean/AssetMethodView.lean.in");
 const ASSET: &[View] = &[
     ("mint", "MintView", "ASSET", ASSET_METHOD),
@@ -248,12 +307,15 @@ enum Family {
     Policy,
     Auditor,
     TransferAllow,
+    Supply,
     Asset,
 }
 
 fn family(ir: &Typed) -> Family {
     let public = ir.contract.functions.iter().filter(|f| f.public);
-    if public.clone().any(|f| f.name == "set_authorized") {
+    if public.clone().any(|f| f.name == "preset_supply_count") {
+        Family::Supply
+    } else if public.clone().any(|f| f.name == "set_authorized") {
         Family::Asset
     } else if public.clone().any(|f| f.name == "batch_allow_users") {
         Family::TransferAllow
@@ -278,6 +340,7 @@ fn registry(ir: &Typed) -> impl Iterator<Item = &'static View> + Clone + use<> {
         Family::Policy => POLICY,
         Family::Auditor => AUDITOR,
         Family::TransferAllow => TRANSFER_ALLOW,
+        Family::Supply => SUPPLY,
         Family::Asset => ASSET,
     })
 }
@@ -305,6 +368,39 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     for &(name, proof, key, template) in registry(ir) {
         let entry = checked::export(ir, name).map_err(err)?;
         let mut body = template.replace("@VIEW@", proof).replace("@FN@", name);
+        if key == "MARK" {
+            out.push_str(
+                &include_str!("../../../../lean/ManagerGateView.lean.in")
+                    .replace("@AUTH_FN@", "f_authorize"),
+            );
+            claims.push("``ManagerGateView.code".to_owned());
+        }
+        if key == "SUPPLY" {
+            let (field, symbol) = if name == "get_supply_count" {
+                ("counts", "SupplyCount")
+            } else {
+                ("limits", "SupplyLimit")
+            };
+            body = body.replace("@FIELD@", field).replace("@KEY@", symbol);
+        }
+        if key == "SUPPLY_HOOK" {
+            let create = name == "on_created";
+            if create {
+                out.push_str(include_str!("../../../../lean/SupplyActions.lean.in"));
+                out.push_str(include_str!("../../../../lean/SupplyCalls.lean.in"));
+                claims.push("``SupplyActions.codes".to_owned());
+                claims.push("``SupplyActions.linked".to_owned());
+            }
+            body = body
+                .replace("@CREATE@", &create.to_string())
+                .replace("@EXTRA@", if create { ",final,maxValue" } else { "" });
+        }
+        if key.starts_with("SUPPLY") || matches!(key, "PRESET" | "MARK" | "EMPTY_TRANSFER") {
+            claims.push(format!("``{proof}.table"));
+            if matches!(key, "SUPPLY_WRITE" | "SUPPLY_PRESET") {
+                claims.push(format!("``{proof}.code"));
+            }
+        }
         if key == "ASSET" {
             if name == "mint" {
                 out.push_str(
