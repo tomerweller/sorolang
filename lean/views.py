@@ -50,6 +50,7 @@ EXPORTS = {
     "accept_admin_transfer": ("AcceptView", "@ACCEPT@"),
     "revoke_role": ("RevokeView", "@REVOKE@"),
     "renounce_role": ("RenounceRoleView", "@SELF@"),
+    "grant_role": ("GrantView", "@GRANT@"),
 }
 
 
@@ -100,13 +101,13 @@ def admin(soro, source, artifact, reference):
         admin, claims("finishes") + " WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
         " OnlyAdmin.transferCaller OnlyAdmin.transferTTL",
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
-        " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings",
+         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code",
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
                       "import SetterImage", "import RenounceImage", "import CheckedTransfer",
-                      "import CheckedAccept", "import RemovalGate", "import SoroHost", model, *bodies, audit])
+                      "import CheckedAccept", "import GrantAgreement", "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -122,7 +123,8 @@ def prepare(soro, root):
                  "TransferFrames", "TransferImage", "TransferBranches", "TransferLocals",
                  "CheckedTransfer", "RequiredRead", "AcceptFrames", "AcceptImage", "CheckedAccept",
                  "RemovalEffects", "RemovalMove", "RemovalErase", "RemovalFrames", "RemovalCallers",
-                 "RemovalImage", "CheckedRemoval", "RemovalRuntime", "RemovalAgreement", "RemovalGate"):
+                 "RemovalImage", "CheckedRemoval", "RemovalRuntime", "RemovalAgreement", "RemovalGate",
+                 "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())

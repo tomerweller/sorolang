@@ -80,8 +80,8 @@ pub(super) fn accept(ir: &Typed, name: &str, stmts: &[Stmt]) -> Option<String> {
     ))
 }
 
-pub(super) fn removal(ir: &Typed, name: &str) -> Option<String> {
-    if !matches!(name, "renounce_role" | "revoke_role") {
+pub(super) fn membership(ir: &Typed, name: &str) -> Option<String> {
+    if !matches!(name, "renounce_role" | "revoke_role" | "grant_role") {
         return None;
     }
     let c = &ir.contract;
@@ -97,7 +97,7 @@ pub(super) fn removal(ir: &Typed, name: &str) -> Option<String> {
             body(&f.body)?
         ))
     };
-    let gate = if name == "revoke_role" {
+    let gate = if name != "renounce_role" {
         format!("some {}", function("$roles_authorize")?)
     } else {
         "none".to_owned()
@@ -122,16 +122,29 @@ pub(super) fn removal(ir: &Typed, name: &str) -> Option<String> {
             ))
         })
         .collect::<Option<Vec<_>>>()?;
+    let storage = format!(
+        "[{}],{},{},{}",
+        slots.join(","),
+        pairs(c.records.get("RoleAccountKey")?),
+        pairs(c.records.get("RoleChange")?),
+        c.errors.get("UnauthorizedRole")?
+    );
+    if name == "grant_role" {
+        return Some(format!(
+            "(⟨{},{gate},{},{},{},{storage},{}⟩ : CheckedGrant.Entry)",
+            function(name)?,
+            function("$roles_grant")?,
+            function("$roles_append")?,
+            function("$roles_new_group")?,
+            c.errors.get("MaxRolesExceeded")?
+        ));
+    }
     Some(format!(
-        "(⟨{},{gate},{},{},{},[{}],{},{},{},{},{}⟩ : CheckedRemoval.Entry)",
+        "(⟨{},{gate},{},{},{},{storage},{},{}⟩ : CheckedRemoval.Entry)",
         function(name)?,
         function("$roles_revoke")?,
         function("$roles_move_last")?,
         function("$roles_erase_group")?,
-        slots.join(","),
-        pairs(c.records.get("RoleAccountKey")?),
-        pairs(c.records.get("RoleChange")?),
-        c.errors.get("UnauthorizedRole")?,
         c.errors.get("RoleNotHeld")?,
         c.errors.get("RoleIsEmpty")?
     ))

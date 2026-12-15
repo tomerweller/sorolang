@@ -88,7 +88,7 @@ fails full verification. `soro build` does not require a proof.
 After `cargo build --locked`, run `python3 lean/views.py` to check the
 `get_admin`, `get_role_admin`, `has_role`, `get_role_member_count`,
 `get_existing_roles`, `get_role_member`, `set_role_admin`, `renounce_admin`,
-`transfer_admin_role`, `accept_admin_transfer`, `revoke_role` and
+`transfer_admin_role`, `accept_admin_transfer`, `grant_role`, `revoke_role` and
 `renounce_role` exports in each
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
@@ -295,6 +295,28 @@ through the invocation's representatives. This avoids requiring an
 injection from all strings into 64-bit words. `Bounds` constrains only
 successfully reached rank and count reads and the group length to `u32`.
 The proofs do not establish that a production VM implements the host laws.
+
+### Granting a role
+
+`GrantView.composed` compares `grant_role` with decoded execution, including
+the state attempted before rollback. The caller uses the same authorization
+function as `revoke_role`. A present rank skips the size read and all writes.
+An absent rank starts a new group only for a zero or missing count. The
+existing group list must have fewer than 256 entries before the append.
+The member and reverse rank are written **before** checked addition, so
+overflow preserves both attempted writes but skips the size update and event.
+
+`GrantImage` resolves the caller, private grant, append and group functions.
+It checks the `role_granted` literal below the shared scratch buffers and
+supports both rank-key builders with either inline addition or a decoded
+checked-add helper. `GrantRuntime.Laws` extends the removal assumptions with
+vector length, append, the group-limit error and grant event behavior.
+Event arguments use invocation-local representatives. `GrantView.Bounds`
+requires representable arguments and bounds only for reads that succeed
+along the executed path. Arithmetic traps in the append frame correspond
+to overflow after typed count decoding; authorization retains its own traps.
+These selected-export proofs do not validate unrelated exports or derive
+the complete module metadata from checked IR.
 
 ### Changing a role's administrator
 

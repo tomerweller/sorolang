@@ -174,6 +174,25 @@ def moved (s : State) := (s.cells s.self (memberLoc 0),s.cells s.self (memberLoc
   (R_RoleChange.mk "A").toVal)
 #guard !(quit.attempted (team 1 false)).contains (.read (memberLoc 0))
 #guard !(quit.attempted (team 2 false)).contains (.read groupsLoc)
+def addB := entry_grant_role "B" "manager" "chief"
+def duplicate := entry_grant_role "A" "manager" "chief"
+#guard !(duplicate.attempted (team 1 true)).contains (.read sizeLoc)
+#guard !(addB.attempted (team 1 true)).contains (.read groupsLoc)
+#guard (addB.run (team 1 true)).map (moved ·.2) ==
+  .ok (some (.text "Address" "A"),some (.text "Address" "B"),some (.number "u32" 0),
+    some (.number "u32" 1),some (.number "u32" 2))
+#guard (addB.attempted (team 1 false)).getLast? == some (.event
+  [.text "Symbol" "role_granted",.text "Symbol" "manager",.text "Address" "B"]
+  (R_RoleChange.mk "chief").toVal)
+def many (n : Nat) : State := {team 0 true with cells := fun id k =>
+  if k == groupsLoc then some (roleList (List.replicate n "other"))
+  else (team 0 true).cells id k}
+#guard (addB.run (many 255)).map (fun (_,s) => s.cells s.self groupsLoc) ==
+  .ok (some (roleList (List.replicate 255 "other" ++ ["manager"])))
+#guard (addB.run (many 256)).map Prod.fst == .error (.contract .err_MaxRolesExceeded)
+#guard (addB.run (team 4294967295 true)).map Prod.fst == .error .arithmetic
+#guard (addB.attempted (team 4294967295 true)).getLast? ==
+  some (.write (rankLoc "B" "manager") (some (.number "u32" 4294967295)))
 end OnlyAdmin
 """
             proof = proof.replace("end OnlyAdmin", auth_cases)
@@ -242,6 +261,27 @@ set_option maxHeartbeats 30000000
 def candidate := {image}.decode {list(damaged)} {list(spec)}
 example : candidate.isSome = {decoded} := by decide +kernel
 example : candidate.any {image}.accepts = false := by decide +kernel
+""")
+
+            for needle, pos, new, decoded in [
+                (bytes([16, 68, 26, 32, 0, 32, 1, 32, 2, 16, 71]), 4, 2, "true"),
+                (bytes([16, 62, 66, 2, 82, 69, 4, 64, 32, 0, 32, 1, 32, 2, 16, 70]), 4, 81, "true"),
+                (bytes([66, 4, 81, 4, 64, 32, 1, 16, 69]), 2, 82, "true"),
+                (bytes([84, 69, 4, 64]), 0, 88, "true"),
+                (bytes([16, 86, 32, 5, 66, 1, 16, 4]), 3, 0, "true"),
+                (bytes([136, 124, 34, 6]), 1, 125, "true"),
+                (b"role_granted", 0, ord("X"), "false"),
+            ]:
+                reject_image(data, needle, pos, new, decoded, "GrantImage")
+            grant = subprocess.check_output(
+                [soro, "emit-lean", source, "--checked-export", "grant_role"], text=True)
+            for before, after in [('"<"', '"<="'), ('"256"', '"257"'), ('"+"', '"-"'),
+                                  ('"@push"', '"@remove"'), ('"@is_some"', '"@is_none"')]:
+                altered = grant.replace(before, after, 1)
+                self.assertNotEqual(grant, altered)
+                check(f"""import CheckedGrant
+set_option maxRecDepth 65536
+example : {altered} ≠ CheckedGrant.reviewed := by decide +kernel
 """)
 
             # Alter each caller independently, delegation, move selection,
