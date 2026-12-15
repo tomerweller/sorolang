@@ -340,6 +340,8 @@ impl<'a> Test<'a> {
                 return Err(format!("{name}: failed invocation changed storage"));
             }
             self.calls.push(meter::Call {
+                #[cfg(test)]
+                resources: self.resources.clone(),
                 id: id.clone(),
                 success: result.is_ok(),
                 before: prior.storage,

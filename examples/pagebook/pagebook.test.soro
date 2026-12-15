@@ -48,6 +48,33 @@ test "pagebook::matching::multi_level_take_sweeps_in_price_order" {
     assert env::invoke_at(quote, 'balance', self) == 0i128
 }
 
+test "pagebook::matching::overflow_rolls_back_the_walk" {
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    assert create_market(base, quote, 1u64, 1u64, 1, 1000, 10, 1u64, 100u64) == 0
+    env::invoke_at(base, 'mint', maker, 2i128)
+    env::invoke_at(quote, 'mint', taker, 20i128)
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    place(maker, 0, false, 10, 2u64, 10, 18446744073709551615u64, f)
+    let level_key = DataKey.Level(0, false, 10)
+    let last = Level(generation: 4294967295, head_seq: 0, open_lots: 2u64, slots: env::vec(2u64))
+    env::store('Persistent', level_key, last)
+    env::store('Persistent', DataKey.Order(0, maker, 18446744073709551615u64),
+        Order(is_bid: false, tick: 10, generation: 4294967295, seq: 0, qty_lots: 2u64))
+    assert env::fails(place(taker, 0, true, 10, 2u64, 10, 1u64, f)) == env::error(Overflow)
+    assert env::read('Persistent', level_key) == last
+    // An overflow after the partial fill must undo both the slot and the event.
+    env::store('Persistent', DataKey.FeeAccrual(0, base), FeeAccrual(accrued: 170141183460469231731687303715884105727i128))
+    assert env::fails(place(taker, 0, true, 10, 1u64, 10, 1u64, f)) == env::error(Overflow)
+    assert env::events() == env::vec()
+    assert env::read('Persistent', level_key) == last
+    assert env::invoke_at(quote, 'balance', taker) == 20i128
+}
+
 test "pagebook::market::admin_caps_authorization_and_ttl" {
     env::ttl_limits(500, 100, 15000)
     let admin = env::address(3)

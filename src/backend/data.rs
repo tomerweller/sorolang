@@ -31,6 +31,53 @@ impl Lower<'_> {
     // Build large records in one host call instead of copying a growing
     // immutable map for every field.
     pub(super) fn record(&mut self, name: &str, fields: &[(String, String)]) {
+        if self.contract.local_records.contains(name) {
+            // Immutable allocations live until this invocation returns. The
+            // next-free pointer starts after the literals and scratch buffers.
+            // One page suffices for any single constructor (<=32 fields).
+            let size = (fields.len() * 8) as i32;
+            self.seq([
+                I::GlobalGet(0),
+                I::I64ExtendI32U,
+                I::GlobalGet(0),
+                I::I32Const(size),
+                I::I32Add,
+                I::GlobalSet(0),
+                I::GlobalGet(0),
+                I::I32Const(size),
+                I::I32LtU,
+            ]);
+            self.trap_if();
+            self.seq([
+                I::GlobalGet(0),
+                I::I32Const(1),
+                I::I32Sub,
+                I::I32Const(16),
+                I::I32ShrU,
+                I::MemorySize(0),
+                I::I32GeU,
+                I::If(BlockType::Empty),
+                I::I32Const(1),
+                I::MemoryGrow(0),
+                I::Drop,
+                I::End,
+            ]);
+            for i in 0..fields.len() {
+                self.seq([
+                    I::GlobalGet(0),
+                    I::I32Const(size),
+                    I::I32Sub,
+                    I::LocalGet(i as u32),
+                    I::I64Store(MemArg {
+                        offset: (i * 8) as u64,
+                        align: 3,
+                        target: MemArgTarget::Memory(0),
+                        ordering: None,
+                    }),
+                ]);
+            }
+            return;
+        }
         let cache = self.records.get(name).copied();
         let mut sorted = fields.iter().enumerate().collect::<Vec<_>>();
         sorted.sort_by_key(|(_, (name, _))| name);
@@ -525,6 +572,22 @@ impl Lower<'_> {
                 }
                 self.expr(base)?;
                 let record = base.ty().as_str();
+                if self.contract.local_records.contains(record) {
+                    let index = self.contract.records[record]
+                        .iter()
+                        .position(|(n, _)| n == field)
+                        .unwrap();
+                    self.seq([
+                        I::I32WrapI64,
+                        I::I64Load(MemArg {
+                            offset: (index * 8) as u64,
+                            align: 3,
+                            target: MemArgTarget::Memory(0),
+                            ordering: None,
+                        }),
+                    ]);
+                    return Ok(true);
+                }
                 let t = e.ty();
                 let source = match self.ops.last() {
                     Some(Op::Wasm(I::LocalGet(index)))
@@ -583,10 +646,11 @@ impl Lower<'_> {
             }
             _ if op.starts_with('@') && self.contract.records.contains_key(&op[1..]) => {
                 let fields = &self.contract.records[&op[1..]];
-                if fields.len() >= 4
-                    && fields.len() <= 32
-                    && !op.starts_with("@$event_")
-                    && self.arithmetic.get(op).is_some_and(|&n| n >= 3)
+                if self.contract.local_records.contains(&op[1..])
+                    || fields.len() >= 4
+                        && fields.len() <= 32
+                        && !op.starts_with("@$event_")
+                        && self.arithmetic.get(op).is_some_and(|&n| n >= 3)
                 {
                     for arg in a {
                         self.expr(arg)?;

@@ -7,6 +7,8 @@ title: Events and errors
 
 ## Emit an event
 
+`private event` checks and emits the same topics and data as `event` but omits the schema from the contract spec. The emitted event is still publicly visible.
+
 Declare an `event` to include its schema in the WASM contract spec. The compiler checks the number and types of arguments to `emit`. The fixed symbols in parentheses come first in the topic list. Supply up to two, or use `()` for none. Then declare any `topic` fields before the data fields.
 
 ```soro
@@ -41,6 +43,8 @@ stellar contract info interface --wasm examples/events/events.wasm --output json
 ```
 
 ## Reject an invocation
+
+To document the error enum itself, put a `///` comment before `errors { Missing = 2, Paused = 1 }`. The block preserves the declared case order in the spec. A comment on a case documents that case.
 
 ```soro example=errors/errors.soro
 ```

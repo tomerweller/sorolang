@@ -2,9 +2,47 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
+
+
+def sparse():
+    # Exact histories from the additional #96 run. The maker alternates
+    # between selling and buying, with orders in price priority order.
+    histories = json.loads(Path(__file__).with_name("sparse.json").read_text())
+    assert len(histories) == 24
+    for i, (orders, cancellations, takes) in enumerate(histories):
+        assert (len(orders), len(cancellations), len(takes)) == (20, 4, 10)
+        maker = str(bool(i % 2)).lower()
+        taker = str(not i % 2).lower()
+        yield f'test "pagebook::random{i}" {{'
+        yield """
+    env::mock_auth()
+    let maker = env::address(1)
+    let taker = env::address(2)
+    env::init(env::address(3), env::address(4))
+    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    assert create_market(base, quote, 1u64, 1u64, 1, 4194304, 0, 1u64, 100u64) == 0
+    env::invoke_at(base, 'mint', maker, 3i128)
+    env::invoke_at(quote, 'mint', taker, 20000000i128)
+    let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
+    let ioc = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: true)
+    env::invoke_at(base, 'mint', maker, 5000000000i128)
+    env::invoke_at(quote, 'mint', maker, 5000000000i128)
+    env::invoke_at(base, 'mint', taker, 5000000000i128)
+    env::invoke_at(quote, 'mint', taker, 5000000000i128)"""
+        for nonce, (tick, qty) in enumerate(orders):
+            yield f"place(maker,0,{maker},{tick},{qty}u64,{tick},{nonce}u64,f)"
+        for nonce in cancellations:
+            yield f"settle(maker,0,{nonce}u64)"
+        for tick, qty, start in takes:
+            yield f"quote_place(0,{taker},{tick},{qty}u64)"
+            yield f"place(taker,0,{taker},{tick},{qty}u64,{start},0u64,ioc)"
+            yield f"best(0,{maker})"
+        yield "}"
 
 
 def main():
@@ -13,7 +51,7 @@ def main():
     reference = parser.parse_args().wasm.resolve(strict=True)
     root = Path(__file__).resolve().parents[2]
     build = subprocess.check_output(
-        ["cargo", "test", "--locked", "--lib", "--no-run", "--message-format=json"],
+        ["cargo", "test", "--locked", "--lib", "--no-run", "--message-format=json-render-diagnostics"],
         cwd=root, text=True,
     )
     (runner,) = [
@@ -25,12 +63,16 @@ def main():
     (root / "target").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root / "target") as tmp:
         work = Path(tmp)
-        (work / "examples").symlink_to(root / "examples", target_is_directory=True)
+        book = work / "examples/pagebook"
+        book.mkdir(parents=True)
+        (book / "pagebook.soro").symlink_to(root / "examples/pagebook/pagebook.soro")
         matched = work / "target/reference/matched/pagebook"
         matched.mkdir(parents=True)
         (matched / "reference.wasm").symlink_to(reference)
         (work / "conformance").mkdir()
-        suite = root / "examples/pagebook/pagebook.test.soro"
+        suite = book / "pagebook.test.soro"
+        suite.write_text((root / "examples/pagebook/pagebook.test.soro").read_text()
+                         + "\n" + "\n".join(sparse()))
         count = sum(line.startswith("test ") for line in suite.read_text().splitlines())
         (work / "conformance/protocol-tests.txt").write_text(
             f"pagebook\tpagebook/pagebook.soro\t{count}\n"
@@ -38,12 +80,16 @@ def main():
         run = subprocess.run(
             [runner, "test_runner::meter::protocol_invocations", "--exact", "--ignored", "--nocapture"],
             cwd=work, text=True, stdout=subprocess.PIPE,
+            env={**os.environ, "SORO_STRICT_PARITY": "1"},
         )
         print(run.stdout, end="")
         run.check_returncode()
         paired = {line.split()[2] for line in run.stdout.splitlines() if line.startswith("PAIRED pagebook ")}
         if not count or len(paired) != count:
             raise SystemExit(f"Expected {count} PageBook cases, compared {len(paired)}")
+        rows = [line for line in run.stdout.splitlines() if line.startswith("PAIRED pagebook ")]
+        if len(rows) < 1605 or sum('"pagebook::random' in row for row in rows) != 1320:
+            raise SystemExit("Missing PageBook invocations")
 
 
 if __name__ == "__main__":

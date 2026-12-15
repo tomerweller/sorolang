@@ -760,10 +760,11 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         code.function(&body);
     }
     module.section(&types).section(&imports).section(&functions);
-    if !literals.is_empty() {
+    let arena = !c.local_records.is_empty();
+    if arena || !literals.is_empty() {
         let mut memory = MemorySection::new();
         memory.memory(MemoryType {
-            minimum: literals.len().div_ceil(65536) as u64,
+            minimum: literals.len().div_ceil(65536).max(1) as u64,
             maximum: None,
             memory64: false,
             shared: false,
@@ -771,6 +772,18 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         });
         module.section(&memory);
         exports.export("memory", ExportKind::Memory, 0);
+    }
+    if arena {
+        let mut globals = GlobalSection::new();
+        globals.global(
+            GlobalType {
+                val_type: ValType::I32,
+                mutable: true,
+                shared: false,
+            },
+            &ConstExpr::i32_const(literals.len().next_multiple_of(8) as i32),
+        );
+        module.section(&globals);
     }
     module.section(&exports).section(&code);
     if !literals.is_empty() {

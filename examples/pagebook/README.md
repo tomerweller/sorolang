@@ -54,36 +54,44 @@ Pausing blocks new trades and replacements but allows settlement.
 
 ## Compare with Rust
 
-With Rust's `wasm32v1-none` target installed, build the pinned upstream
-workspace and run the repository's paired host meter:
+With Python 3.11+, Git, Rust 1.95.0 and the `wasm32v1-none` target, run
+the same check as [CI](../../.github/workflows/pagebook.yml):
 
 ```sh
-git clone https://github.com/tomerweller/pagebook target/pagebook-rust
-git -C target/pagebook-rust checkout --detach 557bdd1e2fb4ba24f40bae23e083f2c5acf53da0
-cargo test --locked --manifest-path target/pagebook-rust/Cargo.toml -p pagebook --lib
-cargo build --locked --manifest-path target/pagebook-rust/Cargo.toml -p pagebook \
-  --release --target wasm32v1-none --target-dir target/pagebook-wasm
-python3 examples/pagebook/compare.py target/pagebook-wasm/wasm32v1-none/release/pagebook.wasm
+python3 examples/pagebook/replay.py
 ```
 
-The [comparison](compare.py) runs the same ten scenarios against both
-WASMs, comparing calls, outcomes (including errors), authorization, events
-and storage snapshots with TTLs. They cover market validation and SAC
-authorization, both sides of the book, sparse bitmap frontiers, a 128-slot
-queue, partial fills, generation reuse, pause, failed transfers, route and
-batch rollback, and conservation after settlement and fee collection.
-They adapt selected upstream cases, not the entire Rust suite.
+The [runner](replay.py) checks out the pinned revision under `target/`,
+builds the unchanged release contract, verifies its SHA-256 and runs the
+137 native tests with the original lockfile. Both WASMs then run on host
+30.0.1 at protocol 30:
 
-The 17 function signatures including construction, public argument and
-result types, and numeric errors match. Contract metadata differs: Soro
-describes the five events explicitly; Rust publishes them dynamically
-and also lists six storage-only records in its spec. The Soro contract
-stores the same maps and 256-byte bitmaps. The quote and execution paths
-share a walker; `quote_place` runs it with writes and events disabled.
+- [compare.py](compare.py) checks function exports and every decoded
+  `contractspecv0` entry, ignoring only the order of independent entries.
+  It compares raw host calls in the companion and 24 [sparse histories](sparse.json).
+  Each history stores maker tick/quantity pairs, cancellation nonces and
+  taker tick/quantity/start triples. Even histories rest asks, odd ones bids.
+- The upstream test bodies run twice in a disposable SDK 30 workspace with
+  the same property seed. The [observer](observer.rs) records SDK calls
+  including deployment, results and errors, ordered events, authorization
+  trees and ledger snapshots with TTLs. Failed calls must roll back. The
+  deployment hash identifies different programs, so the comparison checks
+  its code TTL separately. A read-only accessor in the test host supplies
+  the recorded footprint for tests that rely on native-only key tracing.
+  The original assertions include 32-word sweeps, 40-item replacements,
+  four 128-slot partial fills and the fee and rent gates.
 
-Resource costs differ. For example, the 253-lot partial fill at depth 128
-used about 8.4 million modeled CPU instructions versus 2.9 million for the
-Rust release WASM on the protocol-30 host. The comparison reports higher
-CPU counts as regressions separately from behavioral mismatches. It does
-not reproduce upstream rent and resource gates, transaction preparation,
-or testnet workloads.
+`target/pagebook.csv` gives both measurements for every upstream invocation.
+`target/pagebook-local.log` lists the companion and sparse calls in the same
+metric order, Soro first. The local runner installs instances manually;
+deployment costs come from SDK registration. Each call must stay within its
+Rust CPU, memory, disk and memory reads, writes, bytes, events, rent bumps,
+ledger-bytes and fee estimates. The SDK's July 2026 rates model rent at
+12,000 stroops/KB; upstream also checks persistent rent at the 1,000 floor
+with mainnet TTLs. These are host estimates, excluding transaction envelope
+size, network inclusion bids and RPC preparation.
+
+The queue walk keeps a cursor in invocation-local WASM memory and writes
+the final `Level` once. The 253-lot fill at depth 128 fell from 8,411,418
+to 2,768,050 modeled instructions (Rust: 2,905,696). The checks cover the
+recorded inputs, not every possible trading history.

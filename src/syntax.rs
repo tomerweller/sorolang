@@ -21,6 +21,7 @@ pub enum EventFormat {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Event {
+    pub private: bool,
     pub at: usize,
     pub prefix: Vec<String>,
     pub fields: Vec<(String, String)>,
@@ -30,7 +31,8 @@ pub struct Event {
 
 impl Event {
     pub fn same_shape(&self, other: &Self) -> bool {
-        self.prefix == other.prefix
+        self.private == other.private
+            && self.prefix == other.prefix
             && self.fields == other.fields
             && self.topics == other.topics
             && self.format == other.format
@@ -105,6 +107,9 @@ pub struct Contract {
     pub constants: BTreeMap<String, String>,
     pub name: String,
     pub docs: BTreeMap<String, Doc>,
+    pub public_records: std::collections::BTreeSet<String>,
+    pub local_records: std::collections::BTreeSet<String>,
+    pub error_order: Vec<String>,
     pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
     pub tests: Vec<TestCase>,
@@ -128,6 +133,19 @@ impl Contract {
     // Merge only identical definitions, never their source positions.
     pub fn merge_declarations(&mut self, source: &mut Self, at: usize) -> Result<()> {
         use std::mem::take;
+        self.public_records.append(&mut source.public_records);
+        if self.records.keys().any(|n| {
+            source.records.contains_key(n)
+                && self.local_records.contains(n) != source.local_records.contains(n)
+        }) {
+            return Err((at, "local record collision".into()));
+        }
+        self.local_records.append(&mut source.local_records);
+        for name in take(&mut source.error_order) {
+            if !self.error_order.contains(&name) {
+                self.error_order.push(name);
+            }
+        }
         for (name, mut interface) in take(&mut source.interfaces) {
             interface.at = at;
             if self

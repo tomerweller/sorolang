@@ -1,0 +1,98 @@
+//! Invocation-local records are WASM pointers, never host Vals. Check both
+//! declarations and inferred types; in particular, forbid serialization,
+//! equality, raw events, auth arguments and polymorphic container operations.
+use super::*;
+
+fn contains(c: &Contract, ty: &str) -> bool {
+    ty.split(['<', '>', ','])
+        .any(|t| c.local_records.contains(t))
+}
+
+fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
+    let Some(info) = &e.info else {
+        // Syntactic nodes (e.g. a variant tag) have no runtime value.
+        for a in &e.args {
+            expression(c, a, false)?;
+        }
+        return Ok(());
+    };
+    let local = c.local_records.contains(info.ty.as_str());
+    let producer = matches!(
+        info.kind,
+        Kind::Construct
+            | Kind::LocalCall
+            | Kind::Field
+            | Kind::Branch
+            | Kind::Value
+            | Kind::Fail
+            | Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile)
+    );
+    if contains(c, &info.ty) && (!allowed || !local || !producer) {
+        return Err((e.at, "local record cannot cross a host boundary".into()));
+    }
+    for (i, a) in e.args.iter().enumerate() {
+        let internal = match info.kind {
+            Kind::LocalCall | Kind::Branch | Kind::Field => true,
+            Kind::Construct => local,
+            Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile) => i > 0,
+            _ => false,
+        };
+        expression(c, a, internal)?;
+    }
+    Ok(())
+}
+
+pub(super) fn check(c: &Contract) -> Result<()> {
+    if c.local_records.is_empty() {
+        return Ok(());
+    }
+    let wire = |t: &str| !contains(c, t);
+    let internal = |t: &str| wire(t) || c.local_records.contains(t);
+    if c.local_records
+        .iter()
+        .any(|n| !(1..=32).contains(&c.records[n].len()))
+    {
+        return Err((0, "local record must have 1 to 32 fields".into()));
+    }
+    if c.storage
+        .values()
+        .any(|s| !wire(&s.ty) || s.indices.iter().any(|t| !wire(t)))
+        || c.schemas
+            .values()
+            .any(|s| s.types().iter().any(|t| !wire(t)))
+        || c.events
+            .values()
+            .any(|e| e.fields.iter().any(|(_, t)| !wire(t)))
+        || c.records.iter().any(|(name, fields)| {
+            fields.iter().any(|(_, t)| {
+                if c.local_records.contains(name) {
+                    !internal(t)
+                } else {
+                    !wire(t)
+                }
+            })
+        })
+    {
+        return Err((0, "local record in a wire type or container".into()));
+    }
+    for (f, exported) in c
+        .functions
+        .iter()
+        .map(|f| (f, f.public))
+        .chain(c.interfaces.values().map(|f| (f, true)))
+    {
+        let valid = |t: &str| if exported { wire(t) } else { internal(t) };
+        if !valid(&f.output) || f.params.iter().any(|(_, t)| !valid(t)) {
+            return Err((
+                f.at,
+                "local record in an external signature or container".into(),
+            ));
+        }
+        for s in &f.body {
+            for e in &s.args {
+                expression(c, e, matches!(s.op.as_str(), "let" | "discard" | "return"))?;
+            }
+        }
+    }
+    Ok(())
+}

@@ -1,6 +1,6 @@
 use super::*;
 impl Parser<'_> {
-    fn event(&mut self, c: &mut Contract, at: usize, doc: usize) -> Result<()> {
+    fn event(&mut self, c: &mut Contract, at: usize, doc: usize, private: bool) -> Result<()> {
         let name = self.ident()?;
         self.document(c, doc, format!("event {name}"))?;
         self.need("(")?;
@@ -66,6 +66,7 @@ impl Parser<'_> {
                 name,
                 Event {
                     at,
+                    private,
                     prefix,
                     fields,
                     topics,
@@ -240,8 +241,10 @@ impl Parser<'_> {
                 self.import(c, imports, dir, at, None)?;
                 continue;
             }
-            if self.eat("event") {
-                self.event(c, at, doc)?;
+            let private = self.eat("private");
+            if private || self.token() == "event" {
+                self.need("event")?;
+                self.event(c, at, doc, private)?;
                 continue;
             }
             if self.eat("module") {
@@ -338,23 +341,47 @@ impl Parser<'_> {
                 }
                 continue;
             }
-            if self.eat("error") {
-                let name = self.ident()?;
-                if name == "trap" {
-                    return Err((at, "reserved failure name".into()));
+            let grouped = self.eat("errors");
+            if grouped || self.eat("error") {
+                if grouped {
+                    if !c.error_order.is_empty() {
+                        return Err((at, "duplicate errors block".into()));
+                    }
+                    self.document(c, doc, "errors".into())?;
+                    self.need("{")?;
                 }
-                self.document(c, doc, format!("error {name}"))?;
-                self.need("=")?;
-                let code = self
-                    .token()
-                    .parse::<u32>()
-                    .map_err(|_| (self.at(), "expected error number".into()))?;
-                self.pos += 1;
-                if c.errors.values().any(|&v| v == code) || c.errors.insert(name, code).is_some() {
-                    return Err((at, "duplicate error".into()));
+                loop {
+                    let doc = if grouped { self.offset() } else { doc };
+                    let name = self.ident()?;
+                    if grouped {
+                        c.error_order.push(name.clone());
+                    }
+                    if name == "trap" {
+                        return Err((at, "reserved failure name".into()));
+                    }
+                    self.document(c, doc, format!("error {name}"))?;
+                    self.need("=")?;
+                    let code = self
+                        .token()
+                        .parse::<u32>()
+                        .map_err(|_| (self.at(), "expected error number".into()))?;
+                    self.pos += 1;
+                    if c.errors.values().any(|&v| v == code)
+                        || c.errors.insert(name, code).is_some()
+                    {
+                        return Err((at, "duplicate error".into()));
+                    }
+                    if !grouped || self.list_end("}")? {
+                        break;
+                    }
                 }
                 self.eat(";");
                 continue;
+            }
+            let public_record = self.token() == "pub" && self.tokens[self.pos + 1].0 == "struct";
+            let local_record = self.token() == "local" && self.tokens[self.pos + 1].0 == "struct";
+            if public_record || local_record {
+                self.pos += 1;
             }
             if matches!(self.token(), "struct" | "enum" | "union") {
                 let kind = self.token();
@@ -362,6 +389,15 @@ impl Parser<'_> {
                 let record = kind == "struct";
                 let union = kind == "union";
                 let n = self.ident()?;
+                if public_record {
+                    c.public_records.insert(n.clone());
+                }
+                if local_record {
+                    if self.token() != "{" {
+                        return Err((at, "local struct requires named fields".into()));
+                    }
+                    c.local_records.insert(n.clone());
+                }
                 self.document(c, doc, format!("type {n}"))?;
                 if c.records.contains_key(&n)
                     || c.enums.contains_key(&n)
