@@ -64,7 +64,9 @@ python3 examples/pagebook/replay.py
 The [runner](replay.py) checks out the pinned revision under `target/`,
 builds the unchanged release contract, verifies its SHA-256 and runs the
 137 native tests with the original lockfile. Both WASMs then run on host
-30.0.1 at protocol 30:
+30.0.1 at protocol 30. The reference build remaps the SDK source path
+embedded in a Rust panic location to reproduce the original release bytes
+regardless of the local Cargo directory.
 
 - [compare.py](compare.py) checks function exports and every decoded
   `contractspecv0` entry, ignoring only the order of independent entries.

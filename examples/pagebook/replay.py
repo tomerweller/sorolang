@@ -30,9 +30,22 @@ def prepare():
         raise RuntimeError(f"expected {REV} in {SOURCE}")
     if run("git", "status", "--porcelain", cwd=SOURCE, capture_output=True).stdout:
         raise RuntimeError("dirty upstream checkout")
-    manifest = ["--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook"]
-    run("cargo", "build", "--locked", *manifest, "--release", "--target", "wasm32v1-none",
-        "--target-dir", TARGET / "pagebook-wasm")
+    target = "wasm32v1-none"
+    manifest = ["--manifest-path", SOURCE / "Cargo.toml"]
+    # Rust embeds the SDK's env.rs panic location in the release data
+    # segment. Reproduce #96's exact path, including its length, so both
+    # the binary hash and the instantiation/rent costs stay pinned.
+    meta = json.loads(run("cargo", "metadata", "--locked", *manifest,
+                          "--format-version=1", "--filter-platform", target,
+                          capture_output=True).stdout)
+    sdk, = [Path(p["manifest_path"]).parent for p in meta["packages"]
+            if p["name"] == "soroban-sdk"]
+    original = "/home/weller/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/soroban-sdk-27.0.6"
+    flags = f"--remap-path-prefix={sdk}={original}"
+    manifest += ["-p", "pagebook"]
+    run("cargo", "build", "--locked", *manifest, "--release", "--target", target,
+        "--target-dir", TARGET / "pagebook-wasm",
+        env={**os.environ, "CARGO_ENCODED_RUSTFLAGS": flags})
     digest = hashlib.sha256(WASM.read_bytes()).hexdigest()
     if digest != "06636e91fa4b50a8f38e7c0942acd1616102cf8a8888dd4f2d26f41771614e1b":
         raise RuntimeError(f"unexpected Rust release WASM {digest}; use Rust 1.95.0")
