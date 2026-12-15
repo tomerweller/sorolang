@@ -388,6 +388,25 @@ the composed statements compare the stateful computations, including
 attempted effects, before rollback. Termination of the decoded request
 tree is separate from termination of host operations.
 
+### Scoped authorization
+
+`python3 lean/execution.py --scoped FILE.wasm` checks `deep_contract_auth/a`.
+`CheckedInvocation` evaluates bindings, symbols, vectors, records sorted by
+field name, grants and two-address calls. `ScopeSource.agrees` relates the
+reviewed table to `entry_call_b`. The decoded execution constructs a single
+grant for C's `authorized_fn_c` with the current address and no descendants.
+Only after that grant succeeds does A call B's `authorized_fn_b` with the
+current address and C. The receipt must be unit.
+
+`ScopeAgreement.Laws` assumes canonical logical handles, pure map and vector
+operations, symbol reads from the initialized memory, and the correct current
+address. The grant and call imports must implement `authorizeCalls` and the
+logical B dispatch, including failure and attempted effects. This assumes
+the external route; the separate proofs of B and C do not verify routing.
+`ScopeArtifact.composed` equates computations before rollback. Termination
+of the decoded request tree holds for arbitrary replies; host termination
+and sufficient resources are separate assumptions.
+
 ### Owner-authorized deployment
 
 `python3 lean/execution.py --deploy FILE.wasm` checks the constructor

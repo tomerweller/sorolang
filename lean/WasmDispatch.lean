@@ -37,8 +37,9 @@ def requests (n a b : Nat) : Trace :=
     else .trap
   else .trap
 
-theorem receipt_run (fuel w : Nat) (l : Locals) :
-    run imports (fuel+8) receipt [w] l = if w = 2 then .result 2 else .trap := by
+theorem receipt_run (fs : List Import) (fuel w i : Nat) (l : Locals) :
+    run fs (fuel+8) (WasmMemory.receiptAt i ++ [(26,0),(66,2)]) [w] l =
+      if w = 2 then .result 2 else .trap := by
   refine Eq.trans (b := if (if w = 2 then 0 else 1 : Nat) = 0 then
     Trace.result 2 else .trap) ?_ ?_
   · rfl
@@ -51,7 +52,7 @@ theorem call_run (fuel n : Nat) (l : Locals) :
     .request pushFn [empty,l 0] fun args =>
     .request callFn [l 1,method,args] fun w => run imports (fuel+8) receipt [w] l) ?_ ?_
   · rfl
-  simp only [receipt_run,dispatch]
+  simp only [receipt,receipt_run,dispatch]
 
 theorem start (name method : Bytes) (a b : Nat) :
     invoke (module (image method) name) name [a,b] =

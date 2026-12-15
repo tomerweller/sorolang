@@ -288,6 +288,18 @@ fn deployment_preserves_hash_and_salt_order() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn scoped_grant_preserves_nested_destination() {
+    reject_composition_change(
+        "examples/deep_contract_auth/a.soro",
+        "lean/execution.py",
+        "--scoped",
+        "contract: contract_c_address",
+        "contract: contract_b_address",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

@@ -77,6 +77,8 @@ CLAIMS = {
                                        "TextAgreement.agrees", "TextArtifact.composed"),
     "logging/logging": Evidence(execution.memory, "LogAgreement.execution",
                                 "LogAgreement.agrees", "LogArtifact.composed"),
+    "deep_contract_auth/a": Evidence(execution.scoped, "ScopeAgreement.agreement ScopeArtifact.terminates",
+        "ScopeSource.agrees", "ScopeArtifact.composed", True),
     "deep_contract_auth/b": Evidence(execution.dispatch, "WasmDispatch.agreement",
                                      "DispatchAgreement.agrees", "DispatchArtifact.composed", True),
     "deep_contract_auth/c": Evidence(execution.authorization, "WasmAuthRequests.agreement",

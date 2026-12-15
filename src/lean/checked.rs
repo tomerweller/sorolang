@@ -866,6 +866,97 @@ fn record_table(ir: &Typed) -> Option<String> {
     ))
 }
 
+fn invocation_expr(ir: &Typed, e: &Expr) -> Option<String> {
+    use crate::ir::Op;
+    Some(match (e.kind(), e.args.as_slice()) {
+        (Kind::Value, []) if e.ty().as_str() == "Symbol" => {
+            format!(
+                "(.symbol {})",
+                quoted(e.op.strip_prefix('\'')?.strip_suffix('\'')?)
+            )
+        }
+        (Kind::Value, []) => format!("(.var {})", quoted(&e.op)),
+        (Kind::Builtin(Op::SelfAddress), []) => ".current".into(),
+        (Kind::Builtin(Op::Values), items) => {
+            let mut xs = ".empty".to_string();
+            for x in items.iter().rev() {
+                xs = format!("(.cons {} {xs})", invocation_expr(ir, x)?);
+            }
+            xs
+        }
+        (Kind::Construct, items) => {
+            let fields = ir.contract.records.get(e.ty().as_str())?;
+            if fields.len() != items.len() {
+                return None;
+            }
+            let mut record = format!("(.record {})", quoted(e.ty().as_str()));
+            for ((name, ty), x) in fields.iter().zip(items) {
+                record = format!(
+                    "(.put {record} {} {} {})",
+                    quoted(name),
+                    quoted(ty),
+                    invocation_expr(ir, x)?
+                );
+            }
+            record
+        }
+        _ => return None,
+    })
+}
+
+fn invocation_stmt(ir: &Typed, s: &Stmt) -> Option<String> {
+    let [e] = s.args.as_slice() else { return None };
+    Some(match (s.op.as_str(), e.kind(), e.args.as_slice()) {
+        ("let", _, _) => format!(".bind {} {}", quoted(&s.name), invocation_expr(ir, e)?),
+        ("do", Kind::Builtin(crate::ir::Op::AuthorizeCalls), [entries]) => {
+            format!(".grant {}", invocation_expr(ir, entries)?)
+        }
+        ("do", Kind::Call, [target, a, b])
+            if ir.contract.interfaces.get(&e.op)?.output == "void" =>
+        {
+            format!(
+                ".call {} {} {} {}",
+                quoted(&e.op),
+                invocation_expr(ir, target)?,
+                invocation_expr(ir, a)?,
+                invocation_expr(ir, b)?
+            )
+        }
+        _ => return None,
+    })
+}
+
+fn invocation_table(ir: &Typed) -> Option<String> {
+    let [f] = ir.contract.functions.as_slice() else {
+        return None;
+    };
+    if f.imported
+        || !f.public
+        || f.output != "void"
+        || !ir.contract.storage.is_empty()
+        || f.params.iter().any(|(_, ty)| ty != "Address")
+    {
+        return None;
+    }
+    let params = f
+        .params
+        .iter()
+        .map(|(n, _)| quoted(n))
+        .collect::<Vec<_>>()
+        .join(",");
+    let body = f
+        .body
+        .iter()
+        .map(|s| invocation_stmt(ir, s))
+        .collect::<Option<Vec<_>>>()?
+        .join(",");
+    Some(format!(
+        "(⟨{},{},[{params}],[{body}]⟩ : CheckedInvocation.Program)",
+        quoted(&f.name),
+        f.view
+    ))
+}
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
         .or_else(|| byte_table(ir))
@@ -876,5 +967,6 @@ pub fn emit(ir: &Typed) -> crate::Result<String> {
         .or_else(|| guarded_table(ir))
         .or_else(|| byte_arithmetic::program(ir))
         .or_else(|| record_table(ir))
+        .or_else(|| invocation_table(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }

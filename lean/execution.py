@@ -180,6 +180,12 @@ def word_dispatch(soro, source, artifact):
                    "CheckedDispatch")
 
 
+def scoped(soro, source, artifact):
+    return effects(soro, source, artifact,
+                   ["WasmAuthRequests", "WasmMemory", "WasmMemoryCall", "WasmDispatch", "WasmScope"],
+                   ["ScopeSource", "ScopeAgreement"], "ScopeArtifact.lean.in", "CheckedInvocation")
+
+
 def dispatch(soro, source, artifact):
     return effects(soro, source, artifact,
                    ["WasmAuthRequests", "WasmMemory", "WasmMemoryCall", "WasmDispatch"],
@@ -248,6 +254,7 @@ if __name__ == "__main__":
                          ("pair", "custom_types/custom_types"), ("byte-sum", "eth_abi/eth_abi"),
                          ("guarded", "increment_with_pause/increment_with_pause"),
                          ("word-dispatch", "cross_contract/contract_b"), ("indexed", "tallies/tallies"),
+                         ("scoped", "deep_contract_auth/a"),
                          ("auth", "deep_contract_auth/c"), ("dispatch", "deep_contract_auth/b"),
                          ("hello", "hello_world/hello_world"), ("logging", "logging/logging")):
         programs.add_argument("--" + flag, action="store_const", dest="source",
