@@ -324,6 +324,18 @@ fn indexed_record_renews_the_written_key() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn key_fold_composition_preserves_signed_payload() {
+    reject_composition_change(
+        "examples/openzeppelin/multisig_smart_account/ed25519_verifier.soro",
+        "lean/execution.py",
+        "--key-fold",
+        "key_data, signature_payload, sig_data",
+        "key_data, bytes(key_data), sig_data",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

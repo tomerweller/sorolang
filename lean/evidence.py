@@ -41,6 +41,10 @@ class Evidence:
 
 
 CLAIMS = {
+    "openzeppelin/multisig_smart_account/ed25519_verifier": Evidence(execution.key_fold,
+        "KeyAgreement.verify_ok KeyAgreement.canonical_ok KeyAgreement.batch_ok KeyArtifact.terminates",
+        "KeySource.verify KeySource.canonical KeySource.batch",
+        "KeyArtifact.verification KeyArtifact.conversion KeyArtifact.collection", True),
     "records/records": Evidence(execution.records,
         "RecordsAgreement.save_ok RecordsAgreement.amount_ok RecordsAgreement.remove_ok RecordsArtifact.terminates",
         "RecordsSource.save RecordsSource.amount RecordsSource.remove",

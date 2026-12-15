@@ -162,6 +162,12 @@ def deploy(soro, source, artifact):
                    "DeployArtifact.lean.in", "CheckedBytes")
 
 
+def key_fold(soro, source, artifact):
+    return effects(soro, source, artifact, ["WasmFrames", "WasmKeyFold", "WasmVectorFold"],
+                   ["CheckedByteFold", "KeySource", "KeyAgreement"],
+                   "KeyArtifact.lean.in", "CheckedBytes")
+
+
 def records(soro, source, artifact):
     return effects(soro, source, artifact, ["WasmEnumRecord", "WasmRecords"],
                    ["CheckedIndexedRecord", "RecordsSource", "RecordsAgreement"],
@@ -266,6 +272,7 @@ if __name__ == "__main__":
                          ("math", "math/math"), ("pause", "pause/pause"), ("parity", "alloc/alloc"),
                          ("owner", "upgrade/old_contract"), ("migration", "upgrade/new_contract"),
                          ("upgrader", "openzeppelin/upgradeable/upgrader"),
+                         ("key-fold", "openzeppelin/multisig_smart_account/ed25519_verifier"),
                          ("records", "records/records"),
                          ("pair", "custom_types/custom_types"), ("byte-sum", "eth_abi/eth_abi"),
                          ("guarded", "increment_with_pause/increment_with_pause"),

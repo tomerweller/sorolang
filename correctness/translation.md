@@ -431,6 +431,37 @@ compares the stateful computations for two 32-byte inputs and any argument
 vector. `DeployArtifact.terminates` covers arbitrary request replies,
 including malformed results, independently of host termination.
 
+### Ed25519 verification and bounded key conversion
+
+`python3 lean/execution.py --key-fold FILE.wasm` checks all three exports of
+`openzeppelin/multisig_smart_account/ed25519_verifier`. `CheckedByteFold`
+uses the byte evaluator for the verification request and the conversion
+expression. It resolves the fold callback and local converter by name.
+`KeyArtifact` checks the projected program and the complete decoded module,
+including the private callback.
+
+* `verify` passes the 32-byte public key, payload and 64-byte signature to
+  the host in that order. Only a successful verification returns true.
+  A failure preserves the logical error and attempted observations.
+* `canonicalize_key` checks the width and returns the original byte handle.
+* `batch_canonicalize_key` starts with an empty vector. Each iteration reads
+  the next key, checks its width, calls the private callback and enters the
+  local converter, which checks the width again. The result contains the
+  same bytes in input order, including duplicates.
+
+`WasmVectorFold.loop_run` proves the loop invariant on the decoded block,
+loop and local-call frames. For `n < 2^32` keys, the tagged cursor reaches
+the bound without wrapping. Given the correct count reply, `22*n + 23`
+units of interpreter fuel suffice, including for an empty vector. This
+is a proof bound, not a Soroban resource estimate.
+
+`KeyAgreement.Laws` assumes correctly tagged logical handles, accurate
+byte and vector lengths, stable zero-based reads, and pure vector creation
+and append with sufficient resources. Batch correspondence requires each
+key to be 32 bytes. The crypto import must implement the logical Ed25519
+hook, including failure. The proof does not verify the cryptographic
+implementation.
+
 ### Indexed records with enum fields
 
 `python3 lean/execution.py --records FILE.wasm` checks `records/records`

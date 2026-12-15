@@ -16,6 +16,7 @@ examples/increment_with_pause/increment_with_pause.soro
 examples/logging/logging.soro
 examples/math/math.soro
 examples/ml_dsa_account/ml_dsa_account.soro
+examples/openzeppelin/multisig_smart_account/ed25519_verifier.soro
 examples/openzeppelin/upgradeable/upgrader.soro
 examples/pause/pause.soro
 examples/records/records.soro
