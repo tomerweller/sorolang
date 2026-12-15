@@ -45,6 +45,13 @@ theorem mul_run (fuel a b : Nat) (l : Locals) :
 theorem add_run (fuel a b : Nat) (l : Locals) :
     frames m (fuel+12) [] (arithmeticOps .add 2 ++ [(34,3)]) [b,a] l = raw (a+b) := by rfl
 
+theorem add_store (fuel x y : Nat) (l : Locals) (tail : Ops) :
+    frames m (fuel+11) [] (arithmeticOps .add 2 ++ ((33,3)::tail)) [y,x] l =
+      let z := (x+y) % 2^64
+      if (if z > 4294967295 then 1 else 0 : Nat) = 0 then
+        frames m fuel [] tail [] (update (update l 2 z) 3 (((z <<< 32) % 2^64) ||| 4))
+      else .trap := by rfl
+
 theorem load (fuel f : Nat) (xs : Ops) (l : Locals) :
     frames m (fuel+6) [] ([(32,0),(66,32),(136,0),(66,f),(66,32),(136,0)] ++ xs) [] l =
       frames m fuel [] xs [f >>> 32,l 0 >>> 32] l := by rfl

@@ -86,13 +86,6 @@ theorem write_run (key d fuel : Nat) (l : Locals) :
     frames (image key d) (fuel+11) [] (writeOps key) [] l = save key (l 0) (l 3) := by
   rfl
 
-theorem add_run (m : Module) (fuel x y : Nat) (l : Locals) (tail : Ops) :
-    frames m (fuel+11) [] (arithmeticOps .add 2 ++ ((33,3)::tail)) [y,x] l =
-      let z := (x+y) % 2^64
-      if (if z > 4294967295 then 1 else 0 : Nat) = 0 then
-        frames m fuel [] tail [] (update (update l 2 z) 3 (((z <<< 32) % 2^64) ||| 4))
-      else .trap := by rfl
-
 theorem operands (m : Module) (fuel w : Nat) (l : Locals) (tail : Ops) :
     frames m (fuel+5) [] ([(66,32),(136,0),(32,1),(66,32),(136,0)] ++ tail) [w] l =
       frames m fuel [] tail [l 1 >>> 32,w >>> 32] l := by rfl
@@ -100,7 +93,7 @@ theorem operands (m : Module) (fuel w : Nat) (l : Locals) (tail : Ops) :
 theorem finish_run (key d fuel a n w : Nat) :
     frames (image key d) (fuel+27) [] (finish key) [w] (args a n) = add key a n w := by
   simp only [finish,List.append_assoc,List.singleton_append]
-  rw [operands _ (fuel+22),add_run _ (fuel+11)]
+  rw [operands _ (fuel+22),WasmScale.add_store _ (fuel+11)]
   simp only [write_run,show args a n 1 = pack n by rfl,WasmExpr.unpack,add]
   simp [update,args]
 

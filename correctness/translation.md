@@ -291,6 +291,27 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Two-field records
+
+`python3 lean/execution.py --pair FILE.wasm` checks `custom_types`.
+`CheckedPair` evaluates named two-`u32` records, field selection, default
+reads, writes, checked addition and local calls to zero-argument getters.
+`get_state` returns the stored record or constructs a map with both fields
+zero. `increment` calls this getter in a fresh local frame without changing
+the invocation scope. The decoded instructions project `count`, add the
+argument, and store the sum in `count` and the argument in `last_incr`.
+Overflow traps before map construction for the write. The frame bounds
+are 17 for the getter and 43 for the increment, with arbitrary extra fuel.
+
+`PairAgreement.Laws` assumes that a presence check followed by a fetch
+represents one stable, typed read of the instance cell. Present records
+must be maps with the two declared `u32` fields. Map construction and
+lookup must implement the indicated field operations on abstract handles.
+The write must match the logical storage transition, including failure.
+On these well-typed inputs the only reachable instruction trap is
+arithmetic overflow. The request trees terminate even for arbitrary host
+replies; termination of the host operations themselves remains assumed.
+
 ### Big-endian byte arithmetic
 
 `python3 lean/execution.py --byte-sum FILE.wasm` checks `eth_abi/eth_abi`.

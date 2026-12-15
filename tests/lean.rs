@@ -264,6 +264,18 @@ fn byte_sum_preserves_second_operand() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn pair_preserves_last_increment_field() {
+    reject_composition_change(
+        "examples/custom_types/custom_types.soro",
+        "lean/execution.py",
+        "--pair",
+        "last_incr: incr",
+        "last_incr: next",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

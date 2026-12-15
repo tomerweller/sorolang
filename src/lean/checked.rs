@@ -763,6 +763,93 @@ fn guarded_table(ir: &Typed) -> Option<String> {
     ))
 }
 
+fn record_expr(e: &Expr) -> Option<String> {
+    Some(match (e.kind(), e.args.as_slice()) {
+        (Kind::Value, []) if e.ty().as_str() == "u32" => match e.op.parse::<u32>() {
+            Ok(n) => format!("(.lit {n})"),
+            Err(_) => format!("(.word {})", quoted(&e.op)),
+        },
+        (Kind::Construct, [a, b]) => format!(
+            "(.pair {} {} {})",
+            quoted(e.ty().as_str()),
+            record_expr(a)?,
+            record_expr(b)?
+        ),
+        (Kind::Field, [v]) => format!("(.field {} {})", record_expr(v)?, quoted(e.op.get(1..)?)),
+        (Kind::Default, [slot, fallback]) if e.op == "@read_or" => {
+            format!("(.readOr {} {})", read_slot(slot)?, record_expr(fallback)?)
+        }
+        (Kind::LocalCall, []) => format!("(.call {})", quoted(e.op.strip_prefix('@')?)),
+        (Kind::Checked, [a, b]) if e.op == "+" => {
+            format!("(.add {} {})", record_expr(a)?, record_expr(b)?)
+        }
+        _ => return None,
+    })
+}
+
+fn record_stmt(s: &Stmt) -> Option<String> {
+    let [x] = s.args.as_slice() else { return None };
+    let value = record_expr(x)?;
+    Some(match s.op.as_str() {
+        "let" => format!(".bind {} {value}", quoted(&s.name)),
+        "write" => format!(".write {} {value}", quoted(&s.name)),
+        "return" => format!(".ret {value}"),
+        _ => return None,
+    })
+}
+
+fn record_table(ir: &Typed) -> Option<String> {
+    let c = &ir.contract;
+    if c.records.len() != 1 || c.storage.len() != 1 {
+        return None;
+    }
+    let (cell, st) = c.storage.first_key_value()?;
+    let [(a, ta), (b, tb)] = c.records.get(&st.ty)?.as_slice() else {
+        return None;
+    };
+    if !st.indices.is_empty() || ta != "u32" || tb != "u32" || !(0..=2).contains(&st.class) {
+        return None;
+    }
+    let mut entries = vec![];
+    for f in &c.functions {
+        if f.imported
+            || !f.public
+            || f.params.iter().any(|(_, t)| t != "u32")
+            || !(f.output == "u32" || f.output == st.ty)
+        {
+            return None;
+        }
+        let args = f
+            .params
+            .iter()
+            .map(|(n, _)| quoted(n))
+            .collect::<Vec<_>>()
+            .join(",");
+        let body = f
+            .body
+            .iter()
+            .map(record_stmt)
+            .collect::<Option<Vec<_>>>()?
+            .join(",");
+        entries.push(format!(
+            "⟨{},{},[{args}],{},[{body}]⟩",
+            quoted(&f.name),
+            f.view,
+            f.output == st.ty
+        ));
+    }
+    Some(format!(
+        "(⟨⟨{},{},{},{},{},{}⟩,[{}]⟩ : CheckedPair.Program)",
+        quoted(&st.ty),
+        quoted(a),
+        quoted(b),
+        quoted(cell),
+        st.class,
+        quoted(&st.key),
+        entries.join(",")
+    ))
+}
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
         .or_else(|| byte_table(ir))
@@ -772,5 +859,6 @@ pub fn emit(ir: &Typed) -> crate::Result<String> {
         .or_else(|| indexed_table(ir))
         .or_else(|| guarded_table(ir))
         .or_else(|| byte_arithmetic::program(ir))
+        .or_else(|| record_table(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }

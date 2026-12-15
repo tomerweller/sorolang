@@ -41,6 +41,9 @@ class Evidence:
 
 
 CLAIMS = {
+    "custom_types/custom_types": Evidence(execution.pair,
+        "PairAgreement.getter_ok PairAgreement.increment_ok PairArtifact.terminates",
+        "PairSource.getter PairSource.increment", "PairArtifact.getter PairArtifact.increment", True),
     "eth_abi/eth_abi": Evidence(execution.byte_sum,
         "WasmByteSum.execution ByteSumAgreement.agreement ByteSumArtifact.finishes",
         "ByteSumSource.agrees", "ByteSumArtifact.composed", True),
