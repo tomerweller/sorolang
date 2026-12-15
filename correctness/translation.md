@@ -556,6 +556,13 @@ An absent recovery wallet selects the original account; a present address
 selects the replacement. Both paths call `stored_identity` and validate its
 address result. This helper alone does not establish the public transfer.
 
+The private `move_balance` proof executes the debit before reading the
+transfer kind. It checks the variant length and the delegated address
+payload. Standard and Delegated transfers take the ordinary credit path;
+Forced and Recovery skip only the limit lookup. Credit bounds apply to
+the state after a successful debit, so a failed debit cannot require a
+destination balance read.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

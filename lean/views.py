@@ -313,6 +313,7 @@ def admin(soro, source, artifact, checked):
                 [soro, "emit-lean", source, "--checked-export", "on_transfer"], text=True)
             bodies.append(Path("lean/RecoveryView.lean.in").read_text()
                           .replace("@MODEL@", namespace).replace("@TRANSFER@", transfer))
+            bodies.append(Path("lean/MoveView.lean.in").read_text().replace("@MODEL@", namespace))
         if marker == "@COUNTRY@":
             for helper in ("LookupView", "RegistryFoldView", "ReceiveView"):
                 bodies.append(Path(f"lean/{helper}.lean.in").read_text()
@@ -333,7 +334,7 @@ def admin(soro, source, artifact, checked):
         admin, claims("finishes") + " AdminView.interfaceBound WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
         " OnlyAdmin.transferCaller OnlyAdmin.transferTTL"
         + (" RelationView.finishes LookupView.finishes RegistryFoldView.finishes ReceiveView.finishes" if country else "")
-        + (" BalanceRegistryView.finishes DebitView.finishes CreditView.finishes RecoveryView.finishes"
+        + (" BalanceRegistryView.finishes DebitView.finishes CreditView.finishes RecoveryView.finishes MoveView.finishes"
            if "get_max_balance" in exports else "")
         + (" PointView.finishes" if "get_key" in exports else ""),
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
@@ -350,7 +351,7 @@ def admin(soro, source, artifact, checked):
            " IdPresetView.table IdPresetView.code IdPresetView.local_eq"
            " IdBatchView.table IdBatchView.code IdBatchView.local_eq"
            " BalanceRegistryView.table BalanceRegistryView.codes BalanceRegistryView.agrees DebitView.agrees"
-           " CreditView.agrees RecoveryView.table RecoveryView.agrees"
+           " CreditView.agrees RecoveryView.table RecoveryView.agrees MoveView.agrees"
            if "get_max_balance" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
            " SupplyWriteView.table SupplyWriteView.code SupplyPresetView.table SupplyPresetView.code"
@@ -378,7 +379,8 @@ def admin(soro, source, artifact, checked):
            " LegacyReadView.table" if "get_score" in exports and "__constructor" in exports else ""),
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix"
         + (" RelationView.composed LookupView.composed RegistryFoldView.composed ReceiveView.composed" if country else "")
-        + (" BalanceRegistryView.composed DebitView.composed CreditView.composed CreditView.local_eq RecoveryView.composed"
+        + (" BalanceRegistryView.composed DebitView.composed CreditView.composed CreditView.local_eq"
+           " RecoveryView.composed MoveView.composed"
            if "get_max_balance" in exports else "")
         + (" PointView.composed" if "get_key" in exports else ""),
         True).audit()
@@ -393,7 +395,7 @@ def admin(soro, source, artifact, checked):
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
                       "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
                       "import CountryTransfer", "import IdBatchRuntime", "import BalanceEntry", "import CreditRuntime",
-                      "import BalanceRecovery", "import SoroHost",
+                      "import BalanceMove", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -428,7 +430,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "RegistrySource", "RegistryFold", "RegistryLoop", "RegistryImage", "RegistryReceive", "ReceiveRuntime",
                   "CountryHook", "CountryTransfer", "IdBalance", "IdPreset", "IdPresetRuntime",
                   "IdBatch", "IdBatchRuntime", "BalanceRegistry", "BalanceHook", "BalanceMath", "BalanceRuntime",
-                  "BalanceEntry", "BalanceCredit", "CreditRuntime", "BalanceTransfer", "BalanceRecovery")
+                  "BalanceEntry", "BalanceCredit", "CreditRuntime", "BalanceTransfer", "BalanceRecovery", "BalanceMove")
 
 
 def whole(soro, source, artifact):
