@@ -436,7 +436,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "CountryHook", "CountryTransfer", "IdBalance", "IdPreset", "IdPresetRuntime",
                   "IdBatch", "IdBatchRuntime", "BalanceRegistry", "BalanceHook", "BalanceMath", "BalanceRuntime",
                   "BalanceEntry", "BalanceCredit", "CreditRuntime", "BalanceTransfer", "BalanceRecovery",
-                  "BalanceMove", "BalanceCaller", "PeriodRead", "PeriodWrite", "LockDetails", "LockRuntime")
+                  "BalanceMove", "BalanceCaller", "PeriodRead", "PeriodWrite", "LockDetails", "LockRuntime",
+                  "LockMath")
 
 
 def whole(soro, source, artifact):

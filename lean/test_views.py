@@ -417,6 +417,16 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "initial_lockup_period":
+                    check(f"""import LockMath
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+example : (LockMath.decode {list(preset_bytes)} {list(views.metadata(preset_bytes))}).any
+  LockMath.accepts = true := by decide +kernel
+""")
+                    minus = bytes.fromhex("02 40 20 00 42 ff 01 83 42 0b 52 0d 00")
+                    for pos, change in [(3, 1), (9, 13), (10, 81), (12, 1), (42, 124), (53, 81),
+                                        (62, 13), (67, 1), (69, 88), (71, 0), (73, 88), (75, 16), (77, 87)]:
+                        reject_image(preset_bytes, minus, pos, change, "true", "LockMath")
                     details = bytes.fromhex("10 08 42 84 80 80 80 b0 04 42 84 80 80 80 c0 01 10 03 "
                                             "42 0b 10 09 42 8e f0 b0 94 9d 06 10 0a 10 09 0b")
                     for pos, change in [(1, 10), (7, 160), (14, 208), (17, 4), (19, 12), (21, 8),

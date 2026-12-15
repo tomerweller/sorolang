@@ -508,6 +508,12 @@ and the `total_locked` field name. On absence the decoded private
 On a hit the getter checks the map tag. The host relation supplies the
 representation of a stored record; the getter does not iterate its locks.
 
+The lock sum's room check subtracts the running total from `2^127−1`.
+That maximum cannot be an immediate signed value. The decoded subtraction
+helper therefore exits its fast block at the first tag check. The proof
+follows the branch into widening, signed subtraction and checked narrowing.
+This argument covers a boxed first operand, not arbitrary immediate pairs.
+
 MaxBalance's `get_max_balance` checks the ten bytes of `MaxBalance` at
 the start of the module name. The lookup proof uses the reviewed key's
 byte length for both probes, the conditional renewal and the separation
