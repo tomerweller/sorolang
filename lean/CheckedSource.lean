@@ -20,6 +20,9 @@ inductive Expr where
   | required (name : String)
   | add (left right : Expr)
   | mul (left right : Expr)
+  | sub (left right : Expr)
+  | divConst (value : Expr) (divisor : Nat)
+  | ifEq (left right yes no : Expr)
   | call (name : String) (arg : Expr)
   deriving DecidableEq
 
@@ -91,6 +94,13 @@ def expression (call : String → Int → m Int) (env : Env) : Expr → m Int
     fallback (← h.read c) h.trap
   | .add a b => do h.checked ((← expression call env a) + (← expression call env b))
   | .mul a b => do h.checked ((← expression call env a) * (← expression call env b))
+  | .sub a b => do h.checked ((← expression call env a) - (← expression call env b))
+  | .divConst a d => do
+    if d = 0 ∨ d ≥ 2^32 then h.invalid
+    else h.checked ((← expression call env a).tdiv d)
+  | .ifEq a b yes no => do
+    if (← expression call env a) == (← expression call env b) then expression call env yes
+    else expression call env no
   | .call name arg => do call name (← expression call env arg)
 
 -- Unary, single-expression helpers. Calls use a fresh environment and

@@ -26,6 +26,23 @@ fn expr(e: &Expr) -> Option<String> {
         (Kind::Require, "trap", [slot]) => format!("(.required {})", read_slot(slot)?),
         (Kind::Checked, "+", [a, b]) => format!("(.add {} {})", expr(a)?, expr(b)?),
         (Kind::Checked, "*", [a, b]) => format!("(.mul {} {})", expr(a)?, expr(b)?),
+        (Kind::Checked, "-", [a, b]) => format!("(.sub {} {})", expr(a)?, expr(b)?),
+        (Kind::Checked, "/", [a, b]) if b.kind() == Kind::Value && b.args.is_empty() => {
+            let divisor = b.op.parse::<std::num::NonZeroU32>().ok()?;
+            format!("(.divConst {} {divisor})", expr(a)?)
+        }
+        (Kind::Branch, _, [test, yes, no]) if test.kind() == Kind::Compare && test.op == "==" => {
+            let [a, b] = test.args.as_slice() else {
+                return None;
+            };
+            format!(
+                "(.ifEq {} {} {} {})",
+                expr(a)?,
+                expr(b)?,
+                expr(yes)?,
+                expr(no)?
+            )
+        }
         (Kind::LocalCall, name, [x]) => {
             format!("(.call {} {})", quoted(name.strip_prefix('@')?), expr(x)?)
         }

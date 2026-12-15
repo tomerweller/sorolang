@@ -115,6 +115,11 @@ def lifetime(soro, source, artifact):
                    "LifetimeArtifact.lean.in")
 
 
+def parity(soro, source, artifact):
+    return effects(soro, source, artifact, ["WasmFrames", "WasmScale", "WasmParity"],
+                   ["ParityAgreement"], "ParityArtifact.lean.in")
+
+
 def scale(soro, source, artifact):
     return effects(soro, source, artifact, ["WasmFrames", "WasmScale"],
                    ["ScaleAgreement"], "ScaleArtifact.lean.in")
@@ -219,7 +224,7 @@ if __name__ == "__main__":
     parser.set_defaults(source="counter/counter")
     for flag, source in (("child", "deployer/contract"), ("events", "events/events"),
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
-                         ("math", "math/math"), ("pause", "pause/pause"),
+                         ("math", "math/math"), ("pause", "pause/pause"), ("parity", "alloc/alloc"),
                          ("owner", "upgrade/old_contract"), ("migration", "upgrade/new_contract"),
                          ("guarded", "increment_with_pause/increment_with_pause"),
                          ("word-dispatch", "cross_contract/contract_b"), ("indexed", "tallies/tallies"),

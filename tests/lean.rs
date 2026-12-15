@@ -240,6 +240,18 @@ fn guarded_increment_preserves_child_method() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn parity_composition_preserves_even_branch() {
+    reject_composition_change(
+        "examples/alloc/alloc.soro",
+        "lean/execution.py",
+        "--parity",
+        "count - 1",
+        "count - 2",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

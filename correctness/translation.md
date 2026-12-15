@@ -291,6 +291,19 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Nested numeric branches
+
+`python3 lean/execution.py --parity FILE.wasm` checks `alloc/alloc`.
+The numeric evaluator supports subtraction, division by a positive `u32`
+literal and equality branches that evaluate only the selected arm. For
+every `u32` input and frame budget of at least 67, the decoded machine
+returns the packed result or traps on multiplication overflow. The proof
+follows both calls to the shared multiplication helper on nonzero inputs.
+It shows that subtraction is reached only for a positive even input and
+that a failed computation leaves the original state intact. Neither outcome
+attempts a host effect. This import-free module requires no child or
+storage laws beyond the general VM and input assumptions.
+
 ### Guarded increments
 
 `python3 lean/execution.py --guarded FILE.wasm` checks both exports of
