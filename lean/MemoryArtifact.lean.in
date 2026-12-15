@@ -1,0 +1,16 @@
+namespace @FAMILY@Artifact
+open @FAMILY@Agreement
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedText.Entry := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmMemory.read name metadata wasm = some image := by decide +kernel
+def code := (WasmMemory.read name metadata wasm).getD ⟨[],0,[],[]⟩
+
+theorem composed (x : @INPUT@) (w : Nat) (tag : WasmMemory.accepts @LOGGING@ w) :
+    target code w x = source program x := by
+  rw [code,decoded]
+  exact transfer table x tag
+end @FAMILY@Artifact

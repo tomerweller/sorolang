@@ -5,6 +5,8 @@ examples/deep_contract_auth/c.soro
 examples/deployer/contract.soro
 examples/errors/errors.soro
 examples/events/events.soro
+examples/hello_world/hello_world.soro
+examples/logging/logging.soro
 examples/math/math.soro
 examples/ml_dsa_account/ml_dsa_account.soro
 examples/pause/pause.soro

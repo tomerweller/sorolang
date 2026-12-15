@@ -276,8 +276,65 @@ fn byte_table(ir: &Typed) -> Option<String> {
     ))
 }
 
+fn text_table(ir: &Typed) -> Option<String> {
+    use crate::ir::Op;
+    let [f] = ir.contract.functions.as_slice() else {
+        return None;
+    };
+    if !ir.contract.storage.is_empty() || !f.public || f.imported {
+        return None;
+    }
+    let [(param, ty)] = f.params.as_slice() else {
+        return None;
+    };
+    let [stmt] = f.body.as_slice() else {
+        return None;
+    };
+    let [call] = stmt.args.as_slice() else {
+        return None;
+    };
+    let term = |x: &Expr| {
+        if x.kind() != Kind::Value || !x.args.is_empty() {
+            return None;
+        }
+        if x.op == *param && x.ty().as_str() == ty {
+            return Some(format!("(.arg {})", quoted(param)));
+        }
+        if x.ty().as_str() != "String" {
+            return None;
+        }
+        let text = x.op.strip_prefix('"')?.strip_suffix('"')?;
+        Some(format!("(.literal {})", quoted(text)))
+    };
+    let (input, body) = match (
+        ty.as_str(),
+        f.output.as_str(),
+        stmt.op.as_str(),
+        call.kind(),
+    ) {
+        ("String", "Vec<String>", "return", Kind::Builtin(Op::Vec)) => {
+            let items = call.args.iter().map(term).collect::<Option<Vec<_>>>()?;
+            ("text", format!(".strings [{}]", items.join(",")))
+        }
+        ("Symbol", "void", "do" | "discard", Kind::Builtin(Op::Log)) => {
+            let [msg, value] = call.args.as_slice() else {
+                return None;
+            };
+            ("symbol", format!(".log {} {}", term(msg)?, term(value)?))
+        }
+        _ => return None,
+    };
+    Some(format!(
+        "(⟨{},{},{},.{input},{body}⟩ : CheckedText.Entry)",
+        quoted(&f.name),
+        f.view,
+        quoted(param)
+    ))
+}
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
         .or_else(|| byte_table(ir))
+        .or_else(|| text_table(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }

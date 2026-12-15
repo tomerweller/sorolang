@@ -585,6 +585,22 @@ not cover forged records, missing fields or extra map entries.
 
 ### Literal strings and diagnostics
 
+`python3 lean/execution.py --hello FILE.wasm` and `--logging` check
+the original Hello World and Logging modules. `CheckedText` evaluates
+string literals, named arguments, ordered string vectors and diagnostic
+requests directly from a checked entry table. Lean compares this table
+with the reviewed signature, body and literal, and checks the full memory
+image and metadata against the supplied bytes. `MemoryEntry.start` runs
+the decoded tag guard, then passes the resulting locals to the existing
+memory interpreter. The composed theorems equate the complete logical
+computations, including the diagnostic observation.
+
+The input word must represent the supplied logical string or symbol.
+The guard checks its tag, not the production object table. The model
+assumes successful host allocation, vector and string operations, and
+diagnostic recording. It models the one aligned symbol store used by
+Logging and does not establish general linear-memory correctness.
+
 The [memory interpreter](../lean/WasmMemory.lean) checks one exported
 function, one memory page, a single active data segment at offset zero
 and the exact environment and function metadata. It covers a two-element

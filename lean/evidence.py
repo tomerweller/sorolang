@@ -41,6 +41,10 @@ class Evidence:
 
 
 CLAIMS = {
+    "hello_world/hello_world": Evidence(execution.memory, "TextAgreement.execution",
+                                       "TextAgreement.agrees", "TextArtifact.composed"),
+    "logging/logging": Evidence(execution.memory, "LogAgreement.execution",
+                                "LogAgreement.agrees", "LogArtifact.composed"),
     "deep_contract_auth/b": Evidence(execution.dispatch, "WasmDispatch.agreement",
                                      "DispatchAgreement.agrees", "DispatchArtifact.composed", True),
     "deep_contract_auth/c": Evidence(execution.authorization, "WasmAuthRequests.agreement",

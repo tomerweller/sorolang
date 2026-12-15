@@ -169,6 +169,17 @@ fn dispatch_composition_rejects_changed_method_in_memory() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn memory_composition_rejects_changed_literals() {
+    for (source, flag) in [
+        ("examples/hello_world/hello_world.soro", "--hello"),
+        ("examples/logging/logging.soro", "--logging"),
+    ] {
+        reject_composition_change(source, "lean/execution.py", flag, "\"Hello", "\"Hallo");
+    }
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

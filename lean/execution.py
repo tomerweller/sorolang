@@ -148,6 +148,21 @@ def effects(soro, source, artifact, machines, agreement, bridge, evaluator="Chec
     return proof
 
 
+def memory(soro, source, artifact):
+    logging = source == Path("examples/logging/logging.soro")
+    family = "Log" if logging else "Text"
+    bridge = Path("lean/MemoryArtifact.lean.in").read_text()
+    return "\n".join([
+        "import Lean", subprocess.check_output([soro, "lean-host"], text=True),
+        *(library(n) for n in ("WasmTarget", "WasmDecode", "WasmExpr", "WasmMemory",
+                               "MemoryEntry", "CheckedText")),
+        shared(soro, source), library(family + "Agreement"),
+        bridge.replace("@FAMILY@", family).replace("@LOGGING@", str(logging).lower())
+              .replace("@INPUT@", "String" if logging else "Soro.Bytes")
+              .replace("@ARTIFACT@", str(list(artifact.read_bytes())))
+              .replace("@PROJECTION@", projection(soro, source))])
+
+
 def arithmetic(soro, source, artifact):
     # Only extend the certificate inside the private corpus workspace,
     # after check-translation has reconstructed it from this source.
@@ -173,7 +188,8 @@ if __name__ == "__main__":
     for flag, source in (("child", "deployer/contract"), ("events", "events/events"),
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
                          ("math", "math/math"), ("pause", "pause/pause"),
-                         ("auth", "deep_contract_auth/c"), ("dispatch", "deep_contract_auth/b")):
+                         ("auth", "deep_contract_auth/c"), ("dispatch", "deep_contract_auth/b"),
+                         ("hello", "hello_world/hello_world"), ("logging", "logging/logging")):
         programs.add_argument("--" + flag, action="store_const", dest="source",
                               const=source, help=f"check examples/{source}.soro")
     args = parser.parse_args()
