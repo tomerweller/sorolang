@@ -5,7 +5,8 @@ open WasmExpr (U pack)
 set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000
 def entry : RelationSource.Entry := @RELATION@
-theorem table : entry = RelationSource.reviewed @RESTRICT@ entry.index := by decide +kernel
+def expected := RelationSource.reviewed @RESTRICT@ entry.index entry.stepIndex entry.queries
+theorem table : entry = expected := by decide +kernel
 def image := RelationCode.decode entry.index wasm metadata
 theorem checked : image.any RelationCode.accepts = true := by decide +kernel
 def parts : R_CountryRelation → Kind × Int
@@ -33,7 +34,7 @@ theorem representation (r : R_CountryRelation) :
   | c_Individual v => cases v <;> rfl
   | c_Organization v => cases v <;> rfl
 def eval (r : R_CountryRelation) : SoroM Int :=
-  if entry = RelationSource.reviewed @RESTRICT@ entry.index then pure (parts r).2 else throw .decode
+  if entry = expected then pure (parts r).2 else throw .decode
 theorem agrees (r : R_CountryRelation) : eval r = f_ₘcountries_code r := by
   rw [eval,ite_eq_left table]
   cases r with

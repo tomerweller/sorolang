@@ -424,6 +424,18 @@ in the logical model. These laws describe successful reads, not a proof
 that a registry returns well-formed objects. This private result gives
 no public-hook coverage.
 
+`LookupView` checks the registry fold callback against its own private
+index and the indices of its three callees. The accumulator's mode is
+fixed by the module. Only the matching membership call is linked to a
+public query; dispatching the opposite marker is invalid. The proof
+executes the country decoder even when `found` is already true. In that
+case it needs no membership read or renewal law. Otherwise it invokes
+the decoded query without entering a new public scope. Rebuilding the
+accumulator inserts token, mode and result in that order. The host laws
+relate these map operations to the logical record, whose serialized
+fields are ordered by key. This proves one step for an arbitrary index,
+not the registry call or the enclosing loop.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

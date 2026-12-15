@@ -610,11 +610,17 @@ example (x : Nat) : ∃ i, image = some i ∧ RankFrames.Ends (execute i x) ∧
                         ('"Individual",["IndividualCountryRelation"]', '"Individual",["OrganizationCountryRelation"]'),
                         ('"value","person"', '"value","org"'),
                         (f'"value","{flag}","bool"', '"value","other","bool"'),
+                        ('"logic","||"', '"logic","&&"'),
+                        ('"field",".found"', '"field",".restrict"'),
+                        ('"field",".country"', '"field",".metadata"'),
+                        ('"@$countries_code"', '"@other"'),
+                        ('"@Lookup","Lookup",3', '"@Lookup","Lookup",2'),
+                        ('"metadata","Val"', '"metadata","Symbol"'),
                     ]:
                         wrong = relation.replace(old, new, 1)
                         self.assertNotEqual(wrong, relation)
                         check(f"""import RelationSource
-example : {wrong} ≠ RelationSource.reviewed {flag} 24 := by decide +kernel
+example : {wrong} ≠ RelationSource.reviewed {flag} 24 25 (16,17) := by decide +kernel
 """)
                     check(f"""import RelationSource
 set_option maxRecDepth 65536
@@ -624,6 +630,14 @@ def sibling := decode 25 {list(registry_bytes)} {list(views.metadata(registry_by
 example : sibling.isSome = true := by decide +kernel
 example : sibling.any accepts = false := by decide +kernel
 """)
+                    # Decode country first, then short-circuit on found. Both
+                    # predicates and the rebuilt accumulator must stay linked.
+                    caller = bytes.fromhex("20 03 10 30 21 04 20 00 42 8e d2 b3 9d bd 05")
+                    for pos, new in [(1, 0), (3, 39), (7, 1), (9, 143), (20, 2), (32, 0),
+                                     (37, 143), (51, 2), (90, 3), (92, 40), (124, 41),
+                                     (133, 231), (142, 231), (168, 143), (206, 211), (212, 4)]:
+                        reject_image(registry_bytes, caller, pos, new, "true", "LookupFrames",
+                                     f"{flag} 24 25 (16,17)", module="LookupImage")
                     field = "restricted" if restricted else "allowed"
                     symbol = field.title() + "Country"
                     probe = bytes.fromhex("20 01 a7 41 04 47 04 40 00 0b 42 84 80 80 80 " +

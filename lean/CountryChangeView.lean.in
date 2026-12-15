@@ -1,6 +1,7 @@
 namespace @VIEW@
 open Soro @MODEL@ CountryChange WasmExecution
 open WasmExpr (pack U)
+open CountryView (probe probe_eq)
 open AdminView (wasm metadata)
 open RevokeView (Readers calls)
 set_option maxRecDepth 65536
@@ -56,23 +57,6 @@ theorem agrees (a : Address) (ns : @TYPE@) (x : Address) (pre : State)
     rw [f_ₘcountries_@OP@,fold]; simp
   rw [← body]
   simp [entry_@FN@,f_@FN@,enter,values,items@FIT@]
-def probe (p : CheckedRole.Host SoroM) (w b : Nat) : SoroM Nat :=
-  match CountryRead.decode mode.restricted wasm metadata with
-  | none => p.invalid
-  | some i => play (CheckedRole.dispatch RankFrames.triple p i.helper)
-      (CountryRead.trace i w b) (.probe,CountImage.initial i)
-theorem probe_eq (p : CheckedRole.Host SoroM) (a : Address) (w : Nat) (y : U)
-    (law : ∃ sym vec, CountryRead.Laws (CountryView.source a y.val) p CountryView.text w (pack y.val) sym vec) :
-    probe p w (pack y.val) = (do return (← CountryView.body a y.val).toNat) := by
-  obtain ⟨_,_,c⟩ := law
-  have ok : (CountryRead.decode mode.restricted wasm metadata).any
-      (CountryRead.accepts CountryView.text) = true := CountryView.image
-  cases dec : CountryRead.decode mode.restricted wasm metadata with
-  | none => simp [dec] at ok
-  | some i =>
-    rw [dec,Option.any_some] at ok
-    obtain ⟨ready,eq⟩ := CountryRead.sound ok w _ c.tag (CountryView.tag y)
-    simp only [probe,dec,eq,CountryRead.agreement c ready,CountryView.body,CountryView.table,↓reduceIte]
 def run (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM) (d : Readers)
     (a : Address) (ns : @TYPE@) (x : Address) (w @V@ z : Nat) : SoroM Nat := do
   enter a ns x

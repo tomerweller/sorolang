@@ -1,0 +1,76 @@
+namespace LookupView
+open Soro @MODEL@ LookupFrames WasmExecution
+open AdminView (wasm metadata)
+open WasmExpr (pack U)
+open RelationView (entry parts)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def image := decode @RESTRICT@ entry.index entry.stepIndex entry.queries wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def state (a : Address) (b : Bool) : R_Lookup := ⟨a,@RESTRICT@,b⟩
+theorem fields (a : Address) (b : Bool) : (state a b).toVal =
+    .dict [(.text "Symbol" "found",.boolean b),(.text "Symbol" "restrict",.boolean @RESTRICT@),
+      (.text "Symbol" "token",.text "Address" a)] := rfl
+def nextFound (a : Address) (b : Bool) (d : R_CountryData) : SoroM Bool :=
+  if b then pure true else CountryView.body a (parts d.f_country).2
+def eval (a : Address) (b : Bool) (d : R_CountryData) : SoroM R_Lookup := do
+  if entry = RelationView.expected then
+    let n ← RelationView.eval d.f_country
+    let hit ← if b then pure true else CountryView.body a n
+    return state a hit
+  else throw .decode
+theorem agrees (a : Address) (b : Bool) (d : R_CountryData) (j : Int) :
+    eval a b d = f_ₘcountries_lookup (state a b) d j := by
+  cases b <;> simp [eval,RelationView.table,RelationView.agrees,f_ₘcountries_lookup,
+    state,chooseM,CountryView.local_eq]
+theorem preserves (a : Address) (b : Bool) (d : R_CountryData) (j : Int) :
+    f_ₘcountries_lookup (state a b) d j = (do return state a (← nextFound a b d)) := by
+  rw [← agrees]
+  cases b <;> simp [eval,RelationView.table,RelationView.eval,nextFound]
+theorem finishes (a x j : Nat) :
+    ∃ i, image = some i ∧ RankFrames.Ends (execute i a x j) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨i,rfl,LookupFrames.finishes ok a x j⟩
+def run (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM) (a x j : Nat) : SoroM Nat :=
+  match image with
+  | none => h.invalid
+  | some i =>
+    play (RemovalRuntime.layer h (dispatch h @RESTRICT@ (RelationView.run h) (CountryView.probe p)))
+      (execute i a x j) .ready
+structure EntryLaws (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM) (o : Objects)
+    (a : Address) (b : Bool) (x v : Nat) (d : R_CountryData) : Prop where
+  field : h.call RenounceFrames.lookup [x,country] .ready = pure (v,.ready)
+  tag : v &&& 255 = 75
+  relation : RelationView.Represents h v d.f_country
+  read : b = false → ∃ sym vec, CountryRead.Laws (CountryView.source a (parts d.f_country).2)
+    p CountryView.text o.tokenWord (pack (parts d.f_country).2.toNat) sym vec
+theorem step (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM) (o : Objects)
+    (a : Address) (b : Bool) (x v j : Nat) (d : R_CountryData)
+    (maps : MapLaws h o @RESTRICT@) (c : EntryLaws h p o a b x v d) :
+    run h p (o.state b) x j = (do return o.state (← nextFound a b d)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have codeEq := RelationView.composed h v d.f_country c.relation
+    rw [← RelationView.agrees,RelationView.eval,ite_eq_left RelationView.table,pure_bind] at codeEq
+    rw [run,dec]
+    apply agreement ok maps j c.field c.tag codeEq (source := CountryView.body a (parts d.f_country).2)
+    intro miss
+    obtain ⟨n,fit,_⟩ := c.relation
+    have law := c.read miss
+    rw [fit,Int.toNat_natCast] at law ⊢
+    exact CountryView.probe_eq p a o.tokenWord n law
+theorem composed (h : RemovalRuntime.Host SoroM) (p : CheckedRole.Host SoroM) (o : Objects)
+    (a : Address) (b : Bool) (x v : Nat) (j : U) (d : R_CountryData)
+    (maps : MapLaws h o @RESTRICT@) (c : EntryLaws h p o a b x v d) :
+    run h p (o.state b) x (pack j.val) =
+      (do return o.state (← f_ₘcountries_lookup (state a b) d j.val).f_found) := by
+  rw [step h p o a b x v _ d maps c,preserves]
+  simp [state]
+end LookupView

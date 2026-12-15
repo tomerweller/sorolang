@@ -323,11 +323,34 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             .iter()
             .enumerate()
             .find(|(_, g)| g.name == "$countries_code")?;
-        if helper.public || !helper.view || helper.output != "u32" {
+        let (step_index, step) = ir
+            .contract
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "$countries_lookup")?;
+        if helper.public
+            || !helper.view
+            || helper.output != "u32"
+            || step.public
+            || step.view
+            || step.output != "Lookup"
+        {
             return None;
         }
+        let query = |name: &str| {
+            ir.contract.functions.iter().position(|g| {
+                !g.view
+                    && g.output == "bool"
+                    && if g.public {
+                        g.name == name
+                    } else {
+                        g.name == format!("$countries_{name}")
+                    }
+            })
+        };
         return Some(format!(
-            "(⟨({},{},{}),{index},({},{},{}),[{}],[{}],[{}]⟩ : RelationSource.Entry)",
+            "(⟨({},{},{}),{index},({},{},{}),[{}],[{}],[{}],{step_index},({},{},{}),{},{},({}, {})⟩ : RelationSource.Entry)",
             quoted(&f.name),
             pairs(&f.params),
             body(&f.body)?,
@@ -336,7 +359,14 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             body(&helper.body)?,
             variants(ir, "CountryRelation")?,
             variants(ir, "IndividualCountryRelation")?,
-            variants(ir, "OrganizationCountryRelation")?
+            variants(ir, "OrganizationCountryRelation")?,
+            quoted(&step.name),
+            pairs(&step.params),
+            body(&step.body)?,
+            pairs(ir.contract.records.get("Lookup")?),
+            pairs(ir.contract.records.get("CountryData")?),
+            query("is_country_allowed")?,
+            query("is_country_restricted")?
         ));
     }
     if matches!(f.name.as_str(), "on_created" | "on_destroyed")
