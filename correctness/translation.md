@@ -336,6 +336,18 @@ to overflow after typed count decoding; authorization retains its own traps.
 These selected-export proofs do not validate unrelated exports or derive
 the complete module metadata from checked IR.
 
+### Versioned score writes
+
+The three-argument `set_score` proof checks the address and both unsigned
+words, the persistent storage declarations, and the two field names and
+types. The decoded program writes version 2 before constructing the score.
+It inserts `points` before `level`; the host map represents those fields
+in canonical key order. `ScoreWrite.Laws` relates the two writes separately
+to the model, so a failing second write preserves the attempted first write.
+The proof executes the decoded pair helper for each key and checks its
+scratch area against the `ScoreVersion` literal. `ScoreView.through` omits
+entry initialization for internal calls from a migration.
+
 ### Manager-authorized upgrades
 
 When the checked public directory also includes `upgrade`, the shared

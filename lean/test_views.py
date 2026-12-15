@@ -284,6 +284,19 @@ example : candidate.any {image}.accepts = false := by decide +kernel
             check(f"""import ManagerUpgrade
 example : {wrong_role} ≠ ManagerUpgrade.reviewed := by decide +kernel
 """)
+            version_write = bytes([16, 50, 66, 132, 128, 128, 128, 32, 66, 1, 16, 1, 26])
+            points_put = bytes([142, 240, 249, 217, 203, 174, 3, 32, 1, 16, 3,
+                                66, 142, 226, 234, 221, 154, 6, 32, 2])
+            for needle, pos, new in [(version_write, 7, 16), (version_write, 9, 2),
+                                     (points_put, 1, 241), (points_put, 8, 2)]:
+                reject_image(upgrade, needle, pos, new, "true", "ScoreWrite")
+            setter = subprocess.check_output(
+                [soro, "emit-lean", upgrade_source, "--checked-export", "set_score"], text=True)
+            wrong_version = setter.replace('"value","2","u32"', '"value","1","u32"')
+            self.assertNotEqual(setter, wrong_version)
+            check(f"""import ScoreWrite
+example : {wrong_version} ≠ ScoreWrite.reviewed := by decide +kernel
+""")
 
             for needle, pos, new, decoded in [
                 (bytes([16, 68, 26, 32, 0, 32, 1, 32, 2, 16, 71]), 4, 2, "true"),

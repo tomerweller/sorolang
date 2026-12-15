@@ -1,0 +1,76 @@
+namespace ScoreView
+open Soro @MODEL@ ScoreWrite
+open AdminView (wasm metadata)
+open WasmExpr (pack U)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+
+def entry : Entry := @SCORE@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (decode wasm metadata).any accepts = true := by decide +kernel
+theorem fields (p l : Int) : (R_Score.mk p l).toVal =
+    .dict [(.text "Symbol" "level",.number "u32" l),(.text "Symbol" "points",.number "u32" p)] := rfl
+
+def enter (a : Address) (p l : U) : SoroM Unit :=
+  modify fun s => {s with
+    entry := "set_score",
+    scope := [.text "Address" a,.number "u32" p.val,.number "u32" l.val],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def version (a : Address) : SoroM Unit := do
+  storageWrite (Location.mk 1 "ScoreVersion" [.text "Address" a]) (some (.number "u32" 2))
+  modify fun s => {s with s_versions := fun k => if k == a then some 2 else s.s_versions k}
+def score (a : Address) (p l : U) : SoroM Unit := do
+  let r := R_Score.mk p.val l.val
+  storageWrite (Location.mk 1 "Score" [.text "Address" a]) (some r.toVal)
+  modify fun s => {s with s_scores := fun k => if k == a then some r else s.s_scores k}
+
+theorem valid (n : U) : inRange 32 false n.val = true := by simp [inRange]; omega
+theorem tag (n : U) : pack n.val % 2^32 = 4 := by unfold pack; omega
+def eval (a : Address) (p l : U) : SoroM Unit := do
+  if entry = reviewed then
+    version a
+    score a p l
+  else throw .decode
+theorem nested (a : Address) (p l : U) : eval a p l = f_set_score a p.val l.val := by
+  simp [eval,table,version,score,f_set_score]
+theorem agrees (a : Address) (p l : U) :
+    (do enter a p l; eval a p l) = entry_set_score a p.val l.val := by
+  simp [entry_set_score,valid,enter,nested]
+
+def run (h : RemovalRuntime.Host SoroM) (g : RemovalRuntime.Calls SoroM)
+    (o : Words) (p l : U) : SoroM Nat :=
+  match decode wasm metadata with
+  | none => h.invalid
+  | some i => execute i h g o.user (pack p.val) (pack l.val)
+
+theorem through (h : RemovalRuntime.Host SoroM) (g : RemovalRuntime.Calls SoroM)
+    (o : Words) (a : Address) (p l : U)
+    (laws : ∀ i, decode wasm metadata = some i →
+      Laws h g o i.ptr (pack p.val) (pack l.val) (version a) (score a p l)) :
+    run h g o p l = (do eval a p l; pure 2) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,agreement ok (laws i dec) (tag p) (tag l),eval,table,↓reduceIte,bind_assoc]
+
+theorem composed (h : RemovalRuntime.Host SoroM) (g : RemovalRuntime.Calls SoroM)
+    (o : Words) (a : Address) (p l : U)
+    (laws : ∀ i, decode wasm metadata = some i →
+      Laws h g o i.ptr (pack p.val) (pack l.val) (version a) (score a p l)) :
+    (do enter a p l; run h g o p l) =
+      (do entry_set_score a p.val l.val; pure (2 : Nat)) := by
+  rw [through h g o a p l laws,← bind_assoc,agrees]
+
+theorem finishes (a : Nat) (p l : U) (ha : a &&& 255 = 77) :
+    ∃ i, decode wasm metadata = some i ∧ CheckedRole.Valid i.helper ∧
+      RankFrames.Ends (frame i a (pack p.val) (pack l.val)) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨valid,eq⟩ := sound ok _ _ _ ha (tag p) (tag l)
+    exact ⟨i,rfl,valid,eq.symm ▸ ends _ _ _ _⟩
+end ScoreView

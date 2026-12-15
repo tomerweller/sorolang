@@ -68,6 +68,34 @@ pub(super) fn upgrade(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
     ))
 }
 
+pub(super) fn score(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
+    if f.name != "set_score" || f.view || f.output != "void" {
+        return None;
+    }
+    let slot = |name: &str| {
+        let cell = ir.contract.storage.get(name)?;
+        if cell.indices != ["Address"] {
+            return None;
+        }
+        Some(format!(
+            "({},{},{},{})",
+            quoted(name),
+            cell.class,
+            quoted(&cell.key),
+            quoted(&cell.ty)
+        ))
+    };
+    Some(format!(
+        "(⟨({},{},{}),{},{},{}⟩ : ScoreWrite.Entry)",
+        quoted(&f.name),
+        pairs(&f.params),
+        body(&f.body)?,
+        slot("versions")?,
+        slot("scores")?,
+        pairs(ir.contract.records.get("Score")?)
+    ))
+}
+
 pub(super) fn accept(ir: &Typed, name: &str, stmts: &[Stmt]) -> Option<String> {
     let c = &ir.contract;
     let admin = c.storage.get("$roles_chief")?;

@@ -1471,6 +1471,7 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         .or_else(authorized)
         .or_else(|| transfer::membership(ir, name))
         .or_else(|| transfer::upgrade(ir, f))
+        .or_else(|| transfer::score(ir, f))
         .or_else(|| {
             if name != "accept_admin_transfer"
                 || f.view

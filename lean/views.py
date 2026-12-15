@@ -79,6 +79,8 @@ def selected(checked):
     entries = EXPORTS.copy()
     if any(name == "upgrade" for name, _, _ in checked["exports"]):
         entries["upgrade"] = ("ManagerView", "@UPGRADE@")
+    if any(name == "set_score" and arity == 3 for name, _, arity in checked["exports"]):
+        entries["set_score"] = ("ScoreView", "@SCORE@")
     return entries
 
 
@@ -114,14 +116,15 @@ def admin(soro, source, artifact, checked):
         " OnlyAdmin.transferCaller OnlyAdmin.transferTTL",
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
-        + (" ManagerView.error ManagerView.table" if "upgrade" in exports else ""),
+        + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
+        + (" ScoreView.table ScoreView.fields ScoreView.nested" if "set_score" in exports else ""),
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
                       "import SetterImage", "import RenounceImage", "import CheckedTransfer",
                       "import CheckedAccept", "import GrantAgreement", "import ManagerUpgrade",
-                      "import SoroHost", model, *bodies, audit])
+                      "import ScoreWrite", "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -139,7 +142,7 @@ def prepare(soro, root):
                  "RemovalEffects", "RemovalMove", "RemovalErase", "RemovalFrames", "RemovalCallers",
                  "RemovalImage", "CheckedRemoval", "RemovalRuntime", "RemovalAgreement", "RemovalGate",
                  "GrantFrames", "GrantAppend", "GrantImage", "CheckedGrant", "GrantRuntime", "GrantAgreement",
-                 "ManagerUpgrade"):
+                 "ManagerUpgrade", "ScoreWrite"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())
