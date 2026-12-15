@@ -276,8 +276,18 @@ pub(super) fn seeds(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
         ))
     };
     let index = c.functions.iter().position(|g| g.name == init.name)?;
+    let companion = match f.body.len() {
+        1 => "none".to_owned(),
+        2 => {
+            let name = ["$binder___constructor", "$countries___constructor"]
+                .into_iter()
+                .find(|name| c.functions.iter().any(|g| g.name == *name))?;
+            format!("some {}", helper(name, "void")?)
+        }
+        _ => return None,
+    };
     Some(format!(
-        "(⟨{entry},{index},{},{},{}⟩ : ManagerSeeds.Entry)",
+        "(⟨{entry},{index},{},{},{},{companion}⟩ : ManagerSeeds.Entry)",
         helper("$roles_seed_account", "Vec<Symbol>")?,
         helper("$roles_seed_role", "Address")?,
         c.errors.get("AdminNotSet")?

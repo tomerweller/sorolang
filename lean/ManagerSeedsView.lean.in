@@ -12,10 +12,11 @@ def entry : Entry := @MANAGERSEEDS@
 def idx := entry.index
 def first := entry.account.1
 def second := entry.seed.1
-theorem table : entry = reviewed idx first second := by decide +kernel
+def extra := order entry
+theorem table : entry = reviewed idx first second extra := by decide +kernel
 theorem code : errorCode .err_AdminAlreadySet = 2006 ∧ errorCode .err_AdminNotSet = 2001 := by
   exact ⟨rfl,rfl⟩
-def image := decode idx first second wasm metadata
+def image := decode idx first second wasm metadata extra
 theorem verified : image.any accepts = true := by decide +kernel
 
 def enter (a m : Address) : SoroM Unit := modify fun s => {s with
@@ -33,7 +34,7 @@ def source (o : Objects) (a m : Address) : Source SoroM where
   grant := CheckedGrant.grant (localized o) (GrantView.localEffects o) m "manager"
 def action (o : Objects) (a m : Address) : SoroM Unit := do
   enter a m
-  if entry = reviewed idx first second then eval (source o a m) else throw .decode
+  if entry = reviewed idx first second extra then eval (source o a m) else throw .decode
 structure Bounds (o : Objects) (a m : Address) (pre : State) : Prop where
   account : o.account m = m
   manager : o.role "manager" = "manager"
@@ -49,7 +50,7 @@ def model (a m : Address) : SoroM Unit := do
     f_ₘroles_grant m "manager" who
 theorem original (a m : Address) : model a m = entry___constructor a m := by
   simp [model,enter,save,RevokeView.source,entry___constructor,f___constructor,
-    f_ₘroles___constructor,foldM,f_ₘroles_seed_account,f_ₘroles_seed_role]
+    f_ₘroles___constructor,foldM,f_ₘroles_seed_account,f_ₘroles_seed_role@COMPANION@]
   apply congrArg (Bind.bind _)
   funext _
   apply congrArg (Bind.bind _)

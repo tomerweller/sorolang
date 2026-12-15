@@ -91,8 +91,8 @@ def selected(checked):
             entries["on_created"] = ("CreatedView", "@HOOK@")
         if "on_created" in entries or public & {"is_country_allowed", "is_country_restricted"}:
             entries["on_destroyed"] = ("DestroyedView", "@HOOK@")
-    if ("is_authorized" in entries or public & {"register_key", "get_trusted_issuer_claim_topics"} or
-            "get_compliance_address" in entries and not public & {"is_country_allowed", "is_country_restricted"}):
+    if ("is_authorized" in entries or "get_compliance_address" in entries or
+            public & {"register_key", "get_trusted_issuer_claim_topics", "linked_tokens"}):
         entries["__constructor"] = ("ManagerSeedsView", "@MANAGERSEEDS@")
     if any(name == "upgrade" for name, _, _ in checked["exports"]):
         entries["upgrade"] = ("ManagerView", "@UPGRADE@")
@@ -129,6 +129,10 @@ def admin(soro, source, artifact, checked):
         else:
             template = Path(f"lean/{view}.lean.in").read_text()
         template = template.replace("@MODEL@", namespace)
+        if view == "ManagerSeedsView":
+            companion = next((f",f_ₘ{module}___constructor" for module in ("binder", "countries")
+                              if f'"${module}___constructor"' in entries[name]), "")
+            template = template.replace("@COMPANION@", companion)
         if name == "set_role_admin":
             bodies.append(only_admin(model, namespace, entries))
         if marker:

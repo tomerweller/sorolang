@@ -19,8 +19,12 @@ structure Entry where
   account : Nat × CheckedRemoval.Function
   seed : Nat × CheckedRemoval.Function
   error : Nat
+  companion : Option (Nat × CheckedRemoval.Function)
   deriving DecidableEq
-def reviewed (idx j k : Nat) : Entry :=
+abbrev Extra := Option (Bool × Nat)
+def order (e : Entry) : Extra :=
+  e.companion.map fun (n,name,_,_) => (name == "$binder___constructor",n)
+def reviewed (idx j k : Nat) (extra : Extra := none) : Entry :=
   let a := ("value","account","Address",0)
   let rs := ("value","roles","Vec<Symbol>",0)
   let main : CheckedRemoval.Function :=
@@ -29,14 +33,22 @@ def reviewed (idx j k : Nat) : Entry :=
       ("builtin","@vec","Vec<Address>",1),("value","manager","Address",0),
       ("builtin","@vec","Vec<Symbol>",1),("value","'manager'","Symbol",0),
       ("builtin","@empty_vec","Vec<Address>",0)])
-  ⟨{RoleSeeds.reviewed with main},idx,
+  let aux : Option (Nat × CheckedRemoval.Function) := extra.map fun (pre,n) =>
+    (n,if pre then "$binder___constructor" else "$countries___constructor",[],[])
+  let body := match extra with
+    | none => main.2.2
+    | some (true,_) => [("stmt","do","",1),("call","@$binder___constructor","void",0)] ++ main.2.2
+    | some (false,_) => main.2.2 ++ [("stmt","do","",1),("call","@$countries___constructor","void",0)]
+  ⟨{RoleSeeds.reviewed with main := (main.1,main.2.1,body)},idx,
     (j,"$roles_seed_account",[("roles","Vec<Symbol>"),("account","Address"),("i","u32")],
       [("stmt","discard","",1),("builtin","@fold","Address",3),rs,a,
        ("call","$roles_seed_role","Address",0),("stmt","return","",1),rs]),
     (k,"$roles_seed_role",[("account","Address"),("role","Symbol"),("i","u32")],
       [("stmt","do","",1),("call","@$roles_grant","void",3),a,("value","role","Symbol",0),
        ("require","AdminNotSet","Address",1),("read","$roles_chief","Option<Address>",0),
-       ("stmt","return","",1),a]),2001⟩
+       ("stmt","return","",1),a]),2001,aux⟩
+
+def marker : Import := ([],[27],0)
 
 structure Image where
   shared : GrantImage.Image
@@ -50,7 +62,9 @@ structure Image where
   second : Nat
   skip : Nat
   get : Nat
-def decode (idx j k : Nat) (bs md : Bytes) : Option Image := do
+  extra : Extra
+  companion : Body
+def decode (idx j k : Nat) (bs md : Bytes) (extra : Extra := none) : Option Image := do
   let dir ← ExportSlice.directory md bs
   let shared ← GrantImage.decode bs md
   let n := dir.imports.length
@@ -64,12 +78,23 @@ def decode (idx j k : Nat) (bs md : Bytes) : Option Image := do
   let seed ← lookup (n+k) 3
   let skip ← RemovalImage.atCall init 89
   let slots := ((shared.shared.slots.set (n+idx) RoleSeeds.marker).set (n+j) accountStep).set (n+k) roleStep
-  return ⟨shared,slots,main,init,inner,seed,n+idx,n+j,n+k,skip,dir.imports.idxOf itemFn⟩
+  let extra := extra.map fun (pre,t) => (pre,n+t)
+  let (slots,aux) ← match extra with
+    | none => pure (slots,(0,[]))
+    | some (_,t) => do pure (slots.set t marker,← lookup t 0)
+  return ⟨shared,slots,main,init,inner,seed,n+idx,n+j,n+k,skip,dir.imports.idxOf itemFn,extra,aux⟩
 
-def mainOps (p : RemovalEffects.Links) (j : Nat) :=
-  RemovalCallers.addr 0 ++ (RemovalCallers.addr 1 ++
-    [(32,0),(16,p.newVec),(32,1),(16,p.append),(16,p.newVec),(66,role),
-     (16,p.append),(16,p.newVec),(16,j),(26,0),(66,2)])
+def coreOps (p : RemovalEffects.Links) (j : Nat) (tail : Ops) : Ops :=
+  [(32,0),(16,p.newVec),(32,1),(16,p.append),(16,p.newVec),(66,role),
+   (16,p.append),(16,p.newVec),(16,j),(26,0)] ++ tail
+def mainOps (p : RemovalEffects.Links) (j : Nat) (extra : Extra) :=
+  RemovalCallers.addr 0 ++ (RemovalCallers.addr 1 ++ match extra with
+    | none => coreOps p j [(66,2)]
+    | some (true,t) => (16,t)::(26,0)::coreOps p j [(66,2)]
+    | some (false,t) => coreOps p j [(16,t),(26,0),(66,2)])
+def linked (i : Image) := match i.extra with
+  | none => true
+  | some (_,t) => i.slots[t]? == some marker && i.companion == (0,[(66,2),(11,0)])
 def saveOps (p : RemovalEffects.Links) : Ops :=
   [(16,p.newVec),(66,key),(16,p.append),(32,0),(66,2),(16,p.put),(26,0)]
 def initOps (p : RemovalEffects.Links) (tail : Ops) : Ops :=
@@ -87,30 +112,38 @@ def accepts (i : Image) :=
   i.slots[i.index]? == some RoleSeeds.marker && i.slots[i.first]? == some accountStep &&
   i.slots[i.second]? == some roleStep && i.slots[q.entry]? == some GrantFrames.grant &&
   i.slots[q.len]? == some lengthFn && i.slots[i.get]? == some itemFn &&
-  i.main == (0,mainOps p i.index ++ [(11,0)]) &&
+  linked i && i.main == (0,mainOps p i.index i.extra ++ [(11,0)]) &&
   i.init == (11,initOps p (accounts q.len i.get i.first i.skip) ++ [(11,0)]) &&
   i.inner == (6,roles q.len i.get i.second ++ [(11,0)]) &&
   i.seed == (2,seedOps p q.entry ++ [(11,0)])
 
-def straight (i : Image) (b : Body) (args : List Nat) : Trace := Id.run do
+def straight (i : Image) (b : Body) (args : List Nat) (fuel : Nat := 33) : Trace := Id.run do
   let (11,0)::rev := b.2.reverse | return .invalid
-  return run i.slots 33 rev.reverse [] (localArgs args)
+  return run i.slots fuel rev.reverse [] (localArgs args)
 def loops (i : Image) (b : Body) (fuel : Nat) (args : List Nat) : Trace := Id.run do
   let (11,0)::rev := b.2.reverse | return .invalid
   return frames (module i.slots) fuel [] rev.reverse [] (localArgs args)
-def caller (a m : Nat) := Trace.request vector [] fun e => .request push [e,m] fun xs =>
+def resolve (aux : Trace) : Trace → Trace
+  | .request fn args k =>
+    if fn = marker then aux.continueWith k
+    else .request fn args fun w => resolve aux (k w)
+  | t => t
+def invokeMain (i : Image) (a m : Nat) :=
+  resolve (straight i i.companion []) (straight i i.main [a,m]
+    (if i.extra.any Prod.fst then 35 else 33))
+def caller (a m : Nat) (endTrace : Trace := .result 2) := Trace.request vector [] fun e => .request push [e,m] fun xs =>
   .request vector [] fun v => .request push [v,role] fun rs => .request vector [] fun z =>
-    .request RoleSeeds.marker [a,xs,rs,z] fun _ => .result 2
+    .request RoleSeeds.marker [a,xs,rs,z] fun _ => endTrace
 def seedTrace (m r : Nat) := AcceptFrames.chief fun k => .request hasKey [k,2] fun b =>
   if b%2^32 = 0 then TransferBranches.abort 2001 else .request fetch [k,2] fun w =>
     if w &&& 255 = 77 then .request GrantFrames.grant [m,r,w] fun _ => .result m else .trap
 
 variable {is : List Import} {p : RemovalEffects.Links} {j : Nat}
-theorem main_run (h : RemovalEffects.Linked is p) (link : is[j]? = some RoleSeeds.marker)
-    (l : Locals) (ha : l 0 &&& 255 = 77) (hm : l 1 &&& 255 = 77) :
-    run is 33 (mainOps p j) [] l = caller (l 0) (l 1) := by
-  rw [mainOps,RemovalCallers.addr_run _ 26 0 l _ ha,RemovalCallers.addr_run _ 20 1 l _ hm,
-    RankFrames.load is 20,caller]
+theorem core_run (h : RemovalEffects.Linked is p) (link : is[j]? = some RoleSeeds.marker)
+    (l : Locals) (tail : Ops) :
+    run is 21 (coreOps p j tail) [] l = caller (l 0) (l 1) (run is 11 tail [] l) := by
+  simp only [coreOps,List.cons_append,List.nil_append]
+  rw [RankFrames.load is 20,caller]
   refine Eq.trans (SetterFrames.keep h.base.base.1 19 _ [] [l 0] l rfl) ?_
   apply congrArg (Trace.request _ _)
   funext e
@@ -128,7 +161,10 @@ theorem main_run (h : RemovalEffects.Linked is p) (link : is[j]? = some RoleSeed
   refine Eq.trans (SetterFrames.keep h.base.base.1 13 _ [] [rs,xs,l 0] l rfl) ?_
   apply congrArg (Trace.request _ _)
   funext z
-  exact CheckedView.call link 12 [(26,0),(66,2)] [z,rs,xs,l 0] l rfl
+  rw [CheckedView.call link 12 _ _ _ rfl]
+  apply congrArg (Trace.request _ _)
+  funext w
+  exact (show ∀ f, run is (f+1) ((26,0)::tail) [w] l = run is f tail [] l from fun _ => rfl) 11
 theorem probeArgs (is : List Import) (f k : Nat) (tail : Ops) (l : Locals) :
     run is (f+2) ((34,3)::(66,2)::tail) [k,l 1,l 0] l =
       run is f tail [2,k,l 1,l 0] (update l 3 k) := rfl
@@ -236,9 +272,43 @@ theorem init_run (h : RemovalEffects.Linked is p) (l : Locals) (tail : Ops) :
   · exact save_run h t tail
   · refine Eq.trans (call h.base.abort 66 [] ((0,0)::save) [errorWord 2006] [] t rfl) ?_
     rfl
+theorem main_run (i : Image) (h : RemovalEffects.Linked i.slots p)
+    (link : i.slots[i.index]? = some RoleSeeds.marker) (aux : linked i = true)
+    (main : i.main = (0,mainOps p i.index i.extra ++ [(11,0)]))
+    (a m : Nat) (ha : a &&& 255 = 77) (hm : m &&& 255 = 77) :
+    invokeMain i a m = caller a m := by
+  let l := localArgs [a,m]
+  have ta : l 0 &&& 255 = 77 := ha
+  have tm : l 1 &&& 255 = 77 := hm
+  unfold invokeMain
+  cases ex : i.extra with
+  | none =>
+    simp only [ex,mainOps,Option.any_none,Bool.false_eq_true,↓reduceIte] at main ⊢
+    simp [straight,main]
+    rw [RemovalCallers.addr_run _ 26 0 l _ ta,RemovalCallers.addr_run _ 20 1 l _ tm,
+      core_run h link]
+    rfl
+  | some pair =>
+    obtain ⟨pre,t⟩ := pair
+    simp only [linked,ex,Bool.and_eq_true,beq_iff_eq] at aux
+    cases pre with
+    | false =>
+      simp [straight,main,ex,aux.2]
+      rw [mainOps,RemovalCallers.addr_run _ 26 0 l _ ta,RemovalCallers.addr_run _ 20 1 l _ tm,
+        core_run h link,CheckedView.call aux.1 10 _ _ _ rfl]
+      rfl
+    | true =>
+      simp [straight,main,ex,aux.2]
+      rw [mainOps,RemovalCallers.addr_run _ 28 0 l _ ta,RemovalCallers.addr_run _ 22 1 l _ tm]
+      refine Eq.trans (congrArg (resolve _) (CheckedView.call aux.1 22
+        ((26,0)::coreOps p i.index [(66,2)]) [] l rfl)) ?_
+      change run i.slots 21 (coreOps p i.index [(66,2)]) [] l = _
+      rw [core_run h link]
+      rfl
+
 structure Runs (i : Image) : Prop where
   main : ∀ a m, a &&& 255 = 77 → m &&& 255 = 77 →
-    straight i i.main [a,m] = caller a m
+    invokeMain i a m = caller a m
   init : ∀ a xs rs z, loops i i.init 77 [a,xs,rs,z] =
     AcceptFrames.chief fun k => .request hasKey [k,2] fun b =>
       if b = 0 then store a (frames (module i.slots) 61 []
@@ -254,12 +324,10 @@ structure Runs (i : Image) : Prop where
   grant : GrantImage.accepts i.shared = true
 theorem sound {i : Image} (ok : accepts i = true) : Runs i := by
   simp only [accepts,Bool.and_eq_true,beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨grant,links⟩,index⟩,first⟩,second⟩,entry⟩,len⟩,get⟩,main⟩,init⟩,inner⟩,seed⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨grant,links⟩,index⟩,first⟩,second⟩,entry⟩,len⟩,get⟩,aux⟩,main⟩,init⟩,inner⟩,seed⟩ := ok
   have h := (RemovalImage.links links).1
   refine ⟨?_,?_,?_,?_,?_,grant⟩
-  · intro a m ha hm
-    simp [straight,main]
-    exact main_run h index (localArgs [a,m]) ha hm
+  · exact main_run i h index aux main
   · intro a xs rs z
     simp [loops,init]
     exact init_run h (localArgs [a,xs,rs,z]) _

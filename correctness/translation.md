@@ -436,6 +436,12 @@ decoded block and loop labels, read item zero, check its tag, execute the
 callback, increment the packed index and exit on the next comparison.
 The executor vector is empty, so its callback is unreachable.
 
+Some constructors also call a private, zero-argument initializer.
+The binder runs before role initialization; the countries initializer
+runs afterward. The checked projection includes the extra function's
+index and empty body. The decoder checks the call position and executes
+the resolved body through its void return before resuming the caller.
+
 The host laws specify lengths and items for just the newly built vectors.
 The role callback reads the administrator from storage, including its
 missing and malformed paths. Its call target is the private grant body

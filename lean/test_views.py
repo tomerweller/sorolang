@@ -265,7 +265,8 @@ example : CheckedRank.checked (m := Option) none (some (-1)) = none := rfl
 example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
 """)
 
-            def reject_image(original, needle, pos, new, decoded, image="RankImage", args="", mode=""):
+            def reject_image(original, needle, pos, new, decoded, image="RankImage", args="", mode="",
+                             suffix=""):
                 self.assertEqual(original.count(needle), 1)
                 damaged = bytearray(original)
                 offset = original.index(needle) + pos
@@ -280,7 +281,7 @@ example : CheckedRank.checked (m := Option) none (some (2^32)) = none := rfl
                 check(f"""import {image}
 set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000
-def candidate := {image}.decode {args} {list(damaged)} {list(spec)}
+def candidate := {image}.decode {args} {list(damaged)} {list(spec)} {suffix}
 example : candidate.isSome = {decoded} := by decide +kernel
 example : candidate.any ({image}.accepts {mode}) = false := by decide +kernel
 """)
@@ -305,6 +306,26 @@ example : {altered} ≠ RenewRequired.reviewed "controllers" := by decide +kerne
             country_file = root / "country.wasm"
             subprocess.run([soro, "build", country, "--protocol", "30", "--out", country_file], check=True)
             country_bytes = country_file.read_bytes()
+            binder = Path("examples/openzeppelin/rwa/compliance.soro")
+            binder_file = root / "binder.wasm"
+            subprocess.run([soro, "build", binder, "--protocol", "30", "--out", binder_file], check=True)
+            for src, data_, args, order, needle, pos in [
+                (binder, binder_file.read_bytes(), "24 25 26", "(some (true,16))",
+                 bytes([16, 40, 26, 32, 0, 16, 4]), 1),
+                (country, country_bytes, "28 29 30", "(some (false,12))",
+                 bytes([16, 52, 26, 16, 36, 26, 66]), 4),
+            ]:
+                reject_image(data_, needle, pos, needle[pos] + 1, "true", "ManagerSeeds", args,
+                             suffix=order)
+                reject_image(data_, bytes([4, 0, 66, 2, 11]), 3, 3, "true", "ManagerSeeds", args,
+                             suffix=order)
+                projection = subprocess.check_output(
+                    [soro, "emit-lean", src, "--checked-export", "__constructor"], text=True)
+                altered = projection.replace('___constructor",[],[])', '___constructor",[],[("stmt","do","",0)])')
+                self.assertNotEqual(projection, altered)
+                check(f"""import ManagerSeeds
+example : {altered} ≠ ManagerSeeds.reviewed {args} {order} := by decide +kernel
+""")
             reject_image(country_bytes, bytes([16, 57, 34, 3, 66, 2, 82, 69]), 43, 38,
                          "true", "ControllerWrite", "(some 13)")
             reject_image(country_bytes, bytes([16, 6, 32, 0, 16, 79, 32, 1, 66, 1, 16, 7, 26, 66, 2]),

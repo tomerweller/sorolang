@@ -199,6 +199,9 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     for &(name, proof, key, template) in registry(ir) {
         let entry = checked::export(ir, name).map_err(err)?;
         let mut body = template.to_owned();
+        if key == "MANAGERSEEDS" {
+            body = body.replace("@COMPANION@", "");
+        }
         if key == "CHANGE" {
             let adding = name == "allow";
             body = body

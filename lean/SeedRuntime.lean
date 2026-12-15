@@ -57,7 +57,7 @@ def doInit (i : Image) (h r : Host m) (grant : Local m) : Local m :=
   fun fn xs => if fn = RoleSeeds.marker then
     play (layer h (doAccount i h r grant)) (loops i i.init 77 xs) .ready else h.invalid
 def execute (i : Image) (h r : Host m) (grant : Local m) (o : Words) :=
-  play (layer h (doInit i h r grant)) (straight i i.main [o.admin,o.manager]) .ready
+  play (layer h (doInit i h r grant)) (invokeMain i o.admin o.manager) .ready
 
 variable {s : Source m} {h r : Host m} {i : Image} {o : Words} {addr : String → Nat}
   {grant : Local m}
@@ -133,11 +133,11 @@ theorem agreement (ok : Runs i) (c : Laws s h r o addr) (g : Grants s grant o ad
       (do eval s; pure (2,.ready)) := by
     have e := init_eq ok c g stop
     simp [layer,f,show RoleSeeds.marker.1 = [] from rfl,e]
-  change play (layer h f) (straight i i.main [o.admin,o.manager]) .ready = _
+  change play (layer h f) (invokeMain i o.admin o.manager) .ready = _
   simp only [ok.main _ _ c.admin c.manager,caller,play,host h f vector (by decide),
     host h f push (by decide),c.base.blank,c.accountVec,c.roleVec,pure_bind,eq,bind_assoc]
 def Finished (i : Image) (o : Words) : Prop :=
-  RankFrames.Ends (straight i i.main [o.admin,o.manager]) ∧
+  RankFrames.Ends (invokeMain i o.admin o.manager) ∧
   (∃ k, loops i i.init 77 [o.admin,o.accounts,o.roles,o.empty] =
     AcceptFrames.chief k ∧ ∀ key, ∃ next, k key = .request hasKey [key,2] next ∧
       (∀ b, b ≠ 0 → RankFrames.Ends (next b)) ∧
