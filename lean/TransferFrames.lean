@@ -106,4 +106,43 @@ theorem done (cancel nominate : Import) (topic deadline old next w : Nat) :
     exact .result
   unfold requests
   split <;> exact .request fun _ _ => eventDone
+
+-- Nomination computes the TTL by calling checked u32 subtraction. Execute
+-- its actual decoded frame and reuse the general arithmetic theorem.
+def subtractOps : Ops :=
+  [(32,0),(66,32),(136,0),(32,1),(66,32),(136,0)] ++ WasmExpr.arithmeticOps .sub 2
+
+def reply : Option Nat → Trace
+  | none => .trap
+  | some w => .result w
+
+theorem subtract_run (is : List Import) (f : Nat) (l : Locals) :
+    run is (f+17) subtractOps [] l =
+      reply (WasmExpr.checkedWord .sub (l 0 >>> 32) (l 1 >>> 32)) := by
+  let x := sub64 (l 0 >>> 32) (l 1 >>> 32)
+  refine Eq.trans (b := if (if x > 4294967295 then 1 else 0 : Nat) = 0 then
+    Trace.result ((x <<< 32) % 2^64 ||| 4) else .trap) ?_ ?_
+  · rfl
+  change _ = reply (WasmExpr.box x)
+  unfold WasmExpr.box
+  split <;> rfl
+
+def runPair (leaf : ExportSlice.Leaf) (a b : Nat) : Trace := Id.run do
+  if leaf.arity != 2 then return .invalid
+  let (11,0)::rev := leaf.code.2.reverse | return .invalid
+  return run leaf.imports 19 rev.reverse [] (CheckedRole.localArgs [a,b])
+
+theorem pair_body (leaf : ExportSlice.Leaf) (arity : leaf.arity = 2)
+    (ops : Ops) (body : leaf.code = (1,ops ++ [(11,0)])) (a b : Nat) :
+    runPair leaf a b = run leaf.imports 19 ops [] (CheckedRole.localArgs [a,b]) := by
+  simp [runPair,arity,body]
+
+theorem subtract (leaf : ExportSlice.Leaf) (arity : leaf.arity = 2)
+    (body : leaf.code = WasmExpr.helperBody .sub)
+    (a b : WasmExpr.U) :
+    runPair leaf (pack a.val) (pack b.val) =
+      reply (WasmExpr.encoded (WasmExpr.arith .sub a b)) := by
+  rw [← WasmExpr.checked_correct,pair_body leaf arity subtractOps body,subtract_run _ 2]
+  change reply (WasmExpr.checkedWord .sub (pack a.val >>> 32) (pack b.val >>> 32)) = _
+  rw [WasmExpr.unpack,WasmExpr.unpack]
 end TransferFrames

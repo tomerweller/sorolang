@@ -206,8 +206,10 @@ example : {image}.verified bs md = false := by decide +kernel
             # Invert the tagged-zero test, change the cancellation arity,
             # repeat the address argument or put it in place of the old admin.
             cancel = bytes([32, 1, 66, 4, 81, 4, 126, 32, 0, 16, 80])
+            subtract = bytes.fromhex("01017e200042208820014220887d220242ffffffff0f560440000b20024220864204840b")
             for needle, pos, new in [
                 (cancel, 4, 82), (cancel, 10, 81),
+                (subtract, 13, 124),  # Replace checked subtraction by addition.
                 (bytes([32, 0, 32, 1, 16, 81, 11, 26]), 3, 0),
                 (bytes([16, 10, 32, 2, 16, 10, 16, 11, 66, 142, 230, 174, 185]), 3, 0),
             ]:

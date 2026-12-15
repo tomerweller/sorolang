@@ -20,6 +20,7 @@ structure Extra where
   deadline : Nat
   cancel : Local
   nominate : Local
+  subtract : ExportSlice.Leaf
   links : Links
 
 def resolveLocal (dir : ExportSlice.Directory) (i : Image) (pos arity : Nat) : Option Local := do
@@ -33,6 +34,9 @@ def info (bs md : Bytes) (i : Image) : Option Extra := do
   let dir ← ExportSlice.directory md bs
   let cancel ← resolveLocal dir i 5 1
   let nominate ← resolveLocal dir i 9 2
+  let inst : Instruction ← nominate.body.code.2[19]?
+  let (16,j) := inst | none
+  let subtract ← dir.lookup j
   let offset := fun (idx : Nat) => do
     let inst : Instruction ← i.tail[idx]?
     let (66,w) := inst | none
@@ -41,7 +45,7 @@ def info (bs md : Bytes) (i : Image) : Option Extra := do
   let links := Links.mk cancel.id nominate.id (is.idxOf CheckedView.vector)
     (is.idxOf CheckedView.push) (is.idxOf CountFrames.fromBytes) (is.idxOf MemberFrames.newMap)
     (is.idxOf MemberFrames.insert) (is.idxOf SetterFrames.event)
-  return ⟨dir.data,← offset 13,← offset 23,cancel,nominate,links⟩
+  return ⟨dir.data,← offset 13,← offset 23,cancel,nominate,subtract,links⟩
 
 def accepts (i : Image) (x : Extra) :=
   let p := x.links
@@ -53,7 +57,8 @@ def accepts (i : Image) (x : Extra) :=
   is[p.add]? == some MemberFrames.insert && is[p.log]? == some SetterFrames.event &&
   i.tail == branch p ++ send p x.topic x.deadline &&
   RenounceImage.literal x.data x.topic 24 "admin_transfer_initiated" &&
-  RenounceImage.literal x.data x.deadline 17 "live_until_ledger"
+  RenounceImage.literal x.data x.deadline 17 "live_until_ledger" &&
+  x.subtract.arity == 2 && x.subtract.code == WasmExpr.helperBody .sub
 
 def verified (bs md : Bytes) :=
   (AdminImage.decode .transfer bs md).any fun i => (info bs md i).any (accepts i)
@@ -67,10 +72,19 @@ theorem resolve {bs md : Bytes} (ok : verified bs md = true) {i : Image}
   | none => simp [extra] at ok
   | some x =>
     simp only [extra,Option.any_some,accepts,Bool.and_eq_true,beq_iff_eq] at ok
+    obtain ⟨⟨ok,_⟩,_⟩ := ok
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c,u⟩,n⟩,b⟩,v⟩,p⟩,s⟩,m⟩,add⟩,e⟩,code⟩,_⟩,_⟩ := ok
     have link : Linked i.slots x.links x.cancel.marker x.nominate.marker :=
       ⟨c,u,n,b,v,p,s,m,add,e⟩
     refine ⟨x,rfl,fun l a => ?_⟩
     rw [AdminImage.rest,code,runs link]
     rfl
+
+theorem subtraction {bs md : Bytes} (ok : verified bs md = true) {i : Image}
+    (dec : AdminImage.decode .transfer bs md = some i) {x : Extra} (extra : info bs md i = some x)
+    (a b : WasmExpr.U) :
+    runPair x.subtract (WasmExpr.pack a.val) (WasmExpr.pack b.val) =
+      reply (WasmExpr.encoded (WasmExpr.arith .sub a b)) := by
+  simp only [verified,dec,extra,Option.any_some,accepts,Bool.and_eq_true,beq_iff_eq] at ok
+  exact subtract x.subtract ok.1.2 ok.2 a b
 end TransferImage

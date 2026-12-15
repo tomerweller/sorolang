@@ -23,6 +23,13 @@ theorem sameHelper (c : Caller) :
 theorem transferImage : TransferImage.verified AdminView.wasm AdminView.metadata = true :=
   by decide +kernel
 
+theorem transferTTL (i : AdminImage.Image) (dec : image .transfer = some i)
+    (x : TransferImage.Extra) (extra : TransferImage.info AdminView.wasm AdminView.metadata i = some x)
+    (deadline now : WasmExpr.U) :
+    TransferFrames.runPair x.subtract (WasmExpr.pack deadline.val) (WasmExpr.pack now.val) =
+      TransferFrames.reply (WasmExpr.encoded (WasmExpr.arith .sub deadline now)) :=
+  TransferImage.subtraction transferImage dec extra deadline now
+
 theorem transferCaller (l : WasmDecode.Locals) (a : Nat) :
     ∃ i x, image .transfer = some i ∧
       TransferImage.info AdminView.wasm AdminView.metadata i = some x ∧

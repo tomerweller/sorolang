@@ -210,7 +210,9 @@ statements after authorization. `transfer_admin_role` counts as a **prefix only*
 `OnlyAdmin.transferCaller` additionally checks that its outer frame selects
 the one-argument cancellation helper at tagged zero and the two-argument
 nomination helper otherwise. It checks the subsequent event instructions
-and literal bytes. This request tree leaves both local calls unresolved
+and literal bytes. `OnlyAdmin.transferTTL` checks the subtraction helper
+referenced by nomination, including its underflow trap for `u32` inputs.
+This request tree leaves both local calls unresolved
 semantically; it does not establish their behavior or source agreement.
 
 ### Changing a role's administrator

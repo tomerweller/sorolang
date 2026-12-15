@@ -94,7 +94,7 @@ def admin(soro, source, artifact, reference):
 
     audit = evidence.Evidence(
         admin, claims("finishes") + " WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
-        " OnlyAdmin.transferCaller",
+        " OnlyAdmin.transferCaller OnlyAdmin.transferTTL",
         claims("agrees") + " MemberView.fields SetterView.fields OnlyAdmin.agrees OnlyAdmin.sourceCall",
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix",
         True).audit()
