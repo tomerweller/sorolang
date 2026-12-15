@@ -412,7 +412,6 @@ fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str,
 #[test]
 #[ignore = "requires Lean 4"]
 fn complete_exports_reject_rebound_migration_and_unproved_siblings() {
-    use sha2::{Digest, Sha256};
     let text = include_str!("../examples/openzeppelin/upgradeable/lazy_v2.soro");
     let dir = std::path::Path::new("examples/openzeppelin/upgradeable");
     let extra = text.replace(
@@ -439,15 +438,47 @@ fn complete_exports_reject_rebound_migration_and_unproved_siblings() {
         .position(|w| w == branch)
         .unwrap();
     changed[pos + branch.len() - 1] = 82;
-    soro::verification::check_interface(&source, &changed).unwrap();
+    reject_rebound(&source, bytes, proof, changed);
+}
+
+#[test]
+#[ignore = "requires Lean 4"]
+fn complete_policy_rejects_rebound_seed_and_unproved_siblings() {
+    let text = include_str!("../examples/openzeppelin/confidential/allowlist_policy.soro");
+    let dir = std::path::Path::new("examples/openzeppelin/confidential");
+    let extra = text.replace(
+        "fn authorize",
+        "pub fn sibling() -> u32 { return 1 }\n    fn authorize",
+    );
+    let unsupported = soro::Source::new(&extra, dir);
+    assert!(
+        soro::verification::compile_certified(&unsupported, 30)
+            .unwrap_err()
+            .contains("outside translation proof coverage")
+    );
+    let source = soro::Source::new(text, dir);
+    let (bytes, proof) = soro::verification::compile_certified(&source, 30).unwrap();
+    // Skip the singleton role by testing index <= length instead of >=.
+    let guard = [32, 5, 32, 6, 90, 13, 1, 32, 4, 32, 3, 32, 5];
+    let mut changed = bytes.clone();
+    let pos = changed
+        .windows(guard.len())
+        .position(|w| w == guard)
+        .unwrap();
+    changed[pos + 4] = 88;
+    reject_rebound(&source, bytes, proof, changed);
+}
+
+fn reject_rebound(source: &soro::Source<'_>, bytes: Vec<u8>, proof: String, changed: Vec<u8>) {
+    use sha2::{Digest, Sha256};
+    soro::verification::check_interface(source, &changed).unwrap();
     let rebound = proof
         .replace(&format!("{bytes:?}"), &format!("{changed:?}"))
         .replace(
             &format!("{:x}", Sha256::digest(&bytes)),
             &format!("{:x}", Sha256::digest(&changed)),
         );
-    let reason =
-        soro::verification::check_translation(&source, 30, &changed, &rebound).unwrap_err();
+    let reason = soro::verification::check_translation(source, 30, &changed, &rebound).unwrap_err();
     assert!(
         reason.contains("WASM preservation proof failed"),
         "{reason}"

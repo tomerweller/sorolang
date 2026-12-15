@@ -105,7 +105,10 @@ agreement with a logical model or decoded-execution preservation.
 The protocol-30 certificates for `openzeppelin/upgradeable/lazy_v1` and
 `lazy_v2` combine the 13 shared access-control proofs below, the
 manager-authorized upgrade, and both score operations. V1 also includes
-the constructor. Each module's proofs use the same embedded bytes and metadata.
+the constructor. `openzeppelin/confidential/allowlist_policy` combines the
+same 13 access-control proofs with `allowed`, `is_authorized`, `allow`,
+`disallow` and the singleton manager constructor. Each module's proofs
+use the same embedded bytes and metadata.
 `CompleteViews.exhaustive` checks that the decoded public function names
 and the proof registry cover each other. `AdminView.interfaceBound` binds
 their order, indices and arities. The separate memory export is checked

@@ -76,11 +76,22 @@ pub(super) fn semantics(ir: &Typed) -> String {
         "ScoreRuntime",
     ];
     let mut out = String::new();
-    let legacy = libraries!["WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore"];
-    for source in sources
-        .into_iter()
-        .chain(legacy.into_iter().filter(|_| is_legacy(ir)))
-    {
+    let extra: &[&str] = match family(ir) {
+        Family::Current => &[],
+        Family::Legacy => &libraries!["WasmFrames", "EmptySeeds", "RoleSeeds", "LegacyScore"],
+        Family::Policy => &libraries![
+            "WasmFrames",
+            "EmptySeeds",
+            "RoleSeeds",
+            "ListedRead",
+            "ListedWrite",
+            "ListedRuntime",
+            "SingletonSeeds",
+            "ManagerSeeds",
+            "SeedRuntime"
+        ],
+    };
+    for source in sources.into_iter().chain(extra.iter().copied()) {
         for line in source.lines().filter(|l| !l.starts_with("import ")) {
             writeln!(out, "{line}").unwrap();
         }
@@ -115,29 +126,54 @@ const SHARED: &[View] = &[
     view!("revoke_role", "RevokeView", "REVOKE"),
     view!("renounce_role", "RenounceRoleView", "SELF"),
     view!("grant_role", "GrantView", "GRANT"),
-    view!("upgrade", "ManagerView", "UPGRADE"),
 ];
 const CURRENT: &[View] = &[
+    view!("upgrade", "ManagerView", "UPGRADE"),
     view!("set_score", "ScoreView", "SCORE"),
     view!("get_score", "MigrationView", "READ"),
 ];
 const LEGACY: &[View] = &[
+    view!("upgrade", "ManagerView", "UPGRADE"),
     view!("__constructor", "SeedsView", "SEEDS"),
     view!("set_score", "LegacyWriteView", "LEGACYWRITE"),
     view!("get_score", "LegacyReadView", "LEGACYREAD"),
 ];
 
-fn is_legacy(ir: &Typed) -> bool {
-    ir.contract
-        .functions
-        .iter()
-        .any(|f| f.public && f.name == "set_score" && f.params.len() == 2)
+const WRITE: &str = include_str!("../../../../lean/ListedWriteView.lean.in");
+const POLICY: &[View] = &[
+    view!("allowed", "ListedView", "LISTED"),
+    view!("is_authorized", "PolicyView", "POLICY"),
+    ("allow", "AllowView", "CHANGE", WRITE),
+    ("disallow", "DisallowView", "CHANGE", WRITE),
+    view!("__constructor", "ManagerSeedsView", "MANAGERSEEDS"),
+];
+
+enum Family {
+    Current,
+    Legacy,
+    Policy,
+}
+
+fn family(ir: &Typed) -> Family {
+    let public = ir.contract.functions.iter().filter(|f| f.public);
+    if public.clone().any(|f| f.name == "is_authorized") {
+        Family::Policy
+    } else if public
+        .clone()
+        .any(|f| f.name == "set_score" && f.params.len() == 2)
+    {
+        Family::Legacy
+    } else {
+        Family::Current
+    }
 }
 
 fn registry(ir: &Typed) -> impl Iterator<Item = &'static View> + Clone + use<> {
-    SHARED
-        .iter()
-        .chain(if is_legacy(ir) { LEGACY } else { CURRENT })
+    SHARED.iter().chain(match family(ir) {
+        Family::Current => CURRENT,
+        Family::Legacy => LEGACY,
+        Family::Policy => POLICY,
+    })
 }
 
 pub(super) fn covers(ir: &Typed) -> bool {
@@ -163,6 +199,14 @@ pub(super) fn bridge(ir: &Typed, wasm: &[u8], model: &str) -> Result<String> {
     for &(name, proof, key, template) in registry(ir) {
         let entry = checked::export(ir, name).map_err(err)?;
         let mut body = template.to_owned();
+        if key == "CHANGE" {
+            let adding = name == "allow";
+            body = body
+                .replace("@VIEW@", proof)
+                .replace("@FN@", name)
+                .replace("@ADD@", &adding.to_string())
+                .replace("@EFFECT@", if adding { "add" } else { "erase_listing" });
+        }
         let marker = format!("@{key}@");
         if gate.contains(&marker) {
             // Lean reattaches the continuation and proves equality to the
