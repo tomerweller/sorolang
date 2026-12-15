@@ -252,6 +252,18 @@ fn parity_composition_preserves_even_branch() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn byte_sum_preserves_second_operand() {
+    reject_composition_change(
+        "examples/eth_abi/eth_abi.soro",
+        "lean/execution.py",
+        "--byte-sum",
+        "wrapping_add(b, c)",
+        "wrapping_add(b, b)",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

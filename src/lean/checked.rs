@@ -611,6 +611,101 @@ fn guard(ir: &Typed, s: &Stmt) -> Option<String> {
     ))
 }
 
+mod byte_arithmetic {
+    use super::{Expr, Kind, Stmt, Typed, quoted};
+    fn byte_expr(e: &Expr) -> Option<String> {
+        use crate::ir::Op;
+        Some(match (e.kind(), e.args.as_slice()) {
+            (Kind::Value, []) => format!("(.var {})", quoted(&e.op)),
+            (Kind::Builtin(Op::Slice), [xs, lo, hi])
+                if lo.kind() == Kind::Value && hi.kind() == Kind::Value =>
+            {
+                format!(
+                    "(.slice {} {} {})",
+                    byte_expr(xs)?,
+                    lo.op.parse::<u32>().ok()?,
+                    hi.op.parse::<u32>().ok()?
+                )
+            }
+            (Kind::Builtin(Op::FromBe), [x]) => format!("(.fromBE {})", byte_expr(x)?),
+            (Kind::Builtin(Op::ToBe), [x]) => format!("(.toBE {})", byte_expr(x)?),
+            (Kind::Builtin(Op::WrappingAdd), [x, y]) => {
+                format!("(.wrap {} {})", byte_expr(x)?, byte_expr(y)?)
+            }
+            (Kind::Builtin(Op::Concat), [x, y]) => {
+                format!("(.concat {} {})", byte_expr(x)?, byte_expr(y)?)
+            }
+            _ => return None,
+        })
+    }
+
+    fn byte_stmt(ir: &Typed, s: &Stmt) -> Option<String> {
+        let [x] = s.args.as_slice() else {
+            return None;
+        };
+        Some(match s.op.as_str() {
+            "let" => format!(".bind {} {}", quoted(&s.name), byte_expr(x)?),
+            "return" => format!(".ret {}", byte_expr(x)?),
+            "check" if x.kind() == Kind::Compare => {
+                let [len, bound] = x.args.as_slice() else {
+                    return None;
+                };
+                let [input] = len.args.as_slice() else {
+                    return None;
+                };
+                if len.kind() != Kind::Builtin(crate::ir::Op::Len) || bound.kind() != Kind::Value {
+                    return None;
+                }
+                let cmp = match x.op.as_str() {
+                    "<=" => ".le",
+                    ">=" => ".ge",
+                    _ => return None,
+                };
+                let err = if s.name == "trap" {
+                    "none".to_string()
+                } else {
+                    format!("(some {})", ir.contract.errors.get(&s.name)?)
+                };
+                format!(
+                    ".check {} {cmp} {} {err}",
+                    byte_expr(input)?,
+                    bound.op.parse::<u32>().ok()?
+                )
+            }
+            _ => return None,
+        })
+    }
+
+    pub(super) fn program(ir: &Typed) -> Option<String> {
+        let [f] = ir.contract.functions.as_slice() else {
+            return None;
+        };
+        let [(arg, ty)] = f.params.as_slice() else {
+            return None;
+        };
+        if !f.public
+            || f.imported
+            || ty != "Bytes"
+            || f.output != "Bytes"
+            || !ir.contract.storage.is_empty()
+        {
+            return None;
+        }
+        let body = f
+            .body
+            .iter()
+            .map(|s| byte_stmt(ir, s))
+            .collect::<Option<Vec<_>>>()?
+            .join(",");
+        Some(format!(
+            "(⟨{},{},{},[{body}]⟩ : CheckedByteExpr.Program)",
+            quoted(&f.name),
+            f.view,
+            quoted(arg)
+        ))
+    }
+}
+
 fn guarded_table(ir: &Typed) -> Option<String> {
     let mut addresses = vec![];
     let mut words = vec![];
@@ -676,5 +771,6 @@ pub fn emit(ir: &Typed) -> crate::Result<String> {
         .or_else(|| address_table(ir))
         .or_else(|| indexed_table(ir))
         .or_else(|| guarded_table(ir))
+        .or_else(|| byte_arithmetic::program(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }

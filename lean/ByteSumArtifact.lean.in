@@ -1,0 +1,30 @@
+namespace ByteSumArtifact
+open Soro Soro_EthAbi ByteSumSource ByteSumAgreement WasmExecution WasmByteSum
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedByteExpr.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some image := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image := by rw [code,decoded]; rfl
+
+theorem finishes (a : Nat) (tag : a &&& 255 = 72) :
+    Terminates (fun _ _ _ => True) (invoke code name [a]) := by
+  rw [linked,execution a tag]
+  exact terminates a
+
+theorem composed (c : Laws h o) (xs : Bytes) (bound : xs.length < 2^32) :
+    CheckedByteExpr.invoke host program "exec" xs = entry_exec xs ∧
+    (do enter "exec" xs
+        play h (invoke code name [o.bytes xs]) ()) =
+      (do return o.bytes (← CheckedByteExpr.invoke host program "exec" xs)) := by
+  refine ⟨agrees table xs,?_⟩
+  rw [linked,agreement c xs bound,evaluate table]
+  by_cases hi : xs.length ≤ 128
+  · by_cases lo : xs.length ≥ 96
+    · simp [hi,lo,compute_ok xs lo]
+    · simp [hi,lo]
+  · simp [hi]
+end ByteSumArtifact

@@ -291,6 +291,28 @@ theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
 converges to a unique result, either a tagged sum or a trap on overflow.
 The source has no attempted observations and rolls back on overflow.
 
+### Big-endian byte arithmetic
+
+`python3 lean/execution.py --byte-sum FILE.wasm` checks `eth_abi/eth_abi`.
+`CheckedByteExpr` evaluates named bindings, length checks, slices, big-endian
+conversions, wrapping addition and concatenation independently of the
+decoded request machine. For inputs with a `u32` length, `exec` traps above
+128 bytes and raises `Decode` below 96. Otherwise it preserves the first
+32 bytes and appends the big-endian sum of the next two words modulo
+2²⁵⁶. Bytes past offset 96 do not contribute to the result.
+
+`ByteSumAgreement.Laws` relates abstract handles to byte strings and
+unsigned 256-bit words. It assumes correct lengths, in-bounds slices,
+conversions, concatenation, construction from four maximum limbs, checked
+subtraction, and the platform encodings for one and void. The addition
+import must return void on overflow and the exact non-void sum otherwise.
+Lean checks that the decoded overflow branch computes
+`y - (MAX - x) - 1`, that each subtraction is in range, and that both
+branches implement the source modulus. The trap and error imports must
+produce the corresponding logical failures. Termination of the request
+tree is proved separately for arbitrary replies; actual host termination
+and sufficient resources remain platform assumptions.
+
 ### Nested numeric branches
 
 `python3 lean/execution.py --parity FILE.wasm` checks `alloc/alloc`.

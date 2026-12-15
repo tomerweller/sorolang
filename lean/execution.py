@@ -115,6 +115,12 @@ def lifetime(soro, source, artifact):
                    "LifetimeArtifact.lean.in")
 
 
+def byte_sum(soro, source, artifact):
+    return effects(soro, source, artifact, ["WasmByteSum"],
+                   ["ByteSumSource", "ByteSumAgreement"], "ByteSumArtifact.lean.in",
+                   "CheckedByteExpr")
+
+
 def parity(soro, source, artifact):
     return effects(soro, source, artifact, ["WasmFrames", "WasmScale", "WasmParity"],
                    ["ParityAgreement"], "ParityArtifact.lean.in")
@@ -226,6 +232,7 @@ if __name__ == "__main__":
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
                          ("math", "math/math"), ("pause", "pause/pause"), ("parity", "alloc/alloc"),
                          ("owner", "upgrade/old_contract"), ("migration", "upgrade/new_contract"),
+                         ("byte-sum", "eth_abi/eth_abi"),
                          ("guarded", "increment_with_pause/increment_with_pause"),
                          ("word-dispatch", "cross_contract/contract_b"), ("indexed", "tallies/tallies"),
                          ("auth", "deep_contract_auth/c"), ("dispatch", "deep_contract_auth/b"),

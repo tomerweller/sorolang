@@ -41,6 +41,9 @@ class Evidence:
 
 
 CLAIMS = {
+    "eth_abi/eth_abi": Evidence(execution.byte_sum,
+        "WasmByteSum.execution ByteSumAgreement.agreement ByteSumArtifact.finishes",
+        "ByteSumSource.agrees", "ByteSumArtifact.composed", True),
     "alloc/alloc": Evidence(execution.parity, "WasmParity.execution",
         "ParityAgreement.agrees", "ParityArtifact.composed"),
     "increment_with_pause/increment_with_pause": Evidence(execution.guarded,

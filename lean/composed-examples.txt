@@ -6,6 +6,7 @@ examples/deep_contract_auth/b.soro
 examples/deep_contract_auth/c.soro
 examples/deployer/contract.soro
 examples/errors/errors.soro
+examples/eth_abi/eth_abi.soro
 examples/events/events.soro
 examples/hello_world/hello_world.soro
 examples/increment_with_pause/increment_with_pause.soro
