@@ -271,9 +271,10 @@ def admin(soro, source, artifact, checked):
                         .replace("@FIELD@", "ₘcountries_controllers" if imported else "controllers"))
         bodies.append(template)
         if marker == "@COUNTRY@":
-            bodies.append(Path("lean/LookupView.lean.in").read_text()
-                          .replace("@MODEL@", namespace)
-                          .replace("@RESTRICT@", str(name == "is_country_restricted").lower()))
+            for helper in ("LookupView", "RegistryFoldView"):
+                bodies.append(Path(f"lean/{helper}.lean.in").read_text()
+                              .replace("@MODEL@", namespace)
+                              .replace("@RESTRICT@", str(name == "is_country_restricted").lower()))
     public = [f"({list(name.encode())},{index},{arity})"
               for name, index, arity in checked["exports"]]
     bodies[0] = (bodies[0].replace("@WASM@", str(list(artifact)))
@@ -288,15 +289,15 @@ def admin(soro, source, artifact, checked):
     audit = evidence.Evidence(
         admin, claims("finishes") + " AdminView.interfaceBound WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
         " OnlyAdmin.transferCaller OnlyAdmin.transferTTL"
-        + (" RelationView.finishes LookupView.finishes" if country else "")
+        + (" RelationView.finishes LookupView.finishes RegistryFoldView.finishes" if country else "")
         + (" PointView.finishes" if "get_key" in exports else ""),
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
         " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code"
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
         + (" ManagerGateView.code" if {"set_identity_registry_storage", "mark_preset_completed"} & exports.keys() else "")
         + (" RegistryView.table" if "set_identity_registry_storage" in exports else "")
-        + (" CountryView.table RelationView.table RelationView.representation RelationView.agrees"
-           " LookupView.fields LookupView.agrees LookupView.preserves" if country else "")
+        + (" CountryView.table RelationView.table RelationView.receiveTable RelationView.representation RelationView.agrees"
+           " LookupView.fields LookupView.agrees LookupView.preserves RegistryFoldView.agrees" if country else "")
         + "".join(f" {view}.table" for view, marker in exports.values() if marker == "@COUNTRY_CHANGE@")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
@@ -324,7 +325,7 @@ def admin(soro, source, artifact, checked):
         + (" SeedsView.table SeedsView.code LegacyWriteView.table LegacyWriteView.fields"
            " LegacyReadView.table" if "get_score" in exports and "__constructor" in exports else ""),
         claims("composed") + " OnlyAdmin.through OnlyAdmin.rejected OnlyAdmin.composeSuffix"
-        + (" RelationView.composed LookupView.composed" if country else "")
+        + (" RelationView.composed LookupView.composed RegistryFoldView.composed" if country else "")
         + (" PointView.composed" if "get_key" in exports else ""),
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
@@ -337,7 +338,7 @@ def admin(soro, source, artifact, checked):
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
                       "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
-                      "import LookupRuntime", "import SoroHost",
+                      "import RegistryImage", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -368,7 +369,8 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "SupplyHookFrames", "SupplyNumbers", "SupplyHookRuntime", "CountryRead",
                   "CountryFold", "CountryChange", "CountryFrames", "CountryRuntime",
                   "LongUnionTag", "RelationPayload", "RelationCases", "RelationCode", "RelationImage",
-                  "RelationValues", "RelationSource", "LookupFrames", "LookupImage", "LookupRuntime")
+                  "RelationValues", "RelationSource", "LookupFrames", "LookupImage", "LookupRuntime",
+                  "RegistrySource", "RegistryFold", "RegistryLoop", "RegistryImage")
 
 
 def whole(soro, source, artifact):

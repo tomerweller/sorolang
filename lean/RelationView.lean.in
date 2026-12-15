@@ -4,7 +4,9 @@ open AdminView (wasm metadata)
 open WasmExpr (U pack)
 set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000
-def entry : RelationSource.Entry := @RELATION@
+def registry : RegistrySource.Entry := @RELATION@
+def entry := registry.nested
+theorem receiveTable : registry = RegistrySource.reviewed entry registry.index := by decide +kernel
 def expected := RelationSource.reviewed @RESTRICT@ entry.index entry.stepIndex entry.queries
 theorem table : entry = expected := by decide +kernel
 def image := RelationCode.decode entry.index wasm metadata

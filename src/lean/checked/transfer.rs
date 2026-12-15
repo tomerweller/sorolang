@@ -349,7 +349,7 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
                     }
             })
         };
-        return Some(format!(
+        let nested = format!(
             "(⟨({},{},{}),{index},({},{},{}),[{}],[{}],[{}],{step_index},({},{},{}),{},{},({}, {})⟩ : RelationSource.Entry)",
             quoted(&f.name),
             pairs(&f.params),
@@ -367,6 +367,32 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             pairs(ir.contract.records.get("CountryData")?),
             query("is_country_allowed")?,
             query("is_country_restricted")?
+        );
+        let c = &ir.contract;
+        let (receive_index, receive) = c
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, g)| g.name == "$countries_receive")?;
+        let storage = c.storage.get("$countries_registries")?;
+        if receive.public
+            || receive.view
+            || receive.output != "void"
+            || storage.indices != ["Address"]
+            || storage.ty != "Address"
+        {
+            return None;
+        }
+        return Some(format!(
+            "(⟨{nested},{receive_index},({},{},{}),{},{},{},{},{}⟩ : RegistrySource.Entry)",
+            quoted(&receive.name),
+            pairs(&receive.params),
+            body(&receive.body)?,
+            storage.class,
+            quoted(&storage.key),
+            c.errors.get("IdentityRegistryNotSet")?,
+            c.errors.get("CountryNotAllowed")?,
+            c.errors.get("CountryRestricted")?
         ));
     }
     if matches!(f.name.as_str(), "on_created" | "on_destroyed")

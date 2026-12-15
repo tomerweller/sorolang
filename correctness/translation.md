@@ -433,8 +433,25 @@ case it needs no membership read or renewal law. Otherwise it invokes
 the decoded query without entering a new public scope. Rebuilding the
 accumulator inserts token, mode and result in that order. The host laws
 relate these map operations to the logical record, whose serialized
-fields are ordered by key. This proves one step for an arbitrary index,
-not the registry call or the enclosing loop.
+fields are ordered by key.
+
+`RegistryFoldView` starts at the accumulator construction in the private
+receive function. It checks the decoded suffix through the function end,
+including both policy checks. Given a token, the module's mode and a
+registry vector in the corresponding locals, it executes the three map
+inserts, reads the length and runs the indexed fold. For every length
+below `2^32`, the packed index increases without wrapping, and the empty
+vector goes directly to the policy check. An allow policy rejects a miss
+with error 386; a restrict policy rejects a hit with error 387.
+
+The termination claim requires the length reply to encode the specified
+length. Composition also assumes faithful vector and record operations,
+the callback laws for each entry and either accumulator bit, and a host
+failure that raises the indicated contract error. The checked source
+table covers the complete receive function, including its registry read,
+renewal and external call. Agreement with the generated source model for
+that prefix is separate from decoded execution of the suffix. The fold
+proof alone does not certify the external call or either public hook.
 
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of

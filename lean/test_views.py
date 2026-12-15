@@ -616,11 +616,16 @@ example (x : Nat) : ∃ i, image = some i ∧ RankFrames.Ends (execute i x) ∧
                         ('"@$countries_code"', '"@other"'),
                         ('"@Lookup","Lookup",3', '"@Lookup","Lookup",2'),
                         ('"metadata","Val"', '"metadata","Symbol"'),
+                        ('"@fold","Lookup",3', '"@fold","Lookup",2'),
+                        ('"call","$countries_lookup"', '"call","other"'),
+                        ('"check","CountryRestricted"', '"check","CountryNotAllowed"'),
+                        ('"value","false","bool",0),("call","$countries_lookup"',
+                         '"value","true","bool",0),("call","$countries_lookup"'),
                     ]:
                         wrong = relation.replace(old, new, 1)
                         self.assertNotEqual(wrong, relation)
-                        check(f"""import RelationSource
-example : {wrong} ≠ RelationSource.reviewed {flag} 24 25 (16,17) := by decide +kernel
+                        check(f"""import RegistrySource
+example : {wrong} ≠ RegistrySource.reviewed (RelationSource.reviewed {flag} 24 25 (16,17)) 26 := by decide +kernel
 """)
                     check(f"""import RelationSource
 set_option maxRecDepth 65536
@@ -638,6 +643,12 @@ example : sibling.any accepts = false := by decide +kernel
                                      (133, 231), (142, 231), (168, 143), (206, 211), (212, 4)]:
                         reject_image(registry_bytes, caller, pos, new, "true", "LookupFrames",
                                      f"{flag} 24 25 (16,17)", module="LookupImage")
+                    loop = bytes.fromhex("21 09 20 08 10 0f 21 0b")
+                    for pos, new in [(-3, 1), (3, 7), (9, 5), (20, 88), (22, 0), (24, 8),
+                                     (38, 205), (50, 50), (56, 129), (61, 125), (73, 0),
+                                     (84, 211), (107, 132), (146, 14), (154, 132)]:
+                        reject_image(registry_bytes, loop, pos, new, "true", "RegistryFold",
+                                     "26 25", module="RegistryImage")
                     field = "restricted" if restricted else "allowed"
                     symbol = field.title() + "Country"
                     probe = bytes.fromhex("20 01 a7 41 04 47 04 40 00 0b 42 84 80 80 80 " +
