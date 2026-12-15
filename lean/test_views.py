@@ -416,6 +416,24 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 preset_file = root / f"preset-{module}.wasm"
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
+                if module == "initial_lockup_period":
+                    period = bytes.fromhex("42 84 80 80 80 f0 00 42 84 80 80 80 c0 01 10 03 20 00 10 55 22 01")
+                    for pos, change in [(5, 224), (12, 208), (19, 86), (23, 0), (25, 6),
+                                        (34, 224), (46, 1), (48, 86), (50, 0), (57, 177),
+                                        (66, 161), (70, 5), (78, 224), (92, 86), (98, 6),
+                                        (103, 1), (105, 0), (107, 5), (112, 5), (113, 70), (122, 5)]:
+                        reject_image(preset_bytes, period, pos, change,
+                                     "false" if pos == 19 else "true", "PeriodRead")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "get_lockup_period"], text=True)
+                    for old, new in [("LockupPeriod", "Other"), ("#periods", "#other"),
+                                     ("@present", "@absent"), ("501120", "501121"), ("518400", "518401"),
+                                     ('"0","u32"', '"1","u32"'), ("Option<u32>", "Option<i128>")]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import PeriodRead
+example : {wrong} ≠ PeriodRead.reviewed := by decide +kernel
+""")
                 if module == "max_balance":
                     caller = bytes.fromhex("20 04 20 02 10 27 22 06")
                     for pos, change in [(1, 3), (3, 4), (5, 40), (13, 160), (27, 0), (29, 143),

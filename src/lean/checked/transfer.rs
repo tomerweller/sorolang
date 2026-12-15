@@ -508,15 +508,16 @@ pub(super) fn empty_hook(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
 }
 
 pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> {
-    if !f.view && f.output == "i128" {
+    if !f.view && (f.output == "i128" || (f.name == "get_lockup_period" && f.output == "u32")) {
         let (slot, indices): (_, &[&str]) = match f.name.as_str() {
+            "get_lockup_period" if f.output == "u32" => ("periods", &["Address"]),
             "get_supply_count" => ("counts", &["Address"]),
             "get_supply_limit" | "get_max_balance" => ("limits", &["Address"]),
             "get_id_balance" => ("holdings", &["Address", "Address"]),
             _ => return None,
         };
         let cell = ir.contract.storage.get(slot)?;
-        if cell.indices != indices || cell.ty != "i128" {
+        if cell.indices != indices || cell.ty != f.output {
             return None;
         }
         return Some(format!(

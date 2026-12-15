@@ -492,6 +492,12 @@ proofs from the original source and supplied artifact. A policy-bit
 change at the transfer call preserves the interface but invalidates the
 execution proof even when the certificate bytes and digest are rebound.
 
+InitialLockupPeriod's `get_lockup_period` checks the 12-byte `LockupPeriod`
+literal and the pair helper that combines it with the token address.
+Presence triggers renewal before the second probe. The getter returns
+packed `u32` zero on absence and checks the full low word of a stored
+value. Nested reads preserve the caller's scope.
+
 MaxBalance's `get_max_balance` checks the ten bytes of `MaxBalance` at
 the start of the module name. The lookup proof uses the reviewed key's
 byte length for both probes, the conditional renewal and the separation
