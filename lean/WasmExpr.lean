@@ -235,7 +235,7 @@ def lower (hs : List Op) : Expr → Nat → Code
     .seq (lower hs l i) (.seq (lower hs r j)
       (.branch c (lower hs yes k) (lower hs no (k + slots hs yes))))
 
-private theorem retag (n : Nat) (h : n ≤ 4294967295) :
+theorem retag (n : Nat) (h : n ≤ 4294967295) :
     ((n <<< 32) % 2^64 ||| 4) = pack n := by
   rw [Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
   change (n * 4294967296 ||| 4) = _
@@ -272,7 +272,7 @@ theorem checked_correct (op : Op) (a b : U) :
     · simp [h, encoded]
     · simp only [h, ↓reduceIte, narrowNat]
 
-private theorem unpack (n : Nat) : pack n >>> 32 = n := by
+theorem unpack (n : Nat) : pack n >>> 32 = n := by
   rw [Nat.shiftRight_eq_div_pow]
   unfold pack
   omega

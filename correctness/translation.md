@@ -185,11 +185,48 @@ The [certificate](../lean/ExprCertificate.lean.in) checks two connections:
    the source evaluator to the entry. `not assessed` gives no credit
    for either link; it does not discount existing fragment proofs.
 
-The next execution gate is Counter, including overflow, write failure,
-TTL failure and rollback. Then check the source link for Counter and a
+The first execution gate is Counter, including overflow, write failure,
+TTL failure and rollback. Next, check the source link for Counter and a
 multi-export contract, including witness mutations. Before expanding the
 corpus, compose storage with repeat, repeat with another arithmetic export,
 and calls in a real account without contract-specific interpreters.
+
+### Counter: from decoded instructions to the generated entry
+
+```sh
+target/debug/soro build examples/counter/counter.soro --prove-translation --out target/counter.wasm
+target/debug/soro check-translation examples/counter/counter.soro --artifact target/counter.wasm
+python3 lean/execution.py target/counter.wasm --out target/counter.execution.lean
+lean -DwarningAsError=true target/counter.execution.lean
+```
+
+Run both checks. The first authenticates the certificate, including ABI
+metadata and host upload. The second reads the supplied bytes and the
+fresh shared entry model. It checks a stronger statement about execution
+without running the WASM backend. The corpus gate requires both for Counter.
+
+`WasmExecution.execute` selects the decoded export, initializes locals,
+steps the operand stack and branches, and resolves calls by import index.
+Each host request carries its ordered arguments and a continuation for
+the returned word. `WasmStorage.instructions` proves the resulting tree by
+executing instruction sequences. `WasmStorage.preservation` rules out invalid
+execution and fuel exhaustion for every reply, and relates the tree to
+a checked update for any implementation of the stated storage operations.
+`CounterExecution.transfer` compares the entire pre-rollback outcome to
+`entry_increment`, including the attempted trace. It compares the packed
+success value and poststate and restores the input state on failure.
+
+Successful reads must produce a `u32` or absence. A presence check and
+immediately following fetch observe one stable logical read. The host
+maps canonical short keys to locations, interprets tagged arguments,
+and stops on a failed request. The reachable `unreachable` instruction
+for a well-typed read denotes arithmetic overflow. `failure_paths`
+also allows a host to fail the write or renewal independently; it proves
+rollback and retains the trace at that point. This is conditional failure
+reasoning, not a claim that archival can occur between a successful read
+and write in the shared model. Host operations must terminate; resources,
+production VM correspondence and the checked-IR source link are separate
+obligations. This result does not extend to other `Flow` certificates.
 
 ### Checking whole examples
 

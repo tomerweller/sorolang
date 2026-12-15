@@ -6,6 +6,11 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+if __package__:
+    from . import execution
+else:
+    import execution
+
 
 SORO = "target/debug/soro"
 REPORT = Path("target/verification/translation.json")
@@ -51,9 +56,13 @@ def check(source):
             raise ValueError(f"{source}: normal and certified builds differ")
         subprocess.run([SORO, "check-translation", source, "--protocol", "30",
                         "--artifact", artifact], check=True, stdout=subprocess.DEVNULL)
+        decoded = "not assessed"
+        if source == Path("examples/counter/counter.soro"):
+            execution.check(SORO, source, artifact)
+            decoded = "CounterExecution.transfer"
         return {"artifact_identity": "identical", "sha256": sha256(artifact.read_bytes()).hexdigest(),
                 "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
-                "decoded_execution_preservation": "not assessed",
+                "decoded_execution_preservation": decoded,
                 "checked_ir_correspondence": "not assessed"}
 
 
