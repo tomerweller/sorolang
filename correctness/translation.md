@@ -273,6 +273,16 @@ It assumes a stable logical read yielding absence or a valid `u32`, the
 same transaction boundary and platform assumptions as Counter. The
 `WasmAccess` lemmas handle an arbitrary short key on the shared machine.
 
+### Arithmetic: joining the existing instruction proof
+
+For `examples/cross_contract/contract_a.soro`, the corpus runner extends
+the freshly replayed expression certificate with `ArithmeticAgreement.lean.in`.
+It checks the complete projected table, including argument order, and
+proves that its evaluated action equals the generated entry. The composed
+theorem uses `WasmExecute.Verified` for the same bytes: the decoded run
+converges to a unique result, either a tagged sum or a trap on overflow.
+The source has no attempted observations and rolls back on overflow.
+
 ### Composing a write, a loop and local calls
 
 Run `python3 lean/composition.py` after building `soro`. This is also

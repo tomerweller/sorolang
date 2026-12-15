@@ -1,0 +1,72 @@
+namespace ArithmeticArtifact
+open Soro Soro_A WasmExpr ExprCertificate
+set_option maxHeartbeats 3000000
+set_option maxRecDepth 8192
+
+def bytes : WasmDecode.Bytes := @ARTIFACT@
+def source : CheckedSource.Program := @PROJECTION@
+def reviewed : CheckedSource.Program :=
+  ⟨[],[⟨"add",true,["x","y"],true,[.ret (.add (.localVar "x") (.localVar "y"))]⟩]⟩
+
+def host : CheckedSource.Host SoroM where
+  enter name args := modify fun s => {s with
+    entry := name, scope := args.map (.number "u32" ·), pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+  guardArg x := do if !(inRange 32 false x) then throw .decode
+  read _ := throw .decode
+  write _ _ := throw .decode
+  renew _ _ := throw .decode
+  checked := checked 32 false
+  trap := throw .trap
+  invalid := throw .decode
+
+theorem table : source = reviewed := by decide +kernel
+
+def action (x y : U) : SoroM Int := do
+  let some n ← CheckedSource.invoke host source "add" [x.val,y.val] | throw .decode
+  pure n
+
+theorem valid (x : U) : inRange 32 false x.val = true := by simp [inRange]; omega
+
+theorem evaluate {m : Type → Type} [Monad m] [LawfulMonad m] (h : CheckedSource.Host m)
+    (x y : Int) :
+    CheckedSource.invoke h reviewed "add" [x,y] = (do
+      h.guardArg x
+      h.guardArg y
+      h.enter "add" [x,y]
+      return some (← h.checked (x+y))) := by
+  have second : [("x",x),("y",y)].lookup "y" = some y := rfl
+  simp [CheckedSource.invoke,reviewed,CheckedSource.body,CheckedSource.eval,
+    second,bind_assoc,List.forM]
+
+theorem agrees (x y : U) : action x y = entry_add x.val y.val := by
+  rw [action,table,evaluate]
+  simp only [host,entry_add,f_add,bind_assoc,valid,Bool.not_true,Bool.false_eq_true,
+    ↓reduceIte,pure_bind,bind_pure,List.map_cons,List.map_nil]
+
+-- Retain the existing instruction derivation, convergence and uniqueness
+-- result rather than translating the expression into a second machine.
+theorem composed (x y : U) (s : State) :
+    SoroM.attempted (action x y) s = [] ∧
+    match eval x y program with
+    | none => step (action x y) s = (.error .arithmetic,s) ∧
+        WasmExecute.Verified bytes [97,100,100] (pack x.val) (pack y.val) .trap
+    | some n => step (action x y) s = (.ok (↑n.val : Int), frame s x.val y.val) ∧
+        WasmExecute.Verified bytes [97,100,100] (pack x.val) (pack y.val) (.ok [pack n.val]) := by
+  have same : bytes = wasm := by decide +kernel
+  rw [agrees,same]
+  constructor
+  · simp only [entry_add,valid,Bool.not_true,Bool.false_eq_true,↓reduceIte,body,model_eq]
+    cases eval x y program <;> change s.trace.drop s.trace.length = [] <;> simp
+  · have run := decoded_execution (pack x.val) (pack y.val) (by unfold pack; constructor <;> omega)
+    rw [invoke_eq,ite_eq_left (by unfold pack; omega)] at run
+    change WasmControl.Invokes _ _ _ _ (runCode fast helpers _ _ (lower helpers program 0) []) at run
+    rw [expression] at run
+    simp only [entry_add,valid,Bool.not_true,Bool.false_eq_true,↓reduceIte,body,model_eq]
+    cases h : eval x y program <;> rw [h] at run <;> exact ⟨rfl,WasmExecute.verify run⟩
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``composed do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax}"
+end ArithmeticArtifact

@@ -70,6 +70,11 @@ def check(source):
             decoded = "ChildExecution.constructor + getter"
             correspondence = "ChildSource.agrees"
             composed = "ChildArtifact.composed"
+        if source == Path("examples/cross_contract/contract_a.soro"):
+            execution.arithmetic(SORO, source, artifact)
+            decoded = "WasmExecute.Verified via ExprCertificate.decoded_execution"
+            correspondence = "ArithmeticArtifact.agrees"
+            composed = "ArithmeticArtifact.composed"
         if source == Path("examples/simple_account/simple_account.soro"):
             composition.account(SORO, source, artifact)
             decoded = "AccountArtifact.registration + authentication (conditional host laws)"

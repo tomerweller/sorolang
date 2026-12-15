@@ -105,6 +105,18 @@ end ChildArtifact"""])
     return proof
 
 
+def arithmetic(soro, source, artifact):
+    # Only extend the certificate inside the private corpus workspace,
+    # after check-translation has reconstructed it from this source.
+    certificate = artifact.with_suffix(".wasm.lean").read_text()
+    bridge = Path("lean/ArithmeticAgreement.lean.in").read_text()
+    proof = "\n".join([certificate, library("CheckedSource"),
+                       bridge.replace("@ARTIFACT@", str(list(artifact.read_bytes())))
+                       .replace("@PROJECTION@", projection(soro, source))])
+    subprocess.run(["lean", "-DwarningAsError=true", "--stdin"],
+                   input=proof, text=True, check=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("artifact", type=Path)
