@@ -1002,6 +1002,8 @@ fn invocation_table(ir: &Typed) -> Option<String> {
     ))
 }
 
+mod indexed_record;
+
 pub fn emit(ir: &Typed) -> crate::Result<String> {
     table(ir)
         .or_else(|| byte_table(ir))
@@ -1012,6 +1014,7 @@ pub fn emit(ir: &Typed) -> crate::Result<String> {
         .or_else(|| guarded_table(ir))
         .or_else(|| byte_arithmetic::program(ir))
         .or_else(|| record_table(ir))
+        .or_else(|| indexed_record::program(ir))
         .or_else(|| invocation_table(ir))
         .ok_or_else(|| (0, "outside checked source evaluator subset".into()))
 }

@@ -18,6 +18,7 @@ examples/math/math.soro
 examples/ml_dsa_account/ml_dsa_account.soro
 examples/openzeppelin/upgradeable/upgrader.soro
 examples/pause/pause.soro
+examples/records/records.soro
 examples/simple_account/simple_account.soro
 examples/tallies/tallies.soro
 examples/ttl/ttl.soro

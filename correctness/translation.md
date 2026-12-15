@@ -431,6 +431,32 @@ compares the stateful computations for two 32-byte inputs and any argument
 vector. `DeployArtifact.terminates` covers arbitrary request replies,
 including malformed results, independently of host termination.
 
+### Indexed records with enum fields
+
+`python3 lean/execution.py --records FILE.wasm` checks `records/records`
+for all `u32` IDs and amounts. `CheckedIndexedRecord` evaluates each index
+expression separately, including the index for the TTL extension and the
+second event topic. It resolves named fields and evaluates only the selected
+enum branch. The three `RecordsArtifact` theorems link this evaluation to
+the instructions decoded from the supplied module.
+
+* `save` rejects zero with `Empty` (2). Otherwise it writes an `Open` entry
+  to temporary storage, renews the same key with threshold 50 and target
+  100, then emits the amount with topics `['entry', id]`.
+* `amount` reports `Missing` (1) for an absent key. It checks the status
+  vector length, returns the stored amount for `Open`, and returns zero for
+  `Closed`. The execution proof covers immediate and object symbol comparisons.
+* `remove` deletes the temporary entry at the supplied ID.
+
+`RecordsAgreement.Laws` assumes a stable typed read across presence and
+fetch, a `u32` amount, a well-formed two-case status, and logical handles
+for vectors, maps and symbols. Object comparison must report equality
+exactly for matching tags. Storage, renewal, event and error imports must
+implement the corresponding logical operations. Equality before rollback
+preserves attempted effects and short-circuiting, including failure after
+the write. Malformed stored rows are outside the correspondence claim.
+The decoded request trees terminate for arbitrary replies on typed inputs.
+
 ### Forwarded upgrades and migration
 
 `python3 lean/execution.py --upgrader FILE.wasm` checks all three exports

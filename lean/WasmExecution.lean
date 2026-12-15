@@ -66,6 +66,15 @@ def invoke (m : Module) (name : Bytes) (args : List Nat) : Trace := Id.run do
   let (11,0)::rev := body.reverse | return .invalid
   return run m.imports body.length rev.reverse [] (fun k => args[k]?.getD 0)
 
+-- Resolve a local export without normalizing its request tree during lookup.
+theorem invoke_body (m : Module) (name : Bytes) (args : List Nat) (i n : Nat) (ops : Ops)
+    (fuel : Nat) (entry : m.exports.lookup name = some i) (localFn : ¬i < m.imports.length)
+    (arity : m.arities[i-m.imports.length]? = some args.length)
+    (body : m.bodies[i-m.imports.length]? = some (n,ops ++ [(11,0)]))
+    (size : ops.length + 1 = fuel) :
+    invoke m name args = run m.imports fuel ops [] (fun j => args[j]?.getD 0) := by
+  simp [invoke,entry,localFn,arity,body,size]
+
 def execute (bytes name : Bytes) (args : List Nat) : Trace :=
   match parse bytes with
   | none => .invalid

@@ -41,6 +41,10 @@ class Evidence:
 
 
 CLAIMS = {
+    "records/records": Evidence(execution.records,
+        "RecordsAgreement.save_ok RecordsAgreement.amount_ok RecordsAgreement.remove_ok RecordsArtifact.terminates",
+        "RecordsSource.save RecordsSource.amount RecordsSource.remove",
+        "RecordsArtifact.save RecordsArtifact.amount RecordsArtifact.remove", True),
     "openzeppelin/upgradeable/upgrader": Evidence(execution.upgrader,
         "UpgraderAgreement.init_ok UpgraderAgreement.upgrade_ok UpgraderAgreement.both_ok UpgraderArtifact.terminates",
         "UpgraderSource.init_source UpgraderSource.upgrade_source UpgraderSource.both_source",
