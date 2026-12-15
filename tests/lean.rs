@@ -204,6 +204,18 @@ fn upgrade_composition_requires_authorization_before_install() {
     );
 }
 
+#[test]
+#[ignore = "requires Lean 4 and Python 3"]
+fn migration_composition_preserves_existing_successor() {
+    reject_composition_change(
+        "examples/upgrade/new_contract.soro",
+        "lean/execution.py",
+        "--migration",
+        "read_or(next_owner, admin)",
+        "read_or(owner, admin)",
+    );
+}
+
 fn reject_composition_change(source: &str, script: &str, flag: &str, from: &str, to: &str) {
     let src = std::fs::read_to_string(source).unwrap();
     let other = src.replace(from, to);

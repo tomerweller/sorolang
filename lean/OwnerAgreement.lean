@@ -1,5 +1,5 @@
 import WasmOwner
-import ByteStorage
+import AddressStorage
 import CheckedAddress
 import examples.upgrade.old_contract
 
@@ -77,12 +77,7 @@ theorem upgrade_source (hp : p = reviewed) (bs : Bytes) (size : bs.length = 32) 
     simp only [found,readM,auth,← bind_pure_comp,bind_assoc,pure_bind,encode]
 
 structure Laws (h : Machine Failure State) (o : Objects) (addr : Address → Nat) : Prop
-    extends Common h o key .trap where
-  tag : ∀ a, addr a &&& 255 = 77
-  put : ∀ a, h.call putFn [o.ownerKey,addr a,2] none = (do writeOwner a; pure (2,none))
-  has : h.call hasFn [o.ownerKey,2] none =
-    (do let old ← readOwner; pure (old.isSome.toNat,old.map addr))
-  fetch : ∀ a, h.call getFn [o.ownerKey,2] (some (addr a)) = pure (addr a,none)
+    extends AddressStorage.CellLaws h o addr key .trap readOwner writeOwner where
   authorize : ∀ a, h.call authFn [addr a] none = (do auth a; pure (2,none))
   install : ∀ bs, h.call upgradeFn [o.word bs] none = (do upgradeCode bs; pure (2,none))
 
@@ -93,12 +88,14 @@ theorem init_ok (c : Laws h o addr) (a : Address) :
 
 theorem upgrade_ok (c : Laws h o addr) (bs : Bytes) (size : bs.length = 32) :
     play h (invoke (image key 1) upgrade [o.word bs]) none = (do f_upgrade bs; pure 2) := by
-  rw [execution,replace,length_ok c.toCommon bs size,withKey,key_ok c.toCommon,required,play,c.has]
+  rw [execution,replace,length_ok c.toCommon bs size]
+  change play h (WasmAddressRead.read key .trap fun a => install a (o.word bs)) none = _
+  rw [AddressStorage.read_ok c.toCellLaws]
   simp only [bind_assoc,pure_bind,f_upgrade]
   apply congrArg (fun f => readOwner >>= f)
   funext old
   cases old with
   | none => exact c.trap
   | some a =>
-    simp [play,c.fetch,c.tag,install,c.authorize,c.install,auth,readM,bind_assoc]
+    simp [play,install,c.authorize,c.install,auth,readM]
 end OwnerAgreement

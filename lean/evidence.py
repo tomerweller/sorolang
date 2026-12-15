@@ -41,6 +41,12 @@ class Evidence:
 
 
 CLAIMS = {
+    "upgrade/new_contract": Evidence(execution.owner,
+        "MigrationAgreement.init_ok WasmMigration.constants MigrationAgreement.migrate_ok MigrationAgreement.upgrade_ok",
+        "MigrationAgreement.init_source MigrationAgreement.constants_source "
+        "MigrationAgreement.migrate_source MigrationAgreement.upgrade_source",
+        "MigrationArtifact.registration MigrationArtifact.getters MigrationArtifact.migration "
+        "MigrationArtifact.replacement", True),
     "upgrade/old_contract": Evidence(execution.owner,
         "OwnerAgreement.init_ok WasmOwner.constant OwnerAgreement.upgrade_ok",
         "OwnerAgreement.init_source OwnerAgreement.version_source OwnerAgreement.upgrade_source",

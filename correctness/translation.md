@@ -310,6 +310,16 @@ replacement must have the effects and failures of their logical host
 operations. The proof covers the request to install the hash, not the
 behavior of the subsequently installed program.
 
+`--migration` checks all five exports of `upgrade/new_contract`. The
+constructor writes both owner cells. `handle_upgrade` requires the old
+owner and authorizes it before reading the successor. It writes back
+the existing successor if present, or the old owner otherwise. `upgrade`
+uses the successor. `WasmAddressRead.lookup_run` keeps the pending write
+destination on the operand stack across the conditional read. The two
+contracts share the same per-cell host laws and read theorem. The proof
+does not assume that the two addresses are equal or that the constructor
+ran before migration.
+
 ### Calls returning a word
 
 `python3 lean/execution.py --word-dispatch FILE.wasm` checks

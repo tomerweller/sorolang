@@ -1,0 +1,52 @@
+namespace MigrationArtifact
+open MigrationAgreement WasmMigration WasmExecution Soro_New
+open WasmOwner (ctor version upgrade)
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedAddress.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some (image oldKey newKey) := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image oldKey newKey := by rw [code,decoded]; rfl
+
+theorem terminates (a hash : Nat) :
+    Terminates (fun _ _ _ => True) (invoke code ctor [a]) ∧
+    Terminates (fun _ _ _ => True) (invoke code version []) ∧
+    Terminates (fun _ _ _ => True) (invoke code extra []) ∧
+    Terminates (fun _ _ _ => True) (invoke code migrate []) ∧
+    Terminates (fun _ _ _ => True) (invoke code upgrade [hash]) := by
+  rw [linked]
+  exact finishes _ _ _ _
+
+theorem registration (c : Laws h old new addr) (a : Soro.Address) :
+    (do enter "__constructor" [.text "Address" a]; play h (invoke code ctor [addr a]) none) =
+      source program "__constructor" [.address a] := by
+  rw [linked,init_ok c,init_source table]
+  simp only [entry___constructor,enter,bind_assoc]
+
+theorem getters (h : ByteStorage.Machine Failure State) :
+    (do enter "version" []; play h (invoke code version []) none) = source program "version" [] ∧
+    (do enter "new_v2_fn" []; play h (invoke code extra []) none) = source program "new_v2_fn" [] := by
+  rw [linked,(constants oldKey newKey).1,(constants oldKey newKey).2,
+      (constants_source table).1,(constants_source table).2]
+  exact ⟨rfl,rfl⟩
+
+theorem migration (c : Laws h old new addr) :
+    (do enter "handle_upgrade" []; play h (invoke code migrate []) none) =
+      source program "handle_upgrade" [] := by
+  rw [linked,migrate_ok c,migrate_source table]
+  simp only [entry_handle_upgrade,enter,bind_assoc]
+
+theorem replacement (c : Laws h old new addr) (bs : Soro.Bytes) (size : bs.length = 32) :
+    (do enter "upgrade" [.bytes "Bytes" bs]; play h (invoke code upgrade [new.word bs]) none) =
+      source program "upgrade" [.bytes bs] := by
+  rw [linked,upgrade_ok c bs size,upgrade_source table bs size]
+  simp only [entry_upgrade,enter,bind_assoc,size,bne_self_eq_false,Bool.false_eq_true,↓reduceIte]
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``terminates do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax}"
+end MigrationArtifact

@@ -399,6 +399,16 @@ fn address_statement(s: &Stmt) -> Option<String> {
             };
             format!(".bindRequired {name} {}", read_slot(slot)?)
         }
+        "write" if x.kind() == Kind::Default && x.op == "@read_or" => {
+            let [slot, fallback] = x.args.as_slice() else {
+                return None;
+            };
+            format!(
+                ".writeDefault {name} {} {}",
+                read_slot(slot)?,
+                var(fallback, "Address")?
+            )
+        }
         "write" => format!(".write {name} {}", var(x, "Address")?),
         "auth" if s.name != "scoped" => format!(".auth {}", var(x, "Address")?),
         "do" | "discard" if x.kind() == Kind::Builtin(crate::ir::Op::Upgrade) => {

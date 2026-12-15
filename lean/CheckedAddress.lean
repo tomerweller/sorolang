@@ -6,6 +6,7 @@ open Soro CheckedBytes
 inductive Stmt where
   | bindRequired (name cell : String)
   | write (cell name : String)
+  | writeDefault (dest src fallback : String)
   | auth (name : String)
   | upgrade (hash : String)
   | ret (value : Nat)
@@ -47,6 +48,12 @@ def body (word : Bool) (env : Env) : List Stmt → m (Option Nat)
     let some c := resolve p cell | h.invalid
     let some (.address a) := env.lookup n | h.invalid
     h.write c a
+    body word env rest
+  | .writeDefault dest src fallback :: rest => do
+    let some c := resolve p src | h.invalid
+    let some d := resolve p dest | h.invalid
+    let some (.address a) := env.lookup fallback | h.invalid
+    h.write d ((← h.read c).getD a)
     body word env rest
   | .auth n :: rest => do
     let some (.address a) := env.lookup n | h.invalid

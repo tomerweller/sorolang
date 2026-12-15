@@ -126,9 +126,14 @@ def flags(soro, source, artifact):
 
 
 def owner(soro, source, artifact):
-    return effects(soro, source, artifact, ["WasmAuthRequests", "WasmOwner"],
-                   ["CheckedAddress", "ByteStorage", "OwnerAgreement"],
-                   "OwnerArtifact.lean.in", "CheckedBytes")
+    machines = ["WasmAuthRequests", "WasmOwner", "WasmAddressRead"]
+    family = "Owner"
+    if source.stem == "new_contract":
+        machines.append("WasmMigration")
+        family = "Migration"
+    return effects(soro, source, artifact, machines,
+                   ["CheckedAddress", "ByteStorage", "AddressStorage", family + "Agreement"],
+                   family + "Artifact.lean.in", "CheckedBytes")
 
 
 def word_dispatch(soro, source, artifact):
@@ -201,7 +206,8 @@ if __name__ == "__main__":
     for flag, source in (("child", "deployer/contract"), ("events", "events/events"),
                          ("errors", "errors/errors"), ("ttl", "ttl/ttl"),
                          ("math", "math/math"), ("pause", "pause/pause"),
-                         ("owner", "upgrade/old_contract"), ("word-dispatch", "cross_contract/contract_b"),
+                         ("owner", "upgrade/old_contract"), ("migration", "upgrade/new_contract"),
+                         ("word-dispatch", "cross_contract/contract_b"),
                          ("auth", "deep_contract_auth/c"), ("dispatch", "deep_contract_auth/b"),
                          ("hello", "hello_world/hello_world"), ("logging", "logging/logging")):
         programs.add_argument("--" + flag, action="store_const", dest="source",

@@ -13,4 +13,5 @@ examples/ml_dsa_account/ml_dsa_account.soro
 examples/pause/pause.soro
 examples/simple_account/simple_account.soro
 examples/ttl/ttl.soro
+examples/upgrade/new_contract.soro
 examples/upgrade/old_contract.soro
