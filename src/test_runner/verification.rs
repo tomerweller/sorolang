@@ -4,11 +4,13 @@ use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 mod explore;
+mod interface;
 mod mutation;
 mod observe;
 mod report;
 mod translation;
 mod values;
+pub use interface::check_interface;
 use observe::observe;
 
 /// Host exploration, proof and comparison settings for [`verify`].

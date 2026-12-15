@@ -431,6 +431,7 @@ fn independent_replay_checks_linkage_and_actual_spec() {
         let source = soro::Source::new(src, std::path::Path::new("."));
         let (bytes, proof) = soro::verification::compile_certified(&source, 30).unwrap();
         assert!(uploads(&bytes));
+        soro::verification::check_interface(&source, &bytes).unwrap();
         soro::verification::check_translation(&source, 30, &bytes, &proof).unwrap();
         let mut module = Module::new();
         let mut metadata_start = 8;
@@ -478,6 +479,15 @@ fn independent_replay_checks_linkage_and_actual_spec() {
         let altered = module.finish();
         wasmparser::Validator::new().validate_all(&altered).unwrap();
         assert_eq!(uploads(&altered), !link);
+        let reason = soro::verification::check_interface(&source, &altered).unwrap_err();
+        assert!(
+            reason.contains(if link {
+                "protocol 30 upload rejected"
+            } else {
+                "custom sections differ"
+            }),
+            "{reason}"
+        );
         let updated = proof
             .replace(&format!("{bytes:?}"), &format!("{altered:?}"))
             .replace(

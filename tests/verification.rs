@@ -41,6 +41,32 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn interface_binds_public_indices_and_schema_but_not_behavior() {
+    let src = "contract Example {
+        pub fn first(n: u32) -> u32 { return n }
+        pub fn other(n: u32) -> u32 { return 7 }
+    }";
+    let source = soro::Source::new(src, std::path::Path::new("."));
+    let check = |bytes: &[u8]| soro::verification::check_interface(&source, bytes);
+    let mut wasm = soro::compile(src).unwrap();
+    let report = check(&wasm).unwrap();
+    assert_eq!(
+        report["exports"],
+        serde_json::json!([["first", 0, 1], ["other", 1, 1]])
+    );
+    // Changing just the implementation must not be reported as a proof of
+    // behavior. It is expected to pass this narrower interface check.
+    let changed = soro::compile(&src.replace("return 7", "return 8")).unwrap();
+    assert_ne!(report["sha256"], check(&changed).unwrap()["sha256"]);
+    let renamed = soro::compile(&src.replace("other(n:", "other(x:")).unwrap();
+    assert!(check(&renamed).unwrap_err().contains("custom sections"));
+    let first = wasm.windows(7).position(|w| w == b"first\0\0").unwrap();
+    let other = wasm.windows(7).position(|w| w == b"other\0\x01").unwrap();
+    wasm.swap(first + 6, other + 6);
+    assert!(check(&wasm).unwrap_err().contains("export directory"));
+}
+
+#[test]
 fn certified_build_fails_closed_before_writing_output() {
     let project = Project::new(
         "uncertified",

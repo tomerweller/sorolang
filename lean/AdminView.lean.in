@@ -5,6 +5,8 @@ set_option maxHeartbeats 30000000
 
 def wasm : WasmDecode.Bytes := @WASM@
 def metadata : WasmDecode.Bytes := @METADATA@
+theorem interfaceBound : (ExportSlice.directory metadata wasm).any
+    (fun d => d.matchesInterface @ARITIES@ @PUBLIC@) = true := by decide +kernel
 def entry : Entry := @ENTRY@
 def name := "get_admin".toUTF8.toList
 def key := WasmExpr.shortSymbol "Admin"

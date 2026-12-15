@@ -75,7 +75,7 @@ def only_admin(model, namespace, entries):
     return body
 
 
-def admin(soro, source, artifact, reference):
+def admin(soro, source, artifact, checked):
     model = execution.shared(soro, source)
     namespace = re.search(r"^namespace (Soro_\w+)$", model, re.MULTILINE)[1]
     bodies = []
@@ -91,14 +91,18 @@ def admin(soro, source, artifact, reference):
         if marker:
             template = template.replace(marker, entries[name])
         bodies.append(template)
+    public = [f"({list(name.encode())},{index},{arity})"
+              for name, index, arity in checked["exports"]]
     bodies[0] = (bodies[0].replace("@WASM@", str(list(artifact)))
-                 .replace("@METADATA@", str(list(metadata(reference)))))
+                 .replace("@METADATA@", str(checked["metadata"]))
+                 .replace("@ARITIES@", str(checked["arities"]))
+                 .replace("@PUBLIC@", "[" + ",".join(public) + "]"))
 
     def claims(theorem):
         return " ".join(f"{view}.{theorem}" for view, _ in EXPORTS.values())
 
     audit = evidence.Evidence(
-        admin, claims("finishes") + " WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
+        admin, claims("finishes") + " AdminView.interfaceBound WasmKeyMemory.checked OnlyAdmin.finishes OnlyAdmin.sameHelper"
         " OnlyAdmin.transferCaller OnlyAdmin.transferTTL",
         claims("agrees") + " MemberView.fields SetterView.fields TransferView.fields AcceptView.fields"
          " OnlyAdmin.agrees OnlyAdmin.sourceCall RevokeView.fields RevokeView.siblings GrantView.code",
@@ -140,7 +144,8 @@ def replay(soro, source, env, supplied=None):
                        check=True, stdout=subprocess.DEVNULL)
         data = plain.read_bytes()
         artifact = supplied.read_bytes() if supplied else data
-        proof = admin(soro, source, artifact, data)
+        checked = translation.interface(soro, source, supplied or plain, artifact)
+        proof = admin(soro, source, artifact, checked)
         subprocess.run(["lean", "-DwarningAsError=true", "--stdin"], input=proof,
                        text=True, env=env, check=True)
         if data != artifact:

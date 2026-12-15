@@ -40,21 +40,33 @@ def original_sources(sources):
     return set(expected)
 
 
+def interface(soro, source, path, artifact):
+    result = json.loads(subprocess.check_output(
+        [soro, "check-interface", source, "--artifact", path]))
+    if result["protocol"] != 30 or result["sha256"] != sha256(artifact).hexdigest():
+        raise ValueError("interface check used a different protocol or artifact")
+    return result
+
+
 def check(source):
     with tempfile.TemporaryDirectory() as tmp:
         plain = Path(tmp) / "plain.wasm"
         artifact = Path(tmp) / "checked.wasm"
         build = [SORO, "build", source, "--protocol", "30", "--out"]
         subprocess.run([*build, plain], check=True, stdout=subprocess.DEVNULL)
+        data = plain.read_bytes()
+        checked = interface(SORO, source, plain, data)
+        binding = {"interface_check": "passed", "sha256": checked["sha256"],
+                   "function_exports": len(checked["exports"])}
         result = subprocess.run([*build, artifact, "--prove-translation"],
                                 text=True, capture_output=True)
         if result.returncode:
             if artifact.exists() or artifact.with_suffix(".wasm.lean").exists():
                 raise ValueError(f"{source}: failed certification wrote an artifact")
             if result.stderr.strip() == f"{source}:1:1: program outside translation proof coverage":
-                return {"structural_replay": "unsupported"}
+                return {**binding, "structural_replay": "unsupported"}
             raise ValueError(f"{source}: {result.stdout}{result.stderr}")
-        if plain.read_bytes() != artifact.read_bytes():
+        if data != artifact.read_bytes():
             raise ValueError(f"{source}: normal and certified builds differ")
         subprocess.run([SORO, "check-translation", source, "--protocol", "30",
                         "--artifact", artifact], check=True, stdout=subprocess.DEVNULL)
@@ -63,7 +75,7 @@ def check(source):
         key = source.relative_to("examples").with_suffix("").as_posix()
         if key in evidence.CLAIMS:
             _, claims = evidence.replay(SORO, source, artifact)
-        return {"artifact_identity": "identical", "sha256": sha256(artifact.read_bytes()).hexdigest(),
+        return {**binding, "artifact_identity": "identical",
                  "structural_replay": "passed", "logical_model_agreement": "fragment theorem",
                  **claims}
 
@@ -90,14 +102,16 @@ def main():
     added = sorted(replayed - required)
     count = len(original & replayed)
     report = {"protocol": 30, "total": len(sources), "replayed": len(replayed),
-              "original": {"total": len(original), "replayed": count,
+               "original": {"total": len(original), "replayed": count,
+                            "interfaces": sum(results[p]["interface_check"] == "passed" for p in original),
                             "remaining": sorted(original - replayed),
                             "composed": len(composed),
                             "remaining_composition": sorted(original - composed)},
               "lost": lost, "added": added, "examples": results}
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"Original artifact replays: {count}/{len(original)}; "
+    print(f"Original interfaces: {report['original']['interfaces']}/{len(original)}; "
+          f"artifact replays: {count}/{len(original)}; "
           f"composed: {len(composed)}/{len(original)}; "
           f"all examples: {len(replayed)}/{len(sources)}; report: {REPORT}")
     if lost:

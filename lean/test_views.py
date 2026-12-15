@@ -28,7 +28,8 @@ class ViewReplay(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(expected, result.stdout)
 
-            proof = views.admin(soro, source, data, data)
+            interface = views.translation.interface(soro, source, artifact, data)
+            proof = views.admin(soro, source, data, interface)
             self.assertEqual(proof.count("end OnlyAdmin"), 1)
             auth_cases = """
 def gate (x : Input) : SoroM Address := do
@@ -223,7 +224,7 @@ end MemberView
             self.assertEqual(data.count(end), 1)
             changed = data.replace(end, end[:-3] + bytes([0, 11, 11]))
             self.assertEqual(views.metadata(changed), views.metadata(data))
-            altered = views.admin(soro, source, changed, data)
+            altered = views.admin(soro, source, changed, interface)
             check(altered.split("theorem image")[0] + """
 example : leaf.isSome = true := by decide +kernel
 example : leaf.any (matchesLeaf links key 2) = false := by decide +kernel
@@ -556,7 +557,7 @@ example : (img.map fun i => (i.ptr, i.helper.ptr,
                 damaged = bytearray(data)
                 damaged[data.index(needle) + pos] ^= mask
                 self.assertEqual(views.metadata(damaged), views.metadata(data))
-                altered = views.admin(soro, source, bytes(damaged), data)
+                altered = views.admin(soro, source, bytes(damaged), interface)
                 check(altered.split("def entry : Entry")[0] + f"""
 def candidate := IndexedImage.decode wasm metadata
 example : candidate.isSome = {decoded} := by decide +kernel

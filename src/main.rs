@@ -12,6 +12,10 @@ const COMMANDS: &[(&str, &str)] = &[
         "Replay a translation certificate without recompiling WASM.",
     ),
     (
+        "check-interface [FILE.soro] --artifact FILE.wasm",
+        "Check protocol-30 linkage, exports and metadata without recompiling WASM.",
+    ),
+    (
         "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30]",
         "Run tests, generated traces, audit and proofs, or inspect/save a proof baseline.",
     ),
@@ -121,8 +125,10 @@ fn run() -> Result<(), String> {
                 verify.reference = Some(args.next().ok_or(usage)?.into())
             }
             "--artifact"
-                if matches!(cmd.as_str(), "verify" | "check-translation")
-                    && verify.artifact.is_none() =>
+                if matches!(
+                    cmd.as_str(),
+                    "verify" | "check-translation" | "check-interface"
+                ) && verify.artifact.is_none() =>
             {
                 verify.artifact = Some(args.next().ok_or(usage)?.into())
             }
@@ -178,6 +184,7 @@ fn run() -> Result<(), String> {
         "build"
             | "check"
             | "check-translation"
+            | "check-interface"
             | "analyze"
             | "audit"
             | "emit-lean"
@@ -234,6 +241,12 @@ fn run() -> Result<(), String> {
     }
     let src = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let source = soro::Source::new(&src, path.parent().unwrap());
+    if cmd == "check-interface" {
+        let artifact = verify.artifact.ok_or(usage)?;
+        let wasm = fs::read(&artifact).map_err(|e| format!("{}: {e}", artifact.display()))?;
+        println!("{}", soro::verification::check_interface(&source, &wasm)?);
+        return Ok(());
+    }
     if cmd == "check-translation" {
         let artifact = verify.artifact.ok_or(usage)?;
         let certificate = certificate.unwrap_or_else(|| artifact.with_extension("wasm.lean"));

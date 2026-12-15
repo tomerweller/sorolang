@@ -44,6 +44,14 @@ def directory (metadata : Bytes) : Bytes → Option Directory
     return ⟨imports,arities,exports,bodies,data⟩
   | _ => none
 
+-- All source functions precede synthesized helpers. Compare the complete
+-- public directory (including order and indices), not a subset of names.
+def Directory.matchesInterface (d : Directory) (arities : List Nat)
+    (entries : List (Bytes × Nat × Nat)) : Bool :=
+  d.arities.take arities.length == arities &&
+  entries.all (fun (_,i,n) => arities[i]? == some n) &&
+  d.exports == entries.map (fun (name,i,_) => (name,d.imports.length+i))
+
 def Directory.lookup (d : Directory) (i : Nat) : Option Leaf := do
   guard (d.imports.length ≤ i)
   let j := i - d.imports.length

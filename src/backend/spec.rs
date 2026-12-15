@@ -58,7 +58,7 @@ pub(super) fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
     })
 }
 
-pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
+pub(crate) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
     let mut inputs = vec![];
     for (n, t) in &f.params {
         inputs.push(ScSpecFunctionInputV0 {
@@ -85,7 +85,7 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
     .map_err(|e| (f.at, e.to_string()))
 }
 
-pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
+pub(crate) fn definitions(c: &Contract) -> Result<Vec<u8>> {
     // The contract spec describes the public ABI, not compiler temporaries.
     let mut visible = std::collections::BTreeSet::new();
     let mut work = Vec::new();

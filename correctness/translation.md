@@ -83,6 +83,23 @@ under `artifacts` record separate identity checks. `--quick` only runs the
 template screen for the two exact sources. A missing or failed proof for a recognized program
 fails full verification. `soro build` does not require a proof.
 
+### Checking a module's interface
+
+`soro check-interface FILE.soro --artifact FILE.wasm` checks a supplied
+protocol-30 module without lowering instructions or rebuilding its WASM.
+It validates WASM, checks the arities of all source functions, compares the
+complete ordered export directory and both section-aligned custom sections,
+and uploads the supplied bytes to the pinned host to resolve imports.
+Its JSON output includes the artifact digest, source arities, public
+function names and indices relative to the first local function, and
+expected metadata bytes. The checker shares the compiler's XDR schema
+encoder. Correct extraction and encoding of that schema remain assumptions.
+
+The aggregate records this check even for programs outside proof coverage.
+An implementation change that preserves the interface can pass this check.
+It does not count as artifact identity, structural translation replay,
+agreement with a logical model or decoded-execution preservation.
+
 ### Checking shared exports separately
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
@@ -93,8 +110,9 @@ After `cargo build --locked`, run `python3 lean/views.py` to check the
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
-protocol-30 build and uses that build's complete custom sections as the
-metadata reference.
+protocol-30 build. It runs `check-interface` on the supplied bytes.
+`AdminView.interfaceBound` also checks the metadata and complete function
+directory in Lean against the source-derived projection.
 
 `emit-lean --checked-export get_admin` projects a single typed entry.
 `AdminView.agrees` compares the reviewed optional address read with the
@@ -370,11 +388,10 @@ indices and defaults, absent results, renewal thresholds, inline pushes,
 local stores, symbol bytes, the symbol pointer, record arguments, error
 codes, authorization imports, call targets and local assignments.
 
-These are **individual export proofs**. Unreached bodies remain opaque, and
-the metadata comparison does not establish that the contract specification
-matches the source. The command does not certify sibling exports, validate
-all host links or upload a module. It contributes no whole-contract credit
-to either translation baseline.
+These are **individual export proofs**. The separate interface check covers
+linkage and source-derived metadata, but unreached bodies remain opaque to
+the proof. The command contributes no whole-contract credit to either
+translation baseline.
 
 ## Reading the emitted bytes
 

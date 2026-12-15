@@ -530,6 +530,16 @@ pub(super) fn certificate(
     } else {
         return Ok(None);
     };
+    upload(protocol, wasm)?;
+    let model = crate::lean::shared(ir).map_err(err)?;
+    let bridge = bridge.replace(
+        "@ARITHMETIC@",
+        include_str!("../../../lean/ArithmeticBridge.lean.in"),
+    );
+    prove(protocol, source, wasm, &model, semantics, &bridge, supplied).map(Some)
+}
+
+pub(super) fn upload(protocol: u32, wasm: &[u8]) -> Result<()> {
     // WASM validation alone does not resolve imports. Instantiate through
     // the pinned Soroban upload path, including imports never called.
     use soroban_env_host::{Env as _, EnvBase as _};
@@ -549,12 +559,7 @@ pub(super) fn certificate(
         .map_err(err)?;
     host.upload_wasm(host.bytes_new_from_slice(wasm).map_err(err)?)
         .map_err(|e| format!("Soroban protocol {protocol} upload rejected: {e:?}"))?;
-    let model = crate::lean::shared(ir).map_err(err)?;
-    let bridge = bridge.replace(
-        "@ARITHMETIC@",
-        include_str!("../../../lean/ArithmeticBridge.lean.in"),
-    );
-    prove(protocol, source, wasm, &model, semantics, &bridge, supplied).map(Some)
+    Ok(())
 }
 
 fn accepts(source: &str, wasm: &[u8]) -> bool {
