@@ -40,11 +40,11 @@ def decode (g : Nat) (bs md : Bytes) : Option Image := do
     s.triple.all fun t => decide (limit ≤ t.ptr))
   return ⟨{s with slots := s.slots.set j gate},main.code,auth.code,j,key,topic⟩
 def data (i : Image) : SupplyEffect.Data := ⟨i.key,i.topic,16,WasmExpr.shortSymbol "limit"⟩
-def ops (i : Image) :=
+def prefixOps (i : Image) (tail : Ops) :=
   let s := i.shared
   addr 0 ++ (EmptyHook.number ++ (addr 2 ++ (32,2)::(16,i.g)::(26,0)::(32,1)::
-    (Nonnegative.compareOps 4 s.q.cmp ++ (Nonnegative.guardOps s.p.abort 390 ++
-      SupplyEffect.ops s.p (data i)))))
+    (Nonnegative.compareOps 4 s.q.cmp ++ (Nonnegative.guardOps s.p.abort 390 ++ tail))))
+def ops (i : Image) := prefixOps i (SupplyEffect.ops i.shared.p (data i))
 def accepts (i : Image) :=
   let s := i.shared
   RemovalImage.linked s.slots s.p s.q && s.slots[i.g]? == some gate &&
@@ -57,23 +57,34 @@ structure Runs (i : Image) (a w x : Nat) : Prop where
   entry : frame i.shared i.main 63 [a,w,x] = requests i a w x
   auth : frame i.shared i.auth 22 [x] = guarded x
 variable {i : Image} {a w x : Nat}
+theorem prefix_run (ha : a &&& 255 = 77) (hw : EmptyHook.tagged w) (hx : x &&& 255 = 77)
+    (p : RemovalEffects.Linked i.shared.slots i.shared.p)
+    (q : RemovalCallers.Bound i.shared.slots i.shared.q)
+    (g : i.shared.slots[i.g]? = some gate) (tail : Ops) (next : Trace)
+    (entry : i.main = (2,prefixOps i tail ++ [(11,0)]))
+    (done : ∀ k l, l 0 = a → l 1 = w → run i.shared.slots (k+24) tail [] l = next) :
+    frame i.shared i.main 63 [a,w,x] =
+      Trace.request gate [x] fun _ => Nonnegative.test w 390 next := by
+  let l := localArgs [a,w,x]
+  let u := update l 3 (l 1 &&& 255)
+  rw [frame_run _ _ _ _ _ _ entry,prefixOps,addr_run _ 56 0 l _ ha,EmptyHook.number_run _ l _ hw 45,
+    addr_run _ 39 2 u _ hx,load _ 39,CheckedView.call g 38 _ _ _ rfl]
+  apply congrArg (Trace.request _ _)
+  funext _
+  rw [SetterFrames.drop_run _ 37,load _ 36]
+  apply Nonnegative.guard_run q.cmp p.base.abort 21 4 w 390
+  intro k
+  rw [show 21+3+k = k+24 by omega]
+  exact done k _ rfl rfl
 theorem sound (ok : accepts i = true) (ha : a &&& 255 = 77) (hw : EmptyHook.tagged w)
     (hx : x &&& 255 = 77) : Runs i a w x := by
   simp only [accepts,Bool.and_eq_true,beq_iff_eq] at ok
   obtain ⟨⟨⟨⟨links,g⟩,valid⟩,auth⟩,entry⟩ := ok
   obtain ⟨p,q⟩ := RemovalImage.links links
   refine ⟨valid,?_,?_⟩
-  · let l := localArgs [a,w,x]
-    let u := update l 3 (l 1 &&& 255)
-    rw [frame_run _ _ _ _ _ _ entry,ops,addr_run _ 56 0 l _ ha,EmptyHook.number_run _ l _ hw 45,
-      addr_run _ 39 2 u _ hx,load _ 39,CheckedView.call g 38 _ _ _ rfl,requests]
-    apply congrArg (Trace.request _ _)
-    funext _
-    rw [SetterFrames.drop_run _ 37,load _ 36]
-    apply Nonnegative.guard_run q.cmp p.base.abort 21 4 w 390
-    intro k
-    rw [show 21+3+k = k+24 by omega,SupplyEffect.sound p k]
-    rfl
+  · apply prefix_run ha hw hx p q g _ _ entry
+    intro k l a0 w1
+    rw [SupplyEffect.sound p k,a0,w1]
   · rw [frame_run _ _ _ _ _ _ auth]
     exact guard_run _ p q.auth (localArgs [x])
 theorem ends (r : Runs i a w x) :

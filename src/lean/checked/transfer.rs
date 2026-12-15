@@ -317,16 +317,22 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
         ));
     }
     let limit = f.name == "set_supply_limit";
-    if (limit || f.name == "mark_preset_completed") && !f.view && f.output == "void" {
+    let preset = f.name == "preset_supply_count";
+    if (limit || preset || f.name == "mark_preset_completed") && !f.view && f.output == "void" {
         let c = &ir.contract;
-        let cell = c.storage.get(if limit { "limits" } else { "finalized" })?;
+        let slot = match f.name.as_str() {
+            "set_supply_limit" => "limits",
+            "preset_supply_count" => "counts",
+            _ => "finalized",
+        };
+        let cell = c.storage.get(slot)?;
         let (index, auth) = c
             .functions
             .iter()
             .enumerate()
             .find(|(_, g)| g.name == "authorize")?;
         if cell.indices != ["Address"]
-            || cell.ty != if limit { "i128" } else { "Unit" }
+            || cell.ty != if limit || preset { "i128" } else { "Unit" }
             || auth.public
             || auth.view
             || auth.output != "void"
@@ -345,6 +351,25 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             body(&auth.body)?,
             c.errors.get("UnauthorizedRole")?
         );
+        if preset {
+            let (id, update) = c
+                .functions
+                .iter()
+                .enumerate()
+                .find(|(_, g)| g.name == "update")?;
+            if update.public || update.view || update.output != "void" {
+                return None;
+            }
+            return Some(format!(
+                "(⟨{entry},({id},{},{},{}),{},{},{}⟩ : SupplyPreset.Entry)",
+                quoted(&update.name),
+                pairs(&update.params),
+                body(&update.body)?,
+                c.errors.get("InvalidAmount")?,
+                c.errors.get("PresetAlreadyCompleted")?,
+                pairs(c.records.get("SupplyCountUpdated")?)
+            ));
+        }
         if limit {
             return Some(format!(
                 "(⟨{entry},{},{}⟩ : SupplyWrite.Entry)",

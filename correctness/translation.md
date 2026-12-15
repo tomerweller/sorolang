@@ -405,6 +405,13 @@ write. On success the setter stores the amount under `[SupplyLimit, token]`
 and emits `supply_limit_set` with the token and a one-field `limit` map.
 The proof checks the key and topic bytes and the decoded pair helper.
 
+`preset_supply_count` uses the same authorization and signed guard. It
+calls the decoded `is_preset_completed` without entering a new public
+scope. A hit renews the completion key before error 395. A miss calls
+the private `update` body, which stores the count and emits the
+`supply_count_updated` event. Its index, field name, key, and topic are
+checked independently of the caller.
+
 SupplyLimit's `on_transfer` returns unit without host calls. The checked
 entry has an empty body. Decoded execution checks both snapshot tags,
 the immediate or boxed amount, the transfer-kind vector and the token

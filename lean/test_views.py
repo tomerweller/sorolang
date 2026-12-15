@@ -417,6 +417,25 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "supply_limit":
+                    preset_tail = bytes.fromhex("20 00 10 26 50 45 04 40 42 83 80 80 80 b0 31")
+                    update = bytes.fromhex("42 84 80 80 80 b0 03 42 84 80 80 80 b0 01 10 03 20 00 10 4b 20 01")
+                    for pos, change in [(1, 2), (3, 37), (4, 69), (13, 160),
+                                        (20, 2), (22, 0), (24, 42), (27, 0)]:
+                        reject_image(preset_bytes, preset_tail, pos, change, "true", "SupplyPreset", "14 7")
+                    for pos, change in [(17, 1), (21, 0), (23, 0), (48, 1), (54, 143), (62, 0), (69, 0)]:
+                        reject_image(preset_bytes, update, pos, change, "true", "SupplyPreset", "14 7")
+                    for pos, change in [(5, 160), (34, 192)]:
+                        reject_image(preset_bytes, update, pos, change, "false", "SupplyPreset", "14 7")
+                    projected = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "preset_supply_count"], text=True)
+                    for old, new in [("395", "394"), ("@is_preset_completed", "@other"), ("!", "~"),
+                                     ("@update", "@other"), ("counts", "limits"), ("SupplyCount", "Other"),
+                                     ("supply_count_updated", "other"), ("@SupplyCountUpdated", "@Other")]:
+                        wrong = projected.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projected)
+                        check(f"""import SupplyPreset
+example : {wrong} ≠ SupplyPreset.reviewed 14 7 := by decide +kernel
+""")
                     limit_write = bytes.fromhex(
                         "20 02 10 2f 1a 20 01 22 04 42 c0 00 83 50 04 7f "
                         "20 04 42 0b 59 05 20 04 42 0b 10 08 42 00 59 0b "
