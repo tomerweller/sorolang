@@ -87,7 +87,7 @@ fails full verification. `soro build` does not require a proof.
 
 After `cargo build --locked`, run `python3 lean/views.py` to check the
 `get_admin`, `get_role_admin`, `has_role`, `get_role_member_count`,
-`get_existing_roles`, `get_role_member` and `set_role_admin` exports in each
+`get_existing_roles`, `get_role_member`, `set_role_admin` and `renounce_admin` exports in each
 [listed contract](../lean/admin-views.txt).
 To replay a supplied module, add `--source examples/openzeppelin/rwa/compliance_max_balance.soro`
 and `--artifact FILE.wasm`. The command compares the supplied bytes to a normal
@@ -206,8 +206,7 @@ remaining code, including any observations made before rollback.
 
 `OnlyAdmin.composeSuffix` states the remaining obligation explicitly:
 the resumed WASM computation must agree with the corresponding source
-statements after authorization. `transfer_admin_role` and `renounce_admin`
-count as **prefixes only**.
+statements after authorization. `transfer_admin_role` counts as a **prefix only**.
 
 ### Changing a role's administrator
 
@@ -228,6 +227,33 @@ faithful storage and event effects, and immutable vectors and maps. The map
 receives the previous field first; the logical value orders the new field
 first. `SetterView.fields` checks that representation. A failed authorization
 cannot reach the write; a failed write cannot reach the event.
+
+### Renouncing administration
+
+`RenounceView.composed` joins the authorization frame to the decoded
+`renounce_admin` continuation. The checked table fixes both pending-cell
+reads, the strict comparison, error, deletion order, topic, principal
+and empty map. `RenounceImage` checks the three referenced literals
+against the module's data and resolves all imports. The helper and the
+continuation have separate termination proofs.
+
+An absent temporary `#PendingAdmin` skips the clock and typed read.
+On a hit the program requests the ledger sequence, then reads the record
+again. The second read can fail independently: disappearance traps,
+and the logical decoder checks both address and deadline. The WASM
+instructions check the map tag and the `u32` tag of `live_until_ledger`,
+not the address field. Faithful typed storage is an assumption. The
+deadline and sequence must fit `u32` when both are reached successfully.
+`RenounceView.same` proves that the ABI comparison then agrees with the
+source integer comparison, including equality. An active transfer
+(sequence at or before the deadline) raises `TransferInProgress` (2009).
+
+On success the contract deletes temporary `#PendingAdmin`, then instance
+`#Admin`, then emits `[admin_renounced, old]` with an empty map. The
+theorem compares the error or return word and the entire attempted state
+before rollback. It assumes faithful ledger, typed map lookup, vector,
+symbol, deletion, error and event operations. The cached deadline belongs
+to the second read only; the presence probe cannot supply it.
 
 Run `python3 -B -m unittest lean.test_views` to check mutations of source
 indices and defaults, absent results, renewal thresholds, inline pushes,

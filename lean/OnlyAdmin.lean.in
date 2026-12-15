@@ -4,10 +4,11 @@ set_option maxRecDepth 65536
 set_option maxHeartbeats 30000000
 
 def setter : CheckedSetter.Entry := @SET@
+def renunciation : CheckedRenounce.Entry := @RENOUNCE@
 def entry : Caller → CheckedAdmin.Prefix
   | .setRole => setter.gate
   | .transfer => @TRANSFER@
-  | .renounce => @RENOUNCE@
+  | .renounce => renunciation.gate
 theorem table (c : Caller) : entry c = expected c := by cases c <;> decide +kernel
 
 def image (c : Caller) := decode c AdminView.wasm AdminView.metadata

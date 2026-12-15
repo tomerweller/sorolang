@@ -1,0 +1,132 @@
+namespace RenounceView
+open Soro @MODEL@ CheckedRenounce
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+theorem table : OnlyAdmin.renunciation = reviewed := by decide +kernel
+theorem image : RenounceImage.verified wasm metadata = true := by decide +kernel
+
+def decodePending (raw : Val) : Option R_PendingTransfer := do
+  let fields ← raw.fields
+  let x ← fields.lookup "address"
+  let y ← fields.lookup "live_until_ledger"
+  return ⟨← (match x with | .text "Address" a => some a | _ => none),
+    ← (match y with | .number "u32" n => if inRange 32 false n then some n else none
+                    | _ => none)⟩
+
+def source : Source SoroM where
+  present cls key := do
+    return (← storageRead (Location.mk cls key []) (fun s => s.s_ₘroles_pending.map (fun _ => ()))
+      true (some (fun _ => some ()))).isSome
+  now := do return (← get).sequence
+  deadline cls key := do
+    return (← storageRead (Location.mk cls key []) (fun s => s.s_ₘroles_pending)
+      false (some decodePending)).map R_PendingTransfer.f_live_until_ledger
+  deletePending cls key := do
+    storageWrite (Location.mk cls key []) none
+    modify fun s => {s with s_ₘroles_pending := none}
+  deleteAdmin cls key := do
+    storageWrite (Location.mk cls key []) none
+    modify fun s => {s with s_ₘroles_chief := none}
+  log t a := modifyLog [.text "Symbol" t,.text "Address" a] (.dict [])
+  abort n := if n = errorCode .err_TransferInProgress then
+    throw (.contract .err_TransferInProgress) else throw .decode
+  missing := throw .trap
+
+theorem agrees (a : Address) :
+    eval source OnlyAdmin.renunciation later a = OnlyAdmin.renounceRest a := by
+  rw [table]
+  simp [eval,source,reviewed,OnlyAdmin.renounceRest,chooseM,after,later,errorCode]
+  apply congrArg (Bind.bind _)
+  funext hit
+  cases hit with
+  | none => simp
+  | some x =>
+    simp
+    iterate 2 (apply congrArg (Bind.bind _); funext v)
+    cases v <;> simp [readM]
+
+theorem finishes (l : WasmDecode.Locals) :
+    ∃ i, OnlyAdmin.image .renounce = some i ∧ RankFrames.Ends (AdminImage.helperTrace i) ∧
+      AdminImage.callerTrace .renounce i l 72 =
+        .request AdminFrames.marker [] (AdminImage.rest .renounce i l 72) ∧
+      ∀ a, RankFrames.Ends (AdminImage.rest .renounce i l 72 a) := by
+  obtain ⟨i,dec,helper,caller⟩ := OnlyAdmin.finishes .renounce l trivial 72
+  obtain ⟨d,_,eq⟩ := RenounceImage.resolve image dec
+  refine ⟨i,dec,helper,caller,fun a => ?_⟩
+  rw [eq]
+  exact RenounceFrames.done _ _
+
+-- Range conditions apply only to successful reads reached by this call.
+def reached (pre : State) (n w : Int) : Prop :=
+  ∃ a s t u v,
+    (ExceptT.run (OnlyAdmin.authorizeEntry .renounce)).run pre = (.ok a,s) ∧
+    (ExceptT.run (source.present 0 "#PendingAdmin")).run s = (.ok true,t) ∧
+    (ExceptT.run source.now).run t = (.ok n,u) ∧
+    (ExceptT.run (source.deadline 0 "#PendingAdmin")).run u = (.ok (some w),v)
+
+def action (gt : Int → Int → Bool) : SoroM Nat := do
+  let a ← OnlyAdmin.authorizeEntry .renounce
+  eval source reviewed gt a
+  pure 2
+
+theorem bindEq (x : SoroM α) (k t : α → SoroM β) (s : State)
+    (ok : ∀ a u, (ExceptT.run x).run s = (.ok a,u) →
+      (ExceptT.run (k a)).run u = (ExceptT.run (t a)).run u) :
+    (ExceptT.run (x >>= k)).run s = (ExceptT.run (x >>= t)).run s := by
+  rw [ExceptT.run_bind,StateT.run_bind,ExceptT.run_bind,StateT.run_bind]
+  cases h : (ExceptT.run x).run s with
+  | mk r u => cases r with
+    | error => rfl
+    | ok a => exact ok a u h
+
+theorem same (pre : State) (bounds : ∀ n w, reached pre n w →
+    (0 ≤ n ∧ n < 2^32) ∧ (0 ≤ w ∧ w < 2^32)) :
+    (ExceptT.run (action abi)).run pre = (ExceptT.run (action later)).run pre := by
+  simp only [action,eval,bind_assoc]
+  apply bindEq
+  intro a s ha
+  apply bindEq
+  intro hit t hp
+  cases hit with
+  | false => rfl
+  | true =>
+    simp only [Bool.not_true,Bool.false_eq_true,↓reduceIte,bind_assoc]
+    apply bindEq
+    intro n u hn
+    apply bindEq
+    intro opt v hw
+    cases opt with
+    | none => rfl
+    | some w =>
+      obtain ⟨x,y⟩ := bounds n w ⟨a,s,t,u,v,ha,hp,hn,hw⟩
+      simp only [valid n w x y]
+
+theorem composed (gate : CheckedAdmin.Host SoroM) (o : Objects)
+    (auth : CheckedAdmin.Laws OnlyAdmin.source gate o.addr)
+    (h : Host SoroM) (trap : h.trap = throw .trap)
+    (laws : ∀ i d, OnlyAdmin.image .renounce = some i → RenounceImage.offsets i = some d →
+      Laws source h o d)
+    (pre : State) (bounds : ∀ n w, reached pre n w →
+      (0 ≤ n ∧ n < 2^32) ∧ (0 ≤ w ∧ w < 2^32)) :
+    (ExceptT.run (OnlyAdmin.execute .renounce gate (fun _ => 14) o.addr 72
+      (fun t => WasmExecution.play h t .probe))).run pre =
+    (ExceptT.run (do entry_renounce_admin; pure (2 : Nat))).run pre := by
+  obtain ⟨i,dec,eq⟩ := OnlyAdmin.through .renounce gate (fun _ => 14) o.addr
+    (fun _ => Or.inl rfl) auth 72 (fun t => WasmExecution.play h t .probe)
+  obtain ⟨d,ds,run⟩ := RenounceImage.resolve image dec
+  have link := agreement (laws i d dec ds)
+  have execute : OnlyAdmin.execute .renounce gate (fun _ => 14) o.addr 72
+      (fun t => WasmExecution.play h t .probe) = action abi := by
+    rw [eq]
+    simp only [OnlyAdmin.caller,run,action,OnlyAdmin.authorizeEntry,bind_assoc,
+      link _ (by intros; rfl) (by intro; rw [trap]; rfl)]
+  have model : action later = (do entry_renounce_admin; pure 2) := by
+    have rest (a : Address) : eval source reviewed later a = OnlyAdmin.suffix .renounce a := by
+      rw [← table,agrees]; rfl
+    have entry : entry_renounce_admin = OnlyAdmin.model .renounce := rfl
+    rw [entry,← OnlyAdmin.sourceCall]
+    simp only [action,OnlyAdmin.authorizeEntry,rest,bind_assoc]
+  rw [execute,same pre bounds,model]
+end RenounceView

@@ -1308,6 +1308,97 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
             quoted(&who.op),
             quoted(&out.op)
         );
+        let literal = |e: &Expr| {
+            variable(e, "Symbol")?;
+            Some(quoted(e.op.strip_prefix('\'')?.strip_suffix('\'')?))
+        };
+        if let [_, check, first, second, emit] = f.body.as_slice()
+            && check.op == "check"
+            && first.op == "delete"
+            && second.op == "delete"
+        {
+            let ([test], [], [], [topic, who, data]) = (
+                check.args.as_slice(),
+                first.args.as_slice(),
+                second.args.as_slice(),
+                emit.args.as_slice(),
+            ) else {
+                return None;
+            };
+            let [neg, cmp] = test.args.as_slice() else {
+                return None;
+            };
+            let [present] = neg.args.as_slice() else {
+                return None;
+            };
+            let [probe] = present.args.as_slice() else {
+                return None;
+            };
+            let [now, field] = cmp.args.as_slice() else {
+                return None;
+            };
+            let [required] = field.args.as_slice() else {
+                return None;
+            };
+            let [slot] = required.args.as_slice() else {
+                return None;
+            };
+            let pending = c.storage.get(&first.name)?;
+            let admin = c.storage.get(&second.name)?;
+            let [(a, ta), (b, tb)] = c.records.get(&pending.ty)?.as_slice() else {
+                return None;
+            };
+            if test.kind() != Kind::Logic
+                || test.op != "||"
+                || neg.kind() != Kind::Logic
+                || neg.op != "!"
+                || !matches!(present.kind(), Kind::Builtin(_))
+                || present.op != "@present"
+                || cmp.kind() != Kind::Compare
+                || !matches!(now.kind(), Kind::Builtin(_))
+                || !now.args.is_empty()
+                || now.ty().as_str() != "u32"
+                || field.kind() != Kind::Field
+                || field.ty().as_str() != "u32"
+                || required.kind() != Kind::Require
+                || required.ty().as_str() != pending.ty
+                || !pending.indices.is_empty()
+                || !admin.indices.is_empty()
+                || admin.ty != "Address"
+                || emit.op != "emit"
+                || !emit.name.is_empty()
+                || !matches!(data.kind(), Kind::Builtin(_))
+                || !data.args.is_empty()
+                || data.ty().as_str() != "Map<Symbol,Val>"
+            {
+                return None;
+            }
+            return Some(format!(
+                "(⟨{gate},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}⟩ : CheckedRenounce.Entry)",
+                read_slot(probe)?,
+                quoted(&now.op),
+                quoted(&cmp.op),
+                read_slot(slot)?,
+                quoted(&required.op),
+                quoted(&pending.ty),
+                quoted(a),
+                quoted(ta),
+                quoted(b),
+                quoted(tb),
+                quoted(field.op.strip_prefix('.')?),
+                quoted(&check.name),
+                c.errors.get(&check.name)?,
+                quoted(&first.name),
+                pending.class,
+                quoted(&pending.key),
+                quoted(&second.name),
+                admin.class,
+                quoted(&admin.key),
+                literal(topic)?,
+                variable(who, "Address")?,
+                quoted(&data.op)
+            ));
+        }
         let [_, old, put, emit] = f.body.as_slice() else {
             return Some(gate);
         };
@@ -1348,10 +1439,6 @@ pub fn export(ir: &Typed, name: &str) -> crate::Result<String> {
         {
             return None;
         }
-        let literal = |e: &Expr| {
-            variable(e, "Symbol")?;
-            Some(quoted(e.op.strip_prefix('\'')?.strip_suffix('\'')?))
-        };
         Some(format!(
             "(⟨{gate},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}⟩ : CheckedSetter.Entry)",
             quoted(&put.name),

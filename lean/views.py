@@ -45,6 +45,7 @@ EXPORTS = {
     "get_existing_roles": ("GroupView", "@GROUP@"),
     "get_role_member": ("MemberView", "@MEMBER@"),
     "set_role_admin": ("SetterView", None),
+    "renounce_admin": ("RenounceView", None),
 }
 
 
@@ -98,7 +99,7 @@ def admin(soro, source, artifact, reference):
         True).audit()
     return "\n".join(["import Lean", "import IndexedImage", "import RankImage", "import CountImage",
                       "import GroupImage", "import MemberImage", "import AdminImage",
-                      "import SetterImage", "import SoroHost", model, *bodies, audit])
+                      "import SetterImage", "import RenounceImage", "import SoroHost", model, *bodies, audit])
 
 
 def prepare(soro, root):
@@ -110,7 +111,7 @@ def prepare(soro, root):
                  "RankImage", "CountFrames", "CheckedCount", "CountImage", "GroupFrames",
                  "CheckedGroups", "GroupImage", "MemberFrames", "CheckedMember", "MemberImage",
                  "CheckedAdmin", "AdminFrames", "AdminImage", "SetterFrames", "CheckedSetter",
-                 "SetterImage"):
+                 "SetterImage", "RenounceFrames", "CheckedRenounce", "RenounceImage"):
         path = name + ".lean"
         if name != "SoroHost":
             (root / path).write_bytes((Path("lean") / path).read_bytes())

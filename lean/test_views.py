@@ -72,6 +72,28 @@ def observations (old : String) : List Observation :=
 #guard change.attempted (prior (.text "Address" "before")) ==
   (gate setterInput).attempted allowed ++ [.read roleLoc]
 #guard change.attempted (pre chief []) == [.read adminLoc]
+def pendingLoc := Location.mk 0 "#PendingAdmin" []
+def nomination (n : Int) : Val := (R_PendingTransfer.mk "next" n).toVal
+def stateAt (seq : Int) (raw : Option Val) : State := {allowed with
+  sequence := seq, liveUntil := fun _ => some 4294967295
+  cells := fun _ k => if k == pendingLoc then raw else if k == adminLoc then chief else none}
+def leave := entry_renounce_admin
+def probeObs := (gate .renounce).attempted allowed ++ [.read pendingLoc]
+def clearObs : List Observation := [.write pendingLoc none,.write adminLoc none,
+  .event [.text "Symbol" "admin_renounced",.text "Address" "chief"] (.dict [])]
+#guard leave.attempted (stateAt 10 none) == probeObs ++ clearObs
+#guard leave.attempted (stateAt 10 (some (nomination 9))) == probeObs ++ [.read pendingLoc] ++ clearObs
+#guard (leave.run (stateAt 10 (some (nomination 9)))).map (fun (_,s) =>
+  (s.cells s.self pendingLoc,s.cells s.self adminLoc)) == .ok (none,none)
+#guard leave.attempted (stateAt 10 (some (nomination 10))) == probeObs ++ [.read pendingLoc]
+#guard (leave.run (stateAt 10 (some (nomination 10)))).map Prod.fst ==
+  .error (.contract .err_TransferInProgress)
+#guard (leave.run (stateAt 10 (some (nomination 11)))).map Prod.fst ==
+  .error (.contract .err_TransferInProgress)
+#guard (leave.run (stateAt 4294967295 (some (nomination 4294967294)))).map Prod.fst == .ok ()
+#guard (leave.run (stateAt 10 (some (nomination 4294967296)))).map Prod.fst == .error .decode
+#guard (leave.run (stateAt 10 (some (.dict [])))).map Prod.fst == .error .decode
+#guard leave.attempted (pre chief []) == [.read adminLoc]
 end OnlyAdmin
 """
             proof = proof.replace("end OnlyAdmin", auth_cases)
@@ -144,6 +166,39 @@ example : candidate.any {image}.accepts = false := by decide +kernel
 
             gate = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
                                             "set_role_admin"], text=True)
+            renounce = subprocess.check_output([soro, "emit-lean", source, "--checked-export",
+                                                "renounce_admin"], text=True)
+            self.assertEqual(proof.count(renounce), 1)
+            weak = renounce.replace('">"', '">="')
+            self.assertNotEqual(weak, renounce)
+            check(f"""import CheckedRenounce
+example : {weak} ≠ CheckedRenounce.reviewed := by decide +kernel
+""")
+            # Leave the authorization frame intact, but change the comparison,
+            # extension, error, deletion classes, event address or symbol.
+            deletes = bytes([66, 0, 16, 24, 26, 16, 9, 66, 142, 230, 174, 185, 202,
+                             1, 16, 10, 66, 2, 16, 24, 26])
+            event = bytes([224, 37, 66, 132, 128, 128, 128, 240, 1, 16, 3, 16, 10, 32, 0, 16, 10])
+            compare = bytes([32, 4, 86, 173, 11, 80])
+            for needle, pos, new in [
+                (compare, 2, 90), (compare, 3, 172),
+                (bytes([144, 251, 1, 16, 1, 0, 11]), 0, 160),
+                (deletes, 1, 2), (deletes, 17, 0), (event, 14, 1),
+                (b"admin_renounced", 0, ord("X")), (b"PendingAdmin", 0, ord("X")),
+            ]:
+                self.assertEqual(data.count(needle), 1)
+                damaged = bytearray(data)
+                damaged[data.index(needle) + pos] = new
+                self.assertEqual(views.metadata(damaged), views.metadata(data))
+                check(f"""import RenounceImage
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def bs : WasmDecode.Bytes := {list(damaged)}
+def md : WasmDecode.Bytes := {list(views.metadata(data))}
+example : (AdminImage.decode .renounce bs md).any (AdminImage.accepts .renounce) = true :=
+  by decide +kernel
+example : RenounceImage.verified bs md = false := by decide +kernel
+""")
             self.assertEqual(proof.count(gate), 1)
             wrong = gate.replace('2001,"","admin"', '2001,"scoped","admin"')
             self.assertNotEqual(gate, wrong)
