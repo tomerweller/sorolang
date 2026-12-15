@@ -35,7 +35,7 @@ theorem agrees (a : Address) : action a = entry_@FN@ a := by
   rfl
 theorem finishes (a : Nat) (ha : a &&& 255 = 77) :
     ∃ i, decode "@FN@" wasm metadata = some i ∧
-      CheckedCount.KeyReady 11 text i.helper i.ptr (CountImage.initial i) ∧
+      CheckedCount.KeyReady text.length text i.helper i.ptr (CountImage.initial i) ∧
       RankFrames.Ends (trace i a) := by
   have ok := image
   cases dec : decode "@FN@" wasm metadata with
@@ -43,7 +43,7 @@ theorem finishes (a : Nat) (ha : a &&& 255 = 77) :
   | some i =>
     rw [dec,Option.any_some] at ok
     obtain ⟨ready,eq⟩ := sound ok a ha
-    exact ⟨i,rfl,ready,eq.symm ▸ ends _ _⟩
+    exact ⟨i,rfl,ready,eq.symm ▸ ends _ _ _⟩
 def run (h : Host SoroM) (a : Address) (w : Nat) : SoroM Nat := do
   enter a
   match decode "@FN@" wasm metadata with

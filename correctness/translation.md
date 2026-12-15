@@ -492,6 +492,11 @@ proofs from the original source and supplied artifact. A policy-bit
 change at the transfer call preserves the interface but invalidates the
 execution proof even when the certificate bytes and digest are rebound.
 
+MaxBalance's `get_max_balance` checks the ten bytes of `MaxBalance` at
+the start of the module name. The lookup proof uses the reviewed key's
+byte length for both probes, the conditional renewal and the separation
+between the literal and the pair helper's scratch buffer.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

@@ -25,26 +25,26 @@ def reviewed (fn slot key : String) : Entry :=
 
 def guardWord : Ops := [(34,3),(66,255),(131,0),(34,4),(66,11),(82,0),(32,4),
   (66,69),(82,0),(113,0),(4,64),(0,0),(11,0),(32,3)]
-def lastOps (p : Links) (ptr idx : Nat) := probeAt p ptr idx 2 11 ++
+def lastOps (p : Links) (ptr idx size : Nat) := probeAt p ptr idx 2 size ++
   ([(4,126),(32,2),(66,1),(16,p.get)] ++ guardWord ++ [(5,0),(66,11),(11,0)])
-def ops (p : Links) (ptr idx : Nat) := RemovalCallers.addr 0 ++
-  (probeAt p ptr idx 1 11 ++ ((4,64)::(extendAt p ptr idx 11 501120 518400 ++
-    ((11,0)::lastOps p ptr idx))))
+def ops (p : Links) (ptr idx size : Nat) := RemovalCallers.addr 0 ++
+  (probeAt p ptr idx 1 size ++ ((4,64)::(extendAt p ptr idx size 501120 518400 ++
+    ((11,0)::lastOps p ptr idx size))))
 def decode (name : String) := CountImage.decodeAt name 1 8 12
-def accepts (text : Bytes) (i : Image) := CountImage.checks i 11 text &&
-  i.code == (4,ops i.links i.ptr i.idx ++ [(11,0)])
+def accepts (text : Bytes) (i : Image) := CountImage.checks i text.length text &&
+  i.code == (4,ops i.links i.ptr i.idx text.length ++ [(11,0)])
 def trace (i : Image) (a : Nat) : Trace := Id.run do
   let (11,0)::rev := i.code.2.reverse | return .invalid
   return run (RenewRequired.slots i) 55 rev.reverse [] (localArgs [a])
 def checked (w : Nat) : Trace :=
   if w &&& 255 = 11 ∨ w &&& 255 = 69 then .result w else .trap
-def finish (ptr a : Nat) := longKey ptr 11 a fun k =>
+def finish (size ptr a : Nat) := longKey ptr size a fun k =>
   .request hasKey [k,1] fun b => if b%2^32 = 0 then .result 11 else
     .request fetch [k,1] checked
-def requests (ptr a : Nat) := longKey ptr 11 a fun k =>
-  .request hasKey [k,1] fun b => if b%2^32 = 0 then finish ptr a else
-    longKey ptr 11 a fun v =>
-      .request ttl [v,1,pack 501120,pack 518400] fun _ => finish ptr a
+def requests (size ptr a : Nat) := longKey ptr size a fun k =>
+  .request hasKey [k,1] fun b => if b%2^32 = 0 then finish size ptr a else
+    longKey ptr size a fun v =>
+      .request ttl [v,1,pack 501120,pack 518400] fun _ => finish size ptr a
 
 theorem guard_run (is : List Import) (f w : Nat) (l : Locals) :
     run is (f+16) guardWord [w] l = checked w := by
@@ -56,11 +56,11 @@ theorem guard_run (is : List Import) (f w : Nat) (l : Locals) :
 theorem choose (is : List Import) (f i b : Nat) (l : Locals) :
     run is (f+3) ([(4,126),(32,2),(66,1),(16,i)] ++ guardWord ++ [(5,0),(66,11),(11,0)]) [b] l =
       if b = 0 then Trace.result 11 else run is f ((16,i)::guardWord) [1,l 2] l := rfl
-variable {is : List Import} {p : Links} {idx : Nat}
+variable {is : List Import} {p : Links} {idx size : Nat}
 theorem last_run (h : Linked is p) (link : is[idx]? = some fromBytes)
     (f ptr : Nat) (l : Locals) :
-    run is (f+29) (lastOps p ptr idx) [] l = finish ptr (l 0) := by
-  rw [lastOps,probeAt_run h link (f+20) _ _ _ _ 11]
+    run is (f+29) (lastOps p ptr idx size) [] l = finish size ptr (l 0) := by
+  rw [lastOps,probeAt_run h link (f+20) _ _ _ _ size]
   unfold finish longKey withKey
   iterate 3 (apply congrArg (Trace.request _ _); funext b)
   rw [choose is (f+17),CheckedView.call h.2.2.1 (f+16) _ _ _ rfl]
@@ -70,27 +70,27 @@ theorem last_run (h : Linked is p) (link : is[idx]? = some fromBytes)
   funext w
   exact guard_run is f w _
 theorem cond_run (is : List Import) (p : Links) (ptr idx b : Nat) (l : Locals) :
-    run is 40 ((4,64)::(extendAt p ptr idx 11 501120 518400 ++ ((11,0)::lastOps p ptr idx))) [b] l =
-      if b = 0 then run is 39 (lastOps p ptr idx) [] l
-      else run is 39 (extendAt p ptr idx 11 501120 518400 ++ lastOps p ptr idx) [] l := rfl
+    run is 40 ((4,64)::(extendAt p ptr idx size 501120 518400 ++ ((11,0)::lastOps p ptr idx size))) [b] l =
+      if b = 0 then run is 39 (lastOps p ptr idx size) [] l
+      else run is 39 (extendAt p ptr idx size 501120 518400 ++ lastOps p ptr idx size) [] l := rfl
 theorem sound {i : Image} {text : Bytes} (ok : accepts text i = true) (a : Nat)
     (tag : a &&& 255 = 77) :
-    KeyReady 11 text i.helper i.ptr (initial i) ∧ trace i a = requests i.ptr a := by
+    KeyReady text.length text i.helper i.ptr (initial i) ∧ trace i a = requests text.length i.ptr a := by
   simp only [accepts,Bool.and_eq_true,beq_iff_eq] at ok
   obtain ⟨ready,h,link⟩ := CountImage.checked _ _ _ ok.1
   refine ⟨ready,?_⟩
   let is := IndexedImage.slots i.toImage
-  have start : trace i a = run is 55 (ops i.links i.ptr i.idx) [] (localArgs [a]) := by
+  have start : trace i a = run is 55 (ops i.links i.ptr i.idx text.length) [] (localArgs [a]) := by
     simp [trace,ok.2,is,RenewRequired.slots]
   rw [start,ops,RemovalCallers.addr_run is 48 0 (localArgs [a]) _ tag,
-    probeAt_run h link 40 _ _ _ _ 11]
+    probeAt_run h link 40 _ _ _ _ text.length]
   unfold requests longKey withKey
   iterate 3 (apply congrArg (Trace.request _ _); funext b)
-  rw [cond_run,last_run h link 10,extendAt_run h link 29 _ _ _ 11 501120 518400]
+  rw [cond_run,last_run h link 10,extendAt_run h link 29 _ _ _ text.length 501120 518400]
   simp only [last_run h link 0]
   <;> rfl
-theorem ends (ptr a : Nat) : RankFrames.Ends (requests ptr a) := by
-  have last : RankFrames.Ends (finish ptr a) := by
+theorem ends (size ptr a : Nat) : RankFrames.Ends (requests size ptr a) := by
+  have last : RankFrames.Ends (finish size ptr a) := by
     refine .request fun _ _ => .request fun _ _ => .request fun _ _ => ?_
     split
     · exact .result
@@ -124,8 +124,8 @@ structure Laws (s : Source m) (h : Host m) (text : Bytes) (a name vec : Nat)
   key : name < 2^64
   immediate : ∀ n, SignedLimbs.small n → enc n = SignedLimbs.immediate n 11
   boxed : ∀ n : Amount, ¬ SignedLimbs.small n.val → enc n.val &&& 255 = 69
-  symbol : ∀ st mem p, p+11 ≤ 65536 → CheckedCount.bytes mem p 11 = text →
-    h.call fromBytes [pack p,pack 11] (st,mem) = pure (name,st,mem)
+  symbol : ∀ st mem p, p+text.length ≤ 65536 → CheckedCount.bytes mem p text.length = text →
+    h.call fromBytes [pack p,pack text.length] (st,mem) = pure (name,st,mem)
   vector : ∀ st mem p, p+16 ≤ 65536 → WasmKeyMemory.slice mem p 2 = [name,a] →
     h.call WasmKeyMemory.fromMemory [pack p,pack 2] (st,mem) = pure (vec,st,mem)
   probe : ∀ mem, h.call hasKey [vec,1] (.probe,mem) =
@@ -152,8 +152,8 @@ theorem tag_ok (c : Laws s h text a name vec enc bad) (v : Amount) :
       Nat.and_two_pow_sub_one_eq_mod]
     omega
   · exact .inr (c.boxed v small)
-theorem final_ok (c : Laws s h text a name vec enc bad) (ok : KeyReady 11 text d ptr mem) :
-    play (dispatch pair h d) (finish ptr a) (.read,mem) =
+theorem final_ok (c : Laws s h text a name vec enc bad) (ok : KeyReady text.length text d ptr mem) :
+    play (dispatch pair h d) (finish text.length ptr a) (.read,mem) =
       (do let v ← s.read; result bad enc (v.getD 0)) := by
   obtain ⟨_,_,built⟩ := CheckedCount.buildPair ok .read (fun k =>
     .request hasKey [k,1] fun b => if b%2^32 = 0 then .result 11 else
@@ -168,12 +168,12 @@ theorem final_ok (c : Laws s h text a name vec enc bad) (ok : KeyReady 11 text d
       SignedLimbs.immediate]
   | some n =>
     simp [play,result,hostCall h d fetch (by decide),c.fetch,tag_ok c]
-theorem agreement (c : Laws s h text a name vec enc bad) (ok : KeyReady 11 text d ptr mem) :
-    play (dispatch pair h d) (requests ptr a) (.probe,mem) =
+theorem agreement (c : Laws s h text a name vec enc bad) (ok : KeyReady text.length text d ptr mem) :
+    play (dispatch pair h d) (requests text.length ptr a) (.probe,mem) =
       (do result bad enc (← eval s)) := by
-  let extend := fun v => Trace.request ttl [v,1,pack 501120,pack 518400] fun _ => finish ptr a
+  let extend := fun v => Trace.request ttl [v,1,pack 501120,pack 518400] fun _ => finish text.length ptr a
   obtain ⟨out,ready,built⟩ := CheckedCount.buildPair ok .probe (fun k =>
-    .request hasKey [k,1] fun b => if b%2^32 = 0 then finish ptr a else longKey ptr 11 a extend)
+    .request hasKey [k,1] fun b => if b%2^32 = 0 then finish text.length ptr a else longKey ptr text.length a extend)
     c.key c.bound (c.symbol _ _ _) (c.vector _)
   unfold extend at built
   rw [requests,built]

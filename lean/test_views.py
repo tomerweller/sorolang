@@ -416,6 +416,23 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 preset_file = root / f"preset-{module}.wasm"
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
+                if module == "max_balance":
+                    args = ("true", "SupplyRead", '"get_max_balance"', '"MaxBalance".toUTF8.toList')
+                    reject_image(preset_bytes, b"MaxBalanceModule", 9, ord("X"), *args)
+                    tail = bytes.fromhex("42 04 42 84 80 80 80 a0 01 10 03 20 00 10 55 22 02")
+                    for pos, change in [(-16, 177), (-7, 161), (7, 176), (12, 1), (14, 84),
+                                        (18, 0), (20, 6), (25, 1), (29, 5), (39, 12),
+                                        (44, 198), (56, 2)]:
+                        reject_image(preset_bytes, tail, pos, change, *args)
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "get_max_balance"], text=True)
+                    for old, new in [("MaxBalance", "SupplyLimit"), ("#limits", "#other"),
+                                     ("501120", "1"), ("518400", "2"), ("0i128", "1i128")]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import SupplyRead
+example : {wrong} ≠ SupplyRead.reviewed "get_max_balance" "limits" "MaxBalance" := by decide +kernel
+""")
                 if module == "supply_limit":
                     for create, suffix, edits in [
                         ("true", "42 ff ff", [(68, 126), (78, 16), (99, 88), (109, 88),

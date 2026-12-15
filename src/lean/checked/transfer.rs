@@ -453,7 +453,7 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
     if !f.view && f.output == "i128" {
         let slot = match f.name.as_str() {
             "get_supply_count" => "counts",
-            "get_supply_limit" => "limits",
+            "get_supply_limit" | "get_max_balance" => "limits",
             _ => return None,
         };
         let cell = ir.contract.storage.get(slot)?;
