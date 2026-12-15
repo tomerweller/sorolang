@@ -122,6 +122,7 @@ def selected(checked):
             entries["mark_preset_completed"] = ("PresetMarkView", "@MARK@")
         if "get_lockup_period" in public:
             entries["get_lockup_period"] = ("PeriodView", "@PERIOD@")
+            entries["set_lockup_period"] = ("PeriodWriteView", "@PERIOD_WRITE@")
         if "get_max_balance" in public:
             entries["get_max_balance"] = ("MaxBalanceView", "@SUPPLY@")
             entries["set_max_balance"] = ("MaxWriteView", "@SUPPLY_WRITE@")
@@ -348,7 +349,7 @@ def admin(soro, source, artifact, checked):
            " CountryTransferView.table" if country else "")
         + "".join(f" {view}.table" for view, marker in exports.values() if marker == "@COUNTRY_CHANGE@")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
-        + (" PeriodView.table PeriodView.local_eq" if "get_lockup_period" in exports else "")
+        + (" PeriodView.table PeriodView.local_eq PeriodWriteView.table" if "get_lockup_period" in exports else "")
         + (" MaxBalanceView.table MaxWriteView.table MaxWriteView.code IdBalanceView.table"
            " IdPresetView.table IdPresetView.code IdPresetView.local_eq"
            " IdBatchView.table IdBatchView.code IdBatchView.local_eq"
@@ -397,7 +398,7 @@ def admin(soro, source, artifact, checked):
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
                       "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRuntime",
                       "import CountryTransfer", "import IdBatchRuntime", "import BalanceEntry", "import CreditRuntime",
-                      "import BalanceCaller", "import PeriodRead", "import SoroHost",
+                      "import BalanceCaller", "import PeriodRead", "import PeriodWrite", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -433,7 +434,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                   "CountryHook", "CountryTransfer", "IdBalance", "IdPreset", "IdPresetRuntime",
                   "IdBatch", "IdBatchRuntime", "BalanceRegistry", "BalanceHook", "BalanceMath", "BalanceRuntime",
                   "BalanceEntry", "BalanceCredit", "CreditRuntime", "BalanceTransfer", "BalanceRecovery",
-                  "BalanceMove", "BalanceCaller", "PeriodRead")
+                  "BalanceMove", "BalanceCaller", "PeriodRead", "PeriodWrite")
 
 
 def whole(soro, source, artifact):

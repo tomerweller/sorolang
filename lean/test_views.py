@@ -417,11 +417,29 @@ example : {altered} ≠ ControllerWrite.reviewed (some 13) := by decide +kernel
                 subprocess.run([soro, "build", preset, "--protocol", "30", "--out", preset_file], check=True)
                 preset_bytes = preset_file.read_bytes()
                 if module == "initial_lockup_period":
+                    setter = bytes.fromhex("20 02 10 39 1a 42 84 80 80 80 f0 00")
+                    for pos, change in [(1, 0), (3, 58), (17, 208), (20, 4), (22, 2), (24, 86),
+                                        (26, 0), (28, 0), (30, 5), (33, 11), (46, 160), (49, 4),
+                                        (51, 10), (53, 2), (55, 10), (57, 9), (59, 143), (67, 0),
+                                        (69, 8), (71, 11), (74, 1)]:
+                        reject_image(preset_bytes, setter, pos, change, "true", "PeriodWrite", "24")
+                    for literal in (b"LockupPeriod", b"lockup_period_set"):
+                        reject_image(preset_bytes, literal, 0, 88, "false", "PeriodWrite", "24")
+                    projection = subprocess.check_output(
+                        [soro, "emit-lean", preset, "--checked-export", "set_lockup_period"], text=True)
+                    for old, new in [("@authorize", "@other"), ("manager", "other"), ("2000", "2001"),
+                                     ("periods", "other"), ("lockup_period_set", "other"),
+                                     ("@LockupPeriodSet", "@Other"), ('"period","u32"', '"period","i128"')]:
+                        wrong = projection.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projection)
+                        check(f"""import PeriodWrite
+example : {wrong} ≠ PeriodWrite.reviewed 24 := by decide +kernel
+""")
                     period = bytes.fromhex("42 84 80 80 80 f0 00 42 84 80 80 80 c0 01 10 03 20 00 10 55 22 01")
                     for pos, change in [(5, 224), (12, 208), (19, 86), (23, 0), (25, 6),
                                         (34, 224), (46, 1), (48, 86), (50, 0), (57, 177),
                                         (66, 161), (70, 5), (78, 224), (92, 86), (98, 6),
-                                        (103, 1), (105, 0), (107, 5), (112, 5), (113, 70), (122, 5)]:
+                                        (103, 1), (105, 0), (107, 5), (112, 5), (113, 113), (122, 5)]:
                         reject_image(preset_bytes, period, pos, change,
                                      "false" if pos == 19 else "true", "PeriodRead")
                     projection = subprocess.check_output(

@@ -531,12 +531,17 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
     }
     let limit = matches!(f.name.as_str(), "set_supply_limit" | "set_max_balance");
     let preset = matches!(f.name.as_str(), "preset_supply_count" | "preset_id_balance");
-    if (limit || preset || f.name == "mark_preset_completed") && !f.view && f.output == "void" {
+    let period = f.name == "set_lockup_period";
+    if (limit || preset || period || f.name == "mark_preset_completed")
+        && !f.view
+        && f.output == "void"
+    {
         let c = &ir.contract;
         let slot = match f.name.as_str() {
             "set_supply_limit" | "set_max_balance" => "limits",
             "preset_supply_count" => "counts",
             "preset_id_balance" => "holdings",
+            "set_lockup_period" => "periods",
             _ => "finalized",
         };
         let cell = c.storage.get(slot)?;
@@ -551,8 +556,15 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
         } else {
             &["Address"]
         };
+        let value = if period {
+            "u32"
+        } else if limit || preset {
+            "i128"
+        } else {
+            "Unit"
+        };
         if cell.indices != indices
-            || cell.ty != if limit || preset { "i128" } else { "Unit" }
+            || cell.ty != value
             || auth.public
             || auth.view
             || auth.output != "void"
@@ -571,6 +583,10 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
             body(&auth.body)?,
             c.errors.get("UnauthorizedRole")?
         );
+        if period {
+            let fields = pairs(c.records.get("LockupPeriodSet")?);
+            return Some(format!("(⟨{entry},{fields}⟩ : PeriodWrite.Entry)"));
+        }
         if preset {
             let (helper, record) = if identity {
                 ("preset", "IdBalancePreset")

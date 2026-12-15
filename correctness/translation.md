@@ -496,7 +496,10 @@ InitialLockupPeriod's `get_lockup_period` checks the 12-byte `LockupPeriod`
 literal and the pair helper that combines it with the token address.
 Presence triggers renewal before the second probe. The getter returns
 packed `u32` zero on absence and checks the full low word of a stored
-value. Nested reads preserve the caller's scope.
+value. Nested reads preserve the caller's scope. `set_lockup_period`
+checks the packed period and both addresses, then executes the manager
+check before writing. The event carries the token as its second topic and
+the same period as the sole field of `LockupPeriodSet`.
 
 MaxBalance's `get_max_balance` checks the ten bytes of `MaxBalance` at
 the start of the module name. The lookup proof uses the reviewed key's
