@@ -398,9 +398,15 @@ pub(super) fn controller(ir: &Typed, f: &crate::syntax::Func) -> Option<String> 
         }
         return Some(entry);
     }
-    if f.name == "is_preset_completed" && !f.view && f.output == "bool" {
-        let cell = ir.contract.storage.get("finalized")?;
-        if cell.indices != ["Address"] || cell.ty != "Unit" {
+    if !f.view && f.output == "bool" {
+        let (field, indices): (_, &[&str]) = match f.name.as_str() {
+            "is_preset_completed" => ("finalized", &["Address"]),
+            "is_country_allowed" => ("$countries_allowed", &["Address", "u32"]),
+            "is_country_restricted" => ("$countries_restricted", &["Address", "u32"]),
+            _ => return None,
+        };
+        let cell = ir.contract.storage.get(field)?;
+        if cell.indices != indices || cell.ty != "Unit" {
             return None;
         }
         return Some(format!(

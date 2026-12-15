@@ -106,6 +106,9 @@ def selected(checked):
         entries["set_compliance_address"] = ("ControllerWriteView", "@WRITE_CONTROLLER@")
         if "set_identity_registry_storage" in public:
             entries["set_identity_registry_storage"] = ("RegistryView", "@REGISTRY@")
+        for query in ("is_country_allowed", "is_country_restricted"):
+            if query in public:
+                entries[query] = ("CountryView", "@COUNTRY@")
         if "is_preset_completed" in public:
             entries["is_preset_completed"] = ("PresetView", "@PRESET@")
             entries["mark_preset_completed"] = ("PresetMarkView", "@MARK@")
@@ -191,6 +194,10 @@ def admin(soro, source, artifact, checked):
                         .replace("@VIEW@", view).replace("@FN@", name)
                         .replace("@ADD@", str(adding).lower())
                         .replace("@EFFECT@", "add" if adding else "erase_listing"))
+        elif marker == "@COUNTRY@":
+            template = (Path("lean/CountryView.lean.in").read_text()
+                        .replace("@FN@", name).replace("@FIELD@", name.removeprefix("is_country_"))
+                        .replace("@RESTRICT@", str(name == "is_country_restricted").lower()))
         elif marker == "@SUPPLY@":
             field = name.removeprefix("get_supply_")
             template = (Path("lean/SupplyView.lean.in").read_text()
@@ -247,6 +254,7 @@ def admin(soro, source, artifact, checked):
         + (" ManagerView.error ManagerView.table" if "upgrade" in exports else "")
         + (" ManagerGateView.code" if {"set_identity_registry_storage", "mark_preset_completed"} & exports.keys() else "")
         + (" RegistryView.table" if "set_identity_registry_storage" in exports else "")
+        + (" CountryView.table" if {"is_country_allowed", "is_country_restricted"} & exports.keys() else "")
         + (" PresetView.table PresetMarkView.table" if "is_preset_completed" in exports else "")
         + (" EmptyTransferView.table SupplyCountView.table SupplyLimitView.table"
            " SupplyWriteView.table SupplyWriteView.code SupplyPresetView.table SupplyPresetView.code"
@@ -284,7 +292,7 @@ def admin(soro, source, artifact, checked):
                       "import ListedRuntime", "import SeedRuntime", "import FixedRuntime",
                       "import KeyRuntime", "import ScopedBatch", "import TransferHook", "import AssetAdmin",
                       "import AssetInit", "import PresetMark", "import EmptyTransfer", "import SupplyRead",
-                      "import SupplyHookRuntime", "import SupplyHookFrames", "import SoroHost",
+                      "import SupplyHookRuntime", "import SupplyHookFrames", "import CountryRead", "import SoroHost",
                       model, *bodies, audit])
 
 
@@ -312,7 +320,7 @@ LIBRARIES = ("WasmTarget", "WasmDecode", "WasmExpr", "WasmExecution",
                  "PresetRead", "PresetMark", "EmptyTransfer", "SignedLimbs", "SupplyRead",
                  "Nonnegative", "SupplyEffect", "SupplyWrite", "SupplyRuntime",
                  "SupplyPreset", "SupplyPresetRuntime", "SupplyLimbs", "SupplyHook",
-                 "SupplyHookFrames", "SupplyNumbers", "SupplyHookRuntime")
+                 "SupplyHookFrames", "SupplyNumbers", "SupplyHookRuntime", "CountryRead")
 
 
 def whole(soro, source, artifact):

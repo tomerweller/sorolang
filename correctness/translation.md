@@ -388,6 +388,13 @@ that scratch writes preserve the `Compliance` literal between requests.
 The source table distinguishes local storage from imported country
 policy storage. Both implementations use the same host laws.
 
+`is_country_allowed` and `is_country_restricted` use a three-word key.
+The decoder checks the literal (`AllowedCountry` or `RestrictedCountry`),
+token address and packed `u32` country in that order. On a hit, the
+caller constructs the key again and requests renewal before returning
+the saved presence bit. The helper proof checks all three memory writes
+and preservation of the literal between calls. A miss skips renewal.
+
 SupplyLimit's `get_supply_count` and `get_supply_limit` check the exact
 11-byte key at the decoded offset, including the `SupplyLimit` prefix of
 the module name. Both rebuild the key for conditional renewal and probe

@@ -568,6 +568,29 @@ example : {wrong} ≠ PresetRead.reviewed := by decide +kernel
                 binary = root / f"{module}.wasm"
                 subprocess.run([soro, "build", registry, "--protocol", "30", "--out", binary], check=True)
                 registry_bytes = binary.read_bytes()
+                if module.startswith("country"):
+                    restricted = module == "country_restrict"
+                    flag = str(restricted).lower()
+                    field = "restricted" if restricted else "allowed"
+                    symbol = field.title() + "Country"
+                    probe = bytes.fromhex("20 01 a7 41 04 47 04 40 00 0b 42 84 80 80 80 " +
+                                          ("d0 05" if restricted else "c0 03"))
+                    mode = f'"{symbol}".toUTF8.toList'
+                    reject_image(registry_bytes, probe, 31, 79, "false", "CountryRead", flag, mode)
+                    for pos, change in [(4, 5), (15, 176), (27, 1), (29, 0),
+                                        (35, 2), (37, 9), (48, 176), (62, 0), (64, 79),
+                                        (73, 160), (82, 176), (90, 2)]:
+                        reject_image(registry_bytes, probe, pos, change, "true", "CountryRead", flag, mode)
+                    reject_image(registry_bytes, symbol.encode(), 0, 88, "true", "CountryRead", flag, mode)
+                    projected = subprocess.check_output(
+                        [soro, "emit-lean", registry, "--checked-export", f"is_country_{field}"], text=True)
+                    for old, new in [("u32", "i32"), ("#$countries_", "#other_"), (symbol, "Other"),
+                                     ("501120", "501121"), ("518400", "518401"), ("$if", "$else")]:
+                        wrong = projected.replace(old, new, 1)
+                        self.assertNotEqual(wrong, projected)
+                        check(f"""import CountryRead
+example : {wrong} ≠ CountryRead.reviewed {flag} := by decide +kernel
+""")
                 idx = "(some 15)" if module.startswith("country") else "none"
                 args = f"{gate} {idx}"
                 store = bytes.fromhex("42 8e fc f7 9c ee e5 aa 3b 20 00 10") + bytes([pair, 32, 1, 66, 1, 16, put])
