@@ -381,9 +381,8 @@ impl Lower<'_> {
         }
         let op = e.op.as_str();
         let a = &e.args;
-        if self.data_expr(e)? {
-            return Ok(());
-        }
+        // A required read carries its failure target in `op`. A quoted
+        // diagnostic is not a string literal at the read site.
         if matches!(info.kind, Kind::Default | Kind::Require) {
             let target = &a[0];
             let name = target.op.trim_start_matches('#');
@@ -409,6 +408,9 @@ impl Lower<'_> {
                 self.fail(op, e.at)?;
             }
             self.push(I::End);
+            return Ok(());
+        }
+        if self.data_expr(e)? {
             return Ok(());
         }
         if info.kind == Kind::LocalCall {

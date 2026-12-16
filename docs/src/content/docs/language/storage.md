@@ -53,6 +53,7 @@ For a location `entry` holding `T`:
 | --- | --- |
 | `read_or(entry, fallback)` | Return `T`, evaluating the fallback only on absence |
 | `require entry else Missing` | Return `T` or fail with the declared error |
+| `require entry else "missing entry"` | Return the stored `T` when present. Only an absent entry logs the message and traps. |
 | `present(entry)` | Test existence without a fallback |
 | `optional(entry)` | Read as `Option<T>` |
 | `write entry = value` | Create or replace the stored value |
