@@ -81,7 +81,7 @@ fn setup(admin: Address, privileged: Tuple<Address,Address,Address,Address,Vec<A
     check fee < 10000 else FeeOutOfBounds
     write fee_rate = fee
     store_tokens(tokens)
-    let salt = sha256(fold(tokens,bytes(""),append_token))
+    let salt = sha256(fold(tokens,empty_bytes(),append_token))
     let id = host::deploy(code,salt,empty_vec::<Val>())
     call Share(id).initialize(self,7,"Pool Share Token","POOL")
     write share = id

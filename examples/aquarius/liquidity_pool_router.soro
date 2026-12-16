@@ -64,7 +64,7 @@ contract LiquidityPoolRouter {
     view fn append_token(s: Bytes, token: Address, i: u32) -> Bytes { return concat(s,to_xdr(token)) }
     view fn key_for(tokens: Vec<Address>) -> Bytes32 {
         _ = fold(tokens,self,ordered)
-        return sha256(fold(tokens,bytes(""),append_token))
+        return sha256(fold(tokens,empty_bytes(),append_token))
     }
     struct Pools { entries: Map<Bytes32,LiquidityPoolData>, addresses: Map<Bytes32,Address>, stable: u32 }
     view fn collect_pool(p: Pools, id: Bytes32, i: u32) -> Pools {
