@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 from statistics import median
 import subprocess
@@ -53,6 +54,23 @@ def build(command, cwd):
     return elapsed
 
 
+def rename_soro(text, method, name):
+    """Edit only the timed copy. The Swap proof names the export twice."""
+    def rename(source, prefix):
+        pattern = rf"^({prefix}){re.escape(method)}\("
+        edited, count = re.subn(pattern, rf"\g<1>{name}(", source, flags=re.M)
+        if count != 1:
+            raise ValueError(f"expected one {prefix}{method}(, found {count}")
+        return edited
+
+    text = rename(text, "    pub fn ")
+    body, marker, spec = text.partition("\n    spec {\n")
+    if method == "swap" and marker:
+        spec = rename(spec, "        ")
+        spec = rename(spec, "            call ")
+    return body + marker + spec
+
+
 def measure(upstream, work, case, method, example):
     crate = work / case
     shutil.copytree(upstream / case, crate, ignore=shutil.ignore_patterns("target", ".git"))
@@ -79,8 +97,8 @@ def measure(upstream, work, case, method, example):
     samples = []
     for i in range(EDITS):
         name = f"{method}{i:02}"
-        for path, text in zip(sources, originals):
-            path.write_text(text.replace(signature, f"pub fn {name}("))
+        source.write_text(rename_soro(originals[0], method, name))
+        sources[1].write_text(originals[1].replace(signature, f"pub fn {name}("))
         pair = [0, 0]
         for side in (i % 2, 1 - i % 2):
             pair[side] = build(commands[side], crate)
