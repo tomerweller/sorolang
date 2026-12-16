@@ -148,6 +148,22 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
     }
     let mut methods = Methods::new();
     let mut predicates = Vec::new();
+    let mut overrides = BTreeMap::new();
+    for export in std::mem::take(&mut c.error_docs) {
+        let at = export.at;
+        if c.errors.get(&export.item).is_some() {
+            return Err((
+                at,
+                format!("local error `{}` cannot be overridden", export.item),
+            ));
+        }
+        if overrides
+            .insert(export.item.clone(), (export, false))
+            .is_some()
+        {
+            return Err((at, "duplicate error documentation override".into()));
+        }
+    }
     let parent_count = c.functions.len();
     for (alias, (mut m, at, existing)) in std::mem::take(&mut c.modules) {
         if c.records.contains_key(&alias)
@@ -167,6 +183,17 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         // must never supply an undeclared dependency or mask a bad binding.
         crate::ir::check(m.clone()).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
         bind_module_errors(&mut m);
+        for (id, (export, found)) in &mut overrides {
+            if m.errors.get(id).is_some() {
+                if *found || export.module != alias {
+                    return Err((
+                        export.at,
+                        format!("ambiguous or wrong module for error `{id}`"),
+                    ));
+                }
+                *found = true;
+            }
+        }
         c.has_auth_context |= m.has_auth_context;
         c.merge_declarations(&mut m, at)?;
         // Pure libraries need no empty policy block. Every mutating method
@@ -189,7 +216,8 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             }
         }
         let mut exports = BTreeSet::new();
-        for (_, item, pos) in c.exports.iter().filter(|(n, _, _)| n == &alias) {
+        for export in c.exports.iter().filter(|e| e.module == alias) {
+            let item = &export.item;
             c.exports_sep41 |= item == "SEP41" && m.groups.contains_key(item);
             let list = m
                 .groups
@@ -202,13 +230,16 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                     || c.functions.iter().any(|f| f.name == method)
                 {
                     return Err((
-                        *pos,
+                        export.at,
                         format!("private, missing or conflicting export `{method}`"),
                     ));
                 }
+                if let Some(doc) = &export.doc {
+                    m.docs.insert(format!("fn {method}"), doc.clone());
+                }
             }
         }
-        c.exports.retain(|(n, _, _)| n != &alias);
+        c.exports.retain(|e| e.module != alias);
         let mut names = Names::default();
         for (name, value) in m.constants {
             let id = format!("${alias}_{name}");
@@ -342,6 +373,12 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         if !rules.is_empty() {
             return Err((at, "policy names non-mutating or unknown method".into()));
         }
+    }
+    for (id, (export, found)) in overrides {
+        if !found {
+            return Err((export.at, format!("missing imported error `{id}`")));
+        }
+        c.docs.insert(format!("error {id}"), export.doc.unwrap());
     }
     for (at, predicate) in predicates {
         if !c

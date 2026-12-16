@@ -129,6 +129,14 @@ pub struct TestCase {
     pub checks: Vec<Expr>,
 }
 
+#[derive(Clone)]
+pub struct Export {
+    pub module: String,
+    pub item: String,
+    pub at: usize,
+    pub doc: Option<Doc>,
+}
+
 #[derive(Default, Clone)]
 pub struct Contract {
     pub sdk_linker: bool,
@@ -147,7 +155,8 @@ pub struct Contract {
     pub modules: BTreeMap<String, (Contract, usize, bool)>,
     pub groups: BTreeMap<String, Vec<String>>,
     imported: std::collections::BTreeSet<std::path::PathBuf>,
-    pub exports: Vec<(String, String, usize)>,
+    pub exports: Vec<Export>,
+    pub error_docs: Vec<Export>,
     pub policies:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<Stmt>>>,
     pub functions: Vec<Func>,
@@ -366,6 +375,7 @@ pub fn parse_suite(
             }
         }
         profile.exports.extend(fixture.exports);
+        profile.error_docs.extend(fixture.error_docs);
         profile.docs.extend(fixture.docs);
         if profiles.insert(name, profile).is_some() {
             return Err((at, "duplicate fixture".into()));
@@ -413,15 +423,17 @@ impl<'a> Parser<'a> {
             import_site,
         })
     }
+    fn checked_doc(text: &str, at: usize) -> Result<Doc> {
+        text.try_into().map_err(|_| {
+            (
+                at,
+                format!("documentation exceeds {SC_SPEC_DOC_LIMIT} bytes"),
+            )
+        })
+    }
     fn document(&mut self, c: &mut Contract, at: usize, key: String) -> Result<()> {
         if let Some(text) = self.docs.remove(&at) {
-            let doc = text.as_str().try_into().map_err(|_| {
-                (
-                    at,
-                    format!("documentation exceeds {SC_SPEC_DOC_LIMIT} bytes"),
-                )
-            })?;
-            c.docs.insert(key, doc);
+            c.docs.insert(key, Self::checked_doc(&text, at)?);
         }
         Ok(())
     }
