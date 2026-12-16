@@ -73,6 +73,9 @@ impl Func {
     }
 }
 
+// ScSpecTypeTuple.valueTypes is bounded independently of named tuple structs.
+pub const MAX_TUPLE_FIELDS: usize = 12;
+
 pub fn valid_symbol(s: &str) -> bool {
     s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -440,7 +443,7 @@ impl<'a> Parser<'a> {
         } else {
             let mut parts = vec![self.item_type(depth + 1)?];
             while n == "Tuple" && self.eat(",") && self.token() != ">" {
-                if parts.len() == 12 {
+                if parts.len() == MAX_TUPLE_FIELDS {
                     return Err((self.at(), "at most 12 tuple fields".into()));
                 }
                 parts.push(self.item_type(depth + 1)?);

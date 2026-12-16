@@ -43,7 +43,7 @@ test "present and absent" {
 
 When a declared return type or parameter fixes the type, `none()`, `empty_vec()` and `empty_map()` can omit their type arguments. For an untyped local, supply them explicitly: `let scores = empty_map::<u32,u32>()`.
 
-`tuple('USD', 5i128)` constructs a `Tuple<Symbol, i128>`. Tuples take 1–12 elements. Use a literal index for access: `get(tuple(7, true), 1)` returns `true`.
+`tuple('USD', 5i128)` constructs a `Tuple<Symbol, i128>`. Both `tuple(...)` and `Tuple<...>` take 1–12 elements, including when a local variable's type is inferred. Use a literal index for access: `get(tuple(7, true), 1)` returns `true`. For a variable number of heterogeneous host values, use `values(...)` to build a `Vec<Val>`.
 
 ## Iteration
 
