@@ -9,14 +9,24 @@ contract TokenV1 {
         always: issue_shares, redeem_shares, move_authorized
         always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
     }
+    ///
     export balance from token
+    ///
     export allowance from token
+    ///
     export approve from token
+    ///
     export transfer from token
+    ///
     export transfer_from from token
+    ///
     export decimals from token
+    ///
     export name from token
+    ///
     export symbol from token
+    /// Indicates overflow when adding two values
+    export error FungibleTokenError.MathOverflow from token
     instance legacy: i128 key ['TotalSupply']
     init(admin: Address, initial_supply: i128) {
         roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())

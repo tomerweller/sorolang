@@ -1,10 +1,55 @@
 // SPDX-License-Identifier: MIT
 // Burns for openzeppelin/voting_token. Checkpoints own the supply counter.
     use "openzeppelin/fungible_burn"
+    /// Destroys `amount` of tokens from `from`. For supply-aware contract
+    /// types (e.g. [`crate::fungible::total_supply::TotalSupply`]), the total
+    /// supply is updated accordingly.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The account whose tokens are destroyed.
+    /// * `amount` - The amount of tokens to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::fungible::FungibleTokenError::InsufficientBalance`] - When
+    /// attempting to burn more tokens than `from` current balance.
+    /// * [`crate::fungible::FungibleTokenError::LessThanZero`] - When `amount <
+    /// 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
     pub fn burn(from: Address, amount: i128) {
         token.burn_untracked(from, amount)
         votes.transfer_voting_units(some(from), none::<Address>(), as_u128(amount))
     }
+    /// Destroys `amount` of tokens from `from`. For supply-aware contract
+    /// types (e.g. [`crate::fungible::total_supply::TotalSupply`]), the total
+    /// supply is updated accordingly.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `spender` - The address authorized to burn the tokens.
+    /// * `from` - The account whose tokens are destroyed.
+    /// * `amount` - The amount of tokens to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::fungible::FungibleTokenError::InsufficientBalance`] - When
+    /// attempting to burn more tokens than `from` current balance.
+    /// * [`crate::fungible::FungibleTokenError::InsufficientAllowance`] - When
+    /// attempting to burn more tokens than `from` allowance.
+    /// * [`crate::fungible::FungibleTokenError::LessThanZero`] - When `amount <
+    /// 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
     pub fn burn_from(spender: Address, from: Address, amount: i128) {
         token.burn_from_untracked(spender, from, amount)
         votes.transfer_voting_units(some(from), none::<Address>(), as_u128(amount))

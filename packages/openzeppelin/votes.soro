@@ -3,22 +3,51 @@
 // License: examples/openzeppelin/LICENSE. Keep transfer_voting_units internal
 // to the token: only its authenticated ledger operations may move units.
 contract OzVotes {
-    struct Checkpoint { ledger: u32, votes: u128 }
+    /// A checkpoint recording voting power at a specific ledger sequence number.
+    struct Checkpoint {
+        /// The ledger sequence number when this checkpoint was created
+        ledger: u32,
+        /// The voting power at this ledger sequence number
+        votes: u128
+    }
     struct Search { account: Option<Address>, ledger: u32, low: u32, high: u32 }
-    event DelegateChanged('delegate_changed') { topic delegator: Address, from_delegate: Option<Address>, to_delegate: Address }
-    struct VoteChange { previous_votes: u128, new_votes: u128 }
-    error FutureLookup = 4100
-    error VotesOverflow = 4101
-    error InsufficientVotingUnits = 4102
-    error SameDelegate = 4103
-    error CheckpointNotFound = 4104
+    /// Event emitted when an account changes its delegate.
+    event DelegateChanged('delegate_changed') {
+        /// The account that changed its delegate
+        topic delegator: Address,
+        /// The previous delegate (if any)
+        from_delegate: Option<Address>,
+        /// The new delegate
+        to_delegate: Address
+    }
+    /// Event emitted when a delegate's voting power changes.
+    event DelegateVotesChanged('delegate_votes_changed') {
+        /// The delegate whose voting power changed
+        topic delegate: Address,
+        /// The previous voting power
+        previous_votes: u128,
+        /// The new voting power
+        new_votes: u128
+    }
+    /// Errors that can occur in votes operations.
+    errors VotesError {
+        /// The ledger is in the future
+        FutureLookup = 4100,
+        /// Arithmetic overflow occurred
+        MathOverflow = 4101,
+        /// Attempting to transfer more voting units than available
+        InsufficientVotingUnits = 4102,
+        /// Attempting to delegate to the same delegate that is already set
+        SameDelegate = 4103,
+        /// A checkpoint that was expected to exist was not found in storage
+        CheckpointNotFound = 4104
+    }
     persistent delegates[Address]: Address key 'Delegatee'
     persistent units[Address]: u128 key 'VotingUnits'
     persistent counts[Address]: u32 key 'NumCheckpoints'
     persistent history[Address, u32]: Checkpoint key 'DelegateCheckpoint'
     instance supply_count: u32 key ['NumTotalSupplyCheckpoints']
     persistent supply_history[u32]: Checkpoint key 'TotalSupplyCheckpoint'
-    init() {}
     pub fn get_delegate(account: Address) -> Option<Address> {
         let delegatee = optional(delegates[account])
         if is_some(delegatee) { extend delegates[account](threshold: 501120, to: 518400) }
@@ -85,7 +114,7 @@ contract OzVotes {
     view fn add_votes(before: u128, delta: u128) -> u128 {
         // Two immediate operands cannot overflow u128.
         check before == 0u128 || (before < 36028797018963968u128 && delta < 36028797018963968u128) ||
-            delta <= 340282366920938463463374607431768211455u128 - before else VotesOverflow
+            delta <= 340282366920938463463374607431768211455u128 - before else VotesError.MathOverflow
         return if before == 0u128 { delta } else { before + delta }
     }
     fn count_account(account: Address, n: u32) { write counts[account] = n }
@@ -99,14 +128,14 @@ contract OzVotes {
         if append { count_supply(index + 1) }
     }
     fn publish(account: Address, before: u128, after: u128) {
-        emit(topics: ['delegate_votes_changed', account], data: VoteChange(previous_votes: before, new_votes: after))
+        emit DelegateVotesChanged(account, before, after)
     }
     fn record(account: Option<Address>, increase: bool, amount: u128) {
         let n = count_for(account)
         let old = latest(account, n)
         let append = n == 0 || old.ledger != ledger_sequence
         let index = if append { n } else { n - 1 }
-        check increase || old.votes >= amount else VotesOverflow
+        check increase || old.votes >= amount else VotesError.MathOverflow
         let votes = if increase { add_votes(old.votes, amount) } else { old.votes - amount }
         let cp = Checkpoint(ledger: ledger_sequence, votes: votes)
         _ = if is_some(account) { save_account(unwrap(account), index, cp, append) } else { save_supply(index, cp, append) }

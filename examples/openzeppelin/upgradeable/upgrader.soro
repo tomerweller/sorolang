@@ -3,7 +3,11 @@
 contract Upgrader {
     interface Target { fn upgrade(new_wasm_hash: Bytes32, operator: Address) }
     instance admin: Address key ['Owner']
-    error OwnerNotSet = 2100
+    errors OwnableError {
+        OwnerNotSet = 2100,
+        TransferInProgress = 2101,
+        OwnerAlreadySet = 2102
+    }
     init(owner: Address) { write admin = owner }
     pub fn upgrade(contract_address: Address, operator: Address, wasm_hash: Bytes32) {
         auth require admin else OwnerNotSet
