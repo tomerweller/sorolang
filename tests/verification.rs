@@ -93,18 +93,19 @@ fn repeated_obligations_count_each_invocation_once() {
     let report = Project::new("witnesses", src).check(&[], true);
     let successes = report["coverage"]["value"]["success"].as_u64().unwrap();
     assert!(successes > 0);
-    let mut found = false;
+    let mut matching = 0;
     for row in report["claims"].as_array().unwrap() {
         if row["method"] == "value" {
             let hits = row["observations"].as_u64().unwrap();
             assert!(hits <= successes, "{row}");
             if row["claim"] == "ensures result == n" {
                 assert_eq!(hits, successes);
-                found = true;
+                assert_eq!(row["source"], "explicit");
+                matching += 1;
             }
         }
     }
-    assert!(found);
+    assert_eq!(matching, 1);
 }
 
 #[test]
