@@ -20,6 +20,8 @@ Imports name files without the `.soro` extension. There is no manifest or instal
 
 Starting at the entry file's directory, Soro looks upward for the nearest `packages/` directory. All package imports in that build use this directory. `./` always resolves relative to the importing file. Paths use letters, digits, underscores, hyphens and slashes. Absolute paths and `..` are rejected. `stellar/` and `std/` are reserved for the standard library.
 
+Unknown imports under `stellar/` or `std/` are errors even if a matching file exists in `packages/`. An explicit relative path such as `./std/local` still refers to a local file.
+
 A `use` file contains declarations without a `contract` wrapper. Its functions, types and storage share the caller's scope, so public functions add entry points. Shared dependencies are included once per scope. Cycles and conflicting declarations are errors. A `module` file contains a contract and each alias creates a separate instance. The compiler checks all declarations and emits only functions reachable from public entry points.
 
 Copy [the source packages](https://github.com/tomerweller/sorolang/tree/main/packages) into your project or use Git submodules to pin them. Soro reads local files only. `soro modules` lists standard imports that need no project files.

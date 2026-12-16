@@ -93,7 +93,7 @@ impl Parser<'_> {
         } else {
             false
         };
-        let builtin = name.starts_with("stellar/");
+        let builtin = name.starts_with("stellar/") || name.starts_with("std/");
         let file = if builtin {
             PathBuf::from(name)
         } else {
