@@ -129,6 +129,17 @@ const OVERFLOW: &str = r#"contract Outside {
 
 #[test]
 fn outside_integer_domain() {
+    for ty in ["u128", "i256", "u256"] {
+        let src = format!(
+            "contract Wide {{ pub fn id(x: {ty}) -> {ty} {{ return x }} spec {{ id(x) {{ ensures result == x }} }} }}"
+        );
+        let b = soro::emit_certora(&src).unwrap();
+        assert!(
+            b.skipped()
+                .iter()
+                .any(|s| s.required && s.reason.contains(ty) && s.reason.contains("host tests"))
+        );
+    }
     // The BigInt host observer accepts the mathematically true postcondition.
     soro::run_tests(&format!(
         "{OVERFLOW}\ntest \"outside\" {{ assert env::init() == unit\n assert id(1u64) == 1u64 }}"
@@ -181,4 +192,5 @@ fn overflow_is_not_a_path_filter() {
         );
     }
     assert!(!err.contains("__certora_witness_"), "{err}");
+    assert!(err.contains("intermediate magnitude"), "{err}");
 }

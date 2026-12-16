@@ -1723,12 +1723,30 @@ fn read_cache_key(
     )
 }
 
+const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
+
+fn unsupported_integer(ty: &str) -> bool {
+    integer(ty) && val_sort(ty).is_none()
+}
+
+fn uses_result(t: &Term) -> bool {
+    match t {
+        Term::Result => true,
+        Term::Unary(_, t) | Term::Authorized(t, _) => uses_result(t),
+        Term::Binary(_, a, b) => uses_result(a) || uses_result(b),
+        Term::Read { keys, default, .. } => {
+            keys.iter().any(uses_result) || default.as_deref().is_some_and(uses_result)
+        }
+        _ => false,
+    }
+}
+
 fn claim_support(c: &Contract, claim: &Claim) -> std::result::Result<(), &'static str> {
     match &claim.kind {
         ClaimKind::Predicate(t) => term_support(c, t),
         ClaimKind::Fits { ty, expr } => {
             if !matches!(ty.as_str(), "u32" | "i32" | "u64" | "i64" | "i128") {
-                return Err("integer width not supported in Certora rule");
+                return Err(WIDE_ABI);
             }
             term_support(c, expr)
         }
@@ -1868,6 +1886,9 @@ fn term_support_inner(
             }
             storage_key_support(c, name, keys)?;
             let st = c.storage.get(name).ok_or("unknown storage field")?;
+            if unsupported_integer(&st.ty) {
+                return Err(WIDE_ABI);
+            }
             let sort =
                 val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
             if let Some(d) = default {
@@ -2062,7 +2083,7 @@ pub(crate) fn build_bundle(
         for witness in [false, true] {
             let mut rb = RuleBuilder::new(c, &imp, &mut rule_data, &mut rule_symbols);
             build_scenario(&mut rb, scenario, &fn_index, witness).ok_or_else(|| {
-                format!("verification incomplete: unsupported expression or ABI in rule {name}")
+                format!("verification incomplete: unsupported expression or ABI in rule {name}. {WIDE_ABI}")
             })?;
             needs_memory |= rb.needs_memory;
             let (params, body) = rb.finish();
@@ -2147,8 +2168,19 @@ pub(crate) fn build_bundle(
             });
         }
         let mut supported = vec![];
+        let wide_params = method.params.iter().any(|(_, ty)| unsupported_integer(ty));
         for claim in &method.claims {
-            match claim_support(c, claim) {
+            let support = claim_support(c, claim).and_then(|()| {
+                if wide_params
+                    || (unsupported_integer(&method.output)
+                        && matches!(&claim.kind, ClaimKind::Predicate(t) if uses_result(t)))
+                {
+                    Err(WIDE_ABI)
+                } else {
+                    Ok(())
+                }
+            });
+            match support {
                 Ok(()) => supported.push(claim.clone()),
                 Err(reason) => skipped.push(SkippedClaim {
                     method: method_name.clone(),
@@ -3737,12 +3769,6 @@ fn mark_old(term: &Term) -> Term {
     }
 }
 
-/// Check if an integer type string is signed (kept for helper clarity).
-#[allow(dead_code)]
-fn is_signed_int(ty: &str) -> bool {
-    integer(ty) && ty.starts_with('i')
-}
-
 /// Configuration for running Certora Prover on a compiled [`Bundle`].
 #[derive(Clone, Debug)]
 pub struct ProveOptions {
@@ -4186,6 +4212,11 @@ fn run_prover(
             "verification incomplete: Certora Prover reported rule failures:\n  {}",
             failures.join("\n  ")
         );
+        if failures.iter().any(|f| {
+            f.contains("got FAIL") && [" + ", " - ", " * "].iter().any(|op| f.contains(op))
+        }) {
+            msg.push_str("\nArithmetic failures include definedness checks: check each intermediate magnitude against 2^128 - 1, even in premises and disjunctions. Replay with a host test for unbounded specification arithmetic.");
+        }
         if failures
             .iter()
             .any(|f| f.contains("got MISSING") || f.contains("exit code"))
