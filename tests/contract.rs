@@ -276,6 +276,42 @@ fn account_results_distinguish_host_errors_from_named_contract_errors() {
 }
 
 #[test]
+fn sdk_panics_are_exact_transitive_cases_outside_the_result_group() {
+    let src = r#"contract Account {
+        errors Policy { Denied = 1 }
+        errors Token { Missing = 109, Invalid = 110, Unused = 111 }
+        fn validate(n: u32) {
+            check n != 0 else Missing
+            check n != 1 else Token.Invalid
+        }
+        pub fn accept(n: u32) throws Policy panics(Token.Missing, Token.Invalid) {
+            check n < 10 else Denied
+            validate(n)
+        }
+    }"#;
+    let wasm = soro::compile(src).unwrap();
+    let list = "panics(Token.Missing, Token.Invalid)";
+    for invalid in [
+        "",
+        "panics(Token.Missing)",
+        "panics(Missing, Token.Invalid)",
+        "panics(Token.Missing, Token.Invalid, Token.Invalid)",
+        "panics(Token.Missing, Token.Invalid, Token.Unused)",
+        "panics(Token.Missing, Token.Invalid, Policy.Denied)",
+        "panics(Token.Missing, Token.Invalid, Token.Unknown)",
+    ] {
+        assert!(
+            soro::compile(&src.replace(list, invalid)).is_err(),
+            "{invalid}"
+        );
+    }
+    assert_eq!(
+        wasm,
+        soro::compile(&src.replace(list, "panics(Token.Invalid, Token.Missing)")).unwrap()
+    );
+}
+
+#[test]
 fn throws_rejects_invalid_groups_and_undeclared_transitive_errors() {
     for method in [
         "pub fn f() throws Unknown {}",

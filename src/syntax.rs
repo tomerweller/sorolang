@@ -59,7 +59,7 @@ pub struct Stmt {
 
 #[derive(Clone, Debug)]
 pub enum Throws {
-    Group(String),
+    Group { name: String, panics: Vec<String> },
     HostError,
 }
 

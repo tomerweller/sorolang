@@ -103,6 +103,14 @@ contract Registry {
 }
 ```
 
+Some SDK methods publish one error enum in `Result` but also raise contract
+errors from another enum through `panic_with_error!`. List those additional
+cases explicitly, for example `throws Policy panics(Token.Missing, Token.Invalid)`.
+The compiler checks the list against named failures in the method and its
+local callees. Missing, unused and duplicate codes are rejected. Only `Policy`
+appears in the `Result` signature. Both forms of failure raise a contract
+error on the host; callers cannot distinguish their origin from the code alone.
+
 ```soro example=errors/errors.soro
 ```
 

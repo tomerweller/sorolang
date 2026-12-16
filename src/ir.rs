@@ -528,12 +528,17 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         effects.insert(name, all);
     }
     for (f, body) in c.functions.iter_mut().zip(bodies) {
-        if let Some(Throws::Group(group)) = &f.throws {
+        if let Some(Throws::Group {
+            name: group,
+            panics,
+        }) = &f.throws
+        {
             let known = c.error_groups.contains_key(group)
                 || group == "Error" && c.errors.standalone().next().is_some();
             if !known {
                 return Err((f.at, format!("unknown error group `{group}`")));
             }
+            let mut extra = Map::new();
             for case in effects[&f.name]
                 .iter()
                 .filter_map(|s| s.strip_prefix("fail:"))
@@ -543,8 +548,19 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 let short = case.rsplit('.').next().unwrap();
                 let declared = c.errors.get(&format!("{group}.{short}"));
                 if declared.is_none() || declared != c.errors.get(case) {
-                    return Err((f.at, format!("error `{case}` is not in `{group}`")));
+                    extra.insert(*c.errors.get(case).unwrap(), case);
                 }
+            }
+            for case in panics {
+                let Some(code) = c.errors.get(case) else {
+                    return Err((f.at, format!("unknown panic case `{case}`")));
+                };
+                if extra.remove(code).is_none() {
+                    return Err((f.at, format!("redundant or unused panic case `{case}`")));
+                }
+            }
+            if let Some(case) = extra.values().next() {
+                return Err((f.at, format!("error `{case}` is not in `{group}`")));
             }
         }
         if f.view
