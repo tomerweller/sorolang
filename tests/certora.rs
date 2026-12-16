@@ -1,8 +1,15 @@
-use soro::{Source, certora::RuleKind};
+use soro::{
+    Source,
+    certora::{Bundle, ProofStatus, ProveOptions, Rule, RuleKind, prove_bundle},
+};
 use std::path::Path;
 use std::process::Command;
+use wasm_encoder::{
+    CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
+    Instruction as I, Module, TypeSection, ValType,
+};
 
-fn bundle_for(path: &str, protocol: u32) -> soro::certora::Bundle {
+fn bundle_for(path: &str, protocol: u32) -> Bundle {
     let p = Path::new(path);
     let src = std::fs::read_to_string(p).unwrap();
     Source::new(&src, p.parent().unwrap())
@@ -55,7 +62,150 @@ fn emits_validated_certora_bundles_for_locked_contracts() {
             invs >= min_invs,
             "{path}: expected >= {min_invs} invariant rules, got {invs}"
         );
+        if min_invs > 0 {
+            assert!(
+                b.rules.iter().any(|r| r.name == "__certora_inv_0_init"),
+                "{path}: missing base/init rule __certora_inv_0_init"
+            );
+            assert!(
+                b.rules
+                    .iter()
+                    .any(|r| r.name == "__certora_inv_0_sat" && r.expect_violation),
+                "{path}: missing non-vacuity witness __certora_inv_0_sat"
+            );
+        }
+        if min_policies > 0 {
+            assert!(
+                b.rules
+                    .iter()
+                    .any(|r| r.name.starts_with("__certora_policy_sat_") && r.expect_violation),
+                "{path}: missing policy precondition satisfiability witness"
+            );
+        }
     }
+}
+
+#[test]
+fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
+    let src = r#"
+    contract MixedEntries {
+        instance count: u32 key 'C'
+        pub fn inc(n: u32) -> u32 {
+            let next = read_or(count, 0) + n
+            write count = next
+            return next
+        }
+        pub fn batch(items: Vec<u32>) -> u32 {
+            return len(items)
+        }
+        spec {
+            invariant read_or(count, 0) >= 0
+        }
+    }"#;
+    let bundle = Source::new(src, Path::new(".")).emit_certora(30).unwrap();
+    assert!(
+        bundle
+            .skipped
+            .iter()
+            .any(|s| s.method == "batch" && s.claim.contains("invariant") && s.required),
+        "expected skipped required entry for batch: {:?}",
+        bundle.skipped
+    );
+    assert!(
+        bundle
+            .skipped
+            .iter()
+            .any(|s| s.method == "*" && s.reason.contains("partial invariant") && s.required),
+        "expected partial invariant summary: {:?}",
+        bundle.skipped
+    );
+    // Even with a dummy JAR path that exists (Cargo.toml), prove_bundle must fail
+    // closed before invoking Java because a required explicit invariant is uncovered.
+    let err = prove_bundle(
+        &bundle,
+        &ProveOptions {
+            jar: Some(Path::new("Cargo.toml").to_path_buf()),
+            timeout_secs: 5,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("required specification claims are not supported"),
+        "{err}"
+    );
+}
+
+#[test]
+fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
+    let zero_bundle = Bundle {
+        wasm: vec![],
+        release_sha256: "empty".into(),
+        rules: vec![],
+        skipped: vec![],
+    };
+    let err = prove_bundle(
+        &zero_bundle,
+        &ProveOptions {
+            jar: Some(Path::new("Cargo.toml").to_path_buf()),
+            timeout_secs: 5,
+        },
+    )
+    .unwrap_err();
+    assert!(err.contains("zero Certora safety rules"), "{err}");
+
+    // Arena contract (local record + indexed storage) fails closed on rule memory
+    // isolation without breaking `--quick` or losing host results in full `verify`.
+    let arena_src = r#"
+    contract ArenaCheck {
+        local struct Pair { a: u32, b: u32 }
+        persistent vals[Address]: u32 key 'V'
+        pub fn touch(who: Address, n: u32) -> u32 {
+            let p = Pair(a: n, b: n)
+            write vals[who] = p.a
+            return p.b
+        }
+        spec {
+            touch(who, n) {
+                ensures read_or(vals[who], 0) == n
+            }
+        }
+    }"#;
+    let emit_err = Source::new(arena_src, Path::new("."))
+        .emit_certora(30)
+        .unwrap_err();
+    assert!(
+        emit_err.contains("cannot isolate Certora rule memory"),
+        "{emit_err}"
+    );
+    let root = std::env::temp_dir().join(format!("soro-arena-quick-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("main.soro"), arena_src).unwrap();
+    let quick = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .args(["verify", "--quick"])
+        .output()
+        .unwrap();
+    assert!(quick.status.success(), "{quick:?}");
+    let q_report: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(root.join("target/verification/ArenaCheck/report.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(q_report["host"], "completed");
+    assert_eq!(q_report["proof"], "not run");
+
+    let full = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .args(["verify", "--cases", "2"])
+        .output()
+        .unwrap();
+    assert!(!full.status.success(), "{full:?}");
+    let f_report: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(root.join("target/verification/ArenaCheck/report.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(f_report["host"], "completed");
+    assert_eq!(f_report["proof"], "incomplete");
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -91,93 +241,197 @@ fn guarantees_lock_captures_explicit_and_inferred_claims() {
     assert!(bundle.rules.iter().any(|r| r.name == "__certora_inv_0_add"));
 }
 
-/// Run the real local Certora Prover JAR (pointed to by `SORO_CERTORA_JAR`) on
-/// compiler-generated WASM bundles for the locked contracts plus a negative control.
+/// Sources for a named-error policy contract and its wrong-error mutant.
+fn named_policy_sources(tag: &str) -> (std::path::PathBuf, String, String) {
+    let root = std::env::temp_dir().join(format!("soro-policy-id-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("inner.soro"),
+        "contract Inner { instance active: bool pub fn enable() { write active = true } }",
+    )
+    .unwrap();
+    let good = r#"
+    contract Guarded {
+        module inner = "./inner"()
+        error Disabled = 2
+        error Other = 3
+        instance stop: bool key 'STOP'
+        view fn blocked() -> bool { return read_or(stop, false) }
+        policy inner { when !blocked() else Disabled: enable }
+        pub fn via() { inner.enable() }
+    }"#
+    .to_owned();
+    let wrong = good.replace("else Disabled: enable", "else Other: enable");
+    assert_ne!(good, wrong);
+    (root, good, wrong)
+}
+
+const NAMED_POLICY: &str = "policy inner.enable when !blocked() else Disabled";
+const NAMED_POLICY_NON_RETURN: &str =
+    "policy inner.enable when !blocked() (no return on guard failure)";
+
+/// Named-error identity is a separate, never-proven claim: the bundle lists it
+/// as unmodeled and the lock cannot present the policy as fully proven.
+#[test]
+fn named_policy_error_identity_is_reported_separately_from_non_return() {
+    let (root, good, wrong) = named_policy_sources("fast");
+    let source = Source::new(&good, &root);
+    let bundle = source.emit_certora(30).unwrap();
+    let skipped: Vec<_> = bundle
+        .skipped
+        .iter()
+        .filter(|s| s.claim == NAMED_POLICY)
+        .collect();
+    assert_eq!(skipped.len(), 1, "{:?}", bundle.skipped);
+    assert!(!skipped[0].required && skipped[0].reason.contains("untyped trap"));
+    assert!(soro::certora::assumptions(&bundle).contains(NAMED_POLICY));
+
+    // Credit exactly what a passing policy rule proves.
+    let g = source.guarantees().unwrap();
+    let key = |c: &str| ("*".to_owned(), c.to_owned());
+    let checked = [key(NAMED_POLICY_NON_RETURN)].into_iter().collect();
+    let lock = g.render_lock_with_coverage(&checked, &Default::default());
+    assert!(
+        lock.contains(&format!(
+            "{NAMED_POLICY} // non-return proven; error identity unmodeled"
+        )),
+        "{lock}"
+    );
+    assert!(
+        lock.starts_with("// Partial Certora verification"),
+        "{lock}"
+    );
+
+    // The wrong-error mutant has the same prover-visible claim but a different lock.
+    let mutant = Source::new(&wrong, &root);
+    let mutant_lock = mutant
+        .guarantees()
+        .unwrap()
+        .render_lock_with_coverage(&checked, &Default::default());
+    assert!(
+        mutant_lock.contains("else Other // non-return proven; error identity unmodeled"),
+        "{mutant_lock}"
+    );
+    assert_ne!(lock, mutant_lock);
+
+    // An `else trap` policy is a single non-return claim.
+    let trap = good.replace("else Disabled: enable", "else trap: enable");
+    let trap_bundle = Source::new(&trap, &root).emit_certora(30).unwrap();
+    assert!(
+        !trap_bundle
+            .skipped
+            .iter()
+            .any(|s| s.claim.starts_with("policy ")),
+        "{:?}",
+        trap_bundle.skipped
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Certora cannot distinguish a policy that fails with the wrong named error,
+/// so neither the original nor the mutant may count error identity as proven.
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn wrong_policy_error_mutation_is_never_credited_to_certora() {
+    let (root, good, wrong) = named_policy_sources("prover");
+    let opts = ProveOptions::default();
+    let key = |c: &str| ("*".to_owned(), c.to_owned());
+    let mut locks = vec![];
+    for (src, label) in [(&good, "Disabled"), (&wrong, "Other")] {
+        let source = Source::new(src, &root);
+        let bundle = source.emit_certora(30).unwrap();
+        let report = prove_bundle(&bundle, &opts).unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert_eq!(report.status, ProofStatus::Partial, "{label}");
+        assert!(
+            report
+                .checked_claims
+                .contains(&key(NAMED_POLICY_NON_RETURN)),
+            "{label}: {:?}",
+            report.checked_claims
+        );
+        assert!(
+            !report
+                .checked_claims
+                .iter()
+                .chain(&report.partial_claims)
+                .any(|(_, c)| c.contains(" else ")),
+            "{label}: error identity credited: {:?}",
+            report.checked_claims
+        );
+        let lock = source
+            .guarantees()
+            .unwrap()
+            .render_lock_with_coverage(&report.checked_claims, &report.partial_claims);
+        assert!(
+            lock.contains(&format!(
+                "else {label} // non-return proven; error identity unmodeled"
+            )),
+            "{lock}"
+        );
+        locks.push(lock);
+    }
+    // The mutation is caught by the lock (and host tests), not by the prover.
+    assert_ne!(locks[0], locks[1]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Run the local Certora Prover JAR on negative controls: each deliberately
+/// wrong contract must fail verification with the responsible rule named.
 #[test]
 #[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
 fn certora_prover_discharges_generated_rules() {
-    let jar = std::env::var("SORO_CERTORA_JAR").expect("set SORO_CERTORA_JAR");
-    let root = std::env::temp_dir().join(format!("soro-certora-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let opts = ProveOptions::default();
 
-    let run_bundle = |tag: &str, wasm: &[u8], expected: &[(&str, bool)]| {
-        let dir = root.join(tag);
-        std::fs::create_dir_all(&dir).unwrap();
-        let wasm_path = dir.join("check.wasm");
-        std::fs::write(&wasm_path, wasm).unwrap();
-        let names = expected
-            .iter()
-            .map(|(n, _)| *n)
-            .collect::<Vec<_>>()
-            .join(",");
-        let out = Command::new("java")
-            .args([
-                "-jar",
-                &jar,
-                wasm_path.to_str().unwrap(),
-                "-smt_useBV",
-                "-t",
-                "45",
-                "-rule",
-                &names,
-            ])
-            .current_dir(&dir)
-            .output()
-            .expect("failed to invoke java");
-        let combined = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        let report_path = std::fs::read_dir(&dir)
-            .unwrap()
-            .filter_map(|e| e.ok().map(|e| e.path().join("Reports/output.json")))
-            .find(|p| p.exists())
-            .unwrap_or_else(|| panic!("{tag}: missing Reports/output.json\n{combined}"));
-        let report: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&report_path).unwrap()).unwrap();
-        let rules_map = report["rules"]
-            .as_object()
-            .unwrap_or_else(|| panic!("{tag}: missing rules object in {report}"));
-        for &(name, expect_violation) in expected {
-            let want = if expect_violation { "FAIL" } else { "SUCCESS" };
-            let got = rules_map.get(name).and_then(|v| v.as_str());
-            assert_eq!(
-                got,
-                Some(want),
-                "{tag}/{name}: expected {want}, got {got:?}\n{combined}"
-            );
-            println!("PASS {tag}/{name}: {want}");
+    // The six locked contracts are proven once, by `tests/verify_ci.py`, which
+    // pins their rule counts, proof status and per-claim coverage from the
+    // authoritative `soro verify` reports. This test keeps only checks that run
+    // exercises nowhere else.
+
+    // Negative control 4: `invariant false` MUST fail verification (base + sat).
+    let false_inv = r#"
+    contract FalseInv {
+        instance x: u32 key 'X'
+        pub fn get() -> u32 { return read_or(x, 0) }
+        spec {
+            invariant false
         }
-    };
+    }"#;
+    let false_inv_bundle = Source::new(false_inv, Path::new("."))
+        .emit_certora(30)
+        .unwrap();
+    let err = prove_bundle(&false_inv_bundle, &opts).unwrap_err();
+    assert!(
+        err.contains("__certora_inv_0_init") && err.contains("__certora_inv_0_sat"),
+        "{err}"
+    );
 
-    for (tag, path, proto) in [
-        ("counter", "examples/counter/counter.soro", 30),
-        ("tallies", "examples/tallies/tallies.soro", 30),
-        ("swap", "examples/swap/swap.soro", 30),
-        ("old", "examples/upgrade/old_contract.soro", 30),
-        ("mint_lock", "examples/mint_lock/mint_lock.soro", 30),
-        (
-            "pausable",
-            "examples/openzeppelin/fungible_pausable/fungible_pausable.soro",
-            28,
-        ),
-    ] {
-        let bundle = bundle_for(path, proto);
-        println!(
-            "=== {tag}: {} rules, {} skipped ===",
-            bundle.rules.len(),
-            bundle.skipped.len()
-        );
-        let expected: Vec<(&str, bool)> = bundle
-            .rules
-            .iter()
-            .map(|r| (r.name.as_str(), r.expect_violation))
-            .collect();
-        run_bundle(tag, &bundle.wasm, &expected);
-    }
+    // Negative control 5: a vacuous policy guard (`blocked()` always false) MUST fail.
+    let dead_root = std::env::temp_dir().join(format!("soro-dead-policy-{}", std::process::id()));
+    std::fs::create_dir_all(&dead_root).unwrap();
+    std::fs::write(
+        dead_root.join("inner.soro"),
+        "contract Inner { instance active: bool pub fn enable() { write active = true } }",
+    )
+    .unwrap();
+    let dead_policy = r#"
+    contract DeadPolicy {
+        module inner = "./inner"()
+        error Disabled = 2
+        view fn blocked() -> bool { return false }
+        policy inner { when !blocked() else Disabled: enable }
+        pub fn via() { inner.enable() }
+    }"#;
+    let dead_bundle = Source::new(dead_policy, &dead_root)
+        .emit_certora(30)
+        .unwrap();
+    let err = prove_bundle(&dead_bundle, &opts).unwrap_err();
+    assert!(
+        err.contains("__certora_policy_sat_blocked_neg") && err.contains("vacuous"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(dead_root).unwrap();
 
-    // Negative control 1: a deliberately false explicit spec MUST be Violated.
+    // Negative control 1: a deliberately false explicit spec MUST fail verification.
     let broken = r#"
     contract Broken {
         instance count: u32 key 'C'
@@ -195,13 +449,10 @@ fn certora_prover_discharges_generated_rules() {
     let bad_bundle = Source::new(broken, Path::new("."))
         .emit_certora(30)
         .unwrap();
-    run_bundle(
-        "broken",
-        &bad_bundle.wasm,
-        &[("__certora_method_inc", true)],
-    );
+    let err = prove_bundle(&bad_bundle, &opts).unwrap_err();
+    assert!(err.contains("__certora_method_inc"), "{err}");
 
-    // Negative control 2: a broken invariant MUST be Violated.
+    // Negative control 2: a broken invariant MUST fail verification.
     let bad_inv = r#"
     contract BadInv {
         instance bal: i32 key 'B'
@@ -215,13 +466,10 @@ fn certora_prover_discharges_generated_rules() {
     let bad_inv_bundle = Source::new(bad_inv, Path::new("."))
         .emit_certora(30)
         .unwrap();
-    run_bundle(
-        "bad_inv",
-        &bad_inv_bundle.wasm,
-        &[("__certora_inv_0_sub", true)],
-    );
+    let err = prove_bundle(&bad_inv_bundle, &opts).unwrap_err();
+    assert!(err.contains("__certora_inv_0_sub"), "{err}");
 
-    // Negative control 3: a missing authorization check MUST be Violated.
+    // Negative control 3: a missing authorization check MUST fail verification.
     let missing_auth = r#"
     contract MissingAuth {
         instance owner: Address key 'O'
@@ -237,11 +485,391 @@ fn certora_prover_discharges_generated_rules() {
     let missing_auth_bundle = Source::new(missing_auth, Path::new("."))
         .emit_certora(30)
         .unwrap();
-    run_bundle(
-        "missing_auth",
-        &missing_auth_bundle.wasm,
-        &[("__certora_method_set_owner", true)],
-    );
+    let err = prove_bundle(&missing_auth_bundle, &opts).unwrap_err();
+    assert!(err.contains("__certora_method_set_owner"), "{err}");
+}
 
-    let _ = std::fs::remove_dir_all(&root);
+/// Prove Soro's Soroban value tagging and checked 32-bit arithmetic bitvector
+/// identities directly with Certora Prover (`-smt_useBV`).
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn certora_proves_soroban_tag_primitives() {
+    let mut module = Module::new();
+    let mut types = TypeSection::new();
+    types.ty().function([ValType::I32], []); // 0: assert / assume / (i32)
+    types.ty().function([ValType::I64], []); // 1: (i64)
+    types.ty().function([ValType::I32, ValType::I32], []); // 2: (i32, i32)
+
+    let mut imports = ImportSection::new();
+    imports.import("env", "CERTORA_assert_c", EntityType::Function(0)); // fn 0
+    imports.import("env", "CERTORA_assume_c", EntityType::Function(0)); // fn 1
+
+    let mut funcs = FunctionSection::new();
+    funcs.function(0); // fn 2: roundtrip(x: u32)
+    funcs.function(1); // fn 3: canonical(w: u64)
+    funcs.function(2); // fn 4: checked_add(x: u32, y: u32)
+    funcs.function(2); // fn 5: checked_sub(x: u32, y: u32)
+    funcs.function(1); // fn 6: immediate_i128_to_i256(x: i64)
+
+    let mut exports = ExportSection::new();
+    let rule_names = [
+        "roundtrip",
+        "canonical",
+        "checked_add",
+        "checked_sub",
+        "immediate_i128_to_i256",
+    ];
+    for (i, name) in rule_names.iter().enumerate() {
+        exports.export(name, ExportKind::Func, 2 + i as u32);
+    }
+
+    let mut code = CodeSection::new();
+
+    // 1. roundtrip: unpack(pack(x)) == x where pack(x) = (u64(x) << 32) | 4
+    let mut f = Function::new([]);
+    for op in [
+        I::LocalGet(0),
+        I::I64ExtendI32U,
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::I64Const(32),
+        I::I64ShrU,
+        I::I32WrapI64,
+        I::LocalGet(0),
+        I::I32Eq,
+        I::Call(0),
+        I::End,
+    ] {
+        f.instruction(&op);
+    }
+    code.function(&f);
+
+    // 2. canonical: low32(w) == 4 => pack(unpack(w)) == w
+    let mut f = Function::new([]);
+    for op in [
+        I::LocalGet(0),
+        I::I32WrapI64,
+        I::I32Const(4),
+        I::I32Eq,
+        I::Call(1),
+        I::LocalGet(0),
+        I::I64Const(32),
+        I::I64ShrU,
+        I::I32WrapI64,
+        I::I64ExtendI32U,
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::LocalGet(0),
+        I::I64Eq,
+        I::Call(0),
+        I::End,
+    ] {
+        f.instruction(&op);
+    }
+    code.function(&f);
+
+    // 3. checked_add: ((pack(x)>>32) + (pack(y)>>32) > u32::MAX) == (x.wrapping_add(y) < x)
+    let mut f = Function::new([(1, ValType::I64)]);
+    for op in [
+        I::LocalGet(0),
+        I::I64ExtendI32U,
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::I64Const(32),
+        I::I64ShrU,
+        I::LocalGet(1),
+        I::I64ExtendI32U,
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::I64Const(32),
+        I::I64ShrU,
+        I::I64Add,
+        I::LocalTee(2),
+        I::I64Const(u32::MAX as i64),
+        I::I64GtU,
+        I::LocalGet(0),
+        I::LocalGet(1),
+        I::I32Add,
+        I::LocalGet(0),
+        I::I32LtU,
+        I::I32Eq,
+        I::Call(0),
+        // When no overflow, retagging matches pack(x + y).
+        I::LocalGet(2),
+        I::I64Const(u32::MAX as i64),
+        I::I64GtU,
+        I::LocalGet(2),
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::LocalGet(0),
+        I::LocalGet(1),
+        I::I32Add,
+        I::I64ExtendI32U,
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::I64Eq,
+        I::I32Or,
+        I::Call(0),
+        I::End,
+    ] {
+        f.instruction(&op);
+    }
+    code.function(&f);
+
+    // 4. checked_sub: ((pack(x)>>32) - (pack(y)>>32) > u32::MAX) == (x < y)
+    let mut f = Function::new([(1, ValType::I64)]);
+    for op in [
+        I::LocalGet(0),
+        I::I64ExtendI32U,
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::I64Const(32),
+        I::I64ShrU,
+        I::LocalGet(1),
+        I::I64ExtendI32U,
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::I64Const(32),
+        I::I64ShrU,
+        I::I64Sub,
+        I::LocalTee(2),
+        I::I64Const(u32::MAX as i64),
+        I::I64GtU,
+        I::LocalGet(0),
+        I::LocalGet(1),
+        I::I32LtU,
+        I::I32Eq,
+        I::Call(0),
+        // When no underflow, retagging matches pack(x - y).
+        I::LocalGet(2),
+        I::I64Const(u32::MAX as i64),
+        I::I64GtU,
+        I::LocalGet(2),
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::LocalGet(0),
+        I::LocalGet(1),
+        I::I32Sub,
+        I::I64ExtendI32U,
+        I::I64Const(32),
+        I::I64Shl,
+        I::I64Const(4),
+        I::I64Or,
+        I::I64Eq,
+        I::I32Or,
+        I::Call(0),
+        I::End,
+    ] {
+        f.instruction(&op);
+    }
+    code.function(&f);
+
+    // 5. immediate_i128_to_i256: ((x << 8) | 11) + 2 == (x << 8) | 13
+    let mut f = Function::new([]);
+    for op in [
+        I::LocalGet(0),
+        I::I64Const(8),
+        I::I64Shl,
+        I::I64Const(11),
+        I::I64Or,
+        I::I64Const(2),
+        I::I64Add,
+        I::LocalGet(0),
+        I::I64Const(8),
+        I::I64Shl,
+        I::I64Const(13),
+        I::I64Or,
+        I::I64Eq,
+        I::Call(0),
+        I::End,
+    ] {
+        f.instruction(&op);
+    }
+    code.function(&f);
+
+    module
+        .section(&types)
+        .section(&imports)
+        .section(&funcs)
+        .section(&exports)
+        .section(&code);
+    let wasm = module.finish();
+    wasmparser::validate(&wasm).unwrap();
+
+    let rules = rule_names
+        .iter()
+        .map(|name| Rule {
+            name: (*name).into(),
+            kind: RuleKind::Method,
+            method: (*name).into(),
+            claims: vec![format!("primitive {name}")],
+            expect_violation: false,
+        })
+        .collect();
+    let bundle = Bundle {
+        wasm,
+        release_sha256: "primitives".into(),
+        rules,
+        skipped: vec![],
+    };
+    let report = prove_bundle(&bundle, &ProveOptions::default()).unwrap();
+    for name in rule_names {
+        assert_eq!(
+            report.results.get(name).map(String::as_str),
+            Some("SUCCESS")
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn guards_and_upgrade_authority_are_checked_independently() {
+    let root = std::env::temp_dir().join(format!("soro-policy-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let verify = |src: &str| {
+        std::fs::write(root.join("main.soro"), src).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&root)
+            .args(["verify", "--infer"])
+            .output()
+            .unwrap()
+    };
+    std::fs::write(
+        root.join("inner.soro"),
+        "contract Inner { instance active: bool pub fn enable() { write active = true } }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("middle.soro"),
+        r#"contract Middle {
+        module inner = "./inner"()
+        instance ok: bool key 'OK'
+        view fn allowed() -> bool { return read_or(ok, true) }
+        policy inner { when allowed() else trap: enable }
+        export enable from inner
+    }"#,
+    )
+    .unwrap();
+    let out = verify(
+        r#"contract App {
+        module middle = "./middle"()
+        error Disabled = 2
+        instance stop: bool key 'STOP'
+        view fn blocked() -> bool { return read_or(stop, false) }
+        policy middle { when !blocked() else Disabled: enable }
+        pub fn via() { middle.enable() }
+    }"#,
+    );
+    assert!(out.status.success(), "{out:?}");
+    let lock = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        lock.contains("policy middle.enable when !blocked() else Disabled")
+            && lock.contains("policy middle.inner.enable when"),
+        "{lock}"
+    );
+    // An upgrade contract missing owner authorization must fail when checked
+    // against an explicit upgrade authorization requirement.
+    let upgrade = include_str!("../examples/upgrade/old_contract.soro");
+    let bad = upgrade
+        .replace("auth admin", "")
+        .trim_end()
+        .strip_suffix('}')
+        .unwrap()
+        .to_owned()
+        + "\n    spec { upgrade(new_wasm_hash) { ensures authorized(old(owner)) } }\n}\n";
+    let out = verify(&bad);
+    assert!(
+        !out.status.success()
+            && String::from_utf8_lossy(&out.stderr).contains("verification incomplete"),
+        "{out:?}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn symlink_uses_the_compilers_adjacent_baseline() {
+    let root = std::env::temp_dir().join(format!("soro-link-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("other")).unwrap();
+    std::fs::write(
+        root.join("other/source.soro"),
+        include_str!("../examples/tallies/tallies.soro"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("other/source.soro", root.join("main.soro")).unwrap();
+    std::fs::write(root.join("main.spec.lock"), "stale").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .arg("verify")
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(
+        !out.status.success()
+            && String::from_utf8_lossy(&out.stderr).contains("inferred guarantees changed"),
+        "{out:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn native_verification_rejects_mutations_and_stale_locks() {
+    let root = std::env::temp_dir().join(format!("soro-native-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let verify = |text: &str, mode: &[&str], expected: bool| {
+        std::fs::write(root.join("main.soro"), text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&root)
+            .arg("verify")
+            .args(mode)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), expected, "{output:?}");
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        if !expected && !text.contains("spec {") {
+            assert!(
+                diagnostics.contains("inferred guarantees changed")
+                    && diagnostics.contains("ensures"),
+                "{output:?}"
+            );
+        }
+        if !expected {
+            return diagnostics.into_owned();
+        }
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let src = include_str!("../examples/tallies/tallies.soro");
+    let report = verify(src, &["--lock"], true);
+    assert!(report.contains("ensures totals[user] >= old(read_or(totals[user], 0))"));
+    assert!(report.contains("ensures unchanged_except(totals, user)"));
+    let lock = std::fs::read_to_string(root.join("main.spec.lock")).unwrap();
+    assert!(lock.contains("spec Tallies {") && lock.contains("// obligations: sha256:"));
+    assert_eq!(verify(src, &["--infer"], true), lock);
+    verify(&src.replace("next", "updated"), &[], true);
+    verify(&src.replace("auth user", ""), &[], false);
+    let broken_spec = format!(
+        "{}\n    spec {{ increment(user, value) {{ ensures result == old(total(user)) + value + 1 }} }}\n}}\n",
+        src.trim_end().strip_suffix('}').unwrap()
+    );
+    assert!(verify(&broken_spec, &[], false).contains("verification incomplete"));
+    std::fs::remove_dir_all(root).unwrap();
 }

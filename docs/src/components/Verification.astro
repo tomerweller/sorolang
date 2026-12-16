@@ -21,12 +21,12 @@ const pending = ['stellar', 'oz'].flatMap(suite =>
     <p>Results for <a href={`${repo}/commit/${GITHUB_SHA}`}><code>{GITHUB_SHA.slice(0, 10)}</code></a>
       {' · '}<a href={`${repo}/actions/runs/${GITHUB_RUN_ID}`}>CI run and logs</a></p>
     <ul>
-      <li>{models.count} example contracts compiled to WASM and checked as Lean models.</li>
-      <li>{models.specs.length} handwritten Lean files checked (example companions and shared host specifications).</li>
+      <li>{models.count} locked example contracts verified directly as compiled Soroban WASM with Certora Prover ({models.rules ?? 0} checked rules and reachability witnesses).</li>
+      <li>{models.specs.length} specification baselines matched against regenerated guarantees.</li>
       <li>{evidence.tests.length} release tests passed, covering differential execution, correctness and translation.</li>
       <li>{evidence.mutants} compiler mutations detected by the expected tests.</li>
     </ul>
-    <details><summary>Handwritten Lean files</summary><ul>
+    <details><summary>Locked specification baselines</summary><ul>
       {models.specs.map((file: string) => <li><a href={`${repo}/blob/${GITHUB_SHA}/${file}`}>{file}</a></li>)}
     </ul></details>
     <details><summary>Passing release tests</summary><ul>

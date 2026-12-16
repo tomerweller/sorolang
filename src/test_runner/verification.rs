@@ -14,7 +14,7 @@ use observe::observe;
 /// Host exploration, proof and comparison settings for [`verify`].
 #[derive(Default)]
 pub struct Options {
-    /// Run boundary sequences without invoking Lean.
+    /// Run boundary sequences without invoking Certora Prover.
     pub quick: bool,
     /// Explore longer histories and replay them on contract mutations.
     pub deep: bool,
@@ -304,8 +304,54 @@ fn validate_artifacts(p: &Program, o: &Options) -> Result<Json> {
     Ok(result)
 }
 
-/// Execute local host checks before invoking the caller's proof checker.
-pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) -> Result<()> {
+fn lock_diff(lock_path: &Path, old: &str, new: &str) -> String {
+    let old_lines: Vec<&str> = old.lines().collect();
+    let new_lines: Vec<&str> = new.lines().collect();
+    let mut out = format!(
+        "{}: inferred guarantees changed; review before verify --lock\n",
+        lock_path.display()
+    );
+    for line in &old_lines {
+        if !new_lines.contains(line) {
+            out.push('-');
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    for line in &new_lines {
+        if !old_lines.contains(line) {
+            out.push('+');
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Prove the contract's extracted guarantees with Certora Prover and return the
+/// coverage-annotated `.spec.lock` baseline (writing it adjacent to `path` when `write_lock` is true).
+/// Refuses to succeed or write a lock if zero safety rules were generated or any
+/// required specification or policy claim was unmet.
+pub fn infer_lock(path: &Path, protocol: Option<u32>, write_lock: bool) -> Result<String> {
+    let (_, default_protocol) = suite_source(path)?;
+    let protocol = protocol.unwrap_or(default_protocol);
+    let root = path.parent().unwrap_or(Path::new("."));
+    let text = fs::read_to_string(path).map_err(err)?;
+    let source = Source::new(&text, root);
+    let guarantees = source.guarantees()?;
+    let bundle = source.emit_certora(protocol)?;
+    let report = crate::certora::prove_bundle(&bundle, &crate::certora::ProveOptions::default())?;
+    let lock_text =
+        guarantees.render_lock_with_coverage(&report.checked_claims, &report.partial_claims);
+    if write_lock {
+        let lock_path = path.with_extension("spec.lock");
+        fs::write(&lock_path, &lock_text).map_err(|e| format!("{}: {e}", lock_path.display()))?;
+    }
+    Ok(lock_text)
+}
+
+/// Execute local host checks before invoking Certora Prover on the compiled WASM.
+pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let (src, default_protocol) = suite_source(path)?;
     let protocol = o.protocol.unwrap_or(default_protocol);
     let root = path.parent().unwrap_or(Path::new("."));
@@ -327,6 +373,8 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
     let text = fs::read_to_string(path).map_err(err)?;
     let source = Source::new(&text, root);
     let (audit, baseline) = source.audit_with_baseline()?;
+    let guarantees = source.guarantees()?;
+    let claims = guarantees.render_lock();
     let cases = o.cases.unwrap_or(if o.quick {
         6
     } else if o.deep {
@@ -340,13 +388,16 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
         hash: digest(&p.wasm),
         ..Default::default()
     };
+    let compiled_hex = hex_hash(&e.hash);
     let out = Path::new("target/verification").join(&p.schema.name);
     fs::create_dir_all(&out).map_err(err)?;
     let mut errors = vec![];
     let mut data = json!({"contract":p.schema.name,"source":path,"protocol":protocol,"seed":o.seed,"cases":cases,
-        "compiled_sha256":hex_hash(&e.hash),"host":"not run","reference":"not supplied",
+        "compiled_sha256":compiled_hex,"host":"not run","reference":"not supplied",
         "mode":if o.quick{"quick"}else if o.deep{"deep"}else{"default"},
-        "audit":audit,"assumptions":source.lean_assumptions()?,"mutations":[],"mutation_status":"not run","proof":"not run","spec_lock":"not checked"});
+        "audit":audit,"assumptions":if o.quick{"Certora Prover skipped (--quick)"}else{"pending"},
+        "certora":{"release_sha256":compiled_hex,"rules":{},"skipped":[]},
+        "mutations":[],"mutation_status":"not run","proof":"not run","spec_lock":"not checked"});
     let lock = path.with_extension("audit.lock");
     match fs::read_to_string(lock) {
         Ok(old) if old == baseline => data["audit_lock"] = json!("matched"),
@@ -401,38 +452,86 @@ pub fn verify(path: &Path, o: &Options, prove: impl FnOnce() -> Result<String>) 
     if let Err(msg) = result {
         errors.push(msg)
     }
-    let mut claims = source
-        .emit_proofs()?
-        .lines()
-        .filter_map(|line| line.strip_prefix("-- lock "))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let mut checked_claims = std::collections::BTreeSet::new();
+    let mut partial_claims = std::collections::BTreeSet::new();
+    let mut skipped_reasons: BTreeMap<(String, String), String> = BTreeMap::new();
     if !o.quick {
-        match prove() {
-            Ok(checked) => {
-                data["proof"] = json!("checked");
-                data["spec_lock"] = json!(if path.with_extension("spec.lock").exists() {
-                    "matched"
-                } else {
-                    "absent"
-                });
-                claims = checked;
-            }
-            Err(msg) if msg.ends_with("proof=checked spec_lock=changed\n") => {
-                data["proof"] = json!("checked");
-                data["spec_lock"] = json!("changed");
-                errors.push(msg);
-            }
+        match source.emit_certora(protocol) {
             Err(msg) => {
                 data["proof"] = json!("incomplete");
-                errors.push(msg);
+                data["assumptions"] = json!(format!("Certora bundle emission failed: {msg}"));
+                errors.push(format!("verification incomplete: {msg}"));
+            }
+            Ok(bundle) => {
+                let skipped_json: Vec<Json> = bundle
+                    .skipped
+                    .iter()
+                    .map(|s| json!({"method": s.method, "claim": s.claim, "reason": s.reason, "required": s.required}))
+                    .collect();
+                data["assumptions"] = json!(crate::certora::assumptions(&bundle));
+                data["certora"] = json!({"release_sha256": bundle.release_sha256, "rules": {}, "skipped": skipped_json});
+                for s in &bundle.skipped {
+                    skipped_reasons.insert((s.method.clone(), s.claim.clone()), s.reason.clone());
+                }
+                if bundle.release_sha256 != compiled_hex {
+                    data["proof"] = json!("incomplete");
+                    errors.push(format!(
+                        "verification incomplete: Certora bundle release WASM hash {} differs from host-tested WASM {}",
+                        bundle.release_sha256, compiled_hex
+                    ));
+                } else {
+                    match crate::certora::prove_bundle(
+                        &bundle,
+                        &crate::certora::ProveOptions::default(),
+                    ) {
+                        Ok(prove_report) => {
+                            data["proof"] = json!(prove_report.status.as_str());
+                            data["certora"]["rules"] = json!(prove_report.results);
+                            checked_claims = prove_report.checked_claims;
+                            partial_claims = prove_report.partial_claims;
+                            let locked_text = guarantees
+                                .render_lock_with_coverage(&checked_claims, &partial_claims);
+                            let spec_lock = path.with_extension("spec.lock");
+                            match fs::read_to_string(&spec_lock) {
+                                Ok(old) if old == locked_text => {
+                                    data["spec_lock"] = json!("matched")
+                                }
+                                Ok(old) => {
+                                    data["spec_lock"] = json!("changed");
+                                    errors.push(lock_diff(&spec_lock, &old, &locked_text));
+                                }
+                                Err(io) if io.kind() == std::io::ErrorKind::NotFound => {
+                                    data["spec_lock"] = json!("absent");
+                                }
+                                Err(io) => errors.push(format!("{}: {io}", spec_lock.display())),
+                            }
+                        }
+                        Err(msg) => {
+                            data["proof"] = json!("incomplete");
+                            errors.push(msg);
+                        }
+                    }
+                }
             }
         }
     }
-    if data["proof"] == "checked" && e.refuted.is_some() {
-        errors.push("Host observation conflicts with a checked model claim; compare inputs, assumptions, evaluator and WASM".into());
+    if (data["proof"] == "checked" || data["proof"] == "partial")
+        && let Some((ref method, ref claim)) = e.refuted
+        && checked_claims.contains(&(method.clone(), claim.clone()))
+    {
+        errors.push("Host observation conflicts with a checked Certora claim; compare inputs, assumptions, evaluator and WASM".into());
     }
-    report::save(&suite, &out, &e, &claims, data, &errors)?;
+    report::save(
+        &suite,
+        &out,
+        &e,
+        &claims,
+        &checked_claims,
+        &partial_claims,
+        &skipped_reasons,
+        data,
+        &errors,
+    )?;
     if errors.is_empty() {
         Ok(())
     } else {

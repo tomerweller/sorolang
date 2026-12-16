@@ -40,4 +40,4 @@ contract Watch {
 
 For a dynamically selected method use [invoke](/library/builtins/#invocations-and-lifecycle). All these calls are effects, even when the remote method is a view.
 
-When [proving rollback in Lean](/verification/host/#calls-and-rollback), distinguish a successful child with a bad receipt from a rejected child. Only the first can leave changes for a successful parent to commit.
+When [verifying contracts with external calls](/verification/host/#domain-bounds-and-unmodeled-host-functions), distinguish a successful child with a bad receipt from a rejected child. Only the first can leave changes for a successful parent to commit.

@@ -72,7 +72,8 @@ impl Context<'_> {
         if field.class == 0 {
             return Err((
                 at,
-                "temporary storage observations require expiry reasoning in Lean".into(),
+                "temporary storage observations require expiry reasoning and are not supported in specifications"
+                    .into(),
             ));
         }
         if field.indices.len() != keys.len() {

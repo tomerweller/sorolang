@@ -1,20 +1,20 @@
 ---
 title: Testing and verifying contracts
-description: Combine examples, generated transactions, security review, Lean proofs and deployment checks in one workflow.
+description: Combine examples, generated transactions, security review, Certora Prover proofs and deployment checks in one workflow.
 ---
 
-Run `soro verify --quick` in a directory with `main.soro`. Soro compiles the contract to WASM, runs examples and generated calls on a local Soroban host, and reports what it observed alongside a static review. You can start with just the contract. No network, account or Lean installation is needed for this run.
+Run `soro verify --quick` in a directory with `main.soro`. Soro compiles the contract to WASM, runs examples and generated calls on a local Soroban host, and reports what it observed alongside a static review. You can start with just the contract. No network, account or Certora installation is needed for this run.
 
 | While you're… | Run | What changes |
 | --- | --- | --- |
 | Working on one scenario | `soro test` | Examples and 32 attempts per parameterized test, without automatic sequences |
-| Editing the contract | `soro verify --quick` | Six attempts per property and up to six boundary sequences. Skips Lean and `.spec.lock`. |
+| Editing the contract | `soro verify --quick` | Six attempts per property and up to six boundary sequences. Skips Certora and `.spec.lock`. |
 | Reviewing a change | `soro verify` | 24 attempts per property, 24 sequences including randomized calls, and checked proofs and baselines |
 | Looking for missed bugs | `soro verify --deep` | 128 attempts and sequences, longer transaction histories, and up to 24 single-site mutations |
 
-The last two commands need Python 3 and [Lean 4.36.0](/verification/). Missing proof tools fail the run. Pass a contract path after any command to work outside its directory. For unified verification, `--seed N` selects a deterministic input stream (default `0`); `--cases N` sets the attempt and sequence budgets separately to the same number, from 1 to 10,000.
+The last two commands need Java 21, `z3`/`cvc5` and [Certora Prover 8.22.0](/verification/). Missing proof tools fail the run. Pass a contract path after any command to work outside its directory. For unified verification, `--seed N` selects a deterministic input stream (default `0`); `--cases N` sets the attempt and sequence budgets separately to the same number, from 1 to 10,000.
 
-In quick mode, increasing `--cases` can add property attempts, but automatic exploration stops at six boundary sequences. Each can call multiple methods. There are no randomized histories, automatic adversarial deployments, mutations or Lean proof checks. Static review and the `.audit.lock` comparison still run.
+In quick mode, increasing `--cases` can add property attempts, but automatic exploration stops at six boundary sequences. Each can call multiple methods. There are no randomized histories, automatic adversarial deployments, mutations or Certora proof checks. Static review and the `.audit.lock` comparison still run.
 
 ## Start with an example
 
@@ -75,15 +75,15 @@ test "positive additions accumulate" (a: u32, b: u32) {
 
 `assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. Keep assumptions before setup and check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. In particular, `MuxedAddress` generation uses ordinary addresses. Use `env::xdr` for specific wire values.
 
-## Check the same requirement on WASM and in Lean
+## Check the same requirement on the host and in Certora
 
 The register's [native `spec` block](/language/syntax/#native-specifications) applies to both tests. Try changing `+ n` in the **specification** to `+ n + 1`. The contract still builds and the explicit assertions still match, but `soro test` fails on the first successful addition. Restore the condition before continuing.
 
 After a test completes without being discarded, `soro test` checks recorded calls against storage snapshots, results and authorization requests. It checks applicable `ensures` clauses and invariants on successes, including invariants after successful construction. It also checks supported standard and inferred observations. A call running a different implementation after an upgrade doesn't count as evidence for the original method. Fixture tests use their own program.
 
-`soro verify` adds generated transactions and, outside quick mode, Lean proofs. A successful-call condition says nothing about whether a call can succeed. Keep a successful example and check `no_success_observed` in the report. Generated calls that reject are recorded by outcome; the runner checks rollback of contract data and installed code. A rejection alone is not a bug. Write assertions for calls that must succeed or return a particular error.
+`soro verify` adds generated transactions and, outside quick mode, Certora Prover proofs directly on the compiled WASM. A successful-call condition says nothing about whether a call can succeed. Keep a successful example, check `no_success_observed` in the report and rely on the paired Certora reachability witnesses. Generated calls that reject are recorded by outcome; the runner checks rollback of contract data and installed code. A rejection alone is not a bug. Write assertions for calls that must succeed or return a particular error.
 
-Try `soro verify examples/tallies/tallies.soro --infer` from the repository root. Soro derives straight-line results, writes, authorization and other facts even without a `spec` block. Independent standards add requirements such as token accounting. Inference can faithfully describe a bug: compare it with examples and intended behavior. `--infer` and `--lock` run just the proof workflow. After review, `--lock` writes `NAME.spec.lock`; commit it to detect drift. Advanced proofs go in `NAME.spec.lean`. See [formal verification](/verification/) for assumptions, partial coverage and proof composition.
+Try `soro verify examples/tallies/tallies.soro --infer` from the repository root. Soro derives straight-line results, writes, authorization and other facts even without a `spec` block. Independent standards add requirements such as token accounting. Inference can faithfully describe a bug: compare it with examples and intended behavior. `--infer` and `--lock` run just the proof workflow. After review, `--lock` writes `NAME.spec.lock`; commit it to detect drift. See [formal verification](/verification/) for assumptions, unmodeled host calls and partial coverage.
 
 ## Explore sequences and adversarial calls
 
@@ -97,16 +97,17 @@ For contracts with interfaces, longer profiles also put alternative contracts at
 
 Open `target/verification/CONTRACT/report.html` from the working directory. `report.json` contains the same evidence for CI. A new run for the same contract name replaces these files.
 
-Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Lean. If Lean is missing, completed host results remain in the report, but a run that requires proofs still fails. Put Lean 4.36.0 on `PATH` and rerun, or use `--quick` for host feedback.
+Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Certora Prover. If Certora Prover, Java 21 or solvers are missing, completed host results remain in the report, but a run that requires proofs still fails. Configure `SORO_CERTORA_JAR` (Certora Prover 8.22.0) with Java 21 and `z3`/`cvc5` on `PATH` and rerun, or use `--quick` for host feedback.
 
 | `proof` | `spec_lock` | What to do |
 | --- | --- | --- |
-| `checked` | `matched` or `absent` | The model proofs passed. Only `matched` confirms agreement with an existing baseline. Check the other results too. |
-| `checked` | `changed` | Proofs passed but the guarantees drifted. The command fails and leaves the lock intact. Review the diff before accepting it with `--lock`. |
-| `incomplete` | `not checked` | Resolve the proof or tool failure before comparing guarantees. |
+| `checked` | `matched` or `absent` | Every claim was proven by Certora with zero omissions. Only `matched` confirms agreement with an existing baseline. |
+| `partial` | `matched` or `absent` | All safety rules, reachability witnesses and required `spec`/`policy` claims passed, while some inferred or host-only claims remain unmodeled in Certora 8.22.0 (annotated in `.spec.lock` and `report.json`). |
+| `checked` or `partial` | `changed` | Proofs passed but the guarantees or coverage drifted. The command fails and leaves the lock intact. Review the diff before accepting it with `--lock`. |
+| `incomplete` | `not checked` | Resolve the proof, required-claim or tool failure before comparing guarantees. |
 | `not run` | `not checked` | Quick mode skipped both steps. |
 
-- **Claims** show provenance, method, host observations and Lean status separately. `tested` means the evaluator checked this claim on concrete calls. `not observed` also covers claims with no runtime evaluator, such as quantified proofs. `checked` refers to the logical model under its assumptions. Proofs and host checks can disagree; inspect the inputs, protocol and assumptions before changing either.
+- **Claims** show provenance, method, host observations and Certora status separately. `tested` means the evaluator checked this claim on concrete calls. `not observed` also covers claims with no runtime evaluator, such as quantified invariants or rejection policies. `checked` means Certora Prover discharged the compiled WASM rule under its stated assumptions; `partial` indicates an invariant verified on some entries with uncovered entries; `unmodeled` identifies claims outside Certora 8.22.0's Soroban host model (with an explicit note). Proofs and host checks can disagree; inspect the inputs, protocol and assumptions before changing either.
 - **Coverage** records successful calls, errors and peak observed instruction and memory use by entry. A partial summary, unsupported generator or missing success is a gap to review. These are neither branch coverage nor worst-case resource bounds. Fixture tests count as examples but don't supply production witnesses.
 - **Static review** lists possible effects and security questions. Use `soro analyze` for a compact summary or `soro audit` for details. Findings are advisory. `soro audit --lock` optionally saves `NAME.audit.lock`; both audit and unified runs fail if it drifts. Proof-only commands ignore it.
 - **Observation limits:** `authorized(a)` checks a matching principal, contract and method. Even a scoped argument check cannot distinguish a full invocation from an identical custom tuple. Inferred unchanged-key checks skip indexed instance storage, raw keys and untagged tuple keys. They compare values, not TTL. A claim's proof column repeats the run's proof status; the host count is separate.
@@ -146,7 +147,7 @@ soro verify --protocol 30 --deployment instance.xdr --contract-id "$CONTRACT_ID"
 
 `--reference` executes the same generated histories on a second WASM. It compares results, errors, storage including TTL, authorization, events and upgrades. Choose a reference with the same ABI and storage layout. Agreement is evidence for those traces only.
 
-`--artifact` requires byte equality with the fresh build. By default the compiler targets protocol 30 or the companion's protocol directive. `--protocol 28` or `--protocol 30` overrides that target; it doesn't switch the installed host or Lean model.
+`--artifact` requires byte equality with the fresh build. By default the compiler targets protocol 30 or the companion's protocol directive. `--protocol 28` or `--protocol 30` overrides that target; it doesn't switch the installed Soroban host version.
 
 Byte equality identifies the build. It does not prove that the WASM preserves the behavior of the typed contract model.
 

@@ -50,7 +50,7 @@ test "fresh instance" {
 
 For a larger suite, move the `test` blocks to `main.test.soro` beside `main.soro`. Continue to run `soro test main.soro`. See [Testing contracts](/testing/) for constructors, signed authorization, events and multiple contracts.
 
-These tests check three calls. To make a claim about **every** starting state or input, see [Formal verification with Lean](/verification/). Lean is optional for building, testing and deploying contracts.
+These tests check three calls. To make a claim about **every** starting state or input, see [Formal verification with Certora](/verification/). Certora Prover is optional for building, testing and deploying contracts.
 
 ## Deploy to testnet
 

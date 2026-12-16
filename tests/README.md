@@ -15,7 +15,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for the [Stellar and OpenZeppelin inventories](../conformance/README.md#native-soro-tests) |
 | `conformance` | Soro scenarios by default; paired optimized Rust WASM with the [comparison setup](../conformance/README.md) |
 | `correctness` | Arithmetic and branching by default. Opt in to signed authorization, [Blend](../examples/blend/), [AMM](../conformance/README.md#soroswap-and-aquarius) and [protocol](../conformance/README.md#reflector-and-soroban-governor) comparisons, plus [generated and differential checks](../correctness/README.md) |
-| `lean` | Opt-in comparisons with generated models; see [Lean prerequisites](../lean/README.md#run-the-checks) |
+| `certora` | Bundle validation by default; opt-in Certora Prover 8.22.0 proofs (`--ignored`) covering locked contracts, policies, bitvector tag primitives and negative controls |
 
 The paired invocation tests live in the library. Run them with `--lib` and
 `--ignored` after building the [reference artifacts](../conformance/README.md).
@@ -27,17 +27,17 @@ Start with `cargo test --locked`. Add the relevant rows below from the repositor
 | Change | Additional checks |
 | --- | --- |
 | Rust | `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` |
-| Unified verification or `.spec.lock` changes | With Lean 4.36.0 on `PATH`, run `cargo build --locked` then `python3 tests/verify_ci.py` for [locked contracts and failure reports](../spec/lean-manifest.md#evidence) |
+| Unified verification or `.spec.lock` changes | With Java 21, `z3`, `cvc5` and `SORO_CERTORA_JAR` set to Certora Prover 8.22.0, run `cargo build --locked` then `python3 tests/verify_ci.py` |
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
-| Checked IR, Lean semantics or proofs | [Regenerate models and compare with the host](../lean/README.md#run-the-checks) |
+| Checked IR, guarantees or Certora rule emission | `cargo test --locked --test certora -- --ignored` with `SORO_CERTORA_JAR`, `z3` and `cvc5` configured |
 | WASM lowering, host behavior or benchmark inputs | [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
 | Soroswap, Aquarius, Reflector or Governor contracts and packages | [AMM comparisons](../conformance/README.md#soroswap-and-aquarius) or [protocol comparisons and replay](../conformance/README.md#reflector-and-soroban-governor) |
 
 ## Where to add a regression
 
 Use the smallest test that reproduces the failure. Add a second check when it
-has an independent oracle, such as a Rust SDK contract or a Lean theorem.
+has an independent oracle, such as a Rust SDK contract or a Certora rule.
 
 - Contract behavior: `examples/name/name.test.soro` beside `name.soro`. The `upstream`
   suite discovers local companions and checks imported names against inventories.
@@ -48,7 +48,7 @@ has an independent oracle, such as a Rust SDK contract or a Lean theorem.
   Rust target above. Use `conformance` for comparisons with Rust SDK WASM.
 - Inferred behavior: review `soro verify examples/name/name.soro --infer` and
   save a regression baseline with `--lock`. Add independent requirements in a
-  `spec` block or `examples/name/name.spec.lean`. For user-facing examples and expected
+  `spec` block. For user-facing examples and expected
   diagnostics, use [executable documentation](../docs/README.md#authoring).
 
 ## Reproduce a failure

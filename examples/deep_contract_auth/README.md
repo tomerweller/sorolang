@@ -11,5 +11,4 @@ The [test](a.test.soro) deploys the other two contracts and calls `call_b`.
    this check depends on the nested permission A supplied.
 
 Compare the address, method symbol and argument vector in A with the call
-in B. The [linked Lean example](../../lean/NetworkSpec.lean) models these
-contracts with separate addresses.
+in B.

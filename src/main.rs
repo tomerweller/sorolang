@@ -29,13 +29,8 @@ const COMMANDS: &[(&str, &str)] = &[
         "Print inferred effects, including effects inherited from helpers.",
     ),
     (
-        "emit-lean [FILE.soro] [--shared|--proofs]",
-        "Print a Lean model, optionally importing SoroHost.",
-    ),
-    ("lean-host", "Print the shared SoroHost module."),
-    (
-        "lean-assumptions [FILE.soro]",
-        "List model dependencies and assumptions across all branches.",
+        "emit-certora [FILE.soro] [--protocol 28|30] [--out FILE.wasm]",
+        "Write a Certora verification WASM bundle and print its rule summary.",
     ),
     (
         "--help [builtins|testing]",
@@ -73,10 +68,6 @@ fn run() -> Result<(), String> {
         }
         return Ok(());
     }
-    if cmd == "lean-host" && args.len() == 0 {
-        print!("{}", soro::lean_host());
-        return Ok(());
-    }
     if cmd == "new" {
         let root = PathBuf::from(args.next().ok_or(usage)?);
         if args.next().is_some() {
@@ -87,8 +78,6 @@ fn run() -> Result<(), String> {
             .map_err(|e| e.to_string());
     }
     let mut path = None;
-    let mut shared = false;
-    let mut proofs = false;
     let mut mode = None;
     let mut output = None;
     let mut protocol = None;
@@ -123,16 +112,17 @@ fn run() -> Result<(), String> {
             }
             "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
             "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
-            "--shared" if cmd == "emit-lean" && !shared && !proofs => shared = true,
-            "--proofs" if cmd == "emit-lean" && !shared && !proofs => proofs = true,
-            "--protocol" if matches!(cmd.as_str(), "build" | "verify") && protocol.is_none() => {
+            "--protocol"
+                if matches!(cmd.as_str(), "build" | "verify" | "emit-certora")
+                    && protocol.is_none() =>
+            {
                 let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
                 if !matches!(p, 28 | 30) {
                     return Err("supported target protocols: 28, 30".into());
                 }
                 protocol = Some(p);
             }
-            "--out" if cmd == "build" && output.is_none() => {
+            "--out" if matches!(cmd.as_str(), "build" | "emit-certora") && output.is_none() => {
                 let out = PathBuf::from(args.next().ok_or(usage)?);
                 if out.extension().is_none_or(|ext| ext != "wasm") {
                     return Err(usage.into());
@@ -148,15 +138,7 @@ fn run() -> Result<(), String> {
     let path = path.unwrap_or_else(|| PathBuf::from("main.soro"));
     if !matches!(
         cmd.as_str(),
-        "build"
-            | "check"
-            | "analyze"
-            | "audit"
-            | "emit-lean"
-            | "lean-assumptions"
-            | "fmt"
-            | "test"
-            | "verify"
+        "build" | "check" | "analyze" | "audit" | "emit-certora" | "fmt" | "test" | "verify"
     ) || path.extension().is_none_or(|e| e != "soro")
     {
         return Err(usage.into());
@@ -169,35 +151,18 @@ fn run() -> Result<(), String> {
                     || verify.deep
                     || verify.seed != 0
                     || verify.cases.is_some()
-                    || verify.protocol.is_some()
                     || verify.deployment.is_some()
                     || verify.reference.is_some()
                     || verify.artifact.is_some())
         {
             return Err(usage.into());
         }
-        let proof = || {
-            let output = std::process::Command::new("python3")
-                .args(["-c", include_str!("../lean/verify.py")])
-                .arg(env::current_exe().map_err(|e| e.to_string())?)
-                .arg(&path)
-                .arg(mode.as_deref().unwrap_or("--infer"))
-                .env(
-                    "SORO_EXECUTION",
-                    include_str!("../lean/Proofs/Execution.lean"),
-                )
-                .output()
-                .map_err(|e| format!("cannot run python3: {e}"))?;
-            if !output.status.success() {
-                return Err(String::from_utf8_lossy(&output.stderr).into_owned());
-            }
-            String::from_utf8(output.stdout).map_err(|e| e.to_string())
-        };
-        if mode.is_some() {
-            print!("{}", proof()?);
+        if let Some(flag) = mode.as_deref() {
+            let lock = soro::verification::infer_lock(&path, protocol, flag == "--lock")?;
+            print!("{lock}");
             return Ok(());
         }
-        return soro::verification::verify(&path, &verify, proof);
+        return soro::verification::verify(&path, &verify);
     }
     if cmd == "test" {
         let count = soro::run_test_file(&path)?;
@@ -248,22 +213,27 @@ fn run() -> Result<(), String> {
         }
         return Ok(());
     }
-    if matches!(cmd.as_str(), "analyze" | "emit-lean" | "lean-assumptions") {
-        let text = if cmd == "analyze" {
-            source.analyze()
-        } else if shared {
-            source.emit_shared_lean()
-        } else if proofs {
-            source.emit_proofs()
-        } else if cmd == "lean-assumptions" {
-            source.lean_assumptions()
-        } else {
-            source.emit_lean()
-        };
-        print!(
-            "{}",
-            text.map_err(|msg| format!("{}:{msg}", path.display()))?
+    if cmd == "analyze" {
+        let text = source
+            .analyze()
+            .map_err(|msg| format!("{}:{msg}", path.display()))?;
+        print!("{text}");
+        return Ok(());
+    }
+    if cmd == "emit-certora" {
+        let bundle = source
+            .emit_certora(protocol.unwrap_or(30))
+            .map_err(|msg| format!("{}:{msg}", path.display()))?;
+        let out = output.unwrap_or_else(|| path.with_extension("certora.wasm"));
+        fs::write(&out, &bundle.wasm).map_err(|e| e.to_string())?;
+        println!(
+            "{} ({} bytes, {} rules, {} skipped)",
+            out.display(),
+            bundle.wasm.len(),
+            bundle.rules.len(),
+            bundle.skipped.len()
         );
+        print!("{}", soro::certora::assumptions(&bundle));
         return Ok(());
     }
     let wasm = source

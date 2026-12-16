@@ -1,19 +1,11 @@
-// Inferred guarantees for standalone execution.
+// Partial Certora verification (11/18 claims proven; 7 unmodeled).
 spec Tallies {
     standard Core_v1
-    on_failure rollback
+    on_failure rollback // host-checked
     invariant forall account: Address => read_or(totals[account], 0) >= 0
 
-    total(user: Address) -> u32 {
-        ensures result == old(read_or(totals[user], 0))
-        ensures unchanged(totals)
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
-    }
-
     increment(user: Address, value: u32) -> u32 {
-        rejects Unauthorized when valid_args() && root_allowlist_denies(user) && no_credentials()
+        rejects Unauthorized when valid_args() && root_allowlist_denies(user) && no_credentials() // unmodeled
         ensures authorized(user) for invocation
         ensures fits(u32, (old(read_or(totals[user], 0)) + value))
         ensures totals[user] == result
@@ -22,9 +14,17 @@ spec Tallies {
         ensures totals[user] > old(read_or(totals[user], 0)) when value > 0
         ensures totals[user] == old(read_or(totals[user], 0)) when value == 0
         ensures result == (old(read_or(totals[user], 0)) + value)
-        ensures auth_count() == 1
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures auth_count() == 1 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
+    }
+
+    total(user: Address) -> u32 {
+        ensures result == old(read_or(totals[user], 0))
+        ensures unchanged(totals)
+        ensures auth_count() == 0 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:d140cb007b43e7ac9d8ae94128076fd601f7317ebf041c08ba9e28f6691a9fce
+// obligations: sha256:9724870f33a6957299c9a6dfebf218dcab506f27b83fa435a5f83ebeeb29c2ae

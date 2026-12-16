@@ -33,7 +33,7 @@ contract Portfolio {
 
 `export SEP41 from token` exposes `allowance`, `approve`, `balance`, `transfer`, `transfer_from`, `burn`, `burn_from`, `decimals`, `name` and `symbol`. Export `mint` or `total_supply` separately. See [Harbor](/language/modules/) for a complete policy.
 
-When verifying a caller, [choose a token model by address](/verification/host/#external-contracts). Use the generated token contract to reason about its actual policy, or assume the standard balance model explicitly.
+Cross-contract token calls are checked on the local host; see [verification scope](/verification/host/#domain-bounds-and-unmodeled-host-functions).
 
 ```soro api=soro/fungible
 ```

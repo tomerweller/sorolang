@@ -1,7 +1,7 @@
-//! Compile Soro contracts to Soroban WebAssembly, run local tests, or generate
-//! Lean models of the type-checked contract. Compilation operates on source
-//! strings and returns bytes without writing any files. Imports read local
-//! files relative to the working directory unless you supply a [`Source`].
+//! Compile Soro contracts to Soroban WebAssembly, run local tests, or verify
+//! compiled contracts directly with Certora Prover. Compilation operates on
+//! source strings and returns bytes without writing any files. Imports read
+//! local files relative to the working directory unless you supply a [`Source`].
 //!
 //! ```
 //! let source = r#"
@@ -22,7 +22,6 @@ mod backend;
 pub mod certora;
 pub mod guarantees;
 mod ir;
-mod lean;
 mod modules;
 mod poseidon;
 mod spec;
@@ -87,14 +86,6 @@ impl<'a> Source<'a> {
     pub fn audit_with_baseline(&self) -> std::result::Result<(String, String), String> {
         self.process(|ir| Ok(audit::report(ir, self.text)))
     }
-    /// Emit a standalone Lean model with the logical host included.
-    pub fn emit_lean(&self) -> std::result::Result<String, String> {
-        self.process(lean::emit)
-    }
-    /// Emit a Lean model that imports the shared `SoroHost` module.
-    pub fn emit_shared_lean(&self) -> std::result::Result<String, String> {
-        self.process(lean::shared)
-    }
     /// Extract backend-independent contract guarantees (authored specs, profiles,
     /// module policies, and inferred straight-line summaries).
     pub fn guarantees(&self) -> std::result::Result<guarantees::Guarantees, String> {
@@ -110,13 +101,10 @@ impl<'a> Source<'a> {
             certora::emit_bundle(ir, &release)
         })
     }
-    /// Proof obligations for the generated shared model, checked by `soro verify`.
-    pub fn emit_proofs(&self) -> std::result::Result<String, String> {
-        self.process(lean::spec::proofs)
-    }
-    /// List static assumptions of the expanded Lean model.
-    pub fn lean_assumptions(&self) -> std::result::Result<String, String> {
-        self.process(lean::assumptions)
+    /// Summarize Certora verification assumptions and unmodeled claims for this contract.
+    pub fn certora_assumptions(&self, protocol: u32) -> std::result::Result<String, String> {
+        self.emit_certora(protocol)
+            .map(|bundle| certora::assumptions(&bundle))
     }
 
     fn process<T>(
@@ -137,19 +125,8 @@ pub fn analyze(source: &str) -> std::result::Result<String, String> {
     Source::new(source, Path::new(".")).analyze()
 }
 
-/// Generate a standalone Lean model with the logical host included.
-/// Checking the generated definitions alone proves no contract property.
-pub fn emit_lean(source: &str) -> std::result::Result<String, String> {
-    Source::new(source, Path::new(".")).emit_lean()
-}
-/// Generate `SoroHost.lean` for use with [`emit_shared_lean`].
-pub use lean::runtime as lean_host;
-/// Generate a contract module importing `SoroHost` for cross-contract proofs.
-/// Compile the output of [`lean_host`] first, using the same compiler revision.
-pub fn emit_shared_lean(source: &str) -> std::result::Result<String, String> {
-    Source::new(source, Path::new(".")).emit_shared_lean()
-}
-/// List static model dependencies across all branches, independently of any proof.
-pub fn lean_assumptions(source: &str) -> std::result::Result<String, String> {
-    Source::new(source, Path::new(".")).lean_assumptions()
+/// Emit a Certora verification WASM bundle for protocol 30 targeting the
+/// unmodified compiled contract.
+pub fn emit_certora(source: &str) -> std::result::Result<certora::Bundle, String> {
+    Source::new(source, Path::new(".")).emit_certora(30)
 }

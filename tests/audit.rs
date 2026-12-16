@@ -31,8 +31,13 @@ fn audit_lock_is_optional_and_independent_of_proofs() {
     );
     assert!(run(&changed, &["--lock"]).status.success());
     assert!(run(&changed, &[]).status.success());
-    let proof = |text: &str| Source::new(text, Path::new(".")).emit_proofs().unwrap();
-    assert_eq!(proof(src), proof(&changed));
+    let lock = |text: &str| {
+        Source::new(text, Path::new("."))
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    assert_eq!(lock(src), lock(&changed));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

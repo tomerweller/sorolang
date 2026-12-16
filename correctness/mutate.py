@@ -60,7 +60,7 @@ def main():
     os.environ.setdefault("CARGO_TARGET_DIR", str(root / "target"))
     for item in ["Cargo.toml", "Cargo.lock"]:
         shutil.copy(root / item, work)
-    for item in ["src", "examples", "tests", "lean", "stdlib", "packages"]:
+    for item in ["src", "examples", "tests", "stdlib", "packages"]:
         shutil.copytree(root / item, work / item)
     (work / "target").mkdir()
     (work / "target/reference").symlink_to(root / "target/reference")

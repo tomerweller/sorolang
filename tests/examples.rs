@@ -59,11 +59,7 @@ fn check_dir(dir: &std::path::Path) {
         }
         assert_eq!(
             entries,
-            source
-                .emit_proofs()
-                .unwrap()
-                .matches("\ntheorem rollback_")
-                .count(),
+            source.guarantees().unwrap().methods.len(),
             "{}",
             path.display()
         );

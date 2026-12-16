@@ -62,7 +62,6 @@ impl Expr {
 pub struct Typed {
     pub contract: Contract,
     pub spec: crate::spec::Checked,
-    pub order: Vec<String>,
     pub effects: Map<String, Set<String>>,
 }
 impl Typed {
@@ -164,7 +163,7 @@ impl Checker<'_> {
         expect(&t, want, e.at)
     }
     // Lower a checked event to the same topics and payload as a raw emit.
-    // The WASM and Lean backends then share the exact same field order.
+    // The WASM backend and ABI encoder then share the exact same field order.
     fn event(&mut self, name: &str, args: &mut Vec<Expr>, at: usize) -> Result<()> {
         let event = self
             .c
@@ -500,7 +499,6 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         }
     }
     let mut effects: Map<String, Set<String>> = Map::new();
-    let mut order = vec![];
     while !graph.is_empty() {
         let Some(name) = graph
             .iter()
@@ -519,7 +517,6 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         for n in calls {
             all.extend(effects[&n].iter().cloned())
         }
-        order.push(name.clone());
         effects.insert(name, all);
     }
     for (f, body) in c.functions.iter_mut().zip(bodies) {
@@ -534,12 +531,10 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     local::check(&c)?;
     c.functions.retain(|f| reachable.contains(&f.name));
-    order.retain(|name| reachable.contains(name));
     effects.retain(|name, _| reachable.contains(name));
     Ok(Typed {
         spec: crate::spec::check(&c)?,
         contract: c,
-        order,
         effects,
     })
 }

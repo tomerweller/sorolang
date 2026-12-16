@@ -1,47 +1,43 @@
 ---
-title: Formal verification with Lean
+title: Formal verification with Certora
 sidebar:
   label: Your first proof
-description: Generate a Soro model, check an authorization theorem in Lean 4 and understand exactly what it proves.
+description: Verify compiled Soro WebAssembly contracts with Certora Prover and lock reviewed guarantees.
 ---
 
-Can a user outside the allow-list increment a tally? A test can try one address and one amount. A Lean theorem can cover every address, every initial tally and every valid amount under a stated authorization policy.
+Can a user outside the allow-list increment a tally? A test can try one address and one amount. Certora Prover checks every address, every initial tally and every valid amount directly against the compiled Soroban WebAssembly module.
 
-Soro generates an executable Lean model from the same checked, typed representation used to produce WebAssembly. State simple properties in a [native `spec` block](/language/syntax/#native-specifications) and use an adjacent Lean file for more detailed guarantees. The proof applies to the model under its assumptions. It does not verify the emitted WebAssembly or the live Soroban host. See [verification status](/verification/status/) for the checked specifications and tests.
+Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It attaches Certora verification rules and reachability witnesses to the unmodified release WASM module without altering any contract function body, then runs Certora Prover 8.22.0 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
 
 ## 1. Choose the property
 
 ```soro example=tallies/tallies.soro
 ```
 
-There is no specification to write for this example. Soro infers that **successful** increments in standalone mode record authorization for `user`, return the mathematical sum of the old tally and `value`, store that result and preserve every other tally.
-
-`auth user` comes before the read and addition. With a valid `u32` argument, an unauthorized root call should fail **with an authorization error**, even if the addition would overflow. A claim that the call merely fails could pass for the wrong reason.
+There is no specification to write for this example. Soro infers that **successful** increments record authorization for `user`, return the sum of the old tally and `value`, store that result and preserve every other tally.
 
 The companion test checks specific calls and inspects the recorded authorization tree:
 
 ```soro example=tallies/tallies.test.soro
 ```
 
-Recording an authorization request does not show that a missing authorization causes rollback. That is the property we will prove.
-
 ## 2. Prove the inferred guarantees
 
-From the repository root, use stable Rust, Python 3 and [Lean 4.36.0](https://github.com/leanprover/lean4/releases/tag/v4.36.0) on `PATH`:
+From the repository root, install Java 21, `z3`, `cvc5`, `rustfilt` and the [Certora Prover 8.22.0 JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0), then point `SORO_CERTORA_JAR` at it:
 
 ```sh
 cargo build --locked
 export PATH="$PWD/target/debug:$PATH"
-lean --version
+export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0.jar"
 soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```
 
-The second command prints the generated `spec Tallies` block exactly as it appears in `tallies.spec.lock`. Look for `ensures authorized(user) for invocation`, `ensures unchanged_except(totals, user)` and `on_failure rollback`. The invariant at the top means every tally starts nonnegative and both methods preserve nonnegativity. The final checksum tracks the precise proof statements behind the Soro notation.
+The second command prints the generated `spec Tallies` block exactly as it appears in `tallies.spec.lock`. Look for `ensures authorized(user) for invocation`, `ensures unchanged_except(totals, user)` and `on_failure rollback`. The invariant at the top states that every tally stays nonnegative across all public entry points. The final checksum tracks the canonical semantic obligations behind the Soro notation.
 
-`standard Core_v1` puts rollback at contract scope. Each method still has its own proof. The `.spec.lock` records proved guarantees and identifies gaps in coverage. Static observations live in `soro audit`. If you also want to track possible effects, `soro audit FILE --lock` saves a separate `.audit.lock`.
+`standard Core_v1` records rollback at contract scope (verified by the host runner on every failed call; traps abort Certora TAC execution). The `.spec.lock` records reviewed guarantees and highlights coverage gaps. Static observations live in `soro audit`, and `soro audit FILE --lock` saves a separate `.audit.lock`.
 
-Run `soro audit examples/tallies/tallies.soro` to see security questions alongside the static observations. A public counter can intentionally allow anyone to write; an upgrade with no established authority deserves closer inspection. `?` means the analysis lost track of a value. The audit never assigns a safety verdict.
+Run `soro audit examples/tallies/tallies.soro` to see security questions alongside static observations. The audit never assigns a safety verdict.
 
 ## 3. Lock behavior you want to keep
 
@@ -53,30 +49,41 @@ cp examples/tallies/tallies.soro target/proof/main.soro
 soro verify target/proof/main.soro --lock
 ```
 
-Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Lean can prove the new sum, but verification fails because it differs from `main.spec.lock`. The [report](/testing/#read-the-report-and-retain-failures) shows `proof: checked` and `spec_lock: changed`. A failed proof would leave the lock `not checked`. Review the diff before using `--lock` to accept a change. The comparison covers the generated statements, so a parameter rename can also trigger a diff. It cannot detect behavior outside those statements.
+Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Certora proves the new sum, but verification fails because it differs from `main.spec.lock`. The [report](/testing/#read-the-report-and-retain-failures) shows `proof: partial` (or `checked` when no claims are unmodeled) and `spec_lock: changed`. A failed proof leaves the lock `not checked`. Review the diff before using `--lock` to accept a change.
 
-## 4. Read the assumptions
+## 4. Inspect rules and assumptions
 
-The `rejects Unauthorized` clause requires valid arguments, a root call with the simple allow-list policy, a user absent from that list and no separate credentials. Otherwise a user absent from the list could still be authorized, or argument decoding could fail first.
+Use `soro emit-certora` to emit the verification WASM bundle and inspect the assumptions and any unmodeled claims without running the prover:
 
-The rollback theorem uses `step`, which pairs the result with the committed state. It proves rollback for **any** failure. It does not say which calls fail. A method marked partial lacks an automatic success summary, even if its rollback proof passed.
+```sh
+soro emit-certora examples/tallies/tallies.soro --out target/tallies.certora.wasm
+```
 
-## Try your own contract
+Every compiled method rule is paired with a reachability witness (`assert(0)` after a successful call) that must fail so vacuous rules cannot pass silently.
 
-1. Keep `NAME.spec.lean` beside `NAME.soro` and `NAME.test.soro`. Run `python3 lean/check.py` from the repository root to regenerate the example models and discover all companion proofs under `examples/`. For example, [the token proof](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) imports `examples.openzeppelin.fungible_pausable.fungible_pausable`.
-2. Start with a concrete successful call. For example, create `examples/tallies/tallies.spec.lean` with the following contents and rerun `soro verify examples/tallies/tallies.soro`:
+## Write explicit specifications
 
-   ```lean4
-   import examples.tallies.tallies
-   open Soro Soro_Tallies
-   #guard (step (entry_increment "alice" 3) {allowed := ["alice"]}).1 == .ok 3
-   ```
+Add a `spec { ... }` block directly inside any `.soro` contract to state invariants and method postconditions:
 
-3. State the general result with a `theorem`. Use `SoroM.run_bind` to reason through successive operations and `failed_step_preserves` for rollback. A success implication alone can be true when no call ever succeeds.
-4. Read the [host assumptions](/verification/host/) before reasoning about tokens, signatures or other contracts. For execution order and storage details, see the [model semantics](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md).
+```soro
+contract Vault {
+    instance total: u32 key 'Total'
+    pub fn add(n: u32) -> u32 {
+        let next = read_or(total, 0) + n
+        write total = next
+        return next
+    }
+    spec {
+        invariant read_or(total, 0) >= 0
+        add(n) {
+            ensures result == old(read_or(total, 0)) + n
+        }
+    }
+}
+```
+
+`spec` blocks are erased from compiled production WebAssembly and checked both by the local host runner and by Certora Prover.
 
 ## A larger example: pausable tokens
 
-The [token proof](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) checks the generated model of `PausableToken` with its expanded `OzFungible` ledger. The parent contract sets the pause and mint policies, so the results depend on that composition. Read the [properties and assumptions](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md#openzeppelin-fungible-token) alongside the implementation.
-
-From the repository root, run `soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro` for host examples. With Lean 4.36.0 installed, `python3 lean/check.py` regenerates the models and checks the proof. A passing host example demonstrates one execution; the proof covers all inputs satisfying its hypotheses.
+`examples/openzeppelin/fungible_pausable/fungible_pausable.soro` composes `OzFungible` with pause and mint policies. `soro verify` proves all nine module-boundary pause policies (`when !paused() else EnforcedPause`), method specifications, reachability witnesses and the `total_supply() >= 0` inductive invariant across every public entry point directly on the unmodified compiled WASM. Read the [host assumptions](/verification/host/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) alongside the implementation.

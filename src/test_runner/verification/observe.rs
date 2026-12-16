@@ -1,4 +1,4 @@
-//! Interpret the same pure terms as Lean, on XDR snapshots. Never call a
+//! Interpret pure guarantee terms on XDR snapshots. Never call a
 //! getter here: a getter may renew TTL or fail for reasons unrelated to a read.
 use super::*;
 use crate::guarantees::Observation;

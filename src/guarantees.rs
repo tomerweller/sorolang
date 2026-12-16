@@ -6,8 +6,10 @@ use crate::{
     syntax::{Contract, Expr, Func},
 };
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+
+type ClaimKey = (String, String);
 
 /// Provenance of a contract guarantee claim.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -71,6 +73,34 @@ pub struct PolicyGuarantee {
     pub error_label: String,
     /// Policy guard index on the function.
     pub index: usize,
+}
+
+impl PolicyGuarantee {
+    /// Canonical policy claim text, including the failure outcome.
+    pub fn claim(&self) -> String {
+        let sign = if self.negated { "!" } else { "" };
+        format!(
+            "policy {} when {}{}() else {}",
+            self.path, sign, self.display_pred, self.error_label
+        )
+    }
+
+    /// Whether the policy names a contract error rather than an untyped trap.
+    pub fn names_error(&self) -> bool {
+        self.error_label != "trap"
+    }
+}
+
+/// Text of the non-return half of a named-error policy claim: the guarded
+/// function does not return normally when the guard fails. `None` for
+/// `else trap` policies, whose whole claim is already non-return, and for
+/// non-policy claims.
+///
+/// Named-error identity is tracked separately under the full claim text, so a
+/// backend that models failures as untyped traps cannot credit it.
+pub fn policy_non_return_claim(claim: &str) -> Option<String> {
+    let (head, label) = claim.strip_prefix("policy ")?.rsplit_once(" else ")?;
+    (label != "trap").then(|| format!("policy {head} (no return on guard failure)"))
 }
 
 /// Contract-wide invariant preserved across public entry points.
@@ -208,39 +238,107 @@ impl Guarantees {
 
     /// Render the canonical human-readable specification lock and semantic digest.
     pub fn render_lock(&self) -> String {
+        self.render_lock_inner(None)
+    }
+
+    /// Render the canonical specification lock annotated with exact prover coverage
+    /// so unmodeled and partially-proven obligations are never presented as fully proven.
+    pub fn render_lock_with_coverage(
+        &self,
+        checked: &BTreeSet<(String, String)>,
+        partial: &BTreeSet<(String, String)>,
+    ) -> String {
+        self.render_lock_inner(Some((checked, partial)))
+    }
+
+    fn render_lock_inner(
+        &self,
+        coverage: Option<(&BTreeSet<ClaimKey>, &BTreeSet<ClaimKey>)>,
+    ) -> String {
+        let annotate = |method: &str, claim: &str, origin: Option<&str>| -> String {
+            let status = coverage.map(|(checked, partial)| {
+                let key = (method.to_owned(), claim.to_owned());
+                if checked.contains(&key) {
+                    None
+                } else if partial.contains(&key) {
+                    Some("partial")
+                } else {
+                    Some("unmodeled")
+                }
+            });
+            match (origin, status.flatten()) {
+                (Some(o), Some(s)) => format!(" // {o}; {s}"),
+                (Some(o), None) => format!(" // {o}"),
+                (None, Some(s)) => format!(" // {s}"),
+                (None, None) => String::new(),
+            }
+        };
+
         let mut out = String::new();
-        writeln!(
-            out,
-            "// {} guarantees for standalone execution.\nspec {} {{",
-            if self.checked { "Checked" } else { "Inferred" },
-            self.contract
-        )
-        .unwrap();
-        out.push_str("    standard Core_v1\n    on_failure rollback\n");
-        for policy in &self.policies {
-            let sign = if policy.negated { "!" } else { "" };
-            writeln!(
-                out,
-                "    policy {} when {}{}() else {}",
-                policy.path, sign, policy.display_pred, policy.error_label
+        let header = if let Some((checked, _)) = coverage {
+            // A named-error policy counts as two claims (non-return and error identity).
+            let mut total = self.invariants.len()
+                + self
+                    .policies
+                    .iter()
+                    .map(|p| 1 + usize::from(p.names_error()))
+                    .sum::<usize>();
+            for m in self.methods.values() {
+                total += m.claims.len() + usize::from(m.denial_auth.is_some());
+            }
+            let proven = checked.len();
+            if proven >= total {
+                format!(
+                    "// {} guarantees (Certora: {proven}/{total} claims proven).",
+                    if self.checked { "Checked" } else { "Inferred" }
+                )
+            } else {
+                format!(
+                    "// Partial Certora verification ({proven}/{total} claims proven; {} unmodeled).",
+                    total.saturating_sub(proven)
+                )
+            }
+        } else {
+            format!(
+                "// {} guarantees for standalone execution.",
+                if self.checked { "Checked" } else { "Inferred" }
             )
-            .unwrap();
+        };
+        writeln!(out, "{header}\nspec {} {{", self.contract).unwrap();
+        if coverage.is_some() {
+            out.push_str("    standard Core_v1\n    on_failure rollback // host-checked\n");
+        } else {
+            out.push_str("    standard Core_v1\n    on_failure rollback\n");
+        }
+        for policy in &self.policies {
+            let text = policy.claim();
+            let note = match (coverage, policy_non_return_claim(&text)) {
+                // A named-error policy is two claims: non-return on guard failure
+                // and the identity of the returned error. Report each separately.
+                (Some((checked, _)), Some(non_return)) => {
+                    let identity = if checked.contains(&("*".to_owned(), text.clone())) {
+                        "error identity proven"
+                    } else {
+                        "error identity unmodeled"
+                    };
+                    if checked.contains(&("*".to_owned(), non_return)) {
+                        format!(" // non-return proven; {identity}")
+                    } else {
+                        format!(" // non-return unmodeled; {identity}")
+                    }
+                }
+                _ => annotate("*", &text, None),
+            };
+            writeln!(out, "    {text}{note}").unwrap();
         }
         if self.fungible {
             out.push_str("    standard Fungible\n");
         }
         for inv in &self.invariants {
-            if inv.origin == ClaimOrigin::Inferred {
-                writeln!(out, "    invariant {}", inv.display).unwrap();
-            } else {
-                writeln!(
-                    out,
-                    "    invariant {} // {}",
-                    inv.display,
-                    inv.origin.label()
-                )
-                .unwrap();
-            }
+            let text = format!("invariant {}", inv.display);
+            let origin = (inv.origin != ClaimOrigin::Inferred).then_some(inv.origin.label());
+            let note = annotate("*", &text, origin);
+            writeln!(out, "    {text}{note}").unwrap();
         }
         for (name, method) in &self.methods {
             let params = method
@@ -261,27 +359,21 @@ impl Guarantees {
             };
             writeln!(out, "\n    {label}({params}){result} {{").unwrap();
             if let Some(who) = &method.denial_auth {
-                writeln!(
-                    out,
-                    "        rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()"
-                )
-                .unwrap();
+                let text = format!(
+                    "rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()"
+                );
+                let note = annotate(name, &text, None);
+                writeln!(out, "        {text}{note}").unwrap();
             }
             if method.partial && method.claims.is_empty() {
                 out.push_str("        partial // No inferred success guarantees.\n");
             }
             for claim in &method.claims {
-                if claim.origin == ClaimOrigin::Inferred {
-                    writeln!(out, "        ensures {}", claim.text).unwrap();
-                } else {
-                    writeln!(
-                        out,
-                        "        ensures {} // {}",
-                        claim.text,
-                        claim.origin.label()
-                    )
-                    .unwrap();
-                }
+                let text = format!("ensures {}", claim.text);
+                let origin =
+                    (claim.origin != ClaimOrigin::Inferred).then_some(claim.origin.label());
+                let note = annotate(name, &text, origin);
+                writeln!(out, "        {text}{note}").unwrap();
             }
             out.push_str("    }\n");
         }

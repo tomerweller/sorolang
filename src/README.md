@@ -34,15 +34,15 @@ two modules. The report shows the effects of the functions after expansion.
    [integers](backend/integers.rs) and [fixed-point operations](backend/fixed.rs)
    implement specialized arithmetic paths;
    [built-ins](backend/builtins.rs) lower operations and host calls.
-5. [lean.rs](lean.rs) independently translates the checked representation
-   to a model. See [type mapping](lean/types.rs), [value codecs](lean/codec.rs),
-   [built-ins](lean/builtins.rs) and [host assembly](lean/host.rs).
-   [Inference](lean/spec/infer.rs) proposes statements from the checked IR;
-   [specification checking](spec.rs) translates source and standard requirements.
-   The [Lean proof runner](../lean/) checks both against the model. This path
-   does not consume the emitted WASM.
+5. [guarantees.rs](guarantees.rs) extracts backend-independent guarantees from
+   the checked IR: explicit [specifications](spec.rs), module policy guards,
+   standard profiles and bounded symbolic inference, plus canonical `.spec.lock`
+   rendering and host runtime observations.
+6. [certora.rs](certora.rs) attaches Certora Prover WASM verification rules and
+   reachability witnesses to the unmodified release WASM module (verifying
+   section and body preservation) and runs Certora Prover 8.22.0 (`-smt_useBV`).
 
-Both emitters read [the same Poseidon tables](poseidon.rs). The standalone
+The backend reads [the Poseidon tables](poseidon.rs). The standalone
 [constant emitter](backend/constant.rs) demonstrates the Rust API without the parser.
 
 The [formatter](tooling.rs) compares compiled WASM for buildable contracts.
@@ -54,16 +54,16 @@ WASM under the same test steps. Use `run_tests` for strings, `run_test_file` for
 optional test companions and `run_named_tests` for inventory comparisons.
 String APIs resolve imports from the working directory. For a file in another
 directory, use `soro::Source::new(&text, directory).compile(30)` or call
-`analyze`, `format`, `emit_lean`, `emit_shared_lean`, `emit_proofs` or `lean_assumptions`
-on the same `Source`. Use `lean_host()` for the shared model's `SoroHost.lean`.
+`analyze`, `format`, `guarantees`, `emit_certora` or `certora_assumptions`
+on the same `Source`.
 
 ## Extending the language
 
 Register a built-in's spelling and operation in [the signature table](ir/signatures.rs),
 along with any fixed argument types, results and effects. The checked expression
-carries the operation and its [structured result type](ir/types.rs) into both backends.
+carries the operation and its [structured result type](ir/types.rs) into the backend.
 Use [the expression checker](ir/expressions.rs) for polymorphic operations or
-literal constraints. Implement the corresponding WASM and Lean paths. Exercise both
+literal constraints. Implement the corresponding WASM lowering path, exercise both
 valid and rejected calls in the [test suites](../tests/) and document the
 signature and failure behavior in the [reference](../docs/README.md).
 When adding a host dependency, verify the protocol it requires. A successful

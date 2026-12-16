@@ -2,7 +2,7 @@
 
 Soro is a small, statically typed language for writing smart contracts on Stellar. It compiles directly to Soroban WebAssembly (WASM). The language has built-in syntax for ledger storage, authorization, events, and cross-contract calls.
 
-[Language reference](https://tomerweller.com/sorolang/) · [Quickstart](#quickstart) · [Soro vs. Rust](#soro-vs-rust) · [Testing](#testing-contracts) · [Examples](#examples) · [Formal verification](#formal-verification-with-lean)
+[Language reference](https://tomerweller.com/sorolang/) · [Quickstart](#quickstart) · [Soro vs. Rust](#soro-vs-rust) · [Testing](#testing-contracts) · [Examples](#examples) · [Formal verification](#formal-verification-with-certora)
 
 > **Experimental:** Soro targets Soroban protocol 30 by default. It has not been audited for production use.
 
@@ -91,25 +91,25 @@ Run `cargo test --locked --test upstream` to execute the [imported cases](confor
 
 Browse [all examples](examples/) and [source packages](packages/). Use `use "stellar/token"` to call a token, `module token = "soro/fungible"()` to implement one, or `module token = "openzeppelin/fungible"()` for OpenZeppelin-compatible storage. The [design proposal](reports/Designing%20Soro%20for%20Stellar.md) also describes proposed syntax; use the reference and examples for what works today.
 
-## Formal verification with Lean
+## Formal verification with Certora
 
-Can an unauthorized caller change a tally? `soro audit` traces possible effects and flags security questions without proof tools. `soro verify` infers and proves guarantees from the implementation. Save a [reviewed baseline](spec/verification.md#inferred-guarantees) with `--lock`. Express additional requirements in an optional `spec` block or Lean 4. Ordinary builds need no proof tools.
+Can an unauthorized caller change a tally? `soro audit` traces possible effects and flags security questions without proof tools. `soro verify` infers guarantees from the implementation and proves them directly on the unmodified compiled Soroban WASM with Certora Prover 8.22.0 (`-smt_useBV`). Save a [reviewed baseline](spec/verification.md) with `--lock`. Express additional requirements in an optional `spec` block. Ordinary builds need no proof tools.
 
-The [Tallies baseline](examples/tallies/tallies.spec.lock) includes authorization and rollback. The [OpenZeppelin token proof](examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean) checks that all balances sum to total supply. To discover and check the proofs, use Lean 4.36.0 and Python 3 from the repository root after the quickstart:
+The [Tallies baseline](examples/tallies/tallies.spec.lock) checks authorization, accounting, storage framing and rollback. The [OpenZeppelin pausable token baseline](examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lock) checks all nine module-boundary pause policies, method postconditions, reachability witnesses and `total_supply() >= 0` across every public entry point. To run proofs locally, install Java 21, `z3`, `cvc5`, `rustfilt` and the [Certora Prover 8.22.0 JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0), then set `SORO_CERTORA_JAR`:
 
 ```sh
-soro lean-assumptions examples/tallies/tallies.soro
+export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0.jar"
+soro emit-certora examples/tallies/tallies.soro --out target/tallies.certora.wasm
 soro verify examples/tallies/tallies.soro
-python3 lean/check.py
 ```
 
-Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/) or the [repository guide](spec/) to check one contract. For a larger example, see the [pausable token specification](spec/verification.md#openzeppelin-fungible-token). For cross-contract proofs, [choose the model for each address](spec/verification.md#interpreting-soroban). A token interface alone gives no guarantee about balances.
+Follow the [first proof tutorial](https://tomerweller.com/sorolang/verification/) or the [verification specification](spec/verification.md) to check one contract.
 
 ## Limitations
 
 - External imports use local source files under `packages/` or beside the importing file. Recoverable calls (`try call`) support void and selected scalar results. Read-only analysis is conservative.
 - Validation of nested values at the contract boundary is partial. See the [correctness evidence](correctness/README.md) for what the tests cover.
-- Lean proofs establish properties of the typed contract model under explicit assumptions. They do not verify the emitted WASM or the live Soroban host. See [verification evidence](spec/lean-manifest.md) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
+- Certora Prover 8.22.0 verifies the unmodified compiled Soroban WASM under explicit domain bounds and host-model coverage (`i128` inputs/pre-state reads bounded to `[-2^48, 2^48]`; unmodeled host calls such as events, scoped `require_auth_for_args`, cross-contract calls and contract upgrades remain host-checked and are listed explicitly in every verification report). See [host assumptions](https://tomerweller.com/sorolang/verification/host/) and [results for the published revision](https://tomerweller.com/sorolang/verification/status/).
 
 ## Working on Soro
 
@@ -121,5 +121,5 @@ The compiler is written in Rust. Run `cargo test --locked` from the repository r
 | Contracts | [Examples, native tests and companion proofs](examples/) |
 | Compiler tests | [Rust integration suites and fixtures](tests/) · [Generated correctness checks](correctness/) |
 | SDK comparisons | [Benchmarks and replay](conformance/) · [Stellar](conformance/stellar-tests.txt) and [OpenZeppelin](conformance/oz-tests.txt) inventories |
-| Formal verification | [Lean host and proof runner](lean/) · [Semantics and proof scope](spec/) |
+| Formal verification | [Certora rule compiler and runner](src/certora.rs) · [Semantics and proof scope](spec/) |
 | Documentation | [Reference site and executable snippets](docs/) · [Design reports](reports/) · [Acceptance criteria](PLAN.md) |

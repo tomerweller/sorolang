@@ -233,7 +233,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
             .output()
             .unwrap()
     };
-    for cmd in ["build", "test", "fmt", "analyze", "emit-lean"] {
+    for cmd in ["build", "test", "fmt", "analyze", "emit-certora"] {
         let result = cli(cmd);
         assert!(
             result.status.success(),
