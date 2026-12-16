@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import tomllib
 from itertools import zip_longest
 
@@ -68,9 +69,10 @@ def run(suite, pins, specs, test, **env):
     host = [p["version"] for p in tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
             if p["name"] == "soroban-env-host"]
     reference = ROOT / f"target/reference/matched/{suite}/reference.wasm"
-    if (host != ["30.0.1"] or PINS["stellar"][1] != REVISION or
+    if (host != ["30.0.1"] or PINS["stellar"][1] != REVISION or not reference.is_file() or
             hashlib.sha256(reference.read_bytes()).hexdigest() != pins[1]):
-        raise SystemExit(f"MISMATCH: {suite} host or reference changed")
+        print(f"MISMATCH: {suite} host or reference changed", file=sys.stderr)
+        return report(suite, pins, specs, [])
     result = subprocess.run(
         ["cargo", "test", "--locked", "--lib", f"test_runner::meter::{test}",
          "--", "--exact", "--ignored", "--nocapture", "--test-threads=1"],
@@ -78,7 +80,11 @@ def run(suite, pins, specs, test, **env):
     rows = []
     for line in result.stdout.splitlines():
         if line.startswith("STOCK "):
-            rows.append(json.loads(line[6:]))
+            try:
+                rows.append(json.loads(line[6:]))
+            except json.JSONDecodeError:
+                # Preserve this ordinal as a mismatch and report later calls too.
+                rows.append({"malformed": line})
         else:
             print(line)
     return report(suite, pins, specs, rows) and result.returncode == 0

@@ -46,7 +46,8 @@ class Evidence(unittest.TestCase):
                 return stock.report("account", security.PINS, specs, observed)
 
         self.assertTrue(accepted(rows))
-        for invalid in [[], rows[:-1], rows + rows[:1], [rows[1], *rows[1:]], rows[::-1]]:
+        for invalid in [[], rows[:-1], rows + rows[:1], [rows[1], *rows[1:]], rows[::-1],
+                        [None, *rows[1:]], [{"malformed": "STOCK {"}, *rows[1:]]]:
             self.assertFalse(accepted(invalid))
         for field in ("case", "ordinal", "operation", "input"):
             wrong = deepcopy(rows)
@@ -61,6 +62,14 @@ class Evidence(unittest.TestCase):
                 wrong = deepcopy(rows)
                 del wrong[0][side]["effects"][field]
                 self.assertFalse(accepted(wrong))
+            for change in ({"auth": []}, {"ledger": 1}, {"code_ttl": 4094},
+                           {"events": ["unexpected"]}, {"rollback": True}):
+                wrong = deepcopy(rows)
+                wrong[0][side]["effects"].update(change)
+                self.assertFalse(accepted(wrong))
+            wrong = deepcopy(rows)
+            wrong[0][side]["effects"]["after"][0][2] += 1
+            self.assertFalse(accepted(wrong))
         # Agreement on either side's outcome is not the reviewed difference.
         wrong = deepcopy(rows)
         wrong[1]["sdk"]["outcome"] = "Void"

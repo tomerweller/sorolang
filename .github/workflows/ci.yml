@@ -538,12 +538,24 @@ jobs:
         run: git diff --exit-code -- README.md conformance/README.md conformance/status.json conformance/SIZES.md conformance/blend-costs.jsonl
       - name: Check Stellar account security decisions against the pinned SDK
         if: ${{ !cancelled() }}
+        shell: bash
         run: |
-          python3 conformance/security.py
-          python3 -m unittest discover -s conformance -p test_stock.py
+          python3 conformance/security.py | tee target/account-stock.log
       - name: Check Stellar allocation limits, rollback and recovery
         if: ${{ !cancelled() }}
-        run: python3 conformance/allocation.py
+        shell: bash
+        run: python3 conformance/allocation.py | tee target/alloc-stock.log
+      - name: Check stock evidence negative controls
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s conformance -p test_stock.py
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: stellar-stock-observations
+          path: |
+            target/account-stock.log
+            target/alloc-stock.log
+          if-no-files-found: error
       - name: Compare allocation growth and overflow costs
         if: ${{ !cancelled() }}
         env:
