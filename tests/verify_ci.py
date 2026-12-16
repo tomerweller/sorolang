@@ -193,11 +193,27 @@ class VerificationFailures(unittest.TestCase):
     def test_changed_lock(self):
         lock = self.root / "tallies.spec.lock"
         lock.write_text("stale\n")
-        data, error = self.failure()
+        data, error = self.failure(TMPDIR=".")
         self.assertEqual(data["proof"], "partial")
         self.assertEqual(data["spec_lock"], "changed")
         self.assertIn("-stale", error)
         self.assertEqual(lock.read_text(), "stale\n")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX subprocess fixture")
+    def test_hung_prover_cannot_reach_lock_check(self):
+        java = self.root / "java"
+        java.write_text("#!/bin/sh\necho started\nexec sleep 60\n")
+        java.chmod(0o700)
+        data, error = self.failure(
+            PATH=f"{self.root}:{os.environ['PATH']}", TMPDIR=".",
+            SORO_CERTORA_WALL_SECS="1", SORO_KEEP_CERTORA="1",
+        )
+        self.assertEqual(data["proof"], "incomplete")
+        self.assertEqual(data["spec_lock"], "not checked")
+        self.assertIn("exceeded 1s wall time", error)
+        run, = self.root.glob("soro-certora-prove-*")
+        self.assertEqual(run.stat().st_mode & 0o077, 0)
+        self.assertEqual((run / "prover.log").read_text(), "started\n")
 
     def test_failed_proof_does_not_check_lock(self):
         source = self.root / "tallies.soro"
