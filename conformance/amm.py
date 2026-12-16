@@ -5,10 +5,35 @@ import shutil
 import subprocess
 import hashlib
 import tempfile
+import tomllib
 
-from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, extract_archive, tool_stamp
+from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, ensure_source, extract_archive, tool_stamp
 
 SUITES = ("soroswap", "aquarius")
+AQUARIUS_LOCK = "54da0a393b5fecbd7f968ea1ed187b8a707b80a711e01637edd789c7b4f01f44"
+
+
+def verify_aquarius(rows):
+    """Require the same pinned checkout, SDK and outputs even on a cache hit."""
+    lock = (ensure_source("aquarius") / "Cargo.lock").read_bytes()
+    if hashlib.sha256(lock).hexdigest() != AQUARIUS_LOCK:
+        raise SystemExit("Unexpected Aquarius Cargo.lock")
+    sdk = [p for p in tomllib.loads(lock.decode())["package"] if p["name"] == "soroban-sdk"]
+    if len(sdk) != 1 or sdk[0]["version"] != "22.0.6":
+        raise SystemExit("Expected Aquarius soroban-sdk 22.0.6")
+    revision = PINS["aquarius"][1]
+    print(f"Aquarius {revision}, Cargo.lock {AQUARIUS_LOCK}, SDK checksum {sdk[0]['checksum']}")
+    manifest = ROOT / "conformance/aquarius-markers.txt"
+    pins = [line.split("\t") for line in manifest.read_text().splitlines()
+            if line and not line.startswith("#")]
+    actual = []
+    for case, _, _ in rows:
+        wasm = REFERENCE / "matched" / case / "reference.wasm"
+        digest = hashlib.sha256(wasm.read_bytes()).hexdigest()
+        print(f"{case}: SDK {sdk[0]['version']}, SHA-256 {digest}", flush=True)
+        actual.append([case, revision, sdk[0]["version"], digest])
+    if len(actual) != 10 or len({row[0] for row in actual}) != 10 or sorted(actual) != sorted(pins):
+        raise SystemExit("Aquarius reference artifacts disagree with aquarius-markers.txt")
 
 
 def build(suite):
@@ -26,13 +51,14 @@ def build(suite):
         return (cache_matches(stamp, stamp_value + case + "\n", [wasm])
                 and subprocess.run(["wasm-tools", "validate", wasm]).returncode == 0)
 
-    if all(cached(case) for case, _, _ in rows):
-        return
-    REFERENCE.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=REFERENCE) as tmp:
-        source = Path(tmp)
-        extract_archive(suite, source)
-        build_contracts(suite, source, rows, stamp_value)
+    if not all(cached(case) for case, _, _ in rows):
+        REFERENCE.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=REFERENCE) as tmp:
+            source = Path(tmp)
+            extract_archive(suite, source)
+            build_contracts(suite, source, rows, stamp_value)
+    if suite == "aquarius":
+        verify_aquarius(rows)
 
 
 def build_contracts(suite, source, rows, stamp_value):
@@ -41,8 +67,9 @@ def build_contracts(suite, source, rows, stamp_value):
         # spec. Keep the upgrade storage enum private for contractimport!.
         storage = source / "upgrade/src/storage.rs"
         text = storage.read_text()
-        if "pub enum DataKey" in text:
-            storage.write_text(text.replace("pub enum DataKey", "enum DataKey"))
+        if text.count("pub enum DataKey") != 1:
+            raise SystemExit("Expected one public Aquarius upgrade DataKey")
+        storage.write_text(text.replace("pub enum DataKey", "enum DataKey"))
     for case, path, artifact in rows:
         output = REFERENCE / "matched" / case / "reference.wasm"
         stamp = output.with_suffix(".revision")
