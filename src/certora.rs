@@ -6,9 +6,9 @@ use crate::{
         self, Claim, ClaimKind, ClaimOrigin, Guarantees, Invariant, MethodGuarantees,
         PolicyGuarantee,
     },
-    ir::{Typed, integer},
+    ir::{Kind, Typed, integer},
     spec::Term,
-    syntax::{Contract, ProofRule, RuleGoal, Storage},
+    syntax::{Contract, Expr, ProofRule, RuleGoal, Storage},
 };
 use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
@@ -1174,6 +1174,134 @@ impl<'a> RuleBuilder<'a> {
                 }
             })
             .collect()
+    }
+
+    // The host model starts with arbitrary storage. A constructor success
+    // witness must not be supplied by a pre-existing entry. Follow typed
+    // helper calls, carrying the original tagged arguments and literals
+    // through aliases, and fail closed on any unresolvable storage read key.
+    fn fresh_constructor(&mut self, args: &[u32]) -> Option<()> {
+        #[derive(Clone, Ord, PartialOrd, Eq, PartialEq)]
+        enum SlotArg {
+            Local(u32),
+            Literal(String),
+        }
+
+        let c = self.contract;
+        let mut pending = vec![(
+            "__constructor",
+            args.iter()
+                .copied()
+                .map(|a| Some(SlotArg::Local(a)))
+                .collect::<Vec<_>>(),
+        )];
+        let mut seen = BTreeSet::new();
+        let mut slots: BTreeSet<(&str, Vec<SlotArg>)> = BTreeSet::new();
+        while let Some((name, actual)) = pending.pop() {
+            if !seen.insert((name, actual.clone())) {
+                continue;
+            }
+            if seen.len() > 1024 {
+                return None;
+            }
+            let f = c.functions.iter().find(|f| f.name == name)?;
+            let mut env: BTreeMap<&str, Option<SlotArg>> = f
+                .params
+                .iter()
+                .zip(actual)
+                .map(|((name, _), val)| (name.as_str(), val))
+                .collect();
+            for stmt in &f.body {
+                let resolve = |e: &Expr| -> Option<SlotArg> {
+                    if e.info.as_ref()?.kind != Kind::Value {
+                        return None;
+                    }
+                    if let Some(bound) = env.get(e.op.as_str()) {
+                        return bound.clone();
+                    }
+                    if matches!(e.op.as_str(), "true" | "false")
+                        || e.op
+                            .starts_with(|ch: char| ch.is_ascii_digit() || ch == '-')
+                    {
+                        return Some(SlotArg::Literal(e.op.clone()));
+                    }
+                    None
+                };
+                let mut exprs: Vec<_> = stmt.args.iter().collect();
+                while let Some(e) = exprs.pop() {
+                    exprs.extend(&e.args);
+                    match e.info.as_ref().map(|i| i.kind) {
+                        Some(Kind::Read) => {
+                            let field = e.op.trim_start_matches('#');
+                            slots.insert((
+                                field,
+                                e.args.iter().map(resolve).collect::<Option<Vec<_>>>()?,
+                            ));
+                        }
+                        Some(Kind::LocalCall) => pending.push((
+                            e.op.trim_start_matches('@'),
+                            e.args.iter().map(resolve).collect(),
+                        )),
+                        _ => {}
+                    }
+                }
+                if stmt.op == "extend" && stmt.name != "instance" {
+                    slots.insert((
+                        stmt.name.as_str(),
+                        stmt.args[..stmt.args.len() - 2]
+                            .iter()
+                            .map(resolve)
+                            .collect::<Option<Vec<_>>>()?,
+                    ));
+                }
+                if stmt.op == "let" {
+                    env.insert(&stmt.name, resolve(&stmt.args[0]));
+                }
+            }
+        }
+        for (field, key_args) in &slots {
+            let st = c.storage.get(*field)?;
+            if key_args.len() != st.indices.len() {
+                return None;
+            }
+            let key_locals = key_args
+                .iter()
+                .zip(&st.indices)
+                .map(|(arg, ty)| match arg {
+                    SlotArg::Local(local) => Some(*local),
+                    SlotArg::Literal(lit) => {
+                        let raw = lit.strip_suffix(ty.as_str()).unwrap_or(lit);
+                        let word = Self::encode_literal_val(raw, val_sort(ty)?)?;
+                        let local = self.local(ValType::I64);
+                        self.seq(&[I::I64Const(word), I::LocalSet(local)]);
+                        Some(local)
+                    }
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let key = self.emit_storage_key(st, &key_locals)?;
+            self.seq(&[
+                I::LocalGet(key),
+                I::I64Const(st.class),
+                I::Call(self.imp.has_data_fn),
+                I::I64Eqz,
+            ]);
+            self.assume_i32();
+        }
+        for (field, st) in &c.storage {
+            if st.indices.is_empty()
+                && !slots.contains(&(field.as_str(), vec![]))
+                && let Some(key) = self.emit_storage_key(st, &[])
+            {
+                self.seq(&[
+                    I::LocalGet(key),
+                    I::I64Const(st.class),
+                    I::Call(self.imp.has_data_fn),
+                    I::I64Eqz,
+                ]);
+                self.assume_i32();
+            }
+        }
+        Some(())
     }
 
     fn eval_key_val(&mut self, key: &Term) -> Option<u32> {
@@ -3216,6 +3344,10 @@ fn build_method_rule(
         call_args.push(rb.bind_param(name, ty, raw)?);
     }
 
+    if method_name == "__constructor" {
+        rb.fresh_constructor(&call_args)?;
+    }
+
     // 3. Snapshot all `old(...)` storage reads before the call.
     for claim in claims {
         match &claim.kind {
@@ -3513,12 +3645,8 @@ fn build_invariant_init_rule(
         raw_binders.push((unique, bty.clone(), rb.add_param(param_wasm_type(bty)?)));
     }
     let mut call_args = vec![];
-    let mut addr_params = vec![];
     for (name, ty, raw) in ctor_raw {
         let val = rb.bind_param(&name, &ty, raw)?;
-        if matches!(ty.as_str(), "Address" | "MuxedAddress") {
-            addr_params.push(val);
-        }
         call_args.push(val);
     }
     for (name, ty, raw) in raw_binders {
@@ -3541,37 +3669,8 @@ fn build_invariant_init_rule(
         ]);
         rb.assume_i32();
     }
-    // For constructors, also assume empty initial storage for other unindexed
-    // fields and Address-indexed maps at constructor Address parameters.
     if ctor.is_some() {
-        for st in c.storage.values() {
-            if st.class == 0 {
-                continue;
-            }
-            if st.indices.is_empty() {
-                if let Some(key_val) = rb.emit_storage_key(st, &[]) {
-                    rb.seq(&[
-                        I::LocalGet(key_val),
-                        I::I64Const(st.class),
-                        I::Call(rb.imp.has_data_fn),
-                        I::I64Eqz,
-                    ]);
-                    rb.assume_i32();
-                }
-            } else if st.indices.len() == 1 && st.indices[0] == "Address" {
-                for &addr in &addr_params {
-                    if let Some(key_val) = rb.emit_storage_key(st, &[addr]) {
-                        rb.seq(&[
-                            I::LocalGet(key_val),
-                            I::I64Const(st.class),
-                            I::Call(rb.imp.has_data_fn),
-                            I::I64Eqz,
-                        ]);
-                        rb.assume_i32();
-                    }
-                }
-            }
-        }
+        rb.fresh_constructor(&call_args)?;
         let target_idx = *fn_index.get("__constructor")?;
         for arg in call_args {
             rb.emit(I::LocalGet(arg));
