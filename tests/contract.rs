@@ -5,6 +5,76 @@ use soroban_env_host::{
 use wasmparser::{BlockType, Operator, Parser, Payload};
 
 #[test]
+fn published_storage_types_reach_xdr_without_changing_code() {
+    use soroban_env_host::xdr::{Limited, ScSpecUdtUnionCaseV0};
+
+    let source = r#"contract Registry {
+        struct Entry { owner: Address }
+        pub union Key { Current, Saved(Entry) }
+        pub enum Status: u32 { Pending = 1, Active = 2 }
+        pub enum Kind { Basic, Extended }
+        enum Internal { Hidden }
+        persistent states[Key]: Status
+        pub view fn ready() -> bool { return present(states[Key.Current]) }
+    }"#;
+    let private = source
+        .replace("pub union", "union")
+        .replace("pub enum", "enum");
+    let inspect = |text: &str| {
+        let wasm = soro::compile(text).unwrap();
+        let mut types = Vec::new();
+        let mut sections = Vec::new();
+        for payload in Parser::new(0).parse_all(&wasm) {
+            let payload = payload.unwrap();
+            if let Payload::CustomSection(s) = &payload
+                && s.name() == "contractspecv0"
+            {
+                let mut data = s.data();
+                while !data.is_empty() {
+                    let entry = ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
+                        .unwrap();
+                    if !matches!(entry, ScSpecEntry::FunctionV0(_)) {
+                        types.push(entry);
+                    }
+                }
+            } else if let Some((id, range)) = payload.as_section() {
+                let range = range.start as usize..range.end as usize;
+                sections.push((id, wasm[range].to_vec()));
+            }
+        }
+        types.sort();
+        (types, sections)
+    };
+    let (types, sections) = inspect(source);
+    let [
+        ScSpecEntry::UdtStructV0(entry),
+        ScSpecEntry::UdtUnionV0(key),
+        ScSpecEntry::UdtUnionV0(kind),
+        ScSpecEntry::UdtEnumV0(status),
+    ] = types.as_slice()
+    else {
+        panic!("unexpected published types: {types:?}")
+    };
+    assert_eq!(entry.name.as_slice(), b"Entry");
+    assert_eq!(entry.fields[0].type_, ScSpecTypeDef::Address);
+    assert_eq!(key.name.as_slice(), b"Key");
+    let ScSpecUdtUnionCaseV0::TupleV0(saved) = &key.cases[1] else {
+        panic!("missing Saved payload")
+    };
+    assert_eq!(saved.name.as_slice(), b"Saved");
+    let [ScSpecTypeDef::Udt(payload)] = saved.type_.as_slice() else {
+        panic!("expected a single user-defined type")
+    };
+    assert_eq!(payload.name, entry.name);
+    assert_eq!(kind.name.as_slice(), b"Kind");
+    assert!(matches!(kind.cases[1], ScSpecUdtUnionCaseV0::VoidV0(_)));
+    assert_eq!(status.name.as_slice(), b"Status");
+    assert_eq!(status.cases[1].name.as_slice(), b"Active");
+    assert_eq!(status.cases[1].value, 2);
+    assert_eq!(inspect(&private), (vec![], sections));
+}
+
+#[test]
 fn local_records_survive_nested_calls_and_memory_growth() {
     let source = r#"
     contract C {

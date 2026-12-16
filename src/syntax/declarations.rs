@@ -477,9 +477,10 @@ impl Parser<'_> {
                 self.eat(";");
                 continue;
             }
-            let public_record = self.token() == "pub" && self.tokens[self.pos + 1].0 == "struct";
+            let public_type = self.token() == "pub"
+                && matches!(self.tokens[self.pos + 1].0, "struct" | "enum" | "union");
             let local_record = self.token() == "local" && self.tokens[self.pos + 1].0 == "struct";
-            if public_record || local_record {
+            if public_type || local_record {
                 self.pos += 1;
             }
             if matches!(self.token(), "struct" | "enum" | "union") {
@@ -488,8 +489,8 @@ impl Parser<'_> {
                 let record = kind == "struct";
                 let union = kind == "union";
                 let n = self.ident()?;
-                if public_record {
-                    c.public_records.insert(n.clone());
+                if public_type {
+                    c.public_types.insert(n.clone());
                 }
                 if local_record {
                     if self.token() != "{" {
