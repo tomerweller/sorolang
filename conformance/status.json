@@ -407,7 +407,7 @@
       53
     ],
     "atomic_swap": [
-      19,
+      32,
       51
     ],
     "bls_signature": [
@@ -527,7 +527,7 @@
       33
     ],
     "single_offer": [
-      32,
+      48,
       94
     ],
     "timelock": [
@@ -3432,7 +3432,7 @@
   "nativeCount": 3605,
   "summary": {
     "modules": "29.9%",
-    "lines": "62.8%",
+    "lines": "62.3%",
     "cpu": "19.8%"
   }
 }
