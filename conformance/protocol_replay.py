@@ -11,6 +11,53 @@ from protocols import SUITES, inventory
 from upstream import REFERENCE as REF, ROOT, extract_archive
 
 
+def governor_budgets(contracts):
+    """Adapt only standalone jumps in the pinned default-budget SDK tests."""
+    tests = contracts / "tests/tests"
+    counts = [0, 0, 0, 0]
+    for path in contracts.rglob("*.rs"):
+        source = path.read_text()
+        if not path.is_relative_to(tests):
+            if ".budget(" in source or ".jump(" in source:
+                raise RuntimeError(f"review Governor helper budget or ledger change in {path}")
+            continue
+        parts = source.split("#[test]")
+        if ".budget(" in parts[0] or ".jump(" in parts[0]:
+            raise RuntimeError(f"unexpected Governor test helper in {path}")
+        for i, test in enumerate(parts[1:], 1):
+            # No helper functions in these test bodies. Fail closed if upstream
+            # moves a budget setting out of the test that owns it.
+            if len(re.findall(r"\bfn\s+\w+", test)) != 1:
+                raise RuntimeError(f"unexpected Governor test layout in {path}")
+            jumps = test.count(".jump(")
+            counts[0] += 1
+            if ".budget(" in test:
+                if test.count(".budget(") != 1 or "e.budget().reset_unlimited();" not in test:
+                    raise RuntimeError(f"unexpected Governor budget in {path}")
+                counts[1] += 1
+                counts[2] += jumps
+                continue
+            # SDK 20 accumulates costs across transactions. Check the actual
+            # sequence after the jump: a zero or saturated jump is no boundary.
+            parts[i], n = re.subn(
+                r"(?m)^    (e\.jump\([^;\n]+\);)$",
+                r"""    {
+        use soroban_sdk::testutils::Ledger as _;
+        let before = e.ledger().sequence();
+        \1
+        if e.ledger().sequence() > before {
+            e.budget().reset_default();
+        }
+    }""", test)
+            if n != jumps:
+                raise RuntimeError(f"unexpected Governor jump in {path}")
+            counts[3] += n
+        path.write_text("#[test]".join(parts))
+    # Integration tests, explicit budgets, untouched jumps, guarded jumps.
+    if counts != [84, 16, 64, 69]:
+        raise RuntimeError(f"unexpected Governor replay budget inventory: {counts}")
+
+
 def adapt(tree, suite, wasm):
     if suite == "reflector":
         macro = tree / "oracle/src/testutils/macros.rs"
@@ -34,14 +81,9 @@ def adapt(tree, suite, wasm):
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wasm / f"{case}.wasm", dest / f"{artifact}.wasm")
     shutil.copyfile(wasm / "governor_bonding.wasm", legacy / "release/soroban_votes.wasm")
+    governor_budgets(tree / "contracts")
     for path in (tree / "contracts/tests").rglob("*.rs"):
-        # SDK 20 accumulates costs across the whole test. Calls in different
-        # ledgers cannot share a transaction. Keep upstream's explicit budgets.
-        parts = path.read_text().split("#[test]")
-        for i, test in enumerate(parts):
-            if ".budget()" not in test:
-                parts[i] = test.replace("e.jump(", "e.budget().reset_default(); e.jump(")
-        text = "#[test]".join(parts).replace(
+        text = path.read_text().replace(
             "e.register_contract(None, GovernorContract {})",
             f'e.register_contract_wasm(None, include_bytes!("{wasm}/governor_core.wasm").as_slice())',
         ).replace(
