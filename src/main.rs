@@ -81,6 +81,7 @@ fn run() -> Result<(), String> {
     let mut mode = None;
     let mut output = None;
     let mut protocol = None;
+    let mut seed = None;
     let mut verify = soro::verification::Options::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -88,26 +89,26 @@ fn run() -> Result<(), String> {
                 verify.quick = arg == "--quick";
                 verify.deep = arg == "--deep";
             }
-            "--seed" if cmd == "verify" => {
-                verify.seed = args.next().ok_or(usage)?.parse().map_err(|_| usage)?
+            "--seed" if cmd == "verify" && seed.is_none() => {
+                seed = Some(args.next().ok_or(usage)?.parse().map_err(|_| usage)?)
             }
-            "--cases" if cmd == "verify" => {
+            "--cases" if cmd == "verify" && verify.cases.is_none() => {
                 let n = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
                 if !(1..=10000).contains(&n) {
                     return Err("cases must be 1..10000".into());
                 }
                 verify.cases = Some(n);
             }
-            "--reference" if cmd == "verify" => {
+            "--reference" if cmd == "verify" && verify.reference.is_none() => {
                 verify.reference = Some(args.next().ok_or(usage)?.into())
             }
-            "--artifact" if cmd == "verify" => {
+            "--artifact" if cmd == "verify" && verify.artifact.is_none() => {
                 verify.artifact = Some(args.next().ok_or(usage)?.into())
             }
-            "--deployment" if cmd == "verify" => {
+            "--deployment" if cmd == "verify" && verify.deployment.is_none() => {
                 verify.deployment = Some(args.next().ok_or(usage)?.into())
             }
-            "--contract-id" if cmd == "verify" => {
+            "--contract-id" if cmd == "verify" && verify.contract_id.is_none() => {
                 verify.contract_id = Some(args.next().ok_or(usage)?)
             }
             "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
@@ -149,7 +150,7 @@ fn run() -> Result<(), String> {
             || mode.is_some()
                 && (verify.quick
                     || verify.deep
-                    || verify.seed != 0
+                    || seed.is_some()
                     || verify.cases.is_some()
                     || verify.deployment.is_some()
                     || verify.reference.is_some()
@@ -161,6 +162,9 @@ fn run() -> Result<(), String> {
             let lock = soro::verification::infer_lock(&path, protocol, flag == "--lock")?;
             print!("{lock}");
             return Ok(());
+        }
+        if let Some(seed) = seed {
+            verify.seed = seed;
         }
         return soro::verification::verify(&path, &verify);
     }
