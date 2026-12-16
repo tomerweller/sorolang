@@ -1,3 +1,26 @@
+test "full 256-asset subscription" {
+    env::mock_auth()
+    env::ledger(100,10000u64)
+    let a = env::address(1)
+    let t = env::address(2)
+    let all = env::collect(256,i,env::vec('Stellar',env::address(i+10)))
+    assert config(env::map('admin',a,'assets',all,'base_asset',env::vec('Other','USD'),'cache_size',2,'decimals',8,'fee_config',env::vec('Some',env::vec(t,86400i128)),'history_retention_period',86400000u64,'resolution',1000)) == unit
+    env::mock(t,'burn',env::vec(a,256i128),unit)
+    let result = env::collect(256,i,10001u64)
+    assert track(a,a,all,256i128) == result
+    assert tracked_until(a,all) == result
+    env::mock(t,'burn',env::vec(a,256i128),unit)
+    assert track(a,a,all,256i128) == env::collect(256,i,10002u64)
+    env::ledger(101,10003u64)
+    env::mock(t,'burn',env::vec(a,1i128),unit)
+    assert track(a,a,env::vec(env::get(all,255)),1i128) == env::vec(10004u64)
+    // The default 100M instruction ceiling is exhausted resolving the last
+    // feed repeatedly. Check Budget(ExceededLimit), not a contract error.
+    let requests = env::collect(1024,i,env::get(all,255))
+    assert env::fails(tracked_until(a,requests)) == env::xdr("000000020000000700000005")
+    assert tracked_until(a,env::vec(env::get(all,255))) == env::vec(10004u64)
+}
+
 test "paid access, base asset and expiration" {
     env::mock_auth()
     env::ledger(30,900u64)

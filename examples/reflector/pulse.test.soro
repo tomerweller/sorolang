@@ -1,3 +1,24 @@
+test "full 256-asset updates and history boundary" {
+    env::mock_auth()
+    env::ledger(100,10000u64)
+    let a = env::address(1)
+    let all = env::collect(256,i,env::vec('Stellar',env::address(i+10)))
+    let x = env::get(all,255)
+    assert config(env::map('admin',a,'assets',all,'base_asset',env::vec('Other','USD'),'cache_size',2,'decimals',8,'fee_config',env::vec('None'),'history_retention_period',86400000u64,'resolution',1000)) == unit
+    assert env::fails(add_assets(env::vec(env::vec('Other','BTC')))) == env::error(6)
+    let row = env::map('mask',env::hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),'prices',env::collect(256,i,123i128))
+    assert set_price(row,600000u64) == unit
+    let first = env::map('price',123i128,'timestamp',600u64)
+    assert lastprice(x) == first
+    assert set_price(row,855000u64) == unit
+    let second = env::map('price',123i128,'timestamp',855u64)
+    assert prices(x,20) == env::vec(second,first)
+    let sparse = env::map('mask',env::hex("5555555555555555555555555555555555555555555555555555555555555555"),'prices',env::collect(128,i,123i128))
+    assert set_price(sparse,856000u64) == unit
+    assert set_price(row,857000u64) == unit
+    assert lastprice(x) == env::map('price',123i128,'timestamp',857u64)
+}
+
 test "sparse price masks, cache eviction and skipped periods" {
     env::mock_auth()
     env::ledger(100,3600u64)

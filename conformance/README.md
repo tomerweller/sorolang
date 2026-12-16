@@ -254,8 +254,27 @@ establish export, behavior or cost parity.
 
 | Suite | Paired calls | Higher CPU in Soro | Median CPU change vs Rust |
 | --- | ---: | ---: | ---: |
-| Reflector | 68 | 62 | +13.2% |
+| Reflector | 84 | 0 | −13.6% |
 | Governor and Votes, including subcall | 63 | 4 | −19.6% |
+
+Reflector also runs in strict mode against the optimized Pulse and Beam
+WASMs at `b006d297ac1a11dbf97de5f74b9e45dac1acb14a`:
+
+```sh
+SORO_STRICT_PARITY=1 SORO_METER_CASE=reflector cargo test --locked --release \
+  --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture
+```
+
+The `reflector-costs` CI artifact includes the seven constructors and
+84 method calls. Each row compares Soro and Rust in this order: CPU,
+memory, disk reads, memory reads, writes, disk bytes, write bytes, event
+bytes, persistent ledger bytes and bumps, temporary ledger bytes and bumps,
+fee, persistent rent, temporary rent and rent floor. A higher value in any
+field fails the check. The 256-asset scenarios exercise full and sparse
+updates, a 255-period gap, rejection of a 257th asset, subscription renewals
+and pruning. Requesting the last feed 1,024 times must exhaust the default
+CPU budget on both implementations. A subsequent read checks the surviving
+subscription.
 
 The SDK replay is a separate check. It runs all 98 Pulse and Beam tests
 and 84 Governor workspace integration tests against Soro WASM, including

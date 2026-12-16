@@ -102,23 +102,45 @@ view fn cost() -> Tuple<Address,i128> {
 view fn marked(mask: Bytes, i: u32) -> bool {
     return i/8 < len(mask) && bit_and(shift_right(byte_at(mask,i/8),i%8),1) == 1
 }
-view fn label(asset: Asset) -> Val {
-    return match asset { Stellar(a) => get(values(a),0), Other(s) => get(values(s),0) }
+view fn observation(asset: Asset, price: i128) -> Vec<Val> {
+    return match asset { Stellar(a) => values(a,price), Other(s) => values(s,price) }
 }
 view fn blank() -> Bytes { return bytes(hex("0000000000000000000000000000000000000000000000000000000000000000")) }
-local struct Update { row: PriceUpdate, offset: u32, old: Bytes, delta: u32, bits: Bytes, data: Vec<Tuple<Val,i128>> }
-view fn update(u: Update, asset: Asset, i: u32) -> Update {
-    let active = marked(u.row.mask,i)
-    let price = if active { get(u.row.prices,u.offset) } else { 0i128 }
-    let start = i*32
-    let prev = if u.delta >= 256 || start >= len(u.old) { blank() } else {
-        to_be(shl256(from_be(slice(u.old,start,start+32)),u.delta))
-    }
-    let next = if price > 0i128 { set_byte(prev,31,bit_or(byte_at(prev,31),1)) } else { prev }
-    let data = if price == 0i128 { u.data } else { push(u.data,tuple(label(asset),price)) }
-    return Update(offset: u.offset+if active { 1 } else { 0 },bits: concat(u.bits,next),data: data, ..u)
+local struct Shifted { original: Bytes, positive: bool, result: Bytes }
+local struct Update {
+    prices: Vec<i128>, mask: Bytes, offset: u32, old: Bytes, delta: u32,
+    bits: Bytes, block: Bytes, chunk: Bytes, data: Vec<Vec<Val>>,
+    zero: Bytes, previous: Shifted, other: Shifted, old_len: u32
 }
-struct UpdateEvent { update_data: Vec<Tuple<Val,i128>> }
+view fn matches_shift(entry: Shifted, original: Bytes, positive: bool) -> bool {
+    return positive == entry.positive && original == entry.original
+}
+view fn update(u: Update, asset: Asset, i: u32) -> Update {
+    let active = marked(u.mask,i)
+    let price = if active { get(u.prices,u.offset) } else { 0i128 }
+    let start = i*32
+    let prev = if start >= u.old_len { u.zero } else { slice(u.old,start,start+32) }
+    let positive = price > 0i128
+    // Feeds often share their update cadence. Reuse the two most recent
+    // shifts, including the presence bit, within this single price update.
+    let hit = matches_shift(u.previous,prev,positive)
+    let entry = if hit { u.previous } else { if matches_shift(u.other,prev,positive) { u.other } else {
+        Shifted(original: prev,positive: positive,result: advance(prev,u.delta,positive))
+    } }
+    let next = entry.result
+    let data = if price == 0i128 { u.data } else { push(u.data,observation(asset,price)) }
+    // Assemble eight masks per chunk and eight chunks per block. Bytes
+    // are immutable, so appending every mask to one buffer copies O(n²).
+    let chunk = if i%8 == 0 { next } else { concat(u.chunk,next) }
+    let block = if i%8 != 7 { u.block } else { if i%64 == 7 { chunk } else { concat(u.block,chunk) } }
+    let bits = if i%64 != 63 { u.bits } else { if i == 63 { block } else { concat(u.bits,block) } }
+    return Update(offset: u.offset+if active { 1 } else { 0 },bits: bits,block: block,chunk: chunk,data: data,previous: entry,other: if hit { u.other } else { u.previous }, ..u)
+}
+view fn advance(prev: Bytes, delta: u32, positive: bool) -> Bytes {
+    let shifted = to_be(shl256(from_be(prev),delta))
+    return if positive { set_byte(shifted,31,bit_or(byte_at(shifted,31),1)) } else { shifted }
+}
+struct UpdateEvent { update_data: Vec<Vec<Val>> }
 // During a v1 upgrade, publish both formats for one day. The first
 // lookup or update starts the migration window.
 fn current_format() -> bool {
@@ -158,10 +180,16 @@ pub fn set_price(updates: PriceUpdate, timestamp: u64) {
     let interval = step()
     check t > 0i128 && interval > 0i128 && t%interval == 0i128 && t <= now() && timestamp > old else InvalidTimestamp
     let gap = if old == 0u64 { 1i128 } else { (t-wide(old))/interval }
-    let delta = if gap >= 256i128 { 256 } else { as_u32(gap) }
-    let start = Update(row: updates,offset: 0,old: read_or(history,empty_bytes()),delta: delta,bits: empty_bytes(),data: empty_vec::<Tuple<Val,i128>>())
+    let delta = if gap >= 256i128 || gap == 0i128 { 1 } else { as_u32(gap) }
+    let empty = empty_bytes()
+    let zero = blank()
+    let masks = if gap >= 256i128 { empty } else { read_or(history,empty) }
+    let initial = Shifted(original: zero,positive: false,result: zero)
+    let start = Update(prices: updates.prices,mask: updates.mask,offset: 0,old: masks,delta: delta,bits: empty,block: empty,chunk: empty,data: empty_vec::<Vec<Val>>(),zero: zero,previous: initial,other: initial,old_len: len(masks))
     let u = fold(all,start,update)
-    write history = u.bits
+    let n = len(all)
+    let blocks = if n%64 < 8 { u.bits } else { if n < 64 { u.block } else { concat(u.bits,u.block) } }
+    write history = if n%8 == 0 { blocks } else { if n < 8 { u.chunk } else { concat(blocks,u.chunk) } }
     emit(topics: ['REFLECTOR','update',timestamp],data: UpdateEvent(update_data: u.data))
     write last = timestamp
     write rows[timestamp] = updates
@@ -180,12 +208,19 @@ view fn find(s: Search, row: Tuple<u64,PriceUpdate>, i: u32) -> Search {
     return if get(row,0) == s.ts { Search(result: some(get(row,1)), ..s) } else { s }
 }
 local struct Rank { mask: Bytes, count: u32 }
-view fn count_bit(r: Rank, i: u32) -> Rank {
-    return if marked(r.mask,i) { Rank(count: r.count+1, ..r) } else { r }
+view fn population(n: u32) -> u32 {
+    let pairs = n-bit_and(shift_right(n,1),85)
+    let halves = bit_and(pairs,51)+bit_and(shift_right(pairs,2),51)
+    return bit_and(halves+shift_right(halves,4),15)
+}
+view fn count_byte(r: Rank, i: u32) -> Rank {
+    return Rank(count: r.count+population(byte_at(r.mask,i)), ..r)
 }
 view fn extract(row: PriceUpdate, id: u32) -> i128 {
-    let pos = repeat(id,Rank(mask: row.mask,count: 0),count_bit).count
-    return get(row.prices,pos)
+    let mask = row.mask
+    let whole = repeat(id/8,Rank(mask: mask,count: 0),count_byte).count
+    let tail = bit_and(byte_at(mask,id/8),shift_left(1,id%8)-1)
+    return get(row.prices,whole+population(tail))
 }
 view fn available(id: u32, back: u32) -> bool {
     return recorded(read_or(history,empty_bytes()),id,back)
