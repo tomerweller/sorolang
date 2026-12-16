@@ -3,10 +3,12 @@
 use super::*;
 
 pub(super) type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
+pub(super) type Code = BTreeMap<Option<Hash>, Option<u32>>;
 
 pub(super) struct Snapshot {
     pub implementation: Option<Hash>,
     pub storage: Storage,
+    pub code: Code,
 }
 
 pub(super) struct Call {
@@ -14,6 +16,8 @@ pub(super) struct Call {
     pub resources: Option<soroban_env_host::InvocationResources>,
     pub id: ContractId,
     pub before: Storage,
+    pub before_code: Code,
+    pub code: Code,
     pub success: bool,
     pub ledger: u32,
     pub memory: i64,
@@ -30,12 +34,17 @@ pub(super) struct Call {
 
 // Inspect the snapshot, not get_ledger_entry: a ledger read could restore
 // expired state. Include child contracts and keep upgraded code hashes intact.
-pub(super) fn snapshot(h: &Host, id: &ContractId) -> Result<Snapshot> {
+pub(super) fn snapshot(h: &Host, id: &ContractId, root: Option<&Hash>) -> Result<Snapshot> {
     let mut data = BTreeMap::new();
+    let mut code = Code::new();
     let mut implementation = None;
     let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
     for (key, entry) in h.get_stored_entries().map_err(err)? {
         let Some((entry, ttl)) = entry else { continue };
+        if let LedgerEntryData::ContractCode(c) = &entry.data {
+            code.insert((Some(&c.hash) != root).then(|| c.hash.clone()), ttl);
+            continue;
+        }
         let LedgerEntryData::ContractData(d) = &entry.data else {
             continue;
         };
@@ -54,9 +63,23 @@ pub(super) fn snapshot(h: &Host, id: &ContractId) -> Result<Snapshot> {
         }
         data.insert((*key).clone(), (value, ttl));
     }
+    // A fixed child fixture can use the same bytes as the Soro root. The
+    // host deduplicates uploads; compare both logical roles and their TTLs
+    // even when they share one physical entry on just one side.
+    if let Some(root) = root
+        && let Some(&ttl) = code.get(&None) && data.values().any(|(val, _)| {
+        matches!(
+            val,
+            ScVal::ContractInstance(instance)
+                if matches!(&instance.executable, ContractExecutable::Wasm(hash) if hash == root)
+        )
+    }) {
+        code.insert(Some(root.clone()), ttl);
+    }
     Ok(Snapshot {
         implementation,
         storage: data,
+        code,
     })
 }
 
@@ -89,6 +112,197 @@ fn measure(
     }
     test.verify_mocks()?;
     Ok(test.calls)
+}
+
+#[test]
+fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
+    let dir = std::env::temp_dir().join(format!("soro-code-ttl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "contract Expiry {
+        error Denied = 1
+        pub fn renew(ok: bool) {
+            extend instance(threshold: 5000, to: 10000)
+            check ok else Denied
+        }
+    }";
+    std::fs::write(dir.join("child.soro"), src).unwrap();
+    let (parsed, _) = syntax::parse_suite(src, &dir).unwrap();
+    let p = compile_contract(parsed, 30).unwrap();
+    let mut t = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
+    let id = t.current.clone();
+    t.invoke(&id, "__constructor", &[], CallMode::Normal)
+        .unwrap();
+    // Upload happens before the constructor snapshot; root code entry is normalized to None.
+    assert!(t.calls[0].before.is_empty());
+    assert!(t.calls[0].before_code.contains_key(&None));
+    assert_eq!(t.calls[0].before_code, t.calls[0].code);
+    t.invoke(&id, "renew", &[ScVal::Bool(false)], CallMode::ExpectFail)
+        .unwrap();
+    t.invoke(&id, "renew", &[ScVal::Bool(true)], CallMode::Normal)
+        .unwrap();
+    assert_eq!(t.calls[1].before_code, t.calls[1].code);
+    assert_eq!(t.calls[2].before_code, t.calls[1].code);
+    assert!(t.calls[2].code[&None] > t.calls[2].before_code[&None]);
+    assert_eq!(t.calls[2].code[&None], Some(t.calls[2].ledger + 10000));
+
+    // Failed constructor rolls back storage and preserves pre-constructor code TTL.
+    let fail_init_src = "contract FailInit {
+        error Bad = 1
+        init() {
+            extend instance(threshold: 5000, to: 10000)
+            check false else Bad
+        }
+    }";
+    let (fail_parsed, _) = syntax::parse_suite(fail_init_src, &dir).unwrap();
+    let p_fail = compile_contract(fail_parsed, 30).unwrap();
+    let mut t_fail = Test::new(&p_fail.wasm, &p_fail.schema, &dir, 30).unwrap();
+    let fail_id = t_fail.current.clone();
+    t_fail
+        .invoke(&fail_id, "__constructor", &[], CallMode::ExpectFail)
+        .unwrap();
+    assert!(t_fail.calls[0].before_code.contains_key(&None));
+    assert_eq!(t_fail.calls[0].before_code, t_fail.calls[0].code);
+    assert_eq!(t_fail.calls[0].before, t_fail.calls[0].storage);
+    assert!(t_fail.calls[0].upgrade.is_none());
+
+    // Shared-fixture logical code role: when a child fixture has identical bytes to
+    // the Soro root, snapshot reports both the normalized root role (None) and the
+    // dependency role (Some(root_hash)) with matching TTLs.
+    let mut t_shared = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
+    let child_id = contract([5; 32]);
+    t_shared
+        .deploy_dependency(&child_id, "child.soro", &[])
+        .unwrap();
+    let shared_id = t_shared.current.clone();
+    t_shared
+        .invoke(&shared_id, "__constructor", &[], CallMode::Normal)
+        .unwrap();
+    let root_hash = Hash(Sha256::digest(&p.wasm).into());
+    assert_eq!(
+        t_shared.calls[0].code.get(&None),
+        t_shared.calls[0].code.get(&Some(root_hash.clone()))
+    );
+
+    // Negative control 1: pure ContractCode TTL difference (identical storage/outcomes) fails.
+    let alt_src = "contract Expiry {
+        error Denied = 1
+        pub fn renew(ok: bool) {
+            extend instance(threshold: 5000, to: 9000)
+            check ok else Denied
+        }
+    }";
+    let (alt_parsed, _) = syntax::parse_suite(alt_src, &dir).unwrap();
+    let p_alt = compile_contract(alt_parsed, 30).unwrap();
+    let mut t_alt = Test::new(&p_alt.wasm, &p_alt.schema, &dir, 30).unwrap();
+    let alt_id = t_alt.current.clone();
+    t_alt
+        .invoke(&alt_id, "__constructor", &[], CallMode::Normal)
+        .unwrap();
+    t_alt
+        .invoke(
+            &alt_id,
+            "renew",
+            &[ScVal::Bool(false)],
+            CallMode::ExpectFail,
+        )
+        .unwrap();
+    t_alt
+        .invoke(&alt_id, "renew", &[ScVal::Bool(true)], CallMode::Normal)
+        .unwrap();
+    assert_eq!(t.calls[2].code[&None], Some(t.calls[2].ledger + 10000));
+    assert_eq!(
+        t_alt.calls[2].code[&None],
+        Some(t_alt.calls[2].ledger + 9000)
+    );
+    assert!(
+        std::panic::catch_unwind(|| {
+            compare_trace("expiry", "ttl-diff", &t.calls, &t_alt.calls, true);
+        })
+        .is_err()
+    );
+
+    // Negative control 2: TTL-only mutation in post-code (with identical storage) fails.
+    let mut ttl_only_a = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
+    let mut ttl_only_b = Test::new(&p_alt.wasm, &p_alt.schema, &dir, 30).unwrap();
+    ttl_only_a
+        .invoke(
+            &ttl_only_a.current.clone(),
+            "__constructor",
+            &[],
+            CallMode::Normal,
+        )
+        .unwrap();
+    ttl_only_b
+        .invoke(
+            &ttl_only_b.current.clone(),
+            "__constructor",
+            &[],
+            CallMode::Normal,
+        )
+        .unwrap();
+    assert_eq!(ttl_only_a.calls[0].storage, ttl_only_b.calls[0].storage);
+    ttl_only_a.calls[0].code.insert(None, Some(999999));
+    assert!(
+        std::panic::catch_unwind(|| {
+            compare_trace(
+                "expiry",
+                "code-ttl-only",
+                &ttl_only_a.calls,
+                &ttl_only_b.calls,
+                true,
+            );
+        })
+        .is_err()
+    );
+
+    // Negative control 3: missing ContractCode entry (in pre-code or post-code) fails.
+    let mut missing_code = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
+    missing_code
+        .invoke(
+            &missing_code.current.clone(),
+            "__constructor",
+            &[],
+            CallMode::Normal,
+        )
+        .unwrap();
+    missing_code.calls[0].code.remove(&None);
+    assert!(
+        std::panic::catch_unwind(|| {
+            compare_trace(
+                "expiry",
+                "missing-post-code",
+                &missing_code.calls,
+                &ttl_only_b.calls,
+                true,
+            );
+        })
+        .is_err()
+    );
+    let mut missing_pre_code = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
+    missing_pre_code
+        .invoke(
+            &missing_pre_code.current.clone(),
+            "__constructor",
+            &[],
+            CallMode::Normal,
+        )
+        .unwrap();
+    missing_pre_code.calls[0].before_code.remove(&None);
+    assert!(
+        std::panic::catch_unwind(|| {
+            compare_trace(
+                "expiry",
+                "missing-pre-code",
+                &missing_pre_code.calls,
+                &ttl_only_b.calls,
+                true,
+            );
+        })
+        .is_err()
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -498,6 +712,8 @@ fn compare_trace(
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
         assert_eq!(x.success, y.success);
         assert_eq!(x.before, y.before);
+        assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");
+        assert_eq!(x.code, y.code, "{case} {name} #{i} post-code");
         assert_eq!(x.ledger, y.ledger);
         assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
         assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);

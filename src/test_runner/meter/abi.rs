@@ -297,7 +297,13 @@ fn probe_pair(
 ) -> Result<()> {
     let a = probe(&soro.wasm, &soro.schema, root, protocol, case, policy.setup)?;
     let b = probe(rust, &soro.schema, root, protocol, case, policy.setup)?;
-    if a.before != b.before || a.storage != b.storage || a.ledger != b.ledger || a.id != b.id {
+    if a.before != b.before
+        || a.storage != b.storage
+        || a.before_code != b.before_code
+        || a.code != b.code
+        || a.ledger != b.ledger
+        || a.id != b.id
+    {
         return Err("linker probe state mismatch".into());
     }
     if a.implementation == b.implementation {
