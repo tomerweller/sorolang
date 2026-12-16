@@ -175,6 +175,32 @@ fn host_executes_tagged_u32_exports() {
 }
 
 #[test]
+fn packing_unsigned_words_preserves_all_bits_and_evaluation_order() {
+    let source = r#"
+    contract Pack {
+        instance n: u32
+        fn next() -> u32 {
+            let v = read_or(n, 0) + 1
+            write n = v
+            return v
+        }
+        pub fn ordered() -> u128 {
+            return as_u128(wide(next())) * 18446744073709551616u128 + as_u128(wide(next()))
+        }
+        pub fn pair(hi: u64, lo: u64) -> u128 {
+            return as_u128(wide(hi)) * 18446744073709551616u128 + as_u128(wide(lo))
+        }
+    }
+    test "limbs" {
+        assert ordered() == 18446744073709551618u128
+        assert pair(0u64, 0u64) == 0u128
+        assert pair(0u64, 72057594037927936u64) == 72057594037927936u128
+        assert pair(18446744073709551615u64, 18446744073709551615u64) == 340282366920938463463374607431768211455u128
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
 fn client_can_read_the_exported_signature() {
     let wasm = soro::constant_contract("answer", 42).unwrap();
     let spec = Parser::new(0)
