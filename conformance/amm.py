@@ -6,7 +6,7 @@ import subprocess
 import hashlib
 import tempfile
 
-from upstream import PINS, REFERENCE, ROOT, extract_archive, tool_stamp
+from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, extract_archive, tool_stamp
 
 SUITES = ("soroswap", "aquarius")
 
@@ -23,7 +23,7 @@ def build(suite):
     def cached(case):
         wasm = REFERENCE / "matched" / case / "reference.wasm"
         stamp = wasm.with_suffix(".revision")
-        return (wasm.is_file() and stamp.exists() and stamp.read_text() == stamp_value
+        return (cache_matches(stamp, stamp_value + case + "\n", [wasm])
                 and subprocess.run(["wasm-tools", "validate", wasm]).returncode == 0)
 
     if all(cached(case) for case, _, _ in rows):
@@ -69,7 +69,7 @@ def build_contracts(suite, source, rows, stamp_value):
             shutil.copyfile(wasm, imports / name)
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wasm, output)
-        stamp.write_text(stamp_value)
+        stamp.write_text(artifact_stamp(stamp_value + case + "\n", [output]))
 
 
 if __name__ == "__main__":

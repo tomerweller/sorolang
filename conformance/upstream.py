@@ -1,4 +1,5 @@
 """Shared source pins, checkout checks and source measurements."""
+from hashlib import sha256
 from pathlib import Path
 import subprocess
 import re
@@ -69,6 +70,18 @@ def tool_stamp(*parts):
     rustc = subprocess.check_output(["rustc", "--version"], cwd=ROOT, text=True).strip()
     stellar = subprocess.check_output(["stellar", "--version"], cwd=ROOT, text=True).strip()
     return "\n".join([rustc, stellar, *map(str, parts)]) + "\n"
+
+
+def artifact_stamp(inputs, outputs):
+    """Bind each expected output to its bytes, including the order of cases."""
+    return inputs + "".join(sha256(path.read_bytes()).hexdigest() + "\n" for path in outputs)
+
+
+def cache_matches(stamp, inputs, outputs):
+    try:
+        return stamp.read_bytes() == artifact_stamp(inputs, outputs).encode()
+    except FileNotFoundError:
+        return False
 
 
 def source_tree(key, source=None):
