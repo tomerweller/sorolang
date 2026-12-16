@@ -35,11 +35,11 @@ fn unsupported_indices_do_not_discard_independent_postconditions() {
         );
         let b = soro::emit_certora(&src).unwrap();
         assert!(
-            b.skipped
+            b.skipped()
                 .iter()
                 .any(|s| s.required && s.reason.contains(reason))
         );
-        assert!(b.rules.iter().any(|r| r.name == "__certora_method_id"));
+        assert!(b.rules().iter().any(|r| r.name == "__certora_method_id"));
         assert!(
             prove_bundle(&b, &ProveOptions::default())
                 .unwrap_err()
