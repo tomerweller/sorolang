@@ -230,6 +230,7 @@ fn critical() {
         "contract Probe {
         pub fn plus(a: u32, b: u32) -> u32 { return a + b }
         pub fn wide(a: i128, b: i128) -> i128 { return a + b }
+        pub fn product(a: i128, b: i128) -> i128 { return a * b }
         pub fn branch(a: u32, b: u32) -> u32 { return if a >= b { 1 } else { 1 / 0 } }
     }",
     )
@@ -246,6 +247,15 @@ fn critical() {
         "critical sign"
     );
     assert_eq!(invoke(&e, &id, "branch", 7u32, 7), Ok(1), "critical branch");
+    let additive =
+        soro::compile("contract Additive { pub fn add(a:i128,b:i128)->i128 { return a+b } }")
+            .unwrap();
+    let additive = e.register(additive.as_slice(), ());
+    assert_eq!(
+        invoke(&e, &additive, "add", -1i128, 1),
+        Ok(0),
+        "critical limb sign"
+    );
 }
 
 #[test]

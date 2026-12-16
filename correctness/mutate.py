@@ -13,6 +13,7 @@ sign = """I::LocalTee(high),
 mutants = [
     ("backend.rs", "I::I64Const(u32::MAX as i64)", "I::I64Const(-1)", "critical", "critical overflow"),
     ("backend/calls.rs", sign, sign.replace("ShrS", "ShrU"), "critical", "critical sign"),
+    ("backend/native.rs", sign.replace("high", "p.lo"), sign.replace("high", "p.lo").replace("ShrS", "ShrU"), "critical", "critical limb sign"),
     ("backend/data.rs", '">=" => I::I64GeU', '">=" => I::I64GtU', "critical", "critical branch"),
     ("backend.rs", 'self.host("require_auth")', '', "authorization_is_scoped_and_state_is_per_address", 'call("increment"'),
     ("backend.rs", "self.call_args(&s.args[1..])?", "self.call_args(&s.args[1..].iter().rev().cloned().collect::<Vec<_>>())?", "signed_swaps", "left == right"),
