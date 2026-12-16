@@ -471,6 +471,28 @@ fn checked_word_and_wide_arithmetic_matches_rust() {
         [0, 1, 2, 1 << 32, (1 << 56) - 1, 1 << 56, u64::MAX]
     );
     compare!(
+        i128,
+        "i128",
+        [
+            i128::MIN,
+            i128::MIN + 1,
+            -(1 << 96),
+            -(1 << 64),
+            -7,
+            -1,
+            0,
+            1,
+            3,
+            7,
+            (1 << 55) - 1,
+            1 << 55,
+            (1 << 64) - 1,
+            1 << 64,
+            1 << 96,
+            i128::MAX
+        ]
+    );
+    compare!(
         I256,
         "i256",
         [
@@ -602,6 +624,33 @@ fn bounded_iteration_stops_before_the_first_rejected_step() {
     assert_eq!(c.number("count", &[]), 6);
     assert!(soro::compile(&src.replace("pub fn run", "pub view fn run")).is_err());
     assert!(soro::compile(&src.replace("keep,step", "step,step")).is_err());
+}
+
+#[test]
+fn native_signed_zero_divisors_preserve_host_errors() {
+    let source = "contract Numbers {
+        pub fn div(x:i128,y:i128)->i128 { return x/y }
+        pub fn rem(x:i128,y:i128)->i128 { return x%y }
+        OTHER
+    }";
+    // Compare with the existing inline and shared division paths. The
+    // shared path uses a WASM divide for two immediates.
+    for extra in ["", "pub fn more(x:i128)->i128 { return x/x/x/x/x/x/x/x }"] {
+        let reference = Contract::new(&source.replace("OTHER", extra));
+        let native = Contract::new(&source.replace(
+            "OTHER",
+            &format!("{extra} pub fn other(x:i128,y:i128)->i128 {{ return (x+y)*(x-y) }}"),
+        ));
+        for name in ["div", "rem"] {
+            for n in [1, i128::MIN] {
+                let error = |c: &Contract| {
+                    let args = [n, 0].map(|v| Val::try_from_val(&c.0, &v).unwrap());
+                    c.call(name, &args).unwrap_err().error
+                };
+                assert_eq!(error(&native), error(&reference));
+            }
+        }
+    }
 }
 
 #[test]
