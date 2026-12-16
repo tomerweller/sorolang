@@ -941,6 +941,111 @@ fn abi_conflicts_and_reserved_bindings_are_diagnostics() {
 }
 
 #[test]
+fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
+    let src = r#"contract History {
+        error Missing = 7
+        persistent rows[u32]: u128 key 'TotalSupplyCheckpoint'
+        instance cursor: u32
+        fn next() -> u32 {
+            let n = read_or(cursor, 0) + 1
+            write cursor = n
+            return n
+        }
+        pub fn required(i: u32) -> u128 {
+            let value = require rows[i] else Missing
+            extend rows[i](threshold: 500, to: 900)
+            return value
+        }
+        pub fn maybe(i: u32) -> Option<u128> {
+            let value = optional(rows[i])
+            extend rows[i](threshold: 500, to: 1000)
+            return value
+        }
+        pub fn advance() -> u128 {
+            let value = require rows[next()] else Missing
+            extend rows[next()](threshold: 500, to: 800)
+            return value
+        }
+        pub fn scoped(left: bool) {
+            if left {
+                let i = 1
+                let value = optional(rows[i])
+                extend rows[i](threshold: 1000, to: 1100)
+            } else {
+                let i = 2
+                let value = optional(rows[i])
+                extend rows[i](threshold: 1000, to: 1200)
+            }
+        }
+    }
+    test "read and extend" {
+        env::ttl_limits(500, 100, 15000)
+        env::init()
+        let first = env::vec('TotalSupplyCheckpoint', 1)
+        let second = env::vec('TotalSupplyCheckpoint', 2)
+        let third = env::vec('TotalSupplyCheckpoint', 3)
+        env::store('Persistent', first, 11u128)
+        env::store('Persistent', second, 22u128)
+        env::store('Persistent', third, 340282366920938463463374607431768211455u128)
+        assert advance() == 11u128
+        assert env::ttl('Persistent', first) == 499
+        assert env::ttl('Persistent', second) == 800
+        assert required(1) == 11u128
+        assert env::ttl('Persistent', first) == 900
+        assert maybe(3) == 340282366920938463463374607431768211455u128
+        assert env::ttl('Persistent', third) == 1000
+        assert scoped(false) == unit
+        assert env::ttl('Persistent', first) == 900
+        assert env::ttl('Persistent', second) == 1200
+        assert scoped(true) == unit
+        assert env::ttl('Persistent', first) == 1100
+        assert env::fails(required(4)) == env::error(7)
+        env::fails(maybe(4))
+        let bad = env::vec('TotalSupplyCheckpoint', 5)
+        env::store('Persistent', bad, true)
+        env::fails(required(5))
+        env::fails(maybe(5))
+        assert env::ttl('Persistent', bad) == 499
+    }"#;
+    soro::run_tests(src).unwrap();
+}
+
+#[test]
+fn adjacent_extension_saves_host_cpu_and_memory() {
+    let src = "contract History {
+        error Missing = 7
+        persistent rows[u32,u32]: u32 key 'DelegateCheckpoint'
+        pub fn seed() { write rows[1,2] = 42 }
+        pub fn renew(i: u32, j: u32, k: u32) -> u32 {
+            let value = require rows[i,j] else Missing
+            extend rows[i,j](threshold: 500, to: 900)
+            return value
+        }
+    }";
+    let measure = |source| {
+        let c = Contract::new(source);
+        c.call("seed", &[]).unwrap();
+        let budget = c.0.budget_cloned();
+        budget.reset_default().unwrap();
+        assert_eq!(
+            c.number("renew", &[1u32.into(), 2u32.into(), 2u32.into()]),
+            42
+        );
+        (
+            budget.get_cpu_insns_consumed().unwrap(),
+            budget.get_mem_bytes_consumed().unwrap(),
+        )
+    };
+    let saved = measure(src);
+    // Same runtime key, but its equality is unknown to the compiler.
+    let rebuilt = measure(&src.replace("extend rows[i,j]", "extend rows[i,k]"));
+    assert!(
+        saved.0 < rebuilt.0 && saved.1 < rebuilt.1,
+        "{saved:?} vs {rebuilt:?}"
+    );
+}
+
+#[test]
 fn records_errors_and_ttl() {
     let src = include_str!("../examples/records/records.soro");
     let c = Contract::new(src);

@@ -1,8 +1,8 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/atomic_multiswap
 contract Matcher {
     struct SwapSpec { address: Address, amount: i128, min_recv: i128 }
-    struct Book { market: Address, x: Address, y: Address, orders: Vec<SwapSpec> }
-    struct Scan { book: Book, ask: SwapSpec, filled: bool }
+    local struct Book { market: Address, x: Address, y: Address, orders: Vec<SwapSpec> }
+    local struct Scan { book: Book, ask: SwapSpec, filled: bool }
     interface Market {
         fn swap(a: Address, b: Address, x: Address, y: Address, offer: i128, min_b: i128, bid: i128, min_a: i128)
     }
@@ -23,12 +23,16 @@ contract Matcher {
     fn execute(scan: Scan, bid: SwapSpec, index: u32) -> Scan {
         let book = scan.book
         let ask = scan.ask
-        return match try call Market(book.market).swap(ask.address, bid.address, book.x, book.y,
+        let ok = match try call Market(book.market).swap(ask.address, bid.address, book.x, book.y,
             ask.amount, ask.min_recv, bid.amount, bid.min_recv) {
-            Ok => Scan(book: Book(market: book.market, x: book.x, y: book.y, orders: remove(book.orders, index)), ask: ask, filled: true),
-            ContractError => scan,
-            InvokeError => scan,
+            Ok => true,
+            ContractError => false,
+            InvokeError => false,
             DecodeError => fail trap
         }
+        return if ok {
+            Scan(book: Book(market: book.market, x: book.x, y: book.y, orders: remove(book.orders, index)),
+                ask: ask, filled: true)
+        } else { scan }
     }
 }

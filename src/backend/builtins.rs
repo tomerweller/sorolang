@@ -22,6 +22,43 @@ impl Lower<'_> {
         self.host("bytes_new_from_linear_memory");
     }
 
+    // Most entries of the partial rounds are zero. Materialize those as
+    // immediate Vals instead of copying and decoding a dense XDR matrix on
+    // every invocation. Keep the canonical table as the only source of data.
+    fn bn_rounds(&mut self, data: &[u8]) {
+        use soroban_env_common::xdr::{Limits, ReadXdr, ScVal};
+        let ScVal::Vec(Some(rows)) = ScVal::from_xdr(data, Limits::none()).unwrap() else {
+            unreachable!()
+        };
+        // The four-argument vector helper uses the first four scratch words.
+        // Park each completed row above them until we build the outer vector.
+        const WIDTH: usize = 4;
+        *self.scratch = (*self.scratch).max((WIDTH + rows.len()) * 8);
+        for (i, row) in rows.iter().enumerate() {
+            let ScVal::Vec(Some(cols)) = row else {
+                unreachable!()
+            };
+            assert_eq!(cols.len(), WIDTH);
+            self.ops.push(Op::Scratch((WIDTH + i) * 8));
+            for col in cols.iter() {
+                let ScVal::U256(p) = col else { unreachable!() };
+                if *p == Default::default() {
+                    self.push(I::I64Const(12));
+                } else {
+                    for limb in [p.hi_hi, p.hi_lo, p.lo_hi, p.lo_lo] {
+                        self.push(I::I64Const(limb as i64));
+                    }
+                    self.host("obj_from_u256_pieces");
+                }
+            }
+            self.ops.push(Op::Convert(Conversion::Key(WIDTH as u32)));
+            self.push(I::I64Store(mem(0)));
+        }
+        self.ops.push(Op::ScratchVal(WIDTH * 8));
+        self.push(val(rows.len()));
+        self.host("vec_new_from_linear_memory");
+    }
+
     pub(super) fn builtin(&mut self, op: B, e: &Expr) -> Result<()> {
         let a = &e.args;
         match op {
@@ -35,8 +72,12 @@ impl Lower<'_> {
                 .find(|(name, _)| e.op.strip_prefix('@') == Some(*name)) =>
             {
                 // Only include the matrices in contracts using this preset.
-                self.byte_literal(data.iter().copied());
-                self.host("deserialize_from_bytes");
+                if matches!(op, B::BnRounds4) {
+                    self.bn_rounds(data);
+                } else {
+                    self.byte_literal(data.iter().copied());
+                    self.host("deserialize_from_bytes");
+                }
             }
             B::Hex => {
                 let digits = &a[0].op[1..a[0].op.len() - 1];
@@ -558,25 +599,16 @@ impl Lower<'_> {
                     self.host("vec_push_back")
                 }
             }
-            B::Present | B::Optional => {
+            B::Optional => {
+                self.read_data(e, false)?;
+            }
+            B::Present => {
                 let name = a[0].op.trim_start_matches('#');
                 self.key(name, &a[0].args)?;
                 let k = self.slot();
                 self.push(I::LocalTee(k));
                 self.push(I::I64Const(self.contract.storage[name].class));
                 self.host("has_contract_data");
-                if op == B::Optional {
-                    self.seq([
-                        I::I32WrapI64,
-                        I::If(BlockType::Result(I64)),
-                        I::LocalGet(k),
-                        I::I64Const(self.contract.storage[name].class),
-                    ]);
-                    self.host("get_contract_data");
-                    self.push(I::LocalTee(k));
-                    self.validate(&self.contract.storage[name].ty);
-                    self.seq([I::LocalGet(k), I::Else, I::I64Const(2), I::End]);
-                }
             }
             B::Sqrt => self.wide(e)?,
             B::Fold | B::Repeat | B::RepeatWhile => {

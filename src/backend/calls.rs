@@ -1,15 +1,33 @@
 use super::*;
 
 impl Lower<'_> {
+    // Evaluate left to right on the operand stack before touching scratch.
+    // Nested calls may reuse the same buffer. A single host vector avoids
+    // allocating and copying every intermediate prefix of the arguments.
+    pub(super) fn call_args(&mut self, args: &[Expr]) -> Result<()> {
+        // Short calls still need the incremental vector imports. Keep sharing
+        // them rather than adding a memory helper and its instantiation cost.
+        if (3..=32).contains(&args.len()) && !self.arithmetic.contains_key("call:short") {
+            for arg in args {
+                self.expr(arg)?;
+            }
+            self.ops
+                .push(Op::Convert(Conversion::Key(args.len() as u32)));
+        } else {
+            self.host("vec_new");
+            for arg in args {
+                self.expr(arg)?;
+                self.host("vec_push_back");
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) -> Result<()> {
         let f = &self.contract.interfaces[&e.op];
         self.expr(&e.args[0])?;
         self.symbol(&f.name);
-        self.host("vec_new");
-        for arg in &e.args[1..] {
-            self.expr(arg)?;
-            self.host("vec_push_back")
-        }
+        self.call_args(&e.args[1..])?;
         let result = self.slot();
         if e.kind() == crate::ir::Kind::Call {
             self.host("call");

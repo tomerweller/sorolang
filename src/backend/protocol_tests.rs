@@ -34,6 +34,71 @@ fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
 }
 
 #[test]
+fn adjacent_extension_reuses_only_the_same_local_key() {
+    for (read, extend, expected) in [
+        ("require rows[i,j] else Missing", "extend rows[i,j]", 1),
+        ("optional(rows[i,j])", "extend rows[i,j]", 1),
+        ("optional(rows[i,j])", "extend rows[j,i]", 2),
+        ("optional(rows[i,j])", "extend other[i,j]", 2),
+        ("optional(rows[i,j])", "let k = i; extend rows[i,j]", 2),
+        (
+            "optional(rows[i,j])",
+            "if i == j { extend rows[i,j](threshold: 500, to: 900) }; extend rows[i,j]",
+            3,
+        ),
+        (
+            "if i == j { optional(rows[i,j]) } else { optional(rows[j,i]) }",
+            "extend rows[i,j]",
+            3,
+        ),
+        (
+            "optional(rows[i,ledger_sequence])",
+            "extend rows[i,ledger_sequence]",
+            2,
+        ),
+        ("read_or(rows[i,j], 0)", "extend rows[i,j]", 2),
+    ] {
+        let src = format!(
+            "contract C {{
+            error Missing = 1
+            persistent rows[u32,u32]: u32 key 'DelegateCheckpoint'
+            persistent other[u32,u32]: u32 key 'DifferentCheckpoint'
+            pub fn renew(i: u32, j: u32) {{
+                let result = {read}
+                {extend}(threshold: 500, to: 900)
+            }}
+        }}"
+        );
+        let wasm = compile(&src, 30).unwrap();
+        let names = imports(&wasm, 30);
+        let mut calls = vec![];
+        for payload in Parser::new(0).parse_all(&wasm) {
+            if let Payload::CodeSectionEntry(body) = payload.unwrap() {
+                for op in body.get_operators_reader().unwrap() {
+                    if let wasmparser::Operator::Call { function_index } = op.unwrap() {
+                        // The only internal call in this fixture builds a vector key.
+                        calls.push(names.get(function_index as usize).copied().unwrap_or("key"));
+                    }
+                }
+                break;
+            }
+        }
+        let count = |name| calls.iter().filter(|&&n| n == name).count();
+        assert_eq!(count("symbol_new_from_linear_memory"), expected, "{src}");
+        assert_eq!(count("key"), expected, "{src}");
+        assert_eq!(
+            count("has_contract_data"),
+            1 + usize::from(read.starts_with("if"))
+        );
+        assert_eq!(count("get_contract_data"), count("has_contract_data"));
+        assert_eq!(
+            count("extend_contract_data_ttl"),
+            extend.matches("extend").count()
+        );
+    }
+}
+
+#[test]
 fn soroswap_replay_uses_the_pinned_host_interface() {
     for (file, legacy, modern, boundary) in [
         (
@@ -62,6 +127,124 @@ fn soroswap_replay_uses_the_pinned_host_interface() {
                 assert_eq!(names.contains(&"bytes_to_string"), protocol >= boundary);
             }
         }
+    }
+}
+
+#[test]
+fn additive_i128_preserves_checked_results_without_wide_imports() {
+    let values = [
+        i128::MIN,
+        -(1 << 64),
+        -(1 << 55) - 1,
+        -(1 << 55),
+        -1,
+        0,
+        1,
+        (1 << 55) - 1,
+        1 << 55,
+        (1 << 64) - 1,
+        1 << 64,
+        i128::MAX,
+    ];
+    let add = "pub fn add(a:i128,b:i128)->i128 { return a+b }";
+    let sub = "pub fn sub(a:i128,b:i128)->i128 { return a-b }";
+    for src in [add.to_owned(), sub.to_owned(), format!("{add} {sub}")] {
+        for protocol in [20, 28, 30] {
+            let wasm = compile(&format!("contract C {{ {src} }}"), protocol).unwrap();
+            assert!(!imports(&wasm, protocol).iter().any(|s| s.contains("i256")));
+            let h = Host::test_host_with_recording_footprint();
+            let id = h.register_test_contract_wasm(&wasm);
+            for name in ["add", "sub"].into_iter().filter(|name| src.contains(name)) {
+                let method = Symbol::try_from_val(&h, &name).unwrap();
+                for x in values {
+                    for y in values {
+                        let args = [x, y].map(|n| Val::try_from_val(&h, &n).unwrap());
+                        let result = h.call(id, method, h.vec_new_from_slice(&args).unwrap());
+                        let expected = if name == "add" {
+                            x.checked_add(y)
+                        } else {
+                            x.checked_sub(y)
+                        };
+                        assert_eq!(
+                            result.ok().map(|v| i128::try_from_val(&h, &v).unwrap()),
+                            expected,
+                            "{protocol} {name}({x},{y})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn unsigned_limbs_match_widening_including_host_errors() {
+    let src = "contract C {
+        pub fn add(a:u128,b:u128)->u128 { return a+b }
+        pub fn sub(a:u128,b:u128)->u128 { return a-b }
+        EXTRA
+    }";
+    let values = [
+        0,
+        1,
+        (1 << 56) - 1,
+        1 << 56,
+        (1 << 64) - 1,
+        1 << 64,
+        1 << 127,
+        u128::MAX,
+    ];
+    for protocol in [20, 28, 30] {
+        let native = compile(&src.replace("EXTRA", ""), protocol).unwrap();
+        let wide = compile(
+            &src.replace("EXTRA", "pub fn mul(a:u128,b:u128)->u128 { return a*b }"),
+            protocol,
+        )
+        .unwrap();
+        assert!(!imports(&native, protocol).contains(&"obj_from_u256_pieces"));
+        assert!(imports(&wide, protocol).contains(&"obj_from_u256_pieces"));
+        let h = Host::test_host_with_recording_footprint();
+        let ids = [&native, &wide].map(|w| h.register_test_contract_wasm(w));
+        for name in ["add", "sub"] {
+            let method = Symbol::try_from_val(&h, &name).unwrap();
+            for x in values {
+                for y in values {
+                    let args = [x, y].map(|v| Val::try_from_val(&h, &v).unwrap());
+                    let args = h.vec_new_from_slice(&args).unwrap();
+                    let [actual, reference] = ids.map(|id| {
+                        h.call(id, method, args)
+                            .map(|v| u128::try_from_val(&h, &v).unwrap())
+                            .map_err(|e| e.error)
+                    });
+                    assert_eq!(actual, reference, "{protocol} {name}({x},{y})");
+                    assert_eq!(
+                        actual.ok(),
+                        if name == "add" {
+                            x.checked_add(y)
+                        } else {
+                            x.checked_sub(y)
+                        }
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bn_rounds_match_canonical_xdr() {
+    use soroban_env_host::xdr::{Limits, WriteXdr};
+    let src = "contract C { pub fn rounds() -> Vec<Val> { return bn_rounds4() } }";
+    for protocol in [28, 30] {
+        let h = Host::test_host_with_recording_footprint();
+        let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
+        let method = Symbol::try_from_val(&h, &"rounds").unwrap();
+        let result = h.call(id, method, h.vec_new().unwrap()).unwrap();
+        let actual = ScVal::try_from_val(&h, &result).unwrap();
+        assert_eq!(
+            actual.to_xdr(Limits::none()).unwrap(),
+            include_bytes!("../../stdlib/poseidon2-rc.xdr").as_slice()
+        );
     }
 }
 
