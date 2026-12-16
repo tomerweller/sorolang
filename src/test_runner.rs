@@ -384,6 +384,20 @@ impl<'a> Test<'a> {
         let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).map_err(err)?;
         Ok(compile_contract(contract, self.protocol)?.wasm)
     }
+    #[cfg(test)]
+    fn upload_dependency(&self, name: &str) -> Result<ScVal> {
+        let wasm = self.dependency(name)?;
+        let hash = self
+            .h
+            .upload_wasm(self.h.bytes_new_from_slice(&wasm).map_err(err)?)
+            .map_err(err)?;
+        ScVal::try_from_val(&self.h, &hash.to_val()).map_err(err)
+    }
+    #[cfg(test)]
+    fn deploy_dependency(&mut self, id: &ContractId, name: &str, args: &[ScVal]) -> Result<()> {
+        let wasm = self.dependency(name)?;
+        self.install(id, &wasm, args)?.1.map_err(err)
+    }
     fn invoke(
         &mut self,
         id: &ContractId,

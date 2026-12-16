@@ -87,8 +87,10 @@ cargo test --locked --lib paired_invocations -- --ignored --nocapture
 For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
 for any inventory. It compiles Soro for the reference artifact's
 `contractenvmetav0` protocol (recording a gap if compilation at that protocol
-fails), checks exports and full contract specs, then reports per-call costs
-even if metadata differs. Default-target deployments run through the host's
+fails), compares raw WASM function signatures and full contract specs, probes
+pinned matching SDK linker markers on isolated hosts for identical failure,
+unchanged state and cost parity, then reports per-call costs even if metadata
+differs. Default-target deployments run through the host's
 `CreateContractV2` entry point (excluding WASM upload), metering real contract
 creation and constructor execution for both pre-22 and post-22 modules.
 Custom-ID deployments (`env::target` or `env::init_at`) measure constructor
