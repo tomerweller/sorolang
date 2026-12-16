@@ -1427,3 +1427,81 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
     )
     .unwrap();
 }
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
+    let root = std::env::temp_dir().join(format!("soro-report-proof-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    let repeated = "contract Example {
+        spec { value(n) { ensures result == n; ensures result == n } }
+        pub fn value(n: u32) -> u32 { return n }
+    }";
+    std::fs::write(root.join("main.soro"), repeated).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .args(["verify", "main.soro", "--cases", "4"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("(1 proven,"), "{stdout}");
+    let report: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("target/verification/Example/report.json")).unwrap(),
+    )
+    .unwrap();
+    let successes = report["coverage"]["value"]["success"].as_u64().unwrap();
+    assert!(successes > 0);
+    let claims = report["claims"].as_array().unwrap();
+    let matching: Vec<_> = claims
+        .iter()
+        .filter(|r| r["method"] == "value" && r["claim"] == "ensures result == n")
+        .collect();
+    assert_eq!(matching.len(), 1, "{claims:?}");
+    assert_eq!(matching[0]["source"], "explicit");
+    assert_eq!(matching[0]["proof"], "checked");
+    assert_eq!(matching[0]["host"], "tested");
+    assert_eq!(matching[0]["observations"].as_u64().unwrap(), successes);
+    let checked_count = claims.iter().filter(|r| r["proof"] == "checked").count();
+    assert_eq!(checked_count, 1, "{claims:?}");
+    let rollback = claims
+        .iter()
+        .find(|r| r["claim"] == "on_failure rollback")
+        .unwrap();
+    assert_eq!(rollback["observations"].as_u64().unwrap(), 0, "{rollback}");
+    assert_eq!(rollback["host"], "not observed", "{rollback}");
+    assert_eq!(rollback["proof"], "unmodeled", "{rollback}");
+
+    let guarded = r#"contract Guarded {
+        error Zero = 1
+        pub fn nonzero(n: u32) -> u32 {
+            check n > 0 else Zero
+            return n
+        }
+    }
+    test "zero fails" { assert env::fails(nonzero(0)) == env::error(Zero) }"#;
+    std::fs::write(root.join("guarded.soro"), guarded).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .args(["verify", "guarded.soro", "--cases", "4"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let report: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("target/verification/Guarded/report.json")).unwrap(),
+    )
+    .unwrap();
+    let rollback = report["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["claim"] == "on_failure rollback")
+        .unwrap();
+    assert!(rollback["observations"].as_u64().unwrap() > 0, "{rollback}");
+    assert_eq!(rollback["host"], "tested", "{rollback}");
+    assert_eq!(rollback["proof"], "host-checked", "{rollback}");
+
+    let _ = std::fs::remove_dir_all(&root);
+}
