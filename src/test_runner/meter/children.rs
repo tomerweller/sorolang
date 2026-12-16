@@ -540,6 +540,26 @@ fn higher(a: &[i64; 16], b: &[i64; 16]) -> bool {
 }
 
 #[test]
+fn graph_shadow_failure_is_not_a_contract_failure() {
+    let root = Path::new(".");
+    let (contract, _) =
+        syntax::parse_suite("contract Graph { pub fn ping() -> u32 { return 1 } }", root).unwrap();
+    let p = compile_contract(contract, 30).unwrap();
+    let bindings = BTreeMap::new();
+    for mode in [CallMode::Normal, CallMode::Try, CallMode::ExpectFail] {
+        let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+        t.paired_children = Some(&bindings);
+        t.h.enable_debug().unwrap();
+        let id = t.current.clone();
+        t.invoke(&id, None, &[], CallMode::Normal).unwrap();
+        t.h.set_shadow_budget_limits(100_000_000, 1).unwrap();
+        let error = t.invoke(&id, Some("ping"), &[], mode).unwrap_err();
+        assert!(error.contains("shadow_memory=true"), "{error}");
+        assert_eq!(t.calls.len(), 1);
+    }
+}
+
+#[test]
 fn incomplete_frame_identity_is_not_a_call() {
     let tag = symbol("fn_call").unwrap();
     let id = ScVal::Bytes(ScBytes(vec![0; 32].try_into().unwrap()));

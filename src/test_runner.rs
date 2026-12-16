@@ -453,7 +453,7 @@ impl<'a> Test<'a> {
     }
     #[cfg(test)]
     fn check_observation_budget(&self, name: &str, error: Option<&HostError>) -> Result<()> {
-        if !self.paired_meter {
+        if !self.paired_meter && self.paired_children.is_none() {
             return Ok(());
         }
         // Recording auth can propagate a shadow error, while debug-only
