@@ -190,7 +190,9 @@ have different function orders when Cargo derives crate identities from
 different checkout paths. That changes individual host costs. The builder
 uses Rust 1.95.0, locked release dependencies and a [rustc wrapper](soroswap_rustc.py)
 to fix `-C metadata` for the pair, factory and local factory interface.
-The fixed identities reproduce the SHA-256 values of the original cache
+The SDK 22.0.3 library also embeds a registry path in a panic location.
+The builder maps Cargo home to the original `/home/weller/.cargo` prefix
+at compile time for this crate only. The fixed identities reproduce the SHA-256 values of the original cache
 (`legacy`) and two independent builds (`first` and `second`). No WASM is
 rewritten. The builder verifies each lockfile, SDK version and all fifteen
 digests, including on cache hits. The three outputs in each case directory

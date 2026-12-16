@@ -84,10 +84,17 @@ def build(rows):
 def compile_contracts(source, target, rows, profile):
     env = {**os.environ, "RUSTFLAGS": "--cap-lints=warn", "RUSTC_WRAPPER": str(WRAPPER),
            "SORO_SWAP_INVENTORY": profile}
+    env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+    # Only SDK 22.0.3 embeds the Cargo registry path in this suite. Reproduce
+    # the panic location in all three original library artifacts on CI too.
+    home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
+    remap = f"--remap-path-prefix={home}=/home/weller/.cargo"
+    library_env = {**env, "CARGO_ENCODED_RUSTFLAGS": f"--cap-lints=warn\x1f{remap}"}
     for case, path, artifact in rows:
         crate = source / "contracts" / Path(path).stem
         subprocess.run(["cargo", "build", "--locked", "--release", "--target", "wasm32v1-none",
-                        "--target-dir", target], cwd=crate, env=env, check=True)
+                        "--target-dir", target], cwd=crate, check=True,
+                       env=library_env if case == "soroswap_library" else env)
         wasm = target / "wasm32v1-none/release" / f"{artifact}.wasm"
         # contractimport! uses fixed paths from the pre-wasm32v1 build.
         imports = crate / "target/wasm32-unknown-unknown/release"
