@@ -381,9 +381,24 @@ jobs:
 
       - name: Compare UltraKeccak with the pinned Nethermind release
         if: ${{ !cancelled() }}
+        shell: bash
         run: |
           python3 conformance/ultrahonk.py
-          cargo test --locked -j2 --release --lib meter::ultrahonk::nethermind -- --ignored --nocapture
+          gate=(cargo test --locked -j2 --release --lib test_runner::meter::ultrahonk::nethermind_ -- --ignored)
+          "${gate[@]}" --list > target/ultrahonk-suites.txt
+          printf 'test_runner::meter::ultrahonk::nethermind_%s: test\n' \
+            key_controls proof_controls round_limits vectors > target/ultrahonk-expected.txt
+          grep ': test$' target/ultrahonk-suites.txt | sort | diff -u target/ultrahonk-expected.txt -
+          "${gate[@]}" --nocapture --test-threads=1 | tee target/ultrahonk.log
+          grep -Fq 'test result: ok. 4 passed; 0 failed; 0 ignored;' target/ultrahonk.log
+          grep -Fq 'HONK log=28/public=0/offset=1 verify_proof ' target/ultrahonk.log
+          grep -Fq 'HONK log=28/public=128/offset=1 verify_proof ' target/ultrahonk.log
+          grep -Fq 'HONK recursive verify_proof ' target/ultrahonk.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('target/ultrahonk.log') != '' }}
+        with:
+          name: ultrahonk-costs
+          path: target/ultrahonk.log
 
   protocol-replay:
     needs: [changes]
