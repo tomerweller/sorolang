@@ -307,7 +307,6 @@ jobs:
       - run: python3 correctness/report.py
         id: correctness
       - run: cargo test --locked --release --lib amm_invocations -- --ignored
-      - run: cargo test --locked --release --lib protocol_invocations -- --ignored --nocapture
       - name: Check Reflector specs, behavior and every resource field
         env:
           SORO_STRICT_PARITY: '1'
@@ -330,6 +329,7 @@ jobs:
           path: |
             target/reflector-costs.log
             target/reference/matched/reflector_*/reference.revision
+      - run: cargo test --locked --release --lib protocol_invocations -- --ignored --nocapture
       - name: Check Stellar benchmark snapshots
         run: git diff --exit-code -- conformance/RESULTS.md conformance/benchmarks.json docs/public/soroban-examples-LICENSE.txt
       - name: Prune test binaries before cache save
