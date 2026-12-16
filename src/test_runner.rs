@@ -34,6 +34,7 @@ use crate::{
     Source,
     syntax::{self, Expr},
 };
+use sha2::{Digest, Sha256};
 use soroban_env_host::{
     AddressObject, ContractFunctionSet, Env, EnvBase, Host, HostError, Symbol, TryFromVal, Val,
     xdr::*,
@@ -73,6 +74,41 @@ fn address(id: &ContractId) -> ScVal {
 }
 fn contract(bytes: [u8; 32]) -> ContractId {
     ContractId(Hash(bytes))
+}
+fn default_deployer() -> ContractId {
+    contract([0xff; 32])
+}
+fn default_preimage() -> ContractIdPreimage {
+    ContractIdPreimage::Address(ContractIdPreimageFromAddress {
+        address: ScAddress::Contract(default_deployer()),
+        salt: Uint256([0; 32]),
+    })
+}
+fn default_contract_id(h: &Host) -> Result<ContractId> {
+    let network_id = h.with_ledger_info(|li| Ok(li.network_id)).map_err(err)?;
+    let preimage = HashIdPreimage::ContractId(HashIdPreimageContractId {
+        network_id: Hash(network_id),
+        contract_id_preimage: default_preimage(),
+    });
+    let digest: [u8; 32] = Sha256::digest(preimage.to_xdr(Limits::none()).map_err(err)?).into();
+    Ok(ContractId(Hash(digest)))
+}
+fn normalize_deploy_auth(
+    mut auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
+    code: &Hash,
+) -> Vec<(ScAddress, SorobanAuthorizedInvocation)> {
+    let deployer = ScAddress::Contract(default_deployer());
+    let preimage = default_preimage();
+    for (addr, inv) in &mut auth {
+        if *addr == deployer
+            && let SorobanAuthorizedFunction::CreateContractV2HostFn(args) = &mut inv.function
+            && args.contract_id_preimage == preimage
+            && args.executable == ContractExecutable::Wasm(code.clone())
+        {
+            args.executable = ContractExecutable::Wasm([0; 32].into());
+        }
+    }
+    auth
 }
 fn vector(v: Vec<ScVal>) -> Result<ScVal> {
     Ok(ScVal::Vec(Some(v.try_into().map_err(err)?)))
@@ -192,6 +228,7 @@ struct Test<'a> {
     current: ContractId,
     deployed: bool,
     events: Vec<ScVal>,
+    auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
     resources: Option<soroban_env_host::InvocationResources>,
 }
 impl<'a> Test<'a> {
@@ -215,21 +252,24 @@ impl<'a> Test<'a> {
         root: &'a Path,
         protocol: u32,
     ) -> Result<Self> {
+        let h = fresh()?;
+        let current = default_contract_id(&h)?;
         Ok(Self {
             paired_meter: false,
             discarded: false,
             expectation_failed: false,
             calls: vec![],
-            h: fresh()?,
+            h,
             protocol,
             root,
             wasm,
             schema,
-            current: contract([0xff; 32]),
+            current,
             vars: BTreeMap::new(),
             mocks: BTreeMap::new(),
             deployed: false,
             events: vec![],
+            auth: vec![],
             resources: None,
         })
     }
@@ -245,7 +285,7 @@ impl<'a> Test<'a> {
         id: &ContractId,
         wasm: &[u8],
         args: &[ScVal],
-    ) -> Result<std::result::Result<(), HostError>> {
+    ) -> Result<(Hash, std::result::Result<(), HostError>)> {
         let h = &self.h;
         let hash = h
             .upload_wasm(h.bytes_new_from_slice(wasm).map_err(err)?)
@@ -253,6 +293,41 @@ impl<'a> Test<'a> {
         let mut bytes = [0; 32];
         h.bytes_copy_to_slice(hash, 0.into(), &mut bytes)
             .map_err(err)?;
+        let code = Hash(bytes);
+        if *id == default_contract_id(h)? {
+            // Deploy the default target through the real CreateContractV2 host
+            // function so pre-22 and post-22 modules alike run metered creation.
+            let create = HostFunction::CreateContractV2(CreateContractArgsV2 {
+                contract_id_preimage: default_preimage(),
+                executable: ContractExecutable::Wasm(code.clone()),
+                constructor_args: args.to_vec().try_into().map_err(err)?,
+            });
+            let prev_auth = h.snapshot_auth_manager().map_err(err)?;
+            h.switch_to_recording_auth_inherited_from_snapshot(&prev_auth)
+                .map_err(err)?;
+            let upload = h.get_detailed_last_invocation_resources();
+            let outcome = h.invoke_function(create);
+            h.set_auth_manager(prev_auth).map_err(err)?;
+            self.resources = match (upload, h.get_detailed_last_invocation_resources()) {
+                (Some(previous), Some(last))
+                    if previous.invocation != last.invocation
+                        && format!("{:?}", last.invocation) == "CreateContractEntryPoint" =>
+                {
+                    h.get_last_invocation_resources()
+                }
+                _ => None,
+            };
+            let result = match outcome {
+                Ok(val) => {
+                    if val != address(id) {
+                        return Err(format!("deployed contract id mismatch: {val:?}"));
+                    }
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            };
+            return Ok((code, result));
+        }
         let key = instance_key(id);
         let entry = LedgerEntry {
             ext: LedgerEntryExt::V0,
@@ -263,7 +338,7 @@ impl<'a> Test<'a> {
                 key: ScVal::LedgerKeyContractInstance,
                 durability: ContractDataDurability::Persistent,
                 val: ScVal::ContractInstance(ScContractInstance {
-                    executable: ContractExecutable::Wasm(Hash(bytes)),
+                    executable: ContractExecutable::Wasm(code.clone()),
                     storage: None,
                 }),
             }),
@@ -279,8 +354,8 @@ impl<'a> Test<'a> {
             .map_err(err)?;
         h.add_ledger_entry(&key, &Rc::new(entry), Some(ttl))
             .map_err(err)?;
-        // Pre-22 modules skip call_n_internal. Do not charge the preceding
-        // upload to a constructor when the host never started its meter.
+        // Custom target IDs have no CreateContractV2 preimage. Pre-22 modules
+        // skip call_n_internal; do not charge the upload to a constructor.
         let upload = h.get_detailed_last_invocation_resources();
         let result = h.call_constructor_for_stored_contract_unsafe(id, args);
         self.resources = match (upload, h.get_detailed_last_invocation_resources()) {
@@ -293,12 +368,13 @@ impl<'a> Test<'a> {
             h.setup_storage_entry(key, old, soroban_env_host::storage::AccessType::ReadWrite)
                 .map_err(err)?;
         }
-        Ok(result)
+        Ok((code, result))
     }
     fn dependency(&self, name: &str) -> Result<Vec<u8>> {
         let path = self.root.join(name);
         let src = std::fs::read_to_string(&path).map_err(err)?;
-        Source::new(&src, path.parent().unwrap()).compile(self.protocol)
+        let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).map_err(err)?;
+        Ok(compile_contract(contract, self.protocol)?.wasm)
     }
     fn invoke(
         &mut self,
@@ -314,17 +390,19 @@ impl<'a> Test<'a> {
         } else {
             None
         };
-        let result = if name == "__constructor" {
-            self.install(id, self.wasm, args)?.map(|_| Val::VOID.into())
+        let (deployed_code, result) = if name == "__constructor" {
+            let (code, res) = self.install(id, self.wasm, args)?;
+            (Some(code), res.map(|_| Val::VOID.into()))
         } else {
             let h = &self.h;
             let target = object(h, id)?;
             let args = values(h, args)?;
-            if name == "__check_auth" {
+            let res = if name == "__check_auth" {
                 h.call_account_contract_check_auth(target, args)
             } else {
                 h.call(target, Symbol::try_from_val(h, &name).map_err(err)?, args)
-            }
+            };
+            (None, res)
         };
         let h = &self.h;
         if name != "__constructor" {
@@ -343,6 +421,11 @@ impl<'a> Test<'a> {
                 body.data,
             ])?);
         }
+        let auth = h.get_authenticated_authorizations().map_err(err)?;
+        self.auth = match &deployed_code {
+            Some(code) => normalize_deploy_auth(auth, code),
+            None => auth,
+        };
         if let Some(prior) = before {
             let cpu = if name == "__constructor" {
                 self.resources.as_ref().map_or(0, |r| r.instructions)
@@ -370,7 +453,7 @@ impl<'a> Test<'a> {
                     None
                 },
                 implementation: if name == "__constructor" {
-                    None
+                    deployed_code
                 } else {
                     prior.implementation
                 },
@@ -378,7 +461,7 @@ impl<'a> Test<'a> {
                 args: args.to_vec(),
                 events: self.events.clone(),
                 storage: after.storage,
-                auth: h.get_authenticated_authorizations().map_err(err)?,
+                auth: self.auth.clone(),
                 outcome: ScVal::try_from_val(
                     h,
                     &result.as_ref().copied().unwrap_or_else(|e| e.error.into()),
