@@ -115,6 +115,63 @@ fn vector_concat_preserves_order_aliases_and_element_boundaries() {
 }
 
 #[test]
+fn diagnostic_scratch_survives_nested_calls_and_tail_logs() {
+    let source = r#"
+    contract Logs {
+        fn series(n: u32) -> Vec<u32> {
+            log("input {}", n)
+            return vec(n, n + 1, n + 2)
+        }
+        pub fn report(n: u32) {
+            log("values {}", series(n))
+            log("input {}", n + 3)
+        }
+        pub fn missing() { check false else "missing" }
+    }
+    test "ordered payloads" {
+        env::debug()
+        assert env::init() == unit
+        assert report(41) == unit
+        assert env::logs() == env::vec(
+            env::vec(self, env::vec("input {}", 41)),
+            env::vec(self, env::vec("values {}", env::vec(41, 42, 43))),
+            env::vec(self, env::vec("input {}", 44)))
+        assert env::fails(missing()) == env::xdr("000000020000000100000006")
+        assert env::logs() == env::vec(env::vec(self, "missing"))
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn checked_projections_across_returns_and_effects() {
+    let source = r#"
+    contract Orders {
+        struct Order { amount: i128, minimum: i128 }
+        instance saved: i128
+        pub fn fill(order: Order, bid: Order) -> i128 {
+            if order.amount < bid.minimum { return 0i128 }
+            if order.minimum > bid.amount { return 0i128 }
+            write saved = bid.minimum
+            return order.amount - bid.minimum
+        }
+        pub fn last() -> i128 { return require saved else trap }
+    }
+    test "guards and checked values" {
+        let ask = env::map('amount', 100i128, 'minimum', 3i128)
+        assert fill(ask, env::map('amount', 8i128, 'minimum', 99i128)) == 1i128
+        assert last() == 99i128
+        assert fill(ask, env::map('amount', 8i128, 'minimum', 101i128)) == 0i128
+        assert fill(ask, env::map('amount', 2i128, 'minimum', 96i128)) == 0i128
+        assert env::fails(fill(ask, env::map('amount', 8, 'minimum', 97i128)))
+            == env::xdr("000000020000000100000006")
+        assert last() == 99i128
+        assert fill(ask, env::map('amount', 3i128, 'minimum', 100i128)) == 0i128
+        assert last() == 100i128
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
 fn required_read_uses_diagnostic_only_on_absence() {
     let source = r#"
     contract Scores {
