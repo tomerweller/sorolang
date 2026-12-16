@@ -696,6 +696,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         if let Some(info) = &e.info {
             let key = match info.kind {
                 Kind::Construct => Some(e.op.clone()),
+                Kind::Builtin(crate::ir::Op::BufferedRange) => Some("range:buffer".into()),
                 Kind::Call | Kind::TryCall if e.args.len() <= 2 => Some("call:short".into()),
                 Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
                 Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
@@ -976,7 +977,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         code.function(Function::new([]).instruction(&I::End));
     }
     module.section(&types).section(&imports).section(&functions);
-    let arena = !c.local_records.is_empty();
+    let arena = !c.local_records.is_empty() || arithmetic.contains_key("range:buffer");
     if arena || memory_bytes > 0 {
         let mut memory = MemorySection::new();
         memory.memory(MemoryType {

@@ -279,7 +279,7 @@ impl Checker<'_> {
                     (builtin(), inner.optional())
                 }
             }
-            "@fold" | "@repeat" | "@repeat_while"
+            "@fold" | "@repeat" | "@repeat_while" | "@buffered_range"
                 if a.len() == if op == "@repeat_while" { 4 } else { 3 } =>
             {
                 let vec = self.expr(&mut a[0])?;

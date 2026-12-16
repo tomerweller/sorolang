@@ -2,6 +2,8 @@
 //! test setup. Fixture profiles have no corresponding upstream artifact.
 use super::*;
 #[cfg(test)]
+mod allocation;
+#[cfg(test)]
 mod callback;
 #[cfg(test)]
 pub(super) mod children;
@@ -840,6 +842,16 @@ fn protocol_replay_wasms() {
 
 #[cfg(test)]
 fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
+    assert_call_state(case, name, i, x, y);
+    assert_eq!(
+        x.outcome, y.outcome,
+        "{case} {name} #{i} {} {:?}",
+        x.name, x.args
+    );
+}
+
+#[cfg(test)]
+fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
     assert_eq!(x.id, y.id, "{case} {name} #{i} target");
     assert_eq!(x.success, y.success);
@@ -851,11 +863,7 @@ fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
     assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
     assert_eq!(x.storage, y.storage, "{case} {name} #{i} {}", x.name);
-    assert_eq!(
-        (&x.name, &x.args, &x.outcome),
-        (&y.name, &y.args, &y.outcome),
-        "{case} {name} #{i}"
-    );
+    assert_eq!((&x.name, &x.args), (&y.name, &y.args), "{case} {name} #{i}");
 }
 
 #[cfg(test)]

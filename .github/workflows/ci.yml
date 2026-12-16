@@ -541,6 +541,17 @@ jobs:
         run: |
           python3 conformance/security.py
           python3 -m unittest discover -s conformance -p test_stock.py
+      - name: Check Stellar allocation limits, rollback and recovery
+        if: ${{ !cancelled() }}
+        run: python3 conformance/allocation.py
+      - name: Compare allocation growth and overflow costs
+        if: ${{ !cancelled() }}
+        env:
+          SORO_STRICT_PARITY: "1"
+          SORO_METER_CASE: alloc
+        run: |
+          SORO_METER_LOCAL=local::allocation_boundaries cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_LOCAL=local::capacity_growth cargo test --locked --lib paired_invocations -- --ignored --nocapture
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |

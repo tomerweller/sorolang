@@ -109,7 +109,7 @@ impl Review<'_> {
         let op = e.op.trim_start_matches('@');
         if matches!(
             info.kind,
-            Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile)
+            Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange)
         ) {
             let n = self.expr(&e.args[0], ctx);
             self.expr(&e.args[1], ctx);

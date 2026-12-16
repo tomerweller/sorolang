@@ -1,0 +1,9 @@
+test "closed form preserves checked sums" {
+    assert env::init() == unit
+    assert sum(0) == 0
+    assert sum(1) == 0
+    assert sum(2) == 1
+    assert sum(5) == 10
+    assert sum(92682) == 4294930221
+    assert env::fails(sum(92683)) == env::xdr("000000020000000100000006")
+}
