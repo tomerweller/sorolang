@@ -35,6 +35,7 @@ enum Conversion {
     Word64(char, bool),
     Signed(char),
     NativeSigned,
+    NativeUnsigned,
     StringToBytes,
     BytesToString,
     SymbolCmp,
@@ -275,6 +276,14 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Checked if matches!(info.ty.as_str(), "u128" | "u256") => {
+                if info.ty == "u128" && self.arithmetic.contains_key("u128:native") {
+                    for arg in &e.args {
+                        self.expr(arg)?;
+                    }
+                    self.push(I::I64Const(e.op.as_bytes()[0] as i64));
+                    self.ops.push(Op::Convert(Conversion::NativeUnsigned));
+                    return Ok(());
+                }
                 if info.ty == "u128" && self.pack_unsigned(e)? {
                     return Ok(());
                 }
@@ -633,6 +642,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 Kind::Construct => Some(e.op.clone()),
                 Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
                 Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
+                Kind::Checked if info.ty == "u128" => Some(format!("u128{}", e.op)),
                 Kind::Checked if info.ty == "i256" => Some("i128:wide".into()),
                 Kind::Builtin(
                     crate::ir::Op::Sqrt | crate::ir::Op::AsI256 | crate::ir::Op::NarrowI128,
@@ -680,6 +690,12 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         && (((add || sub) && !(mul || div || rem)) || (add && sub && mul && div && rem))
     {
         arithmetic.insert("i128:native".into(), 1);
+    }
+    if !["u128*", "u128/", "u128%"]
+        .iter()
+        .any(|op| arithmetic.contains_key(*op))
+    {
+        arithmetic.insert("u128:native".into(), 1);
     }
     let mut module = Module::new();
     let mut types = TypeSection::new();
@@ -757,7 +773,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             | Conversion::Word64(..)
             | Conversion::SymbolCmp => 2,
             Conversion::Product => 4,
-            Conversion::NativeSigned => 3,
+            Conversion::NativeSigned | Conversion::NativeUnsigned => 3,
             Conversion::Record(index) => c.records.values().nth(index).unwrap().len() as u32,
             Conversion::Key(n) => n,
             _ => 1,
@@ -783,6 +799,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.finish_arithmetic(&op.to_string())?;
         } else if kind == Conversion::NativeSigned {
             lower.native_signed();
+        } else if kind == Conversion::NativeUnsigned {
+            lower.native_unsigned();
         } else if matches!(kind, Conversion::StringToBytes | Conversion::BytesToString) {
             lower.copy_buffer(kind);
         } else if let Conversion::Word64(op, signed) = kind {

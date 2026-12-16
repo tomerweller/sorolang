@@ -82,6 +82,78 @@ impl Lower<'_> {
         self.seq([I::I64ExtendI32U, op, I::LocalSet(r.hi)]);
     }
 
+    fn less_unsigned(&mut self, a: Pair, b: Pair) {
+        self.seq([
+            I::LocalGet(a.hi),
+            I::LocalGet(b.hi),
+            I::I64LtU,
+            I::LocalGet(a.hi),
+            I::LocalGet(b.hi),
+            I::I64Eq,
+            I::LocalGet(a.lo),
+            I::LocalGet(b.lo),
+            I::I64LtU,
+            I::I32And,
+            I::I32Or,
+        ]);
+    }
+
+    pub(super) fn native_unsigned(&mut self) {
+        let (a, b, r) = (self.pair(), self.pair(), self.pair());
+        for (arg, p) in [(0, a), (1, b)] {
+            self.seq([
+                I::LocalGet(arg),
+                I::I64Const(255),
+                I::I64And,
+                I::I64Const(10),
+                I::I64Eq,
+                I::If(BlockType::Empty),
+                I::LocalGet(arg),
+                I::I64Const(8),
+                I::I64ShrU,
+                I::LocalSet(p.lo),
+                I::Else,
+                I::LocalGet(arg),
+            ]);
+            self.host("obj_to_u128_hi64");
+            self.seq([I::LocalSet(p.hi), I::LocalGet(arg)]);
+            self.host("obj_to_u128_lo64");
+            self.seq([I::LocalSet(p.lo), I::End]);
+        }
+        self.opcode(b'+');
+        self.push(I::If(BlockType::Empty));
+        self.combine(a, b, r, true);
+        self.less_unsigned(r, a);
+        self.trap_if();
+        self.push(I::Else);
+        self.less_unsigned(a, b);
+        // Preserve the Object/ArithDomain error from the original u256 subtraction.
+        self.seq([I::If(BlockType::Empty), I::I64Const(12), I::I64Const(268)]);
+        self.host("u256_sub");
+        self.seq([I::Drop, I::End]);
+        self.combine(a, b, r, false);
+        self.seq([
+            I::End,
+            I::LocalGet(r.hi),
+            I::LocalGet(r.lo),
+            I::I64Const(56),
+            I::I64ShrU,
+            I::I64Or,
+            I::I64Eqz,
+            I::If(BlockType::Empty),
+            I::LocalGet(r.lo),
+            I::I64Const(8),
+            I::I64Shl,
+            I::I64Const(10),
+            I::I64Or,
+            I::Return,
+            I::End,
+            I::LocalGet(r.hi),
+            I::LocalGet(r.lo),
+        ]);
+        self.host("obj_from_u128_pieces");
+    }
+
     pub(super) fn native_signed(&mut self) {
         let (a, b, r) = (self.pair(), self.pair(), self.pair());
         for (arg, p) in [(0, a), (1, b)] {
