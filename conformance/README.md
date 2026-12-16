@@ -458,9 +458,9 @@ tests. The replay checks test names, including ignored tests, and fails on
 inventory drift. Use `--update` to regenerate after adding ports and review
 the diff. The Ed25519 verifier and three multisig policies replay tests from
 `packages/accounts` through WASM clients. Policy tests retain the original
-mock frame and allow mocked authorization in the nested WASM call. Five
-weighted-policy tests use a test-only export of `calculate_weight`; the
-size comparison uses the production ABI. The spending-history entry size
+mock frame and allow mocked authorization in the nested WASM call. Four
+weighted-policy tests call the test-only `calculate_weight` export. The
+overflow test fails earlier, in the public `install` method. The spending-history entry size
 test writes directly to storage, as upstream does. The fungible votes row
 also includes the governance package's votes tests, run against a separate
 deployment of `OzVotes` so internal methods stay private on the tokens.
@@ -481,8 +481,20 @@ library's muxed-transfer behavior, cap configuration and internal accessors.
 `tests/identity.rs` exercises the production token with the Soro identity
 and compliance contracts, including partial locks and key revocation.
 The WebAuthn row combines the example's verifier tests with the accounts
-package's validator tests. The latter export the private flag, type and
-challenge checks from a disposable build.
+package's validator tests. Eight package scenarios use only `verify`,
+`canonicalize_key` or `batch_canonicalize_key` and run on the production
+pair. Thirteen others call private flag, type or challenge validators.
+
+After replay, run `python3 conformance/oz_fixtures.py` to list the SDK
+source, setup, Soro profile and method surface for each of these package
+scenarios. The report distinguishes helper calls from calls to published
+methods under different initial conditions. An empty multisig account,
+direct storage writes, package-specific authorization, and an RWA host
+without its production constructor are not equivalent to deploying the
+published contracts. Signed probe callbacks and direct `__check_auth`
+calls are listed separately. Only rows marked `production` in this report
+run without a fixture in the paired inventory.
+
 Other package-level
 tests, standalone fuzz targets and doctests are outside these inventories.
 Passing the replay does not establish ABI or

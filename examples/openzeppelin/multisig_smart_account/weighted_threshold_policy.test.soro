@@ -8,7 +8,8 @@ test "examples/multisig-smart-account/weighted-threshold-policy::test::calculate
     assert env::fails(calculate_weight(env::vec(env::vec('Delegated', env::address(4))), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(5)), env::vec('Delegated', env::address(6))), 'valid_until', unit), env::address(3))) == env::error(3210)
 }
 
-test "examples/multisig-smart-account/weighted-threshold-policy::test::calculate_weight_overflow_fails" with helper {
+// The SDK rejects the overflowing weights in install, before calculate_weight.
+test "examples/multisig-smart-account/weighted-threshold-policy::test::calculate_weight_overflow_fails" {
     env::mock_auth()
     assert env::init() == unit
     assert env::fails(install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 4294967295, env::vec('Delegated', env::address(5)), 1), 'threshold', 100), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3))) == env::error(3212)
