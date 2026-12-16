@@ -390,6 +390,30 @@ pub fn parse_suite(
     Ok((base, profiles))
 }
 
+const MAX_TYPE_DEPTH: u8 = 8;
+
+// The parser bounds recursion, but inferred types can also grow across
+// statements. In particular, tuple(x, x) doubles the expanded type of x.
+pub fn check_type_limits(ty: &str, at: usize) -> Result<()> {
+    if ty.len() > 4096 {
+        return Err((at, "expanded type exceeds 4096 bytes".into()));
+    }
+    let mut depth = 0;
+    for b in ty.bytes() {
+        match b {
+            b'<' => {
+                depth += 1;
+                if depth >= MAX_TYPE_DEPTH {
+                    return Err((at, "collection type nested too deeply".into()));
+                }
+            }
+            b'>' => depth -= 1,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 impl<'a> Parser<'a> {
     fn new(src: &'a str, import_site: Option<usize>) -> Result<Self> {
         let mut docs = BTreeMap::new();
@@ -481,7 +505,7 @@ impl<'a> Parser<'a> {
         Ok(format!("Map<{key},{value}>"))
     }
     fn item_type(&mut self, depth: u8) -> Result<String> {
-        if depth >= 8 {
+        if depth >= MAX_TYPE_DEPTH {
             return Err((self.at(), "collection type nested too deeply".into()));
         }
         let n = self.ident()?;
@@ -505,7 +529,10 @@ impl<'a> Parser<'a> {
         Ok(ty)
     }
     fn type_name(&mut self) -> Result<String> {
-        self.item_type(0)
+        let at = self.at();
+        let ty = self.item_type(0)?;
+        check_type_limits(&ty, at)?;
+        Ok(ty)
     }
     fn payload(&mut self, c: &mut Contract, owner: Option<&str>) -> Result<Vec<String>> {
         self.need("(")?;

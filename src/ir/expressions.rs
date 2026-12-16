@@ -712,6 +712,7 @@ impl Checker<'_> {
             Call | TryCall | Require => e.op = op.split_once(':').unwrap().1.into(),
             _ => {}
         }
+        check_type_limits(&t, at)?;
         e.info = Some(Info {
             kind,
             ty: t.clone(),

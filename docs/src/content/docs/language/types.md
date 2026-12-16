@@ -39,6 +39,8 @@ test "two items" { assert fee(2) == 50i128 }
 
 Use [records, tuple structs, enums and unions](/language/data/) for named types. [Collections](/language/collections/) include `Vec<T>`, `Map<K,V>`, `Tuple<A,B>` and `Option<T>`. Collection types can nest, for example `Vec<Tuple<Address,i128>>`. An option cannot wrap `Unit`, `Val` or another option because absence is encoded as void. Named records let you group more complex fields.
 
+Declared and inferred types allow up to seven nested collection layers around a value. The expanded type name, without whitespace, can occupy at most 4,096 bytes. For example, `tuple(x, x)` includes the full type of `x` twice. Use a named record to refer to a large structure by name.
+
 ## ABI boundary
 
 The compiler emits Soroban contract specifications for public functions. Records travel as maps keyed by field symbols; tuple structs use vectors, and union vectors start with a case symbol. Numeric enums use `u32`. An absent option uses the host void value.
