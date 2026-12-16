@@ -146,16 +146,28 @@ class LockedContracts(unittest.TestCase):
                         )
                 if contract == "SingleOffer":
                     self.assertEqual(
-                        sorted((row["method"], row["proof"], row["host"])
-                               for row in report["claims"]
-                               if row["claim"] == "ensures authorized(old(current.seller))"),
-                        [("updt_price", "checked", "tested"), ("withdraw", "checked", "tested")],
+                        sorted((row["method"], row["claim"], row["proof"], row["host"])
+                               for row in report["claims"] if "authorized(" in row["claim"]),
+                        [
+                            ("create", "ensures authorized(seller)", "checked", "tested"),
+                            ("trade", "ensures authorized(buyer)", "checked", "tested"),
+                            ("updt_price", "ensures authorized(old(current.seller))", "checked", "tested"),
+                            ("withdraw", "ensures authorized(old(current.seller))", "checked", "tested"),
+                        ],
                     )
                 if contract == "Swap":
-                    for principal in ("a", "b"):
-                        self.assertTrue(any(f"authorized({principal}) for" in c for c in skipped))
-                    self.assertTrue(any("auth_count() == 2" in c for c in skipped))
-                    self.assertTrue(any("event_count() == 0" in c for c in skipped))
+                    unmodeled = [
+                        "ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a)",
+                        "ensures authorized(b) for (token_b, token_a, amount_b, min_a_for_b)",
+                        "ensures auth_count() == 2",
+                        "ensures event_count() == 0",
+                    ]
+                    self.assertCountEqual(skipped, unmodeled)
+                    self.assertCountEqual(
+                        [row["claim"] for row in report["claims"]
+                         if row["method"] == "swap" and row["proof"] == "unmodeled"],
+                        unmodeled,
+                    )
                 if contract == "PausableToken":
                     invariant, = [r for r in report["claims"] if r["scope"] == "invariant"]
                     self.assertEqual(invariant["proof"], "partial")

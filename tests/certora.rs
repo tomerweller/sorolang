@@ -754,6 +754,24 @@ fn stored_principal_requires_an_address_in_pre_state() {
 
 #[test]
 #[ignore = "requires Certora Prover"]
+fn stored_permission_cannot_be_supplied_by_the_new_seller() {
+    // The replacement has permission at return. A post-state projection
+    // substituted for old(current.seller) would let this mutation pass.
+    let source = include_str!("../examples/single_offer/single_offer.soro").replace(
+        "auth offer.seller\n        write current = Offer(seller: offer.seller,",
+        "auth offer.buy_token\n        write current = Offer(seller: offer.buy_token,",
+    );
+    let bundle = soro::emit_certora(&source).unwrap();
+    let err = prove_bundle(&bundle, &ProveOptions::default()).unwrap_err();
+    assert!(
+        err.contains("__certora_method_updt_price (updt_price) failed: expected SUCCESS, got FAIL")
+            && !err.contains("__certora_reach_updt_price"),
+        "{err}"
+    );
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
 fn exchange_negative_controls() {
     let offer = include_str!("../examples/single_offer/single_offer.soro");
     let swap = include_str!("../examples/swap/swap.soro");
