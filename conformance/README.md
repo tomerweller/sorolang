@@ -494,13 +494,12 @@ without its production constructor are not equivalent to deploying the
 published contracts. Signed probe callbacks and direct `__check_auth`
 calls are listed separately. Storage seeds, explicit cross-contract calls
 and ordered mock expectations identify additional setup needed for replay.
-Only rows marked `production` in this report
-run without a fixture in the paired inventory.
+Only rows marked `production` in this report run without a fixture in the
+paired inventory.
 
-Other package-level
-tests, standalone fuzz targets and doctests are outside these inventories.
-Passing the replay does not establish ABI or
-behavioral equivalence for untested inputs.
+Other package-level tests, standalone fuzz targets and doctests are outside
+these inventories. Passing the replay does not establish ABI or behavioral
+equivalence for untested inputs.
 
 The default compiler target is protocol 30. Use `soro build FILE.soro --protocol 28`
 for the older SDK hosts used by OpenZeppelin v0.8.0, Privacy Pools and Groth16. The compiler
@@ -515,6 +514,25 @@ The build verifies the [pinned Stellar sources](upstream.py) and builds the list
 modules with the CLI optimizer and upstream lockfiles. The differential tests
 invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side
 without downloading reference contracts.
+
+### Supplemental governor token histories
+
+After the OpenZeppelin replay, run the two strict comparisons separately:
+
+```sh
+python3 conformance/oz_checkpoints.py minted
+python3 conformance/oz_checkpoints.py sparse
+```
+
+`minted` creates 1,025 checkpoints by minting on distinct ledgers. It
+queries both sides of the history, gaps and exact matches. `sparse`
+constructs the live storage footprint of a 32-step search at the test
+host's last ledger compatible with its maximum TTL. It seeds only the
+accessed keys, not billions of mints or an archive restoration. Both
+check account and supply histories, same-ledger replacement, expiration
+ledgers and rejection of current-ledger queries. Each command adds one
+`local::` test to a disposable copy of the production token suite. Its
+measurements are diagnostic and do not enter the benchmark summaries.
 
 ## What the vectors compare
 
