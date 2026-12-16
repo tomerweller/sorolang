@@ -205,11 +205,12 @@ types, so changing a physical key invalidates the lock even if a getter keeps it
 The versioned digest also binds the protocol, prover profile, policy predicate
 bodies and numeric error mappings. `--lock` runs the prover, not the host;
 `host-only` describes where evidence must be collected, not a successful test.
-Six locked baselines are checked in CI (`tests/verify_ci.py`):
+CI checks these locked baselines (`tests/verify_ci.py`):
 
 - `examples/counter/counter.spec.lock`
 - `examples/mint_lock/mint_lock.spec.lock`
 - `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lock`
+- `examples/single_offer/single_offer.spec.lock`
 - `examples/swap/swap.spec.lock`
 - `examples/tallies/tallies.spec.lock`
 - `examples/upgrade/old_contract.spec.lock`
@@ -285,5 +286,5 @@ what currently replaces it, and where formal proof coverage has an open gap:
 | `Swap.openzeppelin`, `network_exchange` | `tests/calls.rs` exercises two-token settlement on the host. | No linkage of either token to verified code, deployment binding, routing or universal balance deltas. |
 | `Swap.atomic` | `tests/calls.rs` checks rollback of both legs. | No failed-step state relation in the proof. |
 | `Swap.preserves_ready`, `repeat_ready` | No corresponding proof. | Neither deployment stability nor preservation of transfer laws across one or repeated swaps is modeled. |
-| `examples/single_offer/single_offer.spec.lean`: `withdraw` (authorization of stored `offer.seller`, non-negative withdrawal, linked `Token.transfer` balance delta) | Local host suite (`examples/single_offer/single_offer.test.soro`) and `soro audit` check seller authorization and `Token.transfer` call sites. | Cross-contract `call Token.transfer` effects and struct-typed storage reads in rules are not yet modeled in Certora 8.22.0. |
+| `examples/single_offer/single_offer.spec.lean`: `withdraw` | Successful withdrawal requires permission for the pre-state `current.seller`. The lock also checks that permission on price updates, seller permission on creation, buyer permission on trade and positive input prices on creation and update. | `withdraw` has no local sign check. The retired nonnegative amount and balance delta relied on a token law. Certora does not model `Token.transfer`; `single_offer.test.soro` checks one invocation and both resulting balances on the host. |
 | `correctness/Primitives.lean`: `roundtrip`, `canonical`, `checkedAdd`, `checkedSub`, `immediate` | Replaced directly by 5 Certora bitvector (`-smt_useBV`) rules in `tests/certora.rs` (`certora_proves_soroban_tag_primitives`). | Mathematical-integer `halves` (`(x / 2^64) * 2^64 + x % 2^64 = x`) is an algebraic identity rather than a WASM instruction check; `i128` limb reconstruction is differentially tested across 1,000,000 ABI calls (`tests/correctness.rs` `primitives`). |

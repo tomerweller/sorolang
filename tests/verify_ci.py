@@ -13,6 +13,7 @@ EXPECTED_COVERAGE = {
     "examples/counter/counter.soro": ("Counter", "partial", 5, 6),
     "examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 7),
     "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 50, 69),
+    "examples/single_offer/single_offer.soro": ("SingleOffer", "partial", 8, 6),
     "examples/swap/swap.soro": ("Swap", "partial", 4, 7),
     "examples/tallies/tallies.soro": ("Tallies", "partial", 8, 11),
     "examples/upgrade/old_contract.soro": ("Old", "partial", 6, 4),
@@ -22,6 +23,7 @@ EXPECTED_OUTCOMES = {
     "Counter": (3, 2),
     "MintLock": (3, 3),
     "PausableToken": (36, 14),
+    "SingleOffer": (4, 4),
     "Swap": (3, 1),
     "Tallies": (5, 3),
     "Old": (3, 3),
@@ -36,6 +38,7 @@ POSTCONDITIONS = {
         "approve", "balance", "burn", "burn_from", "mint", "pause", "paused",
         "total_supply", "transfer", "transfer_from", "unpause",
     ],
+    "SingleOffer": ["create", "trade", "updt_price", "withdraw"],
     "Swap": ["swap"],
     "Tallies": ["increment", "total"],
     "Old": ["__constructor", "upgrade", "version"],
@@ -141,6 +144,13 @@ class LockedContracts(unittest.TestCase):
                             "checked" if row["claim"].endswith(" else trap") else "unmodeled",
                             row,
                         )
+                if contract == "SingleOffer":
+                    self.assertEqual(
+                        sorted((row["method"], row["proof"], row["host"])
+                               for row in report["claims"]
+                               if row["claim"] == "ensures authorized(old(current.seller))"),
+                        [("updt_price", "checked", "tested"), ("withdraw", "checked", "tested")],
+                    )
                 if contract == "Swap":
                     for principal in ("a", "b"):
                         self.assertTrue(any(f"authorized({principal}) for" in c for c in skipped))

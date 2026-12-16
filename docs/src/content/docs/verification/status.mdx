@@ -19,7 +19,7 @@ The [CI workflow](https://github.com/tomerweller/sorolang/blob/main/.github/work
 
 PausableToken, the other locked contracts, and the controls run in parallel. The required `proofs` check waits for all three and checks the contract and rule counts before publishing totals. Download `contract-verification-pausable` and `contract-verification-other` from the workflow run for the individual reports.
 
-The exchange proofs have partial coverage. Swap checks both price bounds and the arithmetic of each refund. A separate rule finds a modeled return with two positive minima and positive differences. The proofs do not establish scoped authorization or actual token settlement.
+The exchange proofs have partial coverage. Swap checks both price bounds and the arithmetic of each refund. A separate rule finds a modeled return with two positive minima and positive differences. SingleOffer checks that withdrawal and price updates require permission for the seller stored before the call. The proofs do not establish scoped authorization, nonnegative withdrawal amounts or actual token settlement.
 
 The pausable token lock checks mint balance and supply increases, burn supply decreases and unchanged supply on transfer. These claims do not establish sender and recipient balance changes on every transfer, the balance decrease on every burn, or conservation across all accounts.
 

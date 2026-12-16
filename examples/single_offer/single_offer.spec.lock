@@ -1,0 +1,33 @@
+// Partial Certora verification (6/6 claims proven; 0 unmodeled).
+spec SingleOffer {
+    // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
+    standard Core_v1
+    on_failure rollback // host-only
+
+    create(seller: Address, sell_token: Address, buy_token: Address, sell_price: u32, buy_price: u32) {
+        partial // Inference did not cover the entire method.
+        ensures authorized(seller) // explicit
+        ensures (sell_price > 0) && (buy_price > 0) // explicit
+    }
+
+    get_offer() -> Offer {
+        partial // Inference did not cover the entire method.
+    }
+
+    trade(buyer: Address, buy_token_amount: i128, min_sell_token_amount: i128) {
+        partial // Inference did not cover the entire method.
+        ensures authorized(buyer) // explicit
+    }
+
+    updt_price(sell_price: u32, buy_price: u32) {
+        partial // Inference did not cover the entire method.
+        ensures authorized(old(current.seller)) // explicit
+        ensures (sell_price > 0) && (buy_price > 0) // explicit
+    }
+
+    withdraw(token: Address, amount: i128) {
+        partial // Inference did not cover the entire method.
+        ensures authorized(old(current.seller)) // explicit
+    }
+}
+// obligations: sha256:e257f24db371a93a5f20cebb0ef1b4903ff5e31ad24033be8060a0aaecbfb2b1
