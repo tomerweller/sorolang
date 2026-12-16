@@ -59,7 +59,7 @@ CASES = {
         ("account", "account/account", "AccountContract"),
         ("simple_account", "simple_account/simple_account", "SimpleAccount"),
         ("multisig_1_of_n_account/contract", "multisig_1_of_n_account/multisig_1_of_n_account", "Contract"),
-        ("deep_contract_auth", "deep_contract_auth/a", "ContractA"),
+        ("deep_contract_auth", "deep_contract_auth/deep_contract_auth", "ContractA"),
         ("cross_contract/contract_a", "cross_contract/contract_a", ""),
         ("cross_contract/contract_b", "cross_contract/contract_b", "ContractB"),
         ("workspace/contract_a", "cross_contract/contract_a", ""),
@@ -295,10 +295,7 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env):
     if case == "workspace/contract_b":
         bindings["ContractA"] = src.with_name("contract_a.wasm")
     if case == "deep_contract_auth":
-        for letter in "bc":
-            child = src.with_name(f"{letter}.soro")
-            run(ROOT / "target/debug/soro", "build", child)
-            bindings["Contract"+letter.upper()] = child.with_suffix(".wasm")
+        bindings.update(ContractB=binary, ContractC=binary)
     reference = tree / "soro/reference" / artifact
     reference.parent.mkdir(exist_ok=True)
     retained = OUT / "matched" / case / "reference.wasm"
@@ -312,16 +309,15 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env):
     run("wasm-tools", "validate", reference)
     for wasm in {binary, *bindings.values()}:
         run("wasm-tools", "validate", wasm)
-    production = list(bindings.values()) if case == "deep_contract_auth" else [binary]
-    actual = set().union(*(exports(path) for path in production))
+    actual = exports(binary)
     expected = exports(reference)
     if not expected or actual != expected:
         raise SystemExit(f"{case}: review mismatched exports: {actual ^ expected}")
-    a = sum(p.stat().st_size for p in production)
+    a = binary.stat().st_size
     b = reference.stat().st_size
     if a > b:
         raise SystemExit(f"{case}: Soro {a} > Rust {b}")
-    digests = [sha256(p.read_bytes()).hexdigest() for p in [*production, reference]]
+    digests = [sha256(p.read_bytes()).hexdigest() for p in (binary, reference)]
     print(f"SIZE {case} {a} {b}", *digests, flush=True)
     return src, bindings, reference
 

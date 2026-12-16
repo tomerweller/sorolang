@@ -1165,7 +1165,10 @@ fn compare_inventory(
                             measure(wasm, root, *protocol, case, &soro.schema, checks)
                         }
                     };
-                    let (a, b) = if let Some(upgrade) = upgrade {
+                    let (a, b) = if case == "deep_contract_auth" {
+                        children::deep_auth(root, checks, &soro.wasm, rust)
+                            .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
+                    } else if let Some(upgrade) = upgrade {
                         upgrade
                             .run(case, root, checks, soro, rust)
                             .unwrap_or_else(|e| panic!("{case} {name}: {e}"))

@@ -112,8 +112,6 @@ for key in REPOS:
             continue
         case, source, _ = line.split("\t")
         files = [Path("examples", source)]
-        if case == "deep_contract_auth":
-            files = sorted(Path("examples/deep_contract_auth").glob("?.soro"))
         if case not in sizes:
             raise SystemExit(f"Missing replay size: {case}")
         contract(case, files, repo / case, Path("target/reference/matched", case, "reference.wasm"),

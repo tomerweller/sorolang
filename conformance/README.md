@@ -64,7 +64,7 @@ See the [published comparison](https://tomerweller.com/sorolang/compare/)
 for current measurements. For size, source and CPU, take the median of
 `(Rust − Soro) / Rust` across pairs. [Rebuilds](#contract-build-times) use a separate sample and ratio.
 These are upstream cases, not unique binaries: some workspaces reuse the
-same contract. Deep authorization counts three Soro modules together.
+same contract. Deep authorization deploys one module at three addresses.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
 no matched pair. Sizes include embedded specs; documentation and event
 metadata are not identical across all pairs. Size and source include the
@@ -524,7 +524,7 @@ the original Rust clients and tests with Soro WASM registrations and imports.
 The [package adapters](adapters/) and the replay driver work in a disposable
 tree with fresh copies of the Soro sources. Existing WASMs beside examples
 are neither used nor overwritten.
-`deep_contract_auth` compares the sum of three modules with one SDK artifact.
+`deep_contract_auth` compares one module per side and registers each three times.
 For TTL restoration, a real WASM adds one code entry to the native test's
 write count. The runner checks that expectation against both WASMs.
 The pinned `other_custom_types` crate omits `mod test;`; the runner includes
