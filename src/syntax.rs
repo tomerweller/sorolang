@@ -2,6 +2,8 @@ use crate::Result;
 use soroban_env_common::xdr::{SC_SPEC_DOC_LIMIT, StringM};
 use std::collections::BTreeMap;
 mod declarations;
+mod errors;
+pub use errors::Errors;
 mod expressions;
 mod imports;
 use imports::Imports;
@@ -152,16 +154,10 @@ pub struct Contract {
     pub records: std::collections::BTreeMap<String, Vec<(String, String)>>,
     pub enums: std::collections::BTreeMap<String, Vec<String>>,
     pub schemas: std::collections::BTreeMap<String, Schema>,
-    pub errors: std::collections::BTreeMap<String, u32>,
+    pub errors: Errors,
 }
 
 impl Contract {
-    pub(crate) fn grouped_error(&self, case: &str) -> bool {
-        self.error_groups
-            .values()
-            .any(|cases| cases.iter().any(|c| c == case))
-    }
-
     fn has_type(&self, name: &str) -> bool {
         self.records.contains_key(name)
             || self.enums.contains_key(name)
@@ -182,10 +178,6 @@ impl Contract {
         self.local_records.append(&mut source.local_records);
         if self.error_groups.keys().any(|n| source.has_type(n))
             || source.error_groups.keys().any(|n| self.has_type(n))
-            || source.errors.keys().any(|case| {
-                self.errors.contains_key(case)
-                    && self.grouped_error(case) != source.grouped_error(case)
-            })
         {
             return Err((at, "error group collision".into()));
         }
@@ -222,15 +214,7 @@ impl Contract {
             }
             self.events.entry(name).or_insert(event);
         }
-        for (name, code) in take(&mut source.errors) {
-            if self.errors.get(&name) == Some(&code) {
-                continue;
-            }
-            if self.errors.values().any(|&v| v == code) || self.errors.insert(name, code).is_some()
-            {
-                return Err((at, "error collision".into()));
-            }
-        }
+        self.errors.merge(take(&mut source.errors), at)?;
         for (name, fields) in take(&mut source.records) {
             if self.enums.contains_key(&name)
                 || self.schemas.contains_key(&name)
@@ -673,7 +657,12 @@ impl<'a> Parser<'a> {
             self.pos += 1;
             Ok(msg)
         } else {
-            self.ident()
+            let name = self.ident()?;
+            if self.eat(".") {
+                Ok(format!("{name}.{}", self.ident()?))
+            } else {
+                Ok(name)
+            }
         }
     }
     fn statement(&mut self) -> Result<Stmt> {

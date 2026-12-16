@@ -454,18 +454,9 @@ impl Parser<'_> {
                         .parse::<u32>()
                         .map_err(|_| (self.at(), "expected error number".into()))?;
                     self.pos += 1;
-                    // Separate SDK enums can publish the same runtime error.
-                    // Only an identical case in another block is unambiguous.
-                    let shared =
-                        grouped && c.grouped_error(&name) && c.errors.get(&name) == Some(&code);
-                    if names.contains(&name)
-                        || (!shared
-                            && (c.errors.contains_key(&name)
-                                || c.errors.values().any(|&v| v == code)))
-                    {
+                    if !c.errors.declare(group.as_deref(), &name, code) {
                         return Err((at, "duplicate error".into()));
                     }
-                    c.errors.insert(name.clone(), code);
                     names.push(name);
                     if !grouped || self.list_end("}")? {
                         break;

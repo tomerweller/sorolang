@@ -102,7 +102,7 @@ impl Checker<'_> {
             self.effects.insert("trap:explicit".into());
             return Ok(());
         }
-        if !self.c.errors.contains_key(n) {
+        if self.c.errors.resolve(n).map_err(|msg| (at, msg))?.is_none() {
             return Err((at, format!("unknown error `{n}`")));
         }
         self.effects.insert(format!("fail:{n}"));

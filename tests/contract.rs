@@ -65,6 +65,121 @@ fn error_enums_share_codes_and_cannot_shadow_wire_types() {
 }
 
 #[test]
+fn qualified_errors_keep_distinct_host_codes_and_published_cases() {
+    use soroban_env_host::xdr::Limited;
+    let src = r#"contract Router {
+        errors LiquidityPoolRouterError {
+            /// No route.
+            PoolNotFound = 301
+        }
+        errors PoolError {
+            PoolAlreadyExists = 401,
+            /// No pool.
+            PoolNotFound = 404
+        }
+        instance pool: u32
+        pub fn route() { check false else LiquidityPoolRouterError.PoolNotFound }
+        pub fn get_pool() -> u32 { return require pool else PoolError.PoolNotFound }
+        pub fn missing() -> u32 { return fail PoolError.PoolNotFound }
+        pub fn exists() { check false else PoolAlreadyExists }
+    }
+    test "distinct SDK failures" {
+        assert env::fails(route()) == env::error(301)
+        assert env::fails(get_pool()) == env::error(404)
+        assert env::fails(missing()) == env::error(404)
+        assert env::fails(exists()) == env::error(401)
+        assert env::error(LiquidityPoolRouterError.PoolNotFound) == env::error(301)
+        assert env::error(PoolError.PoolNotFound) == env::error(404)
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+    let unknown = src.replace(
+        "env::error(PoolError.PoolNotFound)",
+        "env::error(PoolError.Missing)",
+    );
+    assert!(
+        soro::run_tests(&unknown)
+            .unwrap_err()
+            .contains("unknown error `PoolError.Missing`")
+    );
+    let wasm = soro::compile(src).unwrap();
+    let mut published = vec![];
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::CustomSection(s) = payload.unwrap()
+            && s.name() == "contractspecv0"
+        {
+            let mut data = s.data();
+            while !data.is_empty() {
+                if let ScSpecEntry::UdtErrorEnumV0(group) =
+                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap()
+                {
+                    for case in group.cases.iter() {
+                        published.push((
+                            group.name.to_string(),
+                            case.name.to_string(),
+                            case.value,
+                            case.doc.to_string(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        published,
+        [
+            (
+                "LiquidityPoolRouterError".into(),
+                "PoolNotFound".into(),
+                301,
+                "No route.".into()
+            ),
+            (
+                "PoolError".into(),
+                "PoolAlreadyExists".into(),
+                401,
+                "".into()
+            ),
+            (
+                "PoolError".into(),
+                "PoolNotFound".into(),
+                404,
+                "No pool.".into()
+            ),
+        ]
+    );
+    for bad in [
+        src.replace(
+            "else LiquidityPoolRouterError.PoolNotFound",
+            "else PoolNotFound",
+        ),
+        src.replace("else PoolError.PoolNotFound", "else PoolNotFound"),
+        src.replace("fail PoolError.PoolNotFound", "fail PoolNotFound"),
+        src.replace(
+            "env::error(PoolError.PoolNotFound)",
+            "env::error(PoolNotFound)",
+        ),
+    ] {
+        assert!(
+            soro::run_tests(&bad)
+                .unwrap_err()
+                .contains("ambiguous error")
+        );
+    }
+    for bad in [
+        "Unknown.PoolNotFound",
+        "PoolError.Unknown",
+        "LiquidityPoolRouterError.PoolAlreadyExists",
+    ] {
+        let invalid = src.replace("PoolError.PoolNotFound", bad);
+        assert!(
+            soro::compile(&invalid)
+                .unwrap_err()
+                .contains("unknown error")
+        );
+    }
+}
+
+#[test]
 fn documentation_and_event_only_types_reach_the_wasm_spec() {
     use soroban_env_host::xdr::{Limited, ScSpecEventDataFormat, ScSpecEventParamLocationV0};
     let source = r#"

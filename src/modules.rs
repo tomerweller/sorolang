@@ -70,6 +70,44 @@ fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
 
 type Methods = BTreeMap<String, BTreeMap<String, String>>;
 
+// Resolve before merging the parent's declarations. Keep policy metadata
+// and the inserted runtime check bound to the same defining enum.
+fn bind_module_errors(c: &mut Contract) {
+    fn bind(errors: &Errors, name: &mut String) {
+        if !name.contains('.')
+            && let Ok(Some((id, _))) = errors.resolve(name)
+            && !id.starts_with("Error.")
+        {
+            *name = id.into();
+        }
+    }
+    fn expression(errors: &Errors, e: &mut Expr) {
+        if let Some((op @ ("fail" | "require"), name)) = e.op.split_once(':') {
+            let mut name = name.to_owned();
+            bind(errors, &mut name);
+            e.op = format!("{op}:{name}");
+        }
+        for arg in &mut e.args {
+            expression(errors, arg);
+        }
+    }
+    for f in &mut c.functions {
+        for stmt in &mut f.body {
+            if stmt.op == "check" {
+                bind(&c.errors, &mut stmt.name);
+            }
+            for arg in &mut stmt.args {
+                expression(&c.errors, arg);
+            }
+        }
+    }
+    for (_, rule) in c.boundaries.values_mut().flatten() {
+        if let Some(guard) = rule {
+            bind(&c.errors, &mut guard.name);
+        }
+    }
+}
+
 fn resolve_calls(e: &mut Expr, modules: &Methods) -> Result<()> {
     if let Some(method) = e.op.strip_prefix('.').and_then(|s| s.strip_suffix("()")) {
         let base = &e.args[0];
@@ -128,6 +166,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         // Check in the defining scope before merging names. Parent declarations
         // must never supply an undeclared dependency or mask a bad binding.
         crate::ir::check(m.clone()).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
+        bind_module_errors(&mut m);
         c.has_auth_context |= m.has_auth_context;
         c.merge_declarations(&mut m, at)?;
         // Pure libraries need no empty policy block. Every mutating method
