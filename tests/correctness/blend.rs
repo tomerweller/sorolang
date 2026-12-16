@@ -761,6 +761,61 @@ fn pool(wasm: &[u8]) -> Vec<Step> {
     call("get_reserve", (&asset,).into_val(&e), None);
     call("get_reserve", (&other,).into_val(&e), None);
     call("get_positions", (&admin,).into_val(&e), None);
+    // Fill between two supplies. The over-cap final request must roll
+    // back the auction, token transfer and pending reserve updates.
+    StellarAssetClient::new(&e, &asset).mint(&id, &3_000_000_000);
+    call("gulp", (&asset,).into_val(&e), None);
+    call("new_auction", interest(), None);
+    e.ledger().set_sequence_number(block + 1303);
+    let mixed = |buyer: &Address, kind, seller: &Address, last| {
+        let mut list = soroban_sdk::Vec::new(&e);
+        for (request_type, address, amount) in [
+            (0, &asset, 1_000_000),
+            (kind, seller, 100),
+            (0, &asset, last),
+        ] {
+            list.push_back(Request {
+                request_type,
+                address: address.clone(),
+                amount,
+            });
+        }
+        (buyer, buyer, buyer, list).into_val(&e)
+    };
+    call(
+        "submit",
+        mixed(&admin, 8, &bstop, 1_000_000_000),
+        Some(1220),
+    );
+    call("get_auction", key(), None);
+    call("submit", mixed(&admin, 8, &bstop, 1_000_000), None);
+    call("get_reserve", (&asset,).into_val(&e), None);
+    // Repeat with liquidation and a transfer of residual debt.
+    m.c_factor = 8_000_000;
+    call("queue_set_reserve", (&asset, &m).into_val(&e), None);
+    e.ledger().set_timestamp(2_614_400);
+    call("set_reserve", (&asset,).into_val(&e), None);
+    call(
+        "submit",
+        requests(&[(2, 200_000_000), (4, 120_000_000)]),
+        None,
+    );
+    m.c_factor = 1_000_000;
+    call("queue_set_reserve", (&asset, &m).into_val(&e), None);
+    e.ledger().set_timestamp(3_219_200);
+    call("set_reserve", (&asset,).into_val(&e), None);
+    call(
+        "new_auction",
+        (0u32, &admin, &lot, &lot, 100u32).into_val(&e),
+        None,
+    );
+    StellarAssetClient::new(&e, &asset).mint(&next, &10_000_000);
+    e.ledger().set_sequence_number(block + 1704);
+    call("submit", mixed(&next, 6, &admin, 1_000_000_000), Some(1220));
+    call("get_auction", (0u32, &admin).into_val(&e), None);
+    call("submit", mixed(&next, 6, &admin, 1_000_000), None);
+    call("get_reserve", (&asset,).into_val(&e), None);
+    call("get_positions", (&bstop,).into_val(&e), None);
     log
 }
 
@@ -918,7 +973,7 @@ fn pool_setup() {
     let rust = std::fs::read("target/reference/blend_pool.wasm").unwrap();
     let soro = soro::compile(include_str!("../../examples/blend/pool.soro")).unwrap();
     check_pair(&rust, &soro);
-    compare("pool", 90, pool(&rust), pool(&soro));
+    compare("pool", 107, pool(&rust), pool(&soro));
 }
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]

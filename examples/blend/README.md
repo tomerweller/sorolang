@@ -34,7 +34,7 @@ lists the two Backstop scenarios consecutively. A higher cost in any
 field fails the test, including a write footprint on an aborted call.
 
 * Factory deploys the upstream Pool on both sides to isolate address derivation and constructor behavior.
-* Pool exercises administration, reserve configuration, lending, interest, allowance netting, flash loans, emissions, liquidations, bad debt and interest auctions. A two-asset batch revisits the first reserve, checking rollback on a rejected final request and recovery. It uses Stellar assets and test doubles for price feeds, the receiver and backstop.
+* Pool exercises administration, reserve configuration, lending, interest, allowance netting, flash loans, emissions, liquidations, bad debt and interest auctions. A two-asset batch revisits the first reserve. Other batches fill an interest or liquidation auction between two supplies. Each checks rollback on a rejected final request and recovery, including the auction and reserve balances. The tests use Stellar assets and test doubles for price feeds, the receiver and backstop.
 * Backstop exercises the withdrawal queue, donations and draws against the upstream Factory and Pool. A separate rewards trace uses a mock emitter and Comet LP with a Stellar asset for BLND.
 
 These traces do not prove equivalence for every input. In particular the tests isolate one implementation at a time, do not reproduce every upstream test, and use mocked authorization for Blend. Error metadata and documentation are not compared.

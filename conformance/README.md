@@ -92,7 +92,7 @@ large influence on the median. The result applies to these inputs.
 entries for any measured Stellar operation. Blend tests gate all 16
 [resource fields](../src/test_runner/meter/resources.rs) per invocation,
 including rejected calls and four deployments. `status.py` checks the
-ordered records against the CPU and memory traces for the 141 calls
+ordered records against the CPU and memory traces for the 158 calls
 after deployment. Run `python3 -m unittest discover -s conformance`
 for negative controls.
 

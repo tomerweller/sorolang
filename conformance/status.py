@@ -57,7 +57,7 @@ def blend():
     if set(traces) != set(labels.values()):
         raise SystemExit("Incomplete Blend measurements")
     records = []
-    for name, scenarios in {"factory": [("factory", 13)], "pool": [("pool", 90)],
+    for name, scenarios in {"factory": [("factory", 13)], "pool": [("pool", 107)],
                             "backstop": [("backstop", 20), ("rewards", 22)]}.items():
         implementations = traces[name]
         (s,), r = artifacts["blend/" + name]["sha256"]
@@ -150,7 +150,7 @@ for case in STELLAR_MODULES:
         raise SystemExit(f"{case}: benchmark and replay artifacts differ")
 operations = {f"{case}.{op}": stats["cpu"] for case, calls in stellar["operations"].items()
               for op, stats in calls.items()}
-if len(cpu) != 141 or len(operations) < 19:
+if len(cpu) != 158 or len(operations) < 19:
     raise SystemExit("Incomplete host measurements")
 native, worst = native_calls()
 metrics = {"modules": modules, "lines": counts, "cpu": cpu | operations | native}
