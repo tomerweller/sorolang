@@ -9,7 +9,14 @@ use wasm_encoder::{
 
 /// Emit a minimal module with one zero-argument function returning `value`
 /// as a Soroban `u32`. This bypasses the Soro parser and type checker.
+///
+/// The export must be a Soroban symbol (at most 32 ASCII letters, digits
+/// or underscores) outside the host-reserved `__` namespace.
 pub fn constant_contract(name: &str, value: u32) -> std::result::Result<Vec<u8>, xdr::Error> {
+    // The XDR string bound alone does not guarantee a callable symbol.
+    if !crate::syntax::valid_symbol(name) || name.starts_with("__") {
+        return Err(xdr::Error::Invalid);
+    }
     let spec = ScSpecEntry::FunctionV0(ScSpecFunctionV0 {
         doc: Default::default(),
         name: ScSymbol(name.try_into()?),

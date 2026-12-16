@@ -163,6 +163,21 @@ fn event_declarations_enforce_the_published_shape() {
 }
 
 #[test]
+fn constant_exports_must_be_callable_host_symbols() {
+    for name in ["a-b", "é", "a\0b", "__reserved", &"a".repeat(33)] {
+        assert!(soro::constant_contract(name, 42).is_err(), "{name:?}");
+    }
+    let name = "a_012345678901234567890123456789";
+    assert_eq!(name.len(), 32);
+    let host = Host::test_host_with_recording_footprint();
+    let wasm = soro::constant_contract(name, 42).unwrap();
+    let id = host.register_test_contract_wasm(&wasm);
+    let symbol = Symbol::try_from_val(&host, &name).unwrap();
+    let value = host.call(id, symbol, host.vec_new().unwrap()).unwrap();
+    assert_eq!(u32::try_from_val(&host, &value).unwrap(), 42);
+}
+
+#[test]
 fn host_executes_tagged_u32_exports() {
     for value in [42, 0, u32::MAX] {
         let wasm = soro::constant_contract("answer", value).unwrap();
