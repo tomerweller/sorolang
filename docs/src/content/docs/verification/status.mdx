@@ -12,13 +12,15 @@ import Verification from '../../../components/Verification.astro'
 Soro verifies compiled Soroban WebAssembly directly with Certora Prover 8.22.0 (`-smt_useBV`). The proofs job checks:
 
 - **Locked contracts:** six reviewed baselines (`Counter`, `MintLock`, `PausableToken`, `Swap`, `Tallies` and `Old`). `soro verify` runs local host tests, property exploration, static audit and Certora Prover rules, then compares regenerated guarantees against each `.spec.lock`.
-- **Module policies and reachability witnesses:** every policy guard (`when ... else ...`), explicit or inferred method rule and inductive invariant is compiled alongside unmodified contract code. Every method rule requires a failing reachability witness so vacuous proofs are rejected.
+- **Module policies and reachability:** a guard proof checks non-return when the guard fails. A method postcondition has a separate witness for a successful return under the model assumptions. Check the report for uncovered methods and partial invariants.
 - **Bitvector value-tagging primitives:** Certora Prover checks Soro's 32-bit value packing/unpacking, canonical tag roundtrips, checked unsigned add/sub overflow predicates and immediate `i128` to `i256` retagging over all bit patterns.
 
 The [CI workflow](https://github.com/tomerweller/sorolang/blob/main/.github/workflows/ci.yml) runs the proofs job for compiler, library, contract or `.spec.lock` changes. Its [unified verification suite](https://github.com/tomerweller/sorolang/blob/main/tests/verify_ci.py) verifies all six locked contracts (`Tallies` with `--deep --cases 12`, the other five with default settings) and checks that missing Certora tools, failed specs and changed locks produce distinct diagnostics while preserving completed host results.
 
 PausableToken, the other locked contracts, and the controls run in parallel. The required `proofs` check waits for all three and checks the contract and rule counts before publishing totals. Download `contract-verification-pausable` and `contract-verification-other` from the workflow run for the individual reports.
 
-Claims outside Certora 8.22.0's Soroban host model (such as events, scoped `require_auth_for_args`, cross-contract calls and `update_current_contract_wasm`) are reported explicitly as `unmodeled` in `report.json` and `report.html` and checked by the local Soroban host runner. See [host assumptions](/verification/host/).
+All six baselines have partial coverage. For example, the pausable token lock checks mint balance and supply increases, burn supply decreases and unchanged supply on transfer. These claims do not establish sender and recipient balance changes on every transfer, the balance decrease on every burn, or conservation across all accounts.
+
+`unmodeled` describes proof coverage. Check the separate host observation count in `report.json` or `report.html`: some claims have no automatic host check. Use dedicated tests for behavior such as cross-contract settlement. See [host assumptions](/verification/host/).
 
 Differential tests compare selected WASM executions against pinned upstream Rust contracts. The compiler mutation count requires a passing baseline, a compiling compiler edit and a failure in the targeted regression test. It excludes [contract mutations](/testing/#interpret-contract-mutations). See the [correctness evidence and reproduction steps](https://github.com/tomerweller/sorolang/tree/main/correctness).

@@ -34,9 +34,9 @@ unmodeled claims without invoking Certora Prover.
      authorization and inferred nonnegativity invariants).
    - Canonical `.spec.lock` rendering with a semantic SHA-256 obligations digest.
 2. **WASM rule compilation (`src/certora.rs`):** parses the unmodified release
-   WASM module, copies all original imports, types, memories, globals, exports,
-   data segments, custom sections and function bodies verbatim (verifying
-   section-by-section preservation), and appends exported Certora rules:
+   WASM module, adds verifier imports, relocates function references and
+   appends exported Certora rules. It compares decoded sections and original
+   instructions modulo relocation, not byte-for-byte module identity:
    - `__certora_policy_<idx>_<fn>`: assumes the policy predicate fails, invokes
      the guarded function and asserts `0` (proving the call traps or returns an error).
      For a policy that names an error (`else EnforcedPause`), this proves only
@@ -45,12 +45,13 @@ unmodeled claims without invoking Certora Prover.
      mark such lines `// non-return proven; error identity unmodeled`, reports
      list the two claims as separate rows, and only the non-return row counts
      as proven. Error identity rests on static policy lowering and host tests.
-   - `__certora_method_<fn>`: assumes valid Soroban `Val` encodings, snapshots
+   - `__certora_method_<fn>`: constrains input encodings (object tags alone
+     do not guarantee live handles or fixed-length byte contents), snapshots
      `old(...)` storage reads, calls `<fn>` and asserts every supported claim.
    - `__certora_reach_<fn>`: companion reachability witness (`assert(0)` after a
      successful return) that must report `FAIL`, preventing vacuous method rules.
-   - `__certora_inv_<idx>_<fn>`: inductive preservation step for each contract
-     invariant across every non-constructor public entry point.
+   - `__certora_inv_<idx>_<fn>`: preservation step for a supported entry point.
+     Missing entries or an unproved domain-closure condition limit coverage.
 3. **Prover execution and lock comparison (`src/certora.rs`, `src/test_runner/verification.rs`):**
    runs `java -jar certora-prover-8.22.0.jar <bundle.wasm> -smt_useBV -multiAssertCheck -t 45 -rule <rules>`
    in an isolated temporary directory, parses `Reports/output.json` and checks

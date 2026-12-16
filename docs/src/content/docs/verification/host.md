@@ -13,7 +13,7 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 
 ## Preservation of compiled WASM
 
-`soro emit-certora` relocates function indices to accommodate verification imports and verifies section-by-section preservation after appending rule harnesses. Verification rules never alter production code.
+`soro emit-certora` relocates function indices to accommodate verification imports and checks the decoded sections and original instructions after relocation. The verification artifact has different bytes from the release. This structural check does not establish equivalence between the symbolic host and a live ledger.
 
 ## What Certora 8.22.0 proves
 
@@ -23,6 +23,12 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 - **Non-vacuity:** every method rule is paired with a reachability witness (`assert(0)` after the call returns) that must report `FAIL`, ensuring the method can succeed under the rule assumptions.
 
 ## Domain bounds and unmodeled host functions
+
+For object arguments such as `Address` and `Bytes32`, the rule constrains the
+Soroban value tag. A matching tag alone does not establish that an object
+handle exists on a particular host or that a byte string has length 32.
+A witness demonstrates feasibility in the model. To demonstrate that a
+specific invocation succeeds on Soroban, run it in a host test.
 
 Every verification report (`report.json`, `report.html`) and `soro emit-certora` output records both active assumptions and any skipped claims explicitly:
 
