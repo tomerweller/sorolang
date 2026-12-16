@@ -220,12 +220,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         }));
     }
     let mut groups = c.error_groups.clone();
-    let grouped = c
-        .error_groups
-        .values()
-        .flatten()
-        .collect::<std::collections::BTreeSet<_>>();
-    for name in c.errors.keys().filter(|n| !grouped.contains(n)) {
+    for name in c.errors.keys().filter(|n| !c.grouped_error(n)) {
         groups.entry("Error".into()).or_default().push(name.clone());
     }
     for (group, names) in groups {
@@ -234,7 +229,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
             .map(|n| ScSpecUdtErrorEnumCaseV0 {
                 name: n.as_str().try_into().unwrap(),
                 value: c.errors[n],
-                doc: c.doc(&format!("error {n}")),
+                doc: c.doc(&format!("error {group}.{n}")),
             })
             .collect::<Vec<_>>();
         entries.push(ScSpecEntry::UdtErrorEnumV0(ScSpecUdtErrorEnumV0 {

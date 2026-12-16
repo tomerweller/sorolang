@@ -47,6 +47,9 @@ fn local_records_never_become_host_values() {
 fn error_enums_share_codes_and_cannot_shadow_wire_types() {
     for member in [
         "error Other = 9",
+        "error Denied = 9",
+        "errors { Other = 9 }",
+        "errors { Denied = 9, Denied = 9 }",
         "errors { Denied = 8 }",
         "errors Access { Missing = 8 }",
         "struct Access { n: u32 }",
@@ -77,6 +80,10 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
         errors AccessError {
             /// Caller lacks permission.
             Denied = 9, Blocked = 8
+        }
+        errors {
+            /// Request denied.
+            Denied = 9
         }
         /** Count changed.
          * Includes the new state. */
@@ -136,8 +143,10 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
     assert_eq!(access.cases[0].value, 9);
     assert_eq!(access.cases[1].name.as_slice(), b"Blocked");
     assert_eq!(errors.name.as_slice(), b"Error");
-    assert_eq!(errors.cases.len(), 1);
-    assert_eq!(errors.cases[0].doc.as_slice(), b"Cannot decrease.");
+    assert_eq!(errors.cases.len(), 2);
+    assert_eq!(errors.cases[0].doc.as_slice(), b"Request denied.");
+    assert_eq!(errors.cases[0].value, 9);
+    assert_eq!(errors.cases[1].doc.as_slice(), b"Cannot decrease.");
     assert_eq!(
         event.doc.as_slice(),
         b"Count changed.\nIncludes the new state."

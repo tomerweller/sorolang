@@ -378,24 +378,30 @@ impl Parser<'_> {
                 loop {
                     let doc = if grouped { self.offset() } else { doc };
                     let name = self.ident()?;
-                    if grouped {
-                        names.push(name.clone());
-                    }
                     if name == "trap" {
                         return Err((at, "reserved failure name".into()));
                     }
-                    self.document(c, doc, format!("error {name}"))?;
+                    let enum_name = group.as_deref().unwrap_or("Error");
+                    self.document(c, doc, format!("error {enum_name}.{name}"))?;
                     self.need("=")?;
                     let code = self
                         .token()
                         .parse::<u32>()
                         .map_err(|_| (self.at(), "expected error number".into()))?;
                     self.pos += 1;
-                    if c.errors.values().any(|&v| v == code)
-                        || c.errors.insert(name, code).is_some()
+                    // Separate SDK enums can publish the same runtime error.
+                    // Only an identical case in another block is unambiguous.
+                    let shared =
+                        grouped && c.grouped_error(&name) && c.errors.get(&name) == Some(&code);
+                    if names.contains(&name)
+                        || (!shared
+                            && (c.errors.contains_key(&name)
+                                || c.errors.values().any(|&v| v == code)))
                     {
                         return Err((at, "duplicate error".into()));
                     }
+                    c.errors.insert(name.clone(), code);
+                    names.push(name);
                     if !grouped || self.list_end("}")? {
                         break;
                     }

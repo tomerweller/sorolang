@@ -132,11 +132,10 @@ pub struct Contract {
 }
 
 impl Contract {
-    fn error_group(&self, case: &str) -> &str {
+    pub(crate) fn grouped_error(&self, case: &str) -> bool {
         self.error_groups
-            .iter()
-            .find(|(_, cases)| cases.iter().any(|c| c == case))
-            .map_or("Error", |(name, _)| name)
+            .values()
+            .any(|cases| cases.iter().any(|c| c == case))
     }
 
     fn has_type(&self, name: &str) -> bool {
@@ -160,7 +159,8 @@ impl Contract {
         if self.error_groups.keys().any(|n| source.has_type(n))
             || source.error_groups.keys().any(|n| self.has_type(n))
             || source.errors.keys().any(|case| {
-                self.errors.contains_key(case) && self.error_group(case) != source.error_group(case)
+                self.errors.contains_key(case)
+                    && self.grouped_error(case) != source.grouped_error(case)
             })
         {
             return Err((at, "error group collision".into()));
