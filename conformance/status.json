@@ -237,7 +237,7 @@
       4577
     ],
     "examples/multisig-smart-account/account": [
-      17462,
+      18914,
       47601
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -249,11 +249,11 @@
       7159
     ],
     "examples/multisig-smart-account/spending-limit-policy": [
-      7389,
+      8841,
       16423
     ],
     "examples/multisig-smart-account/threshold-policy": [
-      3610,
+      5062,
       13613
     ],
     "examples/multisig-smart-account/webauthn-verifier": [
@@ -261,7 +261,7 @@
       12290
     ],
     "examples/multisig-smart-account/weighted-threshold-policy": [
-      5343,
+      6795,
       16289
     ],
     "examples/nft-access-control": [
@@ -345,7 +345,7 @@
       41575
     ],
     "examples/sac-admin-generic": [
-      4695,
+      6147,
       10155
     ],
     "examples/sac-admin-wrapper": [
@@ -353,7 +353,7 @@
       18005
     ],
     "examples/timelock-controller": [
-      11499,
+      12951,
       29162
     ],
     "examples/upgradeable/lazy-v1": [
@@ -2281,11 +2281,11 @@
       389934
     ],
     "examples/multisig-smart-account/account \u00b7 batch_add_signer": [
-      965814,
+      965972,
       1298794
     ],
     "examples/multisig-smart-account/account \u00b7 get_context_rule": [
-      549793,
+      549951,
       832179
     ],
     "examples/multisig-smart-account/ed25519-verifier \u00b7 batch_canonicalize_key": [
@@ -2301,8 +2301,8 @@
       1011373
     ],
     "examples/multisig-smart-account/factory \u00b7 deploy": [
-      1755938,
-      1919928
+      1755822,
+      1919812
     ],
     "examples/multisig-smart-account/factory \u00b7 predict_address": [
       366171,
@@ -2313,43 +2313,43 @@
       406286
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 install": [
-      384161,
+      384320,
       481762
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 enforce": [
-      4882403,
+      4882562,
       4997669
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 get_spending_limit_data": [
-      298430,
+      298589,
       402333
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 set_spending_limit": [
-      404103,
+      404262,
       516235
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 uninstall": [
-      336452,
+      336611,
       452641
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 enforce": [
-      247232,
+      247391,
       426136
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 install": [
-      244527,
+      244686,
       400799
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 get_threshold": [
-      208013,
+      208172,
       358491
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 set_threshold": [
-      235870,
+      236029,
       388961
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 uninstall": [
-      232111,
+      232270,
       391720
     ],
     "examples/multisig-smart-account/webauthn-verifier \u00b7 verify": [
@@ -2357,31 +2357,31 @@
       3819529
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 enforce": [
-      327990,
+      328149,
       520560
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 install": [
-      318291,
+      318450,
       449345
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 get_threshold": [
-      240755,
+      240914,
       401430
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 get_signer_weights": [
-      247250,
+      247409,
       417084
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 set_signer_weight": [
-      359864,
+      360023,
       492240
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 set_threshold": [
-      338088,
+      338247,
       465072
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 uninstall": [
-      256553,
+      256712,
       423912
     ],
     "examples/nft-access-control \u00b7 admin_restricted_function": [
@@ -3049,7 +3049,7 @@
       550559
     ],
     "examples/sac-admin-generic \u00b7 __check_auth": [
-      1114707,
+      1114866,
       1242187
     ],
     "examples/sac-admin-wrapper \u00b7 mint": [
@@ -3061,47 +3061,47 @@
       695679
     ],
     "examples/timelock-controller \u00b7 update_delay": [
-      381837,
+      381996,
       545838
     ],
     "examples/timelock-controller \u00b7 schedule": [
-      679156,
+      679315,
       821595
     ],
     "examples/timelock-controller \u00b7 execute": [
-      546735,
+      546894,
       657781
     ],
     "examples/timelock-controller \u00b7 cancel": [
-      428399,
+      428558,
       570862
     ],
     "examples/timelock-controller \u00b7 hash_operation": [
-      357037,
+      357196,
       511129
     ],
     "examples/timelock-controller \u00b7 get_operation_state": [
-      371192,
+      371351,
       517897
     ],
     "examples/timelock-controller \u00b7 get_min_delay": [
-      328118,
+      328277,
       482191
     ],
     "examples/timelock-controller \u00b7 get_operation_ledger": [
-      355273,
+      355432,
       500457
     ],
     "examples/timelock-controller \u00b7 has_role": [
-      357801,
+      357960,
       515633
     ],
     "examples/timelock-controller \u00b7 get_admin": [
-      328827,
+      328986,
       486156
     ],
     "examples/timelock-controller \u00b7 __check_auth": [
-      793447,
+      793606,
       926107
     ],
     "examples/upgradeable/lazy-v1 \u00b7 set_score": [
@@ -3415,7 +3415,7 @@
   },
   "nativeCount": 3596,
   "summary": {
-    "modules": "58.0%",
+    "modules": "57.9%",
     "lines": "64.2%",
     "cpu": "14.4%"
   }
