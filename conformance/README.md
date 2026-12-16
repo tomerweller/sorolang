@@ -175,6 +175,15 @@ The builder caches release WASMs by source revision, tool versions, inventory an
 It supplies legacy import filenames, caps lints for old SDK macros and makes
 the Aquarius upgrade `DataKey` private to avoid a duplicate spec export.
 
+For Aquarius, the builder verifies the clean upstream checkout and the
+SHA-256 of its `Cargo.lock` on both fresh builds and cache hits. The
+[Aquarius inventory](aquarius-markers.txt) pins each of the ten release
+WASMs separately to the upstream revision and `soroban-sdk` 22.0.6.
+The builder prints the SDK checksum and each artifact digest. Investigate
+any mismatch against a clean build before updating a pin. These pins
+identify the reference binaries; they do not exempt any raw exports from
+comparison.
+
 The first test command compares function names, arguments and successful
 return types. It requires both specs to define every named type reachable
 from these signatures, including nested records and union payloads. It
