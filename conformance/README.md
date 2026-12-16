@@ -492,7 +492,9 @@ methods under different initial conditions. An empty multisig account,
 direct storage writes, package-specific authorization, and an RWA host
 without its production constructor are not equivalent to deploying the
 published contracts. Signed probe callbacks and direct `__check_auth`
-calls are listed separately. Only rows marked `production` in this report
+calls are listed separately. Storage seeds, explicit cross-contract calls
+and ordered mock expectations identify additional setup needed for replay.
+Only rows marked `production` in this report
 run without a fixture in the paired inventory.
 
 Other package-level

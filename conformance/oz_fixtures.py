@@ -84,13 +84,16 @@ def cases(tree, case, source, wasm):
             disposition = "helper"
         elif "env::auth_entries(" in body:
             disposition = "signed callback"
-            calls.add("__check_auth")
         elif "__check_auth" in calls:
             disposition = "direct auth hook"
         else:
             disposition = "different setup"
+        mocks = re.findall(r"env::mock\([^,\n]+,\s*'(\w+)'", body)
+        callback = "__check_auth" if disposition == "signed callback" else ""
         yield (name, path, setup, profile or "-", disposition,
-               ",".join(sorted(calls & published)), ",".join(sorted(extra)))
+               ",".join(sorted(calls & published)), ",".join(sorted(extra)),
+               body.count("env::store("), ",".join(sorted(indirect)), callback,
+               ",".join(mocks))
 
 
 def main():
@@ -100,7 +103,9 @@ def main():
     if not cache_matches(refs / ".stamp-oz", tool_stamp(PINS["oz"][1], CASES["oz"]), outputs):
         raise SystemExit("Expected the pinned OpenZeppelin replay artifacts and toolchain")
     out = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
-    out.writerow(["test", "SDK source", "SDK setup", "profile", "disposition", "published", "helpers"])
+    out.writerow(["test", "SDK source", "SDK setup", "profile", "disposition",
+                  "published", "helpers", "storage seeds", "invoke_at", "auth callback",
+                  "ordered mocks"])
     for (case, file, _), wasm in zip(CASES["oz"], outputs):
         source = ROOT / "examples" / (file + ".test.soro")
         if source.exists() and re.search(r'^test "[^"]+" with ', source.read_text(), re.M):
