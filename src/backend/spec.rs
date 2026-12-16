@@ -219,28 +219,25 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
             ..Default::default()
         }));
     }
-    if !c.errors.is_empty() {
-        let mut cases = c
-            .errors
+    let mut groups = c.error_groups.clone();
+    for name in c.errors.keys().filter(|n| !c.grouped_error(n)) {
+        groups.entry("Error".into()).or_default().push(name.clone());
+    }
+    for (group, names) in groups {
+        let cases = names
             .iter()
-            .map(|(n, &value)| ScSpecUdtErrorEnumCaseV0 {
+            .map(|n| ScSpecUdtErrorEnumCaseV0 {
                 name: n.as_str().try_into().unwrap(),
-                value,
-                doc: c.doc(&format!("error {n}")),
+                value: c.errors[n],
+                doc: c.doc(&format!("error {group}.{n}")),
             })
             .collect::<Vec<_>>();
-        if !c.error_order.is_empty() {
-            cases.sort_by_key(|case| {
-                c.error_order
-                    .iter()
-                    .position(|n| c.errors[n] == case.value)
-                    .unwrap_or(usize::MAX)
-            });
-        }
         entries.push(ScSpecEntry::UdtErrorEnumV0(ScSpecUdtErrorEnumV0 {
-            doc: c.doc("errors"),
-            name: "Error".try_into().unwrap(),
-            cases: cases.try_into().unwrap(),
+            doc: c.doc(&format!("errors {group}")),
+            name: group.try_into().unwrap(),
+            cases: cases
+                .try_into()
+                .map_err(|_| (0, "too many error cases".to_string()))?,
             ..Default::default()
         }));
     }
