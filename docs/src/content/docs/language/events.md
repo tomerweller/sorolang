@@ -94,6 +94,9 @@ For SDKs that encode the success type as `Void`, write `-> Unit` and
 `return unit`. Omitting the return type with `throws` publishes the older
 empty-tuple encoding. Both return the same value at runtime. Account
 `__check_auth` methods also support these fallible signatures.
+For a fallible constructor, `init(owner: Address) throws host::Error`
+publishes a `Result` with a `Void` success type. Constructors cannot return
+a value. A named error group is checked just as it is on public methods.
 
 ```soro
 contract Registry {
