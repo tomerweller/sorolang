@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+// Gemini + Shplonk + KZG, Nethermind 0.1.1. See ../ultrahonk.LICENSE.
+local struct Batch { rho: u256, power: u256, evaluation: u256, weights: Vec<u256>, plain: u256, shifted: u256 }
+view fn batch_eval(s: Batch, x: u256, i: u32) -> Batch {
+    let w = bn_fr_mul(s.power, if i < 35 { s.plain } else { s.shifted })
+    // The five shifted entities share the commitments for wires 27..31.
+    let weights = if i < 35 { push(s.weights, w) } else {
+        vec_set(s.weights, i - 8, bn_fr_add(get(s.weights, i - 8), w))
+    }
+    return Batch(power: bn_fr_mul(s.power, s.rho), evaluation: bn_fr_add(s.evaluation, bn_fr_mul(s.power, x)), weights: weights, ..s)
+}
+view fn square_power(v: Vec<u256>, i: u32) -> Vec<u256> {
+    let x = get(v, i)
+    return push(v, bn_fr_mul(x, x))
+}
+local struct Gemini { powers: Vec<u256>, u: Vec<u256>, gem: Vec<u256>, positive: Vec<u256>, current: u256, valid: bool }
+view fn unfold(s: Gemini, i: u32) -> Gemini {
+    let j = len(s.u) - 1 - i
+    let r = get(s.powers, j)
+    let u = get(s.u, j)
+    let t = bn_fr_mul(r, bn_fr_sub(1u256, u))
+    let den = bn_fr_add(t, u)
+    let num = bn_fr_sub(bn_fr_mul(r, bn_fr_add(s.current, s.current)), bn_fr_mul(get(s.gem, j), bn_fr_sub(t, u)))
+    let x = if den == 0u256 { 0u256 } else { bn_fr_mul(num, bn_fr_inv(den)) }
+    return Gemini(positive: push(s.positive, x), current: x, valid: s.valid && den != 0u256, ..s)
+}
+local struct Claims { powers: Vec<u256>, gem: Vec<u256>, positive: Vec<u256>, nu: u256, z: u256, power: u256, weights: Vec<u256>, total: u256, valid: bool }
+view fn claim(s: Claims, i: u32) -> Claims {
+    let r = get(s.powers, i)
+    let pos = bn_fr_sub(s.z, r)
+    let neg = bn_fr_add(s.z, r)
+    let next = bn_fr_mul(s.power, s.nu)
+    let a = if pos == 0u256 { 0u256 } else { bn_fr_mul(s.power, bn_fr_inv(pos)) }
+    let b = if neg == 0u256 { 0u256 } else { bn_fr_mul(next, bn_fr_inv(neg)) }
+    let plus = get(s.positive, len(s.positive) - 1 - i)
+    let contribution = bn_fr_add(bn_fr_mul(plus, a), bn_fr_mul(get(s.gem, i), b))
+    let weights = if i == 0 { s.weights } else { push(s.weights, bn_fr_sub(0u256, bn_fr_add(a, b))) }
+    return Claims(power: bn_fr_mul(next, s.nu), weights: weights, total: bn_fr_add(s.total, contribution),
+        valid: s.valid && pos != 0u256 && neg != 0u256, ..s)
+}
+local struct Msm { points: Vec<Bytes64>, weights: Vec<u256>, source: Vec<Bytes64> }
+view fn term(s: Msm, w: u256, i: u32) -> Msm {
+    return if w == 0u256 { s } else { Msm(points: push(s.points, get(s.source, i)), weights: push(s.weights, w), ..s) }
+}
+view fn kzg(keys: Vec<Bytes64>, ps: Vec<Bytes64>, c: Claims) -> bool {
+    let wires = vec(get(ps, 0), get(ps, 1), get(ps, 2), get(ps, 5), get(ps, 7), get(ps, 6), get(ps, 3), get(ps, 4))
+    let source = concat(concat(keys, wires), slice(ps, 8, 35))
+    let generator = fixed::<Bytes64>(concat(to_be(1u256), to_be(2u256)))
+    let q = get(ps, 36)
+    let s = fold(c.weights, Msm(points: vec(get(ps, 35)), weights: vec(1u256), source: source), term)
+    let points = push(push(s.points, generator), q)
+    let weights = push(push(s.weights, c.total), c.z)
+    return bn_pairing(vec(bn_g1_msm(points, weights), g1_neg(q)), vec(rhs_g2(), lhs_g2()))
+}
+view fn reduce_claims(keys: Vec<Bytes64>, ps: Vec<Bytes64>, ev: Vec<u256>, gem: Vec<u256>, u: Vec<u256>, rho: u256, r: u256, nu: u256, z: u256) -> bool {
+    let pos = bn_fr_inv(bn_fr_sub(z, r))
+    let neg = bn_fr_mul(nu, bn_fr_inv(bn_fr_add(z, r)))
+    let plain = bn_fr_sub(0u256, bn_fr_add(pos, neg))
+    let shifted = bn_fr_mul(bn_fr_inv(r), bn_fr_sub(neg, pos))
+    let batch = fold(ev, Batch(rho: rho, power: 1u256, evaluation: 0u256, weights: empty_vec::<u256>(), plain: plain, shifted: shifted), batch_eval)
+    let powers = repeat(len(u) - 1, vec(r), square_power)
+    let g = repeat(len(u), Gemini(powers: powers, u: u, gem: gem, positive: empty_vec::<u256>(), current: batch.evaluation, valid: true), unfold)
+    let c = repeat(len(u), Claims(powers: powers, gem: gem, positive: g.positive, nu: nu, z: z, power: 1u256, weights: batch.weights, total: 0u256, valid: g.valid), claim)
+    return if c.valid { kzg(keys, ps, c) } else { false }
+}
+view fn opening(keys: Vec<Bytes64>, ps: Vec<Bytes64>, ev: Vec<u256>, gem: Vec<u256>, u: Vec<u256>, proof: Bytes, prev: u256) -> bool {
+    let rho = absorb(prev, proof, 8704, 9984)
+    let challenge = absorb(rho, proof, 9984, 13440)
+    let r = low(challenge)
+    let nu = absorb(challenge, proof, 13440, 14336)
+    let z = low(absorb(nu, proof, 14336, 14464))
+    return if r == 0u256 || z == r || bn_fr_add(z, r) == 0u256 { false } else {
+        reduce_claims(keys, ps, ev, gem, u, low(rho), r, low(nu), z)
+    }
+}
