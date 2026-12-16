@@ -398,6 +398,9 @@ fn protocol_invocations() {
 }
 
 #[cfg(test)]
+mod abi;
+
+#[cfg(test)]
 fn wasm_protocol(wasm: &[u8]) -> Result<u32> {
     let mut protocol = None;
     for payload in wasmparser::Parser::new(0).parse_all(wasm) {
@@ -416,60 +419,6 @@ fn wasm_protocol(wasm: &[u8]) -> Result<u32> {
         }
     }
     protocol.ok_or_else(|| "missing contractenvmetav0".into())
-}
-
-#[cfg(test)]
-fn spec_entries(wasm: &[u8], label: &str, gaps: &mut Vec<String>) -> Vec<ScSpecEntry> {
-    let mut entries = vec![];
-    let mut exports = vec![];
-    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
-        let payload = payload.unwrap();
-        if let wasmparser::Payload::ExportSection(section) = &payload {
-            for export in section.clone() {
-                let export = export.unwrap();
-                if export.kind == wasmparser::ExternalKind::Func {
-                    exports.push(export.name.as_bytes());
-                }
-            }
-        }
-        if let wasmparser::Payload::CustomSection(section) = payload
-            && section.name() == "contractspecv0"
-        {
-            let mut data = section.data();
-            while !data.is_empty() {
-                entries.push(
-                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap(),
-                );
-            }
-        }
-    }
-    if entries.is_empty() {
-        gaps.push(format!("{label}: empty contract spec"));
-    }
-    let mut functions = entries
-        .iter()
-        .filter_map(|entry| match entry {
-            ScSpecEntry::FunctionV0(f) => Some(f.name.0.as_slice()),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    functions.sort();
-    exports.sort();
-    if exports != functions {
-        let names = |names: Vec<&[u8]>| {
-            names
-                .into_iter()
-                .map(|n| String::from_utf8_lossy(n).into_owned())
-                .collect::<Vec<_>>()
-        };
-        gaps.push(format!(
-            "{label}: exports disagree with contract spec: {:?} vs {:?}",
-            names(exports),
-            names(functions)
-        ));
-    }
-    entries.sort();
-    entries
 }
 
 #[cfg(test)]
@@ -647,14 +596,16 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                 }
             };
             let case_idx = prepared.len();
+            let hash = abi::sha256(&rust);
+            println!("REFERENCE {case} sha256={hash}");
             if strict {
                 if protocol == reference_protocol && wasm_protocol(&soro.wasm) != Ok(protocol) {
                     gaps.push(format!("{case}: protocol mismatch"));
                 }
-                let a = spec_entries(&soro.wasm, &format!("{case} Soro"), &mut gaps);
-                let b = spec_entries(&rust, &format!("{case} reference"), &mut gaps);
-                if a != b {
-                    gaps.push(format!("{case}: contract spec mismatch"));
+                if let Err(message) =
+                    abi::check(case, &soro, &rust, &hash, path.parent().unwrap(), protocol)
+                {
+                    gaps.push(format!("{case}: {message}"));
                 }
             }
             let prefix = format!("{case}::");
