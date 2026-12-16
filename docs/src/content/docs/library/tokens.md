@@ -36,6 +36,16 @@ These interfaces add no entry points or storage.
 ```soro api=stellar/sac_admin
 ```
 
+## Swap settlement
+
+Both swap examples import `stellar/token` and share this private function.
+After checking prices and requesting both authorizations, each contract
+calls `settle` once per asset. It collects the seller's offer, pays the
+buyer the amount due and returns the remainder to the seller.
+
+```soro api=exchange/settle
+```
+
 ## Fungible
 
 `"soro/fungible"()` initializes the administrator and credits the initial supply. It uses seven decimals, the name “Soro Dollar” and symbol `SRD`. The owner authorizes minting. Transfers authorize the sender; delegated transfers and burns use the spender's allowance. An allowance is valid through its expiration ledger.

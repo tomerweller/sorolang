@@ -3,6 +3,7 @@
 //! can otherwise obscure a regression in the parent.
 use super::*;
 mod peak;
+mod sibling;
 
 pub(in crate::test_runner) struct Nested {
     depth: usize,
@@ -194,6 +195,10 @@ struct Pair {
 
 impl Pair {
     fn load(case: &str, path: &Path, gaps: &mut Vec<String>) -> Result<Self> {
+        Self::load_as(case, case, path, gaps)
+    }
+
+    fn load_as(case: &str, role: &str, path: &Path, gaps: &mut Vec<String>) -> Result<Self> {
         let sdk = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
             .map_err(err)?;
         let protocol = wasm_protocol(&sdk)?;
@@ -206,12 +211,12 @@ impl Pair {
         if left == right || wasm_protocol(&program.wasm)? != protocol {
             return Err(format!("invalid implementation pair: {case}"));
         }
-        println!("ROLE {case} protocol={protocol} {left} {right}");
+        println!("ROLE {role} protocol={protocol} {left} {right}");
         if let Err(e) = abi::check(case, &program, &sdk, &abi::sha256(&sdk), root, protocol) {
-            gaps.push(format!("{case}: {e}"));
+            gaps.push(format!("{role}: {e}"));
         }
         Ok(Self {
-            case: case.into(),
+            case: role.into(),
             program,
             sdk,
             left,
@@ -686,68 +691,13 @@ fn paired_child_roles() {
                 {
                     continue;
                 }
-                let mut a = graph
+                let a = graph
                     .run(root, &test.checks, false)
                     .unwrap_or_else(|e| panic!("{name} Soro: {e}"));
-                let mut b = graph
+                let b = graph
                     .run(root, &test.checks, true)
                     .unwrap_or_else(|e| panic!("{name} SDK: {e}"));
-                assert_eq!(a.mocks, b.mocks, "{name}");
-                assert_eq!(a.calls.len(), b.calls.len(), "{name}");
-                for (i, (x, y)) in a.calls.iter_mut().zip(&mut b.calls).enumerate() {
-                    let role = graph
-                        .normalize(x, false, &a.mocks)
-                        .unwrap_or_else(|e| panic!("{name} #{i}: {e}"));
-                    assert_eq!(
-                        graph.normalize(y, true, &b.mocks).unwrap(),
-                        role,
-                        "{name} #{i}"
-                    );
-                    assert_effects(&role, name, i, x, y);
-                    assert_eq!(x.nested.len(), y.nested.len(), "{name} #{i} nested count");
-                    for (j, (l, r)) in x.nested.iter().zip(&y.nested).enumerate() {
-                        assert_eq!(
-                            (&l.identity, l.depth, &l.caller, l.failed),
-                            (&r.identity, r.depth, &r.caller, r.failed),
-                            "{name} #{i}.{j}"
-                        );
-                        let child = graph.nested_role(&role, x, l, &a.mocks).unwrap();
-                        let left = l.data.to_xdr(Limits::none()).unwrap();
-                        let right = r.data.to_xdr(Limits::none()).unwrap();
-                        assert_eq!(left, right, "{name} #{i}.{j} nested fn_call data");
-                        let row = format!(
-                            "NESTED {child} {name} #{i}.{j} depth={} {:?} args={} {:?} {:?}",
-                            l.depth,
-                            l.identity,
-                            abi::sha256(&left),
-                            l.counters,
-                            r.counters
-                        );
-                        println!("{row}");
-                        if higher(&l.counters, &r.counters) {
-                            gaps.push(row);
-                        }
-                    }
-                    let host = role == "stellar-asset";
-                    if !host {
-                        assert_ne!(
-                            x.implementation, y.implementation,
-                            "{name} #{i}: not a distinct role"
-                        );
-                        total += 1;
-                    }
-                    let kind = if host { "HOST" } else { "CHILD" };
-                    let a = costs(x.resources.as_ref().expect("unmetered graph call"));
-                    let b = costs(y.resources.as_ref().expect("unmetered graph call"));
-                    let row = format!(
-                        "{kind} {role} {name} #{i} {} {} {} {a:?} {b:?}",
-                        x.name, a[0], b[0]
-                    );
-                    println!("{row}");
-                    if higher(&a, &b) {
-                        gaps.push(row);
-                    }
-                }
+                total += compare_graph(&graph, name, a, b, &mut gaps);
             }
             assert!(total > start, "{case}: no measured calls");
         }
@@ -755,4 +705,71 @@ fn paired_child_roles() {
     println!("Measured {total} graph calls");
     assert!(total > 0);
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+}
+
+fn compare_graph(
+    graph: &Graph,
+    name: &str,
+    mut a: Trace,
+    mut b: Trace,
+    gaps: &mut Vec<String>,
+) -> usize {
+    let mut total = 0;
+    assert_eq!(a.mocks, b.mocks, "{name}");
+    assert_eq!(a.calls.len(), b.calls.len(), "{name}");
+    for (i, (x, y)) in a.calls.iter_mut().zip(&mut b.calls).enumerate() {
+        let role = graph
+            .normalize(x, false, &a.mocks)
+            .unwrap_or_else(|e| panic!("{name} #{i}: {e}"));
+        assert_eq!(
+            graph.normalize(y, true, &b.mocks).unwrap(),
+            role,
+            "{name} #{i}"
+        );
+        assert_effects(&role, name, i, x, y);
+        assert_eq!(x.nested.len(), y.nested.len(), "{name} #{i} nested count");
+        for (j, (l, r)) in x.nested.iter().zip(&y.nested).enumerate() {
+            assert_eq!(
+                (&l.identity, l.depth, &l.caller, l.failed),
+                (&r.identity, r.depth, &r.caller, r.failed),
+                "{name} #{i}.{j}"
+            );
+            let child = graph.nested_role(&role, x, l, &a.mocks).unwrap();
+            let left = l.data.to_xdr(Limits::none()).unwrap();
+            let right = r.data.to_xdr(Limits::none()).unwrap();
+            assert_eq!(left, right, "{name} #{i}.{j} nested fn_call data");
+            let row = format!(
+                "NESTED {child} {name} #{i}.{j} depth={} {:?} args={} {:?} {:?}",
+                l.depth,
+                l.identity,
+                abi::sha256(&left),
+                l.counters,
+                r.counters
+            );
+            println!("{row}");
+            if higher(&l.counters, &r.counters) {
+                gaps.push(row);
+            }
+        }
+        let host = role == "stellar-asset";
+        if !host {
+            assert_ne!(
+                x.implementation, y.implementation,
+                "{name} #{i}: not a distinct role"
+            );
+            total += 1;
+        }
+        let kind = if host { "HOST" } else { "CHILD" };
+        let a = costs(x.resources.as_ref().expect("unmetered graph call"));
+        let b = costs(y.resources.as_ref().expect("unmetered graph call"));
+        let row = format!(
+            "{kind} {role} {name} #{i} {} {} {} {a:?} {b:?}",
+            x.name, a[0], b[0]
+        );
+        println!("{row}");
+        if higher(&a, &b) {
+            gaps.push(row);
+        }
+    }
+    total
 }

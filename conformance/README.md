@@ -50,7 +50,10 @@ equivalent semantics. We retain calls to shared methods in the CPU comparison.
 
 Source counts cover the inventory's `.soro` file and the corresponding
 crate's Rust `src` files, excluding separate tests, comments, blank lines
-and imported libraries on both sides. OpenZeppelin contracts use
+and imported libraries on both sides. Swap's private settlement implementation
+in `packages/exchange/settle.soro` counts once alongside its entry file.
+The comparison page displays both files. The timed and measured `atomic_swap`
+entry remains `examples/swap/swap.soro`. OpenZeppelin contracts use
 [source extensions](../packages/openzeppelin/) for shared implementations.
 
 **CPU:** Each invocation, including expected failures, counts once.
@@ -124,6 +127,18 @@ constructors are checked separately from live WASM roles. Nested memory is
 the increase in the host's invocation-wide peak: an earlier sibling can
 mask allocations. The `sibling_peak_control` test demonstrates this; every
 reported increase is still gated. Do not sum nested and enclosing costs.
+
+Run the SDK-compatible Swap separately with the pinned Stellar references:
+
+```sh
+cargo test --locked -j2 --lib paired_sdk_sibling -- --ignored --nocapture --test-threads=1
+```
+
+This checks the imported Swap success and three price traps, then explicitly
+binds `sdk_swap.soro` to the imported deployment path for both multiswap
+workloads. `sdk_swap` identifies this implementation in the trace. Each
+workload must execute two fills against the expected child on both hosts.
+The ordinary graph, benchmark and proof still use numbered `swap.soro`.
 
 The split B/C contracts in `deep_contract_auth` have no independent upstream
 artifacts. The shared probe and approving-account fixtures likewise provide

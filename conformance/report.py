@@ -9,7 +9,7 @@ import sys
 
 from upstream import ROOT as project, PINS, STELLAR_MODULES, source_tree, source_size, rust_sources
 from build_times import CASES, SNAPSHOT, check_pair, summarize
-from measurements import stellar_measurements
+from measurements import soro_sources, stellar_measurements
 
 src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
 os.chdir(project)
@@ -91,12 +91,12 @@ for case in sorted(scenarios):
     }.get(case,[case])
     rust = sorted((p for d in upstream for p in rust_sources(src / d)),
                   key=lambda p: (p.name != "lib.rs", p.name))
-    soro = [project / "examples" / examples[Path(d).name] for d in upstream]
+    soro = soro_sources([project / "examples" / examples[Path(d).name] for d in upstream])
     a,b = source_size(soro),source_size(rust)
     data["lines"][case] = [a[0], b[0]]
     if case in {"increment", "atomic_swap", "token", "liquidity_pool", "timelock"}:
         data["examples"][case] = {
-            "soro": str(examples[case]),
+            "soro": [str(path.relative_to(project)) for path in soro],
             "rust": {path.name: path.read_text() for path in rust},
         }
     line_delta.append(1-a[0]/b[0])

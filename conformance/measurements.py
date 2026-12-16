@@ -1,4 +1,14 @@
-"""Per-operation gates for the comparison reports."""
+"""Shared source accounting and per-operation gates for the comparison reports."""
+
+
+def soro_sources(entries):
+    """Include private implementation files once per measurement."""
+    sources = {}
+    for entry in entries:
+        sources[entry] = None
+        if entry.parent.parts[-2:] == ("examples", "swap") and entry.name in {"swap.soro", "sdk_swap.soro"}:
+            sources[entry.parents[2] / "packages/exchange/settle.soro"] = None
+    return list(sources)
 
 
 def check_costs(label, metrics):

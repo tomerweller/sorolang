@@ -14,6 +14,10 @@ const upstream = `https://github.com/stellar/soroban-examples/tree/${revision}`;
 <Tabs>
   {selections.map(([key, operation]) => {
     const sample = examples[key];
+    const soro = sample.soro.map(file => {
+      const code = readFileSync(`../${file}`, 'utf8');
+      return sample.soro.length === 1 ? code : `// ${file}\n${code}`;
+    }).join('\n');
     const rust = Object.entries(sample.rust).map(([file, code]) =>
       Object.keys(sample.rust).length === 1 ? code : `// ${file}\n${code}`
     ).join('\n');
@@ -31,7 +35,7 @@ const upstream = `https://github.com/stellar/soroban-examples/tree/${revision}`;
           </section>
           <section>
             <header><b>Soro</b><span>{lines[key][0]} lines</span></header>
-            <Code code={readFileSync(`../examples/${sample.soro}`, 'utf8').trimEnd()} lang="soro" wrap />
+            <Code code={soro.trimEnd()} lang="soro" wrap />
           </section>
         </div>
         <p>Execution: <code>{operation === 'last' ? 'increment' : operation}</code> · <a href={`${upstream}/${key}/src`}>Original Rust source ↗</a></p>

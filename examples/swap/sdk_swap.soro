@@ -1,0 +1,16 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/atomic_swap
+contract AtomicSwap {
+    use "stellar/token"
+
+    pub fn swap(a: Address, b: Address, token_a: Address, token_b: Address,
+                amount_a: i128, min_b_for_a: i128, amount_b: i128, min_a_for_b: i128) {
+        check amount_b >= min_b_for_a else trap
+        check amount_a >= min_a_for_b else trap
+        auth a for (token_a, token_b, amount_a, min_b_for_a)
+        auth b for (token_b, token_a, amount_b, min_a_for_b)
+        settle(token_a, a, b, amount_a, min_a_for_b)
+        settle(token_b, b, a, amount_b, min_b_for_a)
+    }
+
+    use "exchange/settle"
+}
