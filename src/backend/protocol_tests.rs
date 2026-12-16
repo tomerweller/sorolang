@@ -34,6 +34,71 @@ fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
 }
 
 #[test]
+fn adjacent_extension_reuses_only_the_same_local_key() {
+    for (read, extend, expected) in [
+        ("require rows[i,j] else Missing", "extend rows[i,j]", 1),
+        ("optional(rows[i,j])", "extend rows[i,j]", 1),
+        ("optional(rows[i,j])", "extend rows[j,i]", 2),
+        ("optional(rows[i,j])", "extend other[i,j]", 2),
+        ("optional(rows[i,j])", "let k = i; extend rows[i,j]", 2),
+        (
+            "optional(rows[i,j])",
+            "if i == j { extend rows[i,j](threshold: 500, to: 900) }; extend rows[i,j]",
+            3,
+        ),
+        (
+            "if i == j { optional(rows[i,j]) } else { optional(rows[j,i]) }",
+            "extend rows[i,j]",
+            3,
+        ),
+        (
+            "optional(rows[i,ledger_sequence])",
+            "extend rows[i,ledger_sequence]",
+            2,
+        ),
+        ("read_or(rows[i,j], 0)", "extend rows[i,j]", 2),
+    ] {
+        let src = format!(
+            "contract C {{
+            error Missing = 1
+            persistent rows[u32,u32]: u32 key 'DelegateCheckpoint'
+            persistent other[u32,u32]: u32 key 'DifferentCheckpoint'
+            pub fn renew(i: u32, j: u32) {{
+                let result = {read}
+                {extend}(threshold: 500, to: 900)
+            }}
+        }}"
+        );
+        let wasm = compile(&src, 30).unwrap();
+        let names = imports(&wasm, 30);
+        let mut calls = vec![];
+        for payload in Parser::new(0).parse_all(&wasm) {
+            if let Payload::CodeSectionEntry(body) = payload.unwrap() {
+                for op in body.get_operators_reader().unwrap() {
+                    if let wasmparser::Operator::Call { function_index } = op.unwrap() {
+                        // The only internal call in this fixture builds a vector key.
+                        calls.push(names.get(function_index as usize).copied().unwrap_or("key"));
+                    }
+                }
+                break;
+            }
+        }
+        let count = |name| calls.iter().filter(|&&n| n == name).count();
+        assert_eq!(count("symbol_new_from_linear_memory"), expected, "{src}");
+        assert_eq!(count("key"), expected, "{src}");
+        assert_eq!(
+            count("has_contract_data"),
+            1 + usize::from(read.starts_with("if"))
+        );
+        assert_eq!(count("get_contract_data"), count("has_contract_data"));
+        assert_eq!(
+            count("extend_contract_data_ttl"),
+            extend.matches("extend").count()
+        );
+    }
+}
+
+#[test]
 fn soroswap_replay_uses_the_pinned_host_interface() {
     for (file, legacy, modern, boundary) in [
         (
