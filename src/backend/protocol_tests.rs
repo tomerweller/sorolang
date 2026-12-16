@@ -66,6 +66,53 @@ fn soroswap_replay_uses_the_pinned_host_interface() {
 }
 
 #[test]
+fn additive_i128_preserves_checked_results_without_wide_imports() {
+    let values = [
+        i128::MIN,
+        -(1 << 64),
+        -(1 << 55) - 1,
+        -(1 << 55),
+        -1,
+        0,
+        1,
+        (1 << 55) - 1,
+        1 << 55,
+        (1 << 64) - 1,
+        1 << 64,
+        i128::MAX,
+    ];
+    let add = "pub fn add(a:i128,b:i128)->i128 { return a+b }";
+    let sub = "pub fn sub(a:i128,b:i128)->i128 { return a-b }";
+    for src in [add.to_owned(), sub.to_owned(), format!("{add} {sub}")] {
+        for protocol in [20, 28, 30] {
+            let wasm = compile(&format!("contract C {{ {src} }}"), protocol).unwrap();
+            assert!(!imports(&wasm, protocol).iter().any(|s| s.contains("i256")));
+            let h = Host::test_host_with_recording_footprint();
+            let id = h.register_test_contract_wasm(&wasm);
+            for name in ["add", "sub"].into_iter().filter(|name| src.contains(name)) {
+                let method = Symbol::try_from_val(&h, &name).unwrap();
+                for x in values {
+                    for y in values {
+                        let args = [x, y].map(|n| Val::try_from_val(&h, &n).unwrap());
+                        let result = h.call(id, method, h.vec_new_from_slice(&args).unwrap());
+                        let expected = if name == "add" {
+                            x.checked_add(y)
+                        } else {
+                            x.checked_sub(y)
+                        };
+                        assert_eq!(
+                            result.ok().map(|v| i128::try_from_val(&h, &v).unwrap()),
+                            expected,
+                            "{protocol} {name}({x},{y})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn bn_rounds_match_canonical_xdr() {
     use soroban_env_host::xdr::{Limits, WriteXdr};
     let src = "contract C { pub fn rounds() -> Vec<Val> { return bn_rounds4() } }";

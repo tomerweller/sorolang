@@ -675,13 +675,13 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             }
         }
     }
-    // The shared helper implements all five operators. Amortize it only
-    // when every operation is used and no other signed wide path remains.
+    // Add/sub alone need only carry, borrow and overflow checks. Only pay
+    // for the full multiply/divide helper when all five operators use it.
+    let [add, sub, mul, div, rem] =
+        ["i128+", "i128-", "i128*", "i128/", "i128%"].map(|op| arithmetic.contains_key(op));
     if !arithmetic.contains_key("i128:wide")
         && !arithmetic.contains_key("product")
-        && ["i128+", "i128-", "i128*", "i128/", "i128%"]
-            .iter()
-            .all(|op| arithmetic.contains_key(*op))
+        && (((add || sub) && !(mul || div || rem)) || (add && sub && mul && div && rem))
     {
         arithmetic.insert("i128:native".into(), 1);
     }

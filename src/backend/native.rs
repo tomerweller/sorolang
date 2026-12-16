@@ -108,7 +108,10 @@ impl Lower<'_> {
             self.seq([I::LocalSet(p.lo), I::End]);
         }
         self.push(I::Block(BlockType::Empty));
-        for &op in b"+-" {
+        for (op, key) in [(b'+', "i128+"), (b'-', "i128-")] {
+            if !self.arithmetic.contains_key(key) {
+                continue;
+            }
             self.opcode(op);
             self.push(I::If(BlockType::Empty));
             self.combine(a, b, r, op == b'+');
@@ -126,6 +129,14 @@ impl Lower<'_> {
             self.trap_if();
             self.seq([I::Br(1), I::End]);
         }
+        if self.arithmetic.contains_key("i128*") {
+            self.signed_product_or_quotient(a, b, r);
+        }
+        self.push(I::End);
+        self.pack_signed(r);
+    }
+
+    fn signed_product_or_quotient(&mut self, a: Pair, b: Pair, r: Pair) {
         let sign = self.slot();
         self.seq([
             I::LocalGet(a.hi),
@@ -171,8 +182,10 @@ impl Lower<'_> {
         self.trap_if();
         self.seq([I::End, I::LocalGet(sign), I::I64Const(0), I::I64LtS]);
         self.negate_if(r);
+    }
+
+    fn pack_signed(&mut self, r: Pair) {
         self.seq([
-            I::End,
             I::LocalGet(r.lo),
             I::I64Const(8),
             I::I64Shl,

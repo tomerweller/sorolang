@@ -32,8 +32,9 @@ two modules. The report shows the effects of the functions after expansion.
    [data lowering](backend/data.rs) handles ledger operations and values;
    [calls](backend/calls.rs) handle cross-contract results and wide arithmetic;
    [integers](backend/integers.rs) and [fixed-point operations](backend/fixed.rs)
-   implement specialized arithmetic paths. Contracts using all five signed
-   `i128` operators without other signed wide operations share a checked
+   implement specialized arithmetic paths. Contracts using only addition
+   and/or subtraction, or all five signed `i128` operators, without other
+   signed wide operations share a checked
    [two-limb helper](backend/native.rs). This avoids most signed wide imports
    while retaining host division for its zero-divisor error;
    [built-ins](backend/builtins.rs) lower operations and host calls.
