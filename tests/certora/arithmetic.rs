@@ -145,7 +145,8 @@ fn outside_integer_domain() {
         "{OVERFLOW}\ntest \"outside\" {{ assert env::init() == unit\n assert id(1u64) == 1u64 }}"
     ))
     .unwrap();
-    let too_big = "340282366920938463463374607431768211456";
+    // The unsuffixed parser itself stops at u128::MAX.
+    let too_big = "340282366920938463463374607431768211456u256";
     let src = EXACT.replace("result + 1 > x", &format!("result + {too_big} > x"));
     let b = soro::emit_certora(&src).unwrap();
     assert!(
