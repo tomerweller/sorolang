@@ -180,6 +180,7 @@ enum CallMode {
 struct Test<'a> {
     paired_meter: bool,
     discarded: bool,
+    expectation_failed: bool,
     calls: Vec<meter::Call>,
     h: Host,
     protocol: u32,
@@ -194,6 +195,12 @@ struct Test<'a> {
     resources: Option<soroban_env_host::InvocationResources>,
 }
 impl<'a> Test<'a> {
+    // Mutation reports credit failed test expectations, not evaluator or
+    // harness errors. Record the distinction before formatting diagnostics.
+    fn failed<T>(&mut self, message: impl Into<String>) -> Result<T> {
+        self.expectation_failed = true;
+        Err(message.into())
+    }
     fn adversary(&self, id: &ContractId, mode: &str) -> Result<()> {
         if !matches!(mode, "noop" | "malformed" | "reject" | "trap") {
             return Err("expected noop, malformed, reject or trap".into());
@@ -211,6 +218,7 @@ impl<'a> Test<'a> {
         Ok(Self {
             paired_meter: false,
             discarded: false,
+            expectation_failed: false,
             calls: vec![],
             h: fresh()?,
             protocol,
@@ -375,8 +383,10 @@ impl<'a> Test<'a> {
             (Err(e), CallMode::ExpectFail | CallMode::Try) => {
                 ScVal::try_from_val(h, &Val::from(e.error)).map_err(err)
             }
-            (Err(e), CallMode::Normal) => Err(format!("{name}: {:?}", e.error)),
-            (Ok(_), CallMode::ExpectFail) => Err(format!("{name} succeeded, expected failure")),
+            (Err(e), CallMode::Normal) => self.failed(format!("{name}: {:?}", e.error)),
+            (Ok(_), CallMode::ExpectFail) => {
+                self.failed(format!("{name} succeeded, expected failure"))
+            }
             (Ok(v), CallMode::Normal | CallMode::Try) => ScVal::try_from_val(h, &v).map_err(err),
         }
     }
@@ -407,7 +417,7 @@ impl<'a> Test<'a> {
             let actual = self.eval(&e.args[0], false)?;
             let expected = self.eval(&e.args[1], false)?;
             if actual != expected {
-                return Err(format!(
+                return self.failed(format!(
                     "{} returned {actual:?}, expected {expected:?}",
                     e.args[0].op
                 ));
@@ -425,17 +435,18 @@ impl<'a> Test<'a> {
                 return Err(format!("duplicate or reserved binding {name}"));
             }
         } else if s.op == "assert" && v != ScVal::Bool(true) {
-            return Err(format!("assertion failed: {v:?}"));
+            return self.failed(format!("assertion failed: {v:?}"));
         }
         Ok(())
     }
-    fn verify_mocks(&self) -> Result<()> {
+    fn verify_mocks(&mut self) -> Result<()> {
         for m in self.mocks.values() {
             if let Some(failure) = m.failure.borrow().as_ref() {
+                self.expectation_failed = true;
                 return Err(failure.clone());
             }
             if !m.calls.borrow().is_empty() {
-                return Err("unused mock expectations".into());
+                return self.failed("unused mock expectations");
             }
         }
         Ok(())

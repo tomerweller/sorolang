@@ -87,6 +87,41 @@ fn authored_checks_take_precedence_over_inference() {
 }
 
 #[test]
+fn storage_failure_expectations_detect_removed_deletes() {
+    let data = deep(
+        "Gone",
+        r#"contract Gone {
+        persistent x: u32
+        pub fn go() { write x = 1; delete x }
+    }
+    test "must delete" {
+        assert go() == unit
+        env::fails(env::ttl('Persistent', 'x'))
+    }"#,
+    );
+    let row = &data["mutations"][1];
+    assert_eq!(row["mutation"], "remove delete");
+    assert_eq!(row["status"], "detected");
+    assert_eq!(row["source"], "test");
+}
+
+#[test]
+fn evaluator_errors_are_not_test_detections() {
+    let data = deep(
+        "BrokenOracle",
+        r#"contract BrokenOracle {
+        pub fn next(n: u32) -> u32 { return n + 1 }
+    }
+    test "unexpected mock call" {
+        assert 2 / next(1) == 1
+    }"#,
+    );
+    let row = &data["mutations"][0];
+    assert_eq!(row["status"], "inconclusive");
+    assert!(row["reason"].as_str().unwrap().contains("division by zero"));
+}
+
+#[test]
 fn discarded_properties_are_not_detections() {
     let data = deep(
         "Discarded",

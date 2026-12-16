@@ -122,7 +122,7 @@ Soro replays examples, properties and generated histories against the original r
 
 | Status | Source | Interpretation |
 | --- | --- | --- |
-| `detected` | `test` | A test caught the edit, for example through an assertion, invocation or mock expectation. |
+| `detected` | `test` | A test caught the edit through an assertion, invocation, storage failure expectation or mock expectation. Errors evaluating the test itself, such as division by zero in an expected value, are inconclusive. |
 | `detected` | `spec` | A native condition failed on an example or generated call. This can include automatic token requirements as well as explicit `spec` clauses. |
 | `inferred_only` | `inferred` | Only an observation derived from the original program caught the edit. This can happen without any authored checks. |
 | `survived` | `null` | Replay found no difference that violated a check. Look for missing cases or equivalent behavior. |

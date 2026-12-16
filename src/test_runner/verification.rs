@@ -58,6 +58,7 @@ pub(super) struct Evidence {
     coverage: BTreeMap<String, Coverage>,
     hits: BTreeMap<(String, String), usize>,
     refuted: Option<(String, String)>,
+    expectation_failed: bool,
     unsupported: BTreeMap<String, String>,
     replay: Option<String>,
     witnesses: Vec<(String, Vec<ScVal>)>,
@@ -109,13 +110,15 @@ pub(super) fn example(
                 return Ok(false);
             }
             if let Err(msg) = result {
+                e.expectation_failed = t.expectation_failed;
                 return Err(format!(
                     "line {}: {msg}",
                     src[..step.at].bytes().filter(|b| *b == b'\n').count() + 1
                 ));
             }
         }
-        t.verify_mocks()?;
+        t.verify_mocks()
+            .inspect_err(|_| e.expectation_failed = true)?;
         observe(p, &t.calls, e)?;
         for call in t
             .calls
