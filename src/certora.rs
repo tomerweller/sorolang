@@ -785,6 +785,12 @@ impl<'a> RuleBuilder<'a> {
                     I::I64And,
                     I::I64Const(14),
                     I::I64Eq,
+                    I::LocalGet(raw_param),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(74),
+                    I::I64Eq,
+                    I::I32Or,
                 ]);
                 self.assume_i32();
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
@@ -1966,6 +1972,14 @@ pub(crate) fn build_bundle(
             }
         }
         if supported.is_empty() {
+            if method.claims.is_empty() {
+                skipped.push(SkippedClaim {
+                    method: method_name.clone(),
+                    claim: "method coverage".into(),
+                    reason: "no method postcondition or successful-return witness".into(),
+                    required: false,
+                });
+            }
             continue;
         }
         if let Some((rule, params, func, mem)) = build_method_rule(
@@ -2491,6 +2505,9 @@ fn verify_unmodified_preservation(
     shift: u32,
 ) -> std::result::Result<(), String> {
     let after = parse_module(after_wasm)?;
+    if !after.func_types.starts_with(&before.func_types) {
+        return Err("instrumentation changed original function signatures".into());
+    }
     if after.types.len() < before.types.len()
         || after.types[..before.types.len()] != before.types[..]
     {

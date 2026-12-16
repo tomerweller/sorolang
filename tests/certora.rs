@@ -19,6 +19,20 @@ fn bundle_for(path: &str, protocol: u32) -> Bundle {
 
 #[test]
 fn audit_unsupported_paths_and_storage_identity() {
+    let blind = soro::emit_certora(
+        r#"contract Blind {
+        pub fn f(x: bool) -> bool { if x { return true }; return false }
+        pub fn g() -> bool { if true { return true }; return false }
+        spec { f(x) { ensures result == x } }
+    }"#,
+    )
+    .unwrap();
+    assert!(
+        blind
+            .skipped
+            .iter()
+            .any(|c| c.method == "g" && c.claim == "method coverage")
+    );
     let key = r#"contract Key {
     persistent n[u32]: u32 key 'N'
     pub fn put(x: i32) {

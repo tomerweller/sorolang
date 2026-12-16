@@ -1,4 +1,4 @@
-// Partial Certora verification (69/109 claims proven; 40 unmodeled).
+// Partial Certora verification (69/111 claims proven; 42 unmodeled).
 spec PausableToken {
     standard Core_v1
     on_failure rollback // host-checked
@@ -76,7 +76,7 @@ spec PausableToken {
     pause(caller: Address) {
         ensures old(paused()) == false // Pausable
         ensures paused() == true // Pausable
-        ensures authorized(caller) for invocation
+        ensures authorized(caller) for invocation // unmodeled
         ensures old(present(admin))
         ensures (caller == old(admin))
         ensures !old(read_or(stopped, false))
@@ -90,6 +90,7 @@ spec PausableToken {
         ensures event_count() == 1 // unmodeled
         ensures single_event_topics('paused') // unmodeled
         ensures external_calls() == 0 // unmodeled
+        ensures authorized(caller)
     }
 
     paused() -> bool {
@@ -141,7 +142,7 @@ spec PausableToken {
     unpause(caller: Address) {
         ensures old(paused()) == true // Pausable
         ensures paused() == false // Pausable
-        ensures authorized(caller) for invocation
+        ensures authorized(caller) for invocation // unmodeled
         ensures old(present(admin))
         ensures (caller == old(admin))
         ensures old(read_or(stopped, false))
@@ -155,6 +156,7 @@ spec PausableToken {
         ensures event_count() == 1 // unmodeled
         ensures single_event_topics('unpaused') // unmodeled
         ensures external_calls() == 0 // unmodeled
+        ensures authorized(caller)
     }
 }
-// obligations: sha256:cef4ed4cba9860feb4a1e5229635a221adfeb56e316f0a65eda72862dad4eb12
+// obligations: sha256:85fb23e63d9deeb777e4eb68941ea4abd7e92be810ca66cee8b8bb4f6b84248a

@@ -74,7 +74,7 @@ pub(super) fn save(
                     ("checked", None)
                 } else if partial_claims.contains(&key) {
                     ("partial", skipped_reasons.get(&key).cloned())
-                } else if claim == "on_failure rollback" {
+                } else if claim == "on_failure rollback" && hits > 0 {
                     ("host-checked", None)
                 } else {
                     ("unmodeled", skipped_reasons.get(&key).cloned())
