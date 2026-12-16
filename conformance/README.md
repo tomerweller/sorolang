@@ -67,8 +67,10 @@ These are upstream cases, not unique binaries: some workspaces reuse the
 same contract. Deep authorization counts three Soro modules together.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
 no matched pair. Sizes include embedded specs; documentation and event
-metadata are not identical across all pairs. The size and source headlines
-exclude Stellar `auth`, which exposes additional functions. The OpenZeppelin
+metadata are not identical across all pairs. Size and source include the
+[Stellar auth port](../examples/auth/auth.soro). The separate
+[Tallies example](../examples/tallies/tallies.soro) adds `total` and retains
+its own tests and proof lock. The OpenZeppelin
 identity registry comparison uses the manager-only SDK interface. The separate
 `IdentityRegistryExtended` example adds role management. Replay checks exported
 function names before adding test helpers. Equal names alone do not prove

@@ -37,7 +37,6 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
     }
     let name = match case {
         "increment" => "counter",
-        "auth" => "tallies",
         "atomic_swap" => "sdk_swap",
         "token" => "reference_token",
         _ => case,

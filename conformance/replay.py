@@ -18,7 +18,7 @@ from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
 from sizes import protocol_for
-from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, EXTRA_EXPORTS, artifact_stamp,
+from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, artifact_stamp,
                       cache_matches, exports, extract_archive, tool_stamp)
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
@@ -46,7 +46,7 @@ CASES = {
         ("increment_with_pause", "increment_with_pause/increment_with_pause", "IncrementContract"),
         ("increment_with_fuzz", "counter/counter", "IncrementContract"),
         ("increment", "counter/counter", "IncrementContract"),
-        ("auth", "tallies/tallies", "IncrementContract"),
+        ("auth", "auth/auth", "IncrementContract"),
         ("hello_world", "hello_world/hello_world", "HelloContract"),
         ("custom_types", "custom_types/custom_types", "IncrementContract"),
         ("events", "events/events", "IncrementContract"),
@@ -315,7 +315,7 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env):
     production = list(bindings.values()) if case == "deep_contract_auth" else [binary]
     actual = set().union(*(exports(path) for path in production))
     expected = exports(reference)
-    if not expected or not expected <= actual or (actual != expected) != (case in EXTRA_EXPORTS):
+    if not expected or actual != expected:
         raise SystemExit(f"{case}: review mismatched exports: {actual ^ expected}")
     a = sum(p.stat().st_size for p in production)
     b = reference.stat().st_size

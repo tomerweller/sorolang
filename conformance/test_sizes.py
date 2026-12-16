@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from sizes import build_tools, compile_module, measure, replay_sizes
-from upstream import ROOT, REPOS, EXTRA_EXPORTS, STELLAR_MODULES
+from upstream import ROOT, REPOS, STELLAR_MODULES
 
 
 class Sizes(unittest.TestCase):
@@ -64,7 +64,7 @@ class Sizes(unittest.TestCase):
                 if not line.startswith(" ") and not line.endswith("\tPENDING"):
                     matched.add(line.split("\t")[0])
         stellar = {Path(case).name for case in STELLAR_MODULES}
-        for name, inventory, cohort in (("status", matched, matched - EXTRA_EXPORTS),
+        for name, inventory, cohort in (("status", matched, matched),
                                         ("benchmarks", stellar, stellar)):
             data = json.loads((root / f"{name}.json").read_text())
             self.assertEqual(data["artifacts"].keys(), inventory)

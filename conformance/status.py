@@ -10,7 +10,7 @@ import sys
 from build_times import SNAPSHOT, summarize
 from measurements import check_costs, soro_sources
 from sizes import TABLE, build_tools, matched, replay_sizes, table_row
-from upstream import REPOS, ROOT, EXTRA_EXPORTS, STELLAR_MODULES, ensure_source, source_size, rust_sources
+from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, source_size, rust_sources
 
 
 def contract(case, files, crate, reference, evidence):
@@ -18,10 +18,9 @@ def contract(case, files, crate, reference, evidence):
         raise SystemExit(f"Duplicate contract: {case}")
     row = matched(case, files, reference, evidence)
     artifacts[case] = row
-    if case not in EXTRA_EXPORTS:
-        modules[case] = row["full"]
-        core[case] = row["core"]
-        counts[case] = [source_size(soro_sources(files))[0], source_size(rust_sources(crate))[0]]
+    modules[case] = row["full"]
+    core[case] = row["core"]
+    counts[case] = [source_size(soro_sources(files))[0], source_size(rust_sources(crate))[0]]
 
 
 def blend():

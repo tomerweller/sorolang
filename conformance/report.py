@@ -145,7 +145,7 @@ report += ["",f"Median reduction: **{ratio(median(line_delta))}** lines and **{r
 report += ["", "## All WASM artifacts", "",
     "One row per deployable module, including both members of caller/callee, deployer/child and upgrade pairs. "
     "Whole files, including custom sections. The Soro compiler uses no external optimizer; Rust uses the Stellar CLI optimizer. "
-    "This inventory includes `auth`, which exposes an extra Soro getter and is excluded from the cross-suite size and source headlines.",
+    "The `auth` port exposes only `increment`. The separate Tallies example adds a getter.",
     "See also the [cross-suite comparison](SIZES.md).", "", *TABLE]
 sizes = data["modules"].values()
 for case, row in data["artifacts"].items():
