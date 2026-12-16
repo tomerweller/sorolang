@@ -417,6 +417,10 @@ impl<'a> Test<'a> {
             self.resources = h.get_last_invocation_resources();
         }
         self.events.clear();
+        // The host has finalized the invocation meter. Charge trace inspection
+        // separately so an exhausted call can still be observed and checked
+        // for rollback. reset() clears consumption, preserving both limits.
+        h.with_budget(|budget| budget.reset()).map_err(err)?;
         for e in h.get_contract_events().map_err(err)?.0 {
             if e.failed_call || e.event.type_ != ContractEventType::Contract {
                 continue;

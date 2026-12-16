@@ -154,6 +154,36 @@ fn present_storage_skips_the_overflowing_default() {
 }
 
 #[test]
+fn exhausted_calls_keep_costs_rollback_and_limits_for_the_next_call() {
+    let src = r#"contract Example {
+        instance count: u32
+        view fn inc(n: u32, i: u32) -> u32 { return n + 1 }
+        pub fn slow(n: u32) -> u32 {
+            write count = n
+            return repeat(n, 0, inc)
+        }
+        pub fn get() -> u32 { return read_or(count, 0) }
+    }
+    test "budget" {
+        let exhausted = env::xdr("000000020000000700000005")
+        assert env::fails(slow(10000000)) == exhausted
+        assert get() == 0
+        assert slow(3) == 3
+        assert env::try_call('slow', 10000000) == exhausted
+        assert get() == 3
+    }"#;
+    let report = Project::new("exhausted", src).check(&["--cases", "1"], true);
+    let slow = &report["coverage"]["slow"];
+    assert_eq!(
+        slow["rejections"]["Error(Budget(ExceededLimit))"], 2,
+        "{slow}"
+    );
+    // The VM can run out of fuel just before the next instruction block.
+    // Its actual charge (99,999,975 here) must survive the budget reset.
+    assert!(slow["max_cpu"].as_i64().unwrap() > 99_000_000, "{slow}");
+}
+
+#[test]
 fn explicit_calls_check_other_instances_of_the_same_code() {
     let src = r#"contract Example {
         spec { value(n) { ensures result == n } }
