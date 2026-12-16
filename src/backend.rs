@@ -211,6 +211,67 @@ impl Lower<'_> {
         }
         self.trap_if()
     }
+    // Only a whole let initializer dominates the next statement. With no
+    // scope boundary or intervening statement, these local loads still refer
+    // to the same slots after binding the result.
+    fn extends_read(&self, binding: &Stmt, next: &Stmt) -> bool {
+        use crate::ir::{Kind, Op};
+        let read = &binding.args[0];
+        if next.op != "extend"
+            || !matches!(read.kind(), Kind::Require | Kind::Builtin(Op::Optional))
+        {
+            return false;
+        }
+        let target = &read.args[0];
+        let indices = &next.args[..next.args.len() - 2];
+        !indices.is_empty()
+            && target.op.trim_start_matches('#') == next.name
+            && !self.contract.storage[&next.name].key.starts_with('!')
+            && target.args.len() == indices.len()
+            && target.args.iter().zip(indices).all(|(a, b)| {
+                a.kind() == Kind::Value
+                    && b.kind() == Kind::Value
+                    && a.args.is_empty()
+                    && b.args.is_empty()
+                    && a.op == b.op
+                    && a.op != binding.name
+                    && self.locals.contains_key(&a.op)
+            })
+    }
+    fn read_data(&mut self, e: &Expr, keep_key: bool) -> Result<u32> {
+        use crate::ir::Kind;
+        let target = &e.args[0];
+        let name = target.op.trim_start_matches('#');
+        self.key(name, &target.args)?;
+        let st = &self.contract.storage[name];
+        let key = self.slot();
+        self.seq([I::LocalTee(key), I::I64Const(st.class)]);
+        self.host("has_contract_data");
+        self.seq([
+            I::I32WrapI64,
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(key),
+            I::I64Const(st.class),
+        ]);
+        self.host("get_contract_data");
+        // Optional reads normally recycle the key slot for the value.
+        let value = if !keep_key && e.kind() == Kind::Builtin(crate::ir::Op::Optional) {
+            key
+        } else {
+            self.slot()
+        };
+        self.push(I::LocalTee(value));
+        self.validate(&st.ty);
+        self.seq([I::LocalGet(value), I::Else]);
+        match e.kind() {
+            Kind::Default => self.expr(&e.args[1])?,
+            Kind::Require => self.fail(&e.op, e.at)?,
+            Kind::Builtin(crate::ir::Op::Optional) => self.push(I::I64Const(2)),
+            _ => unreachable!(),
+        }
+        self.push(I::End);
+        Ok(key)
+    }
     fn expr(&mut self, e: &Expr) -> Result<()> {
         use crate::ir::Kind;
         let info = e.info.as_ref().unwrap();
@@ -398,30 +459,7 @@ impl Lower<'_> {
         // A required read carries its failure target in `op`. A quoted
         // diagnostic is not a string literal at the read site.
         if matches!(info.kind, Kind::Default | Kind::Require) {
-            let target = &a[0];
-            let name = target.op.trim_start_matches('#');
-            self.key(name, &target.args)?;
-            let st = &self.contract.storage[name];
-            let key = self.slot();
-            self.seq([I::LocalTee(key), I::I64Const(st.class)]);
-            self.host("has_contract_data");
-            self.seq([
-                I::I32WrapI64,
-                I::If(BlockType::Result(I64)),
-                I::LocalGet(key),
-                I::I64Const(st.class),
-            ]);
-            self.host("get_contract_data");
-            let value = self.slot();
-            self.push(I::LocalTee(value));
-            self.validate(&st.ty);
-            self.seq([I::LocalGet(value), I::Else]);
-            if info.kind == Kind::Default {
-                self.expr(&a[1])?;
-            } else {
-                self.fail(op, e.at)?;
-            }
-            self.push(I::End);
+            self.read_data(e, false)?;
             return Ok(());
         }
         if self.data_expr(e)? {
@@ -503,7 +541,8 @@ impl Lower<'_> {
             }
         }
         let mut scopes = Vec::new();
-        for s in &f.body {
+        let mut body = f.body.iter().peekable();
+        while let Some(s) = body.next() {
             match s.op.as_str() {
                 "$if" => {
                     self.expr(&s.args[0])?;
@@ -519,7 +558,7 @@ impl Lower<'_> {
                     self.push(I::End);
                 }
                 "do" | "discard" => self.expr(&s.args[0]).map(|_| self.push(I::Drop))?,
-                "check" | "extend" | "delete" | "emit" => self.data_stmt(s)?,
+                "check" | "extend" | "delete" | "emit" => self.data_stmt(s, None)?,
                 "auth" => {
                     self.expr(&s.args[0])?;
                     if s.name == "scoped" {
@@ -540,10 +579,18 @@ impl Lower<'_> {
                     self.push(I::Drop);
                 }
                 "let" => {
-                    self.expr(&s.args[0])?;
+                    let key = if body.peek().is_some_and(|next| self.extends_read(s, next)) {
+                        Some(self.read_data(&s.args[0], true)?)
+                    } else {
+                        self.expr(&s.args[0])?;
+                        None
+                    };
                     let i = self.slot();
                     self.locals.insert(s.name.clone(), i);
                     self.push(I::LocalSet(i));
+                    if key.is_some() {
+                        self.data_stmt(body.next().unwrap(), key)?;
+                    }
                 }
                 "return" => {
                     self.expr(&s.args[0])?;

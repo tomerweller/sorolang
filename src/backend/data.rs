@@ -377,7 +377,7 @@ impl Lower<'_> {
         self.push(I::Unreachable);
         Ok(())
     }
-    pub(super) fn data_stmt(&mut self, s: &Stmt) -> Result<()> {
+    pub(super) fn data_stmt(&mut self, s: &Stmt, key: Option<u32>) -> Result<()> {
         let a = &s.args;
         if s.op == "check" {
             self.expr(&a[0])?;
@@ -407,7 +407,11 @@ impl Lower<'_> {
                 let host = if s.name == "instance" && args.is_empty() {
                     "extend_current_contract_instance_and_code_ttl"
                 } else {
-                    self.key(&s.name, args)?;
+                    if let Some(slot) = key {
+                        self.push(I::LocalGet(slot));
+                    } else {
+                        self.key(&s.name, args)?;
+                    }
                     let st = &self.contract.storage[&s.name];
                     self.push(I::I64Const(st.class));
                     "extend_contract_data_ttl"

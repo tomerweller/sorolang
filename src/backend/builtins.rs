@@ -599,25 +599,16 @@ impl Lower<'_> {
                     self.host("vec_push_back")
                 }
             }
-            B::Present | B::Optional => {
+            B::Optional => {
+                self.read_data(e, false)?;
+            }
+            B::Present => {
                 let name = a[0].op.trim_start_matches('#');
                 self.key(name, &a[0].args)?;
                 let k = self.slot();
                 self.push(I::LocalTee(k));
                 self.push(I::I64Const(self.contract.storage[name].class));
                 self.host("has_contract_data");
-                if op == B::Optional {
-                    self.seq([
-                        I::I32WrapI64,
-                        I::If(BlockType::Result(I64)),
-                        I::LocalGet(k),
-                        I::I64Const(self.contract.storage[name].class),
-                    ]);
-                    self.host("get_contract_data");
-                    self.push(I::LocalTee(k));
-                    self.validate(&self.contract.storage[name].ty);
-                    self.seq([I::LocalGet(k), I::Else, I::I64Const(2), I::End]);
-                }
             }
             B::Sqrt => self.wide(e)?,
             B::Fold | B::Repeat | B::RepeatWhile => {
