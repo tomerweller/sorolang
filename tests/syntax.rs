@@ -2,6 +2,27 @@
 use soro::{compile, run_tests};
 
 #[test]
+fn expression_depth_includes_else_if_and_composed_chains() {
+    let check = |expr: &str| {
+        compile(&format!(
+            "contract C {{ pub fn f() -> u32 {{ return {expr} }} }}"
+        ))
+    };
+    let arm = "if false { 1 } else ";
+    assert!(check(&format!("{}{{ 2 }}", arm.repeat(8))).is_ok());
+    for expression in [
+        format!("{}{{ 2 }}", arm.repeat(80)),
+        format!("(1{}){}", " + 1".repeat(40), " + 1".repeat(40)),
+    ] {
+        assert!(
+            check(&expression)
+                .unwrap_err()
+                .contains("expression too deeply nested")
+        );
+    }
+}
+
+#[test]
 fn repeated_deposits_and_skipped_fallbacks() {
     let source = r#"contract Balances {
         instance reads: u32
