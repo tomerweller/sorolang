@@ -10,7 +10,7 @@ Each cell is **Soro / optimized Rust**. Bytes count the entry module, CPU is mod
 
 | Contract | Operation | Deployable bytes | Core bytes | CPU | Memory | Reads | Writes |
 |---|---|---:|---:|---:|---:|---:|---:|
-| atomic_multiswap | multi_swap | 1,670 / 1,801 | 1,360 / 1,293 | 2,057,466 / 2,467,535 | 643,949 / 2,682,328 | 20 / 20 | 10 / 10 |
+| atomic_multiswap | multi_swap | 1,600 / 1,801 | 1,290 / 1,293 | 2,047,593 / 2,467,535 | 645,330 / 2,682,328 | 20 / 20 | 10 / 10 |
 | atomic_swap | swap | 1,146 / 1,634 | 836 / 1,202 | 1,163,372 / 1,291,906 | 309,255 / 1,293,070 | 16 / 16 | 8 / 8 |
 | auth | last | 465 / 932 | 295 / 544 | 142,649 / 289,813 | 150,098 / 1,202,973 | 5 / 5 | 2 / 2 |
 | contract_b | last | 273 / 688 | 140 / 357 | 141,013 / 414,368 | 152,668 / 2,254,194 | 4 / 4 | 0 / 0 |
@@ -39,7 +39,7 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 | Case | Lines | Tokens |
 |---|---:|---:|
 | account | 55 / 167 | 593 / 1,016 |
-| atomic_multiswap | 36 / 53 | 412 / 255 |
+| atomic_multiswap | 39 / 53 | 470 / 255 |
 | atomic_swap | 33 / 51 | 313 / 304 |
 | auth | 12 / 19 | 72 / 141 |
 | contract_b | 9 / 26 | 79 / 155 |
@@ -67,7 +67,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | Artifact | Deployable | Change | Core | Change | Custom | Spec |
 |---|---:|---:|---:|---:|---:|---:|
 | `account` | 2,878 / 6,957 | -58.6% | 2,324 / 3,925 | -40.8% | 554 / 3,032 | 522 / 2,802 |
-| `atomic_multiswap` | 1,670 / 1,801 | -7.3% | 1,360 / 1,293 | +5.2% | 310 / 508 | 278 / 278 |
+| `atomic_multiswap` | 1,600 / 1,801 | -11.2% | 1,290 / 1,293 | -0.2% | 310 / 508 | 278 / 278 |
 | `atomic_swap` | 1,146 / 1,634 | -29.9% | 836 / 1,202 | -30.4% | 310 / 432 | 278 / 202 |
 | `auth` | 465 / 932 | -50.1% | 295 / 544 | -45.8% | 170 / 388 | 138 / 158 |
 | `contract` | 301 / 593 | -49.2% | 164 / 258 | -36.4% | 137 / 335 | 105 / 105 |
@@ -86,6 +86,6 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `token` | 4,903 / 6,788 | -27.8% | 3,373 / 5,060 | -33.3% | 1,530 / 1,728 | 1,498 / 1,498 |
 | `ttl` | 887 / 1,355 | -34.5% | 337 / 607 | -44.5% | 550 / 748 | 518 / 518 |
 
-Deployable: Soro is smaller in **19 of 19** pairs. Median reduction **47.5%**. Summing files: **23,433 vs 40,628 bytes** (42.3% smaller).
+Deployable: Soro is smaller in **19 of 19** pairs. Median reduction **47.5%**. Summing files: **23,363 vs 40,628 bytes** (42.5% smaller).
 
-Core: Soro is smaller in **18 of 19** pairs. Median reduction **45.3%**. Totals: **16,676 vs 27,820 bytes**.
+Core: Soro is smaller in **19 of 19** pairs. Median reduction **45.3%**. Totals: **16,606 vs 27,820 bytes**.
