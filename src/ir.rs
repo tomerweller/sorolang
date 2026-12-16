@@ -20,11 +20,12 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
 }
 mod local;
 mod types;
+pub(crate) use types::reserved;
+use types::valid_type;
 pub use types::{Shape, Type};
 pub use types::{
     builtin_type, byte_length, element, integer, map_types, option_inner, tuple_fields,
 };
-use types::{reserved, valid_type};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {

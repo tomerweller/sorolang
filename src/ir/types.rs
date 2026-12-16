@@ -145,7 +145,7 @@ pub fn tuple_fields(t: &str) -> Option<impl Iterator<Item = &str>> {
     let fields = t.strip_prefix("Tuple<")?.strip_suffix('>')?;
     Some(fields.split(separator()).filter(|field| !field.is_empty()))
 }
-pub(super) fn reserved(n: &str) -> bool {
+pub(crate) fn reserved(n: &str) -> bool {
     matches!(
         n,
         "fail"

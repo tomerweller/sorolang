@@ -1046,6 +1046,58 @@ const SCENARIO: &str = r#"contract Scenario {
 "#;
 
 #[test]
+fn scenario_names_cannot_replace_literals_or_leak_into_old() {
+    let source = r#"contract Echo {
+        pub fn echo(x: bool) -> bool { return x }
+        spec {
+            rule test(arg: bool) {
+                let answer = call echo(arg)
+                assert answer == old(arg)
+            }
+        }
+    }"#;
+    soro::emit_certora(source).unwrap();
+    for literal in ["true", "false", "result", "self", "ledger_sequence", "unit"] {
+        for bad in [
+            source.replace("answer", literal),
+            source.replace("arg", literal),
+        ] {
+            assert!(soro::compile(&bad).is_err(), "{bad}");
+        }
+    }
+    let bad = source.replace("old(arg)", "old(answer)");
+    assert!(soro::compile(&bad).unwrap_err().contains("answer"));
+    let ambiguous = r#"contract Both {
+        init() {}
+        pub fn init() {}
+        spec { rule deployment() { call init(); assert true } }
+    }"#;
+    assert!(soro::compile(ambiguous).unwrap_err().contains("call init"));
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn named_boolean_binding_is_not_a_literal() {
+    let bundle = soro::emit_certora(
+        r#"contract Echo {
+        pub fn echo(x: bool) -> bool { return x }
+        spec {
+            rule must_be_true(arg: bool) {
+                let answer = call echo(arg)
+                assert answer
+            }
+        }
+    }"#,
+    )
+    .unwrap();
+    let err = prove_bundle(&bundle, &ProveOptions::default()).unwrap_err();
+    assert!(
+        err.contains("__certora_rule_must_be_true (*) failed: expected SUCCESS, got FAIL"),
+        "{err}"
+    );
+}
+
+#[test]
 fn named_rules_are_typed_erased_and_locked() {
     let plain = format!("{} }}", SCENARIO.split_once("spec {").unwrap().0);
     assert_eq!(
