@@ -23,6 +23,7 @@ use wasm_encoder::{
     MemArgTarget, MemorySection, MemoryType, Module, TypeSection, ValType,
 };
 use wasmparser::{ExternalKind, Operator, Parser, Payload, Validator};
+mod arithmetic;
 
 // A serde_json::Value silently keeps the last verdict for a repeated key.
 // Require unique names while the deserializer can still see every entry.
@@ -683,7 +684,7 @@ struct RuleBuilder<'a> {
     old_unchanged: Vec<(String, Option<u32>, u32, u32)>,
     result_local: Option<(u32, String)>,
     /// Accumulated `i32` (0/1) flag for internal checks (post-state tag checks,
-    /// bare storage presence, and signed-i64 overflow checks) folded into each
+    /// bare storage presence, and integer overflow checks) folded into each
     /// top-level claim's single `CERTORA_assert_c`.
     checks_ok: Option<u32>,
     checks_dirty: bool,
@@ -1373,7 +1374,7 @@ impl<'a> RuleBuilder<'a> {
 
     /// Evaluate a `Term` into a decoded value on the WASM stack:
     /// - `Bool`: `i32` (0 or 1)
-    /// - `U32`/`I32`/`U64`/`I64`/`I128`: decoded `i64`
+    /// - integers: four base-2^32 digits and a sign word (see arithmetic)
     /// - `Address`: tagged `i64` Val
     fn eval_term(&mut self, term: &Term) -> Option<ValSort> {
         match term {
@@ -1387,8 +1388,8 @@ impl<'a> RuleBuilder<'a> {
                     Some(ValSort::Bool)
                 }
                 _ => {
-                    let n: i64 = lit.parse().ok()?;
-                    self.emit(I::I64Const(n));
+                    let (negative, n) = arithmetic::literal(lit)?;
+                    self.push_integer(negative, n);
                     Some(ValSort::I128)
                 }
             },
@@ -1509,27 +1510,8 @@ impl<'a> RuleBuilder<'a> {
                         self.emit(I::I32Eqz);
                         Some(ValSort::Bool)
                     }
-                    "neg:" | "-"
-                        if matches!(
-                            sort,
-                            ValSort::I32
-                                | ValSort::I64
-                                | ValSort::I128
-                                | ValSort::U32
-                                | ValSort::U64
-                        ) =>
-                    {
-                        let tmp = self.local(ValType::I64);
-                        self.seq(&[
-                            I::LocalSet(tmp),
-                            // Reject wrapping negation of i64::MIN.
-                            I::LocalGet(tmp),
-                            I::I64Const(i64::MIN),
-                            I::I64Ne,
-                        ]);
-                        self.record_check();
-                        self.require_signed(tmp, sort);
-                        self.seq(&[I::I64Const(0), I::LocalGet(tmp), I::I64Sub]);
+                    "neg:" | "-" if is_int_sort(sort) => {
+                        self.negate_integer();
                         Some(ValSort::I128)
                     }
                     _ => None,
@@ -1563,152 +1545,15 @@ impl<'a> RuleBuilder<'a> {
                         }
                         Some(ValSort::Bool)
                     }
-                    "*" if ls == ValSort::U32 && rs == ValSort::U32 => {
-                        // Both operands are zero-extended, so even MAX² fits u64.
-                        self.emit(I::I64Mul);
-                        Some(ValSort::U64)
-                    }
-                    "+" | "-" | "*" if is_int_sort(ls) && is_int_sort(rs) => {
-                        let a = self.local(ValType::I64);
-                        let b = self.local(ValType::I64);
-                        let res = self.local(ValType::I64);
-                        self.seq(&[I::LocalSet(b), I::LocalSet(a)]);
-                        self.require_signed(a, ls);
-                        self.require_signed(b, rs);
-                        match op.as_str() {
-                            "+" => {
-                                // Overflow iff ((a ^ res) & (b ^ res)) < 0.
-                                self.seq(&[
-                                    I::LocalGet(a),
-                                    I::LocalGet(b),
-                                    I::I64Add,
-                                    I::LocalTee(res),
-                                    I::LocalGet(a),
-                                    I::I64Xor,
-                                    I::LocalGet(b),
-                                    I::LocalGet(res),
-                                    I::I64Xor,
-                                    I::I64And,
-                                    I::I64Const(0),
-                                    I::I64GeS,
-                                ]);
-                                self.record_check();
-                            }
-                            "-" => {
-                                // Overflow iff ((a ^ b) & (a ^ res)) < 0.
-                                self.seq(&[
-                                    I::LocalGet(a),
-                                    I::LocalGet(b),
-                                    I::I64Sub,
-                                    I::LocalSet(res),
-                                    I::LocalGet(a),
-                                    I::LocalGet(b),
-                                    I::I64Xor,
-                                    I::LocalGet(a),
-                                    I::LocalGet(res),
-                                    I::I64Xor,
-                                    I::I64And,
-                                    I::I64Const(0),
-                                    I::I64GeS,
-                                ]);
-                                self.record_check();
-                            }
-                            _ => {
-                                // Exact signed 64-bit multiplication overflow check:
-                                // a == 0 || ((a != -1 || b != i64::MIN) && (a * b) / a == b)
-                                // Guard i64.div_s so (-1, i64::MIN) records failure instead of trapping.
-                                self.seq(&[
-                                    I::LocalGet(a),
-                                    I::LocalGet(b),
-                                    I::I64Mul,
-                                    I::LocalSet(res),
-                                    I::LocalGet(a),
-                                    I::I64Const(0),
-                                    I::I64Ne,
-                                    I::If(BlockType::Empty),
-                                    I::LocalGet(a),
-                                    I::I64Const(-1),
-                                    I::I64Ne,
-                                    I::LocalGet(b),
-                                    I::I64Const(i64::MIN),
-                                    I::I64Ne,
-                                    I::I32Or,
-                                    I::If(BlockType::Empty),
-                                    I::LocalGet(res),
-                                    I::LocalGet(a),
-                                    I::I64DivS,
-                                    I::LocalGet(b),
-                                    I::I64Eq,
-                                ]);
-                                self.record_check();
-                                self.emit(I::Else);
-                                self.emit(I::I32Const(0));
-                                self.record_check();
-                                self.seq(&[I::End, I::End]);
-                            }
-                        }
-                        self.emit(I::LocalGet(res));
-                        Some(ValSort::I128)
-                    }
-                    "==" | "!=" | "<" | "<=" | ">" | ">=" if is_int_sort(ls) && is_int_sort(rs) => {
-                        let unsigned = ls == ValSort::U64 || rs == ValSort::U64;
-                        // Compare as unsigned unless exactly one operand is a
-                        // negative signed number. That operand is always smaller.
-                        let mixed = unsigned && ls != rs;
-                        let (a, b) = if mixed {
-                            let a = self.local(ValType::I64);
-                            let b = self.local(ValType::I64);
-                            self.seq(&[I::LocalSet(b), I::LocalTee(a), I::LocalGet(b)]);
-                            (a, b)
-                        } else {
-                            (0, 0)
-                        };
-                        self.emit(match op.as_str() {
-                            "==" => I::I64Eq,
-                            "!=" => I::I64Ne,
-                            "<" if unsigned => I::I64LtU,
-                            "<=" if unsigned => I::I64LeU,
-                            ">" if unsigned => I::I64GtU,
-                            ">=" if unsigned => I::I64GeU,
-                            "<" => I::I64LtS,
-                            "<=" => I::I64LeS,
-                            ">" => I::I64GtS,
-                            _ => I::I64GeS,
-                        });
-                        if mixed {
-                            let left_signed = ls != ValSort::U64;
-                            let negative_result = match op.as_str() {
-                                "==" => false,
-                                "!=" => true,
-                                "<" | "<=" => left_signed,
-                                _ => !left_signed,
-                            };
-                            self.seq(&[
-                                I::I32Const(negative_result as i32),
-                                I::LocalGet(if left_signed { a } else { b }),
-                                I::I64Const(0),
-                                I::I64GeS,
-                                I::Select,
-                            ]);
-                        }
-                        Some(ValSort::Bool)
-                    }
+                    _ if is_int_sort(ls) && is_int_sort(rs) => self.integer_binary(op),
                     _ => None,
                 }
             }
         }
     }
 
-    // Arithmetic uses checked signed i64 intermediates. Never treat a high
-    // unsigned operand as negative, or filter it out with an assumption.
-    fn require_signed(&mut self, local: u32, sort: ValSort) {
-        if sort == ValSort::U64 {
-            self.seq(&[I::LocalGet(local), I::I64Const(0), I::I64GeS]);
-            self.record_check();
-        }
-    }
-
     fn decode_val_local(&mut self, local: u32, sort: ValSort, known_small: bool) {
+        let mut high = None;
         match sort {
             ValSort::U32 => {
                 if !known_small {
@@ -1790,6 +1635,7 @@ impl<'a> RuleBuilder<'a> {
                 // Support both I128Small (tag 11) and I128Object (tag 69) returned by host math.
                 let out = self.local(ValType::I64);
                 let hi = self.local(ValType::I64);
+                high = Some(hi);
                 self.seq(&[
                     I::LocalGet(local),
                     I::I64Const(255),
@@ -1800,7 +1646,10 @@ impl<'a> RuleBuilder<'a> {
                     I::LocalGet(local),
                     I::I64Const(8),
                     I::I64ShrS,
-                    I::LocalSet(out),
+                    I::LocalTee(out),
+                    I::I64Const(63),
+                    I::I64ShrS,
+                    I::LocalSet(hi),
                     I::Else,
                     I::LocalGet(local),
                     I::I64Const(255),
@@ -1814,13 +1663,7 @@ impl<'a> RuleBuilder<'a> {
                     I::LocalGet(local),
                     I::Call(self.imp.i128_hi64_fn),
                     I::LocalSet(hi),
-                    I::LocalGet(hi),
-                    I::LocalGet(out),
-                    I::I64Const(63),
-                    I::I64ShrS,
-                    I::I64Eq,
                 ]);
-                self.record_check();
                 self.seq(&[I::Else, I::I64Const(0), I::LocalSet(out), I::I32Const(0)]);
                 self.record_check();
                 self.seq(&[I::End, I::End, I::LocalGet(out)]);
@@ -1845,6 +1688,9 @@ impl<'a> RuleBuilder<'a> {
                 }
                 self.emit(I::LocalGet(local));
             }
+        }
+        if is_int_sort(sort) {
+            self.extend_integer(sort, high);
         }
     }
 
@@ -2006,6 +1852,10 @@ fn term_support_inner(
     in_branch: bool,
 ) -> std::result::Result<(), &'static str> {
     match term {
+        Term::Literal(lit) if !matches!(lit.as_str(), "true" | "false") => {
+            arithmetic::literal(lit).ok_or("Certora integer literal magnitude exceeds 2^128 - 1; use a smaller literal or a host test")?;
+            Ok(())
+        }
         Term::Literal(_) | Term::Param(_) | Term::Result => Ok(()),
         Term::Read {
             name,
@@ -2018,11 +1868,14 @@ fn term_support_inner(
             }
             storage_key_support(c, name, keys)?;
             let st = c.storage.get(name).ok_or("unknown storage field")?;
-            val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
-            if let Some(d) = default
-                && !matches!(d.as_ref(), Term::Literal(_))
-            {
-                return Err("non-literal read_or default not supported in Certora rule");
+            let sort =
+                val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
+            if let Some(d) = default {
+                let Term::Literal(lit) = d.as_ref() else {
+                    return Err("non-literal read_or default not supported in Certora rule");
+                };
+                RuleBuilder::encode_literal_val(lit, sort)
+                    .ok_or("read_or default must fit the declared immediate storage type and its proof domain")?;
             }
             Ok(())
         }
@@ -2198,6 +2051,14 @@ pub(crate) fn build_bundle(
     // Named scenarios have independent assumptions. Never apply them to an
     // inferred method rule, a policy or an invariant.
     for (name, scenario) in &guarantees.rules {
+        let goal = match &scenario.goal {
+            RuleGoal::Assert(t) | RuleGoal::Satisfy(t) => Some(t),
+            RuleGoal::Reject => None,
+        };
+        for t in scenario.assumptions.iter().chain(goal) {
+            term_support(c, t)
+                .map_err(|why| format!("verification incomplete: rule {name}: {why}"))?;
+        }
         for witness in [false, true] {
             let mut rb = RuleBuilder::new(c, &imp, &mut rule_data, &mut rule_symbols);
             build_scenario(&mut rb, scenario, &fn_index, witness).ok_or_else(|| {
@@ -3132,7 +2993,6 @@ fn build_scenario(
         }
     }
     for t in &rule.assumptions {
-        term_support(rb.contract, t).ok()?;
         rb.capture_old_reads(t)?;
         rb.begin_checks();
         rb.eval_term(t)?;
@@ -3147,7 +3007,6 @@ fn build_scenario(
         {
             return None;
         }
-        term_support(rb.contract, t).ok()?;
         rb.capture_old_reads(t)?;
     }
     for (idx, call) in rule.calls.iter().enumerate() {
@@ -3457,45 +3316,8 @@ fn build_method_rule(
                     if !is_int_sort(sort) {
                         return None;
                     }
-                    let val = rb.local(ValType::I64);
-                    rb.emit(I::LocalSet(val));
-                    match ty.as_str() {
-                        "u32" => {
-                            rb.seq(&[
-                                I::LocalGet(val),
-                                I::I64Const(0),
-                                I::I64GeS,
-                                I::LocalGet(val),
-                                I::I64Const(u32::MAX as i64),
-                                I::I64LeS,
-                                I::I32And,
-                            ]);
-                            rb.assert_claim_i32();
-                        }
-                        "i32" => {
-                            rb.seq(&[
-                                I::LocalGet(val),
-                                I::I64Const(i32::MIN as i64),
-                                I::I64GeS,
-                                I::LocalGet(val),
-                                I::I64Const(i32::MAX as i64),
-                                I::I64LeS,
-                                I::I32And,
-                            ]);
-                            rb.assert_claim_i32();
-                        }
-                        "u64" => {
-                            rb.seq(&[I::LocalGet(val), I::I64Const(0), I::I64GeS]);
-                            rb.assert_claim_i32();
-                        }
-                        "i64" | "i128" => {
-                            // Bounded small i128/i64 sums always fit in target width;
-                            // assert_claim_i32 still verifies no eval_term overflow or bad tags.
-                            rb.seq(&[I::I32Const(1)]);
-                            rb.assert_claim_i32();
-                        }
-                        _ => return None,
-                    }
+                    rb.integer_fits(ty)?;
+                    rb.assert_claim_i32();
                 }
                 ClaimKind::Store { field, keys, value } => {
                     rb.begin_checks();
@@ -4164,7 +3986,7 @@ pub fn assumptions(bundle: &Bundle) -> String {
     .unwrap();
     writeln!(
         out,
-        "i128_domain: rule parameters and pre-state i128 storage reads bounded to [-2^48, 2^48] (I128Small tag 11) because Certora 8.22.0 obj_cmp models equality only on I128Object; spec arithmetic asserts no signed i64 overflow and validates post-state Val tags"
+        "i128_domain: rule parameters and pre-state i128 storage reads bounded to [-2^48, 2^48] (I128Small tag 11) because Certora 8.22.0 obj_cmp models equality only on I128Object; spec arithmetic asserts magnitude <= 2^128 - 1 at every operation and validates post-state Val tags"
     )
     .unwrap();
     writeln!(

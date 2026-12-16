@@ -36,7 +36,8 @@ Every verification report (`report.json`, `report.html`) and `soro emit-certora`
 | --- | --- |
 | `i128` ordering and arithmetic | Rule parameters and pre-state `i128` storage reads are bounded to `[-2^48, 2^48]` (`I128Small`, tag 11) because Certora 8.22.0 `obj_cmp` models equality only, not ordering, on `I128Object`. |
 | `vec_first_index_of` | Verification stops because the default search model prunes vectors longer than one element. |
-| `i64` and `u64` | Inputs can be immediates or objects. Arithmetic in specifications must fit a signed 64-bit intermediate. |
+| `i64` and `u64` | Inputs can be immediates or objects. Signed and unsigned operands compare by mathematical value, including the high bit. |
+| Specification integers | Literals and every intermediate of negation, addition, subtraction and multiplication must have magnitude at most `2^128 - 1`. This covers `u64` squares and both halves of `i128` results. A larger intermediate blocks proof even if the final value fits. Use host tests for larger expressions and `u128`, `u256` or `i256` ABI operands. |
 | `require_auth` | Modeled via `CERTORA_SOROBAN_is_auth`; single-principal authorization checks are proven. Invocation scope, ordering and `auth_count()` are not tracked. |
 | `require_auth_for_args` | Not modeled in Certora 8.22.0 (`AddressModuleImpl.kt`); scoped authorization claims are marked `unmodeled` and checked by the local host runner. |
 | `contract_event` | Not modeled in Certora 8.22.0 (`ContextModuleImpl.kt`); only selected counts and token payloads have host observers. Check the actual observation counts. |
