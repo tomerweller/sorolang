@@ -358,10 +358,18 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Re
             c: &program.schema,
             method,
         };
+        // A single successful invocation is one witness even when several
+        // observers or repeated clauses establish the same obligation.
+        let mut witnessed = std::collections::BTreeSet::new();
+        let mut hit = |target: &str, claim: &str| {
+            if witnessed.insert((target.to_owned(), claim.to_owned())) {
+                e.hit(target, claim);
+            }
+        };
         for (label, check) in program.observations.get(name).into_iter().flatten() {
             match frame.test(check)? {
                 Some(false) => return Err(e.violation(name, label)),
-                Some(true) => e.hit(name, label),
+                Some(true) => hit(name, label),
                 None => (),
             }
         }
@@ -374,7 +382,7 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Re
                 if frame.eval(t)? != Value::Bool(true) {
                     return Err(e.violation(target, &text));
                 }
-                e.hit(target, &text);
+                hit(target, &text);
             }
         }
         // Reading archived entries can restore TTL even for a pure view.

@@ -400,7 +400,6 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let source = Source::new(&text, root);
     let (audit, baseline) = source.audit_with_baseline()?;
     let guarantees = source.guarantees()?;
-    let claims = guarantees.render_lock();
     let cases = o.cases.unwrap_or(if o.quick {
         6
     } else if o.deep {
@@ -574,7 +573,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         &suite,
         &out,
         &e,
-        &claims,
+        &guarantees,
         &checked_claims,
         &partial_claims,
         &skipped_reasons,

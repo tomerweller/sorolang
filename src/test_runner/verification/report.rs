@@ -10,7 +10,7 @@ pub(super) fn save(
     s: &Suite,
     out: &Path,
     e: &Evidence,
-    claims: &str,
+    guarantees: &crate::guarantees::Guarantees,
     checked_claims: &std::collections::BTreeSet<(String, String)>,
     partial_claims: &std::collections::BTreeSet<(String, String)>,
     skipped_reasons: &BTreeMap<(String, String), String>,
@@ -18,77 +18,48 @@ pub(super) fn save(
     errors: &[String],
 ) -> Result<()> {
     let mut rows = vec![];
-    let mut method = "*";
-    let mut partial = vec![];
-    for raw in claims.lines() {
-        let line = raw.trim();
-        if line.ends_with('{') && line.contains('(') {
-            method = line.split('(').next().unwrap();
-            if method == "init" {
-                method = "__constructor"
-            }
-        } else if line == "}" {
-            method = "*"
-        } else if line.starts_with("partial") {
-            partial.push(method)
-        } else if [
-            "rule ",
-            "ensures ",
-            "invariant ",
-            "on_failure ",
-            "rejects ",
-            "policy ",
-        ]
+    let partial: Vec<_> = guarantees
+        .methods
         .iter()
-        .any(|prefix| line.starts_with(prefix))
-        {
-            let (claim, origin) = line.split_once(" // ").unwrap_or((
-                line,
-                if line.starts_with("policy ") {
-                    "policy"
-                } else if line.starts_with("on_failure ") {
-                    "Core_v1"
-                } else {
-                    "inferred"
-                },
-            ));
-            let key = (method.into(), claim.into());
-            let hits = e.hits.get(&key).copied().unwrap_or_default();
-            let status = if e.refuted.as_ref() == Some(&key) {
-                "refuted"
-            } else if hits > 0 {
-                "tested"
-            } else {
-                "not observed"
-            };
-            let scope = claim.split_whitespace().next().unwrap();
-            let proof_ran = data["proof"] == "checked" || data["proof"] == "partial";
-            // A named-error policy is reported as two claims so the prover is
-            // credited for non-return only, never for the identity of the error.
-            if proof_ran && let Some(non_return) = crate::guarantees::policy_non_return_claim(claim)
-            {
-                let proven = checked_claims.contains(&(method.into(), non_return.clone()));
-                rows.push(json!({"method":method,"claim":non_return,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":if proven { "checked" } else { "unmodeled" }}));
-            }
-            let (proof_status, proof_note) = if proof_ran {
-                if checked_claims.contains(&key) {
-                    ("checked", None)
-                } else if partial_claims.contains(&key) {
-                    ("partial", skipped_reasons.get(&key).cloned())
-                } else if claim == "on_failure rollback" && hits > 0 {
-                    ("host-checked", None)
-                } else {
-                    ("unmodeled", skipped_reasons.get(&key).cloned())
-                }
-            } else {
-                (data["proof"].as_str().unwrap_or("not run"), None)
-            };
-            let mut row = json!({"method":method,"claim":claim,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":proof_status});
-            if let Some(note) = proof_note {
-                row["proof_note"] = json!(note);
-            }
-            rows.push(row);
+        .filter(|(_, m)| m.partial)
+        .map(|(name, _)| name)
+        .collect();
+    for (method, claim, origin) in guarantees.report_claims() {
+        let key = (method.clone(), claim.clone());
+        let hits = e.hits.get(&key).copied().unwrap_or_default();
+        let status = if e.refuted.as_ref() == Some(&key) {
+            "refuted"
+        } else if hits > 0 {
+            "tested"
+        } else {
+            "not observed"
+        };
+        let scope = claim.split_whitespace().next().unwrap();
+        let proof_ran = data["proof"] == "checked" || data["proof"] == "partial";
+        // A named-error policy is reported as two claims so the prover is
+        // credited for non-return only, never for the identity of the error.
+        if proof_ran && let Some(non_return) = crate::guarantees::policy_non_return_claim(&claim) {
+            let proven = checked_claims.contains(&(method.clone(), non_return.clone()));
+            rows.push(json!({"method":method,"claim":non_return,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":if proven { "checked" } else { "unmodeled" }}));
         }
+        let (proof_status, proof_note) = if proof_ran {
+            if checked_claims.contains(&key) {
+                ("checked", None)
+            } else if partial_claims.contains(&key) {
+                ("partial", skipped_reasons.get(&key).cloned())
+            } else if claim == "on_failure rollback" && hits > 0 {
+                ("host-checked", None)
+            } else {
+                ("unmodeled", skipped_reasons.get(&key).cloned())
+            }
+        } else {
+            (data["proof"].as_str().unwrap_or("not run"), None)
+        };
+        let mut row = json!({"method":method,"claim":claim,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":proof_status});
+        if let Some(note) = proof_note {
+            row["proof_note"] = json!(note);
+        }
+        rows.push(row);
     }
     let mut coverage = BTreeMap::new();
     let mut missing = vec![];
