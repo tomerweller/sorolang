@@ -2,6 +2,45 @@ use super::*;
 use soroban_env_common::{I256, U256, num};
 
 impl Lower<'_> {
+    // hi * 2^64 + lo cannot overflow when both limbs come from unsigned
+    // words. Construct the object directly instead of importing u256 math
+    // and limb conversions. Keep the source evaluation order.
+    pub(super) fn pack_unsigned(&mut self, e: &Expr) -> Result<bool> {
+        use crate::ir::{Kind, Op as B};
+        fn word(arg: &Expr) -> Option<&Expr> {
+            if arg.kind() == Kind::Builtin(B::AsU128)
+                && arg.args[0].kind() == Kind::Builtin(B::Wide)
+            {
+                let value = &arg.args[0].args[0];
+                return matches!(value.ty().as_str(), "u32" | "u64").then_some(value);
+            }
+            None
+        }
+        let product = &e.args[0];
+        if e.op != "+"
+            || product.kind() != Kind::Checked
+            || product.op != "*"
+            || product.args[1].op != "18446744073709551616u128"
+        {
+            return Ok(false);
+        }
+        let (Some(high), Some(low)) = (word(&product.args[0]), word(&e.args[1])) else {
+            return Ok(false);
+        };
+        for limb in [high, low] {
+            self.expr(limb)?;
+            if limb.ty().as_str() == "u32" {
+                self.seq([I::I64Const(32), I::I64ShrU]);
+            } else {
+                let slot = self.slot();
+                self.push(I::LocalSet(slot));
+                self.unbox_word(slot, false);
+            }
+        }
+        self.host("obj_from_u128_pieces");
+        Ok(true)
+    }
+
     pub(super) fn literal256(&mut self, literal: &str, signed: bool) {
         let digits = &literal[..literal.len() - 4];
         let (hi, mid, low, tail) = if signed {

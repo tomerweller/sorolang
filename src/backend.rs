@@ -268,6 +268,9 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Checked if matches!(info.ty.as_str(), "u128" | "u256") => {
+                if info.ty == "u128" && self.pack_unsigned(e)? {
+                    return Ok(());
+                }
                 for arg in &e.args {
                     self.expr(arg)?;
                     if info.ty == "u128" {
