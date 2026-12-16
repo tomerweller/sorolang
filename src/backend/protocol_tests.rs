@@ -113,6 +113,60 @@ fn additive_i128_preserves_checked_results_without_wide_imports() {
 }
 
 #[test]
+fn unsigned_limbs_match_widening_including_host_errors() {
+    let src = "contract C {
+        pub fn add(a:u128,b:u128)->u128 { return a+b }
+        pub fn sub(a:u128,b:u128)->u128 { return a-b }
+        EXTRA
+    }";
+    let values = [
+        0,
+        1,
+        (1 << 56) - 1,
+        1 << 56,
+        (1 << 64) - 1,
+        1 << 64,
+        1 << 127,
+        u128::MAX,
+    ];
+    for protocol in [20, 28, 30] {
+        let native = compile(&src.replace("EXTRA", ""), protocol).unwrap();
+        let wide = compile(
+            &src.replace("EXTRA", "pub fn mul(a:u128,b:u128)->u128 { return a*b }"),
+            protocol,
+        )
+        .unwrap();
+        assert!(!imports(&native, protocol).contains(&"obj_from_u256_pieces"));
+        assert!(imports(&wide, protocol).contains(&"obj_from_u256_pieces"));
+        let h = Host::test_host_with_recording_footprint();
+        let ids = [&native, &wide].map(|w| h.register_test_contract_wasm(w));
+        for name in ["add", "sub"] {
+            let method = Symbol::try_from_val(&h, &name).unwrap();
+            for x in values {
+                for y in values {
+                    let args = [x, y].map(|v| Val::try_from_val(&h, &v).unwrap());
+                    let args = h.vec_new_from_slice(&args).unwrap();
+                    let [actual, reference] = ids.map(|id| {
+                        h.call(id, method, args)
+                            .map(|v| u128::try_from_val(&h, &v).unwrap())
+                            .map_err(|e| e.error)
+                    });
+                    assert_eq!(actual, reference, "{protocol} {name}({x},{y})");
+                    assert_eq!(
+                        actual.ok(),
+                        if name == "add" {
+                            x.checked_add(y)
+                        } else {
+                            x.checked_sub(y)
+                        }
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn bn_rounds_match_canonical_xdr() {
     use soroban_env_host::xdr::{Limits, WriteXdr};
     let src = "contract C { pub fn rounds() -> Vec<Val> { return bn_rounds4() } }";

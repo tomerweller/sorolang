@@ -15,7 +15,7 @@ mutants = [
     ("backend/calls.rs", sign, sign.replace("ShrS", "ShrU"), "critical", "critical sign"),
     ("backend/data.rs", '">=" => I::I64GeU', '">=" => I::I64GtU', "critical", "critical branch"),
     ("backend.rs", 'self.host("require_auth")', '', "authorization_is_scoped_and_state_is_per_address", 'call("increment"'),
-    ("backend.rs", "for a in &s.args[1..]", "for a in s.args[1..].iter().rev()", "signed_swaps", "left == right"),
+    ("backend.rs", "self.call_args(&s.args[1..])?", "self.call_args(&s.args[1..].iter().rev().cloned().collect::<Vec<_>>())?", "signed_swaps", "left == right"),
     ("backend/data.rs", "for topic in topics", "for topic in topics.iter().rev()", "trace_examples", "events events"),
     ("backend/data.rs", 'self.host(host);', 'self.push(I::Drop); self.push(I::I64Const((4000i64<<32)|4)); self.host(host);', "trace_examples", "ttl ledger"),
     ("backend.rs", "self.push(I::I64Const(st.class));", "self.push(I::I64Const(if st.class==1 {0} else {st.class}));", "trace_examples", "ttl ledger"),

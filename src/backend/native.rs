@@ -1,4 +1,4 @@
-//! Checked i128 arithmetic on two 64-bit WASM limbs.
+//! Checked i128 and u128 arithmetic on two 64-bit WASM limbs.
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -127,7 +127,8 @@ impl Lower<'_> {
         self.trap_if();
         self.push(I::Else);
         self.less_unsigned(a, b);
-        // Preserve the Object/ArithDomain error from the original u256 subtraction.
+        // Subtract tagged u256 immediates 0 - 1 on underflow to preserve the
+        // Object/ArithDomain error of widened subtraction (not a WASM trap).
         self.seq([I::If(BlockType::Empty), I::I64Const(12), I::I64Const(268)]);
         self.host("u256_sub");
         self.seq([I::Drop, I::End]);
