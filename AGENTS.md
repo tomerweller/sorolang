@@ -22,6 +22,13 @@ Report the reference revision, commands and per-operation results in the PR.
 
 Fix discrepancies in the port, language or compiler. Never hide regressions
 with averages, weaker checks, skipped cases or a slower reference build.
+Do not silence any parity issue, including a known mismatch, without explicit
+user permission for that specific exception. This includes allowlists,
+expected deltas, skip filters and weaker gates. Diagnostic snapshots document
+differences; they never authorize a passing result.
+Follow the [specific decisions and evidence requirements](conformance/PARITY.md).
+Report approved outcomes separately from exact matches. A changed pin,
+scenario or outcome requires fresh review; missing evidence fails.
 If parity cannot be demonstrated, report the blocker and leave the PR open.
 
 # Merging changes

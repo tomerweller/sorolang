@@ -1,0 +1,269 @@
+//! Independent of invocation selection: include dependencies and cases with
+//! no executable production test. Use the same pinned probes as strict runs.
+use super::*;
+
+fn program(path: &Path, protocol: u32) -> Program {
+    let src = std::fs::read_to_string(path).unwrap();
+    let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
+    let soro = compile_contract(contract, protocol).unwrap();
+    assert_eq!(wasm_protocol(&soro.wasm), Ok(protocol), "{path:?}");
+    soro
+}
+
+fn interface(path: &Path, protocol: u32) -> Interface {
+    Interface::read(&program(path, protocol).wasm).unwrap()
+}
+
+fn compare(case: &str, a: &Interface, b: &Interface) -> Result<()> {
+    compare_interfaces(&[], case, a, b, "", |_| unreachable!())
+}
+
+fn audit(case: &str, path: &Path, wasm: &str) -> String {
+    let sdk = std::fs::read(wasm).unwrap_or_else(|e| panic!("{wasm}: {e}"));
+    let protocol = wasm_protocol(&sdk).unwrap();
+    let soro = program(path, protocol);
+    if case == "deep_contract_auth" {
+        // Each split example must implement exactly its own method. None
+        // alone implements the single published three-function interface.
+        let b = Interface::read(&sdk).unwrap();
+        for (file, name) in [
+            ("a.soro", "call_b"),
+            ("b.soro", "authorized_fn_b"),
+            ("c.soro", "authorized_fn_c"),
+        ] {
+            let child = interface(&path.with_file_name(file), protocol);
+            let mismatch = compare(case, &child, &b).unwrap_err();
+            assert!(
+                mismatch.contains("raw function export mismatch")
+                    && mismatch.contains("contract spec mismatch")
+            );
+            let expected = b
+                .spec
+                .iter()
+                .find(|e| match e {
+                    ScSpecEntry::FunctionV0(f) => f.name.0.as_slice() == name.as_bytes(),
+                    _ => false,
+                })
+                .unwrap();
+            assert_eq!(child.spec, std::slice::from_ref(expected));
+            assert_eq!(
+                child.exports,
+                BTreeMap::from([(name.into(), b.exports[name].clone())])
+            );
+        }
+    }
+    let hash = sha256(&sdk);
+    match check(case, &soro, &sdk, &hash, path.parent().unwrap(), protocol) {
+        Ok(()) => String::new(),
+        Err(diff) => format!(
+            "UNRESOLVED {case} {} protocol={protocol} sdk={hash}\n{diff}\n\n",
+            path.display()
+        ),
+    }
+}
+
+fn inventory(text: &str) -> BTreeMap<&str, &str> {
+    let mut rows = BTreeMap::new();
+    for line in text.lines().filter(|l| !l.starts_with(' ')) {
+        if line == "examples/confidential/verifier\tPENDING" {
+            println!("PENDING examples/confidential/verifier: no matched pair");
+            continue;
+        }
+        let fields = line.split('\t').collect::<Vec<_>>();
+        let [case, file, _] = fields.as_slice() else {
+            panic!("invalid inventory row {line}")
+        };
+        assert!(rows.insert(*case, *file).is_none(), "duplicate {case}");
+    }
+    rows
+}
+
+const STELLAR: &str = include_str!("../../../../conformance/stellar-tests.txt");
+
+#[test]
+fn strict_jobs_cover_all_amm_and_protocol_rows() {
+    // These jobs run the full invocation and linker checks, filtered by
+    // family. A new row outside the checked sets must not be silently skipped.
+    let manifests = soroswap::manifests(soroswap::PINS, "reference").unwrap();
+    let amm = inventory(include_str!("../../../../conformance/amm-tests.txt"));
+    let protocol = inventory(include_str!("../../../../conformance/protocol-tests.txt"));
+    let mut expected = BTreeSet::<&str>::new();
+    for policy in soroswap::policies(&manifests)
+        .iter()
+        .chain([&aquarius::POLICY])
+    {
+        expected.extend(policy.cases);
+    }
+    assert_eq!(amm.into_keys().collect::<BTreeSet<_>>(), expected);
+    let mut expected = BTreeSet::from(["reflector_beam", "reflector_pulse"]);
+    expected.extend(GOVERNOR_CASES);
+    assert_eq!(protocol.into_keys().collect::<BTreeSet<_>>(), expected);
+}
+
+#[test]
+fn doc_and_signature_drift_fail_independently() {
+    let path = Path::new("examples/alloc/alloc.soro");
+    let mut a = interface(path, 30);
+    let mut b = interface(path, 30);
+    assert!(compare("alloc", &a, &b).is_ok());
+    let ScSpecEntry::FunctionV0(sum) = &mut b.spec[0] else {
+        unreachable!()
+    };
+    sum.doc = "SDK documentation".try_into().unwrap();
+    assert!(
+        compare("alloc", &a, &b)
+            .unwrap_err()
+            .contains("SDK documentation")
+    );
+    let ScSpecEntry::FunctionV0(sum) = &mut a.spec[0] else {
+        unreachable!()
+    };
+    sum.inputs.iter_mut().next().unwrap().type_ = ScSpecTypeDef::I32;
+    let combined = compare("alloc", &a, &b).unwrap_err();
+    assert!(combined.contains("SDK documentation") && combined.contains("i32"));
+    let b = interface(path, 30);
+    assert!(compare("alloc", &a, &b).unwrap_err().contains("i32"));
+    a = interface(path, 30);
+    a.exports.insert("sum".into(), FuncType::new([], []));
+    assert!(
+        compare("alloc", &a, &b)
+            .unwrap_err()
+            .contains("raw function export mismatch")
+    );
+}
+
+#[test]
+fn missing_duplicate_and_malformed_metadata_fail() {
+    use wasm_encoder::{CustomSection, Module};
+    let empty = Module::new().finish();
+    let a = Interface::read(&empty).unwrap();
+    assert!(
+        compare("absent", &a, &a)
+            .unwrap_err()
+            .contains("empty contract spec")
+    );
+    assert!(wasm_protocol(&empty).is_err());
+    let mut module = Module::new();
+    let data = ScSpecEntry::UdtStructV0(Default::default())
+        .to_xdr(Limits::none())
+        .unwrap();
+    let section = CustomSection {
+        name: "contractspecv0".into(),
+        data: data.into(),
+    };
+    module.section(&section);
+    let b = Interface::read(module.as_slice()).unwrap();
+    assert!(
+        compare("missing", &a, &b)
+            .unwrap_err()
+            .contains("contract spec mismatch")
+    );
+    module.section(&section);
+    assert!(Interface::read(module.as_slice()).is_err());
+    let mut invalid = Module::new();
+    invalid.section(&CustomSection {
+        name: "contractspecv0".into(),
+        data: vec![0].into(),
+    });
+    assert!(Interface::read(invalid.as_slice()).is_err());
+}
+
+#[test]
+fn blend_error_type_marker_and_event_drift_fail_independently() {
+    let factory = || interface(Path::new("examples/blend/factory.soro"), 22);
+    let original = factory();
+    let reject = |a: Interface| compare("blend/factory", &a, &original).unwrap_err();
+    let mut errors = factory();
+    for entry in &mut errors.spec {
+        if let ScSpecEntry::UdtErrorEnumV0(e) = entry {
+            e.cases.iter_mut().next().unwrap().value += 1;
+        }
+    }
+    assert!(reject(errors).contains("udt_error_enum_v0"));
+    let mut missing = factory();
+    missing
+        .spec
+        .retain(|e| !matches!(e, ScSpecEntry::UdtStructV0(_)));
+    assert!(reject(missing).contains("PoolInitMeta"));
+    let mut marker = factory();
+    marker
+        .exports
+        .insert("_".into(), FuncType::new([], [wasmparser::ValType::I64]));
+    assert!(reject(marker).contains("export \"_\""));
+    let mut extra = factory();
+    extra.spec.push(ScSpecEntry::EventV0(Default::default()));
+    extra.spec.sort();
+    assert!(reject(extra).contains("event_v0"));
+}
+
+#[test]
+#[ignore = "requires both replay inventories and the pinned Votes facade"]
+fn matched_metadata() {
+    let mut differences = String::new();
+    for (text, count) in [
+        (STELLAR, 42),
+        (include_str!("../../../../conformance/oz-tests.txt"), 54),
+    ] {
+        let rows = inventory(text);
+        assert_eq!(rows.len(), count);
+        for (case, file) in rows {
+            let path = Path::new("examples").join(file);
+            let wasm = format!("target/reference/matched/{case}/reference.wasm");
+            differences += &audit(case, &path, &wasm);
+            if case == "atomic_swap" {
+                let sdk = std::fs::read(&wasm).unwrap();
+                let numbered = interface(
+                    &path.with_file_name("swap.soro"),
+                    wasm_protocol(&sdk).unwrap(),
+                );
+                let reference = Interface::read(&sdk).unwrap();
+                assert_eq!(numbered.exports, reference.exports);
+                let mismatch = compare("numbered_swap", &numbered, &reference).unwrap_err();
+                assert!(mismatch.contains("TooLittleA") && mismatch.contains("TooLittleB"));
+                if path.file_name().unwrap() != "sdk_swap.soro" {
+                    differences += &audit("sdk_swap", &path.with_file_name("sdk_swap.soro"), &wasm);
+                }
+            }
+            if case == "examples/fungible-votes" {
+                let mut gaps = vec![];
+                roles::Package::load(case, path.parent().unwrap(), 28, &mut gaps).unwrap();
+                differences += &gaps.join("\n");
+            }
+        }
+    }
+    assert!(differences.is_empty(), "{differences}");
+}
+
+#[test]
+#[ignore = "requires benchmark, Blend release and generated artifacts"]
+fn differential_metadata() {
+    let rows = inventory(STELLAR);
+    let cases = std::env::var("SORO_STELLAR_MODULES").unwrap();
+    let cases: BTreeSet<_> = cases.split_whitespace().collect();
+    assert_eq!(cases.len(), 19);
+    let mut differences = String::new();
+    for case in &cases {
+        let path = Path::new("examples").join(rows[case]);
+        let name = case.rsplit('/').next().unwrap();
+        differences += &audit(case, &path, &format!("target/reference/{name}.wasm"));
+    }
+    for case in blend::POLICY.cases {
+        let name = case.strip_prefix("blend/").unwrap();
+        differences += &audit(
+            case,
+            Path::new(&format!("examples/blend/{name}.soro")),
+            &format!("target/reference/blend_{name}.wasm"),
+        );
+    }
+    for name in (0..100)
+        .map(|i| format!("batch{i}"))
+        .chain(["primitives".into()])
+    {
+        differences += &audit(
+            &name,
+            Path::new(&format!("target/generated/{name}/pair.soro")),
+            &format!("target/generated/wasm/{name}.wasm"),
+        );
+    }
+    assert!(differences.is_empty(), "{differences}");
+}

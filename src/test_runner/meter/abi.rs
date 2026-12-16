@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 use wasmparser::{ExternalKind, FuncType, Parser, Payload, TypeRef};
 
 mod aquarius;
+mod blend;
+mod metadata;
 mod soroswap;
 
 const GOVERNOR_PINS: &str = include_str!("../../../conformance/sdk20-markers.txt");
@@ -51,6 +53,7 @@ const POLICIES: &[MarkerPolicy] = &[
         setup: empty_setup,
     },
     aquarius::POLICY,
+    blend::POLICY,
 ];
 
 pub(super) fn sha256(wasm: &[u8]) -> String {
@@ -212,6 +215,9 @@ impl Interface {
             }
         }
         spec.sort();
+        if let Some(pair) = spec.windows(2).find(|p| p[0] == p[1]) {
+            return Err(format!("duplicate contract spec entry: {:?}", pair[0]));
+        }
         let mut declared = spec
             .iter()
             .filter_map(|entry| match entry {
@@ -379,13 +385,27 @@ fn compare_interfaces(
 ) -> Result<()> {
     let mut gaps = vec![];
     if a.exports != b.exports {
-        gaps.push(format!(
-            "raw function export mismatch: {:?} vs {:?}",
-            a.exports, b.exports
-        ));
+        gaps.push("raw function export mismatch".into());
+        for (side, x, y) in [("Soro", a, b), ("SDK", b, a)] {
+            for (name, ty) in &x.exports {
+                if y.exports.get(name) != Some(ty) {
+                    gaps.push(format!("{side} export {name:?}: {ty:?}"));
+                }
+            }
+        }
     }
     if a.spec != b.spec {
         gaps.push("contract spec mismatch".into());
+        for (side, x, y) in [("Soro", a, b), ("SDK", b, a)] {
+            for entry in &x.spec {
+                if y.spec.binary_search(entry).is_err() {
+                    // Keep the diagnostic lossless, even for nested fields.
+                    let json = serde_json::to_string(entry).map_err(err)?;
+                    assert_eq!(&serde_json::from_str::<ScSpecEntry>(&json).unwrap(), entry);
+                    gaps.push(format!("{side} {json}"));
+                }
+            }
+        }
     }
     let marker = match lookup_policy(policies, case, hash) {
         Ok(Some(policy)) if a.marker() && b.marker() => match probe(policy) {

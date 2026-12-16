@@ -105,7 +105,7 @@ jobs:
                       or path.startswith(("tests/correctness/", "tests/fixtures/"))
                   )
               if p.parts[0] == "conformance":
-                  return p.suffix in {".py", ".rs", ".txt"}
+                  return p.suffix in {".py", ".rs", ".txt", ".sha256"}
               if p.parts[0] == "correctness":
                   return p.suffix == ".py"
               return False
@@ -291,7 +291,7 @@ jobs:
           path: |
             target/reference/*.wasm
             target/reference/.stellar-build-stamp
-          key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/build.py', 'conformance/blend.py') }}
+          key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/build.py', 'conformance/blend.py', 'conformance/blend-markers.txt') }}
       - uses: actions/cache@v4
         with:
           path: |
@@ -401,7 +401,11 @@ jobs:
             target/governor.log
             target/reference/matched/governor_*/reference.revision
       - name: Check Stellar benchmark snapshots
+        if: ${{ !cancelled() }}
         run: git diff --exit-code -- conformance/RESULTS.md conformance/benchmarks.json docs/public/soroban-examples-LICENSE.txt
+      - name: Check Stellar benchmarks, Blend releases and generated interfaces
+        if: ${{ !cancelled() }}
+        run: python3 conformance/metadata.py differential
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |
@@ -518,6 +522,9 @@ jobs:
           set -o pipefail
           mkdir -p target
           python3 conformance/replay.py ${{ matrix.suite }} | tee target/replay-${{ matrix.suite }}.log
+      - name: Build the pinned Votes package interface
+        if: matrix.suite == 'oz'
+        run: python3 conformance/votes.py
       - uses: actions/upload-artifact@v4
         with:
           name: replay-${{ matrix.suite }}
@@ -557,11 +564,15 @@ jobs:
             target/debug/.fingerprint
           key: cargo-bench-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - name: Check matched contract sizes, source lines and metered calls
+        if: ${{ !cancelled() }}
         run: |
           python3 conformance/blend.py
           cat target/replay-stellar.log target/replay-oz.log > target/replay.log
           python3 conformance/status.py target/replay.log
           python3 -m unittest discover -s conformance -p test_sizes.py
+      - name: Check Stellar and OpenZeppelin interfaces including dependencies
+        if: ${{ !cancelled() }}
+        run: python3 conformance/metadata.py matched
       - name: Check benchmark snapshots
         if: ${{ !cancelled() }}
         run: |
