@@ -179,11 +179,21 @@ struct Step {
     costs: [i64; 16],
 }
 
+fn measured_costs(e: &Env) -> [i64; 16] {
+    let costs = resources::costs(&e.cost_estimate().resources());
+    // Recording auth and metering can exhaust the observer independently
+    // of the contract. Never accept a partial trace or a default counter.
+    let budget = e.host().budget_cloned();
+    assert!(!budget.shadow_cpu_limit_exceeded().unwrap());
+    assert!(!budget.shadow_mem_limit_exceeded().unwrap());
+    costs
+}
+
 fn deployed(e: &Env, wasm: &[u8], id: &Address, before: usize) -> Step {
     use sha2::{Digest, Sha256};
     let hash = xdr::Hash(Sha256::digest(wasm).into());
-    let costs = resources::costs(&e.cost_estimate().resources());
     let mut trace = capture(e, &hash, before, Ok(ScVal::Address(id.into())));
+    let costs = measured_costs(e);
     // Only the executable in the root create authorization varies. Preserve
     // the deployer, preimage, constructor arguments and all sub-invocations.
     let mut creates = trace
@@ -211,7 +221,7 @@ fn invoke_step(e: &Env, id: &Address, method: &'static str, args: soroban_sdk::V
     let before = e.to_ledger_snapshot();
     let input = ScVal::try_from_val(e, &args.to_val()).unwrap();
     let trace = trace(e, id, method, args);
-    let costs = resources::costs(&e.cost_estimate().resources());
+    let costs = measured_costs(e);
     if trace.result.is_err() {
         assert_eq!(
             before.ledger_entries,

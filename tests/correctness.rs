@@ -410,6 +410,8 @@ fn capture(
             }
             match &mut v.data {
                 LedgerEntryData::ContractCode(c) if &c.hash == implementation => {
+                    use sha2::{Digest, Sha256};
+                    assert_eq!(Sha256::digest(c.code.as_slice())[..], implementation.0);
                     c.hash = [0; 32].into();
                     c.code = Default::default();
                     c.ext = xdr::ContractCodeEntryExt::V0;
