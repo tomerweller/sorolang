@@ -752,7 +752,23 @@ impl Parser<'_> {
                     self.need("Error")?;
                     Throws::HostError
                 } else {
-                    Throws::Group(group)
+                    let mut panics = vec![];
+                    if self.eat("panics") {
+                        self.need("(")?;
+                        loop {
+                            let owner = self.ident()?;
+                            self.need(".")?;
+                            panics.push(format!("{owner}.{}", self.error_case()?));
+                            if !self.eat(",") {
+                                break;
+                            }
+                        }
+                        self.need(")")?;
+                    }
+                    Throws::Group {
+                        name: group,
+                        panics,
+                    }
                 })
             } else {
                 None

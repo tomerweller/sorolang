@@ -80,7 +80,7 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
         };
         let error = match throws {
             Throws::HostError => ScSpecTypeDef::Error,
-            Throws::Group(group) => ScSpecTypeDef::Udt(ScSpecTypeUdt {
+            Throws::Group { name: group, .. } => ScSpecTypeDef::Udt(ScSpecTypeUdt {
                 name: group.as_str().try_into().unwrap(),
             }),
         };
