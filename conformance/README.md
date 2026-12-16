@@ -212,7 +212,9 @@ The Governor references use `soroban-sdk` 20.5.0, which exports a linker
 function named `_` without listing it in `contractspecv0`. Its empty
 `() -> ()` body is not a Soroban method. The [marker inventory](sdk20-markers.txt)
 records the upstream revision, SDK version and exact WASM SHA-256 for each
-profile. `python3 conformance/protocols.py governor` checks those pins on
+profile. Rust embeds registry paths in panic locations. The builder maps
+the Cargo home to `/home/runner/.cargo` at compile time to reproduce the
+original CI artifacts. `python3 conformance/protocols.py governor` checks those pins on
 both fresh and cached artifacts. A digest mismatch requires investigating
 the build before changing any pin. An inventory entry alone does not
 establish export, behavior or cost parity.

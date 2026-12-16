@@ -56,6 +56,12 @@ def build(suite):
     if suite == "reflector":
         subprocess.run(["stellar", "contract", "build", "--locked"], cwd=tree, env=env, check=True)
     else:
+        # Rust panic locations embed dependency paths. Reproduce the original
+        # CI binaries even when Cargo's registry is under a different home.
+        home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
+        flags = env.get("CARGO_ENCODED_RUSTFLAGS", "\x1f".join(env.get("RUSTFLAGS", "").split()))
+        remap = f"--remap-path-prefix={home}=/home/runner/.cargo"
+        env["CARGO_ENCODED_RUSTFLAGS"] = f"{flags}\x1f{remap}" if flags else remap
         # Governor imports the bonding client at compile time.
         rows.sort(key=lambda row: row[0] == "governor_core")
     for case, artifact, out in rows:
