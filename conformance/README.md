@@ -29,7 +29,7 @@ Review and commit the generated files together:
 
 - `report.py` updates [Stellar traces](RESULTS.md), [site data](benchmarks.json)
   and `docs/public/soroban-examples-LICENSE.txt`.
-- `status.py` checks the matched contracts and calls, writes [combined results](status.json) and [paired sizes](SIZES.md)
+- `status.py` checks the matched contracts and calls, writes [combined results](status.json), [Blend invocation costs](blend-costs.jsonl) and [paired sizes](SIZES.md)
   and updates the [README headlines](../README.md#soro-vs-rust).
 
 ## Current measurements
@@ -89,9 +89,11 @@ Repeated spending-history calls therefore have a
 large influence on the median. The result applies to these inputs.
 
 `report.py` rejects higher CPU, memory, combined read entries or write
-entries for any measured Stellar operation. `status.py` checks CPU and
-memory per Blend call, including rejections. These checks cover the
-reported counters only. Run `python3 -m unittest discover -s conformance`
+entries for any measured Stellar operation. Blend tests gate all 16
+[resource fields](../src/test_runner/meter/resources.rs) per invocation,
+including rejected calls and four deployments. `status.py` checks the
+ordered records against the CPU and memory traces for the 141 calls
+after deployment. Run `python3 -m unittest discover -s conformance`
 for negative controls.
 
 The [native comparison](../src/test_runner/meter.rs) runs the same test

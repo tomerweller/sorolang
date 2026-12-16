@@ -340,6 +340,9 @@ struct Trace {
 #[path = "correctness/blend.rs"]
 mod blend;
 
+#[path = "../src/test_runner/meter/resources.rs"]
+mod resources;
+
 #[path = "correctness/amm.rs"]
 mod amm;
 
@@ -383,6 +386,15 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
             resources.mem_bytes
         );
     }
+    capture(e, implementation, before, result)
+}
+
+fn capture(
+    e: &Env,
+    implementation: &xdr::Hash,
+    before: usize,
+    result: Result<ScVal, xdr::ScError>,
+) -> Trace {
     let snapshot = e.to_snapshot();
     let mut ledger: Vec<_> = snapshot
         .ledger

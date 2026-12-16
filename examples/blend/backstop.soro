@@ -254,9 +254,10 @@ contract Backstop sdk_linker {
         renew()
         let response = try call Emitter(require source else trap).get_last_distro(self)
         let fallback = !is_some(response)
-        let prior = present(backfill) && (require backfill else trap)
-        check !fallback || !present(backfill) || prior else BadRequest
-        write backfill = fallback
+        let known = present(backfill)
+        let prior = known && (require backfill else trap)
+        check !fallback || !known || prior else BadRequest
+        if !known || prior != fallback { write backfill = fallback }
         extend backfill(threshold: 777600, to: 794880)
         let now = if fallback { ledger_timestamp } else { unwrap(response) }
         let old = if present(last) { wide(last_time()) } else { 0i128 }

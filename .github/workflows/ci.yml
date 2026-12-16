@@ -535,7 +535,7 @@ jobs:
           python3 conformance/status.py target/replay.log
           python3 -m unittest discover -s conformance -p test_sizes.py
       - name: Check benchmark snapshots
-        run: git diff --exit-code -- README.md conformance/README.md conformance/status.json conformance/SIZES.md
+        run: git diff --exit-code -- README.md conformance/README.md conformance/status.json conformance/SIZES.md conformance/blend-costs.jsonl
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |
