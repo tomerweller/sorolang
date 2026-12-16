@@ -4,6 +4,8 @@ use super::*;
 #[cfg(test)]
 mod callback;
 #[cfg(test)]
+mod children;
+#[cfg(test)]
 mod roles;
 #[cfg(test)]
 mod upgrades;
@@ -859,6 +861,26 @@ fn protocol_replay_wasms() {
 }
 
 #[cfg(test)]
+fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
+    assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
+    assert_eq!(x.id, y.id, "{case} {name} #{i} target");
+    assert_eq!(x.success, y.success);
+    assert_eq!(x.before, y.before);
+    assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");
+    assert_eq!(x.code, y.code, "{case} {name} #{i} post-code");
+    assert_eq!(x.ledger, y.ledger);
+    assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
+    assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
+    assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
+    assert_eq!(x.storage, y.storage, "{case} {name} #{i} {}", x.name);
+    assert_eq!(
+        (&x.name, &x.args, &x.outcome),
+        (&y.name, &y.args, &y.outcome),
+        "{case} {name} #{i}"
+    );
+}
+
+#[cfg(test)]
 fn compare_trace(
     case: &str,
     name: &str,
@@ -871,22 +893,7 @@ fn compare_trace(
     let mut regressions = vec![];
     let mut missing = vec![];
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
-        assert_eq!(x.id, y.id, "{case} {name} #{i} target");
-        assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
-        assert_eq!(x.success, y.success);
-        assert_eq!(x.before, y.before);
-        assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");
-        assert_eq!(x.code, y.code, "{case} {name} #{i} post-code");
-        assert_eq!(x.ledger, y.ledger);
-        assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
-        assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
-        assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
-        assert_eq!(x.storage, y.storage, "{case} {name} #{i} {}", x.name);
-        assert_eq!(
-            (&x.name, &x.args, &x.outcome),
-            (&y.name, &y.args, &y.outcome),
-            "{case} {name} #{i}"
-        );
+        assert_effects(case, name, i, x, y);
         // After an upgrade both sides can be running the same
         // fixture. That is not a Rust/Soro comparison.
         if x.deployment {

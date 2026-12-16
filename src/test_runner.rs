@@ -225,6 +225,8 @@ struct Test<'a> {
     paired_upgrade: Option<(&'a str, &'a [u8])>,
     #[cfg(test)]
     paired_probe: bool,
+    #[cfg(test)]
+    paired_children: Option<&'a BTreeMap<&'static str, &'a [u8]>>,
     discarded: bool,
     expectation_failed: bool,
     calls: Vec<meter::Call>,
@@ -286,6 +288,8 @@ impl<'a> Test<'a> {
             paired_upgrade: None,
             #[cfg(test)]
             paired_probe: false,
+            #[cfg(test)]
+            paired_children: None,
             discarded: false,
             expectation_failed: false,
             calls: vec![],
@@ -412,6 +416,13 @@ impl<'a> Test<'a> {
     }
     fn dependency(&self, name: &str) -> Result<Vec<u8>> {
         #[cfg(test)]
+        if let Some(bindings) = self.paired_children {
+            return bindings
+                .get(name)
+                .map(|w| w.to_vec())
+                .ok_or_else(|| format!("unbound child source {name}"));
+        }
+        #[cfg(test)]
         if let Some((path, wasm)) = self.paired_upgrade
             && path == name
         {
@@ -476,6 +487,11 @@ impl<'a> Test<'a> {
         let uploaded = deployment.then(|| self.upload(self.wasm)).transpose()?;
         if let Some(hash) = &uploaded {
             self.root_hash = Some(hash.clone());
+        }
+        #[cfg(test)]
+        if self.paired_children.is_some() {
+            // Keep every physical code key until the full role table is known.
+            self.root_hash = None;
         }
         // Paired SDK benchmarks measure the selected target only. Verification
         // tracks every explicit call and filters by the installed code hash.
