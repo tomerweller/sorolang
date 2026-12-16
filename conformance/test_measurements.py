@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from measurements import check_costs, soro_sources, stellar_measurements
+from measurements import RESOURCE_FIELDS, check_costs, soro_sources, stellar_measurements
 
 
 class SourceAccounting(unittest.TestCase):
@@ -18,13 +18,23 @@ class SourceAccounting(unittest.TestCase):
 
 class CostGates(unittest.TestCase):
     def test_regression_cannot_be_offset_by_another_operation(self):
-        for metric, values in [("memory", "1,1,11,0,0"), ("reads", "1,1,0,2,0"),
-                               ("writes", "1,1,0,0,2"), ("cpu", "1,11,0,0,0")]:
+        self.assertEqual(len(RESOURCE_FIELDS), 16)
+        reference = ",".join(["10"] * 17)
+        lower = ",".join(["1"] * 17)
+        for i, metric in enumerate(("bytes", *RESOURCE_FIELDS)):
+            counters = ["1"] * 17
+            counters[i] = "11"
             with self.subTest(metric=metric), self.assertRaisesRegex(SystemExit, f"pool.swap {metric}"):
-                stellar_measurements(f"""MEASURE,pool,swap,soro,{values}
-MEASURE,pool,swap,rust,10,10,10,1,1
-MEASURE,pool,deposit,soro,1,1,1,1,1
-MEASURE,pool,deposit,rust,100,100,100,100,100""")
+                stellar_measurements(f"""MEASURE,pool,swap,soro,{','.join(counters)}
+MEASURE,pool,swap,rust,{reference}
+MEASURE,pool,deposit,soro,{lower}
+MEASURE,pool,deposit,rust,{reference}""")
+
+    def test_missing_costs_are_not_zero(self):
+        for values in (["1"] * 16, ["0"] * 17, ["1"] * 16 + ["-1"]):
+            with self.assertRaisesRegex(SystemExit, "invalid resource vector"):
+                stellar_measurements(f"MEASURE,pool,swap,soro,{','.join(values)}\n"
+                                     f"MEASURE,pool,swap,rust,{','.join(['1'] * 17)}")
 
     def test_duplicate_cannot_mask_a_regression(self):
         with self.assertRaisesRegex(SystemExit, "Unexpected measurement"):

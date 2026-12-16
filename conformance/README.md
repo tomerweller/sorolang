@@ -88,8 +88,10 @@ entry is `examples/swap/sdk_swap.soro`. OpenZeppelin contracts use
 Repeated spending-history calls therefore have a
 large influence on the median. The result applies to these inputs.
 
-`report.py` rejects higher CPU, memory, combined read entries or write
-entries for any measured Stellar operation. Blend tests gate all 16
+`report.py` compares all 16 counters for each measured Stellar operation.
+The [raw vectors](benchmarks.json) are in `resources`, Soro first, in
+`resourceFields` order. The summary combines memory and disk reads only
+after checking each separately. Blend tests gate the same 16
 [resource fields](../src/test_runner/meter/resources.rs) per invocation,
 including rejected calls and four deployments. `status.py` checks the
 ordered records against the CPU and memory traces for the 158 calls

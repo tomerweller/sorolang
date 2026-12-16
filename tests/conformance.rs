@@ -99,15 +99,18 @@ macro_rules! invoke{
         $e.invoke_contract::<$t>(&$id,&Symbol::new(&$e,$name),soroban_sdk::vec![&$e,$(($arg).into_val(&$e)),*])
     };
 }
+#[path = "../src/test_runner/meter/resources.rs"]
+mod resources;
+
 fn meter(e: &Env, case: &str, op: &str, rust: bool, size: usize) {
-    let r = e.cost_estimate().resources();
+    let values = resources::costs(&e.cost_estimate().resources());
+    let budget = e.host().budget_cloned();
+    assert!(!budget.shadow_cpu_limit_exceeded().unwrap());
+    assert!(!budget.shadow_mem_limit_exceeded().unwrap());
     println!(
-        "MEASURE,{case},{op},{},{size},{},{},{},{}",
+        "MEASURE,{case},{op},{},{size},{}",
         if rust { "rust" } else { "soro" },
-        r.instructions,
-        r.mem_bytes,
-        r.disk_read_entries + r.memory_read_entries,
-        r.write_entries
+        values.map(|n| n.to_string()).join(",")
     );
 }
 
