@@ -116,6 +116,15 @@ fn measure(
         test.step(check)?;
     }
     test.verify_mocks()?;
+    // AMM traces measure the original root, never a fixture or replacement.
+    if case.starts_with("aquarius_") || case.starts_with("soroswap_") {
+        let expected = Hash(Sha256::digest(wasm).into());
+        for call in &test.calls {
+            if call.implementation.as_ref() != Some(&expected) {
+                return Err(format!("{} ran a different AMM implementation", call.name));
+            }
+        }
+    }
     Ok(test.calls)
 }
 
