@@ -699,10 +699,17 @@ impl Parser<'_> {
                 "void".into()
             };
             let throws = if self.eat("throws") {
-                if !public || init || name == "__check_auth" {
+                if !public || init {
                     return Err((at, "throws requires a public contract method".into()));
                 }
-                Some(self.ident()?)
+                let group = self.ident()?;
+                Some(if group == "host" && self.eat(":") {
+                    self.need(":")?;
+                    self.need("Error")?;
+                    Throws::HostError
+                } else {
+                    Throws::Group(group)
+                })
             } else {
                 None
             };

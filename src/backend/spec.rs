@@ -70,19 +70,23 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
             type_: ty(c, t, f.at)?,
         });
     }
-    let outputs = if let Some(group) = &f.throws {
-        // SDK Result<(), E> publishes () as an empty tuple. The VM still
-        // returns a bare Void on success and raises contract errors normally.
+    let outputs = if let Some(throws) = &f.throws {
+        // Older SDKs encode () as an empty tuple; explicit Unit uses Void.
+        // Both return an unwrapped Void at runtime.
         let ok = if f.output == "void" {
             ScSpecTypeDef::Tuple(Box::default())
         } else {
             ty(c, &f.output, f.at)?
         };
+        let error = match throws {
+            Throws::HostError => ScSpecTypeDef::Error,
+            Throws::Group(group) => ScSpecTypeDef::Udt(ScSpecTypeUdt {
+                name: group.as_str().try_into().unwrap(),
+            }),
+        };
         vec![ScSpecTypeDef::Result(Box::new(ScSpecTypeResult {
             ok_type: Box::new(ok),
-            error_type: Box::new(ScSpecTypeDef::Udt(ScSpecTypeUdt {
-                name: group.as_str().try_into().unwrap(),
-            })),
+            error_type: Box::new(error),
         }))]
     } else if f.output == "void" {
         vec![]

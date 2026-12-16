@@ -223,6 +223,59 @@ fn throws_exports_sdk_results_but_returns_raw_values_and_host_errors() {
 }
 
 #[test]
+fn account_results_distinguish_host_errors_from_named_contract_errors() {
+    use soroban_env_host::xdr::{Limited, WriteXdr};
+
+    let src = r#"contract Account {
+        use "stellar/auth"
+        error Denied = 17
+        pub fn __check_auth(signature_payload: Bytes32, signature: Bytes3309,
+            auth_contexts: Vec<Context>) -> Unit throws host::Error {
+            return unit
+        }
+    }"#;
+    let result = |src: &str| {
+        let wasm = soro::compile(src).unwrap();
+        for payload in Parser::new(0).parse_all(&wasm) {
+            if let Payload::CustomSection(s) = payload.unwrap()
+                && s.name() == "contractspecv0"
+            {
+                let mut data = s.data();
+                while !data.is_empty() {
+                    if let ScSpecEntry::FunctionV0(f) =
+                        ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap()
+                        && f.name.0.as_slice() == b"__check_auth"
+                    {
+                        let [ScSpecTypeDef::Result(r)] = f.outputs.as_slice() else {
+                            panic!("expected one Result output")
+                        };
+                        return *r.clone();
+                    }
+                }
+            }
+        }
+        panic!("missing account function")
+    };
+    // SDK 30 ml_dsa_account: the two XDR arms are Void and Error.
+    assert_eq!(
+        result(src).to_xdr(Limits::none()).unwrap(),
+        [0, 0, 0, 2, 0, 0, 0, 3]
+    );
+    let named = result(&src.replace("host::Error", "Error"));
+    assert_eq!(*named.ok_type, ScSpecTypeDef::Void);
+    assert!(matches!(*named.error_type, ScSpecTypeDef::Udt(t) if t.name.as_slice() == b"Error"));
+    assert!(soro::compile(&src.replace("host::Error", "host::Unknown")).is_err());
+    assert!(
+        soro::compile(
+            &src.replace("-> Unit", "-> u32")
+                .replace("return unit", "return 0")
+        )
+        .is_err()
+    );
+    assert!(soro::compile(&src.replace("Bytes32,", "u32,")).is_err());
+}
+
+#[test]
 fn throws_rejects_invalid_groups_and_undeclared_transitive_errors() {
     for method in [
         "pub fn f() throws Unknown {}",

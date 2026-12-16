@@ -421,7 +421,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 || f.params[0].1 != "Bytes32"
                 || !(f.params[2].1 == "Vec<Val>"
                     || c.has_auth_context && f.params[2].1 == "Vec<Context>")
-                || f.output != "void")
+                || !(f.output == "void" || f.output == "Unit" && f.throws.is_some()))
         {
             return Err((
                 f.at,
@@ -528,7 +528,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         effects.insert(name, all);
     }
     for (f, body) in c.functions.iter_mut().zip(bodies) {
-        if let Some(group) = &f.throws {
+        if let Some(Throws::Group(group)) = &f.throws {
             let known = c.error_groups.contains_key(group)
                 || group == "Error" && c.errors.standalone().next().is_some();
             if !known {
