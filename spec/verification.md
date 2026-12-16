@@ -39,6 +39,12 @@ unmodeled claims without invoking Certora Prover.
    section-by-section preservation), and appends exported Certora rules:
    - `__certora_policy_<idx>_<fn>`: assumes the policy predicate fails, invokes
      the guarded function and asserts `0` (proving the call traps or returns an error).
+     For a policy that names an error (`else EnforcedPause`), this proves only
+     non-return. The identity of the error is a separate claim that Certora
+     never proves, because it models `fail_with_error` as an untyped trap. Locks
+     mark such lines `// non-return proven; error identity unmodeled`, reports
+     list the two claims as separate rows, and only the non-return row counts
+     as proven. Error identity rests on static policy lowering and host tests.
    - `__certora_method_<fn>`: assumes valid Soroban `Val` encodings, snapshots
      `old(...)` storage reads, calls `<fn>` and asserts every supported claim.
    - `__certora_reach_<fn>`: companion reachability witness (`assert(0)` after a
@@ -46,7 +52,7 @@ unmodeled claims without invoking Certora Prover.
    - `__certora_inv_<idx>_<fn>`: inductive preservation step for each contract
      invariant across every non-constructor public entry point.
 3. **Prover execution and lock comparison (`src/certora.rs`, `src/test_runner/verification.rs`):**
-   runs `java -jar certora-prover-8.22.0.jar <bundle.wasm> -smt_useBV -t 45 -rule <rules>`
+   runs `java -jar certora-prover-8.22.0.jar <bundle.wasm> -smt_useBV -multiAssertCheck -t 45 -rule <rules>`
    in an isolated temporary directory, parses `Reports/output.json` and checks
    that every safety rule returns `SUCCESS` and every reachability witness returns
    `FAIL`. Only after all rules pass does `soro verify` compare the regenerated

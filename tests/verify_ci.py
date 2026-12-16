@@ -16,6 +16,15 @@ EXPECTED_COVERAGE = {
     "examples/tallies/tallies.soro": ("Tallies", "partial", 8, 11),
     "examples/upgrade/old_contract.soro": ("Old", "partial", 6, 4),
 }
+# Contract: (safety rules reported SUCCESS, reachability witnesses reported FAIL).
+EXPECTED_OUTCOMES = {
+    "Counter": (3, 2),
+    "MintLock": (3, 3),
+    "PausableToken": (36, 14),
+    "Swap": (1, 1),
+    "Tallies": (5, 3),
+    "Old": (3, 3),
+}
 
 
 class LockedContracts(unittest.TestCase):
@@ -44,6 +53,32 @@ class LockedContracts(unittest.TestCase):
                 self.assertEqual(len(report["certora"]["rules"]), want_rules)
                 proven = sum(1 for row in report["claims"] if row["proof"] == "checked")
                 self.assertEqual(proven, want_proven)
+                # Exact result set: safety rules verify and reachability
+                # witnesses are violated (non-vacuous); nothing else is allowed.
+                outcomes = list(report["certora"]["rules"].values())
+                self.assertEqual(
+                    (outcomes.count("SUCCESS"), outcomes.count("FAIL")),
+                    EXPECTED_OUTCOMES[contract],
+                )
+                skipped = [s["claim"] for s in report["certora"]["skipped"]]
+                self.assertTrue(skipped)
+                for row in report["claims"]:
+                    # Named policy error identity is never credited to Certora.
+                    if row["scope"] == "policy" and " else " in row["claim"]:
+                        self.assertEqual(
+                            row["proof"],
+                            "checked" if row["claim"].endswith(" else trap") else "unmodeled",
+                            row,
+                        )
+                if contract == "Swap":
+                    self.assertTrue(any("authorized(a) for" in c for c in skipped))
+                    self.assertTrue(any("event_count() == 0" in c for c in skipped))
+                if contract == "PausableToken":
+                    policies = [r for r in report["claims"] if r["scope"] == "policy"]
+                    self.assertEqual(
+                        sorted(r["proof"] for r in policies),
+                        ["checked"] * 9 + ["unmodeled"] * 9,
+                    )
 
 
 class VerificationFailures(unittest.TestCase):

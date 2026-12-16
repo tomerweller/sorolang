@@ -75,6 +75,34 @@ pub struct PolicyGuarantee {
     pub index: usize,
 }
 
+impl PolicyGuarantee {
+    /// Canonical policy claim text, including the failure outcome.
+    pub fn claim(&self) -> String {
+        let sign = if self.negated { "!" } else { "" };
+        format!(
+            "policy {} when {}{}() else {}",
+            self.path, sign, self.display_pred, self.error_label
+        )
+    }
+
+    /// Whether the policy names a contract error rather than an untyped trap.
+    pub fn names_error(&self) -> bool {
+        self.error_label != "trap"
+    }
+}
+
+/// Text of the non-return half of a named-error policy claim: the guarded
+/// function does not return normally when the guard fails. `None` for
+/// `else trap` policies, whose whole claim is already non-return, and for
+/// non-policy claims.
+///
+/// Named-error identity is tracked separately under the full claim text, so a
+/// backend that models failures as untyped traps cannot credit it.
+pub fn policy_non_return_claim(claim: &str) -> Option<String> {
+    let (head, label) = claim.strip_prefix("policy ")?.rsplit_once(" else ")?;
+    (label != "trap").then(|| format!("policy {head} (no return on guard failure)"))
+}
+
 /// Contract-wide invariant preserved across public entry points.
 #[derive(Clone, Debug)]
 pub struct Invariant {
@@ -248,7 +276,13 @@ impl Guarantees {
 
         let mut out = String::new();
         let header = if let Some((checked, _)) = coverage {
-            let mut total = self.policies.len() + self.invariants.len();
+            // A named-error policy counts as two claims (non-return and error identity).
+            let mut total = self.invariants.len()
+                + self
+                    .policies
+                    .iter()
+                    .map(|p| 1 + usize::from(p.names_error()))
+                    .sum::<usize>();
             for m in self.methods.values() {
                 total += m.claims.len() + usize::from(m.denial_auth.is_some());
             }
@@ -277,12 +311,24 @@ impl Guarantees {
             out.push_str("    standard Core_v1\n    on_failure rollback\n");
         }
         for policy in &self.policies {
-            let sign = if policy.negated { "!" } else { "" };
-            let text = format!(
-                "policy {} when {}{}() else {}",
-                policy.path, sign, policy.display_pred, policy.error_label
-            );
-            let note = annotate("*", &text, None);
+            let text = policy.claim();
+            let note = match (coverage, policy_non_return_claim(&text)) {
+                // A named-error policy is two claims: non-return on guard failure
+                // and the identity of the returned error. Report each separately.
+                (Some((checked, _)), Some(non_return)) => {
+                    let identity = if checked.contains(&("*".to_owned(), text.clone())) {
+                        "error identity proven"
+                    } else {
+                        "error identity unmodeled"
+                    };
+                    if checked.contains(&("*".to_owned(), non_return)) {
+                        format!(" // non-return proven; {identity}")
+                    } else {
+                        format!(" // non-return unmodeled; {identity}")
+                    }
+                }
+                _ => annotate("*", &text, None),
+            };
             writeln!(out, "    {text}{note}").unwrap();
         }
         if self.fungible {

@@ -17,7 +17,7 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 
 ## What Certora 8.22.0 proves
 
-- **Module `policy` guards:** assumes the guard predicate fails, invokes the guarded function and asserts `0` (proving the call traps or returns an error).
+- **Module `policy` guards:** assumes the guard predicate fails, invokes the guarded function and asserts `0` (proving the call traps or returns an error). When the policy names an error, such as `else EnforcedPause`, Certora proves only that the call does not return. It models `fail_with_error` as an untyped trap, so which error is returned is a separate claim, reported as `unmodeled` and never counted as proven. Locks mark these lines `// non-return proven; error identity unmodeled`. Error identity rests on static policy lowering and host tests.
 - **Method postconditions:** explicit `spec` clauses, standard profile postconditions and inferred storage/arithmetic/authorization guarantees.
 - **Inductive invariants:** assumes the invariant holds in the pre-state and asserts it holds after every non-constructor public entry point.
 - **Non-vacuity:** every method rule is paired with a reachability witness (`assert(0)` after the call returns) that must report `FAIL`, ensuring the method can succeed under the rule assumptions.

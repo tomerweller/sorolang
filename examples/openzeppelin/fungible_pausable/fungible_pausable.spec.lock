@@ -1,16 +1,16 @@
-// Partial Certora verification (70/100 claims proven; 30 unmodeled).
+// Partial Certora verification (70/109 claims proven; 39 unmodeled).
 spec PausableToken {
     standard Core_v1
     on_failure rollback // host-checked
-    policy token.burn_from_untracked when !paused() else EnforcedPause
-    policy token.burn_untracked when !paused() else EnforcedPause
-    policy token.increase_supply when !paused() else EnforcedPause
-    policy token.issue when !paused() else EnforcedPause
-    policy token.issue_untracked when !paused() else EnforcedPause
-    policy token.burn when !paused() else EnforcedPause
-    policy token.burn_from when !paused() else EnforcedPause
-    policy token.transfer when !paused() else EnforcedPause
-    policy token.transfer_from when !paused() else EnforcedPause
+    policy token.burn_from_untracked when !paused() else EnforcedPause // non-return proven; error identity unmodeled
+    policy token.burn_untracked when !paused() else EnforcedPause // non-return proven; error identity unmodeled
+    policy token.increase_supply when !paused() else EnforcedPause // non-return proven; error identity unmodeled
+    policy token.issue when !paused() else EnforcedPause // non-return proven; error identity unmodeled
+    policy token.issue_untracked when !paused() else EnforcedPause // non-return proven; error identity unmodeled
+    policy token.burn when !paused() else EnforcedPause // non-return proven; error identity unmodeled
+    policy token.burn_from when !paused() else EnforcedPause // non-return proven; error identity unmodeled
+    policy token.transfer when !paused() else EnforcedPause // non-return proven; error identity unmodeled
+    policy token.transfer_from when !paused() else EnforcedPause // non-return proven; error identity unmodeled
     standard Fungible
     invariant total_supply() >= 0 // Fungible
 
@@ -157,4 +157,4 @@ spec PausableToken {
         ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:13b55696118736a71b324c9d5bc2a4ab02f21d1aa4eb945cf1fa3fc4711fc20d
+// obligations: sha256:191c175ba09da1cf4725600a3392890b33601f4bbfa156d06ba75d6b72189697

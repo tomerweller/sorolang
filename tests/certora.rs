@@ -241,57 +241,151 @@ fn guarantees_lock_captures_explicit_and_inferred_claims() {
     assert!(bundle.rules.iter().any(|r| r.name == "__certora_inv_0_add"));
 }
 
-/// Run the local Certora Prover JAR on compiler-generated WASM bundles for all
-/// locked contracts plus negative controls.
+/// Sources for a named-error policy contract and its wrong-error mutant.
+fn named_policy_sources(tag: &str) -> (std::path::PathBuf, String, String) {
+    let root = std::env::temp_dir().join(format!("soro-policy-id-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("inner.soro"),
+        "contract Inner { instance active: bool pub fn enable() { write active = true } }",
+    )
+    .unwrap();
+    let good = r#"
+    contract Guarded {
+        module inner = "./inner"()
+        error Disabled = 2
+        error Other = 3
+        instance stop: bool key 'STOP'
+        view fn blocked() -> bool { return read_or(stop, false) }
+        policy inner { when !blocked() else Disabled: enable }
+        pub fn via() { inner.enable() }
+    }"#
+    .to_owned();
+    let wrong = good.replace("else Disabled: enable", "else Other: enable");
+    assert_ne!(good, wrong);
+    (root, good, wrong)
+}
+
+const NAMED_POLICY: &str = "policy inner.enable when !blocked() else Disabled";
+const NAMED_POLICY_NON_RETURN: &str =
+    "policy inner.enable when !blocked() (no return on guard failure)";
+
+/// Named-error identity is a separate, never-proven claim: the bundle lists it
+/// as unmodeled and the lock cannot present the policy as fully proven.
+#[test]
+fn named_policy_error_identity_is_reported_separately_from_non_return() {
+    let (root, good, wrong) = named_policy_sources("fast");
+    let source = Source::new(&good, &root);
+    let bundle = source.emit_certora(30).unwrap();
+    let skipped: Vec<_> = bundle
+        .skipped
+        .iter()
+        .filter(|s| s.claim == NAMED_POLICY)
+        .collect();
+    assert_eq!(skipped.len(), 1, "{:?}", bundle.skipped);
+    assert!(!skipped[0].required && skipped[0].reason.contains("untyped trap"));
+    assert!(soro::certora::assumptions(&bundle).contains(NAMED_POLICY));
+
+    // Credit exactly what a passing policy rule proves.
+    let g = source.guarantees().unwrap();
+    let key = |c: &str| ("*".to_owned(), c.to_owned());
+    let checked = [key(NAMED_POLICY_NON_RETURN)].into_iter().collect();
+    let lock = g.render_lock_with_coverage(&checked, &Default::default());
+    assert!(
+        lock.contains(&format!(
+            "{NAMED_POLICY} // non-return proven; error identity unmodeled"
+        )),
+        "{lock}"
+    );
+    assert!(
+        lock.starts_with("// Partial Certora verification"),
+        "{lock}"
+    );
+
+    // The wrong-error mutant has the same prover-visible claim but a different lock.
+    let mutant = Source::new(&wrong, &root);
+    let mutant_lock = mutant
+        .guarantees()
+        .unwrap()
+        .render_lock_with_coverage(&checked, &Default::default());
+    assert!(
+        mutant_lock.contains("else Other // non-return proven; error identity unmodeled"),
+        "{mutant_lock}"
+    );
+    assert_ne!(lock, mutant_lock);
+
+    // An `else trap` policy is a single non-return claim.
+    let trap = good.replace("else Disabled: enable", "else trap: enable");
+    let trap_bundle = Source::new(&trap, &root).emit_certora(30).unwrap();
+    assert!(
+        !trap_bundle
+            .skipped
+            .iter()
+            .any(|s| s.claim.starts_with("policy ")),
+        "{:?}",
+        trap_bundle.skipped
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Certora cannot distinguish a policy that fails with the wrong named error,
+/// so neither the original nor the mutant may count error identity as proven.
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn wrong_policy_error_mutation_is_never_credited_to_certora() {
+    let (root, good, wrong) = named_policy_sources("prover");
+    let opts = ProveOptions::default();
+    let key = |c: &str| ("*".to_owned(), c.to_owned());
+    let mut locks = vec![];
+    for (src, label) in [(&good, "Disabled"), (&wrong, "Other")] {
+        let source = Source::new(src, &root);
+        let bundle = source.emit_certora(30).unwrap();
+        let report = prove_bundle(&bundle, &opts).unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert_eq!(report.status, ProofStatus::Partial, "{label}");
+        assert!(
+            report
+                .checked_claims
+                .contains(&key(NAMED_POLICY_NON_RETURN)),
+            "{label}: {:?}",
+            report.checked_claims
+        );
+        assert!(
+            !report
+                .checked_claims
+                .iter()
+                .chain(&report.partial_claims)
+                .any(|(_, c)| c.contains(" else ")),
+            "{label}: error identity credited: {:?}",
+            report.checked_claims
+        );
+        let lock = source
+            .guarantees()
+            .unwrap()
+            .render_lock_with_coverage(&report.checked_claims, &report.partial_claims);
+        assert!(
+            lock.contains(&format!(
+                "else {label} // non-return proven; error identity unmodeled"
+            )),
+            "{lock}"
+        );
+        locks.push(lock);
+    }
+    // The mutation is caught by the lock (and host tests), not by the prover.
+    assert_ne!(locks[0], locks[1]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Run the local Certora Prover JAR on negative controls: each deliberately
+/// wrong contract must fail verification with the responsible rule named.
 #[test]
 #[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
 fn certora_prover_discharges_generated_rules() {
     let opts = ProveOptions::default();
 
-    for (tag, path, proto) in [
-        ("counter", "examples/counter/counter.soro", 30),
-        ("tallies", "examples/tallies/tallies.soro", 30),
-        ("swap", "examples/swap/swap.soro", 30),
-        ("old", "examples/upgrade/old_contract.soro", 30),
-        ("mint_lock", "examples/mint_lock/mint_lock.soro", 30),
-        (
-            "pausable",
-            "examples/openzeppelin/fungible_pausable/fungible_pausable.soro",
-            28,
-        ),
-    ] {
-        let bundle = bundle_for(path, proto);
-        println!(
-            "=== {tag}: {} rules, {} skipped ===",
-            bundle.rules.len(),
-            bundle.skipped.len()
-        );
-        let report = prove_bundle(&bundle, &opts)
-            .unwrap_or_else(|e| panic!("{tag}: Certora verification failed:\n{e}"));
-        assert_eq!(
-            report.status,
-            ProofStatus::Partial,
-            "{tag}: expected Partial status when host-only/unmodeled claims exist"
-        );
-        if tag == "swap" {
-            assert_eq!(report.checked_claims.len(), 2);
-            assert!(
-                bundle
-                    .skipped
-                    .iter()
-                    .any(|s| s.claim.contains("authorized(a) for"))
-            );
-            assert!(
-                bundle
-                    .skipped
-                    .iter()
-                    .any(|s| s.claim.contains("event_count() == 0"))
-            );
-        }
-        for rule in &bundle.rules {
-            println!("PASS {tag}/{}: {}", rule.name, report.results[&rule.name]);
-        }
-    }
+    // The six locked contracts are proven once, by `tests/verify_ci.py`, which
+    // pins their rule counts, proof status and per-claim coverage from the
+    // authoritative `soro verify` reports. This test keeps only checks that run
+    // exercises nowhere else.
 
     // Negative control 4: `invariant false` MUST fail verification (base + sat).
     let false_inv = r#"

@@ -591,6 +591,11 @@ struct RuleBuilder<'a> {
     /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
     old_unchanged: Vec<(String, Option<u32>, u32, u32)>,
     result_local: Option<(u32, String)>,
+    /// Accumulated `i32` (0/1) flag for internal checks (post-state tag checks,
+    /// bare storage presence, and signed-i64 overflow checks) folded into each
+    /// top-level claim's single `CERTORA_assert_c`.
+    checks_ok: Option<u32>,
+    checks_dirty: bool,
     needs_memory: bool,
 }
 
@@ -613,6 +618,8 @@ impl<'a> RuleBuilder<'a> {
             old_reads: BTreeMap::new(),
             old_unchanged: vec![],
             result_local: None,
+            checks_ok: None,
+            checks_dirty: false,
             needs_memory: false,
         }
     }
@@ -644,6 +651,54 @@ impl<'a> RuleBuilder<'a> {
 
     fn assert_i32(&mut self) {
         self.emit(I::Call(self.imp.assert_fn));
+    }
+
+    /// Initialize internal check accumulation before evaluating a top-level
+    /// claim or invariant term so all tag/presence/overflow checks fold into
+    /// a single assertion or assumption.
+    fn begin_checks(&mut self) {
+        let ok = match self.checks_ok {
+            Some(local) => local,
+            None => {
+                let local = self.local(ValType::I32);
+                self.checks_ok = Some(local);
+                local
+            }
+        };
+        self.seq(&[I::I32Const(1), I::LocalSet(ok)]);
+        self.checks_dirty = false;
+    }
+
+    /// Fold an `i32` (0/1) internal soundness check on top of the stack into
+    /// `checks_ok` without emitting an extra `CERTORA_assert_c`.
+    fn record_check(&mut self) {
+        let ok = self
+            .checks_ok
+            .expect("begin_checks must be called before eval_term");
+        self.checks_dirty = true;
+        self.seq(&[I::LocalGet(ok), I::I32And, I::LocalSet(ok)]);
+    }
+
+    /// Assert the `i32` claim condition on top of the stack conjoined with any
+    /// internal checks recorded during its evaluation.
+    fn assert_claim_i32(&mut self) {
+        if self.checks_dirty {
+            let ok = self.checks_ok.expect("checks_ok initialized");
+            self.seq(&[I::LocalGet(ok), I::I32And]);
+            self.checks_dirty = false;
+        }
+        self.assert_i32();
+    }
+
+    /// Assume the `i32` precondition on top of the stack conjoined with any
+    /// internal checks recorded during its evaluation.
+    fn assume_with_checks_i32(&mut self) {
+        if self.checks_dirty {
+            let ok = self.checks_ok.expect("checks_ok initialized");
+            self.seq(&[I::LocalGet(ok), I::I32And]);
+            self.checks_dirty = false;
+        }
+        self.assume_i32();
     }
 
     /// Encode a rule parameter into a canonical Soroban `Val` local and emit
@@ -1127,7 +1182,7 @@ impl<'a> RuleBuilder<'a> {
                     if let Some(has) = has_opt {
                         // Optional old read: if used in equality/auth, require presence.
                         self.emit(I::LocalGet(has));
-                        self.assert_i32();
+                        self.record_check();
                     }
                     self.decode_val_local(val, sort, true);
                     Some(sort)
@@ -1144,7 +1199,7 @@ impl<'a> RuleBuilder<'a> {
                     let (has, val) = self.emit_read_storage(name, &key_locals, def_val, false)?;
                     if default.is_none() {
                         self.emit(I::LocalGet(has));
-                        self.assert_i32();
+                        self.record_check();
                     }
                     self.decode_val_local(val, sort, false);
                     Some(sort)
@@ -1209,7 +1264,7 @@ impl<'a> RuleBuilder<'a> {
                             I::I64Const(i64::MIN),
                             I::I64Ne,
                         ]);
-                        self.assert_i32();
+                        self.record_check();
                         self.seq(&[I::I64Const(0), I::LocalGet(tmp), I::I64Sub]);
                         Some(ValSort::I128)
                     }
@@ -1266,7 +1321,7 @@ impl<'a> RuleBuilder<'a> {
                                     I::I64Const(0),
                                     I::I64GeS,
                                 ]);
-                                self.assert_i32();
+                                self.record_check();
                             }
                             "-" => {
                                 // Overflow iff ((a ^ b) & (a ^ res)) < 0.
@@ -1285,11 +1340,12 @@ impl<'a> RuleBuilder<'a> {
                                     I::I64Const(0),
                                     I::I64GeS,
                                 ]);
-                                self.assert_i32();
+                                self.record_check();
                             }
                             _ => {
                                 // Exact signed 64-bit multiplication overflow check:
                                 // a == 0 || ((a != -1 || b != i64::MIN) && (a * b) / a == b)
+                                // Guard i64.div_s so (-1, i64::MIN) records failure instead of trapping.
                                 self.seq(&[
                                     I::LocalGet(a),
                                     I::LocalGet(b),
@@ -1306,15 +1362,18 @@ impl<'a> RuleBuilder<'a> {
                                     I::I64Const(i64::MIN),
                                     I::I64Ne,
                                     I::I32Or,
-                                    I::Call(self.imp.assert_fn),
+                                    I::If(BlockType::Empty),
                                     I::LocalGet(res),
                                     I::LocalGet(a),
                                     I::I64DivS,
                                     I::LocalGet(b),
                                     I::I64Eq,
-                                    I::Call(self.imp.assert_fn),
-                                    I::End,
                                 ]);
+                                self.record_check();
+                                self.emit(I::Else);
+                                self.emit(I::I32Const(0));
+                                self.record_check();
+                                self.seq(&[I::End, I::End]);
                             }
                         }
                         self.emit(I::LocalGet(res));
@@ -1342,14 +1401,14 @@ impl<'a> RuleBuilder<'a> {
             ValSort::U32 => {
                 if !known_small {
                     self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(4), I::I32Eq]);
-                    self.assert_i32();
+                    self.record_check();
                 }
                 self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrU]);
             }
             ValSort::I32 => {
                 if !known_small {
                     self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(5), I::I32Eq]);
-                    self.assert_i32();
+                    self.record_check();
                 }
                 self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrS]);
             }
@@ -1375,17 +1434,18 @@ impl<'a> RuleBuilder<'a> {
                     I::I64And,
                     I::I64Const(64),
                     I::I64Eq,
-                    I::Call(self.imp.assert_fn),
+                    I::If(BlockType::Empty),
                     I::LocalGet(local),
                     I::Call(self.imp.u64_to_val_fn),
                     I::LocalTee(out),
                     // Ensure value fits in signed i64 so signed comparisons stay exact.
                     I::I64Const(0),
                     I::I64GeS,
-                    I::Call(self.imp.assert_fn),
-                    I::End,
-                    I::LocalGet(out),
                 ]);
+                self.record_check();
+                self.seq(&[I::Else, I::I64Const(0), I::LocalSet(out), I::I32Const(0)]);
+                self.record_check();
+                self.seq(&[I::End, I::End, I::LocalGet(out)]);
             }
             ValSort::I64 if known_small => {
                 self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrS]);
@@ -1409,13 +1469,17 @@ impl<'a> RuleBuilder<'a> {
                     I::I64And,
                     I::I64Const(65),
                     I::I64Eq,
-                    I::Call(self.imp.assert_fn),
+                    I::If(BlockType::Empty),
                     I::LocalGet(local),
                     I::Call(self.imp.i64_to_val_fn),
                     I::LocalSet(out),
-                    I::End,
-                    I::LocalGet(out),
+                    I::Else,
+                    I::I64Const(0),
+                    I::LocalSet(out),
+                    I::I32Const(0),
                 ]);
+                self.record_check();
+                self.seq(&[I::End, I::End, I::LocalGet(out)]);
             }
             ValSort::I128 if known_small => {
                 self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrS]);
@@ -1441,7 +1505,7 @@ impl<'a> RuleBuilder<'a> {
                     I::I64And,
                     I::I64Const(69),
                     I::I64Eq,
-                    I::Call(self.imp.assert_fn),
+                    I::If(BlockType::Empty),
                     I::LocalGet(local),
                     I::Call(self.imp.i128_lo64_fn),
                     I::LocalSet(out),
@@ -1453,15 +1517,16 @@ impl<'a> RuleBuilder<'a> {
                     I::I64Const(63),
                     I::I64ShrS,
                     I::I64Eq,
-                    I::Call(self.imp.assert_fn),
-                    I::End,
-                    I::LocalGet(out),
                 ]);
+                self.record_check();
+                self.seq(&[I::Else, I::I64Const(0), I::LocalSet(out), I::I32Const(0)]);
+                self.record_check();
+                self.seq(&[I::End, I::End, I::LocalGet(out)]);
             }
             ValSort::Bool => {
                 if !known_small {
                     self.seq(&[I::LocalGet(local), I::I64Const(1), I::I64LeU]);
-                    self.assert_i32();
+                    self.record_check();
                 }
                 self.seq(&[I::LocalGet(local), I::I32WrapI64]);
             }
@@ -1474,7 +1539,7 @@ impl<'a> RuleBuilder<'a> {
                         I::I64Const(77),
                         I::I64Eq,
                     ]);
-                    self.assert_i32();
+                    self.record_check();
                 }
                 self.emit(I::LocalGet(local));
             }
@@ -1777,6 +1842,20 @@ pub(crate) fn build_bundle(
             needs_memory |= mem;
             rule_bodies.push((rule.name.clone(), params, func));
             rules.push(rule);
+            if policy.names_error() {
+                // The rule only proves non-return: Certora models
+                // `fail_with_error` as an untyped trap, so the identity of the
+                // named error is never credited to the prover.
+                skipped.push(SkippedClaim {
+                    method: "*".into(),
+                    claim: policy.claim(),
+                    reason: format!(
+                        "named error identity ({}) is not modeled: Certora 8.22.0 treats fail_with_error as an untyped trap; non-return on guard failure is proven separately, error identity relies on static policy lowering and host tests",
+                        policy.error_label
+                    ),
+                    required: false,
+                });
+            }
             if policy_sat_seen.insert((policy.predicate.clone(), policy.negated))
                 && let Some((sat, s_params, s_func, s_mem)) = build_policy_sat_rule(
                     c,
@@ -1792,13 +1871,9 @@ pub(crate) fn build_bundle(
                 rules.push(sat);
             }
         } else {
-            let sign = if policy.negated { "!" } else { "" };
             skipped.push(SkippedClaim {
                 method: "*".into(),
-                claim: format!(
-                    "policy {} when {}{}() else {}",
-                    policy.path, sign, policy.display_pred, policy.error_label
-                ),
+                claim: policy.claim(),
                 reason: "policy parameter types not supported in Certora rule".into(),
                 required: true,
             });
@@ -2625,158 +2700,170 @@ fn build_method_rule(
         rb.result_local = Some((res, method.output.clone()));
     }
 
-    // 6. Emit assertions for every supported claim.
-    for claim in claims {
-        match &claim.kind {
-            ClaimKind::Predicate(t) => {
-                let sort = rb.eval_term(t)?;
-                if sort != ValSort::Bool {
-                    return None;
-                }
-                rb.assert_i32();
-            }
-            ClaimKind::Fits { ty, expr } => {
-                let sort = rb.eval_term(expr)?;
-                if !is_int_sort(sort) {
-                    return None;
-                }
-                let val = rb.local(ValType::I64);
-                rb.emit(I::LocalSet(val));
-                match ty.as_str() {
-                    "u32" => {
-                        rb.seq(&[
-                            I::LocalGet(val),
-                            I::I64Const(0),
-                            I::I64GeS,
-                            I::LocalGet(val),
-                            I::I64Const(u32::MAX as i64),
-                            I::I64LeS,
-                            I::I32And,
-                        ]);
-                        rb.assert_i32();
-                    }
-                    "i32" => {
-                        rb.seq(&[
-                            I::LocalGet(val),
-                            I::I64Const(i32::MIN as i64),
-                            I::I64GeS,
-                            I::LocalGet(val),
-                            I::I64Const(i32::MAX as i64),
-                            I::I64LeS,
-                            I::I32And,
-                        ]);
-                        rb.assert_i32();
-                    }
-                    "u64" => {
-                        rb.seq(&[I::LocalGet(val), I::I64Const(0), I::I64GeS]);
-                        rb.assert_i32();
-                    }
-                    "i64" | "i128" => {
-                        // Bounded small i128/i64 sums always fit in target width.
-                        rb.seq(&[I::I32Const(1)]);
-                        rb.assert_i32();
-                    }
-                    _ => return None,
-                }
-            }
-            ClaimKind::Store { field, keys, value } => {
-                let read = Term::Read {
-                    old: false,
-                    name: field.clone(),
-                    getter: None,
-                    keys: keys.clone(),
-                    default: None,
-                };
-                let eq = Term::Binary("==".into(), Box::new(read), Box::new(value.clone()));
-                let sort = rb.eval_term(&eq)?;
-                if sort != ValSort::Bool {
-                    return None;
-                }
-                rb.assert_i32();
-            }
-            ClaimKind::Present { field, keys } => {
-                let ck = read_cache_key(field, keys, None);
-                let &(_, Some(has), _) = rb.old_reads.get(&ck)? else {
-                    return None;
-                };
-                rb.emit(I::LocalGet(has));
-                rb.assert_i32();
-            }
-            ClaimKind::Authorized {
-                principal,
-                optional,
-                scoped: None,
-            } => {
-                let auth = Term::Authorized(Box::new(principal.clone()), *optional);
-                let sort = rb.eval_term(&auth)?;
-                if sort != ValSort::Bool {
-                    return None;
-                }
-                rb.assert_i32();
-            }
-            ClaimKind::Monotone {
-                field,
-                keys,
-                op,
-                when,
-            } => {
-                let lhs = Term::Read {
-                    old: false,
-                    name: field.clone(),
-                    getter: None,
-                    keys: keys.clone(),
-                    default: Some(Box::new(Term::Literal("0".into()))),
-                };
-                let rhs = Term::Read {
-                    old: true,
-                    name: field.clone(),
-                    getter: None,
-                    keys: keys.clone(),
-                    default: Some(Box::new(Term::Literal("0".into()))),
-                };
-                let cmp = Term::Binary(op.clone(), Box::new(lhs), Box::new(rhs));
-                let full = if let Some(cond) = when {
-                    // cond => cmp  <=>  !cond || cmp
-                    Term::Binary(
-                        "||".into(),
-                        Box::new(Term::Unary("!".into(), Box::new(cond.clone()))),
-                        Box::new(cmp),
-                    )
-                } else {
-                    cmp
-                };
-                let sort = rb.eval_term(&full)?;
-                if sort != ValSort::Bool {
-                    return None;
-                }
-                rb.assert_i32();
-            }
-            ClaimKind::Unchanged { .. } => {}
-            _ => return None,
-        }
-    }
-
-    // 7. Assert every captured `unchanged` slot still matches pre-state.
-    let probes = std::mem::take(&mut rb.old_unchanged);
-    for (field, probe_opt, old_has, old_val) in probes {
-        let key_locals = probe_opt.into_iter().collect::<Vec<_>>();
-        let (new_has, new_val) = rb.emit_read_storage(&field, &key_locals, None, false)?;
-        rb.seq(&[I::LocalGet(old_has), I::LocalGet(new_has), I::I32Eq]);
-        rb.assert_i32();
-        rb.seq(&[
-            I::LocalGet(old_has),
-            I::If(BlockType::Empty),
-            I::LocalGet(old_val),
-            I::LocalGet(new_val),
-            I::I64Eq,
-        ]);
-        rb.assert_i32();
-        rb.emit(I::End);
-    }
-
     if reachability {
+        // Reachability witness shares the exact preconditions and call site
+        // above, then asserts 0 without duplicating postcondition assertions.
         rb.emit(I::I32Const(0));
         rb.assert_i32();
+    } else {
+        // 6. Emit exactly one assertion per supported claim (internal tag,
+        // presence, and overflow checks fold into each claim via `checks_ok`).
+        for claim in claims {
+            match &claim.kind {
+                ClaimKind::Predicate(t) => {
+                    rb.begin_checks();
+                    let sort = rb.eval_term(t)?;
+                    if sort != ValSort::Bool {
+                        return None;
+                    }
+                    rb.assert_claim_i32();
+                }
+                ClaimKind::Fits { ty, expr } => {
+                    rb.begin_checks();
+                    let sort = rb.eval_term(expr)?;
+                    if !is_int_sort(sort) {
+                        return None;
+                    }
+                    let val = rb.local(ValType::I64);
+                    rb.emit(I::LocalSet(val));
+                    match ty.as_str() {
+                        "u32" => {
+                            rb.seq(&[
+                                I::LocalGet(val),
+                                I::I64Const(0),
+                                I::I64GeS,
+                                I::LocalGet(val),
+                                I::I64Const(u32::MAX as i64),
+                                I::I64LeS,
+                                I::I32And,
+                            ]);
+                            rb.assert_claim_i32();
+                        }
+                        "i32" => {
+                            rb.seq(&[
+                                I::LocalGet(val),
+                                I::I64Const(i32::MIN as i64),
+                                I::I64GeS,
+                                I::LocalGet(val),
+                                I::I64Const(i32::MAX as i64),
+                                I::I64LeS,
+                                I::I32And,
+                            ]);
+                            rb.assert_claim_i32();
+                        }
+                        "u64" => {
+                            rb.seq(&[I::LocalGet(val), I::I64Const(0), I::I64GeS]);
+                            rb.assert_claim_i32();
+                        }
+                        "i64" | "i128" => {
+                            // Bounded small i128/i64 sums always fit in target width;
+                            // assert_claim_i32 still verifies no eval_term overflow or bad tags.
+                            rb.seq(&[I::I32Const(1)]);
+                            rb.assert_claim_i32();
+                        }
+                        _ => return None,
+                    }
+                }
+                ClaimKind::Store { field, keys, value } => {
+                    rb.begin_checks();
+                    let read = Term::Read {
+                        old: false,
+                        name: field.clone(),
+                        getter: None,
+                        keys: keys.clone(),
+                        default: None,
+                    };
+                    let eq = Term::Binary("==".into(), Box::new(read), Box::new(value.clone()));
+                    let sort = rb.eval_term(&eq)?;
+                    if sort != ValSort::Bool {
+                        return None;
+                    }
+                    rb.assert_claim_i32();
+                }
+                ClaimKind::Present { field, keys } => {
+                    let ck = read_cache_key(field, keys, None);
+                    let &(_, Some(has), _) = rb.old_reads.get(&ck)? else {
+                        return None;
+                    };
+                    rb.emit(I::LocalGet(has));
+                    rb.assert_i32();
+                }
+                ClaimKind::Authorized {
+                    principal,
+                    optional,
+                    scoped: None,
+                } => {
+                    rb.begin_checks();
+                    let auth = Term::Authorized(Box::new(principal.clone()), *optional);
+                    let sort = rb.eval_term(&auth)?;
+                    if sort != ValSort::Bool {
+                        return None;
+                    }
+                    rb.assert_claim_i32();
+                }
+                ClaimKind::Monotone {
+                    field,
+                    keys,
+                    op,
+                    when,
+                } => {
+                    rb.begin_checks();
+                    let lhs = Term::Read {
+                        old: false,
+                        name: field.clone(),
+                        getter: None,
+                        keys: keys.clone(),
+                        default: Some(Box::new(Term::Literal("0".into()))),
+                    };
+                    let rhs = Term::Read {
+                        old: true,
+                        name: field.clone(),
+                        getter: None,
+                        keys: keys.clone(),
+                        default: Some(Box::new(Term::Literal("0".into()))),
+                    };
+                    let cmp = Term::Binary(op.clone(), Box::new(lhs), Box::new(rhs));
+                    let full = if let Some(cond) = when {
+                        // cond => cmp  <=>  !cond || cmp
+                        Term::Binary(
+                            "||".into(),
+                            Box::new(Term::Unary("!".into(), Box::new(cond.clone()))),
+                            Box::new(cmp),
+                        )
+                    } else {
+                        cmp
+                    };
+                    let sort = rb.eval_term(&full)?;
+                    if sort != ValSort::Bool {
+                        return None;
+                    }
+                    rb.assert_claim_i32();
+                }
+                ClaimKind::Unchanged { .. } => {}
+                _ => return None,
+            }
+        }
+
+        // 7. Assert every captured `unchanged` slot still matches pre-state
+        // in one combined assertion per claim: `(old_has == new_has) && (!old_has || old_val == new_val)`.
+        let probes = std::mem::take(&mut rb.old_unchanged);
+        for (field, probe_opt, old_has, old_val) in probes {
+            let key_locals = probe_opt.into_iter().collect::<Vec<_>>();
+            let (new_has, new_val) = rb.emit_read_storage(&field, &key_locals, None, false)?;
+            rb.seq(&[
+                I::LocalGet(old_has),
+                I::LocalGet(new_has),
+                I::I32Eq,
+                I::LocalGet(old_has),
+                I::I32Eqz,
+                I::LocalGet(old_val),
+                I::LocalGet(new_val),
+                I::I64Eq,
+                I::I32Or,
+                I::I32And,
+            ]);
+            rb.assert_i32();
+        }
     }
 
     let mem = rb.needs_memory;
@@ -2911,11 +2998,12 @@ fn build_invariant_init_rule(
         rb.emit(I::I32Const(0));
         rb.assert_i32();
     } else {
+        rb.begin_checks();
         let post_sort = rb.eval_term(&renamed)?;
         if post_sort != ValSort::Bool {
             return None;
         }
-        rb.assert_i32();
+        rb.assert_claim_i32();
     }
 
     let mem = rb.needs_memory;
@@ -2967,11 +3055,12 @@ fn build_invariant_sat_rule(
     }
     let pre_term = mark_old(&inv.term);
     rb.capture_old_reads(&pre_term)?;
+    rb.begin_checks();
     let pre_sort = rb.eval_term(&pre_term)?;
     if pre_sort != ValSort::Bool {
         return None;
     }
-    rb.assume_i32();
+    rb.assume_with_checks_i32();
     rb.emit(I::I32Const(0));
     rb.assert_i32();
 
@@ -3047,22 +3136,24 @@ fn build_invariant_rule(
     let renamed = rename_params(&inv.term, &binder_names);
     let pre_term = mark_old(&renamed);
     rb.capture_old_reads(&pre_term)?;
+    rb.begin_checks();
     let pre_sort = rb.eval_term(&pre_term)?;
     if pre_sort != ValSort::Bool {
         return None;
     }
-    rb.assume_i32();
+    rb.assume_with_checks_i32();
 
     for arg in call_args {
         rb.emit(I::LocalGet(arg));
     }
     rb.seq(&[I::Call(target_idx), I::Drop]);
 
+    rb.begin_checks();
     let post_sort = rb.eval_term(&renamed)?;
     if post_sort != ValSort::Bool {
         return None;
     }
-    rb.assert_i32();
+    rb.assert_claim_i32();
 
     let mem = rb.needs_memory;
     let (params, func) = rb.finish();
@@ -3278,7 +3369,7 @@ pub fn assumptions(bundle: &Bundle) -> String {
     .unwrap();
     writeln!(
         out,
-        "policy_errors: policy rules verify violating-precondition reachability and non-return on guard failure; Certora 8.22.0 models fail_with_error as an untyped trap, so named error identity relies on static policy lowering and host tests"
+        "policy_errors: policy rules verify violating-precondition reachability and non-return on guard failure; Certora 8.22.0 models fail_with_error as an untyped trap, so named error identity is never counted as proven and relies on static policy lowering and host tests"
     )
     .unwrap();
     if !bundle.skipped.is_empty() {
@@ -3338,6 +3429,7 @@ pub fn prove_bundle(
             jar.to_str().ok_or("non-UTF-8 Certora JAR path")?,
             wasm_path.to_str().ok_or("non-UTF-8 temp WASM path")?,
             "-smt_useBV",
+            "-multiAssertCheck",
             "-t",
             &timeout,
             "-rule",
@@ -3466,8 +3558,12 @@ pub fn prove_bundle(
         }
         match rule.kind {
             RuleKind::Policy => {
+                // Credit only non-return. For a named-error policy the full
+                // claim (which includes error identity) stays uncredited.
                 for c in &rule.claims {
-                    checked_claims.insert(("*".into(), c.clone()));
+                    let proven =
+                        crate::guarantees::policy_non_return_claim(c).unwrap_or_else(|| c.clone());
+                    checked_claims.insert(("*".into(), proven));
                 }
             }
             RuleKind::Method => {

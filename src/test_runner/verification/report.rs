@@ -61,16 +61,17 @@ pub(super) fn save(
                 "not observed"
             };
             let scope = claim.split_whitespace().next().unwrap();
-            let (proof_status, proof_note) = if data["proof"] == "checked"
-                || data["proof"] == "partial"
+            let proof_ran = data["proof"] == "checked" || data["proof"] == "partial";
+            // A named-error policy is reported as two claims so the prover is
+            // credited for non-return only, never for the identity of the error.
+            if proof_ran && let Some(non_return) = crate::guarantees::policy_non_return_claim(claim)
             {
+                let proven = checked_claims.contains(&(method.into(), non_return.clone()));
+                rows.push(json!({"method":method,"claim":non_return,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":if proven { "checked" } else { "unmodeled" }}));
+            }
+            let (proof_status, proof_note) = if proof_ran {
                 if checked_claims.contains(&key) {
-                    let note = if claim.starts_with("policy ") && !claim.ends_with("else trap") {
-                        Some("Certora proves violating-precondition reachability and non-return on guard failure; named error identity is checked by static lowering and host tests".into())
-                    } else {
-                        None
-                    };
-                    ("checked", note)
+                    ("checked", None)
                 } else if partial_claims.contains(&key) {
                     ("partial", skipped_reasons.get(&key).cloned())
                 } else if claim == "on_failure rollback" {
