@@ -2473,6 +2473,74 @@ fn assemble(
     Ok(wasm)
 }
 
+// Soroban linear-memory offsets and counts are tagged U32 values, not raw
+// WASM addresses. Only direct, statically bounded buffers can be certified.
+fn check_host_buffers(name: &str, args: &[Option<i64>]) -> std::result::Result<(), String> {
+    let unknown = || format!("cannot isolate Certora rule memory from {name} buffers");
+    let u32_val = |index: usize| {
+        args.get(index)
+            .copied()
+            .flatten()
+            .filter(|word| *word as u32 == 4)
+            .map(|word| (word as u64) >> 32)
+            .ok_or_else(unknown)
+    };
+    let buffer = |start, width| {
+        if u32_val(start)? + u32_val(start + 1)? * width > RULE_DATA_BASE as u64 {
+            return Err(format!("{name} buffer overlaps Certora rule memory"));
+        }
+        Ok(())
+    };
+    match name {
+        "bytes_new_from_linear_memory"
+        | "symbol_new_from_linear_memory"
+        | "string_new_from_linear_memory" => buffer(0, 1),
+        "bytes_copy_to_linear_memory"
+        | "bytes_copy_from_linear_memory"
+        | "string_copy_to_linear_memory"
+        | "symbol_copy_to_linear_memory" => buffer(2, 1),
+        "vec_new_from_linear_memory" => buffer(0, 8),
+        "vec_unpack_to_linear_memory" => buffer(1, 8),
+        "log_from_linear_memory" => {
+            buffer(0, 1)?;
+            buffer(2, 8)
+        }
+        // Map keys include nested pointers; bounding the descriptor array
+        // alone would not bound the referenced bytes.
+        _ => Err(unknown()),
+    }
+}
+
+#[test]
+fn host_buffers_must_end_before_rule_memory() {
+    let val = |n: i32| Some((i64::from(n) << 32) | 4);
+    let copy = |n| {
+        check_host_buffers(
+            "bytes_copy_to_linear_memory",
+            &[None, val(0), val(RULE_DATA_BASE - 4), n],
+        )
+    };
+    assert!(copy(val(4)).is_ok());
+    assert!(copy(val(5)).is_err());
+    assert!(copy(None).is_err());
+    assert!(copy(Some(5)).is_err());
+    assert!(
+        check_host_buffers(
+            "vec_new_from_linear_memory",
+            &[val(RULE_DATA_BASE - 8), val(2)]
+        )
+        .is_err()
+    );
+    assert!(
+        check_host_buffers(
+            "log_from_linear_memory",
+            &[val(0), val(1), val(RULE_DATA_BASE), val(1)]
+        )
+        .is_err()
+    );
+    assert!(check_host_buffers("map_new_from_linear_memory", &[val(0), val(8), val(1)]).is_err());
+}
+
 /// Prove that no data segment or instruction in the release module can overlap
 /// the Certora rule memory range `[RULE_DATA_BASE, 65536)`, or fail closed.
 fn verify_rule_memory_isolation(
@@ -2497,12 +2565,12 @@ fn verify_rule_memory_isolation(
         );
     }
     for (body_idx, (_, ops)) in parsed.bodies.iter().enumerate() {
-        let mut stack: Vec<Option<i32>> = vec![];
+        let mut stack: Vec<Option<i64>> = vec![];
         for op in ops {
             match op {
-                Operator::I32Const { value } => stack.push(Some(*value)),
-                Operator::I64Const { .. }
-                | Operator::LocalGet { .. }
+                Operator::I32Const { value } => stack.push(Some(i64::from(*value))),
+                Operator::I64Const { value } => stack.push(Some(*value)),
+                Operator::LocalGet { .. }
                 | Operator::GlobalGet { .. }
                 | Operator::MemorySize { .. } => stack.push(None),
                 Operator::LocalSet { .. } | Operator::Drop => {
@@ -2590,6 +2658,17 @@ fn verify_rule_memory_isolation(
                         parsed.func_types[*function_index as usize - parsed.imports.len()]
                     };
                     let (params, results) = &parsed.types[ty_idx as usize];
+                    if let Some((module, field, _)) = parsed.imports.get(*function_index as usize) {
+                        let host = crate::abi::host_name(module, field).ok_or_else(|| {
+                            format!("cannot isolate Certora rule memory from unknown import {module}.{field}")
+                        })?;
+                        if host.contains("linear_memory") {
+                            let first = stack.len().checked_sub(params.len()).ok_or_else(|| {
+                                format!("cannot isolate Certora rule memory from dynamic {host} arguments")
+                            })?;
+                            check_host_buffers(host, &stack[first..])?;
+                        }
+                    }
                     for _ in 0..params.len() {
                         stack.pop();
                     }
@@ -2660,7 +2739,7 @@ fn verify_rule_memory_isolation(
                     if addr < 0 || (addr as u64) + memarg.offset + width > RULE_DATA_BASE as u64 {
                         return Err(format!(
                             "cannot prove Certora rule memory isolation: store to {}+{width} in function {body_idx} overlaps rule region at {RULE_DATA_BASE}",
-                            (addr as i64) + (memarg.offset as i64)
+                            addr + (memarg.offset as i64)
                         ));
                     }
                 }
