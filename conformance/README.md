@@ -272,8 +272,9 @@ bytes, persistent ledger bytes and bumps, temporary ledger bytes and bumps,
 fee, persistent rent, temporary rent and rent floor. A higher value in any
 field fails the check. The 256-asset scenarios exercise full and sparse
 updates, a 255-period gap, rejection of a 257th asset, subscription renewals
-and pruning. Requesting the last feed 1,024 times must exhaust the default
-CPU budget on both implementations. A subsequent read checks the surviving
+and pruning. Under the default limits (100,000,000 CPU instructions and
+40 MiB of memory), requesting the last feed 1,024 times must return
+`Budget(ExceededLimit)` on both implementations. A subsequent read checks the surviving
 subscription. The chunk-boundary tests start with fresh hosts at 7, 8, 9,
 31, 32, 33, 63, 64, 65, 73, 127, 128, 129 and 255 assets. Pulse runs the
 entire sequence twice: first with full masks, then with sparse masks that
