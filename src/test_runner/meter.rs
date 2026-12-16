@@ -1,6 +1,10 @@
 //! Run production entry points on isolated hosts with the same native
 //! test setup. Fixture profiles have no corresponding upstream artifact.
 use super::*;
+#[cfg(test)]
+mod roles;
+#[cfg(test)]
+mod upgrades;
 
 pub(super) type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
 pub(super) type Code = BTreeMap<Option<Hash>, Option<u32>>;
@@ -94,6 +98,7 @@ fn measure(
 ) -> Result<Vec<Call>> {
     let mut test = Test::new(wasm, schema, root, protocol)?;
     test.paired_meter = true;
+    test.paired_deployment = roles::deployment(case);
     if case == "import_ark_bn254" {
         // The SDK fixture exceeds the default per-invocation budget.
         // Meter both sides without a ceiling, as in its upstream test.
@@ -710,6 +715,7 @@ fn compare_trace(
     let mut regressions = vec![];
     let mut missing = vec![];
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        assert_eq!(x.id, y.id, "{case} {name} #{i} target");
         assert_eq!(x.success, y.success);
         assert_eq!(x.before, y.before);
         assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");
@@ -825,12 +831,24 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                 }
             }
             let prefix = format!("{case}::");
+            let package = if strict {
+                roles::Package::load(case, path.parent().unwrap(), protocol, &mut gaps)
+            } else {
+                None
+            };
+            let upgrade = if strict {
+                upgrades::Upgrade::load(case, path.parent().unwrap(), &mut gaps)
+            } else {
+                None
+            };
             prepared.push((
                 (*case).to_string(),
                 path.parent().unwrap().to_path_buf(),
                 protocol,
                 soro,
                 rust,
+                package,
+                upgrade,
             ));
             let start = work.len();
             for syntax::TestCase {
@@ -879,11 +897,35 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                     let Some((case_idx, name, checks)) = work.get(idx) else {
                         break;
                     };
-                    let (case, root, protocol, soro, rust) = &prepared[*case_idx];
+                    let (case, root, protocol, soro, rust, package, upgrade) = &prepared[*case_idx];
+                    let package = package.as_ref().filter(|p| p.applies(name));
+                    let (case, soro, rust) = match package {
+                        Some(p) => (roles::VOTES, &p.soro, &p.sdk),
+                        None => (case.as_str(), soro, rust),
+                    };
                     let run =
                         |wasm: &[u8]| measure(wasm, root, *protocol, case, &soro.schema, checks);
-                    let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
-                    let b = run(rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
+                    let (a, b) = if let Some(upgrade) = upgrade {
+                        upgrade
+                            .run(case, root, checks, soro, rust)
+                            .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
+                    } else {
+                        let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
+                        let b = run(rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
+                        (a, b)
+                    };
+                    if let Some(p) = package {
+                        p.check(&a, &b);
+                    }
+                    if upgrade.is_some() || package.is_some() {
+                        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                            println!(
+                                "IMPLEMENTATION {case} {name} #{i} {} {}",
+                                x.implementation.as_ref().expect("Soro code"),
+                                y.implementation.as_ref().expect("SDK code")
+                            );
+                        }
+                    }
                     results.lock().unwrap()[idx] = Some(compare_trace(case, name, &a, &b, strict));
                 }
             });

@@ -595,6 +595,15 @@ impl Test<'_> {
                 ScVal::try_from_val(h, &a.to_val()).map_err(err)
             }
             (helper::deploy, [Address(ScAddress::Contract(id)), String(path), rest @ ..]) => {
+                #[cfg(test)]
+                if self.paired_deployment == Some(path.to_utf8_string_lossy().as_str()) {
+                    if id != &self.current {
+                        return Err("package deployment is not the selected target".into());
+                    }
+                    let result = self.invoke(id, "__constructor", rest, mode)?;
+                    self.deployed = !catch;
+                    return Ok(result);
+                }
                 let wasm = if path.to_utf8_string_lossy() == "self" {
                     self.wasm.to_vec()
                 } else {
