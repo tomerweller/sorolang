@@ -19,6 +19,8 @@ test "sum" { assert sum(4) == 7 }
 
 `Vec<T>` stores a sequence of like-typed elements. Indices start at zero. `vec(1, 2)` infers `Vec<u32>`; use `empty_vec::<u32>()` for an empty vector. A second vector level such as `Vec<Vec<u32>>` is allowed in type declarations.
 
+Use `concat(left, right)` to join vectors of the same element type. For example, `concat(vec(1, 2), vec(3))` returns `vec(1, 2, 3)`. It preserves both inputs and does not flatten nested vectors.
+
 `Map<K,V>` holds typed keys and values. Both can be named types, including a union key. `Unit` is not a valid map key or value. `put(m, k, v)` returns an updated map; it does not mutate `m`. To persist changes, use `write slot = put(m, k, v)`. For per-key ledger lifetimes use [indexed storage](/language/storage/) instead.
 
 Use `get(bytes, i)` for a byte index. Invalid sequence indices trap; `lookup(map, key, fallback)` instead supplies a value for an absent key.

@@ -87,6 +87,14 @@ impl Checker<'_> {
         let operation = Op::parse(name);
         let builtin = || Builtin(operation.expect("checked builtin"));
         let (kind, t): (Kind, Type) = match op {
+            "@concat" if a.len() == 2 => {
+                let sequence = self.expr(&mut a[0])?;
+                if sequence.as_str() != "Bytes" && sequence.item().is_none() {
+                    return Err((at, "concat expects bytes or vectors".into()));
+                }
+                self.typed(&mut a[1], &sequence)?;
+                (builtin(), sequence)
+            }
             _ if let Some((params, result, effect)) = operation
                 .filter(|_| generic.is_none())
                 .and_then(signatures::signature)

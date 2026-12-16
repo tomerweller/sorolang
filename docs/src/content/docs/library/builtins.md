@@ -79,7 +79,7 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | `bytes(String)`, `bytes(BytesN) → Bytes` | Text bytes or remove a fixed-length type |
 | `fixed::<Bytes32>(Bytes) → Bytes32` | Require exact length; substitute the desired `BytesN` |
 | `builtin:utf8` | Convert bytes to text |
-| `builtin:concat` | Append the second sequence |
+| `concat(Bytes, Bytes) → Bytes`, `concat(Vec<T>, Vec<T>) → Vec<T>` | Append the second sequence without changing either input |
 | `builtin:reverse` | Reverse byte order |
 | `builtin:byte_at` | Read at a zero-based index |
 | `builtin:base64url32` | Encode a 32-byte digest as 43 unpadded URL-safe Base64 characters |

@@ -75,6 +75,46 @@ fn published_storage_types_reach_xdr_without_changing_code() {
 }
 
 #[test]
+fn vector_concat_preserves_order_aliases_and_element_boundaries() {
+    let source = r#"
+    contract Join {
+        pub view fn join(a: Vec<u32>, b: Vec<u32>) -> Vec<Vec<u32>> {
+            let alias = a
+            return vec(concat(a,b),alias,concat(alias,a))
+        }
+        pub view fn nested(a: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
+            return concat(a,vec(vec(3)))
+        }
+        pub view fn bytes_join(a: Bytes, b: Bytes) -> Bytes { return concat(a,b) }
+    }
+    test "append" {
+        let a = env::vec(1,2)
+        assert join(a,env::vec(3)) == env::vec(env::vec(1,2,3),a,env::vec(1,2,1,2))
+        assert join(env::vec(),a) == env::vec(a,env::vec(),env::vec())
+        assert nested(env::vec(a)) == env::vec(a,env::vec(3))
+        assert bytes_join(env::hex("01"),env::hex("02")) == env::hex("0102")
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+    for args in [
+        "vec(1),vec(1u64)",
+        "vec(1),bytes(\"a\")",
+        "bytes(\"a\"),vec(1)",
+        "vec(1),vec(vec(1))",
+        "vec(alias),vec(alias)",
+        "alias,alias",
+    ] {
+        let source = format!(
+            "contract C {{ local struct P {{ n: u32 }} pub fn f() {{
+                let p = P(n: 1)
+                let alias = p
+                _ = concat({args})
+            }} }}"
+        );
+        assert!(soro::compile(&source).is_err(), "{args}");
+    }
+}
+
+#[test]
 fn local_records_survive_nested_calls_and_memory_growth() {
     let source = r#"
     contract C {
