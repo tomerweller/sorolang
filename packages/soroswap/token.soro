@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Soroban SDK 20/22 token interface. The embedding contract supplies its
 // balance lifetime, error policy, supply accounting and transfer hooks.
-struct TokenMetadata { decimal: u32, name: String, symbol: String }
+pub struct TokenMetadata { decimal: u32, name: String, symbol: String }
 struct AllowanceDataKey { from: Address, spender: Address }
-struct AllowanceValue { amount: i128, expiration_ledger: u32 }
+pub struct AllowanceValue { amount: i128, expiration_ledger: u32 }
 instance metadata: TokenMetadata key 'METADATA'
 persistent balances[Address]: i128 key 'Balance'
 temporary grants[AllowanceDataKey]: AllowanceValue key 'Allowance'
