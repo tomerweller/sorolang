@@ -66,6 +66,23 @@ fn soroswap_replay_uses_the_pinned_host_interface() {
 }
 
 #[test]
+fn bn_rounds_match_canonical_xdr() {
+    use soroban_env_host::xdr::{Limits, WriteXdr};
+    let src = "contract C { pub fn rounds() -> Vec<Val> { return bn_rounds4() } }";
+    for protocol in [28, 30] {
+        let h = Host::test_host_with_recording_footprint();
+        let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
+        let method = Symbol::try_from_val(&h, &"rounds").unwrap();
+        let result = h.call(id, method, h.vec_new().unwrap()).unwrap();
+        let actual = ScVal::try_from_val(&h, &result).unwrap();
+        assert_eq!(
+            actual.to_xdr(Limits::none()).unwrap(),
+            include_bytes!("../../stdlib/poseidon2-rc.xdr").as_slice()
+        );
+    }
+}
+
+#[test]
 fn dynamic_conversion_needs_no_other_memory_users() {
     let src = "contract C { pub fn decode(input: Bytes) -> String { return utf8(input) } }";
     let h = Host::test_host_with_recording_footprint();
