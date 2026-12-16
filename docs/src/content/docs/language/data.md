@@ -7,7 +7,21 @@ title: Records, enums and unions
 
 ## Records and tuple structs
 
-`pub struct` includes a record in the contract spec even when only storage uses it. Ordinary records enter the spec through public signatures and published events.
+`pub struct`, `pub enum` and `pub union` include types in the contract spec
+even when only storage uses them. Clients can decode ledger keys and values
+without a contract getter. Types referenced by a public type, signature or
+published event enter the spec automatically. Publishing a type adds no
+callable methods and does not change its encoding.
+
+```soro
+contract Registry {
+    struct Entry { owner: Address }
+    pub union Key { Current, Saved(Entry) }
+    pub enum Status: u32 { Pending = 1, Active = 2 }
+    persistent states[Key]: Status
+    pub view fn ready() -> bool { return present(states[Key.Current]) }
+}
+```
 
 Use `local struct` for temporary named records such as a loop cursor. The compiler keeps each immutable value in WASM memory until the invocation ends. Each construction uses eight bytes per field; bound the number of iterations accordingly. A local record can contain 1–32 fields and can pass through private helpers and loop accumulators. It cannot be stored, serialized, compared, put in a container, emitted or passed through a public or external signature. Convert the fields to a regular record to publish a result.
 

@@ -93,7 +93,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         work.push(f.output.as_str());
         work.extend(f.params.iter().map(|(_, t)| t.as_str()));
     }
-    work.extend(c.public_records.iter().map(String::as_str));
+    work.extend(c.public_types.iter().map(String::as_str));
     for event in c.events.values().filter(|e| !e.private) {
         work.extend(event.fields.iter().map(|(_, t)| t.as_str()));
     }
