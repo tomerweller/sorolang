@@ -18,6 +18,119 @@ fn bundle_for(path: &str, protocol: u32) -> Bundle {
 }
 
 #[test]
+fn audit_unsupported_paths_and_storage_identity() {
+    let key = r#"contract Key {
+    persistent n[u32]: u32 key 'N'
+    pub fn put(x: i32) {
+        if x == 0i32 { write n[0] = 1 }
+    }
+    spec { put(x) { ensures read_or(n[x], 0) == old(read_or(n[x], 0)) } }
+}"#;
+    assert!(
+        soro::emit_certora(key)
+            .unwrap_err()
+            .contains("requires u32, found i32")
+    );
+    let vector = r#"contract Vector {
+    pub fn hit(x: bool) -> bool {
+        if x {
+            return contains(vec(1u32,2u32),2u32)
+        }
+        return false
+    }
+    spec { hit(x) { ensures !result } }
+}"#;
+    assert!(
+        soro::emit_certora(vector)
+            .unwrap_err()
+            .contains("vec_first_index_of")
+    );
+    let late = r#"contract Late {
+    instance owner: Address key ['Admin']
+    init(admin: Address) { write owner = admin }
+    pub fn upgrade(new_wasm_hash: Bytes32) {
+        let admin = require owner else trap
+        host::upgrade(new_wasm_hash)
+        auth admin
+    }
+}"#;
+    let bundle = soro::emit_certora(late).unwrap();
+    assert!(
+        bundle
+            .skipped
+            .iter()
+            .any(|c| c.claim.contains("before upgrade"))
+    );
+    assert!(
+        bundle
+            .rules
+            .iter()
+            .flat_map(|r| &r.claims)
+            .any(|c| c == "ensures authorized(old(owner))")
+    );
+    let lock = |text: &str| {
+        Source::new(text, Path::new("."))
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    assert_ne!(lock(late), lock(&late.replace("'Admin'", "'Other'")));
+    assert_ne!(lock(late), lock(&late.replace("instance", "persistent")));
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn audit_domain_counterexamples() {
+    let opts = ProveOptions::default();
+    for (src, rule) in [
+        (
+            r#"contract Step {
+    instance n: i128 key 'N'
+    pub fn step() {
+        if read_or(n, 0i128) > 281474976710656i128 {
+            write n = -1i128
+        } else {
+            write n = 281474976710657i128
+        }
+    }
+    spec { invariant read_or(n, 0) >= 0 }
+}"#,
+            "__certora_inv_0_step",
+        ),
+        (
+            r#"contract Wide {
+    pub fn id(x: u64) -> u64 { return x }
+    spec { id(x) { ensures result < 72057594037927936 } }
+}"#,
+            "__certora_method_id",
+        ),
+        (
+            r#"contract Mux {
+    pub fn tagged(to: MuxedAddress) -> bool { return is_some(muxed_id(to)) }
+    spec { tagged(to) { ensures !result } }
+}"#,
+            "__certora_method_tagged",
+        ),
+    ] {
+        let err = prove_bundle(&soro::emit_certora(src).unwrap(), &opts).unwrap_err();
+        assert!(
+            err.contains(rule) && err.contains("expected SUCCESS, got FAIL"),
+            "{err}"
+        );
+    }
+    for src in [
+        r#"contract Neg {
+    pub fn same(x: i32) -> i32 { return x }
+    spec { same(x) { ensures result + (-x) == 0 } }
+}"#,
+        r#"contract Full { pub fn id(x: u64) -> u64 { return x } spec { id(x) { ensures result == x
+ ensures x >= 0 } } }"#,
+    ] {
+        prove_bundle(&soro::emit_certora(src).unwrap(), &opts).unwrap();
+    }
+}
+
+#[test]
 fn emits_validated_certora_bundles_for_locked_contracts() {
     let cases = [
         ("examples/counter/counter.soro", 30, 0, 1, 1),

@@ -1,4 +1,4 @@
-// Partial Certora verification (7/22 claims proven; 15 unmodeled).
+// Partial Certora verification (7/23 claims proven; 16 unmodeled).
 spec MintLock {
     standard Core_v1
     on_failure rollback // host-checked
@@ -32,7 +32,7 @@ spec MintLock {
     }
 
     set_admin(new_admin: Address) {
-        ensures authorized(old(owner)) for invocation // Ownable
+        ensures authorized(old(owner)) for invocation // Ownable; unmodeled
         ensures owner == new_admin // Ownable
         ensures old(present(owner))
         ensures unchanged(quotas) // unmodeled
@@ -40,10 +40,11 @@ spec MintLock {
         ensures auth_count() == 1 // unmodeled
         ensures event_count() == 0 // unmodeled
         ensures external_calls() == 0 // unmodeled
+        ensures authorized(old(owner)) // Ownable
     }
 
     set_minter(contract: Address, minter: Address, config: MinterConfig) {
         partial // No inferred success guarantees.
     }
 }
-// obligations: sha256:7c2b8e98f968add0ff53c694f0d5ff621c5d599bb99d84cf11f26a0566a3dc74
+// obligations: sha256:7c80e433a83067759f1451a86721fec56c65583c6345b93e991b979fe0805a23

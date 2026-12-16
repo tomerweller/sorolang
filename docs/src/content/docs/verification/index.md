@@ -33,7 +33,7 @@ soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```
 
-The second command prints the generated `spec Tallies` block exactly as it appears in `tallies.spec.lock`. Look for `ensures authorized(user) for invocation`, `ensures unchanged_except(totals, user)` and `on_failure rollback`. The invariant at the top states that every tally stays nonnegative across all public entry points. The final checksum tracks the canonical semantic obligations behind the Soro notation.
+The second command prints the generated `spec Tallies` block exactly as it appears in `tallies.spec.lock`. Compare the proven `ensures authorized(user)` with the unmodeled `ensures authorized(user) for invocation`, `ensures unchanged_except(totals, user)` and `on_failure rollback`. The invariant at the top states that every tally stays nonnegative across all public entry points. The final checksum tracks the canonical semantic obligations behind the Soro notation.
 
 `standard Core_v1` records rollback at contract scope (verified by the host runner on every failed call; traps abort Certora TAC execution). The `.spec.lock` records reviewed guarantees and highlights coverage gaps. Static observations live in `soro audit`, and `soro audit FILE --lock` saves a separate `.audit.lock`.
 
@@ -86,4 +86,4 @@ contract Vault {
 
 ## A larger example: pausable tokens
 
-`examples/openzeppelin/fungible_pausable/fungible_pausable.soro` composes `OzFungible` with pause and mint policies. `soro verify` proves all nine module-boundary pause policies (`when !paused() else EnforcedPause`), method specifications, reachability witnesses and the `total_supply() >= 0` inductive invariant across every public entry point directly on the unmodified compiled WASM. Read the [host assumptions](/verification/host/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) alongside the implementation.
+`examples/openzeppelin/fungible_pausable/fungible_pausable.soro` composes `OzFungible` with pause and mint policies. `soro verify` checks non-return for all nine pause policies, supported method specifications, and reachability on the compiled WASM. The identity of `EnforcedPause` remains unmodeled. `total_supply() >= 0` is partial: minting can move supply outside the range assumed for the next proof step. Read the [host assumptions](/verification/host/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) alongside the implementation.

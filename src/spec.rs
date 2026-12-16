@@ -82,7 +82,23 @@ impl Context<'_> {
         let keys = keys
             .iter()
             .zip(&field.indices)
-            .map(|(k, t)| self.expect(k, old, sort(t, at)?))
+            .map(|(k, t)| {
+                let key = self.expect(k, old, sort(t, at)?)?;
+                // Integer comparisons are mathematical, but ledger keys include
+                // the concrete Soroban tag. Never reuse a differently tagged Val.
+                if let Term::Param(name) = &key
+                    && let Some((_, actual)) = self
+                        .method
+                        .and_then(|f| f.params.iter().find(|(n, _)| n == name))
+                    && actual != t
+                {
+                    return Err((
+                        k.at,
+                        format!("storage key {name} requires {t}, found {actual}"),
+                    ));
+                }
+                Ok(key)
+            })
             .collect::<Result<_>>()?;
         let ty = sort(&field.ty, at)?;
         let (ty, default) = if let Some(value) = default {

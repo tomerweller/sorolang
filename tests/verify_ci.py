@@ -12,7 +12,7 @@ import unittest
 EXPECTED_COVERAGE = {
     "examples/counter/counter.soro": ("Counter", "partial", 5, 6),
     "examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 7),
-    "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 50, 70),
+    "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 50, 69),
     "examples/swap/swap.soro": ("Swap", "partial", 2, 2),
     "examples/tallies/tallies.soro": ("Tallies", "partial", 8, 11),
     "examples/upgrade/old_contract.soro": ("Old", "partial", 6, 4),
@@ -87,6 +87,9 @@ class LockedContracts(unittest.TestCase):
                     self.assertTrue(any("authorized(a) for" in c for c in skipped))
                     self.assertTrue(any("event_count() == 0" in c for c in skipped))
                 if contract == "PausableToken":
+                    invariant, = [r for r in report["claims"] if r["scope"] == "invariant"]
+                    self.assertEqual(invariant["proof"], "partial")
+                    self.assertIn("closure", invariant["proof_note"])
                     policies = [r for r in report["claims"] if r["scope"] == "policy"]
                     self.assertEqual(
                         sorted(r["proof"] for r in policies),
