@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-allowlist
 contract AllowlistToken {
+    use "openzeppelin/fungible_mint"
+    use "openzeppelin/fungible_burn"
     use "openzeppelin/fungible_allowlist"
     use "openzeppelin/access_control"
     module token = "openzeppelin/fungible"()
@@ -17,7 +19,7 @@ contract AllowlistToken {
         token.issue(admin, initial_supply)
     }
     fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
 }

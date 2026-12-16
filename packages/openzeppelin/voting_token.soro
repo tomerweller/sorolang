@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    use "openzeppelin/fungible_mint"
     module owner_role = "./ownable"()
     policy owner_role { always: only_owner, transfer_ownership, accept_ownership, renounce_ownership }
     export get_owner, transfer_ownership, accept_ownership, renounce_ownership from owner_role

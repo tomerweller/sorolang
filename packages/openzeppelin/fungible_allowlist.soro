@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    error UserNotAllowed = 113
+    /// Event emitted when a user is allowed to transfer tokens.
+    event UserAllowed('user_allowed') { topic user: Address }
+    /// Event emitted when a user is disallowed from transferring tokens.
+    event UserDisallowed('user_disallowed') { topic user: Address }
     persistent listed[Address]: Unit key 'Allowed'
     fn add(user: Address) {
         write listed[user] = unit
-        emit(topics: ['user_allowed', user])
+        emit UserAllowed(user)
     }
     fn erase_listing(user: Address) {
         delete listed[user]
-        emit(topics: ['user_disallowed', user])
+        emit UserDisallowed(user)
     }
     pub fn allow_user(user: Address, operator: Address) {
         authorize(operator)
@@ -22,26 +25,147 @@
         extend listed[account](threshold: 501120, to: 518400)
         return true
     }
+    /// Returns the allowed status of an account.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address to check the allowed status for.
     pub fn allowed(account: Address) -> bool {
         return if present(listed[account]) { renew(account) } else { false }
     }
     // The extension checks the owner and recipient, not the spender.
+    /// Transfers `amount` of tokens from `from` to `to`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `from` - The address holding the tokens.
+    /// * `to` - The address receiving the transferred tokens.
+    /// * `amount` - The amount of tokens to be transferred.
+    ///
+    /// # Errors
+    ///
+    /// * [`FungibleTokenError::InsufficientBalance`] - When attempting to
+    /// transfer more tokens than `from` current balance.
+    /// * [`FungibleTokenError::LessThanZero`] - When `amount < 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `amount: i128` (when `to` has no muxed ID)
+    /// * data - `{to_muxed_id: Option<u64>, amount: i128}` (when `to` has a
+    /// muxed ID)
     pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
         check allowed(from) && allowed(address(to)) else UserNotAllowed
         token.transfer(from, to, amount)
     }
+    /// Transfers `amount` of tokens from `from` to `to` using the
+    /// allowance mechanism. `amount` is then deducted from `spender`
+    /// allowance.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `spender` - The address authorizing the transfer, and having its
+    /// allowance consumed during the transfer.
+    /// * `from` - The address holding the tokens which will be transferred.
+    /// * `to` - The address receiving the transferred tokens.
+    /// * `amount` - The amount of tokens to be transferred.
+    ///
+    /// # Errors
+    ///
+    /// * [`FungibleTokenError::InsufficientBalance`] - When attempting to
+    /// transfer more tokens than `from` current balance.
+    /// * [`FungibleTokenError::LessThanZero`] - When `amount < 0`.
+    /// * [`FungibleTokenError::InsufficientAllowance`] - When attempting to
+    /// transfer more tokens than `spender` current allowance.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `[amount: i128]`
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         check allowed(from) && allowed(to) else UserNotAllowed
         token.transfer_from(spender, from, to, amount)
     }
+    /// Sets the amount of tokens a `spender` is allowed to spend on behalf of
+    /// an `owner`. Overrides any existing allowance set between `spender` and
+    /// `owner`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `owner` - The address holding the tokens.
+    /// * `spender` - The address authorized to spend the tokens.
+    /// * `amount` - The amount of tokens made available to `spender`.
+    /// * `live_until_ledger` - The ledger number at which the allowance
+    /// expires.
+    ///
+    /// # Errors
+    ///
+    /// * [`FungibleTokenError::InvalidLiveUntilLedger`] - Occurs when
+    /// attempting to set `live_until_ledger` that is less than the current
+    /// ledger number and greater than `0`.
+    /// * [`FungibleTokenError::LessThanZero`] - Occurs when `amount < 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["approve", owner: Address, spender: Address]`
+    /// * data - `[amount: i128, live_until_ledger: u32]`
     pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         check allowed(owner) else UserNotAllowed
         token.approve(owner, spender, amount, live_until_ledger)
     }
+    /// Destroys `amount` of tokens from `from`. For supply-aware contract
+    /// types (e.g. [`crate::fungible::total_supply::TotalSupply`]), the total
+    /// supply is updated accordingly.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The account whose tokens are destroyed.
+    /// * `amount` - The amount of tokens to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::fungible::FungibleTokenError::InsufficientBalance`] - When
+    /// attempting to burn more tokens than `from` current balance.
+    /// * [`crate::fungible::FungibleTokenError::LessThanZero`] - When `amount <
+    /// 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
     pub fn burn(from: Address, amount: i128) {
         check allowed(from) else UserNotAllowed
         token.burn(from, amount)
     }
+    /// Destroys `amount` of tokens from `from`. For supply-aware contract
+    /// types (e.g. [`crate::fungible::total_supply::TotalSupply`]), the total
+    /// supply is updated accordingly.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `spender` - The address authorized to burn the tokens.
+    /// * `from` - The account whose tokens are destroyed.
+    /// * `amount` - The amount of tokens to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::fungible::FungibleTokenError::InsufficientBalance`] - When
+    /// attempting to burn more tokens than `from` current balance.
+    /// * [`crate::fungible::FungibleTokenError::InsufficientAllowance`] - When
+    /// attempting to burn more tokens than `from` allowance.
+    /// * [`crate::fungible::FungibleTokenError::LessThanZero`] - When `amount <
+    /// 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
     pub fn burn_from(spender: Address, from: Address, amount: i128) {
         check allowed(from) else UserNotAllowed
         token.burn_from(spender, from, amount)

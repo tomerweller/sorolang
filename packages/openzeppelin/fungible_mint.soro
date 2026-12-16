@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0. License: examples/openzeppelin/LICENSE.
+    /// Event emitted when tokens are minted.
+    event Mint('mint') { topic to: Address, amount: i128 }

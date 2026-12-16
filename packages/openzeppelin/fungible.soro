@@ -5,14 +5,63 @@
    supplies the mint policy. The issue method is intentionally internal to
    the composed contracts; this module alone does not authorize issuance. */
 contract OzFungible {
+    errors FungibleTokenError {
+        /// Indicates an error related to the current balance of account from which
+        /// tokens are expected to be transferred.
+        InsufficientBalance = 100,
+        /// Indicates a failure with the allowance mechanism when a given spender
+        /// doesn't have enough allowance.
+        InsufficientAllowance = 101,
+        /// Indicates an invalid value for `live_until_ledger` when setting an
+        /// allowance.
+        InvalidLiveUntilLedger = 102,
+        /// Indicates an error when an input that must be >= 0
+        LessThanZero = 103,
+        /// Indicates an overflow or underflow in an arithmetic operation
+        MathOverflow = 104,
+        /// Indicates access to uninitialized metadata
+        UnsetMetadata = 105,
+        /// Indicates that the operation would have caused `total_supply` to exceed
+        /// the `cap`.
+        ExceededCap = 106,
+        /// Indicates the supplied `cap` is not a valid cap value.
+        InvalidCap = 107,
+        /// Indicates the Cap was not set.
+        CapNotSet = 108,
+        /// Indicates the SAC address was not set.
+        SACNotSet = 109,
+        /// Indicates a SAC address different than expected.
+        SACAddressMismatch = 110,
+        /// Indicates a missing function parameter in the SAC contract context.
+        SACMissingFnParam = 111,
+        /// Indicates an invalid function parameter in the SAC contract context.
+        SACInvalidFnParam = 112,
+        /// The user is not allowed to perform this operation
+        UserNotAllowed = 113,
+        /// The user is blocked and cannot perform this operation
+        UserBlocked = 114
+    }
+    /// Event emitted when an allowance is approved.
+    event Approve('approve') { topic owner: Address, topic spender: Address, amount: i128, live_until_ledger: u32 }
+    /// Event emitted when tokens are transferred between addresses without a
+    /// muxed destination.
+    ///
+    /// Per SEP-41, the event data is a bare `i128` when no muxed address is
+    /// involved. The `data_format = "single-value"` attribute ensures the
+    /// `amount` field is serialized as a bare value rather than a map.
+    event Transfer('transfer') single { topic from: Address, topic to: Address, amount: i128 }
+    /// Event emitted when tokens are transferred to a muxed address.
+    ///
+    /// Per SEP-41, when the destination is a [`MuxedAddress`] the event data
+    /// carries both the amount and the muxed identifier so that off-chain
+    /// consumers can attribute the transfer to the correct sub-account.
+    ///
+    /// Uses `topics = ["transfer"]` so that both [`Transfer`] and
+    /// [`MuxedTransfer`] share the same `"transfer"` event symbol, as required
+    /// by SEP-41.
+    event MuxedTransfer('transfer') { topic from: Address, topic to: Address, to_muxed_id: Option<u64>, amount: i128 }
     const MAX_AMOUNT = 170141183460469231731687303715884105727i128
     group SEP41 { allowance, approve, balance, transfer, transfer_from, burn, burn_from, decimals, name, symbol }
-    error InsufficientBalance = 100
-    error InsufficientAllowance = 101
-    error InvalidLiveUntilLedger = 102
-    error LessThanZero = 103
-    error MathOverflow = 104
-    error UnsetMetadata = 105
     struct Metadata { decimals: u32, name: String, symbol: String }
     struct AllowanceKey { owner: Address, spender: Address }
     struct AllowanceData { amount: i128, live_until_ledger: u32 }
@@ -24,13 +73,39 @@ contract OzFungible {
     temporary grants[AllowanceKey]: AllowanceData key 'Allowance'
     init() {}
     pub fn set_metadata(precision: u32, name: String, symbol: String) { write metadata = Metadata(decimals: precision, name: name, symbol: symbol) }
+    /// Returns the number of decimals used to represent amounts of this token.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
     pub view fn decimals() -> u32 { return (require metadata else UnsetMetadata).decimals }
+    /// Returns the name for this token.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
     pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
+    /// Returns the symbol for this token.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
     pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
+    /// Returns the total amount of tokens in circulation.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub fn total_supply() -> i128 {
         if present(supply) { extend supply(threshold: 501120, to: 518400) }
         return read_or(supply, 0i128)
     }
+    /// Returns the amount of tokens held by `account`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address for which the balance is being queried.
     pub fn balance(account: Address) -> i128 {
         if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
         return read_or(balances[account], 0i128)
@@ -65,6 +140,14 @@ contract OzFungible {
         let grant = read_or(grants[key], AllowanceData(amount: 0i128, live_until_ledger: 0))
         return if grant.live_until_ledger < ledger_sequence { AllowanceData(amount: 0i128, live_until_ledger: 0) } else { grant }
     }
+    /// Returns the amount of tokens a `spender` is allowed to spend on behalf
+    /// of an `owner`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `owner` - The address holding the tokens.
+    /// * `spender` - The address authorized to spend the tokens.
     pub view fn allowance(owner: Address, spender: Address) -> i128 {
         return read(AllowanceKey(owner: owner, spender: spender)).amount
     }
@@ -75,6 +158,30 @@ contract OzFungible {
         write grants[key] = AllowanceData(amount: amount, live_until_ledger: expiry)
         if amount > 0i128 { renew(key, expiry - ledger_sequence) }
     }
+    /// Sets the amount of tokens a `spender` is allowed to spend on behalf of
+    /// an `owner`. Overrides any existing allowance set between `spender` and
+    /// `owner`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `owner` - The address holding the tokens.
+    /// * `spender` - The address authorized to spend the tokens.
+    /// * `amount` - The amount of tokens made available to `spender`.
+    /// * `live_until_ledger` - The ledger number at which the allowance
+    /// expires.
+    ///
+    /// # Errors
+    ///
+    /// * [`FungibleTokenError::InvalidLiveUntilLedger`] - Occurs when
+    /// attempting to set `live_until_ledger` that is less than the current
+    /// ledger number and greater than `0`.
+    /// * [`FungibleTokenError::LessThanZero`] - Occurs when `amount < 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["approve", owner: Address, spender: Address]`
+    /// * data - `[amount: i128, live_until_ledger: u32]`
     pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         auth owner
         grant(AllowanceKey(owner: owner, spender: spender), amount, live_until_ledger)
@@ -114,6 +221,27 @@ contract OzFungible {
     fn muxed(from: Address, to: Address, amount: i128, id: Option<u64>) {
         emit(topics: ['transfer', from, to], data: Payment(amount: amount, to_muxed_id: id))
     }
+    /// Transfers `amount` of tokens from `from` to `to`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `from` - The address holding the tokens.
+    /// * `to` - The address receiving the transferred tokens.
+    /// * `amount` - The amount of tokens to be transferred.
+    ///
+    /// # Errors
+    ///
+    /// * [`FungibleTokenError::InsufficientBalance`] - When attempting to
+    /// transfer more tokens than `from` current balance.
+    /// * [`FungibleTokenError::LessThanZero`] - When `amount < 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `amount: i128` (when `to` has no muxed ID)
+    /// * data - `{to_muxed_id: Option<u64>, amount: i128}` (when `to` has a
+    /// muxed ID)
     pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
         auth from
         debit(from, amount)
@@ -122,6 +250,31 @@ contract OzFungible {
         let id = muxed_id(to)
         if !is_some(id) { plain(from, dest, amount) } else { muxed(from, dest, amount, id) }
     }
+    /// Transfers `amount` of tokens from `from` to `to` using the
+    /// allowance mechanism. `amount` is then deducted from `spender`
+    /// allowance.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `spender` - The address authorizing the transfer, and having its
+    /// allowance consumed during the transfer.
+    /// * `from` - The address holding the tokens which will be transferred.
+    /// * `to` - The address receiving the transferred tokens.
+    /// * `amount` - The amount of tokens to be transferred.
+    ///
+    /// # Errors
+    ///
+    /// * [`FungibleTokenError::InsufficientBalance`] - When attempting to
+    /// transfer more tokens than `from` current balance.
+    /// * [`FungibleTokenError::LessThanZero`] - When `amount < 0`.
+    /// * [`FungibleTokenError::InsufficientAllowance`] - When attempting to
+    /// transfer more tokens than `spender` current allowance.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `[amount: i128]`
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(spender, from, amount)
         credit(to, amount)
@@ -134,10 +287,55 @@ contract OzFungible {
         check amount <= before else MathOverflow
         write supply = before - amount
     }
+    /// Destroys `amount` of tokens from `from`. For supply-aware contract
+    /// types (e.g. [`crate::fungible::total_supply::TotalSupply`]), the total
+    /// supply is updated accordingly.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The account whose tokens are destroyed.
+    /// * `amount` - The amount of tokens to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::fungible::FungibleTokenError::InsufficientBalance`] - When
+    /// attempting to burn more tokens than `from` current balance.
+    /// * [`crate::fungible::FungibleTokenError::LessThanZero`] - When `amount <
+    /// 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
     pub fn burn(from: Address, amount: i128) {
         burn_untracked(from, amount)
         decrease(amount)
     }
+    /// Destroys `amount` of tokens from `from`. For supply-aware contract
+    /// types (e.g. [`crate::fungible::total_supply::TotalSupply`]), the total
+    /// supply is updated accordingly.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `spender` - The address authorized to burn the tokens.
+    /// * `from` - The account whose tokens are destroyed.
+    /// * `amount` - The amount of tokens to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::fungible::FungibleTokenError::InsufficientBalance`] - When
+    /// attempting to burn more tokens than `from` current balance.
+    /// * [`crate::fungible::FungibleTokenError::InsufficientAllowance`] - When
+    /// attempting to burn more tokens than `from` allowance.
+    /// * [`crate::fungible::FungibleTokenError::LessThanZero`] - When `amount <
+    /// 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[amount: i128]`
     pub fn burn_from(spender: Address, from: Address, amount: i128) {
         burn_from_untracked(spender, from, amount)
         decrease(amount)

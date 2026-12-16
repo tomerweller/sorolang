@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-capped
 contract Capped {
+    use "openzeppelin/fungible_mint"
     module token = "openzeppelin/fungible"()
     policy token {
         always: issue_shares, redeem_shares, move_authorized
@@ -8,14 +9,20 @@ contract Capped {
     }
     export balance, allowance, transfer, transfer_from, approve, decimals, name, symbol, total_supply from token
     instance ceiling: i128 key ['Cap']
-    error ExceededCap = 106
-    error InvalidCap = 107
-    error CapNotSet = 108
     init(cap: i128) {
         token.init()
         check cap >= 0i128 else InvalidCap
         write ceiling = cap
     }
+    /// Returns the maximum total supply of tokens.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`query_cap`] errors.
     pub view fn cap() -> i128 { return require ceiling else CapNotSet }
     pub fn mint(to: Address, amount: i128) {
         let before = total_supply()
