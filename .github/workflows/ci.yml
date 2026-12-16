@@ -198,6 +198,9 @@ jobs:
             python3 tests/verify_ci.py VerificationFailures
             cargo test --locked --test certora -- --ignored
           else
+            if [[ '${{ matrix.suite }}' == pausable ]]; then
+              export SORO_CERTORA_JOBS=3
+            fi
             python3 tests/verify_ci.py LockedContracts.test_${{ matrix.suite }}
           fi
       - id: check

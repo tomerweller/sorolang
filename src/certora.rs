@@ -3390,7 +3390,6 @@ pub fn prove_bundle(
     opts: &ProveOptions,
 ) -> std::result::Result<ProveReport, String> {
     let jar = find_jar(opts.jar.as_deref())?;
-    let assumptions = assumptions(bundle);
 
     let unmet_required: Vec<String> = bundle
         .skipped
@@ -3412,17 +3411,127 @@ pub fn prove_bundle(
         );
     }
 
+    let jobs = std::env::var_os("SORO_CERTORA_JOBS")
+        .map(|s| s.to_string_lossy().parse::<usize>().ok())
+        .unwrap_or(Some(1))
+        .filter(|n| (1..=4).contains(n))
+        .ok_or("SORO_CERTORA_JOBS must be between 1 and 4")?;
+    let results = run_groups(&bundle.rules, jobs, |rules| {
+        prove_rules(&bundle.wasm, rules, &jar, opts.timeout_secs)
+    })?;
+    Ok(checked_report(bundle, results))
+}
+
+type Verdicts = BTreeMap<String, String>;
+
+// Only the requested exports vary. Every process checks the same complete
+// module, in its own directory, with its own expected witness exit status.
+fn run_groups(
+    rules: &[Rule],
+    jobs: usize,
+    run: impl Fn(&[&Rule]) -> std::result::Result<Verdicts, String> + Sync,
+) -> std::result::Result<Verdicts, String> {
+    let expected: BTreeSet<_> = rules.iter().map(|r| &r.name).collect();
+    if expected.len() != rules.len() {
+        return Err("verification incomplete: duplicate Certora rule names".into());
+    }
+    if jobs == 1 {
+        return run(&rules.iter().collect::<Vec<_>>());
+    }
+    let run = &run;
+    let results = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..jobs.min(rules.len()))
+            .map(|index| {
+                scope.spawn(move || {
+                    let group: Vec<_> = rules.iter().skip(index).step_by(jobs).collect();
+                    let start = std::time::Instant::now();
+                    let result = run(&group);
+                    eprintln!(
+                        "Certora group {index}: {} rules in {:.1}s",
+                        group.len(),
+                        start.elapsed().as_secs_f64()
+                    );
+                    result
+                })
+            })
+            .collect();
+        let mut results = Verdicts::new();
+        for worker in workers {
+            for (name, verdict) in worker.join().map_err(|_| "Certora worker panicked")?? {
+                if results.insert(name.clone(), verdict).is_some() {
+                    return Err(format!(
+                        "verification incomplete: duplicate verdict for {name}"
+                    ));
+                }
+            }
+        }
+        Ok(results)
+    })?;
+    if !results.keys().eq(expected) {
+        return Err("verification incomplete: Certora rule set mismatch".into());
+    }
+    Ok(results)
+}
+
+#[test]
+fn parallel_groups_require_complete_disjoint_results() {
+    let mut rules: Vec<_> = (0..7)
+        .map(|n| Rule {
+            name: n.to_string(),
+            kind: RuleKind::Method,
+            method: String::new(),
+            claims: vec![],
+            expect_violation: false,
+        })
+        .collect();
+    let success = |group: &[&Rule]| {
+        Ok(group
+            .iter()
+            .map(|r| (r.name.clone(), "SUCCESS".into()))
+            .collect::<Verdicts>())
+    };
+    assert_eq!(
+        run_groups(&rules, 3, success),
+        run_groups(&rules, 1, success)
+    );
+    assert!(run_groups(&rules, 3, |_| Ok(Verdicts::new())).is_err());
+    assert!(
+        run_groups(&rules, 3, |group| {
+            let mut result = success(group)?;
+            result.insert("0".into(), "SUCCESS".into());
+            Ok(result)
+        })
+        .is_err()
+    );
+    assert!(
+        run_groups(&rules, 3, |group| {
+            if group.iter().any(|r| r.name == "4") {
+                return Err("TIMEOUT".into());
+            }
+            success(group)
+        })
+        .unwrap_err()
+        .contains("TIMEOUT")
+    );
+    rules.push(rules[0].clone());
+    assert!(run_groups(&rules, 3, success).is_err());
+}
+
+fn prove_rules(
+    wasm: &[u8],
+    rules: &[&Rule],
+    jar: &Path,
+    timeout_secs: u64,
+) -> std::result::Result<Verdicts, String> {
     let dir = TempDir::new("soro-certora-prove")?;
     let wasm_path = dir.0.join("check.wasm");
-    std::fs::write(&wasm_path, &bundle.wasm)
-        .map_err(|e| format!("{}: {e}", wasm_path.display()))?;
-    let rule_names = bundle
-        .rules
+    std::fs::write(&wasm_path, wasm).map_err(|e| format!("{}: {e}", wasm_path.display()))?;
+    let rule_names = rules
         .iter()
         .map(|r| r.name.as_str())
         .collect::<Vec<_>>()
         .join(",");
-    let timeout = opts.timeout_secs.to_string();
+    let timeout = timeout_secs.to_string();
     let output = Command::new("java")
         .args([
             "-jar",
@@ -3450,7 +3559,7 @@ pub fn prove_bundle(
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let expected_code = if bundle.rules.iter().any(|r| r.expect_violation) {
+    let expected_code = if rules.iter().any(|r| r.expect_violation) {
         100
     } else {
         0
@@ -3481,13 +3590,13 @@ pub fn prove_bundle(
             )
         })?;
 
-    let expected_names: BTreeSet<&str> = bundle.rules.iter().map(|r| r.name.as_str()).collect();
+    let expected_names: BTreeSet<&str> = rules.iter().map(|r| r.name.as_str()).collect();
     let actual_names: BTreeSet<&str> = rules_map.keys().map(String::as_str).collect();
     let unexpected: Vec<&str> = actual_names.difference(&expected_names).copied().collect();
 
     let mut results = BTreeMap::new();
     let mut failures = vec![];
-    for rule in &bundle.rules {
+    for rule in rules {
         let want = if rule.expect_violation {
             "FAIL"
         } else {
@@ -3545,6 +3654,10 @@ pub fn prove_bundle(
         return Err(msg);
     }
 
+    Ok(results)
+}
+
+fn checked_report(bundle: &Bundle, results: Verdicts) -> ProveReport {
     let skipped_pairs: BTreeSet<(String, String)> = bundle
         .skipped
         .iter()
@@ -3591,12 +3704,12 @@ pub fn prove_bundle(
         ProofStatus::Partial
     };
 
-    Ok(ProveReport {
+    ProveReport {
         bundle: bundle.clone(),
         status,
         results,
         checked_claims,
         partial_claims,
-        assumptions,
-    })
+        assumptions: assumptions(bundle),
+    }
 }

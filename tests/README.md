@@ -27,7 +27,7 @@ Start with `cargo test --locked`. Add the relevant rows below from the repositor
 | Change | Additional checks |
 | --- | --- |
 | Rust | `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` |
-| Unified verification or `.spec.lock` changes | With Java 21, `z3`, `cvc5` and `SORO_CERTORA_JAR` set to Certora Prover 8.22.0, run `cargo build --locked` then `python3 tests/verify_ci.py` |
+| Unified verification or `.spec.lock` changes | With Java 21, `z3`, `cvc5` and `SORO_CERTORA_JAR` set to Certora Prover 8.22.0, run `cargo build --locked` then `python3 tests/verify_ci.py`. CI runs `SORO_CERTORA_JOBS=3 python3 tests/verify_ci.py LockedContracts.test_pausable` to split the largest bundle across three prover processes (default one, maximum four). |
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
 | Checked IR, guarantees or Certora rule emission | `cargo test --locked --test certora -- --ignored` with `SORO_CERTORA_JAR`, `z3` and `cvc5` configured |
