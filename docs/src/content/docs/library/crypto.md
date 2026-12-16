@@ -48,6 +48,30 @@ Signature verification and pairing operations are checked on the local Soroban h
 | `builtin:bn_fr_sub` | BN254 scalar field subtraction |
 | `builtin:bn_fr_inv` | Multiplicative inverse in the BN254 scalar field |
 
+## UltraKeccak verification
+
+`examples/ultrahonk/ultrahonk.soro` implements the non-ZK, non-recursive
+UltraKeccak verifier from Nethermind 0.1.1. It accepts a packed verification
+key at deployment and verifies proofs against that immutable key. Check
+`vk_bytes()` against the expected circuit before trusting an instance.
+The port is experimental: at maximum depth, the reference can exhaust the
+host budget where Soro returns a contract error.
+
+The entry module checks encodings, derives transcript challenges and runs
+sumcheck. It imports the relation polynomials, opening checks and constants.
+
+```soro api=ultrahonk/verifier
+```
+
+```soro api=ultrahonk/relations
+```
+
+```soro api=ultrahonk/opening
+```
+
+```soro api=ultrahonk/constants
+```
+
 ## Poseidon
 
 `builtin:poseidon` applies the host permutation. Pass the state, field, width, exponent, full rounds, partial rounds, MDS matrix and round constants in that order.

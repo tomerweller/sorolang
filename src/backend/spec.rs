@@ -73,7 +73,9 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
     let outputs = if let Some(throws) = &f.throws {
         // Older SDKs encode () as an empty tuple; explicit Unit uses Void.
         // Both return an unwrapped Void at runtime.
-        let ok = if f.output == "void" {
+        let ok = if f.name == "__constructor" {
+            ScSpecTypeDef::Void
+        } else if f.output == "void" {
             ScSpecTypeDef::Tuple(Box::default())
         } else {
             ty(c, &f.output, f.at)?
