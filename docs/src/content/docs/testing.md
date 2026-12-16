@@ -145,7 +145,7 @@ soro verify --protocol 30 --artifact reviewed.wasm
 soro verify --protocol 30 --deployment instance.xdr --contract-id "$CONTRACT_ID"
 ```
 
-`--reference` executes the same generated histories on a second WASM. It compares results, errors, storage including TTL, authorization, events and upgrades. Choose a reference with the same ABI and storage layout. Agreement is evidence for those traces only.
+`--reference` executes the same generated histories on a second WASM. It compares results, errors, storage including TTL, authorization, events and upgrades. Replay tests include the reference constructor outcome and, on successful deployment, its events and recorded authorizations. Choose a reference with the same ABI and storage layout. Agreement is evidence for those traces only.
 
 `--artifact` requires byte equality with the fresh build. By default the compiler targets protocol 30 or the companion's protocol directive. `--protocol 28` or `--protocol 30` overrides that target; it doesn't switch the installed Soroban host version.
 

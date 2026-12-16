@@ -29,7 +29,18 @@ impl Sequence {
                 text += &format!("    env::adversary(env::address({i}), '{mode}')\n");
             }
         }
-        text += &format!("    assert env::init({}) == unit\n", list(&self.init));
+        let init = format!("env::init({})", list(&self.init));
+        if let Some(reference) = expected.first().filter(|call| !call.success) {
+            text += &format!(
+                "    assert env::fails({init}) == {}\n",
+                values::literal(&reference.outcome)
+            );
+            return text + "}\n";
+        }
+        text += &format!("    assert {init} == unit\n");
+        if let Some(reference) = expected.first() {
+            replay_effects(&mut text, reference, true);
+        }
         for (i, a) in self.steps.iter().enumerate() {
             text += if a.auth {
                 "    env::mock_auth()\n"
@@ -53,24 +64,7 @@ impl Sequence {
                     "    assert {call} == {}\n",
                     values::literal(&reference.outcome)
                 );
-                text += &format!(
-                    "    assert env::events() == {}\n",
-                    values::literal(&vector(reference.events.clone()).unwrap())
-                );
-                if a.auth
-                    && let Ok(auth) = reference
-                        .auth
-                        .iter()
-                        .map(|(addr, inv)| {
-                            vector(vec![ScVal::Address(addr.clone()), auth_tree(inv)?])
-                        })
-                        .collect::<Result<Vec<_>>>()
-                {
-                    text += &format!(
-                        "    assert env::auths() == {}\n",
-                        values::literal(&vector(auth).unwrap())
-                    );
-                }
+                replay_effects(&mut text, reference, a.auth);
             } else {
                 text += &format!("    {call}\n")
             }
@@ -189,6 +183,25 @@ impl Sequence {
             }
         }
         best
+    }
+}
+
+fn replay_effects(text: &mut String, reference: &meter::Call, auth: bool) {
+    *text += &format!(
+        "    assert env::events() == {}\n",
+        values::literal(&vector(reference.events.clone()).unwrap())
+    );
+    if auth
+        && let Ok(auth) = reference
+            .auth
+            .iter()
+            .map(|(addr, inv)| vector(vec![ScVal::Address(addr.clone()), auth_tree(inv)?]))
+            .collect::<Result<Vec<_>>>()
+    {
+        *text += &format!(
+            "    assert env::auths() == {}\n",
+            values::literal(&vector(auth).unwrap())
+        );
     }
 }
 
