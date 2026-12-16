@@ -254,6 +254,16 @@ impl Checker<'_> {
                 self.effects.insert("trap:decode".into());
                 (builtin(), t)
             }
+            "@unpack" if a.len() == 1 => {
+                let row = self.value(&mut a[0])?;
+                if !self.c.records.contains_key(row.as_str())
+                    || self.c.local_records.contains(row.as_str())
+                {
+                    return Err((at, "expected a contract record".into()));
+                }
+                self.effects.insert("trap:decode".into());
+                (builtin(), "void".into())
+            }
             "@present" | "@optional" if a.len() == 1 => {
                 let n = a[0].op.trim_start_matches('#').to_owned();
                 let t = self.key(&n, &mut a[0].args, at)?;

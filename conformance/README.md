@@ -37,12 +37,18 @@ Review and commit the generated files together:
 Both WASM medians use exactly the same pairs. **Deployable** counts the
 complete production file. **Core** counts the eight-byte WASM header and
 every standard section (including types, imports, exports, code and data)
-with its original section ID and encoded length. The [counter](wasm_sizes.rs)
+with its original section ID and encoded length. The [counter](wasm_bytes.rs)
 validates the module and measures original byte ranges without re-encoding.
 It excludes every custom section (ID 0), counting the ID, length, name and
 payload toward custom bytes. This includes `contractspecv0`, `contractenvmetav0`,
 `contractmetav0`, `name` and `producers`. Core is not a deployable artifact.
-The size ceiling and host comparisons use complete modules.
+Each pair must fit within the Rust byte count for **both** metrics, including
+cases outside the medians. AMM and protocol comparisons print `WASM_BYTES`
+with both sizes and digests for each invocation artifact and build profile.
+Host comparisons always use complete modules.
+
+The optimized Rust logging example checks the symbol but omits the diagnostic.
+Soro retains the logging host call and message; the native test checks its payload.
 
 In both JSON snapshots `modules` and `core` give the paired bytes for each
 median, Soro first. `artifacts` includes all measured cases, even outside

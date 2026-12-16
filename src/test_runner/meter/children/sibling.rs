@@ -131,6 +131,18 @@ fn paired_sdk_sibling() {
     }
     println!("Measured {total} graph calls");
     assert_eq!(total, 14);
+    let test = workload(path, "local::order_validation");
+    let run = |sdk| {
+        graph
+            .run(path.parent().unwrap(), &test.checks, sdk)
+            .unwrap()
+    };
+    let reference = run(true);
+    let actual = run(false);
+    assert_eq!(
+        compare_graph(&graph, &test.name, actual, reference, &mut gaps),
+        16
+    );
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
 }
 

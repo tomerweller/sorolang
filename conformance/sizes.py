@@ -42,6 +42,10 @@ def measure(case, sources, reference, hashes, full=None):
               for key in ("full", "core", "custom", "contractspecv0")}
     if full is not None and result["full"] != full:
         raise SystemExit(f"{case}: WASM length mismatch")
+    overruns = [f"{key}: Soro {s} > Rust {r} (+{s-r})"
+                for key in ("full", "core") for s, r in [result[key]] if s > r]
+    if overruns:
+        raise SystemExit(f"{case}: " + "; ".join(overruns))
     result["sha256"] = [hashes[:-1], hashes[-1]]
     return result
 

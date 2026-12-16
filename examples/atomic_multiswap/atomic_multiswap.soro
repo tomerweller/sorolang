@@ -2,7 +2,7 @@
 contract Matcher {
     struct SwapSpec { address: Address, amount: i128, min_recv: i128 }
     local struct Book { market: Address, x: Address, y: Address, orders: Vec<SwapSpec> }
-    local struct Scan { book: Book, ask: SwapSpec, filled: bool }
+    local struct Scan { book: Book, seller: Address, offer: i128, minimum: i128, active: bool }
     interface Market {
         fn swap(a: Address, b: Address, x: Address, y: Address, offer: i128, min_b: i128, bid: i128, min_a: i128)
     }
@@ -12,19 +12,22 @@ contract Matcher {
         _ = fold(swaps_a, Book(market: swap_contract, x: token_a, y: token_b, orders: swaps_b), settle)
     }
     fn settle(book: Book, ask: SwapSpec, index: u32) -> Book {
-        return fold(book.orders, Scan(book: book, ask: ask, filled: false), attempt).book
+        unpack(ask)
+        return repeat_while(len(book.orders), Scan(book: book, seller: ask.address,
+            offer: ask.amount, minimum: ask.min_recv, active: true), open, attempt).book
     }
-    fn attempt(scan: Scan, bid: SwapSpec, index: u32) -> Scan {
-        let ask = scan.ask
-        return if scan.filled || ask.amount < bid.min_recv || ask.min_recv > bid.amount {
-            scan
-        } else { execute(scan, bid, index) }
+    fn open(scan: Scan, index: u32) -> bool { return scan.active }
+    fn attempt(scan: Scan, index: u32) -> Scan {
+        let bid = get(scan.book.orders, index)
+        unpack(bid)
+        return if scan.offer < bid.min_recv || scan.minimum > bid.amount { scan } else {
+            execute(scan, bid.address, index, bid.amount, bid.min_recv)
+        }
     }
-    fn execute(scan: Scan, bid: SwapSpec, index: u32) -> Scan {
+    fn execute(scan: Scan, buyer: Address, index: u32, payment: i128, min_a: i128) -> Scan {
         let book = scan.book
-        let ask = scan.ask
-        let ok = match try call Market(book.market).swap(ask.address, bid.address, book.x, book.y,
-            ask.amount, ask.min_recv, bid.amount, bid.min_recv) {
+        let ok = match try call Market(book.market).swap(scan.seller, buyer, book.x, book.y,
+            scan.offer, scan.minimum, payment, min_a) {
             Ok => true,
             ContractError => false,
             InvokeError => false,
@@ -32,7 +35,7 @@ contract Matcher {
         }
         return if ok {
             Scan(book: Book(market: book.market, x: book.x, y: book.y, orders: remove(book.orders, index)),
-                ask: ask, filled: true)
+                active: false, ..scan)
         } else { scan }
     }
 }

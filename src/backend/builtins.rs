@@ -558,6 +558,40 @@ impl Lower<'_> {
                     I::LocalGet(output),
                 ]);
             }
+            B::Unpack => {
+                let name = a[0].ty().as_str();
+                let index = self
+                    .contract
+                    .records
+                    .keys()
+                    .position(|n| n == name)
+                    .unwrap();
+                self.expr(&a[0])?;
+                let source = match self.ops.last() {
+                    Some(Op::Wasm(I::LocalGet(slot)))
+                        if self.locals.values().any(|i| i == slot)
+                            || self.fields.values().any(|(i, _)| i == slot) =>
+                    {
+                        Some(*slot)
+                    }
+                    _ => None,
+                };
+                self.ops.push(Op::Convert(Conversion::Unpack(index)));
+                if let Some(slot) = source {
+                    let mut fields = self.contract.records[name].iter().collect::<Vec<_>>();
+                    fields.sort();
+                    for (i, (field, _)) in fields.into_iter().enumerate() {
+                        let key = (slot, field.clone());
+                        if self.fields.contains_key(&key) {
+                            continue;
+                        }
+                        self.scratch_field(i);
+                        let saved = self.slot();
+                        self.push(I::LocalSet(saved));
+                        self.fields.insert(key, (saved, self.depth));
+                    }
+                }
+            }
             B::Decode | B::Fixed => {
                 let v = self.slot();
                 self.expr(&a[0])?;

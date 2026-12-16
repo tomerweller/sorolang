@@ -41,6 +41,7 @@ enum Conversion {
     SymbolCmp,
     Product,
     Record(usize),
+    Unpack(usize),
     Key(u32),
 }
 
@@ -602,7 +603,15 @@ impl Lower<'_> {
             }
         }
         if f.body.last().is_none_or(|s| s.op != "return") {
-            self.push(I::I64Const(2));
+            // log_from_linear_memory already returns the canonical Void.
+            if matches!(
+                self.ops.as_slice(),
+                [.., Op::Host("log_from_linear_memory"), Op::Wasm(I::Drop)]
+            ) {
+                self.ops.pop();
+            } else {
+                self.push(I::I64Const(2));
+            }
         }
         self.push(I::End);
         let ops = join_results(self.ops, &mut self.slots);
@@ -862,6 +871,9 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.ops.push(Op::ScratchVal(0));
             lower.push(I::I64Const(((n as i64) << 32) | 4));
             lower.host("vec_new_from_linear_memory");
+        } else if let Conversion::Unpack(index) = kind {
+            let fields = c.records.values().nth(index).unwrap();
+            lower.unpack(fields);
         } else if let Conversion::Record(index) = kind {
             let (name, fields) = c.records.iter().nth(index).unwrap();
             lower.record(name, fields);
@@ -899,6 +911,15 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             exports.export(&f.name, ExportKind::Func, base + index as u32);
         }
         functions.function(signature(arity));
+        // A buffer starting immediately after its message can have the same
+        // tagged address as the preceding length. Reuse that wide constant
+        // with tee/get (four bytes) once the final scratch layout is known.
+        let temp = arity as u32 + slots;
+        let address = ((scratch_base as i64) << 32) | 4;
+        let reuse = scratch_base > 0 && temp < 128 && ops.windows(2).any(|pair| {
+            matches!(pair, [Op::Wasm(I::I64Const(n)), Op::ScratchVal(0)] if *n == address)
+        });
+        let slots = slots + u32::from(reuse);
         let mut body = if slots == 0 {
             Function::new([])
         } else {
@@ -918,6 +939,16 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             })
             .peekable();
         while let Some(i) = instructions.next() {
+            if reuse
+                && matches!((&i, instructions.peek()),
+                (I::I64Const(a), Some(I::I64Const(b))) if *a == address && a == b)
+            {
+                instructions.next();
+                body.instruction(&i);
+                body.instruction(&I::LocalTee(temp));
+                body.instruction(&I::LocalGet(temp));
+                continue;
+            }
             body.instruction(&match (i, instructions.peek()) {
                 (I::LocalSet(a), Some(I::LocalGet(b))) if a == *b => {
                     instructions.next();

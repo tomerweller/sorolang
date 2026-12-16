@@ -115,6 +115,122 @@ fn vector_concat_preserves_order_aliases_and_element_boundaries() {
 }
 
 #[test]
+fn diagnostic_scratch_survives_nested_calls_and_tail_logs() {
+    let source = r#"
+    contract Logs {
+        fn series(n: u32) -> Vec<u32> {
+            log("input {}", n)
+            return vec(n, n + 1, n + 2)
+        }
+        pub fn report(n: u32) {
+            log("values {}", series(n))
+            log("input {}", n + 3)
+        }
+        pub fn missing() { check false else "missing" }
+    }
+    test "ordered payloads" {
+        env::debug()
+        assert env::init() == unit
+        assert report(41) == unit
+        assert env::logs() == env::vec(
+            env::vec(self, env::vec("input {}", 41)),
+            env::vec(self, env::vec("values {}", env::vec(41, 42, 43))),
+            env::vec(self, env::vec("input {}", 44)))
+        assert env::fails(missing()) == env::xdr("000000020000000100000006")
+        assert env::logs() == env::vec(env::vec(self, "missing"))
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn checked_projections_across_returns_and_effects() {
+    let source = r#"
+    contract Orders {
+        struct Order { amount: i128, minimum: i128 }
+        instance saved: i128
+        pub fn fill(order: Order, bid: Order) -> i128 {
+            if order.amount < bid.minimum { return 0i128 }
+            if order.minimum > bid.amount { return 0i128 }
+            write saved = bid.minimum
+            return order.amount - bid.minimum
+        }
+        pub fn last() -> i128 { return require saved else trap }
+    }
+    test "guards and checked values" {
+        let ask = env::map('amount', 100i128, 'minimum', 3i128)
+        assert fill(ask, env::map('amount', 8i128, 'minimum', 99i128)) == 1i128
+        assert last() == 99i128
+        assert fill(ask, env::map('amount', 8i128, 'minimum', 101i128)) == 0i128
+        assert fill(ask, env::map('amount', 2i128, 'minimum', 96i128)) == 0i128
+        assert env::fails(fill(ask, env::map('amount', 8, 'minimum', 97i128)))
+            == env::xdr("000000020000000100000006")
+        assert last() == 99i128
+        assert fill(ask, env::map('amount', 3i128, 'minimum', 100i128)) == 0i128
+        assert last() == 100i128
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn unpack_validates_records_and_preserves_cached_fields() {
+    let source = r#"
+    contract Records {
+        struct Order { amount: i128, note: Option<i128>, owner: Address }
+        pub fn inspect(first: Order, second: Order, check_second: bool) -> i128 {
+            unpack(first)
+            log("first {}", first.amount)
+            if check_second {
+                unpack(second)
+                return first.amount + second.amount
+            }
+            let bonus = match first.note {
+                Some(n) => n,
+                None => 0i128,
+            }
+            return first.amount + bonus
+        }
+        pub fn check_head(orders: Vec<Order>) {
+            unpack(get(orders, 0))
+        }
+    }
+    test "unpack validation and isolation" {
+        let a = env::address(1)
+        let b = env::address(2)
+        let invalid = env::xdr("000000020000000100000006")
+        let unexpected = env::xdr("000000020000000800000008")
+        let full = env::map('amount', 40i128, 'note', 5i128, 'owner', a)
+        let sparse = env::map('amount', 12i128, 'owner', b, 'extra', 9)
+        let missing_owner = env::map('amount', 12i128)
+        let bad_note = env::map('amount', 12i128, 'note', true, 'owner', a)
+        let bad_key = env::map(1, 2, 'amount', 12i128, 'owner', a)
+
+        assert inspect(full, bad_note, false) == 45i128
+        assert inspect(sparse, full, false) == 12i128
+        assert inspect(full, sparse, true) == 52i128
+        assert env::fails(inspect(missing_owner, full, false)) == invalid
+        assert env::fails(inspect(bad_note, full, false)) == invalid
+        assert env::fails(inspect(bad_key, full, false)) == unexpected
+        assert env::fails(inspect(full, bad_note, true)) == invalid
+        assert check_head(env::vec(sparse)) == unit
+        assert env::fails(check_head(env::vec(missing_owner))) == invalid
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+
+    for bad in [
+        "contract C { local struct L { x: u32 } fn f(v: L) { unpack(v) } pub fn go() { f(L(x: 1)) } }",
+        "contract C { struct T(u32) pub fn f(v: T) { unpack(v) } }",
+        "contract C { pub fn f(v: u32) { unpack(v) } }",
+    ] {
+        assert!(
+            soro::compile(bad)
+                .unwrap_err()
+                .contains("expected a contract record"),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn required_read_uses_diagnostic_only_on_absence() {
     let source = r#"
     contract Scores {

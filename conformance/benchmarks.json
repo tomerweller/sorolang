@@ -5,7 +5,7 @@
       6957
     ],
     "atomic_multiswap": [
-      1670,
+      1600,
       1801
     ],
     "atomic_swap": [
@@ -83,7 +83,7 @@
       3925
     ],
     "atomic_multiswap": [
-      1360,
+      1290,
       1293
     ],
     "atomic_swap": [
@@ -182,11 +182,11 @@
     },
     "atomic_multiswap": {
       "full": [
-        1670,
+        1600,
         1801
       ],
       "core": [
-        1360,
+        1290,
         1293
       ],
       "custom": [
@@ -199,7 +199,7 @@
       ],
       "sha256": [
         [
-          "06268ecd72cd3fc83c011b4ca7127fde0367f88617123729d326b0d5aece897f"
+          "5d29f9454de84cbf5c9dde5eb55a1062eecf93102b73baf8eeae294e9a7b3672"
         ],
         "79b0d6ac9646e53c060141b7b58ec75a13556f2b4ed7fe807e44b0b704d6f5e9"
       ]
@@ -619,7 +619,7 @@
       167
     ],
     "atomic_multiswap": [
-      36,
+      39,
       53
     ],
     "atomic_swap": [
@@ -683,11 +683,11 @@
     "atomic_multiswap": {
       "multi_swap": {
         "cpu": [
-          2057466,
+          2047593,
           2467535
         ],
         "memory": [
-          643949,
+          645330,
           2682328
         ],
         "reads": [

@@ -10,6 +10,9 @@ mod roles;
 #[cfg(test)]
 mod upgrades;
 #[cfg(test)]
+#[path = "../../conformance/wasm_bytes.rs"]
+mod wasm_bytes;
+#[cfg(test)]
 pub(super) use callback::callback_resources;
 
 pub(super) type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
@@ -1040,6 +1043,20 @@ fn compare_inventory(
             let case_idx = prepared.len();
             let hash = abi::sha256(&rust);
             println!("REFERENCE {case} sha256={hash}");
+            // These inventories also target older protocols. Measure the
+            // actual invocation bytes, not a rebuild at the CLI default.
+            if matches!(*inventory, "amm" | "protocol") {
+                let a = wasm_bytes::measure(&soro.wasm).unwrap();
+                let b = wasm_bytes::measure(&rust).unwrap();
+                let pair = format!(
+                    "{case}/{profile} full={}/{} core={}/{} sha256={}/{}",
+                    a.full, b.full, a.core, b.core, a.sha256, b.sha256
+                );
+                println!("WASM_BYTES {pair}");
+                if a.full > b.full || a.core > b.core {
+                    gaps.push(format!("Soro exceeds SDK: {pair}"));
+                }
+            }
             if strict && case.starts_with("soroswap_") {
                 println!("SORO_HASH {case} {protocol} {}", abi::sha256(&soro.wasm));
             }

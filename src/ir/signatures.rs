@@ -51,6 +51,7 @@ operations! {
     Concat => "@concat",
     Contains => "@contains",
     Decode => "@decode",
+    Unpack => "@unpack",
     DelegateAuth => "@delegate_auth",
     DelegatedSigners => "@delegated_signers",
     Deploy => "@host::deploy",
