@@ -201,6 +201,22 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
     let app = root.join("src");
     fs::create_dir_all(&lib).unwrap();
     fs::create_dir_all(&app).unwrap();
+    for namespace in ["stellar", "std"] {
+        let package = root.join("packages").join(namespace);
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("local.soro"), "pub fn surprise() {}").unwrap();
+        let source = format!(r#"contract App {{ use "{namespace}/local" }}"#);
+        assert!(
+            soro::Source::new(&source, &app)
+                .compile(30)
+                .unwrap_err()
+                .contains("unknown standard import")
+        );
+        let relative = source.replace("use \"", "use \"./");
+        soro::Source::new(&relative, &root.join("packages"))
+            .compile(30)
+            .unwrap();
+    }
     fs::write(lib.join("core.soro"), "view fn value() -> u32 { return 7 }").unwrap();
     fs::write(
         lib.join("math.soro"),
