@@ -1,11 +1,12 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/simple_account
 contract SimpleAccount {
+    use "stellar/auth"
     instance owner: Bytes32 key ['Owner']
     init(public_key: Bytes32) {
         check !present(owner) else trap
         write owner = public_key
     }
-    pub fn __check_auth(signature_payload: Bytes32, signature: Bytes64, _auth_context: Vec<Val>) {
+    pub fn __check_auth(signature_payload: Bytes32, signature: Bytes64, auth_context: Vec<Context>) {
         verify_ed25519(require owner else trap, signature_payload, signature)
     }
 }

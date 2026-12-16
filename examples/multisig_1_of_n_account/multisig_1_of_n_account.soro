@@ -1,5 +1,6 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/multisig_1_of_n_account/contract
 contract OneOfN {
+    use "stellar/auth"
     struct Signature { public_key: Bytes32, signature: Bytes64 }
     error UnknownSigner = 1
     instance keys[Bytes32]: Unit key 'Signer'
@@ -10,8 +11,9 @@ contract OneOfN {
         write keys[key] = unit
         return unit
     }
-    pub fn __check_auth(signature_payload: Bytes32, signature: Signature, _auth_context: Vec<Val>) {
+    pub fn __check_auth(signature_payload: Bytes32, signature: Signature, auth_context: Vec<Context>) -> Unit throws Error {
         check present(keys[signature.public_key]) else UnknownSigner
         verify_ed25519(signature.public_key, signature_payload, signature.signature)
+        return unit
     }
 }

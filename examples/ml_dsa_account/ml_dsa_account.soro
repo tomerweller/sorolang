@@ -1,8 +1,10 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/ml_dsa_account
 contract MlDsaAccount {
+    use "stellar/auth"
     instance owner: Bytes1952 key ['Owner']
     init(public_key: Bytes1952) { write owner = public_key }
-    pub fn __check_auth(signature_payload: Bytes32, signature: Bytes3309, _auth_contexts: Vec<Val>) {
+    pub fn __check_auth(signature_payload: Bytes32, signature: Bytes3309, auth_contexts: Vec<Context>) -> Unit throws host::Error {
         verify_ml_dsa_65(require owner else trap, signature_payload, signature, empty_bytes())
+        return unit
     }
 }
