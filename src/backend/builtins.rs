@@ -698,6 +698,8 @@ impl Lower<'_> {
                     B::ToBe => "u256_val_to_be_bytes",
                     B::BlsHashG2 => "bls12_381_hash_to_g2",
                     B::BlsPairing => "bls12_381_multi_pairing_check",
+                    B::BnG1IsOnCurve => "bn254_g1_is_on_curve",
+                    B::BnG1Msm => "bn254_g1_msm",
                     B::BnPairing => "bn254_multi_pairing_check",
                     B::BnFrMul => "bn254_fr_mul",
                     B::BnFrSub => "bn254_fr_sub",
