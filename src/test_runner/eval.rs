@@ -302,10 +302,15 @@ impl Test<'_> {
             (helper::try_call, [Symbol(method), rest @ ..]) => {
                 let id = self.current.clone();
                 if !self.deployed {
-                    self.invoke(&id, "__constructor", &[], CallMode::Normal)?;
+                    self.invoke(&id, None, &[], CallMode::Normal)?;
                     self.deployed = true;
                 }
-                self.invoke(&id, &method.to_utf8_string_lossy(), rest, CallMode::Try)
+                self.invoke(
+                    &id,
+                    Some(&method.to_utf8_string_lossy()),
+                    rest,
+                    CallMode::Try,
+                )
             }
             ("!", [Bool(b)]) => Ok(Bool(!b)),
             ("true", []) => Ok(Bool(true)),
@@ -600,7 +605,7 @@ impl Test<'_> {
                     if id != &self.current {
                         return Err("package deployment is not the selected target".into());
                     }
-                    let result = self.invoke(id, "__constructor", rest, mode)?;
+                    let result = self.invoke(id, None, rest, mode)?;
                     self.deployed = !catch;
                     return Ok(result);
                 }
@@ -610,7 +615,7 @@ impl Test<'_> {
                     self.dependency(&path.to_utf8_string_lossy())?
                 };
                 if !self.paired_meter && wasm == self.wasm {
-                    let result = self.invoke(id, "__constructor", rest, mode)?;
+                    let result = self.invoke(id, None, rest, mode)?;
                     if *id == self.current && !catch {
                         self.deployed = true;
                     }
@@ -633,15 +638,15 @@ impl Test<'_> {
             }
             (helper::init_at, [Address(ScAddress::Contract(id)), rest @ ..]) => {
                 self.current = id.clone();
-                let val = self.invoke(id, "__constructor", rest, mode)?;
+                let val = self.invoke(id, None, rest, mode)?;
                 self.deployed = if catch { self.has_instance(id)? } else { true };
                 Ok(val)
             }
             (helper::invoke_at, [Address(ScAddress::Contract(id)), Symbol(method), rest @ ..]) => {
-                self.invoke(id, &method.to_utf8_string_lossy(), rest, mode)
+                self.invoke(id, Some(&method.to_utf8_string_lossy()), rest, mode)
             }
             (helper::init, _) => {
-                let v = self.invoke(&self.current.clone(), "__constructor", &args, mode)?;
+                let v = self.invoke(&self.current.clone(), None, &args, mode)?;
                 if !catch {
                     self.deployed = true;
                 }
@@ -653,10 +658,10 @@ impl Test<'_> {
             _ if op.starts_with('@') => {
                 let id = self.current.clone();
                 if !self.deployed {
-                    self.invoke(&id, "__constructor", &[], CallMode::Normal)?;
+                    self.invoke(&id, None, &[], CallMode::Normal)?;
                     self.deployed = true;
                 }
-                self.invoke(&id, &op[1..], &args, mode)
+                self.invoke(&id, Some(&op[1..]), &args, mode)
             }
             _ if op.starts_with('"') => Ok(String(ScString(
                 op[1..op.len() - 1].try_into().map_err(err)?,

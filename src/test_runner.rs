@@ -40,7 +40,7 @@ use soroban_env_host::{
     xdr::*,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
     path::Path,
     rc::Rc,
@@ -229,6 +229,7 @@ struct Test<'a> {
     expectation_failed: bool,
     calls: Vec<meter::Call>,
     h: Host,
+    frame_finished: Rc<Cell<bool>>,
     protocol: u32,
     root: &'a Path,
     wasm: &'a [u8],
@@ -265,7 +266,19 @@ impl<'a> Test<'a> {
     ) -> Result<Self> {
         let h = fresh()?;
         let current = default_contract_id(&h)?;
+        // The host replaces its previous authorization snapshot only when a
+        // top-level frame finishes. Reserved symbols are metered before that
+        // frame is entered, so a rejection can leave the last call's auth.
+        let frame_finished = Rc::new(Cell::new(false));
+        let finished = frame_finished.clone();
+        h.set_invocation_hook(Some(Rc::new(move |_, event| {
+            if matches!(event, soroban_env_host::InvocationEvent::Finish) {
+                finished.set(true);
+            }
+        })))
+        .map_err(err)?;
         Ok(Self {
+            frame_finished,
             paired_meter: false,
             #[cfg(test)]
             paired_deployment: None,
@@ -425,14 +438,16 @@ impl<'a> Test<'a> {
     fn invoke(
         &mut self,
         id: &ContractId,
-        name: &str,
+        method: Option<&str>,
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<ScVal> {
+        // Only deployment requests install instances. A symbol supplied by
+        // the test must pass the host's reserved-name checks.
+        let deployment = method.is_none();
+        let name = method.unwrap_or("__constructor");
         // Upload is setup, outside the constructor's rollback boundary.
-        let uploaded = (name == "__constructor")
-            .then(|| self.upload(self.wasm))
-            .transpose()?;
+        let uploaded = deployment.then(|| self.upload(self.wasm)).transpose()?;
         if let Some(hash) = &uploaded {
             self.root_hash = Some(hash.clone());
         }
@@ -455,6 +470,7 @@ impl<'a> Test<'a> {
         } else {
             None
         };
+        self.frame_finished.set(false);
         let (deployed_code, result) = if let Some(code) = uploaded {
             let res = self
                 .install(id, code.clone(), args)?
@@ -472,7 +488,7 @@ impl<'a> Test<'a> {
             (None, res)
         };
         let h = &self.h;
-        if name != "__constructor" {
+        if !deployment {
             self.resources = h.get_last_invocation_resources();
         }
         self.events.clear();
@@ -492,20 +508,24 @@ impl<'a> Test<'a> {
                 body.data,
             ])?);
         }
-        let auth = h.get_authenticated_authorizations().map_err(err)?;
+        let auth = if self.frame_finished.get() {
+            h.get_authenticated_authorizations().map_err(err)?
+        } else {
+            vec![]
+        };
         self.auth = match &deployed_code {
             Some(code) => normalize_deploy_auth(auth, code),
             None => auth,
         };
         if let Some(prior) = before {
-            let cpu = if name == "__constructor" {
+            let cpu = if deployment {
                 self.resources.as_ref().map_or(0, |r| r.instructions)
             } else {
                 self.resources.as_ref().ok_or("missing meter")?.instructions
             };
             let after = meter::snapshot(h, &observed, self.root_hash.as_ref())?;
-            let initial = if name == "__constructor" {
-                self.root_hash.as_ref()
+            let initial = if deployment {
+                deployed_code.as_ref()
             } else {
                 prior.implementation.as_ref()
             };
@@ -526,6 +546,7 @@ impl<'a> Test<'a> {
                 #[cfg(test)]
                 resources: self.resources.clone(),
                 id: id.clone(),
+                deployment,
                 success: result.is_ok(),
                 before: prior.storage,
                 before_code: prior.code,
@@ -537,7 +558,7 @@ impl<'a> Test<'a> {
                 } else {
                     None
                 },
-                implementation: if name == "__constructor" {
+                implementation: if deployment {
                     deployed_code
                 } else {
                     prior.implementation

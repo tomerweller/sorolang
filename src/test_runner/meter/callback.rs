@@ -117,14 +117,28 @@ fn a_shared_probe_is_not_evidence_of_a_specific_callback() {
     let wrong = ContractId(Hash([99; 32]));
     assert!(callback_resources(&test.h, &wrong, &call.id, &[address(&wrong)]).is_err());
     assert!(callback_resources(&test.h, &test.current, &wrong, &call.args).is_err());
+    assert_eq!(call.auth.len(), 1);
+    assert_eq!(call.auth[0].0, ScAddress::Contract(test.current.clone()));
+    let probe = call.id.clone();
+    let args = call.args.clone();
+    let account = test.current.clone();
+    test.invoke(&account, Some("__constructor"), &[], CallMode::ExpectFail)
+        .unwrap();
+    let rejected = test.calls.last().unwrap();
+    assert!(!rejected.deployment && rejected.callback.is_none());
+    assert!(rejected.auth.is_empty());
+    assert_eq!(
+        rejected.outcome,
+        ScVal::Error(ScError::Context(ScErrorCode::InvalidAction))
+    );
     // Same probe and arguments, but recording auth bypasses __check_auth.
     test.h.switch_to_recording_auth(true).unwrap();
     test.h
         .call(
-            object(&test.h, &call.id).unwrap(),
+            object(&test.h, &probe).unwrap(),
             Symbol::try_from_val(&test.h, &"protected").unwrap(),
-            values(&test.h, &call.args).unwrap(),
+            values(&test.h, &args).unwrap(),
         )
         .unwrap();
-    assert!(callback_resources(&test.h, &test.current, &call.id, &call.args).is_err());
+    assert!(callback_resources(&test.h, &test.current, &probe, &args).is_err());
 }

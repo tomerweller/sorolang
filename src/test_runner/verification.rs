@@ -125,8 +125,7 @@ pub(super) fn example(
             .iter()
             .filter(|x| {
                 x.success
-                    && (x.name == "__constructor"
-                        || x.implementation.as_ref().is_some_and(|h| h.0 == e.hash))
+                    && (x.deployment || x.implementation.as_ref().is_some_and(|h| h.0 == e.hash))
             })
             .take(32)
         {

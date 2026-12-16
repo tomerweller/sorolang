@@ -46,6 +46,7 @@ impl Package {
         assert_ne!(left, right);
         assert!(a.len() > 1 && b.len() > 1);
         for (calls, expected) in [(a, left), (b, right)] {
+            assert!(calls[0].deployment);
             assert_eq!(calls[0].name, "__constructor");
             for call in calls {
                 assert_eq!(call.id, calls[0].id);
