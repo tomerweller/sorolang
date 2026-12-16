@@ -24,6 +24,70 @@ use wasm_encoder::{
 };
 use wasmparser::{ExternalKind, Operator, Parser, Payload, Validator};
 
+// A serde_json::Value silently keeps the last verdict for a repeated key.
+// Require unique names while the deserializer can still see every entry.
+fn verdicts(raw: &str) -> serde_json::Result<BTreeMap<String, String>> {
+    use serde::de::{Deserializer, Error, MapAccess, Visitor};
+
+    #[derive(serde::Deserialize)]
+    struct Report {
+        #[serde(deserialize_with = "unique_rules")]
+        rules: BTreeMap<String, String>,
+    }
+
+    fn unique_rules<'de, D: Deserializer<'de>>(
+        de: D,
+    ) -> std::result::Result<BTreeMap<String, String>, D::Error> {
+        struct Rules;
+        impl<'de> Visitor<'de> for Rules {
+            type Value = BTreeMap<String, String>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a map of unique rule names to verdicts")
+            }
+
+            fn visit_map<M: MapAccess<'de>>(
+                self,
+                mut map: M,
+            ) -> std::result::Result<Self::Value, M::Error> {
+                let mut rules = BTreeMap::new();
+                while let Some((name, status)) = map.next_entry::<String, String>()? {
+                    if rules.insert(name.clone(), status).is_some() {
+                        return Err(M::Error::custom(format!("duplicate rule verdict: {name}")));
+                    }
+                }
+                Ok(rules)
+            }
+        }
+        de.deserialize_map(Rules)
+    }
+
+    // serde also accepts positional arrays for derived structs.
+    if !raw.trim_start().starts_with('{') {
+        return Err(serde_json::Error::custom("expected a report object"));
+    }
+    Ok(serde_json::from_str::<Report>(raw)?.rules)
+}
+
+#[test]
+fn ambiguous_verdicts_are_not_proof() {
+    for raw in [
+        r#"{"rules":{"f":"FAIL","f":"SUCCESS"}}"#,
+        r#"{"rules":{"f":"FAIL","\u0066":"SUCCESS"}}"#,
+        r#"{"rules":{"f":"FAIL"},"rules":{"f":"SUCCESS"}}"#,
+        r#"[{"f":"SUCCESS"}]"#,
+        r#"{"rules":{"f":null}}"#,
+        r#"{"rules":[]}"#,
+        "{}",
+    ] {
+        assert!(verdicts(raw).is_err(), "{raw}");
+    }
+    let report = r#"{"metadata":{},"rules":{"f":"SUCCESS","witness":"FAIL"}}"#;
+    let rules = verdicts(report).unwrap();
+    assert_eq!(rules["f"], "SUCCESS");
+    assert_eq!(rules["witness"], "FAIL");
+}
+
 /// Bound small `i128` rule inputs/reads to `[-2^48, 2^48]` so linear sums and
 /// differences stay within 56-bit `I128Small` (tag 11) and avoid Certora 8.22.0's
 /// unordered `obj_cmp` model for large `I128Object` values.
@@ -3916,17 +3980,8 @@ pub fn prove_bundle(
         ));
     }
     let raw = std::fs::read_to_string(&report_paths[0]).map_err(|e| e.to_string())?;
-    let parsed: serde_json::Value = serde_json::from_str(&raw)
+    let rules_map = verdicts(&raw)
         .map_err(|e| format!("verification incomplete: invalid Certora output.json: {e}"))?;
-    let rules_map = parsed
-        .get("rules")
-        .and_then(|v| v.as_object())
-        .ok_or_else(|| {
-            format!(
-                "verification incomplete: Certora output.json missing `rules` object\n{}",
-                combined.trim()
-            )
-        })?;
 
     let expected_names: BTreeSet<&str> = bundle.rules.iter().map(|r| r.name.as_str()).collect();
     if expected_names.len() != bundle.rules.len() {
@@ -3945,7 +4000,7 @@ pub fn prove_bundle(
         };
         let got = rules_map
             .get(&rule.name)
-            .and_then(|v| v.as_str())
+            .map(String::as_str)
             .unwrap_or("MISSING")
             .to_owned();
         results.insert(rule.name.clone(), got.clone());

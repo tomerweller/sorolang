@@ -54,7 +54,8 @@ unmodeled claims without invoking Certora Prover.
      Missing entries or an unproved domain-closure condition limit coverage.
 3. **Prover execution and lock comparison (`src/certora.rs`, `src/test_runner/verification.rs`):**
    runs `java -jar certora-prover-8.22.0.jar <bundle.wasm> -smt_useBV -multiAssertCheck -t 45 -rule <rules>`
-   in an isolated temporary directory, parses `Reports/output.json` and checks
+   in an isolated temporary directory, rejects duplicate `rules` fields and
+   repeated rule names in `Reports/output.json`, and checks
    that every safety rule and native `satisfy` witness returns `SUCCESS`. Legacy
    deliberate `assert(0)` witnesses must return `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
    guarantees against an adjacent `.spec.lock` file.
