@@ -8,8 +8,8 @@ pub const STANDARD: &[(&str, &str)] = &[
         include_str!("../../stdlib/stellar/token.soro"),
     ),
     (
-        "stellar/asset",
-        include_str!("../../stdlib/stellar/asset.soro"),
+        "stellar/sac_admin",
+        include_str!("../../stdlib/stellar/sac_admin.soro"),
     ),
     (
         "stellar/auth",

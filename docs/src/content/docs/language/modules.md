@@ -14,7 +14,8 @@ Imports name files without the `.soro` extension. There is no manifest or instal
 | Import | Source |
 | --- | --- |
 | `use "./math"` | `math.soro` beside the importing file |
-| `use "stellar/token"` | [SEP-41 client](/library/tokens/#stellar-clients) built into Soro |
+| `use "stellar/token"` | [SEP-41 client](/library/tokens/#token-calls-and-sac-administration) built into Soro |
+| `use "stellar/sac_admin"` | [Stellar Asset Contract administration](/library/tokens/#token-calls-and-sac-administration) built into Soro |
 | `use "openzeppelin/access_control"` | `packages/openzeppelin/access_control.soro` in the project |
 | `module token = "openzeppelin/fungible"()` | `packages/openzeppelin/fungible.soro` as an isolated module |
 
