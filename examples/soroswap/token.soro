@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-contract Token {
+contract Token sdk_linker {
+    pub union DataKey { Allowance(AllowanceDataKey), Balance(Address), Nonce(Address), State(Address), Admin }
     use "soroswap/balances"
     fn bump() { extend instance(threshold: 103680, to: 120960) }
     fn keep(id: Address) { extend balances[id](threshold: 501120, to: 518400) }

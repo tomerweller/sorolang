@@ -147,9 +147,9 @@ custom-ID deployments remain fail-closed without a meter. Strict mode fails on
 protocol gaps, missing meters, shared implementations (including deployments),
 metadata gaps or any higher cost. The historical CPU tables
 use the default mode. Passing those tables does not establish strict parity.
-For example, legacy AMM artifacts such as `soroswap_library` export an
-additional `_` function absent from the published spec. This fails the
-strict export check even if the tested trades agree.
+Some SDK builds export a `_` function absent from the published spec.
+Strict mode requires a pinned build, matching local no-op bodies and
+isolated probes on both hosts. An unmatched export fails the comparison.
 
 The host tracks recording and diagnostic work in a separate shadow budget.
 If that budget runs out, the host can omit invocation identities or ledger
@@ -254,6 +254,38 @@ at compile time for this crate only. The fixed identities reproduce the SHA-256 
 rewritten. The builder verifies each lockfile, SDK version and all fifteen
 digests, including on cache hits. The three outputs in each case directory
 are `reference.wasm` (legacy), `first.wasm` and `second.wasm`.
+
+Run all three Soroswap inventories with the same strict checks as CI:
+
+```sh
+set -o pipefail
+SORO_STRICT_PARITY=1 SORO_METER_CASE=soroswap_ cargo test --locked --release --lib test_runner::meter::amm_invocations -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap.log
+cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap-trades.log
+python3 conformance/check_soroswap.py
+```
+
+Each run compares the full contract specs, raw function signatures,
+deployments and methods at the reference protocol. It also probes the
+undeclared `_` linker export on isolated hosts. Only the pinned library
+(SDK 22.0.3) and four other Soroswap builds (SDK 20.2.0) qualify for this
+check. Each operation must meet each inventory's resource limits. The
+router round trip also uses all three sets of dependency binaries.
+
+The `soroswap-costs` CI artifact records the source and upstream revisions,
+each deployed implementation hash, the raw child identities and expiries,
+and all 16 resource fields for every operation in each inventory. The
+[frozen limits](soroswap-limits.json) are the field-by-field SDK minima at
+`2adfed2e30cdc37a9d783509be3f89c84b7a1186` with source-account deployments
+and protocol-20 pair fixture SHA-256
+`2416a0dd9033fdeef41356386ad07b69a26b7ac4d1583ec433a7291315adfd35`.
+The [CI verifier](check_soroswap.py) checks the limits file's SHA-256
+before reading any ceilings. The baseline uses host 30.0.1 and source-account
+deployments. Each field must meet both its live and frozen minimum. In particular,
+`create_pair` extends the same fixture on both hosts. Increasing the
+fixture's charged size would raise both live rent measurements together.
+The factory test checks the returned instance and physical code entry;
+the router test checks both pair addresses against each inventory's own
+uploaded code before comparing normalized ledgers.
 
 The first test command compares function names, arguments and successful
 return types. It requires both specs to define every named type reachable

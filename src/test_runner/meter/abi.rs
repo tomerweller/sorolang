@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use wasmparser::{ExternalKind, FuncType, Parser, Payload, TypeRef};
 
 mod aquarius;
+mod soroswap;
 
 const GOVERNOR_PINS: &str = include_str!("../../../conformance/sdk20-markers.txt");
 const GOVERNOR_CASES: &[&str] = &[
@@ -26,11 +27,12 @@ pub(super) struct ProbeSetup {
 }
 
 /// Static pin policy for a single upstream SDK linker-marker manifest.
-pub(super) struct MarkerPolicy {
+#[derive(Clone, Copy)]
+pub(super) struct MarkerPolicy<'a> {
     pub label: &'static str,
     pub revision: &'static str,
     pub sdk: &'static str,
-    pub manifest: &'static str,
+    pub manifest: &'a str,
     pub cases: &'static [&'static str],
     pub setup: fn(&str, &mut Test) -> Result<ProbeSetup>,
 }
@@ -62,8 +64,8 @@ fn is_sha256_hex(digest: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-impl MarkerPolicy {
-    fn parse_manifest(&self) -> Result<BTreeMap<&'static str, &'static str>> {
+impl<'a> MarkerPolicy<'a> {
+    fn parse_manifest(&self) -> Result<BTreeMap<&'a str, &'a str>> {
         let mut expected = BTreeSet::new();
         for &case in self.cases {
             if !expected.insert(case) {
@@ -93,7 +95,7 @@ impl MarkerPolicy {
                 ));
             }
         }
-        let actual: BTreeSet<&'static str> = pinned.keys().copied().collect();
+        let actual: BTreeSet<&str> = pinned.keys().copied().collect();
         if actual != expected {
             return Err(format!(
                 "{} SDK marker pin inventory mismatch: expected {:?}, found {:?}",
@@ -105,10 +107,10 @@ impl MarkerPolicy {
 }
 
 fn lookup_policy<'a>(
-    policies: &'a [MarkerPolicy],
+    policies: &'a [MarkerPolicy<'a>],
     case: &str,
     hash: &str,
-) -> Result<Option<&'a MarkerPolicy>> {
+) -> Result<Option<&'a MarkerPolicy<'a>>> {
     let mut seen_cases = BTreeSet::new();
     let mut matched = None;
     for policy in policies {
@@ -345,9 +347,24 @@ pub(super) fn check(
     root: &Path,
     protocol: u32,
 ) -> Result<()> {
+    check_inventory(case, soro, rust, hash, root, protocol, "reference")
+}
+
+pub(super) fn check_inventory(
+    case: &str,
+    soro: &Program,
+    rust: &[u8],
+    hash: &str,
+    root: &Path,
+    protocol: u32,
+    profile: &str,
+) -> Result<()> {
     let a = Interface::read(&soro.wasm)?;
     let b = Interface::read(rust)?;
-    compare_interfaces(POLICIES, case, &a, &b, hash, |policy| {
+    let manifests = soroswap::manifests(soroswap::PINS, profile)?;
+    let mut policies = POLICIES.to_vec();
+    policies.extend(soroswap::policies(&manifests));
+    compare_interfaces(&policies, case, &a, &b, hash, |policy| {
         probe_pair(policy, case, soro, rust, root, protocol)
     })
 }

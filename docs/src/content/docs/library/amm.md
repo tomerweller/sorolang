@@ -29,6 +29,15 @@ codes. Both derive a pair ID from the factory and the XDR of the sorted tokens.
 ```soro api=soroswap/quotes
 ```
 
+Factory failures use codes 201–206. The quote library uses 301–306;
+the router reports its own quote errors as 510–515.
+
+```soro api=soroswap/factory_errors
+```
+
+```soro api=soroswap/library_errors
+```
+
 The pair and the example token use these balances. The Aquarius share token
 uses the same token interface with additional reward callbacks.
 
