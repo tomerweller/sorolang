@@ -330,6 +330,21 @@ jobs:
             target/reflector-costs.log
             target/reference/matched/reflector_*/reference.revision
       - run: cargo test --locked --release --lib protocol_invocations -- --ignored --nocapture
+      - name: Check Governor interfaces, effects and per-call costs
+        shell: bash
+        env:
+          SORO_STRICT_PARITY: "1"
+          SORO_METER_CASE: governor_
+        run: |
+          cargo test --locked --release --lib protocol_invocations -- --ignored --nocapture | tee target/governor.log
+          python3 conformance/governor.py target/governor.log
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('target/governor.log') != ''
+        with:
+          name: governor-costs
+          path: |
+            target/governor.log
+            target/reference/matched/governor_*/reference.revision
       - name: Check Stellar benchmark snapshots
         run: git diff --exit-code -- conformance/RESULTS.md conformance/benchmarks.json docs/public/soroban-examples-LICENSE.txt
       - name: Prune test binaries before cache save
