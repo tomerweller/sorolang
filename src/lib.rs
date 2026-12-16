@@ -23,6 +23,7 @@ pub mod certora;
 pub mod guarantees;
 mod ir;
 mod modules;
+mod output;
 mod poseidon;
 mod spec;
 mod syntax;

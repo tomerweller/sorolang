@@ -1,4 +1,5 @@
 use std::{env, fs, path::PathBuf, process::ExitCode};
+mod output;
 
 const COMMANDS: &[(&str, &str)] = &[
     (
@@ -191,7 +192,7 @@ fn run() -> Result<(), String> {
         print!("{report}");
         let lock = path.with_extension("audit.lock");
         if mode.is_some() {
-            fs::write(&lock, baseline).map_err(|e| format!("{}: {e}", lock.display()))?;
+            output::publish(&lock, baseline.as_bytes())?;
             println!("Saved {}", lock.display());
         } else {
             match fs::read_to_string(&lock) {
@@ -229,7 +230,7 @@ fn run() -> Result<(), String> {
             .emit_certora(protocol.unwrap_or(30))
             .map_err(|msg| format!("{}:{msg}", path.display()))?;
         let out = output.unwrap_or_else(|| path.with_extension("certora.wasm"));
-        fs::write(&out, bundle.wasm()).map_err(|e| e.to_string())?;
+        output::publish(&out, bundle.wasm())?;
         println!(
             "{} ({} bytes, {} rules, {} skipped)",
             out.display(),
@@ -245,7 +246,7 @@ fn run() -> Result<(), String> {
         .map_err(|msg| format!("{}:{msg}", path.display()))?;
     if cmd == "build" {
         let out = output.unwrap_or_else(|| path.with_extension("wasm"));
-        fs::write(&out, &wasm).map_err(|e| e.to_string())?;
+        output::publish(&out, &wasm)?;
         println!("{} ({} bytes)", out.display(), wasm.len());
     }
     Ok(())

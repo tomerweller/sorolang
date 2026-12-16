@@ -351,7 +351,7 @@ pub fn infer_lock(path: &Path, protocol: Option<u32>, write_lock: bool) -> Resul
     );
     if write_lock {
         let lock_path = path.with_extension("spec.lock");
-        fs::write(&lock_path, &lock_text).map_err(|e| format!("{}: {e}", lock_path.display()))?;
+        crate::output::publish(&lock_path, lock_text.as_bytes())?;
     }
     Ok(lock_text)
 }
