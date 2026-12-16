@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/identity-registry
 contract IdentityRegistry {
-    use "openzeppelin/identity_registry"
-    use "openzeppelin/access_control"
-    module binder = "openzeppelin/token_binder"()
-    policy binder { always: linked_tokens, bind_token, bind_tokens, unbind_token }
-    export linked_tokens from binder
-    init(admin: Address, manager: Address) {
-        binder.init()
-        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
-    }
+    module roles = "openzeppelin/fixed_roles"()
+    policy roles { always: has_role, get_existing_roles }
+    use "openzeppelin/registry_contract"
     fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
+        check is_some(roles.has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
 }

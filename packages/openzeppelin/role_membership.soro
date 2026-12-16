@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+// Shared constructor and membership ledger for OpenZeppelin role checks.
+    errors AccessControlError {
+        Unauthorized = 2000,
+        AdminNotSet = 2001,
+        IndexOutOfBounds = 2002,
+        AdminRoleNotFound = 2003,
+        RoleCountIsNotZero = 2004,
+        RoleNotFound = 2005,
+        AdminAlreadySet = 2006,
+        RoleNotHeld = 2007,
+        RoleIsEmpty = 2008,
+        TransferInProgress = 2009,
+        MaxRolesExceeded = 2010
+    }
+    /// Event emitted when a role is granted.
+    event RoleGranted('role_granted') { topic role: Symbol, topic account: Address, caller: Address }
+    struct RoleAccountKey { role: Symbol, index: u32 }
+    instance chief: Address key ['Admin']
+    persistent groups: Vec<Symbol> key ['ExistingRoles']
+    persistent ranks[Address, Symbol]: u32 key 'HasRole'
+    persistent members[RoleAccountKey]: Address key 'RoleAccounts'
+    persistent sizes[Symbol]: u32 key 'RoleAccountsCount'
+    init(admin: Address, initial: Vec<Address>, roles: Vec<Symbol>, executors: Vec<Address>) {
+        check !present(chief) else AdminAlreadySet
+        write chief = admin
+        _ = fold(initial, roles, seed_account)
+        _ = fold(executors, 'executor', seed)
+    }
+    fn seed_account(roles: Vec<Symbol>, account: Address, i: u32) -> Vec<Symbol> {
+        _ = fold(roles, account, seed_role)
+        return roles
+    }
+    fn seed_role(account: Address, role: Symbol, i: u32) -> Address {
+        grant(account, role, require chief else AdminNotSet)
+        return account
+    }
+    fn seed(role: Symbol, account: Address, i: u32) -> Symbol {
+        grant(account, role, require chief else AdminNotSet)
+        return role
+    }
+    /// Returns `Some(index)` if the account has the specified role,
+    /// where `index` is the position of the account for that role,
+    /// and can be used to query [`AccessControl::get_role_member()`].
+    /// Returns `None` if the account does not have the specified role.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `account` - The account to check.
+    /// * `role` - The role to check for.
+    pub fn has_role(account: Address, role: Symbol) -> Option<u32> {
+        if present(ranks[account, role]) { extend ranks[account, role](threshold: 1537920, to: 1555200) }
+        return optional(ranks[account, role])
+    }
+    /// Returns a vector containing all existing roles.
+    /// Defaults to empty vector if no roles exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    ///
+    /// # Notes
+    ///
+    /// This function returns all roles that currently have at least one member.
+    /// The maximum number of roles is limited by [`MAX_ROLES`].
+    pub fn get_existing_roles() -> Vec<Symbol> {
+        if present(groups) { extend groups(threshold: 1537920, to: 1555200) }
+        return read_or(groups, empty_vec::<Symbol>())
+    }
+    fn new_group(role: Symbol) {
+        let roles = get_existing_roles()
+        check len(roles) < 256 else MaxRolesExceeded
+        write groups = push(roles, role)
+    }
+    fn append(account: Address, role: Symbol, caller: Address) {
+        let n = read_or(sizes[role], 0)
+        if n == 0 { new_group(role) }
+        write members[RoleAccountKey(role: role, index: n)] = account
+        write ranks[account, role] = n
+        write sizes[role] = n + 1
+        emit RoleGranted(role, account, caller)
+    }
+    fn grant(account: Address, role: Symbol, caller: Address) {
+        if !(is_some(has_role(account, role))) { append(account, role, caller) }
+    }

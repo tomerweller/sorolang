@@ -1,29 +1,15 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0, packages/access. See examples/openzeppelin/LICENSE.
 contract OzAccess {
+    use "./role_membership"
     group RoleOperations { has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin, grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin }
     group AccessControl { has_role, get_admin, get_existing_roles, get_role_member_count, get_role_member, get_role_admin, grant_role, revoke_role, renounce_role, set_role_admin, transfer_admin_role, accept_admin_transfer, renounce_admin }
-    errors AccessControlError {
-        Unauthorized = 2000,
-        AdminNotSet = 2001,
-        IndexOutOfBounds = 2002,
-        AdminRoleNotFound = 2003,
-        RoleCountIsNotZero = 2004,
-        RoleNotFound = 2005,
-        AdminAlreadySet = 2006,
-        RoleNotHeld = 2007,
-        RoleIsEmpty = 2008,
-        TransferInProgress = 2009,
-        MaxRolesExceeded = 2010
-    }
     errors RoleTransferError {
         NoPendingTransfer = 2200,
         InvalidLiveUntilLedger = 2201,
         InvalidPendingAccount = 2202,
         TransferExpired = 2203
     }
-    /// Event emitted when a role is granted.
-    event RoleGranted('role_granted') { topic role: Symbol, topic account: Address, caller: Address }
     /// Event emitted when a role is revoked.
     event RoleRevoked('role_revoked') { topic role: Symbol, topic account: Address, caller: Address }
     /// Event emitted when a role admin is changed.
@@ -34,69 +20,16 @@ contract OzAccess {
     event AdminTransferCompleted('admin_transfer_completed') { topic new_admin: Address, previous_admin: Address }
     /// Event emitted when the admin role is renounced.
     event AdminRenounced('admin_renounced') { topic admin: Address }
-    struct RoleAccountKey { role: Symbol, index: u32 }
     struct PendingTransfer { address: Address, live_until_ledger: u32 }
-    instance chief: Address key ['Admin']
     temporary pending: PendingTransfer key ['PendingAdmin']
-    persistent groups: Vec<Symbol> key ['ExistingRoles']
-    persistent ranks[Address, Symbol]: u32 key 'HasRole'
-    persistent members[RoleAccountKey]: Address key 'RoleAccounts'
-    persistent sizes[Symbol]: u32 key 'RoleAccountsCount'
     persistent managers[Symbol]: Symbol key 'RoleAdmin'
 
-    init(admin: Address, initial: Vec<Address>, roles: Vec<Symbol>, executors: Vec<Address>) {
-        check !present(chief) else AdminAlreadySet
-        write chief = admin
-        _ = fold(initial, roles, seed_account)
-        _ = fold(executors, 'executor', seed)
-    }
-    fn seed_account(roles: Vec<Symbol>, account: Address, i: u32) -> Vec<Symbol> {
-        _ = fold(roles, account, seed_role)
-        return roles
-    }
-    fn seed_role(account: Address, role: Symbol, i: u32) -> Address {
-        grant(account, role, require chief else AdminNotSet)
-        return account
-    }
-    fn seed(role: Symbol, account: Address, i: u32) -> Symbol {
-        grant(account, role, require chief else AdminNotSet)
-        return role
-    }
-    /// Returns `Some(index)` if the account has the specified role,
-    /// where `index` is the position of the account for that role,
-    /// and can be used to query [`AccessControl::get_role_member()`].
-    /// Returns `None` if the account does not have the specified role.
-    ///
-    /// # Arguments
-    ///
-    /// * `e` - Access to Soroban environment.
-    /// * `account` - The account to check.
-    /// * `role` - The role to check for.
-    pub fn has_role(account: Address, role: Symbol) -> Option<u32> {
-        if present(ranks[account, role]) { extend ranks[account, role](threshold: 1537920, to: 1555200) }
-        return optional(ranks[account, role])
-    }
     /// Returns the admin account.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
     pub view fn get_admin() -> Option<Address> { return optional(chief) }
-    /// Returns a vector containing all existing roles.
-    /// Defaults to empty vector if no roles exist.
-    ///
-    /// # Arguments
-    ///
-    /// * `e` - Access to Soroban environment.
-    ///
-    /// # Notes
-    ///
-    /// This function returns all roles that currently have at least one member.
-    /// The maximum number of roles is limited by [`MAX_ROLES`].
-    pub fn get_existing_roles() -> Vec<Symbol> {
-        if present(groups) { extend groups(threshold: 1537920, to: 1555200) }
-        return read_or(groups, empty_vec::<Symbol>())
-    }
     /// Returns the total number of accounts that have the specified role.
     /// If the role does not exist, returns 0.
     ///
@@ -148,22 +81,6 @@ contract OzAccess {
         let manager = get_role_admin(role)
         let delegated = is_some(manager) && is_some(has_role(caller, unwrap(manager)))
         check delegated || (present(chief) && caller == (require chief else trap)) else AccessControlError.Unauthorized
-    }
-    fn new_group(role: Symbol) {
-        let roles = get_existing_roles()
-        check len(roles) < 256 else MaxRolesExceeded
-        write groups = push(roles, role)
-    }
-    fn append(account: Address, role: Symbol, caller: Address) {
-        let n = read_or(sizes[role], 0)
-        if n == 0 { new_group(role) }
-        write members[RoleAccountKey(role: role, index: n)] = account
-        write ranks[account, role] = n
-        write sizes[role] = n + 1
-        emit RoleGranted(role, account, caller)
-    }
-    fn grant(account: Address, role: Symbol, caller: Address) {
-        if !(is_some(has_role(account, role))) { append(account, role, caller) }
     }
     /// Grants a role to an account.
     ///

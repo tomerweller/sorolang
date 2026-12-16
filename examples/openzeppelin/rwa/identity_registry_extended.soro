@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: MIT
+// Soro extension: the registry also exposes the full AccessControl interface.
+contract IdentityRegistryExtended {
+    use "openzeppelin/access_control"
+    use "openzeppelin/registry_contract"
+    fn authorize(operator: Address) {
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
+        auth operator
+    }
+}

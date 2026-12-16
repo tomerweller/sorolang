@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Only the constructor grants roles. Membership checks still renew the ledger entry.
+contract FixedRoles {
+    use "./role_membership"
+}
