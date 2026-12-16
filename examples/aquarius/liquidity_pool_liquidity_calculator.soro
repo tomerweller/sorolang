@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-contract LiquidityCalculator {
+contract LiquidityCalculator sdk_linker {
     use "aquarius/upgrade"
     use "aquarius/stable_math"
+    errors LiquidityPoolCalculatorError { MaxIterationsReached = 209 }
     interface Plane { fn get(pools: Vec<Address>) -> Vec<Tuple<Symbol,Vec<u128>,Vec<u128>>> }
     instance registry: Address key ['Plane']
     pub fn init_admin(account: Address) {
@@ -17,63 +18,118 @@ contract LiquidityCalculator {
         return q*10000u128+(x-q*d)*10000u128/d
     }
     view fn maximum(m: u128, n: u128, i: u32) -> u128 { return if n > m { n } else { m } }
-    struct Scale { num: u128, den: u128, values: Vec<u128> }
+    local struct Scale { num: u128, den: u128, values: Vec<u128> }
     view fn scale(s: Scale, x: u128, i: u32) -> Scale {
         return Scale(values: push(s.values,x*s.num/s.den), ..s)
     }
-    struct Curve { xp: Vec<u128>, d: u128, fee: u128, amp: u128 }
+    local struct Curve { xp: Vec<u128>, d: u128, fee: u128, amp: u128 }
+    // Two-coin normalized reserves have D <= 4e10. Split products at
+    // 2^18 so neither half nor the carried remainder needs a host integer.
+    local struct Estimate { y: u64, b: u64, hi: u64, lo: u64, d: u64, done: bool }
+    view fn unfinished(s: Estimate, i: u32) -> bool { return !s.done }
+    view fn improve(s: Estimate, i: u32) -> Estimate {
+        let den = 2u64*s.y+s.b-s.d
+        let hi = s.y/262144u64*s.y+s.hi
+        let lo = s.y%262144u64*s.y+s.lo
+        let y = hi/den*262144u64+(hi%den*262144u64+lo)/den
+        return Estimate(y: y,done: y <= s.y+1u64 && s.y <= y+1u64, ..s)
+    }
+    view fn two(x: u64, d: u64, a: u64) -> u64 {
+        let h = d/262144u64*d
+        let p = h/(2u64*x)*262144u64+(h%(2u64*x)*262144u64+d%262144u64*d)/(2u64*x)
+        let k = p/262144u64*d
+        let hi = k/(4u64*a)
+        let lo = (k%(4u64*a)*262144u64+p%262144u64*d)/(4u64*a)
+        let start = Estimate(y: d,b: x+d/(2u64*a),hi: hi,lo: lo,d: d,done: false)
+        let end = repeat_while(255,start,unfinished,improve)
+        check end.done else MaxIterationsReached
+        return end.y
+    }
+    // Carry the missing-reserve product in immediate signed values. With
+    // D <= 10^11, multiplying a 55-bit p by D fits i128. Once p grows
+    // beyond that bound, stop folding and restart in the wide solver.
+    const MAX_SMALL = 36028797018963967i128
+    local struct Terms { i: u32, x: i128, j: u32, n: i128, d: i128, sum: i128, p: i128 }
+    view fn term(t: Terms, v: u128, k: u32) -> Terms {
+        let value = if k == t.i { t.x } else { as_i128(v) }
+        return if k == t.j || t.p > MAX_SMALL { t } else {
+            Terms(sum: t.sum+value,p: t.p*t.d/(value*t.n), ..t)
+        }
+    }
+    local struct Y { b: i128, c: i128, y: i128, done: bool }
+    view fn more(s: Y, i: u32) -> bool { return !s.done }
+    view fn next_y(s: Y, i: u32) -> Y {
+        let y = (s.y*s.y+s.c)/(2i128*s.y+s.b)
+        return Y(y: y,done: y <= s.y+1i128 && s.y <= y+1i128, ..s)
+    }
+    view fn root_y(d: i128, b: i128, c: i128) -> u128 {
+        // The first denominator is D+b >= D, so y1 <= D+MAX_SMALL.
+        // Further Newton steps descend until rounding brings them within one.
+        let end = repeat_while(255,Y(b: b-d,c: c,y: d,done: false),more,next_y)
+        check end.done else MaxIterationsReached
+        return as_u128(end.y)
+    }
+    view fn many(curve: Curve, i: u32, j: u32, x: u128) -> u128 {
+        let d = as_i128(curve.d)
+        let n = wide(len(curve.xp))
+        let t = fold(curve.xp,Terms(i: i,x: as_i128(x),j: j,n: n,d: d,sum: 0i128,p: d),term)
+        let ann = as_i128(curve.amp)*n
+        return if t.p <= MAX_SMALL {
+            root_y(d,t.sum+d/ann,t.p*d/(ann*n))
+        } else { solve(vec_set(curve.xp,i,x),j,curve.amp,curve.d) }
+    }
     view fn depth(c: Curve, i: u32, j: u32, dx: u128) -> u128 {
-        let v = vec_set(c.xp,i,get(c.xp,i)+dx)
-        let y = solve(v,j,c.amp,c.d)
-        return if y == 0u128 { 0u128 } else { (get(v,j)-y-1u128)*(10000u128-c.fee)/10000u128 }
+        let x = get(c.xp,i)+dx
+        let y = if len(c.xp) == 2 && c.d <= 40000000000u128 && x <= 60000000000u128 && x*2u128 >= c.d && c.amp <= 10000000000u128 {
+            as_u128(wide(two(as_u64(as_i128(x)),as_u64(as_i128(c.d)),as_u64(as_i128(c.amp)))))
+        } else { if c.d > 0u128 && c.d <= 100000000000u128 && c.amp <= 10000000000u128 {
+            many(c,i,j,x)
+        } else { solve(vec_set(c.xp,i,x),j,c.amp,c.d) } }
+        return if y == 0u128 { 0u128 } else { (get(c.xp,j)-y-1u128)*(10000u128-c.fee)/10000u128 }
     }
     // Round after each factor, as in the SDK. Keep the hot loop in scalar
     // locals rather than allocating a host map for every multiplication.
     view fn fourth(w: i128, m: i128, p: i128) -> i128 {
         return w*m/p*m/p*m/p*m/p
     }
-    view fn price_weight(m: i128, p: i128) -> u128 {
-        return as_u128(fourth(fourth(1000000i128,m,p),m,p))
-    }
-    struct Integral { curve: Curve, i: u32, j: u32, min: u128, dx: u128, price: u128, weight: u128, prev: u128, sum: u128 }
+    local struct Integral { curve: Curve, i: u32, j: u32, min: i128, dx: i128, price: i128, weight: i128, prev: i128, sum: u128 }
     view fn integrate(s: Integral, n: u32) -> Integral {
-        let dy = depth(s.curve,s.i,s.j,s.dx)
-        let p = if dy == 0u128 { 0u128 } else { s.dx*1000000u128/dy }
-        let first = s.price == 0u128
+        let dy = as_i128(depth(s.curve,s.i,s.j,as_u128(s.dx)))
+        let p = if dy == 0i128 { 0i128 } else { s.dx*1000000i128/dy }
+        let first = s.price == 0i128
         let last = !first && p > s.price
         let price = if last { s.min } else { p }
-        let weight = if last || price == 0u128 { 1u128 } else { price_weight(as_i128(s.min),as_i128(price)) }
-        let value = if last { 0u128 } else { dy }
-        let stop = dy == 0u128 || (last && s.price < s.min)
-        let area = if first || stop { 0u128 } else { ((value+s.prev)/2u128)*((weight+s.weight)/2u128)*(s.price-price)/1000000u128 }
-        let next = if stop || last { 0u128 } else { s.dx*100u128/125u128 }
+        let weight = if last || price == 0i128 { 1i128 } else { fourth(fourth(1000000i128,s.min,price),s.min,price) }
+        let value = if last { 0i128 } else { dy }
+        let stop = dy == 0i128 || (last && s.price < s.min)
+        let area = if first || stop { 0u128 } else { as_u128((value+s.prev)/2i128)*as_u128((weight+s.weight)/2i128)*as_u128(s.price-price)/1000000u128 }
+        let next = if stop || last { 0i128 } else { s.dx*100i128/125i128 }
         return Integral(dx: next,price: price,weight: weight,prev: value,sum: s.sum+area, ..s)
     }
-    view fn active(s: Integral, n: u32) -> bool { return s.dx != 0u128 }
-    struct Pool { norm: Curve, adj: Curve, num: u128, den: u128, sum: u256 }
+    view fn active(s: Integral, n: u32) -> bool { return s.dx != 0i128 }
+    local struct Pool { norm: Curve, adj: Curve, num: u128, den: u128, sum: u256 }
     view fn direction(p: Pool, i: u32, j: u32) -> u128 {
         let estimate = depth(p.adj,i,j,1000000u128)
         let dx = fold(p.norm.xp,0u128,maximum)*2u128
         let min = if estimate == 0u128 { 0u128 } else { 1000000000000u128/estimate }
-        let start = Integral(curve: p.norm,i: i,j: j,min: min,dx: dx,price: 0u128,weight: 1u128,prev: 0u128,sum: 0u128)
+        let start = Integral(curve: p.norm,i: i,j: j,min: as_i128(min),dx: as_i128(dx),price: 0i128,weight: 1i128,prev: 0i128,sum: 0u128)
         let result = repeat_while(if min == 0u128 { 0 } else { 128 },start,active,integrate)
         return result.sum/1000000u128*p.num/p.den
     }
     view fn pair(p: Pool, index: u32) -> Pool {
         let n = len(p.norm.xp)
         let i = index/n
-        let j = index-i*n
+        let j = as_u32(wide(index)%wide(n))
         return if i == j { p } else { Pool(sum: p.sum + as_u256(direction(p,i,j)), ..p) }
     }
-    view fn stable(args: Vec<u128>, r: Vec<u128>) -> u256 {
+    view fn stable(args: Vec<u128>, r: Vec<u128>, m: u128, fee: u128) -> u256 {
         let amp = ramp(get(args,1),get(args,2),get(args,3),get(args,4))
-        let m = fold(r,0u128,maximum)
         let num = if m > 20000000000u128 { m/10000000000u128 } else { 1u128 }
         let den = if m > 0u128 && m < 5000000000u128 { 10000000000u128/m } else { 1u128 }
         let v = fold(r,Scale(num: den,den: num,values: empty_vec::<u128>()),scale).values
         let w = fold(v,Scale(num: 1000000u128,den: 1u128,values: empty_vec::<u128>()),scale).values
-        let norm = Curve(xp: v,d: invariant(v,amp),fee: get(args,0),amp: amp)
-        let adj = Curve(xp: w,d: invariant(w,amp),fee: get(args,0),amp: amp)
+        let adj = Curve(xp: w,d: invariant(w,amp),fee: fee,amp: amp)
+        let norm = Curve(xp: v,d: invariant(v,amp),fee: fee,amp: amp)
         let pool = Pool(norm: norm,adj: adj,num: num,den: den,sum: 0u256)
         // Equal normalized reserves give identical curves for every ordered pair.
         let n = len(v)
@@ -88,9 +144,10 @@ contract LiquidityCalculator {
         let r = get(row,2)
         let fee = get(args,0)
         check kind == 'standard' || kind == 'stable' else trap
+        let m = if kind == 'stable' { fold(r,0u128,maximum) } else { 0u128 }
         let n = if kind == 'standard' {
             as_u256(standard(get(r,0),fee)) + as_u256(standard(get(r,1),fee))
-        } else { if fold(r,0u128,maximum) == 0u128 { 0u256 } else { stable(args,r) } }
+        } else { if m == 0u128 { 0u256 } else { stable(args,r,m,fee) } }
         return push(v,n)
     }
     pub fn get_liquidity(pools: Vec<Address>) -> Vec<u256> {

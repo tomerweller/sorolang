@@ -18,7 +18,8 @@ contract Limits {
 
 ## SDK linker export
 
-When porting a contract built with Soroban SDK 20.5.0, use
+The pinned Governor (SDK 20.5.0) and Aquarius (SDK 22.0.6) builds export
+a linker marker. When porting a contract, use
 `contract Example sdk_linker { ... }` only if the original WASM exports
 the SDK's `__link_sections` marker. This adds a local function named `_`
 with no parameters, locals, instructions other than `end`, or result.

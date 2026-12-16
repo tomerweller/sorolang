@@ -70,6 +70,12 @@ tests include a deposit and quotes with 10²⁴ units of each token.
 ```soro api=aquarius/stable_math
 ```
 
+The pool and router publish the same reward records. Pool reward data tracks
+the last update and total claims; each user's record tracks their share.
+
+```soro api=aquarius/reward_types
+```
+
 ```soro api=aquarius/rewards
 ```
 

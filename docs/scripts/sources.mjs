@@ -57,7 +57,7 @@ export function expand(node) {
     const contract = /^contract /m.test(text);
     const declarations = [];
     // Match whole interfaces before looking for functions inside a fragment.
-    const members = /^(?:    )?(?:(?:use|export|module|error) .+|struct \w+\([^)]*\)|(?:group|interface|struct|union|enum|event) [^{]+\{[^}]*\}|(?:(?:pub )?(?:view )?fn |init\()[^{]+)/gm;
+    const members = /^(?:    )?(?:(?:use|export|module|error) .+|(?:pub )?struct \w+\([^)]*\)|(?:pub )?(?:group|interface|struct|union|enum|event|errors) [^{]+\{[^}]*\}|(?:(?:pub )?(?:view )?fn |init\()[^{]+)/gm;
     for (const [member] of text.matchAll(members)) {
       const line = member.trimEnd();
       if (contract && /^\s*(?:view )?fn /.test(line)) continue;

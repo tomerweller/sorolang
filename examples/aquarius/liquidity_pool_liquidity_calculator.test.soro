@@ -1,3 +1,51 @@
+// Upstream test_out_of_fuel: the pinned WASM exhausts the normal host budget.
+test "test_out_of_fuel" {
+    env::mock_auth()
+    env::ledger(1,1918465537u64)
+    let admin = env::address(1)
+    let plane = env::address(2)
+    let pools = env::vec(env::address(3))
+    assert init_admin(admin) == unit
+    assert set_pools_plane(admin,plane) == unit
+    let params = env::vec(10u128,5000u128,1718230749u128,5000u128,1718230749u128)
+    let values = env::vec(5157363573u128,61817519211u128,11875744570237u128,5866985200u128)
+    let row = env::vec('stable',params,values)
+    env::mock(plane,'get',env::vec(pools),env::vec(row))
+    // ScError::Budget(ExceededLimit)
+    assert env::fails(get_liquidity(pools)) == env::xdr("000000020000000700000005")
+    assert get_pools_plane() == plane
+}
+
+test "reserve normalization rounds at both cutoffs" {
+    env::mock_auth()
+    let admin = env::address(1)
+    let plane = env::address(2)
+    let pools = env::vec(env::address(3),env::address(4),env::address(5),env::address(6))
+    assert init_admin(admin) == unit
+    assert set_pools_plane(admin,plane) == unit
+    let params = env::vec(30u128,85u128,0u128,85u128,0u128)
+    let a = env::vec('stable',params,env::vec(4999999999u128,4999999999u128))
+    let b = env::vec('stable',params,env::vec(5000000000u128,5000000000u128))
+    let c = env::vec('stable',params,env::vec(20000000000u128,20000000000u128))
+    let d = env::vec('stable',params,env::vec(20000000001u128,20000000001u128))
+    env::mock(plane,'get',env::vec(pools),env::vec(a,b,c,d))
+    let low = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000053839a72")
+    let floor = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000053839a6a")
+    let ceiling = env::xdr("0000000b000000000000000000000000000000000000000000000000000000014e0e69e2")
+    let high = env::xdr("0000000b000000000000000000000000000000000000000000000000000000014e0e69c8")
+    assert get_liquidity(pools) == env::vec(low,floor,ceiling,high)
+}
+test "nonconvergent stable invariant reaches the SDK iteration limit" {
+    env::mock_auth()
+    let admin = env::address(1)
+    let plane = env::address(2)
+    let pools = env::vec(env::address(3))
+    assert init_admin(admin) == unit
+    assert set_pools_plane(admin,plane) == unit
+    let row = env::vec('stable',env::vec(30u128,6u128,0u128,6u128,0u128),env::vec(7203997546u128,39u128,30730u128))
+    env::mock(plane,'get',env::vec(pools),env::vec(row))
+    assert env::fails(get_liquidity(pools)) == env::error(209)
+}
 test "liquidity is the sum of both directions" {
     env::mock_auth()
     let admin = env::address(1)
@@ -23,6 +71,17 @@ test "stable pool with balanced reserves" {
     let row = env::vec('stable',env::vec(30u128,85u128,0u128,85u128,0u128),env::vec(10000000000u128,10000000000u128))
     env::mock(plane,'get',env::vec(pools),env::vec(row))
     assert get_liquidity(pools) == env::vec(env::xdr("0000000b00000000000000000000000000000000000000000000000000000000a70734e4"))
+}
+test "three balanced coins include all six directions" {
+    env::mock_auth()
+    let admin = env::address(1)
+    let plane = env::address(2)
+    let pools = env::vec(env::address(3))
+    assert init_admin(admin) == unit
+    assert set_pools_plane(admin,plane) == unit
+    let row = env::vec('stable',env::vec(30u128,85u128,0u128,85u128,0u128),env::vec(10000000000u128,10000000000u128,10000000000u128))
+    env::mock(plane,'get',env::vec(pools),env::vec(row))
+    assert get_liquidity(pools) == env::vec(env::xdr("0000000b00000000000000000000000000000000000000000000000000000001f5159eac"))
 }
 test "test_liquidity_overflow" {
     env::mock_auth()
@@ -50,7 +109,6 @@ test "test_small" {
     let c = env::vec(1000u128,1000u128)
     let rows = env::vec(env::vec('standard',env::vec(30u128),a),env::vec('standard',env::vec(30u128),b),env::vec('standard',env::vec(300u128),c),env::vec('stable',params,a),env::vec('stable',params,b),env::vec('stable',params,c))
     env::mock(plane,'get',env::vec(pools),rows)
-    env::unlimited()
     let zero = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000000000000")
     let two = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000000000002")
     let n36 = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000000000024")

@@ -1,4 +1,43 @@
 #[test]
+fn aquarius_router_publishes_both_pool_not_found_codes() {
+    use soroban_env_host::xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
+    use wasmparser::{Parser, Payload};
+
+    let source = soro::Source::new(
+        include_str!("../examples/aquarius/liquidity_pool_router.soro"),
+        std::path::Path::new("examples/aquarius"),
+    );
+    let wasm = source.compile(30).unwrap();
+    let mut cases = vec![];
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::CustomSection(section) = payload.unwrap()
+            && section.name() == "contractspecv0"
+        {
+            let mut data = section.data();
+            while !data.is_empty() {
+                let entry =
+                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap();
+                if let ScSpecEntry::UdtErrorEnumV0(group) = entry {
+                    for case in group.cases.iter() {
+                        if case.name.as_slice() == b"PoolNotFound" {
+                            cases.push((group.name.as_slice().to_vec(), case.value));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    cases.sort();
+    assert_eq!(
+        cases,
+        [
+            (b"LiquidityPoolRouterError".to_vec(), 301),
+            (b"PoolError".to_vec(), 404),
+        ]
+    );
+}
+
+#[test]
 fn every_example_builds_reproducibly() {
     check_dir(std::path::Path::new("examples"));
 }

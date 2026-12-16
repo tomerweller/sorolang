@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-contract Token {
+contract Token sdk_linker {
     use "aquarius/ownership"
     use "soroswap/token"
-    error AlreadyInitialized = 601
-    error InsufficientBalance = 602
-    error InsufficientAllowance = 603
-    error NegativeNotAllowed = 604
-    error DecimalTooLarge = 605
-    error PastTimeNotAllowed = 606
+    errors TokenError {
+        AlreadyInitialized = 601, InsufficientBalance = 602, InsufficientAllowance = 603,
+        NegativeNotAllowed = 604, DecimalTooLarge = 605, PastTimeNotAllowed = 606
+    }
     interface Pool {
         fn checkpoint_reward(token: Address, user: Address, amount: u128)
         fn checkpoint_working_balance(token: Address, user: Address, amount: u128)

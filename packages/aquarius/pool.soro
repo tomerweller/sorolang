@@ -9,29 +9,14 @@ interface Share {
     fn mint(to: Address, amount: i128)
     fn upgrade(admin: Address, new_wasm_hash: Bytes32)
 }
-error AlreadyInitialized = 201
-error PlaneAlreadyInitialized = 202
-error RewardsAlreadyInitialized = 203
-error InvariantDoesNotHold = 204
-error PoolDepositKilled = 205
-error PoolSwapKilled = 206
-error PoolClaimKilled = 207
-error FutureShareIdNotSet = 208
-error WrongInputVecSize = 2001
-error FeeOutOfBounds = 2003
-error AllCoinsRequired = 2004
-error InMinNotSatisfied = 2005
-error OutMinNotSatisfied = 2006
-error CannotSwapSameToken = 2007
-error InTokenOutOfBounds = 2008
-error OutTokenOutOfBounds = 2009
-error EmptyPool = 2010
-error InvalidDepositAmount = 2011
-error ZeroSharesBurned = 2014
-error TooManySharesBurned = 2015
-error ZeroAmount = 2018
-error InsufficientBalance = 2019
-error InMaxNotSatisfied = 2020
+errors LiquidityPoolValidationError {
+    WrongInputVecSize = 2001, FeeOutOfBounds = 2003, AllCoinsRequired = 2004,
+    InMinNotSatisfied = 2005, OutMinNotSatisfied = 2006, CannotSwapSameToken = 2007,
+    InTokenOutOfBounds = 2008, OutTokenOutOfBounds = 2009, EmptyPool = 2010,
+    InvalidDepositAmount = 2011, AdminFeeOutOfBounds = 2012, UnknownPoolType = 2013,
+    ZeroSharesBurned = 2014, TooManySharesBurned = 2015, CannotComparePools = 2017,
+    ZeroAmount = 2018, InsufficientBalance = 2019, InMaxNotSatisfied = 2020
+}
 instance supply: u128 key ['TotalShares']
 instance share: Address key ['TokenShare']
 instance parent: Address key ['Router']
@@ -96,7 +81,7 @@ fn setup(admin: Address, privileged: Tuple<Address,Address,Address,Address,Vec<A
     check fee < 10000 else FeeOutOfBounds
     write fee_rate = fee
     store_tokens(tokens)
-    let salt = sha256(fold(tokens,bytes(""),append_token))
+    let salt = sha256(fold(tokens,empty_bytes(),append_token))
     let id = host::deploy(code,salt,empty_vec::<Val>())
     call Share(id).initialize(self,7,"Pool Share Token","POOL")
     write share = id

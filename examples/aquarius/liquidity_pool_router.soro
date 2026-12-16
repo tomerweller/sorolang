@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract LiquidityPoolRouter {
+contract LiquidityPoolRouter sdk_linker {
     use "stellar/token"
     use "aquarius/upgrade"
     use "aquarius/roles"
@@ -11,22 +11,16 @@ contract LiquidityPoolRouter {
     interface Stable {
         fn initialize_all(admin: Address, privileged_addrs: Tuple<Address,Address,Address,Address,Vec<Address>>, router: Address, token_wasm_hash: Bytes32, coins: Vec<Address>, amp: u128, fee: u32, reward_config: Tuple<Address,Address,Address>, plane: Address)
     }
-    error PoolNotFound = 301
-    error BadFee = 302
-    error StableswapHashMissing = 303
-    error PoolsOverMax = 305
-    error StableswapPoolsOverMax = 306
-    error PathIsEmpty = 307
-    error TokensAreNotForReward = 308
-    error LiquidityNotFilled = 309
-    error LiquidityAlreadyFilled = 310
-    error VotingShareExceedsMax = 311
-    error LiquidityCalculationError = 312
-    error RewardsNotConfigured = 313
-    error RewardsAlreadyConfigured = 314
-    error DuplicatesNotAllowed = 315
-    error TokensNotSorted = 2002
-    error InMaxNotSatisfied = 2020
+    errors LiquidityPoolRouterError {
+        PoolNotFound = 301, BadFee = 302, StableswapHashMissing = 303,
+        PoolsOverMax = 305, StableswapPoolsOverMax = 306, PathIsEmpty = 307,
+        TokensAreNotForReward = 308, LiquidityNotFilled = 309, LiquidityAlreadyFilled = 310,
+        VotingShareExceedsMax = 311, LiquidityCalculationError = 312,
+        RewardsNotConfigured = 313, RewardsAlreadyConfigured = 314,
+        DuplicatesNotAllowed = 315, InvalidPoolType = 316, TokensNotSorted = 2002,
+        InMaxNotSatisfied = 2020
+    }
+    errors PoolError { PoolAlreadyExists = 401, PoolNotFound = 404 }
     instance lp_code: Bytes32 key ['TokenHash']
     instance standard_code: Bytes32 key ['ConstantPoolHash']
     instance stable_code: Bytes32 key ['StableSwapPoolHash']
@@ -38,8 +32,9 @@ contract LiquidityPoolRouter {
     instance count: u128 key ['TokensSetCounter']
     instance counter: u128 key ['PoolCounter']
     persistent sets[u128]: Vec<Address> key 'TokensSet'
-    struct RegisteredPool { address: Address, pool_type: u32 }
-    persistent registry[Bytes32]: Map<Bytes32,RegisteredPool> key 'TokensSetPools'
+    enum LiquidityPoolType: u32 { MissingPool = 0, ConstantProduct = 1, StableSwap = 2, Custom = 3 }
+    pub struct LiquidityPoolData { address: Address, pool_type: LiquidityPoolType }
+    persistent registry[Bytes32]: Map<Bytes32,LiquidityPoolData> key 'TokensSetPools'
     pub fn init_admin(account: Address) {
         bump()
         check !present(owner) else AdminAlreadySet
@@ -69,15 +64,15 @@ contract LiquidityPoolRouter {
     view fn append_token(s: Bytes, token: Address, i: u32) -> Bytes { return concat(s,to_xdr(token)) }
     view fn key_for(tokens: Vec<Address>) -> Bytes32 {
         _ = fold(tokens,self,ordered)
-        return sha256(fold(tokens,bytes(""),append_token))
+        return sha256(fold(tokens,empty_bytes(),append_token))
     }
-    struct Pools { entries: Map<Bytes32,RegisteredPool>, addresses: Map<Bytes32,Address>, stable: u32 }
+    struct Pools { entries: Map<Bytes32,LiquidityPoolData>, addresses: Map<Bytes32,Address>, stable: u32 }
     view fn collect_pool(p: Pools, id: Bytes32, i: u32) -> Pools {
-        let row = lookup(p.entries,id,RegisteredPool(address: self,pool_type: 0))
-        return Pools(addresses: put(p.addresses,id,row.address),stable: p.stable+if row.pool_type == 2 { 1 } else { 0 }, ..p)
+        let row = lookup(p.entries,id,LiquidityPoolData(address: self,pool_type: LiquidityPoolType.MissingPool))
+        return Pools(addresses: put(p.addresses,id,row.address),stable: p.stable+if row.pool_type == LiquidityPoolType.StableSwap { 1 } else { 0 }, ..p)
     }
     view fn registered(key: Bytes32) -> Pools {
-        let entries = read_or(registry[key],empty_map::<Bytes32,RegisteredPool>())
+        let entries = read_or(registry[key],empty_map::<Bytes32,LiquidityPoolData>())
         return fold(keys(entries),Pools(entries: entries,addresses: empty_map::<Bytes32,Address>(),stable: 0),collect_pool)
     }
     pub view fn get_pools(tokens: Vec<Address>) -> Map<Bytes32,Address> {
@@ -85,7 +80,7 @@ contract LiquidityPoolRouter {
     }
     pub view fn get_pool(tokens: Vec<Address>, pool_index: Bytes32) -> Address {
         let pools = get_pools(tokens)
-        check contains(keys(pools),pool_index) else PoolNotFound
+        check contains(keys(pools),pool_index) else PoolError.PoolNotFound
         return lookup(pools,pool_index,self)
     }
     pub view fn get_tokens_sets_count() -> u128 { return read_or(count,0u128) }
@@ -153,7 +148,7 @@ contract LiquidityPoolRouter {
             extend sets[pos](threshold: 2592000, to: 3110400)
             write count = pos+1u128
         }
-        write registry[key] = put(pools,index,RegisteredPool(address: pool,pool_type: if stable { 2 } else { 1 }))
+        write registry[key] = put(pools,index,LiquidityPoolData(address: pool,pool_type: if stable { LiquidityPoolType.StableSwap } else { LiquidityPoolType.ConstantProduct }))
         extend registry[key](threshold: 2592000, to: 3110400)
         return pool
     }

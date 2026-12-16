@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Newton iterations for the stable invariant and the missing reserve.
-error MaxIterationsReached = 209
 // Keep all products and Newton estimates wide until the public result.
-struct Product { d: u256, n: u256, value: u256, skip: u32 }
-struct Invariant { xp: Vec<u128>, sum: u256, ann: u256, d: u256, done: bool }
-struct Root { b: u256, c: u256, d: u256, y: u256, done: bool }
+local struct Product { d: u256, n: u256, value: u256, skip: u32 }
+local struct Invariant { xp: Vec<u128>, sum: u256, ann: u256, d: u256, anchor: u256, interval: u32, done: bool }
+local struct Root { b: u256, c: u256, d: u256, y: u256, done: bool }
 view fn sum_coin(s: u256, x: u128, i: u32) -> u256 { return s + as_u256(x) }
 view fn coin_count(xp: Vec<u128>) -> u256 { return as_u256(as_u128(wide(len(xp)))) }
 view fn factor(p: Product, x: u128, i: u32) -> Product {
@@ -17,21 +16,24 @@ view fn refine(s: Invariant, i: u32) -> Invariant {
     let n = coin_count(s.xp)
     let p = fold(s.xp, Product(d: s.d, n: n, value: s.d, skip: len(s.xp)), factor).value
     let d = (s.ann*s.sum + p*n)*s.d/((s.ann-1u256)*s.d + (n+1u256)*p)
-    return Invariant(d: d, done: close(d,s.d), ..s)
+    // A repeated estimate with no converged step in between proves a cycle:
+    // all subsequent integer estimates repeat up to the SDK's 255-step cap.
+    let done = close(d,s.d)
+    check done || d != s.anchor else MaxIterationsReached
+    return if i+1 == s.interval {
+        Invariant(d: d, anchor: d, interval: s.interval*2, done: done, ..s)
+    } else { Invariant(d: d, done: done, ..s) }
 }
 view fn refining(s: Invariant, i: u32) -> bool { return !s.done }
 view fn invariant(xp: Vec<u128>, amp: u128) -> u128 {
     let sum = fold(xp,0u256,sum_coin)
-    let start = Invariant(xp: xp, sum: sum, ann: as_u256(amp)*coin_count(xp), d: sum, done: sum == 0u256)
+    let start = Invariant(xp: xp, sum: sum, ann: as_u256(amp)*coin_count(xp), d: sum, anchor: sum, interval: 1, done: sum == 0u256)
     let result = repeat_while(255,start,refining,refine)
     check result.done else MaxIterationsReached
     return narrow_u128(result.d)
 }
-view fn newton(y: u256, b: u256, c: u256, d: u256) -> u256 {
-    return (y*y+c)/(2u256*y+b-d)
-}
 view fn step_y(s: Root, i: u32) -> Root {
-    let y = newton(s.y,s.b,s.c,s.d)
+    let y = (s.y*s.y+s.c)/(2u256*s.y+s.b-s.d)
     return Root(y: y, done: close(y,s.y), ..s)
 }
 view fn solving(s: Root, i: u32) -> bool { return !s.done }
@@ -39,22 +41,12 @@ view fn solve(xp: Vec<u128>, j: u32, amp: u128, target: u128) -> u128 {
     let n = coin_count(xp)
     let ann = as_u256(amp)*n
     let d = as_u256(target)
-    let other = if n == 2u256 { as_u256(get(xp,1-j)) } else { fold(xp,0u256,sum_coin)-as_u256(get(xp,j)) }
-    let p = if n == 2u256 { d*d/(other*n) } else { fold(xp,Product(d: d,n: n,value: d,skip: j),factor).value }
+    let other = fold(xp,0u256,sum_coin)-as_u256(get(xp,j))
+    let p = fold(xp,Product(d: d,n: n,value: d,skip: j),factor).value
     let b = other+d/ann
     let c = p*d/(ann*n)
-    // Most swaps converge in the first few steps. Keep these estimates in
-    // WASM locals and only allocate the iteration record for a longer solve.
-    let y1 = if d == 0u256 { d } else { newton(d,b,c,d) }
-    let y2 = if close(d,y1) { y1 } else { newton(y1,b,c,d) }
-    let y3 = if close(y1,y2) { y2 } else { newton(y2,b,c,d) }
-    let y4 = if close(y2,y3) { y3 } else { newton(y3,b,c,d) }
-    let y5 = if close(y3,y4) { y4 } else { newton(y4,b,c,d) }
-    let y6 = if close(y4,y5) { y5 } else { newton(y5,b,c,d) }
-    return if close(y5,y6) { narrow_u128(y6) } else { finish_root(Root(b: b,c: c,d: d,y: y6,done: false)) }
-}
-view fn finish_root(start: Root) -> u128 {
-    let r = repeat_while(249,start,solving,step_y)
+    let start = Root(b: b,c: c,d: d,y: d,done: d == 0u256)
+    let r = repeat_while(255,start,solving,step_y)
     check r.done else MaxIterationsReached
     return narrow_u128(r.y)
 }

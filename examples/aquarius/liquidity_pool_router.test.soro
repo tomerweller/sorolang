@@ -1,3 +1,11 @@
+test "missing pool index returns the storage lookup error" {
+    let tokens = env::vec(env::address(1),env::address(2))
+    let index = env::hex("0000000000000000000000000000000000000000000000000000000000000000")
+    assert get_pools(tokens) == env::map()
+    assert env::fails(get_pool(tokens,index)) == env::error(404)
+    assert env::fails(get_info(tokens,index)) == env::error(404)
+    assert get_pools(tokens) == env::map()
+}
 test "initialize roles, fees and rewards" {
     env::mock_auth()
     let a = env::address(1)

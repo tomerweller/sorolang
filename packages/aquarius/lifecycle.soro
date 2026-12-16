@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
     use "./ownership"
-    error ValueNotInitialized = 501
+    errors { AnotherActionActive = 2906, NoActionActive = 2907, ActionNotReadyYet = 2908 }
     instance emergency_mode: bool key ['EmergencyMode']
     instance upgrade_end: u64 key ['UpgradeDeadline']
     instance future: Bytes32 key ['FutureWASM']

@@ -4,6 +4,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use wasmparser::{ExternalKind, FuncType, Parser, Payload, TypeRef};
 
+mod aquarius;
+
 const GOVERNOR_PINS: &str = include_str!("../../../conformance/sdk20-markers.txt");
 const GOVERNOR_CASES: &[&str] = &[
     "governor_admin",
@@ -37,14 +39,17 @@ fn empty_setup(_case: &str, _test: &mut Test) -> Result<ProbeSetup> {
     Ok(ProbeSetup::default())
 }
 
-const POLICIES: &[MarkerPolicy] = &[MarkerPolicy {
-    label: "SDK 20.5.0",
-    revision: "a2ac6de81055be5bd13e31f922c9546309bfdb8a",
-    sdk: "20.5.0",
-    manifest: GOVERNOR_PINS,
-    cases: GOVERNOR_CASES,
-    setup: empty_setup,
-}];
+const POLICIES: &[MarkerPolicy] = &[
+    MarkerPolicy {
+        label: "SDK 20.5.0",
+        revision: "a2ac6de81055be5bd13e31f922c9546309bfdb8a",
+        sdk: "20.5.0",
+        manifest: GOVERNOR_PINS,
+        cases: GOVERNOR_CASES,
+        setup: empty_setup,
+    },
+    aquarius::POLICY,
+];
 
 pub(super) fn sha256(wasm: &[u8]) -> String {
     format!("{:x}", Sha256::digest(wasm))
@@ -272,6 +277,14 @@ fn probe(
     let before = t.h.get_stored_entries().map_err(err)?;
     t.invoke(&id, "_", &[], CallMode::Try)?;
     let call = t.calls.pop().ok_or("missing linker probe")?;
+    let expected = Hash(Sha256::digest(wasm).into());
+    if deploy.implementation.as_ref() != Some(&expected)
+        || call.implementation.as_ref() != Some(&expected)
+        || deploy.id != id
+        || call.id != id
+    {
+        return Err("linker probe ran a different target".into());
+    }
     if call.success
         || call.outcome != ScVal::Error(ScError::WasmVm(ScErrorCode::UnexpectedSize))
         || !call.events.is_empty()
