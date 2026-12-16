@@ -7,7 +7,7 @@ contract Beam {
     view fn initial_expiration() -> u64 { return 0u64 }
     pub fn set_fee_config(config: FeeConfig) { set_fees(config) }
     view fn subscriptions(user: Address) -> Map<u32,u64> { return read_or(access[user],empty_map::<u32,u64>()) }
-    struct Query { entries: Map<u32,u64>, result: Vec<u64> }
+    local struct Query { entries: Map<u32,u64>, result: Vec<u64> }
     view fn until(q: Query, asset: Asset, i: u32) -> Query {
         let pos = index_of(assets(),asset)
         let t = if is_some(pos) { seconds(lookup(q.entries,unwrap(pos),0u64)) } else { 0u64 }
@@ -20,14 +20,14 @@ contract Beam {
         check !contains(seen,asset) && (asset == base() || contains(assets(),asset)) else InvalidRequest
         return push(seen,asset)
     }
-    struct Access { entries: Map<u32,u64>, horizon: u64 }
+    local struct Access { entries: Map<u32,u64>, horizon: u64 }
     view fn prune(a: Access, id: u32, i: u32) -> Access {
         let t = lookup(a.entries,id,0u64)
         return if wide(t) < now() { Access(entries: erase(a.entries,id), ..a) } else {
             Access(horizon: if t > a.horizon { t } else { a.horizon }, ..a)
         }
     }
-    struct Purchase { state: Access, duration: i128, expiry: Vec<u64>, tracked: Map<Asset,u64>, result: Vec<u64> }
+    local struct Purchase { state: Access, duration: i128, expiry: Vec<u64>, tracked: Map<Asset,u64>, result: Vec<u64> }
     view fn buy(p: Purchase, asset: Asset) -> Purchase {
         let id = index(asset)
         let current = wide(lookup(p.state.entries,id,0u64))
@@ -55,7 +55,7 @@ contract Beam {
         let start = Purchase(state: state,duration: duration,expiry: require ends else trap,tracked: empty_map::<Asset,u64>(),result: empty_vec::<u64>())
         let p = fold(assets,start,extend_one)
         if len(keys(p.tracked)) > 0 {
-            write ends = p.expiry
+            if p.expiry != start.expiry { write ends = p.expiry }
             write access[consumer] = p.state.entries
             let target = (wide(p.state.horizon)-now())/5000i128
             let minimum = if target > 518400i128 { target } else { 518400i128 }

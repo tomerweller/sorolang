@@ -42,6 +42,8 @@ test "independent consumers only increase shared feed expirations" {
     assert track(a,a,env::vec(x),5i128) == env::vec(5u64)
     env::mock(t,'burn',env::vec(a,1i128),unit)
     assert track(a,b,env::vec(x),1i128) == env::vec(1u64)
+    assert env::resources('write_entries') == 2
+    assert env::resources('write_bytes') == 200
     env::mock(t,'burn',env::vec(a,9i128),unit)
     assert track(a,b,env::vec(y),9i128) == env::vec(9u64)
     assert expires(x) == 5u64
