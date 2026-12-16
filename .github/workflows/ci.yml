@@ -336,7 +336,7 @@ jobs:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: governor_
         run: |
-          cargo test --locked --release --lib protocol_invocations -- --ignored --nocapture | tee target/governor.log
+          cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture --test-threads=1 | tee target/governor.log
           python3 conformance/governor.py target/governor.log
       - uses: actions/upload-artifact@v4
         if: always() && hashFiles('target/governor.log') != ''
