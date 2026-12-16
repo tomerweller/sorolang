@@ -58,6 +58,12 @@ pub struct Stmt {
 }
 
 #[derive(Clone, Debug)]
+pub enum Throws {
+    Group(String),
+    HostError,
+}
+
+#[derive(Clone, Debug)]
 pub struct Func {
     pub name: String,
     pub public: bool,
@@ -65,7 +71,7 @@ pub struct Func {
     pub imported: bool,
     pub params: Vec<(String, String)>,
     pub output: String,
-    pub throws: Option<String>,
+    pub throws: Option<Throws>,
     pub body: Vec<Stmt>,
     pub at: usize,
 }

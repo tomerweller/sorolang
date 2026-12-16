@@ -86,7 +86,22 @@ returns the value directly (or `Void` for `accept`). A rejected call raises
 contract error 17 and rolls back. The annotation does not wrap values or
 convert traps into contract errors. The compiler checks that named failures
 in the method and its local callees belong to the declared group. Use
-`throws Error` for the default error group.
+`throws Error` for the default contract error group. `throws host::Error`
+instead publishes Soroban's built-in `Error` type, which is not restricted to
+a named set of contract error codes.
+
+For SDKs that encode the success type as `Void`, write `-> Unit` and
+`return unit`. Omitting the return type with `throws` publishes the older
+empty-tuple encoding. Both return the same value at runtime. Account
+`__check_auth` methods also support these fallible signatures.
+
+```soro
+contract Registry {
+    pub fn accept() -> Unit throws host::Error {
+        return unit
+    }
+}
+```
 
 ```soro example=errors/errors.soro
 ```
