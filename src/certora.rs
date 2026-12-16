@@ -3865,16 +3865,79 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new(prefix: &str) -> std::result::Result<Self, String> {
-        let id = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id()));
-        std::fs::create_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(Self(path))
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .map_err(|e| format!("prover temp directory: {e}"))?;
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        loop {
+            let id = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = root.join(format!("{prefix}-{}-{id}", std::process::id()));
+            match builder.create(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            }
+        }
     }
 }
 
 impl Drop for TempDir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        if std::env::var_os("SORO_KEEP_CERTORA").as_deref() == Some("1".as_ref()) {
+            eprintln!("Retained Certora run: {}", self.0.display());
+        } else {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+// The solver timeout is per query. Bound the whole JVM independently,
+// including startup and report generation. File-backed output prevents
+// children holding inherited pipes from delaying the timeout.
+fn run_java(
+    command: &mut Command,
+    dir: &Path,
+) -> std::result::Result<(std::process::ExitStatus, String), String> {
+    use std::time::{Duration, Instant};
+    let limit = match std::env::var_os("SORO_CERTORA_WALL_SECS") {
+        None => 3600,
+        Some(raw) => raw
+            .to_str()
+            .and_then(|s| s.parse::<u64>().ok())
+            .filter(|n| *n > 0)
+            .ok_or("SORO_CERTORA_WALL_SECS must be a positive integer")?,
+    };
+    let path = dir.join("prover.log");
+    let log = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    let mut child = command
+        .stdin(std::process::Stdio::null())
+        .stderr(log.try_clone().map_err(|e| e.to_string())?)
+        .stdout(log)
+        .spawn().map_err(|e| format!(
+            "cannot run java for Certora Prover 8.22.0 ({e}); install Java 21, z3, cvc5 and rustfilt on PATH or pass --quick"
+        ))?;
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            return Ok((status, String::from_utf8_lossy(&bytes).into_owned()));
+        }
+        if start.elapsed().as_secs() >= limit {
+            #[cfg(unix)]
+            let _ = Command::new("kill")
+                .args(["-KILL", "--", &format!("-{}", child.id())])
+                .status();
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "verification incomplete: Certora exceeded {limit}s wall time"
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -4106,33 +4169,25 @@ fn run_prover(
         .collect::<Vec<_>>()
         .join(",");
     let timeout = opts.timeout_secs.to_string();
-    let output = Command::new("java")
-        .args([
-            "-jar",
-            jar.to_str().ok_or("non-UTF-8 Certora JAR path")?,
-            wasm_path.to_str().ok_or("non-UTF-8 temp WASM path")?,
-            "-smt_useBV",
-            "-multiAssertCheck",
-            "-t",
-            &timeout,
-            "-rule",
-            &rule_names,
-        ])
-        .env_remove("NO_PROXY")
-        .env_remove("no_proxy")
-        .current_dir(&dir.0)
-        .output()
-        .map_err(|e| {
-            format!(
-                "cannot run java for Certora Prover 8.22.0 ({e}); install Java 21, z3, cvc5 and rustfilt on PATH or pass --quick"
-            )
-        })?;
-
-    let combined = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let (status, combined) = run_java(
+        Command::new("java")
+            .args([
+                "-jar",
+                jar.to_str().ok_or("non-UTF-8 Certora JAR path")?,
+                wasm_path.to_str().ok_or("non-UTF-8 temp WASM path")?,
+                "-smt_useBV",
+                "-multiAssertCheck",
+                "-t",
+                &timeout,
+                "-rule",
+                &rule_names,
+            ])
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy")
+            .env("TMPDIR", &dir.0)
+            .current_dir(&dir.0),
+        &dir.0,
+    )?;
     let expected_code = if rules.iter().any(|r| r.expect_violation) {
         100
     } else {
@@ -4147,7 +4202,7 @@ fn run_prover(
         return Err(format!(
             "verification incomplete: expected 1 Certora Reports/output.json, found {} (exit {:?})\n{}",
             report_paths.len(),
-            output.status.code(),
+            status.code(),
             combined.trim()
         ));
     }
@@ -4199,10 +4254,10 @@ fn run_prover(
             unexpected.join(", ")
         ));
     }
-    if output.status.code() != Some(expected_code) {
+    if status.code() != Some(expected_code) {
         failures.push(format!(
             "unexpected Certora process exit code: expected {expected_code}, got {:?}",
-            output.status.code()
+            status.code()
         ));
     }
     if !failures.is_empty() {

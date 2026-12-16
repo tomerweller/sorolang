@@ -65,6 +65,12 @@ even when both authored and inferred. The explicit origin takes precedence.
 If distinct obligations share a report key, proof generation stops rather
 than crediting both with the same verdict.
 
+The prover has a 45-second limit per solver query and a separate one-hour
+wall-clock limit per invocation. Set `SORO_CERTORA_WALL_SECS` to a positive
+number of seconds to change the latter. A timeout leaves the lock unchecked.
+Set `SORO_KEEP_CERTORA=1` to retain each run's WASM, log and any generated
+reports. Soro prints the directory path on stderr; remove it after review.
+
 ## Native specifications
 
 `spec { ... }` blocks inside `.soro` contracts are erased from production WASM
