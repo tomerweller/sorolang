@@ -417,7 +417,7 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let g = source.guarantees().unwrap();
     let key = |c: &str| ("*".to_owned(), c.to_owned());
     let checked = [key(NAMED_POLICY_NON_RETURN)].into_iter().collect();
-    let lock = g.render_lock_with_coverage(&checked, &Default::default());
+    let lock = g.render_lock_with_coverage(30, &checked, &Default::default());
     assert!(
         lock.contains(&format!(
             "{NAMED_POLICY} // non-return proven; error identity unmodeled"
@@ -429,12 +429,27 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
         "{lock}"
     );
 
+    assert_ne!(
+        lock,
+        g.render_lock_with_coverage(28, &checked, &Default::default())
+    );
+    for changed in [
+        good.replace("Disabled = 2", "Disabled = 7"),
+        good.replace("read_or(stop, false)", "read_or(stop, true)"),
+    ] {
+        let changed = Source::new(&changed, &root).guarantees().unwrap();
+        assert_ne!(
+            lock,
+            changed.render_lock_with_coverage(30, &checked, &Default::default())
+        );
+    }
     // The wrong-error mutant has the same prover-visible claim but a different lock.
     let mutant = Source::new(&wrong, &root);
-    let mutant_lock = mutant
-        .guarantees()
-        .unwrap()
-        .render_lock_with_coverage(&checked, &Default::default());
+    let mutant_lock =
+        mutant
+            .guarantees()
+            .unwrap()
+            .render_lock_with_coverage(30, &checked, &Default::default());
     assert!(
         mutant_lock.contains("else Other // non-return proven; error identity unmodeled"),
         "{mutant_lock}"
@@ -485,10 +500,11 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
             "{label}: error identity credited: {:?}",
             report.checked_claims
         );
-        let lock = source
-            .guarantees()
-            .unwrap()
-            .render_lock_with_coverage(&report.checked_claims, &report.partial_claims);
+        let lock = source.guarantees().unwrap().render_lock_with_coverage(
+            30,
+            &report.checked_claims,
+            &report.partial_claims,
+        );
         assert!(
             lock.contains(&format!(
                 "else {label} // non-return proven; error identity unmodeled"
@@ -1164,4 +1180,15 @@ fn deployment_rules_and_raw_sunbeam_harnesses() {
             assert!(result.unwrap_err().contains("expected SUCCESS, got FAIL"));
         }
     }
+}
+
+#[test]
+fn unused_permission_is_not_an_auth_request() {
+    let bundle = soro::emit_certora("contract NoAuth { pub fn f(a: Address) -> bool { return true } spec { f(a) { ensures !authorized(a) } } }").unwrap();
+    assert!(
+        bundle
+            .skipped
+            .iter()
+            .any(|s| s.required && s.reason.contains("permission"))
+    );
 }

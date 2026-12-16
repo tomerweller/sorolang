@@ -73,6 +73,7 @@ pub struct PolicyGuarantee {
     pub error_label: String,
     /// Policy guard index on the function.
     pub index: usize,
+    binding: Vec<u8>,
 }
 
 impl PolicyGuarantee {
@@ -268,21 +269,23 @@ impl Guarantees {
 
     /// Render the canonical human-readable specification lock and semantic digest.
     pub fn render_lock(&self) -> String {
-        self.render_lock_inner(None)
+        self.render_lock_inner(None, None)
     }
 
     /// Render the canonical specification lock annotated with exact prover coverage
     /// so unmodeled and partially-proven obligations are never presented as fully proven.
     pub fn render_lock_with_coverage(
         &self,
+        protocol: u32,
         checked: &BTreeSet<(String, String)>,
         partial: &BTreeSet<(String, String)>,
     ) -> String {
-        self.render_lock_inner(Some((checked, partial)))
+        self.render_lock_inner(Some(protocol), Some((checked, partial)))
     }
 
     fn render_lock_inner(
         &self,
+        protocol: Option<u32>,
         coverage: Option<(&BTreeSet<ClaimKey>, &BTreeSet<ClaimKey>)>,
     ) -> String {
         let annotate = |method: &str, claim: &str, origin: Option<&str>| -> String {
@@ -318,7 +321,7 @@ impl Guarantees {
                 total += m.claims.len() + usize::from(m.denial_auth.is_some());
             }
             let proven = checked.len();
-            if proven >= total {
+            if proven == total && self.methods.values().all(|m| !m.claims.is_empty()) {
                 format!(
                     "// {} guarantees (Certora: {proven}/{total} claims proven).",
                     if self.checked { "Checked" } else { "Inferred" }
@@ -336,8 +339,9 @@ impl Guarantees {
             )
         };
         writeln!(out, "{header}\nspec {} {{", self.contract).unwrap();
-        if coverage.is_some() {
-            out.push_str("    standard Core_v1\n    on_failure rollback // host-checked\n");
+        if let Some(protocol) = protocol {
+            writeln!(out,"    // Soroban {protocol}; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]").unwrap();
+            out.push_str("    standard Core_v1\n    on_failure rollback // host-only\n");
         } else {
             out.push_str("    standard Core_v1\n    on_failure rollback\n");
         }
@@ -401,8 +405,8 @@ impl Guarantees {
                 let note = annotate(name, &text, None);
                 writeln!(out, "        {text}{note}").unwrap();
             }
-            if method.partial && method.claims.is_empty() {
-                out.push_str("        partial // No inferred success guarantees.\n");
+            if method.partial {
+                out.push_str("        partial // Inference did not cover the entire method.\n");
             }
             for claim in &method.claims {
                 let text = format!("ensures {}", claim.text);
@@ -421,6 +425,7 @@ impl Guarantees {
 
     fn obligations_digest(&self, rendered: &str) -> String {
         let mut h = Sha256::new();
+        h.update(b"soro-spec-lock-v2\0");
         h.update(rendered.as_bytes());
         h.update(b"\0");
         h.update(self.contract.as_bytes());
@@ -436,6 +441,7 @@ impl Guarantees {
             h.update([u8::from(p.negated)]);
             h.update(p.error_label.as_bytes());
             h.update(p.index.to_le_bytes());
+            h.update(&p.binding);
         }
         for rule in self.rules.values() {
             for term in &rule.assumptions {
@@ -891,6 +897,45 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
     }
 }
 
+// Fingerprint the resolved predicate and its helper bodies without source
+// positions. A guard can change semantics without changing its public name.
+fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
+    fn expr(e: &Expr, pending: &mut BTreeSet<String>) -> serde_json::Value {
+        if let Some(name) = e.op.strip_prefix('@') {
+            pending.insert(name.into());
+        }
+        serde_json::json!([
+            e.op,
+            e.args.iter().map(|a| expr(a, pending)).collect::<Vec<_>>()
+        ])
+    }
+    let mut pending = BTreeSet::from([pred.to_owned()]);
+    let mut bodies = BTreeMap::new();
+    while let Some(name) = pending.pop_first() {
+        if bodies.contains_key(&name) {
+            continue;
+        }
+        if let Some(f) = c.functions.iter().find(|f| f.name == name) {
+            let body = f
+                .body
+                .iter()
+                .map(|stmt| {
+                    serde_json::json!([
+                        stmt.op,
+                        stmt.name,
+                        stmt.args
+                            .iter()
+                            .map(|e| expr(e, &mut pending))
+                            .collect::<Vec<_>>()
+                    ])
+                })
+                .collect::<Vec<_>>();
+            bodies.insert(name, body);
+        }
+    }
+    serde_json::to_vec(&(c.errors.get(error), bodies)).expect("serializable policy")
+}
+
 fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
     let mut out = vec![];
     for (key, chain) in &c.boundaries {
@@ -919,6 +964,7 @@ fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
                 negated,
                 error_label,
                 index: i,
+                binding: policy_binding(c, pred, &check.name),
             });
         }
     }

@@ -341,8 +341,11 @@ pub fn infer_lock(path: &Path, protocol: Option<u32>, write_lock: bool) -> Resul
     let guarantees = source.guarantees()?;
     let bundle = source.emit_certora(protocol)?;
     let report = crate::certora::prove_bundle(&bundle, &crate::certora::ProveOptions::default())?;
-    let lock_text =
-        guarantees.render_lock_with_coverage(&report.checked_claims, &report.partial_claims);
+    let lock_text = guarantees.render_lock_with_coverage(
+        protocol,
+        &report.checked_claims,
+        &report.partial_claims,
+    );
     if write_lock {
         let lock_path = path.with_extension("spec.lock");
         fs::write(&lock_path, &lock_text).map_err(|e| format!("{}: {e}", lock_path.display()))?;
@@ -470,6 +473,27 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
                     .collect();
                 data["assumptions"] = json!(crate::certora::assumptions(&bundle));
                 data["certora"] = json!({"release_sha256": bundle.release_sha256, "rules": {}, "skipped": skipped_json});
+                let mut entries = BTreeMap::new();
+                for (name, method) in &guarantees.methods {
+                    let rules = bundle
+                        .rules
+                        .iter()
+                        .filter(|rule| rule.method == *name)
+                        .collect::<Vec<_>>();
+                    let postconditions = rules
+                        .iter()
+                        .filter(|r| r.kind == crate::certora::RuleKind::Method)
+                        .map(|r| &r.name)
+                        .collect::<Vec<_>>();
+                    let witnesses = rules
+                        .iter()
+                        .filter(|r| r.kind == crate::certora::RuleKind::Reachability)
+                        .map(|r| &r.name)
+                        .collect::<Vec<_>>();
+                    entries.insert(name, json!({"inference_partial":method.partial,"postconditions":postconditions,"witnesses":witnesses}));
+                }
+                data["certora"]["entries"] = json!(entries);
+                data["certora"]["instrumented_sha256"] = json!(hex_hash(&digest(&bundle.wasm)));
                 for s in &bundle.skipped {
                     skipped_reasons.insert((s.method.clone(), s.claim.clone()), s.reason.clone());
                 }
@@ -489,8 +513,11 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
                             data["certora"]["rules"] = json!(prove_report.results);
                             checked_claims = prove_report.checked_claims;
                             partial_claims = prove_report.partial_claims;
-                            let locked_text = guarantees
-                                .render_lock_with_coverage(&checked_claims, &partial_claims);
+                            let locked_text = guarantees.render_lock_with_coverage(
+                                protocol,
+                                &checked_claims,
+                                &partial_claims,
+                            );
                             let spec_lock = path.with_extension("spec.lock");
                             match fs::read_to_string(&spec_lock) {
                                 Ok(old) if old == locked_text => {

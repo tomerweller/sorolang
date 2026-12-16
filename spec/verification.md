@@ -138,6 +138,9 @@ Inference describes the implementation, including mistakes. Review `soro verify 
 then commit `FILE.spec.lock` via `--lock` to lock reviewed behavior against drift.
 The digest includes storage names, key encodings, durability, index types and value
 types, so changing a physical key invalidates the lock even if a getter keeps its name.
+The versioned digest also binds the protocol, prover profile, policy predicate
+bodies and numeric error mappings. `--lock` runs the prover, not the host;
+`host-only` describes where evidence must be collected, not a successful test.
 Six locked baselines are checked in CI (`tests/verify_ci.py`):
 
 - `examples/counter/counter.spec.lock`
@@ -171,17 +174,23 @@ output lists active assumptions and unmodeled claims explicitly:
   Sunbeam's default loop bound silently excludes longer vectors, even when a
   different branch satisfies the reachability witness.
 - **Single-principal authorization:** `require_auth` is verified via
-  `CERTORA_SOROBAN_is_auth`. Invocation arguments and ordering are separate, unmodeled claims. `require_auth_for_args` and `auth_count()` are not
-  modeled in Certora 8.22.0 and remain host-checked (`unmodeled` in per-claim rows).
+  `CERTORA_SOROBAN_is_auth`. This is a positive permission implication on
+  successful return. The host instead observes recorded requests. Negative
+  or nested authorization assertions, existential permission witnesses and
+  authorization across multiple calls are unsupported. Ordering, scope and
+  request counts are separate, unmodeled claims.
 - **Events, cross-contract calls and upgrades:** `contract_event`, `call`/`try_call`
   and `update_current_contract_wasm` are not modeled in Certora 8.22.0; event
-  claims, `external_calls() == 0` and `upgraded_to(hash)` remain host-checked.
+  claims and `upgraded_to(hash)` require independent observations. Inferred
+  `external_calls() == 0`, `auth_count()` and single-topic assertions have
+  no general host observer. Check per-claim observation counts.
   For upgrades, Certora verifies `authorized(old(owner))` and `soro audit` checks
   that authorization precedes `host::upgrade`.
 - **Struct-keyed maps:** `map_put` omits object digests in Certora 8.22.0, so
   struct-keyed allowance storage claims remain host-checked.
-- **Rollback:** traps abort Certora TAC execution; full ledger and code rollback
-  on failure is checked on every failed call by the local Soroban host runner.
+- **Rollback:** traps abort Certora TAC execution; the host runner compares
+  contract data, TTL and target code on observed failed calls. This is not
+  rollback of every possible ledger entry type.
 
 ## Retired handwritten Lean proofs vs. Certora replacements and gaps
 
@@ -193,7 +202,7 @@ what currently replaces it, and where formal proof coverage has an open gap:
 | Retired file & theorems | What replaces it today | Open formal gap (Certora 8.22.0) |
 | --- | --- | --- |
 | `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: per-method functional specs (`mint`, `transfer`, `transfer_from`, `burn`, `burn_from`, `approve`, `pause`, `unpause`, `balance`, `total_supply`, `paused`, constructor), pause policies, `total_supply() >= 0` (`prove_initial` + `prove_keep_*`) | Certora Prover directly verifies the unmodified compiled WASM for all 9 module pause policies (plus precondition satisfiability), method postconditions & reachability witnesses, and bounded steps for `total_supply() >= 0` (partial: the pre-state bound is not closed under minting). | Token event payload checks (`contract_event` no-op), live allowance storage checks (`map_put` digest omitted), named error code identity (`fail_with_error` untyped trap), and `i128` values outside `[-2^48, 2^48]` (`obj_cmp` unordered on `I128Object`) remain host-tested. |
-| `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: `Backed` / `Sound` (`deployment_sound`, `preserves_supply`: sum of all map balances equals `total_supply`) and `OzFungible.Linked.conforms` (linked cross-contract storage specification) | Per-operation `balance` and `total_supply` deltas are verified by Certora; multi-step supply conservation is tested by stateful host fuzzing (`tests/correctness.rs` `token_model`, 1,000 12-step sequences). | Quantified map-sum conservation (`Σ balances[a] == total_supply`) and cross-contract linked conformance are not yet expressible in Soro's Certora rule generator. |
-| `examples/swap/swap.spec.lean`: `fair_exchange`, `openzeppelin`, `network_exchange`, `atomic`, `preserves_ready`, `repeat_ready` (two-party atomic swap across two linked SEP-41 token contracts, scoped `auth` arguments, refund arithmetic, rollback) | Certora Prover verifies `Swap.swap`'s price-check postconditions (`amount_b >= min_b_for_a`, `amount_a >= min_a_for_b`) and reachability on compiled WASM; `soro audit` verifies scoped auth and 6 `Token.transfer` call sites; local host tests (`tests/calls.rs`, `tests/correctness.rs` `signed_swaps`) check end-to-end two-token settlement, signed scoped credentials, replay, and rollback. | Cross-contract `call Token.transfer` settlement (`call` is a havoc no-op in Certora 8.22.0) and scoped `require_auth_for_args` (`AddressModuleImpl.kt` no-op) are unmodeled in Certora 8.22.0 and remain host-tested. |
+| `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: `Backed` / `Sound` (`deployment_sound`, `preserves_supply`: sum of all map balances equals `total_supply`) and `OzFungible.Linked.conforms` (linked cross-contract storage specification) | Certora checks mint balance and supply deltas, burn supply deltas and transfer supply framing; sender/recipient and burn balance deltas are not generally proven; multi-step supply conservation is tested by stateful host fuzzing (`tests/correctness.rs` `token_model`, 1,000 12-step sequences). | Quantified map-sum conservation (`Σ balances[a] == total_supply`) and cross-contract linked conformance are not yet expressible in Soro's Certora rule generator. |
+| `examples/swap/swap.spec.lean`: `fair_exchange`, `openzeppelin`, `network_exchange`, `atomic`, `preserves_ready`, `repeat_ready` (two-party atomic swap across two linked SEP-41 token contracts, scoped `auth` arguments, refund arithmetic, rollback) | Certora Prover verifies `Swap.swap`'s price-check postconditions (`amount_b >= min_b_for_a`, `amount_a >= min_a_for_b`) and reachability on compiled WASM; `soro audit` lists scoped auth and 6 `Token.transfer` call sites; local host tests (`tests/calls.rs`, `tests/correctness.rs` `signed_swaps`) check end-to-end two-token settlement, signed scoped credentials, replay, and rollback. | Cross-contract `call Token.transfer` settlement (`call` is a havoc no-op in Certora 8.22.0) and scoped `require_auth_for_args` (`AddressModuleImpl.kt` no-op) are unmodeled in Certora 8.22.0 and remain host-tested. |
 | `examples/single_offer/single_offer.spec.lean`: `withdraw` (authorization of stored `offer.seller`, non-negative withdrawal, linked `Token.transfer` balance delta) | Local host suite (`examples/single_offer/single_offer.test.soro`) and `soro audit` check seller authorization and `Token.transfer` call sites. | Cross-contract `call Token.transfer` effects and struct-typed storage reads in rules are not yet modeled in Certora 8.22.0. |
 | `correctness/Primitives.lean`: `roundtrip`, `canonical`, `checkedAdd`, `checkedSub`, `immediate` | Replaced directly by 5 Certora bitvector (`-smt_useBV`) rules in `tests/certora.rs` (`certora_proves_soroban_tag_primitives`). | Mathematical-integer `halves` (`(x / 2^64) * 2^64 + x % 2^64 = x`) is an algebraic identity rather than a WASM instruction check; `i128` limb reconstruction is differentially tested across 1,000,000 ABI calls (`tests/correctness.rs` `primitives`). |

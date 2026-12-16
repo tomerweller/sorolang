@@ -1,7 +1,8 @@
 // Partial Certora verification (69/111 claims proven; 42 unmodeled).
 spec PausableToken {
+    // Soroban 28; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
-    on_failure rollback // host-checked
+    on_failure rollback // host-only
     policy token.burn_from_untracked when !paused() else EnforcedPause // non-return proven; error identity unmodeled
     policy token.burn_untracked when !paused() else EnforcedPause // non-return proven; error identity unmodeled
     policy token.increase_supply when !paused() else EnforcedPause // non-return proven; error identity unmodeled
@@ -15,14 +16,15 @@ spec PausableToken {
     invariant total_supply() >= 0 // Fungible; partial
 
     init(name: String, symbol: String, owner: Address, initial_supply: i128) {
-        partial // No inferred success guarantees.
+        partial // Inference did not cover the entire method.
     }
 
     allowance(owner: Address, spender: Address) -> i128 {
-        partial // No inferred success guarantees.
+        partial // Inference did not cover the entire method.
     }
 
     approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+        partial // Inference did not cover the entire method.
         ensures authorized(owner) // Fungible
         ensures amount >= 0 // Fungible
         ensures single_event(['approve', owner, spender], AllowanceData(amount, live_until_ledger)) // Fungible; unmodeled
@@ -42,6 +44,7 @@ spec PausableToken {
     }
 
     burn(from: Address, amount: i128) {
+        partial // Inference did not cover the entire method.
         ensures authorized(from) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) - amount // Fungible
@@ -49,6 +52,7 @@ spec PausableToken {
     }
 
     burn_from(spender: Address, from: Address, amount: i128) {
+        partial // Inference did not cover the entire method.
         ensures authorized(spender) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) - amount // Fungible
@@ -57,10 +61,11 @@ spec PausableToken {
     }
 
     decimals() -> u32 {
-        partial // No inferred success guarantees.
+        partial // Inference did not cover the entire method.
     }
 
     mint(to: Address, amount: i128) {
+        partial // Inference did not cover the entire method.
         ensures amount >= 0 // Fungible
         ensures single_event(['mint', to], Amount(amount)) // Fungible; unmodeled
         ensures balance(to) == (old(balance(to)) + amount) // Fungible
@@ -70,7 +75,7 @@ spec PausableToken {
     }
 
     name() -> String {
-        partial // No inferred success guarantees.
+        partial // Inference did not cover the entire method.
     }
 
     pause(caller: Address) {
@@ -107,7 +112,7 @@ spec PausableToken {
     }
 
     symbol() -> String {
-        partial // No inferred success guarantees.
+        partial // Inference did not cover the entire method.
     }
 
     total_supply() -> i128 {
@@ -124,6 +129,7 @@ spec PausableToken {
     }
 
     transfer(from: Address, to: MuxedAddress, amount: i128) {
+        partial // Inference did not cover the entire method.
         ensures amount >= 0 // Fungible
         ensures single_event(['transfer', from, address(to)], payment(amount, muxed_id(to))) // Fungible; unmodeled
         ensures authorized(from) // Fungible
@@ -132,6 +138,7 @@ spec PausableToken {
     }
 
     transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+        partial // Inference did not cover the entire method.
         ensures authorized(spender) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) // Fungible
@@ -159,4 +166,4 @@ spec PausableToken {
         ensures authorized(caller)
     }
 }
-// obligations: sha256:85fb23e63d9deeb777e4eb68941ea4abd7e92be810ca66cee8b8bb4f6b84248a
+// obligations: sha256:0d1ad792445b89f00213f664060d407bf65fe50827188b1e489a59bada5b0441

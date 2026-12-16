@@ -64,6 +64,16 @@ class LockedContracts(unittest.TestCase):
                     report["certora"]["release_sha256"], report["compiled_sha256"]
                 )
                 self.assertEqual(len(report["certora"]["rules"]), want_rules)
+                self.assertRegex(report["certora"]["instrumented_sha256"], r"^[0-9a-f]{64}$")
+                entries = report["certora"]["entries"]
+                self.assertTrue(entries)
+                for name, entry in entries.items():
+                    if entry["postconditions"]:
+                        self.assertIn("__certora_reach_" + name, entry["witnesses"])
+                        self.assertEqual(entry["postconditions"], ["__certora_method_" + name])
+                        self.assertEqual(report["certora"]["rules"]["__certora_reach_" + name], "FAIL")
+                    else:
+                        self.assertTrue(any(s["method"] == name for s in report["certora"]["skipped"]))
                 proven = sum(1 for row in report["claims"] if row["proof"] == "checked")
                 self.assertEqual(proven, want_proven)
                 # Exact result set: safety rules verify and reachability
