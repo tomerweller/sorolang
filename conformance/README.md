@@ -89,7 +89,7 @@ For example, legacy AMM artifacts such as `soroswap_library` export an
 additional `_` function absent from the published spec. This fails the
 strict export check even if the tested trades agree.
 
-Strict `PAIRED` lines append Soro and reference vectors: instructions, memory
+Strict `PAIRED` (method) and `CONSTRUCTOR` lines append Soro and reference vectors: instructions, memory
 bytes, disk reads, memory reads, writes, disk read bytes, write bytes, event
 bytes, persistent rent ledger-bytes and bumps, temporary rent ledger-bytes
 and bumps, estimated total fee, persistent rent, temporary rent and persistent

@@ -131,7 +131,7 @@ fn protocol_invocations() {
 }
 
 #[cfg(test)]
-fn spec_entries(wasm: &[u8]) -> Result<Vec<ScSpecEntry>> {
+fn spec_entries(wasm: &[u8], label: &str, gaps: &mut Vec<String>) -> Vec<ScSpecEntry> {
     let mut entries = vec![];
     let mut exports = vec![];
     for payload in wasmparser::Parser::new(0).parse_all(wasm) {
@@ -156,7 +156,7 @@ fn spec_entries(wasm: &[u8]) -> Result<Vec<ScSpecEntry>> {
         }
     }
     if entries.is_empty() {
-        return Err("empty contract spec".into());
+        gaps.push(format!("{label}: empty contract spec"));
     }
     let mut functions = entries
         .iter()
@@ -168,10 +168,20 @@ fn spec_entries(wasm: &[u8]) -> Result<Vec<ScSpecEntry>> {
     functions.sort();
     exports.sort();
     if exports != functions {
-        return Err("exports disagree with contract spec".into());
+        let names = |names: Vec<&[u8]>| {
+            names
+                .into_iter()
+                .map(|n| String::from_utf8_lossy(n).into_owned())
+                .collect::<Vec<_>>()
+        };
+        gaps.push(format!(
+            "{label}: exports disagree with contract spec: {:?} vs {:?}",
+            names(exports),
+            names(functions)
+        ));
     }
     entries.sort();
-    Ok(entries)
+    entries
 }
 
 #[cfg(test)]
@@ -266,10 +276,10 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                 .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let case_idx = prepared.len();
             if strict {
-                match (spec_entries(&soro.wasm), spec_entries(&rust)) {
-                    (Ok(a), Ok(b)) if a == b => (),
-                    (Ok(_), Ok(_)) => gaps.push(format!("{case}: contract spec mismatch")),
-                    (Err(e), _) | (_, Err(e)) => gaps.push(format!("{case}: {e}")),
+                let a = spec_entries(&soro.wasm, &format!("{case} Soro"), &mut gaps);
+                let b = spec_entries(&rust, &format!("{case} reference"), &mut gaps);
+                if a != b {
+                    gaps.push(format!("{case}: contract spec mismatch"));
                 }
             }
             let prefix = format!("{case}::");
@@ -380,7 +390,8 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                         if higher {
                             regressions.push(row.clone());
                         }
-                        rows.push(row);
+                        // Keep method inventory counts independent of setup.
+                        rows.push((x.name == "__constructor", row));
                     }
                     results.lock().unwrap()[idx] = Some((rows, regressions, missing));
                 }
@@ -389,17 +400,23 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
     });
     let mut regressions = vec![];
     let mut total = 0;
+    let mut constructors = 0;
     for slot in results.into_inner().unwrap() {
         let (rows, bad, missing) = slot.unwrap();
         gaps.extend(missing);
-        for row in rows {
-            println!("PAIRED {row}");
+        for (deployment, row) in rows {
+            if deployment {
+                println!("CONSTRUCTOR {row}");
+                constructors += 1;
+            } else {
+                println!("PAIRED {row}");
+            }
             total += 1;
         }
         regressions.extend(bad);
     }
     println!("Measured {total} calls, {} regressions", regressions.len());
-    assert!(total > 0, "no matching calls");
+    assert!(total > constructors, "no matching method calls");
     if enforce_cost || strict {
         gaps.extend(regressions);
     }
