@@ -206,13 +206,17 @@ view fn read_price(id: u32, ts: u64) -> Option<PriceData> {
 view fn ten(p: i128, i: u32) -> i128 { return p*10i128 }
 view fn base_price(t: u64) -> PriceData { return PriceData(price: repeat(decimals(),1i128,ten),timestamp: seconds(t)) }
 view fn normalize(ms: i128) -> i128 {
-    return if step() == 0i128 { 0i128 } else { ms/step()*step() }
+    return floor_time(ms,step())
+}
+view fn floor_time(ms: i128, interval: i128) -> i128 {
+    return if interval == 0i128 { 0i128 } else { ms/interval*interval }
 }
 fn at(asset: Asset, timestamp: u64) -> Option<PriceData> {
     let id = index_of(assets(),asset)
     let latest = wide(read_or(last,0u64))
-    let ts = normalize(wide(timestamp)*1000i128)
-    let back = if latest < ts || step() == 0i128 { 256i128 } else { (latest-ts)/step() }
+    let interval = step()
+    let ts = floor_time(wide(timestamp)*1000i128,interval)
+    let back = if latest < ts || interval == 0i128 { 256i128 } else { (latest-ts)/interval }
     let old = is_some(id) && !current_format()
     return if asset == base() { some(base_price(as_u64(latest))) } else {
         if old { old_price(unwrap(id),as_u64(ts)) } else {
