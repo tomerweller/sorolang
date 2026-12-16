@@ -203,11 +203,15 @@ impl Lower<'_> {
             }
             _ => {}
         }
-        self.push(I::LocalGet(r));
-        self.host(if signed {
-            "obj_from_i64"
+        if !signed && self.arithmetic.contains_key("u64:chain") {
+            self.box_u64(r);
         } else {
-            "obj_from_u64"
-        });
+            self.push(I::LocalGet(r));
+            self.host(if signed {
+                "obj_from_i64"
+            } else {
+                "obj_from_u64"
+            });
+        }
     }
 }
