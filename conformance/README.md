@@ -86,6 +86,19 @@ ratio. To see individual calls after replay, run:
 cargo test --locked --lib paired_invocations -- --ignored --nocapture
 ```
 
+Before running strict OpenZeppelin comparisons, build the separate Votes
+package reference with `python3 conformance/votes.py`. The package tests call
+governance helpers that the production voting token does not expose. The
+[test facade](votes.rs) forwards them to the pinned `stellar-governance`
+crate, using the upstream workspace's locked dependencies and release profile.
+Keep the token and package artifacts separate when interpreting results.
+The helper digest in `votes.sha256` was built with Rust 1.95.0 and Stellar
+CLI 30.0.1. Strict upgrade comparisons also load the pinned dependency WASM
+for each version (including the protocol-26 token). They check the active
+implementation and the actual destination on each host before pairing the
+upgrade argument, matching authorization and code-expiry key. All other
+bytes and live-until ledgers must compare exactly.
+
 For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
 for any inventory. It compiles Soro for the reference artifact's
 `contractenvmetav0` protocol (recording a gap if compilation at that protocol

@@ -219,6 +219,10 @@ enum CallMode {
 
 struct Test<'a> {
     paired_meter: bool,
+    #[cfg(test)]
+    paired_deployment: Option<&'a str>,
+    #[cfg(test)]
+    paired_upgrade: Option<(&'a str, &'a [u8])>,
     discarded: bool,
     expectation_failed: bool,
     calls: Vec<meter::Call>,
@@ -261,6 +265,10 @@ impl<'a> Test<'a> {
         let current = default_contract_id(&h)?;
         Ok(Self {
             paired_meter: false,
+            #[cfg(test)]
+            paired_deployment: None,
+            #[cfg(test)]
+            paired_upgrade: None,
             discarded: false,
             expectation_failed: false,
             calls: vec![],
@@ -384,6 +392,12 @@ impl<'a> Test<'a> {
         Ok(result)
     }
     fn dependency(&self, name: &str) -> Result<Vec<u8>> {
+        #[cfg(test)]
+        if let Some((path, wasm)) = self.paired_upgrade
+            && path == name
+        {
+            return Ok(wasm.to_vec());
+        }
         let path = self.root.join(name);
         let src = std::fs::read_to_string(&path).map_err(err)?;
         let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).map_err(err)?;
