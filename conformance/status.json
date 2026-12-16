@@ -407,7 +407,7 @@
       53
     ],
     "atomic_swap": [
-      32,
+      33,
       51
     ],
     "bls_signature": [

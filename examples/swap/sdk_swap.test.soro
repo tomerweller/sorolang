@@ -1,0 +1,20 @@
+test "local::sdk_swap_low_b" {
+    assert env::init() == unit
+    assert env::fails(swap(env::address(1), env::address(2), env::address(3), env::address(4), 2i128, 2i128, 1i128, 1i128)) == env::xdr("000000020000000100000006")
+    assert env::events() == env::vec()
+    assert env::auths() == env::vec()
+}
+
+test "local::sdk_swap_low_a" {
+    assert env::init() == unit
+    assert env::fails(swap(env::address(1), env::address(2), env::address(3), env::address(4), 1i128, 1i128, 2i128, 2i128)) == env::xdr("000000020000000100000006")
+    assert env::events() == env::vec()
+    assert env::auths() == env::vec()
+}
+
+test "local::sdk_swap_both_low" {
+    assert env::init() == unit
+    assert env::fails(swap(env::address(1), env::address(2), env::address(3), env::address(4), 1i128, 2i128, 1i128, 2i128)) == env::xdr("000000020000000100000006")
+    assert env::events() == env::vec()
+    assert env::auths() == env::vec()
+}

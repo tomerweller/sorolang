@@ -1,0 +1,5 @@
+fn settle(asset: Address, seller: Address, buyer: Address, offered: i128, due: i128) {
+    call Token(asset).transfer(seller, self, offered)
+    call Token(asset).transfer(self, buyer, due)
+    call Token(asset).transfer(self, seller, offered - due)
+}

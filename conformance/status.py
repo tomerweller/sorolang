@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from build_times import SNAPSHOT, summarize
-from measurements import check_costs
+from measurements import check_costs, soro_sources
 from upstream import REPOS, ROOT, EXTRA_EXPORTS, ensure_source, source_size, rust_sources
 
 
@@ -105,7 +105,7 @@ for key in REPOS:
             files = list(Path("examples/deep_contract_auth").glob("?.soro"))
         pair = sizes.pop(case)
         if case not in EXTRA_EXPORTS:
-            contract(case, files, repo / case, pair)
+            contract(case, soro_sources(files), repo / case, pair)
 if sizes:
     raise SystemExit(f"Unexpected sizes: {list(sizes)}")
 blend()
