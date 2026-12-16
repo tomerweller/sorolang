@@ -29,6 +29,9 @@ impl Parser<'_> {
         Ok(args)
     }
     pub(super) fn args(&mut self) -> Result<Vec<Expr>> {
+        self.call_args(false)
+    }
+    fn call_args(&mut self, error_helper: bool) -> Result<Vec<Expr>> {
         if self.newline() {
             return Err((self.at(), "keep `(` on the call line".into()));
         }
@@ -59,7 +62,7 @@ impl Parser<'_> {
                         info: None,
                     });
                 } else {
-                    items.push(self.expr(0)?);
+                    items.push(self.expression(0, error_helper)?);
                 }
                 if self.list_end(")")? {
                     break;
@@ -69,6 +72,9 @@ impl Parser<'_> {
         Ok(items)
     }
     pub(super) fn expr(&mut self, min: u8) -> Result<Expr> {
+        self.expression(min, false)
+    }
+    fn expression(&mut self, min: u8, error_helper: bool) -> Result<Expr> {
         let at = self.at();
         self.depth += 1;
         if self.depth > MAX_DEPTH {
@@ -104,7 +110,7 @@ impl Parser<'_> {
             let name = self.ident()?;
             Expr {
                 op: format!("@{ns}::{name}"),
-                args: self.args()?,
+                args: self.call_args(ns == "env" && name == "error")?,
                 at,
                 info: None,
             }
@@ -199,7 +205,7 @@ impl Parser<'_> {
                 op = literal(token, at)?;
                 self.pos += 1;
             } else {
-                op = self.ident()?;
+                op = self.argument_name(error_helper)?;
                 if self.eat(":") {
                     self.need(":")?;
                     self.need("<")?;
@@ -240,7 +246,8 @@ impl Parser<'_> {
                     return Err((at, "too many fields".into()));
                 }
                 chain += 1;
-                let field = self.ident()?;
+                let field =
+                    self.argument_name(error_helper && chain == 1 && lhs.args.is_empty())?;
                 // Preserve parentheses until we can distinguish module calls
                 // from union constructors using the complete set of aliases.
                 let mut args = vec![lhs];
@@ -290,6 +297,21 @@ impl Parser<'_> {
             check_depth(&lhs, MAX_DEPTH)?;
         }
         Ok(lhs)
+    }
+
+    // Only the final identifier in env::error(Case) or env::error(Group.Case)
+    // is a case. Nested calls and the group still use ordinary name limits.
+    fn argument_name(&mut self, error_helper: bool) -> Result<String> {
+        if error_helper
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| matches!(t.0, ")" | ","))
+        {
+            self.error_case()
+        } else {
+            self.ident()
+        }
     }
 
     fn if_expr(&mut self, at: usize) -> Result<Expr> {

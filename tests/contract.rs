@@ -193,9 +193,86 @@ fn error_enums_share_codes_and_cannot_shadow_wire_types() {
     );
 }
 
+fn published_errors(src: &str) -> Vec<(String, String, u32, String)> {
+    use soroban_env_host::xdr::Limited;
+    let wasm = soro::compile(src).unwrap();
+    let mut published = vec![];
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::CustomSection(s) = payload.unwrap()
+            && s.name() == "contractspecv0"
+        {
+            let mut data = s.data();
+            while !data.is_empty() {
+                if let ScSpecEntry::UdtErrorEnumV0(group) =
+                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap()
+                {
+                    for case in group.cases.iter() {
+                        published.push((
+                            group.name.to_string(),
+                            case.name.to_string(),
+                            case.value,
+                            case.doc.to_string(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    published
+}
+
+#[test]
+fn only_error_cases_accept_up_to_sixty_characters() {
+    let long = "E".repeat(60);
+    let src = r#"contract Pair {
+        errors SoroswapPairError {
+            DepositInsufficientFirstLiquidity = 106,
+            DepositInsufficientLiquidityMinted = 107,
+            WithdrawInsufficientLiquidityBurned = 117
+        }
+        errors CombinedRouterError { RouterInitializeAlreadyInitialized = 504 }
+        error LIMIT_CASE = 4
+        instance reserve: u32
+        pub fn deposit() { check false else SoroswapPairError.DepositInsufficientFirstLiquidity }
+        pub fn withdraw() -> u32 { return require reserve else SoroswapPairError.WithdrawInsufficientLiquidityBurned }
+        pub fn mint() -> u32 { return fail SoroswapPairError.DepositInsufficientLiquidityMinted }
+        pub fn limit() { check false else LIMIT_CASE }
+        pub fn initialize() { check false else RouterInitializeAlreadyInitialized }
+    }
+    test "SDK error names" {
+        assert env::fails(deposit()) == env::error(106)
+        assert env::fails(withdraw()) == env::error(117)
+        assert env::fails(mint()) == env::error(107)
+        assert env::fails(limit()) == env::error(Error.LIMIT_CASE)
+        assert env::error(LIMIT_CASE) == env::error(4)
+        assert env::fails(initialize()) == env::error(CombinedRouterError.RouterInitializeAlreadyInitialized)
+        assert env::error(RouterInitializeAlreadyInitialized) == env::error(504)
+    }"#.replace("LIMIT_CASE", &long);
+    assert_eq!(soro::run_tests(&src).unwrap(), 1);
+    assert!(published_errors(&src).contains(&("Error".into(), long.clone(), 4, String::new())));
+    for invalid in [
+        src.replace(&long, &"E".repeat(61)),
+        src.replace(
+            "else SoroswapPairError.DepositInsufficientFirstLiquidity",
+            &format!("else SoroswapPairError.{long}E"),
+        ),
+        src.replace("env::error(4)", &format!("env::error({long}E)")),
+    ] {
+        assert!(soro::compile(&invalid).unwrap_err().contains("up to 60"));
+    }
+    for invalid in [
+        src.replace("SoroswapPairError", &long),
+        src.replace("fn deposit", &format!("fn {long}")),
+        src.replace("env::error(4)", &format!("env::error({long}.Case)")),
+        src.replace("env::error(4)", &format!("env::error({long}())")),
+        src.replace("instance reserve", &format!("instance {long}")),
+    ] {
+        assert!(soro::compile(&invalid).unwrap_err().contains("up to 32"));
+    }
+}
+
 #[test]
 fn qualified_errors_keep_distinct_host_codes_and_published_cases() {
-    use soroban_env_host::xdr::Limited;
     let src = r#"contract Router {
         errors LiquidityPoolRouterError {
             /// No route.
@@ -230,31 +307,8 @@ fn qualified_errors_keep_distinct_host_codes_and_published_cases() {
             .unwrap_err()
             .contains("unknown error `PoolError.Missing`")
     );
-    let wasm = soro::compile(src).unwrap();
-    let mut published = vec![];
-    for payload in Parser::new(0).parse_all(&wasm) {
-        if let Payload::CustomSection(s) = payload.unwrap()
-            && s.name() == "contractspecv0"
-        {
-            let mut data = s.data();
-            while !data.is_empty() {
-                if let ScSpecEntry::UdtErrorEnumV0(group) =
-                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap()
-                {
-                    for case in group.cases.iter() {
-                        published.push((
-                            group.name.to_string(),
-                            case.name.to_string(),
-                            case.value,
-                            case.doc.to_string(),
-                        ));
-                    }
-                }
-            }
-        }
-    }
     assert_eq!(
-        published,
+        published_errors(src),
         [
             (
                 "LiquidityPoolRouterError".into(),

@@ -473,11 +473,18 @@ impl<'a> Parser<'a> {
         }
     }
     fn ident(&mut self) -> Result<String> {
+        self.identifier(32)
+    }
+    fn error_case(&mut self) -> Result<String> {
+        // ScSpecUdtErrorEnumCaseV0.name is not a Soroban Symbol.
+        self.identifier(60)
+    }
+    fn identifier(&mut self, limit: usize) -> Result<String> {
         let s = self.token();
-        if !s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') || s.len() > 32 {
+        if !s.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') || s.len() > limit {
             return Err((
                 self.at(),
-                "expected identifier (up to 32 characters)".into(),
+                format!("expected identifier (up to {limit} characters)"),
             ));
         }
         self.pos += 1;
@@ -657,13 +664,12 @@ impl<'a> Parser<'a> {
             let msg = expressions::literal(self.token(), self.at())?;
             self.pos += 1;
             Ok(msg)
-        } else {
+        } else if self.tokens.get(self.pos + 1).is_some_and(|t| t.0 == ".") {
             let name = self.ident()?;
-            if self.eat(".") {
-                Ok(format!("{name}.{}", self.ident()?))
-            } else {
-                Ok(name)
-            }
+            self.need(".")?;
+            Ok(format!("{name}.{}", self.error_case()?))
+        } else {
+            self.error_case()
         }
     }
     fn statement(&mut self) -> Result<Stmt> {
