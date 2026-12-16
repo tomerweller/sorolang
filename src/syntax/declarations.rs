@@ -1,5 +1,26 @@
 use super::*;
 impl Parser<'_> {
+    // Only export overrides interpret escapes. Decode once, before applying
+    // the XDR byte limit, so `\\x20` can still spell a literal `\x20`.
+    fn export_doc(&mut self, offset: usize) -> Result<Option<Doc>> {
+        let Some(text) = self.docs.remove(&offset) else {
+            return Ok(None);
+        };
+        let mut decoded = String::new();
+        let mut chars = text.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\\' && chars.as_str().starts_with("x20") {
+                chars.nth(2);
+                decoded.push(' ');
+            } else {
+                if ch == '\\' && chars.as_str().starts_with('\\') {
+                    chars.next();
+                }
+                decoded.push(ch);
+            }
+        }
+        Self::checked_doc(&decoded, offset).map(Some)
+    }
     fn event(&mut self, c: &mut Contract, at: usize, doc: usize, private: bool) -> Result<()> {
         let name = self.ident()?;
         self.document(c, doc, format!("event {name}"))?;
@@ -347,14 +368,37 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat("export") {
+                let doc = self.export_doc(doc)?;
+                if self.token() == "error" && !matches!(self.tokens[self.pos + 1].0, "from" | ",") {
+                    self.pos += 1;
+                    let group = self.ident()?;
+                    self.need(".")?;
+                    let case = self.error_case()?;
+                    self.need("from")?;
+                    let module = self.ident()?;
+                    if doc.is_none() {
+                        return Err((at, "export error requires documentation".into()));
+                    }
+                    c.error_docs.push(Export {
+                        module,
+                        item: format!("{group}.{case}"),
+                        at,
+                        doc,
+                    });
+                    continue;
+                }
                 let mut items = vec![self.ident()?];
                 while self.eat(",") && self.token() != "from" {
                     items.push(self.ident()?);
                 }
                 self.need("from")?;
                 let alias = self.ident()?;
-                c.exports
-                    .extend(items.into_iter().map(|item| (alias.clone(), item, at)));
+                c.exports.extend(items.into_iter().map(|item| Export {
+                    module: alias.clone(),
+                    item,
+                    at,
+                    doc: doc.clone(),
+                }));
                 continue;
             }
             if self.eat("policy") {

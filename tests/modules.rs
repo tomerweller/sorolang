@@ -2,6 +2,156 @@ use soroban_sdk::{Address, Env, Symbol, testutils::Address as _, token::TokenCli
 const HARBOR: &str = include_str!("../examples/harbor/harbor.soro");
 
 #[test]
+fn export_docs_are_scoped_to_the_published_spec() {
+    use soroban_env_host::xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
+    use wasmparser::{Parser, Payload};
+    let root = std::env::temp_dir().join(format!("soro-export-docs-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("child.soro"),
+        r#"contract Child {
+        errors TokenError {
+            /// Original error.
+            Overflow = 1
+        }
+        group Both { read, other }
+        /// Original \x20
+        pub view fn read(
+            /// Argument \x20
+            n: u32
+        ) -> u32 { return n }
+        pub view fn other() -> u32 { return 2 }
+    }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("middle.soro"),
+        r#"contract Middle {
+        module child = "./child"()
+        /// Intermediate
+        export Both from child
+        group Both { read, other }
+    }"#,
+    )
+    .unwrap();
+    let compile = |module: &str, exports: &str| {
+        let source = format!(
+            r#"contract App {{ module m = "./{module}"()
+            {exports}
+        }}"#
+        );
+        soro::Source::new(&source, &root).compile(30)
+    };
+    let inspect = |module: &str, exports: &str, read: &str, other: &str, error: &str| {
+        let wasm = compile(module, exports).unwrap();
+        let mut sections = vec![];
+        let mut entries = vec![];
+        for payload in Parser::new(0).parse_all(&wasm) {
+            let payload = payload.unwrap();
+            if let Payload::CustomSection(s) = payload {
+                if s.name() == "contractspecv0" {
+                    let mut data = s.data();
+                    while !data.is_empty() {
+                        entries.push(
+                            ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
+                                .unwrap(),
+                        );
+                    }
+                }
+            } else if let Some((id, range)) = payload.as_section() {
+                sections.push((id, wasm[range.start as usize..range.end as usize].to_vec()));
+            }
+        }
+        let [
+            ScSpecEntry::UdtErrorEnumV0(errors),
+            ScSpecEntry::FunctionV0(first),
+            ScSpecEntry::FunctionV0(second),
+        ] = entries.as_slice()
+        else {
+            panic!("{entries:?}")
+        };
+        assert_eq!(errors.cases[0].doc.as_slice(), error.as_bytes());
+        assert_eq!(first.doc.as_slice(), read.as_bytes());
+        assert_eq!(first.inputs[0].doc.as_slice(), br"Argument \x20");
+        assert_eq!(second.doc.as_slice(), other.as_bytes());
+        sections
+    };
+    let original = "Original error.";
+    let baseline = inspect(
+        "child",
+        "export Both from m",
+        r"Original \x20",
+        "",
+        original,
+    );
+    assert_eq!(
+        baseline,
+        inspect(
+            "child",
+            "///\nexport Both from m\n///\nexport error TokenError.Overflow from m",
+            "",
+            "",
+            ""
+        )
+    );
+    let prefix = format!("{}a", "é".repeat(511));
+    let exact = format!(
+        "/// {prefix}\\x20\nexport read from m\nexport other from m\n/// Legacy\nexport error TokenError.Overflow from m"
+    );
+    assert_eq!(
+        baseline,
+        inspect(
+            "middle",
+            &exact,
+            &format!("{prefix} "),
+            "Intermediate",
+            "Legacy"
+        )
+    );
+    assert_eq!(
+        baseline,
+        inspect(
+            "middle",
+            "/// \\\\x20\nexport read, other from m",
+            r"\x20",
+            r"\x20",
+            original
+        )
+    );
+    assert_eq!(
+        baseline,
+        inspect(
+            "middle",
+            "export Both from m",
+            "Intermediate",
+            "Intermediate",
+            original
+        )
+    );
+    assert!(
+        compile("child", &exact.replacen("a\\x20", "aa\\x20", 1))
+            .unwrap_err()
+            .contains("documentation exceeds 1024 bytes")
+    );
+    for invalid in [
+        "export error TokenError.Overflow from m",
+        "///\nexport error TokenError.Unknown from m",
+        "///\nexport error Overflow from m",
+        "///\nexport error TokenError.Overflow from unknown",
+        "///\nexport error TokenError.Overflow from m\n/// Twice\nexport error TokenError.Overflow from m",
+        "errors Local { Bad = 2 }\n///\nexport error Local.Bad from m",
+        "module n = \"./child\"()\n///\nexport error TokenError.Overflow from m",
+        "///\nexport read from m",
+    ] {
+        assert!(
+            compile("child", &format!("export Both from m\n{invalid}")).is_err(),
+            "{invalid}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn guard_covers_exported_and_local_calls() {
     let src = HARBOR.replacen(
         "error Paused",

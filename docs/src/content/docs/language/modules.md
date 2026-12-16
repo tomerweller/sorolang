@@ -51,6 +51,16 @@ Qualified and exported calls use the same guarded implementation and have the sa
 
 Group exports from one module with commas: `export balance, allowance from token`. To bring a set of contract members into the enclosing scope, see [OpenZeppelin extensions](/library/extensions/).
 
+### Documentation on exports
+
+Exports inherit the module's documentation. Put `///` lines before an `export` to replace the function description for every method in that declaration. A bare `///` clears it. Parameter descriptions are inherited independently. To document methods differently, export them separately instead of exporting their group.
+
+For example, put `/// Returns the current delegate.` above `export get_delegate from votes`, or a bare `///` above `export SEP41 from token` to clear all the group's method descriptions.
+
+`export error FungibleTokenError.MathOverflow from token` changes only the description of an existing imported case. It requires a documentation comment, the enum and case names, and a single unambiguous source module. A bare `///` clears the description. The code and case order stay the same.
+
+Only export descriptions interpret `\x20` as a space and `\\` as a literal backslash. For example, `/// Queue\x20` ends in a space, while `/// Queue\\x20` ends in the four characters `\x20`. The 1,024-byte UTF-8 limit applies after decoding. These changes affect the enclosing contract's published spec, not the shared module.
+
 ## Named groups
 
 Declare `group Admin { pause, unpause }` inside the module. A parent can then use `export Admin from control` to expose both methods. Both fungible token packages declare `SEP41` this way.
