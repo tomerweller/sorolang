@@ -35,12 +35,13 @@ def adapt(tree, suite, wasm):
         shutil.copyfile(wasm / f"{case}.wasm", dest / f"{artifact}.wasm")
     shutil.copyfile(wasm / "governor_bonding.wasm", legacy / "release/soroban_votes.wasm")
     for path in (tree / "contracts/tests").rglob("*.rs"):
-        # SDK 20 meters an entire multi-transaction test as one invocation.
-        # Measure individual calls separately in the paired runner.
-        text = path.read_text().replace(
-            "fn set_default_info(&self) {",
-            "fn set_default_info(&self) {\n        self.budget().reset_unlimited();",
-        ).replace(
+        # SDK 20 accumulates costs across the whole test. Calls in different
+        # ledgers cannot share a transaction. Keep upstream's explicit budgets.
+        parts = path.read_text().split("#[test]")
+        for i, test in enumerate(parts):
+            if ".budget()" not in test:
+                parts[i] = test.replace("e.jump(", "e.budget().reset_default(); e.jump(")
+        text = "#[test]".join(parts).replace(
             "e.register_contract(None, GovernorContract {})",
             f'e.register_contract_wasm(None, include_bytes!("{wasm}/governor_core.wasm").as_slice())',
         ).replace(

@@ -265,10 +265,32 @@ both fresh and cached artifacts. A digest mismatch requires investigating
 the build before changing any pin. An inventory entry alone does not
 establish export, behavior or cost parity.
 
+To reproduce the strict Governor check against
+[`a2ac6de81055be5bd13e31f922c9546309bfdb8a`](https://github.com/script3/soroban-governor/tree/a2ac6de81055be5bd13e31f922c9546309bfdb8a):
+
+```sh
+set -o pipefail
+python3 conformance/protocols.py governor
+SORO_STRICT_PARITY=1 SORO_METER_CASE=governor_ cargo test --locked --lib \
+  protocol_invocations -- --ignored --nocapture | tee target/governor.log
+python3 conformance/governor.py target/governor.log
+python3 conformance/protocol_replay.py governor
+```
+
+The [call inventory](governor.py) checks seven deployments and 63 method
+calls, including rejected operations, a nested treasury transfer and a WASM
+upgrade. Five isolated `_` probes must fail with `WasmVm(UnexpectedSize)`
+without changing state. CI retains the full log as `governor-costs`.
+Each strict row ends with two vectors (Soro, then SDK): instructions, memory
+bytes, disk reads, memory reads, writes, disk bytes read, bytes written,
+event bytes, persistent ledger-bytes and bumps, temporary ledger-bytes and
+bumps, total fee, persistent rent, temporary rent and persistent rent divided
+by 12. Each component must be no higher than its SDK counterpart.
+
 | Suite | Paired calls | Higher CPU in Soro | Median CPU change vs Rust |
 | --- | ---: | ---: | ---: |
 | Reflector | 238 | 0 | −20.4% |
-| Governor and Votes, including subcall | 63 | 4 | −19.6% |
+| Governor and Votes, including subcall | 63 | 0 | −19.2% |
 
 Reflector also runs in strict mode against the optimized Pulse and Beam
 WASMs at `b006d297ac1a11dbf97de5f74b9e45dac1acb14a`:
@@ -296,8 +318,10 @@ select the first and last bits in each byte.
 The SDK replay is a separate check. It runs all 98 Pulse and Beam tests
 and 84 Governor workspace integration tests against Soro WASM, including
 the three WASM lifecycle tests. The replay uses the upstream SDK protocol
-(28 or 20); protocol 20 is a test-only compiler target. SDK 20's cumulative
-budget is relaxed for multi-transaction tests. The workspaces also run
+(28 or 20); protocol 20 is a test-only compiler target. SDK 20 accumulates
+costs across transactions. The replay starts a fresh default budget when
+a test advances the ledger, preserving explicit upstream budget settings.
+The workspaces also run
 35 oracle and 52 governance helper tests in Rust. Adjacent Soro fixtures
 exercise private logic such as mask boundaries, fixed-point division,
 checkpoint pruning, voting thresholds and emissions. Fixture exports are
