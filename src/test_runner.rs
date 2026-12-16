@@ -316,6 +316,8 @@ impl<'a> Test<'a> {
         let hash = h
             .upload_wasm(h.bytes_new_from_slice(wasm).map_err(err)?)
             .map_err(err)?;
+        #[cfg(test)]
+        self.check_observation_budget("upload", None)?;
         let mut bytes = [0; 32];
         h.bytes_copy_to_slice(hash, 0.into(), &mut bytes)
             .map_err(err)?;
@@ -420,20 +422,44 @@ impl<'a> Test<'a> {
         let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).map_err(err)?;
         Ok(compile_contract(contract, self.protocol)?.wasm)
     }
-    #[cfg(test)]
     fn upload_dependency(&self, name: &str) -> Result<ScVal> {
         let wasm = self.dependency(name)?;
         let hash = self
             .h
             .upload_wasm(self.h.bytes_new_from_slice(&wasm).map_err(err)?)
             .map_err(err)?;
+        #[cfg(test)]
+        self.check_observation_budget(name, None)?;
         ScVal::try_from_val(&self.h, &hash.to_val()).map_err(err)
     }
     #[cfg(test)]
     fn deploy_dependency(&mut self, id: &ContractId, name: &str, args: &[ScVal]) -> Result<()> {
         let wasm = self.dependency(name)?;
         let code = self.upload(&wasm)?;
-        self.install(id, code, args)?.map_err(err)
+        let result = self.install(id, code, args)?;
+        self.check_observation_budget(name, result.as_ref().err())?;
+        result.map_err(err)
+    }
+    #[cfg(test)]
+    fn check_observation_budget(&self, name: &str, error: Option<&HostError>) -> Result<()> {
+        if !self.paired_meter {
+            return Ok(());
+        }
+        // Recording auth can propagate a shadow error, while debug-only
+        // identity, I/O and event snapshots can silently return defaults.
+        // A real budget rejection alone is still a measurable outcome.
+        let b = self.h.budget_cloned();
+        let cpu = b.cpu_limit_exceeded().map_err(err)?;
+        let memory = b.mem_limit_exceeded().map_err(err)?;
+        let shadow_cpu = b.shadow_cpu_limit_exceeded().map_err(err)?;
+        let shadow_memory = b.shadow_mem_limit_exceeded().map_err(err)?;
+        if shadow_cpu || shadow_memory {
+            let outcome = error.map(|e| e.error);
+            return Err(format!(
+                "{name}: incomplete host observations: exceeded limits cpu={cpu} memory={memory} shadow_cpu={shadow_cpu} shadow_memory={shadow_memory}; host error={outcome:?}"
+            ));
+        }
+        Ok(())
     }
     fn invoke(
         &mut self,
@@ -491,6 +517,10 @@ impl<'a> Test<'a> {
         if !deployment {
             self.resources = h.get_last_invocation_resources();
         }
+        // reset() clears both real and shadow counters. Check before
+        // interpreting Try/ExpectFail or decoding any nested observations.
+        #[cfg(test)]
+        self.check_observation_budget(name, result.as_ref().err())?;
         self.events.clear();
         // The host has finalized the invocation meter. Charge trace inspection
         // separately so an exhausted call can still be observed and checked
