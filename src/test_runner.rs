@@ -75,13 +75,17 @@ fn address(id: &ContractId) -> ScVal {
 fn contract(bytes: [u8; 32]) -> ContractId {
     ContractId(Hash(bytes))
 }
-fn default_deployer() -> ContractId {
-    contract([0xff; 32])
+fn default_deployer() -> AccountId {
+    AccountId(PublicKey::PublicKeyTypeEd25519(Uint256([0xff; 32])))
 }
 fn default_preimage() -> ContractIdPreimage {
+    // Fixed salt whose CreateContractV2-derived contract ID starts with 0xff,
+    // preserving the ledger key ordering of the previous [0xff; 32] default ID.
+    let mut salt = [0; 32];
+    salt[31] = 150;
     ContractIdPreimage::Address(ContractIdPreimageFromAddress {
-        address: ScAddress::Contract(default_deployer()),
-        salt: Uint256([0; 32]),
+        address: ScAddress::Account(default_deployer()),
+        salt: Uint256(salt),
     })
 }
 fn default_contract_id(h: &Host) -> Result<ContractId> {
@@ -97,7 +101,7 @@ fn normalize_deploy_auth(
     mut auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
     code: &Hash,
 ) -> Vec<(ScAddress, SorobanAuthorizedInvocation)> {
-    let deployer = ScAddress::Contract(default_deployer());
+    let deployer = ScAddress::Account(default_deployer());
     let preimage = default_preimage();
     for (addr, inv) in &mut auth {
         if *addr == deployer
@@ -296,18 +300,22 @@ impl<'a> Test<'a> {
         let code = Hash(bytes);
         if *id == default_contract_id(h)? {
             // Deploy the default target through the real CreateContractV2 host
-            // function so pre-22 and post-22 modules alike run metered creation.
+            // function using the transaction source account so pre-22 and
+            // post-22 modules alike run metered creation without leaving a
+            // synthetic nonce entry in contract storage.
             let create = HostFunction::CreateContractV2(CreateContractArgsV2 {
                 contract_id_preimage: default_preimage(),
                 executable: ContractExecutable::Wasm(code.clone()),
                 constructor_args: args.to_vec().try_into().map_err(err)?,
             });
+            h.set_source_account(default_deployer()).map_err(err)?;
             let prev_auth = h.snapshot_auth_manager().map_err(err)?;
             h.switch_to_recording_auth_inherited_from_snapshot(&prev_auth)
                 .map_err(err)?;
             let upload = h.get_detailed_last_invocation_resources();
             let outcome = h.invoke_function(create);
             h.set_auth_manager(prev_auth).map_err(err)?;
+            h.remove_source_account().map_err(err)?;
             self.resources = match (upload, h.get_detailed_last_invocation_resources()) {
                 (Some(previous), Some(last))
                     if previous.invocation != last.invocation

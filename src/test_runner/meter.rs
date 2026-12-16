@@ -104,8 +104,9 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     let call = &t.calls[0];
     let res = call.resources.as_ref().unwrap();
     assert!(call.cpu > 0 && call.memory > 0);
-    assert_eq!(res.write_entries, 2);
+    assert_eq!(res.write_entries, 1);
     assert_eq!(res.persistent_entry_rent_bumps, 1);
+    assert_eq!(res.temporary_entry_rent_bumps, 0);
     assert_eq!(
         format!(
             "{:?}",
@@ -141,9 +142,10 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     let res20 = deploy20.resources.as_ref().unwrap();
     assert_eq!(deploy20.name, "__constructor");
     assert!(deploy20.cpu > 0 && deploy20.memory > 0);
-    assert_eq!(res20.write_entries, 2);
+    assert_eq!(res20.write_entries, 1);
     assert_eq!(res20.persistent_entry_rent_bumps, 1);
-    assert_eq!(res20.write_bytes, 176);
+    assert_eq!(res20.temporary_entry_rent_bumps, 0);
+    assert_eq!(res20.write_bytes, 104);
     assert_eq!(
         deploy20.implementation,
         Some(Hash(Sha256::digest(&p20.wasm).into()))
