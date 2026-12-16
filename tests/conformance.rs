@@ -51,7 +51,13 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
     let src = std::fs::read_to_string(format!("examples/{folder}/{name}.soro")).unwrap();
     let bytes = soro::compile(&src).unwrap();
     if std::env::var_os("SORO_DIFFERENTIAL").is_some() {
+        use sha2::{Digest, Sha256};
         let reference = wasm(case, true);
+        println!(
+            "ARTIFACT {case} {:x} {:x}",
+            Sha256::digest(&bytes),
+            Sha256::digest(&reference)
+        );
         let limit = reference.len();
         if matches!(case, "events" | "token") {
             let spec = |module: &[u8]| {

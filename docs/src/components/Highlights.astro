@@ -4,7 +4,8 @@ import { speedup, ms } from '../../../conformance/build_times.json';
 import { summary, modules, lines, blendCpu, nativeCount } from '../../../conformance/status.json';
 const stats = [
   [speedup, 'Faster rebuilds', `${Object.keys(ms).length} examples · warm cache`],
-  [summary.modules, 'Smaller WASM', `${Object.keys(modules).length} cases`],
+  [summary.modules, 'Smaller deployable WASM', `${Object.keys(modules).length} cases`],
+  [summary.core, 'Smaller core WASM', `${Object.keys(modules).length} cases`],
   [summary.cpu, 'Fewer CPU instructions', `${Object.values(operations).flatMap(Object.keys).length + Object.keys(blendCpu).length + nativeCount} calls`],
   [summary.lines, 'Fewer source lines', `${Object.keys(lines).length} cases`],
 ];
@@ -17,7 +18,7 @@ const stats = [
 <style>
   .highlights {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     margin-block: 1.25rem;
     border-block: 1px solid var(--sl-color-hairline);
     padding-block: 1.15rem;
@@ -27,7 +28,7 @@ const stats = [
   strong { font-size: clamp(1.7rem, 4vw, 2.6rem); line-height: 1.25; color: var(--sl-color-text-accent); letter-spacing: -.05em; }
   b { font-size: .94rem; color: var(--sl-color-white); }
   small { color: var(--sl-color-gray-3); }
-  @media (max-width: 58rem) {
+  @media (max-width: 70rem) {
     .highlights { grid-template-columns: repeat(2, 1fr); }
   }
   @media (max-width: 34rem) {

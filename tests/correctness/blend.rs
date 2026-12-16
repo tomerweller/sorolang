@@ -143,7 +143,14 @@ pub(super) fn api(
 }
 fn check_pair(rust: &[u8], soro: &[u8]) {
     if std::env::var_os("SORO_TRACE_METER").is_some() {
-        println!("BLEND_SIZE,{},{}", soro.len(), rust.len());
+        use sha2::{Digest, Sha256};
+        println!(
+            "BLEND_SIZE,{},{},{:x},{:x}",
+            soro.len(),
+            rust.len(),
+            Sha256::digest(soro),
+            Sha256::digest(rust)
+        );
     }
     assert!(soro.len() <= rust.len(), "{} > {}", soro.len(), rust.len());
     let (rf, rs) = api(rust);

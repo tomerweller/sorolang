@@ -4,6 +4,10 @@ version = "0.0.1"
 edition = "2024"
 publish = false
 
+[[example]]
+name = "wasm_sizes"
+path = "conformance/wasm_sizes.rs"
+
 [dependencies]
 num-bigint = "0.4"
 serde = { version = "1", features = ["derive"] }

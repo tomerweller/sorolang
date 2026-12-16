@@ -77,6 +77,542 @@
       1355
     ]
   },
+  "core": {
+    "account": [
+      2324,
+      3925
+    ],
+    "atomic_multiswap": [
+      1360,
+      1293
+    ],
+    "atomic_swap": [
+      836,
+      1202
+    ],
+    "auth": [
+      295,
+      544
+    ],
+    "contract": [
+      164,
+      258
+    ],
+    "contract_a": [
+      93,
+      170
+    ],
+    "contract_b": [
+      140,
+      357
+    ],
+    "custom_types": [
+      297,
+      652
+    ],
+    "deployer": [
+      267,
+      451
+    ],
+    "errors": [
+      206,
+      268
+    ],
+    "events": [
+      223,
+      472
+    ],
+    "hello_world": [
+      128,
+      327
+    ],
+    "increment": [
+      197,
+      266
+    ],
+    "liquidity_pool": [
+      4372,
+      8017
+    ],
+    "new_contract": [
+      476,
+      978
+    ],
+    "old_contract": [
+      286,
+      584
+    ],
+    "timelock": [
+      1302,
+      2389
+    ],
+    "token": [
+      3373,
+      5060
+    ],
+    "ttl": [
+      337,
+      607
+    ]
+  },
+  "artifacts": {
+    "account": {
+      "full": [
+        2878,
+        6957
+      ],
+      "core": [
+        2324,
+        3925
+      ],
+      "custom": [
+        554,
+        3032
+      ],
+      "contractspecv0": [
+        522,
+        2802
+      ],
+      "sha256": [
+        [
+          "9abe796cafb25de90f247eb61c612308d41dd5f3853eb1de994fffbbd4ecdc3d"
+        ],
+        "c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f"
+      ]
+    },
+    "atomic_multiswap": {
+      "full": [
+        1670,
+        1801
+      ],
+      "core": [
+        1360,
+        1293
+      ],
+      "custom": [
+        310,
+        508
+      ],
+      "contractspecv0": [
+        278,
+        278
+      ],
+      "sha256": [
+        [
+          "06268ecd72cd3fc83c011b4ca7127fde0367f88617123729d326b0d5aece897f"
+        ],
+        "79b0d6ac9646e53c060141b7b58ec75a13556f2b4ed7fe807e44b0b704d6f5e9"
+      ]
+    },
+    "atomic_swap": {
+      "full": [
+        1146,
+        1634
+      ],
+      "core": [
+        836,
+        1202
+      ],
+      "custom": [
+        310,
+        432
+      ],
+      "contractspecv0": [
+        278,
+        202
+      ],
+      "sha256": [
+        [
+          "ed8df1312997086cbf42c738d517d674cd79144a05f12694e5aa6c108d298121"
+        ],
+        "dea2e2d6a16be3ab4f4b096ac49baa02175ee93856ab424c4e2f0c1ebd4a24f1"
+      ]
+    },
+    "auth": {
+      "full": [
+        465,
+        932
+      ],
+      "core": [
+        295,
+        544
+      ],
+      "custom": [
+        170,
+        388
+      ],
+      "contractspecv0": [
+        138,
+        158
+      ],
+      "sha256": [
+        [
+          "21f5e4955067a0109ef3fba15272d84f601bf7a63daaef5e10ee4f367454d1a3"
+        ],
+        "55ead0aef5aae7f453322be2c8d91a096663bcff332dc379bf77892c4072fe3f"
+      ]
+    },
+    "contract": {
+      "full": [
+        301,
+        593
+      ],
+      "core": [
+        164,
+        258
+      ],
+      "custom": [
+        137,
+        335
+      ],
+      "contractspecv0": [
+        105,
+        105
+      ],
+      "sha256": [
+        [
+          "7de8276998772c2b9315b6a81937f8e24088011277018614a4c61afa9e793d61"
+        ],
+        "9341733346826742cf137758860ad8d0e15b11791d766581ee55758976fbf3e2"
+      ]
+    },
+    "contract_a": {
+      "full": [
+        202,
+        477
+      ],
+      "core": [
+        93,
+        170
+      ],
+      "custom": [
+        109,
+        307
+      ],
+      "contractspecv0": [
+        77,
+        77
+      ],
+      "sha256": [
+        [
+          "3d372a8477a5931775481acab5423816fc2bcebb76ae61037cd97123bd67f514"
+        ],
+        "8ce191c56e40ab5269dde8b00eea068e75f77d03284d7748fbfaf961d27746be"
+      ]
+    },
+    "contract_b": {
+      "full": [
+        273,
+        688
+      ],
+      "core": [
+        140,
+        357
+      ],
+      "custom": [
+        133,
+        331
+      ],
+      "contractspecv0": [
+        101,
+        101
+      ],
+      "sha256": [
+        [
+          "593d084f52c24cc7b7184dba50ebbf62e8a585e50a3643c9cf5eb08575933ca0"
+        ],
+        "c159b907a7ca9667036c8a340bf26aadf49b6c8a686c8a70b5ffb2a2363e13d6"
+      ]
+    },
+    "custom_types": {
+      "full": [
+        611,
+        1164
+      ],
+      "core": [
+        297,
+        652
+      ],
+      "custom": [
+        314,
+        512
+      ],
+      "contractspecv0": [
+        282,
+        282
+      ],
+      "sha256": [
+        [
+          "a8c4df161ea0b6b01188ba3bcdabe74b10a6f526d953a76a63a4596633bbca30"
+        ],
+        "416dd35a0126d7ec046ddae08f0cad3ae9b35d89684d14f957a4aedd80dbb361"
+      ]
+    },
+    "deployer": {
+      "full": [
+        661,
+        1043
+      ],
+      "core": [
+        267,
+        451
+      ],
+      "custom": [
+        394,
+        592
+      ],
+      "contractspecv0": [
+        362,
+        362
+      ],
+      "sha256": [
+        [
+          "9ec30da92d6910e394f0d1dfd9ff7d02874114a338d7927874525d03c6c1bf89"
+        ],
+        "fbf0d8e319c797d07eddb69874fec05a9ba3b2585f81997e424410add84debb6"
+      ]
+    },
+    "errors": {
+      "full": [
+        488,
+        748
+      ],
+      "core": [
+        206,
+        268
+      ],
+      "custom": [
+        282,
+        480
+      ],
+      "contractspecv0": [
+        250,
+        250
+      ],
+      "sha256": [
+        [
+          "2beeec087e56c24e2bcb446a1d018334a55340c14365d1b41d33b60142db347b"
+        ],
+        "18dd9241f3dc0a5ace4dda0f28c0895d8fc2cccd7324abfaef49be5286924b54"
+      ]
+    },
+    "events": {
+      "full": [
+        469,
+        916
+      ],
+      "core": [
+        223,
+        472
+      ],
+      "custom": [
+        246,
+        444
+      ],
+      "contractspecv0": [
+        214,
+        214
+      ],
+      "sha256": [
+        [
+          "09ff96bdcb7d7057df00927667ebe6e55adca59689e89628dc6bb78eeae11e5d"
+        ],
+        "06a396550d79efc2c100769d5d9762fd5cd8798adbf6b1b037ab6e7d240f6b74"
+      ]
+    },
+    "hello_world": {
+      "full": [
+        229,
+        626
+      ],
+      "core": [
+        128,
+        327
+      ],
+      "custom": [
+        101,
+        299
+      ],
+      "contractspecv0": [
+        69,
+        69
+      ],
+      "sha256": [
+        [
+          "87e11a0ee51d07dea2f80a89310b966e75750323697453a395a47a654f4eba22"
+        ],
+        "af82652b3e30c3ad23aa497de3172210159b6061c9e00e66a96267a6e72f84af"
+      ]
+    },
+    "increment": {
+      "full": [
+        346,
+        613
+      ],
+      "core": [
+        197,
+        266
+      ],
+      "custom": [
+        149,
+        347
+      ],
+      "contractspecv0": [
+        117,
+        117
+      ],
+      "sha256": [
+        [
+          "f2ca33f68c58aa41cdf6b8f126eb5f6b104e3c20c3a76ea2e2f9333a7bc3ec12"
+        ],
+        "8b17e88d15c8c24115f4eb587aba0980013a5db18f8694d2948c574b8b6d49da"
+      ]
+    },
+    "liquidity_pool": {
+      "full": [
+        4954,
+        8862
+      ],
+      "core": [
+        4372,
+        8017
+      ],
+      "custom": [
+        582,
+        845
+      ],
+      "contractspecv0": [
+        550,
+        550
+      ],
+      "sha256": [
+        [
+          "ae1a12d42da9ab4ff42c679785acf6f7d9d575ce0ce2689932ca0075491c4f00"
+        ],
+        "5ad37a503bf6ca70c6b40883aac999d55ed62b25a243e8db5af3378349e88edf"
+      ]
+    },
+    "new_contract": {
+      "full": [
+        746,
+        1446
+      ],
+      "core": [
+        476,
+        978
+      ],
+      "custom": [
+        270,
+        468
+      ],
+      "contractspecv0": [
+        238,
+        238
+      ],
+      "sha256": [
+        [
+          "f121d6cd00ae70879a28f31537bc0dfbe0350038d7d465e123016a985cbd822b"
+        ],
+        "201b8858b77b6befaec9230a37fe6811ecbe33094c3aeed9d6906c5521a01e63"
+      ]
+    },
+    "old_contract": {
+      "full": [
+        484,
+        980
+      ],
+      "core": [
+        286,
+        584
+      ],
+      "custom": [
+        198,
+        396
+      ],
+      "contractspecv0": [
+        166,
+        166
+      ],
+      "sha256": [
+        [
+          "2a5955cbeee40941eda986d7c8036d8be5d283a0e0535053b13822647d1ceeb2"
+        ],
+        "e7085c29f51b466061c6a259ca50d3f730adbea1bdaaa133e1331a71a05a5325"
+      ]
+    },
+    "timelock": {
+      "full": [
+        1720,
+        3005
+      ],
+      "core": [
+        1302,
+        2389
+      ],
+      "custom": [
+        418,
+        616
+      ],
+      "contractspecv0": [
+        386,
+        386
+      ],
+      "sha256": [
+        [
+          "bf472283b20fb76851ba83368e70bf8cced2e102a11d5f17002e30d9422d1721"
+        ],
+        "59ef9c5634b07d4fd6ef361957771b00c2469aacd0e1069fd889c309a6b4e4b0"
+      ]
+    },
+    "token": {
+      "full": [
+        4903,
+        6788
+      ],
+      "core": [
+        3373,
+        5060
+      ],
+      "custom": [
+        1530,
+        1728
+      ],
+      "contractspecv0": [
+        1498,
+        1498
+      ],
+      "sha256": [
+        [
+          "4db215d932e63cefdfb1e0607ae3e8cda25742a16c130524361336066db2b0fa"
+        ],
+        "d111cdc0c1a6e16278f8b97d58b5d00560d305420020b48ac8d27730c2e1575a"
+      ]
+    },
+    "ttl": {
+      "full": [
+        887,
+        1355
+      ],
+      "core": [
+        337,
+        607
+      ],
+      "custom": [
+        550,
+        748
+      ],
+      "contractspecv0": [
+        518,
+        518
+      ],
+      "sha256": [
+        [
+          "ff251cfca813d30eb87fb9e2f511985273307f41c10a9c62d4564e0405b2a7a6"
+        ],
+        "f4bd5c2e44c49392241e1cfa0397cbafe1c40630ca31a6a45e7d71758b0dabcc"
+      ]
+    }
+  },
   "lines": {
     "account": [
       55,
@@ -565,6 +1101,7 @@
   "revision": "53536cff84f45f2a436f00afd3a9e7eb208cc783",
   "summary": {
     "modules": "47.5%",
+    "core": "45.3%",
     "cpu": "31.4%",
     "lines": "55.4%"
   }

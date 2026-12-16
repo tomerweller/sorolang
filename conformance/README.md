@@ -29,10 +29,30 @@ Review and commit the generated files together:
 
 - `report.py` updates [Stellar traces](RESULTS.md), [site data](benchmarks.json)
   and `docs/public/soroban-examples-LICENSE.txt`.
-- `status.py` checks the matched contracts and calls, writes [combined results](status.json)
+- `status.py` checks the matched contracts and calls, writes [combined results](status.json) and [paired sizes](SIZES.md)
   and updates the [README headlines](../README.md#soro-vs-rust).
 
 ## Current measurements
+
+Both WASM medians use exactly the same pairs. **Deployable** counts the
+complete production file. **Core** counts the eight-byte WASM header and
+every standard section (including types, imports, exports, code and data)
+with its original section ID and encoded length. The [counter](wasm_sizes.rs)
+validates the module and measures original byte ranges without re-encoding.
+It excludes every custom section (ID 0), counting the ID, length, name and
+payload toward custom bytes. This includes `contractspecv0`, `contractenvmetav0`,
+`contractmetav0`, `name` and `producers`. Core is not a deployable artifact.
+The size ceiling and host comparisons use complete modules.
+
+In both JSON snapshots `modules` and `core` give the paired bytes for each
+median, Soro first. `artifacts` includes all measured cases, even outside
+the headlines: `full = core + custom`, with `contractspecv0` reported as a
+subset of `custom`. `sha256` pairs an ordered list of Soro module hashes
+with the Rust file hash. Replay records these hashes before test adaptations;
+use a fresh replay log. Status rebuilds production modules, verifies the
+hashes against replay and Blend execution, and checks the overlapping Stellar
+records against the [scenario results](RESULTS.md). The latter also include
+the metered entry-module subset separately.
 
 See the [published comparison](https://tomerweller.com/sorolang/compare/)
 for current measurements. For size, source and CPU, take the median of

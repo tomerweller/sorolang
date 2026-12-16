@@ -75,6 +75,7 @@ jobs:
                   "Cargo.lock",
                   ".github/workflows/ci.yml",
                   "conformance/RESULTS.md",
+                  "conformance/SIZES.md",
                   "conformance/benchmarks.json",
                   "conformance/build_times.json",
                   "conformance/status.json",
@@ -504,8 +505,9 @@ jobs:
           python3 conformance/blend.py
           cat target/replay-stellar.log target/replay-oz.log > target/replay.log
           python3 conformance/status.py target/replay.log
+          python3 -m unittest discover -s conformance -p test_sizes.py
       - name: Check benchmark snapshots
-        run: git diff --exit-code -- README.md conformance/README.md conformance/status.json
+        run: git diff --exit-code -- README.md conformance/README.md conformance/status.json conformance/SIZES.md
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |
@@ -534,6 +536,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - run: cargo test --locked --example wasm_sizes
       - run: cargo run --locked --example answer
       - run: cargo run --locked -- new target/demo
       - run: cargo run --locked -- test target/demo/main.soro

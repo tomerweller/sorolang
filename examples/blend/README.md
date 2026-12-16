@@ -2,7 +2,7 @@
 
 Soro ports of the three contracts in [Blend v2.0.0](https://github.com/blend-capital/blend-contracts-v2/tree/c19abee5b9be4f49e0cda9057e87d343e5dcc095), under the upstream [AGPL](LICENSE). These are experimental examples.
 
-See the [comparison data](../../conformance/status.json) for the latest recorded WASM sizes of [Pool Factory](factory.soro), [Pool](pool.soro) and [Backstop](backstop.soro). The `modules` entries under `blend/` list Soro bytes first and published Rust bytes second.
+See the [comparison data](../../conformance/status.json) for the latest recorded WASM sizes of [Pool Factory](factory.soro), [Pool](pool.soro) and [Backstop](backstop.soro). Under `blend/`, `modules` counts complete deployable files and `core` excludes custom sections. Both list Soro bytes first and published Rust bytes second.
 
 From the repository root:
 
