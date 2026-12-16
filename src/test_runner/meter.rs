@@ -4,7 +4,7 @@ use super::*;
 #[cfg(test)]
 mod callback;
 #[cfg(test)]
-mod children;
+pub(super) mod children;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
@@ -22,6 +22,8 @@ pub(super) struct Snapshot {
 }
 
 pub(super) struct Call {
+    #[cfg(test)]
+    pub nested: Vec<children::Nested>,
     #[cfg(test)]
     pub callback: Option<soroban_env_host::InvocationResources>,
     #[cfg(test)]
@@ -972,6 +974,14 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
     };
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
     let strict = std::env::var_os("SORO_STRICT_PARITY").is_some();
+    let extra = std::env::var("SORO_METER_LOCAL").ok();
+    if let Some(label) = &extra {
+        assert!(
+            strict && enforce_cost && !filter.is_empty() && label.starts_with("local::"),
+            "local comparisons require strict Stellar/OZ mode and an exact case"
+        );
+    }
+    let mut included_extra = false;
     let mut prepared = vec![];
     let mut work = vec![];
     let mut gaps = vec![];
@@ -1049,11 +1059,16 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
             } in tests
             {
                 let label = name.trim_matches('"');
-                if label.starts_with("local::")
-                    || (enforce_cost && !label.starts_with(&prefix))
-                    || fixture.is_some()
-                    || !params.is_empty()
-                {
+                if fixture.is_some() || !params.is_empty() {
+                    continue;
+                }
+                if label.starts_with("local::") {
+                    if *case != filter || extra.as_deref() != Some(label) {
+                        continue;
+                    }
+                    assert!(!included_extra, "ambiguous local comparison");
+                    included_extra = true;
+                } else if enforce_cost && !label.starts_with(&prefix) {
                     continue;
                 }
                 work.push((case_idx, name, checks));
@@ -1063,6 +1078,10 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
             }
         }
     }
+    assert!(
+        extra.is_none() || included_extra,
+        "no matching local comparison"
+    );
     let workers = std::thread::available_parallelism()
         .map_or(4, usize::from)
         .min(

@@ -584,6 +584,12 @@ impl<'a> Test<'a> {
             }
             self.calls.push(meter::Call {
                 #[cfg(test)]
+                nested: if self.paired_children.is_some() {
+                    meter::children::nested(h)?
+                } else {
+                    vec![]
+                },
+                #[cfg(test)]
                 callback: if &observed != id {
                     Some(meter::callback_resources(h, &observed, id, args)?)
                 } else {
