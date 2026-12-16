@@ -9,7 +9,7 @@ import Samples from '../../components/Samples.astro'
 import Explorer from '../../components/Explorer.astro'
 import { number } from '../../components/benchmarks'
 import { operations } from '../../../../conformance/benchmarks.json'
-import { blendCpu } from '../../../../conformance/status.json'
+import { blendCpu, core } from '../../../../conformance/status.json'
 import { ms, speedup } from '../../../../conformance/build_times.json'
 
 How long does a contract take to rebuild, how much WebAssembly do you deploy, and how much work does each call do?
@@ -17,6 +17,10 @@ How long does a contract take to rebuild, how much WebAssembly do you deploy, an
 <Highlights />
 
 The rebuild comparison covers {Object.keys(ms).length} Stellar examples on one workstation. The other medians cover Stellar, OpenZeppelin and Blend. CPU includes expected failures and measures modeled execution work, not fees or elapsed time.
+
+**Deployable WASM** counts the complete file. **Core WASM** counts the eight-byte header and all standard sections, including types, imports, exports, code and data, with their original IDs and encoded lengths. It excludes every custom section, including its name and framing. Core is a size measurement only; deploy the complete file.
+
+Both size medians use the same {Object.keys(core).length} cases and the same binaries. For each measure we take the median of `(Rust − Soro) / Rust`. Soro’s core is larger in {Object.values(core).filter(([s, r]) => s > r).length} cases. [See all pairs, custom sections and contract specs](https://github.com/tomerweller/sorolang/blob/main/conformance/SIZES.md).
 
 ## Contract build times
 
@@ -45,7 +49,7 @@ The liquidity pool’s swap uses **{number(operations.liquidity_pool.swap.cpu[0]
 ## Methodology
 
 - **Execution.** Both implementations run as WASM on Soroban host 30.0.1 with SDK 30.0.0. The paired scenarios check selected results, ledger state, events and authorization traces where applicable. They do not prove equivalence for all inputs.
-- **Module size.** We count complete files including custom sections. Rust uses the Stellar CLI optimizer or published Blend binaries. Soro emits WASM directly. Each upstream case counts once, including workspaces that share a contract. Deep authorization combines its three Soro files. Size and source comparisons exclude Stellar `auth` because the Soro example exports additional functions. The OpenZeppelin identity registry comparison uses the manager-only interface.
+- **Module size.** Rust uses the Stellar CLI optimizer or published Blend binaries. Soro emits WASM directly. Each upstream case counts once, including workspaces that share a contract. Deep authorization combines its three Soro files. Size and source headlines exclude Stellar `auth` because the Soro example exports additional functions. The OpenZeppelin identity registry comparison uses the manager-only interface.
 - **Source.** Counts exclude comments, blank lines, separate tests and imported libraries on both sides. The source panels retain comments and blank lines. Formatting affects the counts.
 - **Resources.** CPU and memory are host estimates. Reads and writes are available for selected Stellar calls. The CPU median counts each invocation, including repeated calls in the spending-limit history tests. Constructors, test-only profiles and calls running identical fixture code are excluded from native test measurements.
 - **Medians.** Rebuild speedup is the median of the per-contract ratios of median Rust time to median Soro time. The other headlines use the median of `(Rust − Soro) / Rust`, not the change in the sum of all measurements. Equal zero counts are shown as unchanged.

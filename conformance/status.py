@@ -9,12 +9,19 @@ import sys
 
 from build_times import SNAPSHOT, summarize
 from measurements import check_costs, soro_sources
-from upstream import REPOS, ROOT, EXTRA_EXPORTS, ensure_source, source_size, rust_sources
+from sizes import TABLE, build_tools, matched, replay_sizes, table_row
+from upstream import REPOS, ROOT, EXTRA_EXPORTS, STELLAR_MODULES, ensure_source, source_size, rust_sources
 
 
-def contract(case, sources, crate, size):
-    modules[case] = size
-    counts[case] = [source_size(sources)[0], source_size(rust_sources(crate))[0]]
+def contract(case, files, crate, reference, evidence):
+    if case in artifacts:
+        raise SystemExit(f"Duplicate contract: {case}")
+    row = matched(case, files, reference, evidence)
+    artifacts[case] = row
+    if case not in EXTRA_EXPORTS:
+        modules[case] = row["full"]
+        core[case] = row["core"]
+        counts[case] = [source_size(soro_sources(files))[0], source_size(rust_sources(crate))[0]]
 
 
 def blend():
@@ -30,14 +37,15 @@ def blend():
         test = re.search(r"\bblend::(\w+)", line)
         if test:
             name = labels.get(test[1])
-        match = re.search(r"BLEND_SIZE,(\d+),(\d+)", line)
-        if match:
-            if name is None or name in traces:
+        if "BLEND_SIZE" in line:
+            match = re.search(r"BLEND_SIZE,(\d+),(\d+),([a-f0-9]{64}),([a-f0-9]{64})$", line)
+            if not match or name is None or name in traces:
                 raise SystemExit(f"Unexpected Blend size: {line}")
             traces[name] = {}
             contract("blend/" + name, [Path(f"examples/blend/{name}.soro")],
                      root / ("pool-factory" if name == "factory" else name),
-                     [int(match[1]), int(match[2])])
+                     Path(f"target/reference/blend_{name}.wasm"),
+                     ([int(match[1]), int(match[2])], [match[3], match[4]]))
         if line.startswith("TRACE_METER,"):
             if name not in traces:
                 raise SystemExit(f"Unexpected Blend trace: {line}")
@@ -46,7 +54,10 @@ def blend():
     if set(traces) != set(labels.values()):
         raise SystemExit("Incomplete Blend measurements")
     for name, implementations in traces.items():
-        rust, soro = implementations.values()
+        (s,), r = artifacts["blend/" + name]["sha256"]
+        if set(implementations) != {s, r}:
+            raise SystemExit(f"Unexpected Blend implementations: {name}")
+        rust, soro = implementations[r], implementations[s]
         for i, (a, b) in enumerate(zip(soro, rust, strict=True)):
             if a[:2] != b[:2]:
                 raise SystemExit(f"Unpaired invocation {name} #{i}")
@@ -91,9 +102,10 @@ def native_calls():
 
 
 modules, counts, cpu, memory = {}, {}, {}, {}
-sizes = {case: [int(a), int(b)] for case, a, b in re.findall(
-    r"^SIZE (\S+) (\d+) (\d+)$", Path(sys.argv[1]).read_text(), re.M)}
+artifacts, core = {}, {}
+sizes = replay_sizes(Path(sys.argv[1]).read_text())
 os.chdir(ROOT)
+build_tools()
 for key in REPOS:
     repo = ensure_source(key)
     for line in Path(f"conformance/{key}-tests.txt").read_text().splitlines():
@@ -102,14 +114,18 @@ for key in REPOS:
         case, source, _ = line.split("\t")
         files = [Path("examples", source)]
         if case == "deep_contract_auth":
-            files = list(Path("examples/deep_contract_auth").glob("?.soro"))
-        pair = sizes.pop(case)
-        if case not in EXTRA_EXPORTS:
-            contract(case, soro_sources(files), repo / case, pair)
+            files = sorted(Path("examples/deep_contract_auth").glob("?.soro"))
+        if case not in sizes:
+            raise SystemExit(f"Missing replay size: {case}")
+        contract(case, files, repo / case, Path("target/reference/matched", case, "reference.wasm"),
+                 sizes.pop(case))
 if sizes:
     raise SystemExit(f"Unexpected sizes: {list(sizes)}")
 blend()
 stellar = json.loads(Path("conformance/benchmarks.json").read_text())
+for case in STELLAR_MODULES:
+    if stellar["artifacts"][Path(case).name] != artifacts[case]:
+        raise SystemExit(f"{case}: benchmark and replay artifacts differ")
 operations = {f"{case}.{op}": stats["cpu"] for case, calls in stellar["operations"].items()
               for op, stats in calls.items()}
 if len(cpu) < 134 or len(operations) < 19:
@@ -125,23 +141,41 @@ for metric, rows in metrics.items():
         if soro > rust:
             raise SystemExit(f"{case} {metric}: Soro {soro} exceeds Rust {rust}")
 summary = {key: reduction(rows) for key, rows in metrics.items()}
+summary["core"] = reduction(core)
+print("core all", len(core), summary["core"], *map(sum, zip(*core.values())))
+for case, (s, r) in core.items():
+    if s > r:
+        print(f"{case} core: {s} vs {r} ({100*(s/r-1):+.1f}%)")
 timings = json.loads(SNAPSHOT.read_text())
 builds = summarize(timings)
 if any(timings.get(key) != value for key, value in builds.items()):
     raise SystemExit("Build-time summary does not match paired samples")
-data = dict(modules=modules, lines=counts, blendCpu=cpu, blendMemory=memory,
+data = dict(modules=modules, core=core, artifacts=artifacts, lines=counts, blendCpu=cpu, blendMemory=memory,
             nativeCpu=worst, nativeCount=len(native), summary=summary)
 Path("conformance/status.json").write_text(json.dumps(data, indent=2) + "\n")
+report = [
+    "# WASM sizes across Stellar, OpenZeppelin and Blend", "",
+    f"Across the same {len(modules)} cases, the median reduction relative to Rust is "
+    f"**{summary['modules']} deployable** and **{summary['core']} core**. "
+    "[Methodology](README.md#current-measurements) · [Artifact hashes](status.json)", "",
+    *TABLE,
+    *(table_row(case, artifacts[case]) for case in modules),
+]
+if artifacts.keys() - modules.keys():
+    report += ["", "## Additional exports (outside both medians)", "", *TABLE,
+               *(table_row(case, artifacts[case]) for case in sorted(artifacts.keys() - modules.keys()))]
+Path("conformance/SIZES.md").write_text("\n".join(report) + "\n")
 readme = Path("README.md")
 start, end = "<!-- benchmarks -->", "<!-- /benchmarks -->"
 before, rest = readme.read_text().split(start)
 _, after = rest.split(end)
 readme.write_text(before + start + f"""
-| Faster rebuilds | Smaller WASM | Fewer CPU instructions | Fewer source lines |
-| ---: | ---: | ---: | ---: |
-| **{builds['speedup']}** | **{summary['modules']}** | **{summary['cpu']}** | **{summary['lines']}** |
+| Faster rebuilds | Smaller deployable WASM | Smaller core WASM | Fewer CPU instructions | Fewer source lines |
+| ---: | ---: | ---: | ---: | ---: |
+| **{builds['speedup']}** | **{summary['modules']}** | **{summary['core']}** | **{summary['cpu']}** | **{summary['lines']}** |
 
 Medians vs. the Soroban Rust SDK: [warm CLI rebuilds after an export rename](conformance/README.md#contract-build-times) on {len(builds['ms'])} Stellar examples, WASM and source sizes for {len(modules)} cases with matching export names, and modeled CPU for {len(metrics['cpu']):,} paired calls.
+Core counts the header and all standard sections, excluding custom sections. Only the complete WASM is for deployment. Soro has a larger core in [{sum(s > r for s, r in core.values())} of {len(core)} cases](conformance/SIZES.md).
 [Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
 """ + end + after)
 

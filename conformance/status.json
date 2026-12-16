@@ -393,6 +393,2780 @@
       57328
     ]
   },
+  "core": {
+    "account": [
+      2324,
+      3925
+    ],
+    "alloc": [
+      220,
+      1809
+    ],
+    "atomic_multiswap": [
+      1360,
+      1293
+    ],
+    "atomic_swap": [
+      836,
+      1202
+    ],
+    "bls_signature": [
+      779,
+      1606
+    ],
+    "cross_contract/contract_a": [
+      93,
+      170
+    ],
+    "cross_contract/contract_b": [
+      140,
+      357
+    ],
+    "custom_types": [
+      297,
+      652
+    ],
+    "deep_contract_auth": [
+      641,
+      1248
+    ],
+    "deployer/contract": [
+      164,
+      258
+    ],
+    "deployer/deployer": [
+      267,
+      451
+    ],
+    "errors": [
+      206,
+      268
+    ],
+    "eth_abi": [
+      285,
+      7088
+    ],
+    "events": [
+      223,
+      472
+    ],
+    "fuzzing": [
+      2041,
+      2664
+    ],
+    "groth16_verifier/contracts/bls12_381_verifier": [
+      1100,
+      4170
+    ],
+    "groth16_verifier/contracts/bn254_verifier": [
+      1050,
+      3065
+    ],
+    "hello_world": [
+      128,
+      327
+    ],
+    "import_ark_bn254": [
+      928,
+      44519
+    ],
+    "increment": [
+      197,
+      266
+    ],
+    "increment_with_fuzz": [
+      197,
+      266
+    ],
+    "increment_with_pause": [
+      354,
+      449
+    ],
+    "liquidity_pool": [
+      4372,
+      8017
+    ],
+    "logging": [
+      154,
+      137
+    ],
+    "merkle_distribution": [
+      893,
+      2340
+    ],
+    "mint-lock": [
+      1784,
+      3185
+    ],
+    "ml_dsa_account": [
+      315,
+      751
+    ],
+    "modular_account": [
+      572,
+      1012
+    ],
+    "multisig_1_of_n_account/contract": [
+      478,
+      930
+    ],
+    "other_custom_types": [
+      1383,
+      6829
+    ],
+    "pause": [
+      158,
+      270
+    ],
+    "privacy-pools/contract": [
+      12518,
+      25504
+    ],
+    "simple_account": [
+      315,
+      740
+    ],
+    "single_offer": [
+      1680,
+      3560
+    ],
+    "timelock": [
+      1302,
+      2389
+    ],
+    "token": [
+      3373,
+      5060
+    ],
+    "ttl": [
+      337,
+      607
+    ],
+    "upgradeable_contract/new_contract": [
+      476,
+      978
+    ],
+    "upgradeable_contract/old_contract": [
+      286,
+      584
+    ],
+    "workspace/contract_a": [
+      93,
+      170
+    ],
+    "workspace/contract_b": [
+      140,
+      357
+    ],
+    "examples/confidential/allowlist-policy": [
+      5099,
+      7068
+    ],
+    "examples/confidential/auditor": [
+      5608,
+      9335
+    ],
+    "examples/confidential/compliant-token": [
+      22851,
+      39517
+    ],
+    "examples/confidential/factory": [
+      1156,
+      2531
+    ],
+    "examples/fee-forwarder-permissioned": [
+      6669,
+      9975
+    ],
+    "examples/fee-forwarder-permissionless": [
+      1223,
+      2799
+    ],
+    "examples/fungible-allowlist": [
+      8667,
+      11636
+    ],
+    "examples/fungible-blocklist": [
+      8255,
+      11118
+    ],
+    "examples/fungible-capped": [
+      3542,
+      5027
+    ],
+    "examples/fungible-governor/governor": [
+      6624,
+      10586
+    ],
+    "examples/fungible-governor/token": [
+      8640,
+      10046
+    ],
+    "examples/fungible-governor-timelock/governor": [
+      6650,
+      11642
+    ],
+    "examples/fungible-governor-timelock/token": [
+      8640,
+      10046
+    ],
+    "examples/fungible-merkle-airdrop": [
+      1141,
+      2792
+    ],
+    "examples/fungible-pausable": [
+      4271,
+      6247
+    ],
+    "examples/fungible-vault": [
+      7517,
+      15126
+    ],
+    "examples/fungible-votes": [
+      8886,
+      10539
+    ],
+    "examples/merkle-voting": [
+      1584,
+      3124
+    ],
+    "examples/multisig-smart-account/account": [
+      13439,
+      25179
+    ],
+    "examples/multisig-smart-account/ed25519-verifier": [
+      328,
+      738
+    ],
+    "examples/multisig-smart-account/factory": [
+      1743,
+      2794
+    ],
+    "examples/multisig-smart-account/spending-limit-policy": [
+      4703,
+      7654
+    ],
+    "examples/multisig-smart-account/threshold-policy": [
+      1356,
+      6072
+    ],
+    "examples/multisig-smart-account/webauthn-verifier": [
+      8183,
+      9785
+    ],
+    "examples/multisig-smart-account/weighted-threshold-policy": [
+      2718,
+      8436
+    ],
+    "examples/nft-access-control": [
+      8179,
+      11823
+    ],
+    "examples/nft-consecutive": [
+      5720,
+      7774
+    ],
+    "examples/nft-enumerable": [
+      4982,
+      7790
+    ],
+    "examples/nft-royalties": [
+      9103,
+      13734
+    ],
+    "examples/nft-sequential-minting": [
+      3692,
+      6185
+    ],
+    "examples/ownable": [
+      1588,
+      2550
+    ],
+    "examples/pausable": [
+      721,
+      1630
+    ],
+    "examples/rwa/claim-issuer": [
+      4433,
+      8574
+    ],
+    "examples/rwa/claim-topics-and-issuers": [
+      7782,
+      11425
+    ],
+    "examples/rwa/compliance": [
+      7644,
+      13057
+    ],
+    "examples/rwa/compliance-country-allow": [
+      8880,
+      12739
+    ],
+    "examples/rwa/compliance-country-restrict": [
+      8904,
+      12763
+    ],
+    "examples/rwa/compliance-initial-lockup-period": [
+      10015,
+      13158
+    ],
+    "examples/rwa/compliance-max-balance": [
+      8398,
+      11476
+    ],
+    "examples/rwa/compliance-supply-limit": [
+      6927,
+      9840
+    ],
+    "examples/rwa/compliance-time-transfers-limits": [
+      8619,
+      11688
+    ],
+    "examples/rwa/compliance-transfer-allow": [
+      6565,
+      9258
+    ],
+    "examples/rwa/identity": [
+      2858,
+      5784
+    ],
+    "examples/rwa/identity-registry": [
+      8386,
+      13326
+    ],
+    "examples/rwa/identity-verifier": [
+      6689,
+      8620
+    ],
+    "examples/rwa/token": [
+      13486,
+      19297
+    ],
+    "examples/sac-admin-generic": [
+      2929,
+      5362
+    ],
+    "examples/sac-admin-wrapper": [
+      5352,
+      7492
+    ],
+    "examples/timelock-controller": [
+      7863,
+      12492
+    ],
+    "examples/upgradeable/lazy-v1": [
+      4850,
+      6971
+    ],
+    "examples/upgradeable/lazy-v2": [
+      4534,
+      7208
+    ],
+    "examples/upgradeable/upgrader": [
+      605,
+      1110
+    ],
+    "examples/upgradeable/v1": [
+      8125,
+      11000
+    ],
+    "examples/upgradeable/v2": [
+      7823,
+      11099
+    ],
+    "blend/backstop": [
+      16040,
+      26652
+    ],
+    "blend/factory": [
+      1119,
+      2074
+    ],
+    "blend/pool": [
+      42312,
+      49600
+    ]
+  },
+  "artifacts": {
+    "account": {
+      "full": [
+        2878,
+        6957
+      ],
+      "core": [
+        2324,
+        3925
+      ],
+      "custom": [
+        554,
+        3032
+      ],
+      "contractspecv0": [
+        522,
+        2802
+      ],
+      "sha256": [
+        [
+          "9abe796cafb25de90f247eb61c612308d41dd5f3853eb1de994fffbbd4ecdc3d"
+        ],
+        "c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f"
+      ]
+    },
+    "alloc": {
+      "full": [
+        317,
+        2197
+      ],
+      "core": [
+        220,
+        1809
+      ],
+      "custom": [
+        97,
+        388
+      ],
+      "contractspecv0": [
+        65,
+        158
+      ],
+      "sha256": [
+        [
+          "212d0cc18f72d6b019a55b801c33b6981c181910ebba7da54921f59ddbb6274a"
+        ],
+        "cb3d5d3b00812a8712465baf756b3ffc476cb57e6d36a7c8f02a3052be5e54bf"
+      ]
+    },
+    "atomic_multiswap": {
+      "full": [
+        1670,
+        1801
+      ],
+      "core": [
+        1360,
+        1293
+      ],
+      "custom": [
+        310,
+        508
+      ],
+      "contractspecv0": [
+        278,
+        278
+      ],
+      "sha256": [
+        [
+          "06268ecd72cd3fc83c011b4ca7127fde0367f88617123729d326b0d5aece897f"
+        ],
+        "79b0d6ac9646e53c060141b7b58ec75a13556f2b4ed7fe807e44b0b704d6f5e9"
+      ]
+    },
+    "atomic_swap": {
+      "full": [
+        1146,
+        1634
+      ],
+      "core": [
+        836,
+        1202
+      ],
+      "custom": [
+        310,
+        432
+      ],
+      "contractspecv0": [
+        278,
+        202
+      ],
+      "sha256": [
+        [
+          "ed8df1312997086cbf42c738d517d674cd79144a05f12694e5aa6c108d298121"
+        ],
+        "dea2e2d6a16be3ab4f4b096ac49baa02175ee93856ab424c4e2f0c1ebd4a24f1"
+      ]
+    },
+    "auth": {
+      "full": [
+        465,
+        932
+      ],
+      "core": [
+        295,
+        544
+      ],
+      "custom": [
+        170,
+        388
+      ],
+      "contractspecv0": [
+        138,
+        158
+      ],
+      "sha256": [
+        [
+          "21f5e4955067a0109ef3fba15272d84f601bf7a63daaef5e10ee4f367454d1a3"
+        ],
+        "55ead0aef5aae7f453322be2c8d91a096663bcff332dc379bf77892c4072fe3f"
+      ]
+    },
+    "bls_signature": {
+      "full": [
+        3381,
+        4406
+      ],
+      "core": [
+        779,
+        1606
+      ],
+      "custom": [
+        2602,
+        2800
+      ],
+      "contractspecv0": [
+        2570,
+        2570
+      ],
+      "sha256": [
+        [
+          "1b21682c86cdcdb04aa6c66bc05f7dc06d23413ede047ef036474224a466a767"
+        ],
+        "7495eff9e75c6241fa8c1aae6362a4a5206b8e457e4a4f55ce74e2a041e259b6"
+      ]
+    },
+    "cross_contract/contract_a": {
+      "full": [
+        202,
+        477
+      ],
+      "core": [
+        93,
+        170
+      ],
+      "custom": [
+        109,
+        307
+      ],
+      "contractspecv0": [
+        77,
+        77
+      ],
+      "sha256": [
+        [
+          "3d372a8477a5931775481acab5423816fc2bcebb76ae61037cd97123bd67f514"
+        ],
+        "8ce191c56e40ab5269dde8b00eea068e75f77d03284d7748fbfaf961d27746be"
+      ]
+    },
+    "cross_contract/contract_b": {
+      "full": [
+        273,
+        688
+      ],
+      "core": [
+        140,
+        357
+      ],
+      "custom": [
+        133,
+        331
+      ],
+      "contractspecv0": [
+        101,
+        101
+      ],
+      "sha256": [
+        [
+          "593d084f52c24cc7b7184dba50ebbf62e8a585e50a3643c9cf5eb08575933ca0"
+        ],
+        "c159b907a7ca9667036c8a340bf26aadf49b6c8a686c8a70b5ffb2a2363e13d6"
+      ]
+    },
+    "custom_types": {
+      "full": [
+        611,
+        1164
+      ],
+      "core": [
+        297,
+        652
+      ],
+      "custom": [
+        314,
+        512
+      ],
+      "contractspecv0": [
+        282,
+        282
+      ],
+      "sha256": [
+        [
+          "a8c4df161ea0b6b01188ba3bcdabe74b10a6f526d953a76a63a4596633bbca30"
+        ],
+        "416dd35a0126d7ec046ddae08f0cad3ae9b35d89684d14f957a4aedd80dbb361"
+      ]
+    },
+    "deep_contract_auth": {
+      "full": [
+        1032,
+        1740
+      ],
+      "core": [
+        641,
+        1248
+      ],
+      "custom": [
+        391,
+        492
+      ],
+      "contractspecv0": [
+        295,
+        262
+      ],
+      "sha256": [
+        [
+          "733293b93fbfa31683cd4adc7dcb4100e994939da2c2689d3245fc3a52f9f33a",
+          "9bfeb2315d4ecf9b10cc8e22f16dae80e1fd78b79b94a709f1bc8c42452befd5",
+          "e58453afd951a5df59c35e43716732ac2b87477c4e8b4b3715c9727696c48b8b"
+        ],
+        "45943c7a494e041a66b6c6eacc02eb6ed5606a5b3c1b8321758317cbf0084c31"
+      ]
+    },
+    "deployer/contract": {
+      "full": [
+        301,
+        593
+      ],
+      "core": [
+        164,
+        258
+      ],
+      "custom": [
+        137,
+        335
+      ],
+      "contractspecv0": [
+        105,
+        105
+      ],
+      "sha256": [
+        [
+          "7de8276998772c2b9315b6a81937f8e24088011277018614a4c61afa9e793d61"
+        ],
+        "9341733346826742cf137758860ad8d0e15b11791d766581ee55758976fbf3e2"
+      ]
+    },
+    "deployer/deployer": {
+      "full": [
+        661,
+        1043
+      ],
+      "core": [
+        267,
+        451
+      ],
+      "custom": [
+        394,
+        592
+      ],
+      "contractspecv0": [
+        362,
+        362
+      ],
+      "sha256": [
+        [
+          "9ec30da92d6910e394f0d1dfd9ff7d02874114a338d7927874525d03c6c1bf89"
+        ],
+        "fbf0d8e319c797d07eddb69874fec05a9ba3b2585f81997e424410add84debb6"
+      ]
+    },
+    "errors": {
+      "full": [
+        488,
+        748
+      ],
+      "core": [
+        206,
+        268
+      ],
+      "custom": [
+        282,
+        480
+      ],
+      "contractspecv0": [
+        250,
+        250
+      ],
+      "sha256": [
+        [
+          "2beeec087e56c24e2bcb446a1d018334a55340c14365d1b41d33b60142db347b"
+        ],
+        "18dd9241f3dc0a5ace4dda0f28c0895d8fc2cccd7324abfaef49be5286924b54"
+      ]
+    },
+    "eth_abi": {
+      "full": [
+        451,
+        7452
+      ],
+      "core": [
+        285,
+        7088
+      ],
+      "custom": [
+        166,
+        364
+      ],
+      "contractspecv0": [
+        134,
+        134
+      ],
+      "sha256": [
+        [
+          "803a3cfc6a8fd7c808bd98d499f7ffa24f67761654d2c67f2699f43cc952cc56"
+        ],
+        "72a81f7dfd31337392e3819fec9221e5f6f6b209449bcb877e449a80ff707c57"
+      ]
+    },
+    "events": {
+      "full": [
+        469,
+        916
+      ],
+      "core": [
+        223,
+        472
+      ],
+      "custom": [
+        246,
+        444
+      ],
+      "contractspecv0": [
+        214,
+        214
+      ],
+      "sha256": [
+        [
+          "09ff96bdcb7d7057df00927667ebe6e55adca59689e89628dc6bb78eeae11e5d"
+        ],
+        "06a396550d79efc2c100769d5d9762fd5cd8798adbf6b1b037ab6e7d240f6b74"
+      ]
+    },
+    "fuzzing": {
+      "full": [
+        2479,
+        3300
+      ],
+      "core": [
+        2041,
+        2664
+      ],
+      "custom": [
+        438,
+        636
+      ],
+      "contractspecv0": [
+        406,
+        406
+      ],
+      "sha256": [
+        [
+          "af0c17d3ee7a187ac0c83e54c51d4cafe04735df5b5aa8582a04f5613e73261c"
+        ],
+        "b8927ae6198f5c2120fa82fa10f7404bbd01a63ed5e59f8440f53e83b7a2e7d2"
+      ]
+    },
+    "groth16_verifier/contracts/bls12_381_verifier": {
+      "full": [
+        1630,
+        4935
+      ],
+      "core": [
+        1100,
+        4170
+      ],
+      "custom": [
+        530,
+        765
+      ],
+      "contractspecv0": [
+        498,
+        498
+      ],
+      "sha256": [
+        [
+          "5817c11d3ebd444e05544c04c75b300630f865c5c7418b6b6ec179723094e86f"
+        ],
+        "c73a1f386451a3c8f424aafeba53c69f72787830c76c720b36182a3a7606a75e"
+      ]
+    },
+    "groth16_verifier/contracts/bn254_verifier": {
+      "full": [
+        1580,
+        3830
+      ],
+      "core": [
+        1050,
+        3065
+      ],
+      "custom": [
+        530,
+        765
+      ],
+      "contractspecv0": [
+        498,
+        498
+      ],
+      "sha256": [
+        [
+          "b5a006c6b8055a5f5fa648d02e465bdb161c842ec4dfe204bc8d3c36e3c23693"
+        ],
+        "7ad409a43834df72386a94f0f82a2f0a198c1867d39fa668d412045bd5634df7"
+      ]
+    },
+    "hello_world": {
+      "full": [
+        229,
+        626
+      ],
+      "core": [
+        128,
+        327
+      ],
+      "custom": [
+        101,
+        299
+      ],
+      "contractspecv0": [
+        69,
+        69
+      ],
+      "sha256": [
+        [
+          "87e11a0ee51d07dea2f80a89310b966e75750323697453a395a47a654f4eba22"
+        ],
+        "af82652b3e30c3ad23aa497de3172210159b6061c9e00e66a96267a6e72f84af"
+      ]
+    },
+    "import_ark_bn254": {
+      "full": [
+        1122,
+        44911
+      ],
+      "core": [
+        928,
+        44519
+      ],
+      "custom": [
+        194,
+        392
+      ],
+      "contractspecv0": [
+        162,
+        162
+      ],
+      "sha256": [
+        [
+          "888884a34849a461b4c6ec3b1b6335ebd0d85837f5983820db767b43b2eb6c4f"
+        ],
+        "c2b7697645b13ffc6bdf2ac3e8774984e2a08fa2e5f9a03f9705fb0eaa982bea"
+      ]
+    },
+    "increment": {
+      "full": [
+        346,
+        613
+      ],
+      "core": [
+        197,
+        266
+      ],
+      "custom": [
+        149,
+        347
+      ],
+      "contractspecv0": [
+        117,
+        117
+      ],
+      "sha256": [
+        [
+          "f2ca33f68c58aa41cdf6b8f126eb5f6b104e3c20c3a76ea2e2f9333a7bc3ec12"
+        ],
+        "8b17e88d15c8c24115f4eb587aba0980013a5db18f8694d2948c574b8b6d49da"
+      ]
+    },
+    "increment_with_fuzz": {
+      "full": [
+        346,
+        613
+      ],
+      "core": [
+        197,
+        266
+      ],
+      "custom": [
+        149,
+        347
+      ],
+      "contractspecv0": [
+        117,
+        117
+      ],
+      "sha256": [
+        [
+          "f2ca33f68c58aa41cdf6b8f126eb5f6b104e3c20c3a76ea2e2f9333a7bc3ec12"
+        ],
+        "8b17e88d15c8c24115f4eb587aba0980013a5db18f8694d2948c574b8b6d49da"
+      ]
+    },
+    "increment_with_pause": {
+      "full": [
+        628,
+        921
+      ],
+      "core": [
+        354,
+        449
+      ],
+      "custom": [
+        274,
+        472
+      ],
+      "contractspecv0": [
+        242,
+        242
+      ],
+      "sha256": [
+        [
+          "bd929ea0486693309586a64c3744aee47685c24f28a7b71c8a74b18069d103a8"
+        ],
+        "989e6c249f4949ff8037e47a97f7527dee4cf4060a9500e11a76ed530fabee21"
+      ]
+    },
+    "liquidity_pool": {
+      "full": [
+        4954,
+        8862
+      ],
+      "core": [
+        4372,
+        8017
+      ],
+      "custom": [
+        582,
+        845
+      ],
+      "contractspecv0": [
+        550,
+        550
+      ],
+      "sha256": [
+        [
+          "ae1a12d42da9ab4ff42c679785acf6f7d9d575ce0ce2689932ca0075491c4f00"
+        ],
+        "5ad37a503bf6ca70c6b40883aac999d55ed62b25a243e8db5af3378349e88edf"
+      ]
+    },
+    "logging": {
+      "full": [
+        251,
+        432
+      ],
+      "core": [
+        154,
+        137
+      ],
+      "custom": [
+        97,
+        295
+      ],
+      "contractspecv0": [
+        65,
+        65
+      ],
+      "sha256": [
+        [
+          "7f634df44fdcc4bd4b19df2b8e14457dbf4501806b3d16bac090007e25122685"
+        ],
+        "f684cca6c05b2790ef403b8ad16d7e999e5c0af38416e5a2fdd2d56331b0ab4c"
+      ]
+    },
+    "merkle_distribution": {
+      "full": [
+        2023,
+        3668
+      ],
+      "core": [
+        893,
+        2340
+      ],
+      "custom": [
+        1130,
+        1328
+      ],
+      "contractspecv0": [
+        1098,
+        1098
+      ],
+      "sha256": [
+        [
+          "27a394725911550e44930867429e6055034543defda98e42ca98865368cbe983"
+        ],
+        "aa3ca9bf832cbe141ed22afad25546d471de4d2b0282d24d39f475d7bfb52f47"
+      ]
+    },
+    "mint-lock": {
+      "full": [
+        2966,
+        4565
+      ],
+      "core": [
+        1784,
+        3185
+      ],
+      "custom": [
+        1182,
+        1380
+      ],
+      "contractspecv0": [
+        1150,
+        1150
+      ],
+      "sha256": [
+        [
+          "dfea65ca228b189d334025877c55446bccd8395dd4948d41e12104effdde5e21"
+        ],
+        "2ea71ac3033244322ef1f64a3d73a66f47352bbd25296759a1981d190ebf5e11"
+      ]
+    },
+    "ml_dsa_account": {
+      "full": [
+        2821,
+        3455
+      ],
+      "core": [
+        315,
+        751
+      ],
+      "custom": [
+        2506,
+        2704
+      ],
+      "contractspecv0": [
+        2474,
+        2474
+      ],
+      "sha256": [
+        [
+          "8a4fb714439bcc24170c4054cfa95e6310adeb28bdbd18bf850ae1b7cae34207"
+        ],
+        "c6bba1e444e1cbdd51a92127d1d5c50f72825b5f316b9b5ddec4699249a63079"
+      ]
+    },
+    "modular_account": {
+      "full": [
+        3174,
+        3812
+      ],
+      "core": [
+        572,
+        1012
+      ],
+      "custom": [
+        2602,
+        2800
+      ],
+      "contractspecv0": [
+        2570,
+        2570
+      ],
+      "sha256": [
+        [
+          "95632f0e0f7730e709d7f85e26180b613172ba6d5125344773e92b6ab4440430"
+        ],
+        "9b3bb7db4df8f5aacf8eced6736a207eb83d326ad0feeee1b049de726ee6d5eb"
+      ]
+    },
+    "multisig_1_of_n_account/contract": {
+      "full": [
+        3148,
+        3798
+      ],
+      "core": [
+        478,
+        930
+      ],
+      "custom": [
+        2670,
+        2868
+      ],
+      "contractspecv0": [
+        2638,
+        2638
+      ],
+      "sha256": [
+        [
+          "cc2f011dcd5bce5d5247436b0d2c1674c4993ab2c88983bc8a28647bdc59940c"
+        ],
+        "ea3d28cb5455a1c0a8764833b1519a569f0e38d952694862851e126f2d42cf92"
+      ]
+    },
+    "other_custom_types": {
+      "full": [
+        4537,
+        10181
+      ],
+      "core": [
+        1383,
+        6829
+      ],
+      "custom": [
+        3154,
+        3352
+      ],
+      "contractspecv0": [
+        3122,
+        3122
+      ],
+      "sha256": [
+        [
+          "7b986303e75ede80f855adf074a1a99c8089ade0209f2fe3c735476b230f599a"
+        ],
+        "cd1578bdd5d00a9d8d09f5906cccb3c4d8c19bc2be86ac551eba3875b3c1da1c"
+      ]
+    },
+    "pause": {
+      "full": [
+        283,
+        593
+      ],
+      "core": [
+        158,
+        270
+      ],
+      "custom": [
+        125,
+        323
+      ],
+      "contractspecv0": [
+        93,
+        93
+      ],
+      "sha256": [
+        [
+          "f10e275721d097e28106999fb0b029a827b0c0fe5e66a66b15a2c73ae82b3bb9"
+        ],
+        "ddb2c5d91483657446ab33d4eb5b1f55abb88ae4e3a6415cf7fc4bde98e419f7"
+      ]
+    },
+    "privacy-pools/contract": {
+      "full": [
+        16996,
+        30217
+      ],
+      "core": [
+        12518,
+        25504
+      ],
+      "custom": [
+        4478,
+        4713
+      ],
+      "contractspecv0": [
+        4446,
+        4446
+      ],
+      "sha256": [
+        [
+          "fe82d070a0a7ebd461dde205fdd71e93ed52c1e2f15329442e7b6879d56bdb6f"
+        ],
+        "895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3"
+      ]
+    },
+    "simple_account": {
+      "full": [
+        2805,
+        3428
+      ],
+      "core": [
+        315,
+        740
+      ],
+      "custom": [
+        2490,
+        2688
+      ],
+      "contractspecv0": [
+        2458,
+        2458
+      ],
+      "sha256": [
+        [
+          "7e6bad546093add8b418c878ca7aca9df5a3571587608854ccf0bb2267b1d6b4"
+        ],
+        "3937da0d7be9f0a317ed134460cdee4e5747802cc07568d0c34efec975464f34"
+      ]
+    },
+    "single_offer": {
+      "full": [
+        2326,
+        4404
+      ],
+      "core": [
+        1680,
+        3560
+      ],
+      "custom": [
+        646,
+        844
+      ],
+      "contractspecv0": [
+        614,
+        614
+      ],
+      "sha256": [
+        [
+          "f5c94c09690b99c42a3b9b1385a96e374bd0e10c1913f7dd5c9ef0908f2497ae"
+        ],
+        "05529b6dcaa4374cac4cf5ac98e981ece0c6bf3bfb62b78896b0fde63d183e54"
+      ]
+    },
+    "timelock": {
+      "full": [
+        1720,
+        3005
+      ],
+      "core": [
+        1302,
+        2389
+      ],
+      "custom": [
+        418,
+        616
+      ],
+      "contractspecv0": [
+        386,
+        386
+      ],
+      "sha256": [
+        [
+          "bf472283b20fb76851ba83368e70bf8cced2e102a11d5f17002e30d9422d1721"
+        ],
+        "59ef9c5634b07d4fd6ef361957771b00c2469aacd0e1069fd889c309a6b4e4b0"
+      ]
+    },
+    "token": {
+      "full": [
+        4903,
+        6788
+      ],
+      "core": [
+        3373,
+        5060
+      ],
+      "custom": [
+        1530,
+        1728
+      ],
+      "contractspecv0": [
+        1498,
+        1498
+      ],
+      "sha256": [
+        [
+          "4db215d932e63cefdfb1e0607ae3e8cda25742a16c130524361336066db2b0fa"
+        ],
+        "d111cdc0c1a6e16278f8b97d58b5d00560d305420020b48ac8d27730c2e1575a"
+      ]
+    },
+    "ttl": {
+      "full": [
+        887,
+        1355
+      ],
+      "core": [
+        337,
+        607
+      ],
+      "custom": [
+        550,
+        748
+      ],
+      "contractspecv0": [
+        518,
+        518
+      ],
+      "sha256": [
+        [
+          "ff251cfca813d30eb87fb9e2f511985273307f41c10a9c62d4564e0405b2a7a6"
+        ],
+        "f4bd5c2e44c49392241e1cfa0397cbafe1c40630ca31a6a45e7d71758b0dabcc"
+      ]
+    },
+    "upgradeable_contract/new_contract": {
+      "full": [
+        746,
+        1446
+      ],
+      "core": [
+        476,
+        978
+      ],
+      "custom": [
+        270,
+        468
+      ],
+      "contractspecv0": [
+        238,
+        238
+      ],
+      "sha256": [
+        [
+          "f121d6cd00ae70879a28f31537bc0dfbe0350038d7d465e123016a985cbd822b"
+        ],
+        "201b8858b77b6befaec9230a37fe6811ecbe33094c3aeed9d6906c5521a01e63"
+      ]
+    },
+    "upgradeable_contract/old_contract": {
+      "full": [
+        484,
+        980
+      ],
+      "core": [
+        286,
+        584
+      ],
+      "custom": [
+        198,
+        396
+      ],
+      "contractspecv0": [
+        166,
+        166
+      ],
+      "sha256": [
+        [
+          "2a5955cbeee40941eda986d7c8036d8be5d283a0e0535053b13822647d1ceeb2"
+        ],
+        "e7085c29f51b466061c6a259ca50d3f730adbea1bdaaa133e1331a71a05a5325"
+      ]
+    },
+    "workspace/contract_a": {
+      "full": [
+        202,
+        477
+      ],
+      "core": [
+        93,
+        170
+      ],
+      "custom": [
+        109,
+        307
+      ],
+      "contractspecv0": [
+        77,
+        77
+      ],
+      "sha256": [
+        [
+          "3d372a8477a5931775481acab5423816fc2bcebb76ae61037cd97123bd67f514"
+        ],
+        "8ce191c56e40ab5269dde8b00eea068e75f77d03284d7748fbfaf961d27746be"
+      ]
+    },
+    "workspace/contract_b": {
+      "full": [
+        273,
+        688
+      ],
+      "core": [
+        140,
+        357
+      ],
+      "custom": [
+        133,
+        331
+      ],
+      "contractspecv0": [
+        101,
+        101
+      ],
+      "sha256": [
+        [
+          "593d084f52c24cc7b7184dba50ebbf62e8a585e50a3643c9cf5eb08575933ca0"
+        ],
+        "c159b907a7ca9667036c8a340bf26aadf49b6c8a686c8a70b5ffb2a2363e13d6"
+      ]
+    },
+    "examples/confidential/allowlist-policy": {
+      "full": [
+        14853,
+        17057
+      ],
+      "core": [
+        5099,
+        7068
+      ],
+      "custom": [
+        9754,
+        9989
+      ],
+      "contractspecv0": [
+        9722,
+        9722
+      ],
+      "sha256": [
+        [
+          "d48bb4b521304b905f01eed898cb8346d8e8e99dbed9884f58e0a5aeda22e926"
+        ],
+        "9ac60e26cd138ad2ce53adbdc7694ab79a3ecfde499919ace9ac9fc39564cf6c"
+      ]
+    },
+    "examples/confidential/auditor": {
+      "full": [
+        15478,
+        19440
+      ],
+      "core": [
+        5608,
+        9335
+      ],
+      "custom": [
+        9870,
+        10105
+      ],
+      "contractspecv0": [
+        9838,
+        9838
+      ],
+      "sha256": [
+        [
+          "1e88f94dd007923a840674aad669dab8ed5971e6d88d4e30368a26e9c3c0d907"
+        ],
+        "243c84069b658c006d0500b156e18baa7537fbd95cfbbd51486667dd675aa901"
+      ]
+    },
+    "examples/confidential/compliant-token": {
+      "full": [
+        49098,
+        65999
+      ],
+      "core": [
+        22851,
+        39517
+      ],
+      "custom": [
+        26247,
+        26482
+      ],
+      "contractspecv0": [
+        26215,
+        26215
+      ],
+      "sha256": [
+        [
+          "8f66010a66d587f76dde9e5130aa61706e88707179597ea569e59a3cc3476a91"
+        ],
+        "132e11c23c901d54adfe46182fc7567a7e14849e8f0ffb902ab7947a75f724c7"
+      ]
+    },
+    "examples/confidential/factory": {
+      "full": [
+        5482,
+        7092
+      ],
+      "core": [
+        1156,
+        2531
+      ],
+      "custom": [
+        4326,
+        4561
+      ],
+      "contractspecv0": [
+        4294,
+        4294
+      ],
+      "sha256": [
+        [
+          "96577363420c6ce077d66b8be4ab0c363c8f53ec5a477aaf47465ab63be84a50"
+        ],
+        "e9245a87e1072467dc119bc824ec4118d2c4cdc12dd545031031d19a1210c070"
+      ]
+    },
+    "examples/fee-forwarder-permissioned": {
+      "full": [
+        17187,
+        20728
+      ],
+      "core": [
+        6669,
+        9975
+      ],
+      "custom": [
+        10518,
+        10753
+      ],
+      "contractspecv0": [
+        10486,
+        10486
+      ],
+      "sha256": [
+        [
+          "88ca519d87e955939c9b259bdd8d8db64940083c5062f482076c52b32cd5673b"
+        ],
+        "21997de86c1f7372c60c36ce53bea78a0943f6f70474a1f3d275f50343a7bd5b"
+      ]
+    },
+    "examples/fee-forwarder-permissionless": {
+      "full": [
+        2617,
+        4428
+      ],
+      "core": [
+        1223,
+        2799
+      ],
+      "custom": [
+        1394,
+        1629
+      ],
+      "contractspecv0": [
+        1362,
+        1362
+      ],
+      "sha256": [
+        [
+          "c0b1b080161357114fe62a5a89acc1e8c8cad56cc87cfb8c7d646a1c3c3f7f9c"
+        ],
+        "2b98a4980a716aea113170157b8ff9406704e29cf809ece0fbe28ab69cdf4bbb"
+      ]
+    },
+    "examples/fungible-allowlist": {
+      "full": [
+        25958,
+        29162
+      ],
+      "core": [
+        8667,
+        11636
+      ],
+      "custom": [
+        17291,
+        17526
+      ],
+      "contractspecv0": [
+        17259,
+        17259
+      ],
+      "sha256": [
+        [
+          "b8f76d7ebb428927fc511d0433665f076086a8ec5f60f31288c36b72714bd903"
+        ],
+        "480aa4a547703f72f8199e2db901534242c962980a2defc38b14b0921905740f"
+      ]
+    },
+    "examples/fungible-blocklist": {
+      "full": [
+        25410,
+        28508
+      ],
+      "core": [
+        8255,
+        11118
+      ],
+      "custom": [
+        17155,
+        17390
+      ],
+      "contractspecv0": [
+        17123,
+        17123
+      ],
+      "sha256": [
+        [
+          "2f32b84b807bc74356970887ea332e4479c4227f020151e7d2fddd89b257e2e3"
+        ],
+        "ce0b9b43dd6eb5757ba6a149d1bc4dec9e3e329aea12521ed74e46edff9d07db"
+      ]
+    },
+    "examples/fungible-capped": {
+      "full": [
+        10288,
+        12008
+      ],
+      "core": [
+        3542,
+        5027
+      ],
+      "custom": [
+        6746,
+        6981
+      ],
+      "contractspecv0": [
+        6714,
+        6714
+      ],
+      "sha256": [
+        [
+          "b9d4c9ed30266feafd5cb811a6ce93dd02482c7be11d244a1a147506f31b4132"
+        ],
+        "8cca422615e11a8ce7c7edd2def2f7a7b183d61b1efe69a5ac21227c97c65bb5"
+      ]
+    },
+    "examples/fungible-governor/governor": {
+      "full": [
+        21962,
+        26159
+      ],
+      "core": [
+        6624,
+        10586
+      ],
+      "custom": [
+        15338,
+        15573
+      ],
+      "contractspecv0": [
+        15306,
+        15306
+      ],
+      "sha256": [
+        [
+          "ce7fbbc6bf84018d35b6682dc3328d1aa1d251b3222daa8bfb682d62345aa092"
+        ],
+        "992f199a6e243edf0cd9f82c5ec494cc6e5e838e1be2504169c4a7c82de0f32c"
+      ]
+    },
+    "examples/fungible-governor/token": {
+      "full": [
+        21982,
+        23623
+      ],
+      "core": [
+        8640,
+        10046
+      ],
+      "custom": [
+        13342,
+        13577
+      ],
+      "contractspecv0": [
+        13310,
+        13310
+      ],
+      "sha256": [
+        [
+          "56b7077eee2afd6ffc926e8146fdf9fdfb9288d99acea39300d361515fb29504"
+        ],
+        "31797e2a21f3513971872fc2c7135c7d478eca511b4a5757560463b34f371797"
+      ]
+    },
+    "examples/fungible-governor-timelock/governor": {
+      "full": [
+        21776,
+        27003
+      ],
+      "core": [
+        6650,
+        11642
+      ],
+      "custom": [
+        15126,
+        15361
+      ],
+      "contractspecv0": [
+        15094,
+        15094
+      ],
+      "sha256": [
+        [
+          "286e5cac0f1b0f4c18ba8a493ff5cec39050e1170d85fb58b453d0c13f329f07"
+        ],
+        "824ccb0a0f053f735f964c06f5545c9d32963cf5149fc1255df21385bfa5b5c2"
+      ]
+    },
+    "examples/fungible-governor-timelock/token": {
+      "full": [
+        21982,
+        23623
+      ],
+      "core": [
+        8640,
+        10046
+      ],
+      "custom": [
+        13342,
+        13577
+      ],
+      "contractspecv0": [
+        13310,
+        13310
+      ],
+      "sha256": [
+        [
+          "56b7077eee2afd6ffc926e8146fdf9fdfb9288d99acea39300d361515fb29504"
+        ],
+        "31797e2a21f3513971872fc2c7135c7d478eca511b4a5757560463b34f371797"
+      ]
+    },
+    "examples/fungible-merkle-airdrop": {
+      "full": [
+        2299,
+        4185
+      ],
+      "core": [
+        1141,
+        2792
+      ],
+      "custom": [
+        1158,
+        1393
+      ],
+      "contractspecv0": [
+        1126,
+        1126
+      ],
+      "sha256": [
+        [
+          "9dd157a59d52ae433313c8bf42474da07b75621f631b43060faa5da846888f6d"
+        ],
+        "b0fea059056cb73163e7492a36997d3bc042541541da81dc7ed66845bdc8ee55"
+      ]
+    },
+    "examples/fungible-pausable": {
+      "full": [
+        8729,
+        10940
+      ],
+      "core": [
+        4271,
+        6247
+      ],
+      "custom": [
+        4458,
+        4693
+      ],
+      "contractspecv0": [
+        4426,
+        4426
+      ],
+      "sha256": [
+        [
+          "627668b12fc5205ae46ae9ced33c1aeee40fa84f71cfbd540eaaa7b0af728669"
+        ],
+        "19b33d269d1d867661cccb57b78aedc71ac26ab3d8e2c7ed80ff9bc417360bed"
+      ]
+    },
+    "examples/fungible-vault": {
+      "full": [
+        26528,
+        34372
+      ],
+      "core": [
+        7517,
+        15126
+      ],
+      "custom": [
+        19011,
+        19246
+      ],
+      "contractspecv0": [
+        18979,
+        18979
+      ],
+      "sha256": [
+        [
+          "e863da98eff5d9b47593cc61ea0e0e2674cb3727591f292e56d96970b74345d0"
+        ],
+        "56235794405a8b454b1e4f2285f3dba53d6a43b5136d4450856df37e9750530c"
+      ]
+    },
+    "examples/fungible-votes": {
+      "full": [
+        23908,
+        25796
+      ],
+      "core": [
+        8886,
+        10539
+      ],
+      "custom": [
+        15022,
+        15257
+      ],
+      "contractspecv0": [
+        14990,
+        14990
+      ],
+      "sha256": [
+        [
+          "c85ea6b16f99de937e415e5c797726464a0370f015001e327dab5f446699a79c"
+        ],
+        "f3bcba5811775ba49ab665b1354152d58bd7265e99c39cfebcdf2490f08a6737"
+      ]
+    },
+    "examples/merkle-voting": {
+      "full": [
+        2802,
+        4577
+      ],
+      "core": [
+        1584,
+        3124
+      ],
+      "custom": [
+        1218,
+        1453
+      ],
+      "contractspecv0": [
+        1186,
+        1186
+      ],
+      "sha256": [
+        [
+          "9a8e37bf14267162274f2299e62fcbb32bf54e770d4e0adb922d3949e935b5e5"
+        ],
+        "16e505fb2dd762e22bddf8dd38fa3c20ebbe5d73ead970b00c1fedc89ab6235d"
+      ]
+    },
+    "examples/multisig-smart-account/account": {
+      "full": [
+        35626,
+        47601
+      ],
+      "core": [
+        13439,
+        25179
+      ],
+      "custom": [
+        22187,
+        22422
+      ],
+      "contractspecv0": [
+        22155,
+        22155
+      ],
+      "sha256": [
+        [
+          "2d722a0cb26f8068b9d0ad662599fba2cf8ee67131cefde6ec5ab67b01cd6568"
+        ],
+        "7fc5e8340f2e788f1d3c8935e18a34e9a92e03bc55aefd373877a6f71971b9e1"
+      ]
+    },
+    "examples/multisig-smart-account/ed25519-verifier": {
+      "full": [
+        1178,
+        1823
+      ],
+      "core": [
+        328,
+        738
+      ],
+      "custom": [
+        850,
+        1085
+      ],
+      "contractspecv0": [
+        818,
+        818
+      ],
+      "sha256": [
+        [
+          "12fcdbff2f302d56533ab14ddbc96273320374e0604b096afcae5d0ffd98c31d"
+        ],
+        "4b4c76ae7ed94bab38dfc9f3342d1b152801082374789f4983f1a4832203edde"
+      ]
+    },
+    "examples/multisig-smart-account/factory": {
+      "full": [
+        5873,
+        7159
+      ],
+      "core": [
+        1743,
+        2794
+      ],
+      "custom": [
+        4130,
+        4365
+      ],
+      "contractspecv0": [
+        4098,
+        4098
+      ],
+      "sha256": [
+        [
+          "02ce5635e76bf460373a384114ccc837efaad32c2d7d343ae7060bd9d0def172"
+        ],
+        "a5ecc9376e6b9c85f92e5190ceaf4337b45c54014b7687463f9e265e25d4d1c7"
+      ]
+    },
+    "examples/multisig-smart-account/spending-limit-policy": {
+      "full": [
+        13237,
+        16423
+      ],
+      "core": [
+        4703,
+        7654
+      ],
+      "custom": [
+        8534,
+        8769
+      ],
+      "contractspecv0": [
+        8502,
+        8502
+      ],
+      "sha256": [
+        [
+          "30d064bdbbd97ac7d18ca369d65d601da0d22089c954772f9f4505684a618543"
+        ],
+        "7ac7b7fb44ca804e2d33d44cbabaed3103bc7f5aac0cb6ffc0d443935699a51e"
+      ]
+    },
+    "examples/multisig-smart-account/threshold-policy": {
+      "full": [
+        8662,
+        13613
+      ],
+      "core": [
+        1356,
+        6072
+      ],
+      "custom": [
+        7306,
+        7541
+      ],
+      "contractspecv0": [
+        7274,
+        7274
+      ],
+      "sha256": [
+        [
+          "5af021afe446cb3131dba30be3280cfebed02c8072f5bc94e2d0d12677345456"
+        ],
+        "eca2601bf0beacf279456a00b542b30228f043bff3f8f0ae82b176ef13a86df5"
+      ]
+    },
+    "examples/multisig-smart-account/webauthn-verifier": {
+      "full": [
+        10453,
+        12290
+      ],
+      "core": [
+        8183,
+        9785
+      ],
+      "custom": [
+        2270,
+        2505
+      ],
+      "contractspecv0": [
+        2238,
+        2238
+      ],
+      "sha256": [
+        [
+          "5110ada680a44ce9d2d6e404bf07a69b7b4b0c80c7994c9a7081230aa2fe9110"
+        ],
+        "36d5e67ed9b19dd64e1d1e6f58ebd66d5b73742daa15b46f56354cc3551bd210"
+      ]
+    },
+    "examples/multisig-smart-account/weighted-threshold-policy": {
+      "full": [
+        10336,
+        16289
+      ],
+      "core": [
+        2718,
+        8436
+      ],
+      "custom": [
+        7618,
+        7853
+      ],
+      "contractspecv0": [
+        7586,
+        7586
+      ],
+      "sha256": [
+        [
+          "4dfb52f2065dbd6a4c7e6b9fcbbef08b237a71d37b66aa0457572708793a7310"
+        ],
+        "d89f507577887adea1adf472bafa7a34a876ecf491bb8b36a159233bd4a94190"
+      ]
+    },
+    "examples/nft-access-control": {
+      "full": [
+        24894,
+        28773
+      ],
+      "core": [
+        8179,
+        11823
+      ],
+      "custom": [
+        16715,
+        16950
+      ],
+      "contractspecv0": [
+        16683,
+        16683
+      ],
+      "sha256": [
+        [
+          "eaee3f05f31e0ae72def8620da7397dff28294effc6d0d2375ed43596f0c8ada"
+        ],
+        "07159d769eab1bd81482fbf5f0fd8252fd4651cd0238f9b2f8ab3b2cc69184bd"
+      ]
+    },
+    "examples/nft-consecutive": {
+      "full": [
+        10546,
+        12835
+      ],
+      "core": [
+        5720,
+        7774
+      ],
+      "custom": [
+        4826,
+        5061
+      ],
+      "contractspecv0": [
+        4794,
+        4794
+      ],
+      "sha256": [
+        [
+          "f05081db3bfeb2b9c309e9c448a8482667a04af976b11edf1b04e98bef6dd6cd"
+        ],
+        "16d79ad2ecb4f62b99f00ace033934bcf084d934757d1819b4c6602666efafa8"
+      ]
+    },
+    "examples/nft-enumerable": {
+      "full": [
+        15940,
+        18983
+      ],
+      "core": [
+        4982,
+        7790
+      ],
+      "custom": [
+        10958,
+        11193
+      ],
+      "contractspecv0": [
+        10926,
+        10926
+      ],
+      "sha256": [
+        [
+          "c790d7dce2dbaea7ebb8b2ee2311e79ed894e8a8fbb7cac37d13fdb841127854"
+        ],
+        "f4447920dc98c7506892bbf3dbd8fd6a9bdc62ccaae7729e91e652ed6eeef909"
+      ]
+    },
+    "examples/nft-royalties": {
+      "full": [
+        26714,
+        31580
+      ],
+      "core": [
+        9103,
+        13734
+      ],
+      "custom": [
+        17611,
+        17846
+      ],
+      "contractspecv0": [
+        17579,
+        17579
+      ],
+      "sha256": [
+        [
+          "49c7a04558597c58fc00db612402da2e322eee593ffc89bb7faac83bd0e86377"
+        ],
+        "20721652775792d45dbcc5b7f571ca2fa386129150b1c1c37f14893b5050fc2b"
+      ]
+    },
+    "examples/nft-sequential-minting": {
+      "full": [
+        13142,
+        15870
+      ],
+      "core": [
+        3692,
+        6185
+      ],
+      "custom": [
+        9450,
+        9685
+      ],
+      "contractspecv0": [
+        9418,
+        9418
+      ],
+      "sha256": [
+        [
+          "42933dec7b38f1ab3916b47214370f266423f5535ea541b77b05704b116bdffd"
+        ],
+        "c84c772ea9f7b69a5083082a02882930993f4300e90d783f041db8cd7dd7ebfb"
+      ]
+    },
+    "examples/ownable": {
+      "full": [
+        4518,
+        5715
+      ],
+      "core": [
+        1588,
+        2550
+      ],
+      "custom": [
+        2930,
+        3165
+      ],
+      "contractspecv0": [
+        2898,
+        2898
+      ],
+      "sha256": [
+        [
+          "d4ec1fd1bd8eb32dba86c5ce0273784c32eb44951b824061161a1f755327f45c"
+        ],
+        "13ccfbd2ceb61954683252fe6d4596ee82106bfec8aeb2e297865f3ec14f9002"
+      ]
+    },
+    "examples/pausable": {
+      "full": [
+        1475,
+        2619
+      ],
+      "core": [
+        721,
+        1630
+      ],
+      "custom": [
+        754,
+        989
+      ],
+      "contractspecv0": [
+        722,
+        722
+      ],
+      "sha256": [
+        [
+          "5c1ca10a57d123ad48d1c2c10b5e58e4da49d0958d201effd4ac37d0bb25d4b0"
+        ],
+        "586df2fd12933216af21aef287d859227f668c686c1bcf82a8c36a31cc542529"
+      ]
+    },
+    "examples/rwa/claim-issuer": {
+      "full": [
+        9063,
+        13439
+      ],
+      "core": [
+        4433,
+        8574
+      ],
+      "custom": [
+        4630,
+        4865
+      ],
+      "contractspecv0": [
+        4598,
+        4598
+      ],
+      "sha256": [
+        [
+          "a23df2e4ad3dadadb2af2e0030db099ffd6877dd41ac97749e8573366eaeecb3"
+        ],
+        "e43a0e93cac86f04dad1a60de0dc3c694f04fbde2a3d777cc0594d901c156c5e"
+      ]
+    },
+    "examples/rwa/claim-topics-and-issuers": {
+      "full": [
+        20164,
+        24042
+      ],
+      "core": [
+        7782,
+        11425
+      ],
+      "custom": [
+        12382,
+        12617
+      ],
+      "contractspecv0": [
+        12350,
+        12350
+      ],
+      "sha256": [
+        [
+          "952f37ef1c03cc92ff4ad852bcdef52788413f90cd1dbf9476249fed5b08cc80"
+        ],
+        "40893bf8f6220f74ffe16844886f5d0ba07e716f94ea11fad75625f3fee7c765"
+      ]
+    },
+    "examples/rwa/compliance": {
+      "full": [
+        24575,
+        30223
+      ],
+      "core": [
+        7644,
+        13057
+      ],
+      "custom": [
+        16931,
+        17166
+      ],
+      "contractspecv0": [
+        16899,
+        16899
+      ],
+      "sha256": [
+        [
+          "e8838e4b81914fe678f3e0eba97ff7b6c66da65500a27f80d5747da381447acf"
+        ],
+        "397f727a7618534d45efa78356662d02d2e708e53058b13e42ddae59f0341cbc"
+      ]
+    },
+    "examples/rwa/compliance-country-allow": {
+      "full": [
+        24134,
+        28228
+      ],
+      "core": [
+        8880,
+        12739
+      ],
+      "custom": [
+        15254,
+        15489
+      ],
+      "contractspecv0": [
+        15222,
+        15222
+      ],
+      "sha256": [
+        [
+          "c095c7a4eb4434d6b9e5d3d3a4ba53299c19eb7b163f7c3a2b9cd88dd4eb783b"
+        ],
+        "8cee4cc682531409f18463f12be147a58ea6ec1641619a346f27ae0a01913c35"
+      ]
+    },
+    "examples/rwa/compliance-country-restrict": {
+      "full": [
+        24202,
+        28296
+      ],
+      "core": [
+        8904,
+        12763
+      ],
+      "custom": [
+        15298,
+        15533
+      ],
+      "contractspecv0": [
+        15266,
+        15266
+      ],
+      "sha256": [
+        [
+          "d2254f597b0105cc010fc4df04b3549b6d011c4d70646f6b14dc407feb3f5a31"
+        ],
+        "4ccc195a61a75bebd7dbf9a52cb13f0f6226c0c6b27ff9d64011e57125ca2981"
+      ]
+    },
+    "examples/rwa/compliance-initial-lockup-period": {
+      "full": [
+        26870,
+        30248
+      ],
+      "core": [
+        10015,
+        13158
+      ],
+      "custom": [
+        16855,
+        17090
+      ],
+      "contractspecv0": [
+        16823,
+        16823
+      ],
+      "sha256": [
+        [
+          "f12e98773586aba1cfee19fc99e66b167f189ed506b380fd5d7ea44c13d6bcf7"
+        ],
+        "b585bbeb27b4394f39379e2e2a2618522ee7dc13dd55aab26e346529b2409fb5"
+      ]
+    },
+    "examples/rwa/compliance-max-balance": {
+      "full": [
+        24272,
+        27585
+      ],
+      "core": [
+        8398,
+        11476
+      ],
+      "custom": [
+        15874,
+        16109
+      ],
+      "contractspecv0": [
+        15842,
+        15842
+      ],
+      "sha256": [
+        [
+          "c91fb9c3a638a2181d7cf28fd9bad5c55a0f2aea6ffa0fc32fa3604eb6e6ad94"
+        ],
+        "f69048fde43ea63ba35095d8250a2a2daa390c8a6397d8b0966d78aa3dd8fe9c"
+      ]
+    },
+    "examples/rwa/compliance-supply-limit": {
+      "full": [
+        22413,
+        25561
+      ],
+      "core": [
+        6927,
+        9840
+      ],
+      "custom": [
+        15486,
+        15721
+      ],
+      "contractspecv0": [
+        15454,
+        15454
+      ],
+      "sha256": [
+        [
+          "be582ce863b2f7d4fdfb29e83b5af8aa26258c262e5dfd80fce50aa4b02d7717"
+        ],
+        "df4a6d3315e3907e33289f2dc45196179236229287e2e52ed6d9f9840f964a86"
+      ]
+    },
+    "examples/rwa/compliance-time-transfers-limits": {
+      "full": [
+        25278,
+        28582
+      ],
+      "core": [
+        8619,
+        11688
+      ],
+      "custom": [
+        16659,
+        16894
+      ],
+      "contractspecv0": [
+        16627,
+        16627
+      ],
+      "sha256": [
+        [
+          "145360d6e48f0618a8289fba8199c956749a1bd8c03b2750d1bc20627ea3844d"
+        ],
+        "94170e02ba20dd31370e9eb3464874e2d08eb5cae9f1df661772c1af520da8bf"
+      ]
+    },
+    "examples/rwa/compliance-transfer-allow": {
+      "full": [
+        21647,
+        24575
+      ],
+      "core": [
+        6565,
+        9258
+      ],
+      "custom": [
+        15082,
+        15317
+      ],
+      "contractspecv0": [
+        15050,
+        15050
+      ],
+      "sha256": [
+        [
+          "38f7c635bd0b042e11200c12200a8dd7b6370eccad32d96c6c46b5166bcc8174"
+        ],
+        "dc442a4cfb10d3194a508c62b8c5d76d140ba837d74417d91cb418ff64948b4d"
+      ]
+    },
+    "examples/rwa/identity": {
+      "full": [
+        7428,
+        10589
+      ],
+      "core": [
+        2858,
+        5784
+      ],
+      "custom": [
+        4570,
+        4805
+      ],
+      "contractspecv0": [
+        4538,
+        4538
+      ],
+      "sha256": [
+        [
+          "023e03803c13030441272228ad4dd11dfa95b6b7d515aed505ed84f66a7dc376"
+        ],
+        "7b584752c3f7e45bf203cbb48caf9bd5aa93ff21a55f53ed77ba7bc8574108bf"
+      ]
+    },
+    "examples/rwa/identity-registry": {
+      "full": [
+        13400,
+        18575
+      ],
+      "core": [
+        8386,
+        13326
+      ],
+      "custom": [
+        5014,
+        5249
+      ],
+      "contractspecv0": [
+        4982,
+        4982
+      ],
+      "sha256": [
+        [
+          "8dce65a8f39303c57775c091a5f396f6c222b96a8387c1545f766e02ce02ca3f"
+        ],
+        "519fc1f7f1dc66795915d488efc5a336529aefa85186f5dd0a42aa5ac023bf38"
+      ]
+    },
+    "examples/rwa/identity-verifier": {
+      "full": [
+        17455,
+        19621
+      ],
+      "core": [
+        6689,
+        8620
+      ],
+      "custom": [
+        10766,
+        11001
+      ],
+      "contractspecv0": [
+        10734,
+        10734
+      ],
+      "sha256": [
+        [
+          "e0c3161da4ccf9ee3344965bd850a712467a910c42d79da3900f4ff3a3906925"
+        ],
+        "fbe9555f047195322277a60da34e2ab0b517f544b56c6df5af7cca5c0a2a9c5f"
+      ]
+    },
+    "examples/rwa/token": {
+      "full": [
+        35529,
+        41575
+      ],
+      "core": [
+        13486,
+        19297
+      ],
+      "custom": [
+        22043,
+        22278
+      ],
+      "contractspecv0": [
+        22011,
+        22011
+      ],
+      "sha256": [
+        [
+          "f9acd37774e9dcc008c0f51a94e3f97d82b68cabe6326e1fba45702a0de44c33"
+        ],
+        "a0750dc60081917ce5bd8fce004a9c11cea109c89ce683ba77be2b9382f4a5de"
+      ]
+    },
+    "examples/sac-admin-generic": {
+      "full": [
+        7487,
+        10155
+      ],
+      "core": [
+        2929,
+        5362
+      ],
+      "custom": [
+        4558,
+        4793
+      ],
+      "contractspecv0": [
+        4526,
+        4526
+      ],
+      "sha256": [
+        [
+          "ea0f55138f8e31b6c5345e0090cf9d3935d52019307cb0e2c198a8db873c55e9"
+        ],
+        "9b0bb5db46eec12d8a36d30f498418bfd4b370ac41cc853469bc7d02fccc42eb"
+      ]
+    },
+    "examples/sac-admin-wrapper": {
+      "full": [
+        15630,
+        18005
+      ],
+      "core": [
+        5352,
+        7492
+      ],
+      "custom": [
+        10278,
+        10513
+      ],
+      "contractspecv0": [
+        10246,
+        10246
+      ],
+      "sha256": [
+        [
+          "f292c31830f38f1355cf70acdf57a4d3ec5dfa702bdd6d9f791f39c22884d31f"
+        ],
+        "86687fa584ee50ed4ea5f729651cac729e37bc1e6643ae11eb06c8cea759dedb"
+      ]
+    },
+    "examples/timelock-controller": {
+      "full": [
+        24298,
+        29162
+      ],
+      "core": [
+        7863,
+        12492
+      ],
+      "custom": [
+        16435,
+        16670
+      ],
+      "contractspecv0": [
+        16403,
+        16403
+      ],
+      "sha256": [
+        [
+          "f1ed1a932422c6a85ba26f53c86732d03d2938cb13965baabf9f3e7b17aa4b07"
+        ],
+        "d9cea47b89be53c311f1a9e941c456a8e0ef910b296fb0d51a56ff5ee8f7e747"
+      ]
+    },
+    "examples/upgradeable/lazy-v1": {
+      "full": [
+        13528,
+        15884
+      ],
+      "core": [
+        4850,
+        6971
+      ],
+      "custom": [
+        8678,
+        8913
+      ],
+      "contractspecv0": [
+        8646,
+        8646
+      ],
+      "sha256": [
+        [
+          "5f1a5a2ecd76a2f8bc6433d9453cf721e0fc765f2e2b4a22188bc5ea11c37695"
+        ],
+        "106ae6755d05e64a230e6fd5ce59d6052ae6f642daa0bed194936c55c759ebab"
+      ]
+    },
+    "examples/upgradeable/lazy-v2": {
+      "full": [
+        13500,
+        16409
+      ],
+      "core": [
+        4534,
+        7208
+      ],
+      "custom": [
+        8966,
+        9201
+      ],
+      "contractspecv0": [
+        8934,
+        8934
+      ],
+      "sha256": [
+        [
+          "3e59c6b8e2baec6bd46b89e5afed6218ed1d9bcc02996bafd2f78106f1ea2ba0"
+        ],
+        "c8b5598b514f5d505cbde298554aa7f81485281e998effe19d3d7faeccb91307"
+      ]
+    },
+    "examples/upgradeable/upgrader": {
+      "full": [
+        1079,
+        1819
+      ],
+      "core": [
+        605,
+        1110
+      ],
+      "custom": [
+        474,
+        709
+      ],
+      "contractspecv0": [
+        442,
+        442
+      ],
+      "sha256": [
+        [
+          "355e5b7c2deb65030d801ac4ff4599b45215659d6a5b71b86a606027b32a2106"
+        ],
+        "2d8ecc2b5d615ff53409428ff500295702629992ea1e9b8246f8bca967423d85"
+      ]
+    },
+    "examples/upgradeable/v1": {
+      "full": [
+        20315,
+        23425
+      ],
+      "core": [
+        8125,
+        11000
+      ],
+      "custom": [
+        12190,
+        12425
+      ],
+      "contractspecv0": [
+        12158,
+        12158
+      ],
+      "sha256": [
+        [
+          "8be498049782d268de8734744a8004a27194ef38f96ca0a35b3be2083a071b8f"
+        ],
+        "cf0b200c7e4bdef1e77285799a160cb92c6ddce2adc94f00085821975d7af7fc"
+      ]
+    },
+    "examples/upgradeable/v2": {
+      "full": [
+        24918,
+        28429
+      ],
+      "core": [
+        7823,
+        11099
+      ],
+      "custom": [
+        17095,
+        17330
+      ],
+      "contractspecv0": [
+        17063,
+        17063
+      ],
+      "sha256": [
+        [
+          "8a355909ab0be9ba2b48d6684a1c387aa687fe664ac3faad86381f32dbe98693"
+        ],
+        "c0e63b07ecd0afdbaac5e8e8f8e5b8fb2032a1ed2fdbaf84f81f0a31bf190781"
+      ]
+    },
+    "blend/backstop": {
+      "full": [
+        18166,
+        30772
+      ],
+      "core": [
+        16040,
+        26652
+      ],
+      "custom": [
+        2126,
+        4120
+      ],
+      "contractspecv0": [
+        2094,
+        3894
+      ],
+      "sha256": [
+        [
+          "43bd897079a5920eec49baca68d6d6077e5d2c88549777ce793bba7768f1f922"
+        ],
+        "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2"
+      ]
+    },
+    "blend/factory": {
+      "full": [
+        1725,
+        3230
+      ],
+      "core": [
+        1119,
+        2074
+      ],
+      "custom": [
+        606,
+        1156
+      ],
+      "contractspecv0": [
+        574,
+        930
+      ],
+      "sha256": [
+        [
+          "ffbe62fde2590aa758d81008573d422b543fef84e3de1d272c044e453d90565f"
+        ],
+        "31328050548831f63d2b72e37bcfd0bb7371b7907135755dbe09ed434d755ca9"
+      ]
+    },
+    "blend/pool": {
+      "full": [
+        46974,
+        57328
+      ],
+      "core": [
+        42312,
+        49600
+      ],
+      "custom": [
+        4662,
+        7728
+      ],
+      "contractspecv0": [
+        4630,
+        7502
+      ],
+      "sha256": [
+        [
+          "e38f5e21d5ef9d637980927e77e9d516e2da3592d52e5541391872aff06efbf6"
+        ],
+        "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e"
+      ]
+    }
+  },
   "lines": {
     "account": [
       55,
@@ -3433,6 +6207,7 @@
   "summary": {
     "modules": "25.4%",
     "lines": "62.3%",
-    "cpu": "19.8%"
+    "cpu": "19.8%",
+    "core": "40.5%"
   }
 }

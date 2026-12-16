@@ -3,7 +3,8 @@ import status from '../../../conformance/status.json';
 import { ms } from '../../../conformance/build_times.json';
 
 export const labels = {
-  modules: 'WASM bytes', rebuild: 'Warm rebuild (ms)', lines: 'Source lines', cpu: 'CPU instructions',
+  modules: 'Deployable WASM bytes', core: 'Core WASM bytes',
+  rebuild: 'Warm rebuild (ms)', lines: 'Source lines', cpu: 'CPU instructions',
   memory: 'Memory bytes', reads: 'Ledger reads', writes: 'Ledger writes',
 };
 export const names = {
@@ -30,7 +31,7 @@ export function rows(metric: Metric) {
   if (metric === 'rebuild') {
     return Object.entries(ms).map(([key, values]) => ({ name: names[key as Case], values }));
   }
-  if (metric === 'modules' || metric === 'lines') {
+  if (metric === 'modules' || metric === 'core' || metric === 'lines') {
     return Object.entries(status[metric]).map(([key, values]) => ({
       name: key.replace(/^examples\//, 'OZ / '),
       values,

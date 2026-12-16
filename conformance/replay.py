@@ -4,6 +4,7 @@ Keep upstream clients, fixtures and expected errors. Replace registrations and
 imports; check the one WASM-specific TTL assertion against both implementations.
 """
 import os
+from hashlib import sha256
 from pathlib import Path
 import re
 import shutil
@@ -16,6 +17,7 @@ from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
+from sizes import protocol_for
 from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, EXTRA_EXPORTS, artifact_stamp,
                       cache_matches, exports, extract_archive, tool_stamp)
 
@@ -273,13 +275,13 @@ def votes_tests(tree, crate):
         lib.write("\n#[cfg(test)] mod package_votes;\n")
 
 
-def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
+def production_pair(tree, case, name, symbol, cached_reference, build_env):
     crate = tree / case
     manifest = crate / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
     artifact = package + ".wasm"
     src = tree / f"soro/examples/{name}.soro"
-    protocol = "28" if name.startswith(("openzeppelin/", "groth16/", "privacy_pools")) else "30"
+    protocol = protocol_for(name)
     run(ROOT / "target/debug/soro", "build", src, "--protocol", protocol)
     binary = src.with_suffix(".wasm")
     bindings = {symbol: binary} if symbol else {}
@@ -318,7 +320,17 @@ def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
     b = reference.stat().st_size
     if a > b:
         raise SystemExit(f"{case}: Soro {a} > Rust {b}")
-    print(f"SIZE {case} {a} {b}", flush=True)
+    digests = [sha256(p.read_bytes()).hexdigest() for p in [*production, reference]]
+    print(f"SIZE {case} {a} {b}", *digests, flush=True)
+    return src, bindings, reference
+
+
+def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
+    src, bindings, reference = production_pair(tree, case, name, symbol, cached_reference, build_env)
+    crate = tree / case
+    manifest = crate / "Cargo.toml"
+    artifact = reference.name
+    binary = src.with_suffix(".wasm")
     # Private package tests expose individual helpers by name. Expand only
     # the disposable fixture source, after measuring the production binary.
     if case == "token":

@@ -1,5 +1,5 @@
 """Fail on any differential mismatch; publish paired metrics only after success."""
-from hashlib import sha256
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -10,6 +10,7 @@ import sys
 from upstream import ROOT as project, PINS, STELLAR_MODULES, source_tree, source_size, rust_sources
 from build_times import CASES, SNAPSHOT, check_pair, summarize
 from measurements import soro_sources, stellar_measurements
+from sizes import TABLE, build_tools, compile_module, measure, table_row
 
 src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
 os.chdir(project)
@@ -23,18 +24,54 @@ test.check_returncode()
 passed = {line.split()[1] for line in test.stdout.splitlines()
           if line.startswith("test ") and line.endswith(" ... ok")}
 modules = {Path(path).name for path in STELLAR_MODULES}
+if len(modules) != len(STELLAR_MODULES):
+    raise SystemExit("Duplicate Stellar module")
 examples = {}
 for line in Path("conformance/stellar-tests.txt").read_text().splitlines():
     if line.startswith(" "):
         continue
     case, file, _ = line.split("\t")
     if case in STELLAR_MODULES:
+        if Path(case).name in examples:
+            raise SystemExit(f"Duplicate Stellar case: {case}")
         examples[Path(case).name] = Path(file)
 scenarios = modules - {"contract", "contract_a", "new_contract"}  # Called by other contracts.
 if passed != scenarios:
     raise SystemExit(f"Unexpected or missing Stellar scenarios: {sorted(passed ^ scenarios)}")
 metrics = stellar_measurements(test.stdout)
-data = {"modules": {}, "lines": {}, "operations": {}, "examples": {}}
+hashes, uses = {}, Counter()
+for line in test.stdout.splitlines():
+    if line.startswith("ARTIFACT"):
+        tag, case, s, r = line.split()
+        if tag != "ARTIFACT" or hashes.setdefault(case, [s, r]) != [s, r]:
+            raise SystemExit(f"Unexpected Stellar artifact: {line}")
+        uses[case] += 1
+# The swap trace loads its entry and market separately; multiswap also loads that market.
+if uses != Counter([*modules, "atomic_swap", "atomic_swap"]) or examples.keys() != modules:
+    raise SystemExit("Unexpected Stellar artifact inventory")
+data = {"modules": {}, "core": {}, "artifacts": {}, "lines": {}, "operations": {}, "examples": {}}
+snapshot = json.loads(SNAPSHOT.read_text())
+timings = summarize(snapshot)
+build_tools()
+stale = []
+for case in sorted(modules):
+    path = project / "examples" / examples[case]
+    output = compile_module(path, project / "target/benchmarks" / f"{case}.wasm")
+    reference = project / "target/reference" / (case+".wasm")
+    row = measure(case, [output], reference, hashes[case])
+    data["artifacts"][case] = row
+    data["modules"][case] = row["full"]
+    data["core"][case] = row["core"]
+    s, r = row["full"]
+    if s > r:
+        raise SystemExit(f"{case}: {s} bytes exceeds optimized SDK reference {r}")
+    if case in CASES:
+        check_pair(case, output, reference)
+        if hashes[case] != snapshot["cases"][case]["sha256"]:
+            stale.append(case)
+if stale or snapshot["stellarRevision"] != PINS["stellar"][1]:
+    raise SystemExit(f"Stale Stellar build-time snapshot (changed binaries: {stale}). "
+                     "Run conformance/build_times.py, then rerun this report.")
 
 def ratio(x):
     return f"{100*x:.1f}%"
@@ -42,8 +79,6 @@ def ratio(x):
 def pair(a, b):
     return f"{a:,} / {b:,}"
 
-snapshot = json.loads(SNAPSHOT.read_text())
-timings = summarize(snapshot)
 report = [
     "# Differential measurements",
     "",
@@ -56,11 +91,11 @@ report = [
     "",
     "## Host metering",
     "",
-    "Each cell is **Soro / optimized Rust**. Bytes are module size, CPU is modeled instructions, "
+    "Each cell is **Soro / optimized Rust**. Bytes count the entry module, CPU is modeled instructions, "
     "memory is modeled bytes, reads combine memory and disk entries. `last` is the final call in the trace.",
     "",
-    "| Contract | Operation | Bytes | CPU | Memory | Reads | Writes |",
-    "|---|---|---:|---:|---:|---:|---:|",
+    "| Contract | Operation | Deployable bytes | Core bytes | CPU | Memory | Reads | Writes |",
+    "|---|---|---:|---:|---:|---:|---:|---:|",
 ]
 ratios = [[], [], []]
 seen = set()
@@ -69,15 +104,19 @@ for (case, op), langs in sorted(metrics.items()):
     data["operations"].setdefault(case, {})[op] = {
         key: [x, y] for key, x, y in zip(("cpu", "memory", "reads", "writes"), a[1:], b[1:], strict=True)
     }
-    report.append(f"| {case} | {op} | " + " | ".join(pair(x,y) for x,y in zip(a,b)) + " |")
+    if [a[0], b[0]] != data["modules"][case]:
+        raise SystemExit(f"{case}.{op}: metered WASM size differs")
+    cells = [(a[0], b[0]), data["core"][case], *zip(a[1:], b[1:])]
+    report.append(f"| {case} | {op} | " + " | ".join(pair(x,y) for x,y in cells) + " |")
     for i in range(3):
         if i or case not in seen:
             ratios[i].append(a[i]/b[i])
     seen.add(case)
 if seen != scenarios - {"account", "deployer", "old_contract"} or len(metrics) < 19:
     raise SystemExit("Incomplete Stellar measurements")
+ratios.append([s/r for s,r in (data["core"][case] for case in seen)])
 report += ["", "Median Soro/Rust: " + ", ".join(
-    f"{label} **{ratio(median(data))}**" for label,data in zip(["bytes per module","CPU per operation","memory per operation"],ratios)
+    f"{label} **{ratio(median(values))}**" for label,values in zip(["deployable bytes per module","CPU per operation","memory per operation","core bytes per module"],ratios)
 ) + ".", "", "## Source", "",
     "Nonblank, non-comment lines and approximate lexical tokens. Includes contract code and helpers, "
     "excludes separate tests. Counts are descriptive, not a language-independent tokenizer or a readability study.",
@@ -107,41 +146,26 @@ report += ["", "## All WASM artifacts", "",
     "One row per deployable module, including both members of caller/callee, deployer/child and upgrade pairs. "
     "Whole files, including custom sections. The Soro compiler uses no external optimizer; Rust uses the Stellar CLI optimizer. "
     "This inventory includes `auth`, which exposes an extra Soro getter and is excluded from the cross-suite size and source headlines.",
-    "", "| Artifact | Soro bytes | Rust bytes | Difference |", "|---|---:|---:|---:|"]
-sizes = []
-stale = []
-subprocess.run(["cargo", "build", "--locked", "--bin", "soro"], check=True)
-for case in sorted(modules):
-    path = project / "examples" / examples[case]
-    output = project / "target/benchmarks" / f"{case}.wasm"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["target/debug/soro", "build", path, "--out", output], check=True)
-    s = output.stat().st_size
-    reference = project / "target/reference" / (case+".wasm")
-    if case in CASES:
-        check_pair(case, output, reference)
-        hashes = [sha256(path.read_bytes()).hexdigest() for path in (output, reference)]
-        if hashes != snapshot["cases"][case]["sha256"]:
-            stale.append(case)
-    r = reference.stat().st_size
-    if s > r:
-        raise SystemExit(f"{case}: {s} bytes exceeds optimized SDK reference {r}")
-    sizes.append((s,r))
-    data["modules"][case] = [s, r]
-    report.append(f"| {case} | {s:,} | {r:,} | {100*(s/r-1):+.1f}% |")
-if stale or snapshot["stellarRevision"] != PINS["stellar"][1]:
-    raise SystemExit(f"Stale Stellar build-time snapshot (changed binaries: {stale}). "
-                     "Run conformance/build_times.py, then rerun this report.")
+    "See also the [cross-suite comparison](SIZES.md).", "", *TABLE]
+sizes = data["modules"].values()
+for case, row in data["artifacts"].items():
+    report.append(table_row(case, row))
 s,r = map(sum,zip(*sizes))
-report += ["",f"Soro is smaller in **{sum(a<b for a,b in sizes)} of {len(sizes)}** pairs. "
+report += ["",f"Deployable: Soro is smaller in **{sum(a<b for a,b in sizes)} of {len(sizes)}** pairs. "
     f"Median reduction **{ratio(median(1-a/b for a,b in sizes))}**. "
     f"Summing files: **{s:,} vs {r:,} bytes** ({ratio(1-s/r)} smaller)."]
+cores = data["core"].values()
+core_reduction = ratio(median(1-a/b for a,b in cores))
+cs,cr = map(sum,zip(*cores))
+report += ["", f"Core: Soro is smaller in **{sum(a<b for a,b in cores)} of {len(cores)}** pairs. "
+           f"Median reduction **{core_reduction}**. Totals: **{cs:,} vs {cr:,} bytes**."]
 Path("conformance/RESULTS.md").write_text("\n".join(report)+"\n")
 
 # The docs build is offline: include the exact Rust sources used for the five comparisons.
 data["revision"] = subprocess.check_output(["git", "-C", src, "rev-parse", "HEAD"], text=True).strip()
 data["summary"] = {
     "modules": ratio(median(1 - a/b for a,b in sizes)),
+    "core": core_reduction,
     "cpu": ratio(1 - median(ratios[1])),
     "lines": ratio(median(line_delta)),
 }
