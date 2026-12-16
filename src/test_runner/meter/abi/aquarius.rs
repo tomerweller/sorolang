@@ -58,7 +58,7 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
         let mut fields = line.split('\t');
         let case = fields.next().unwrap();
         let file = Path::new("examples").join(fields.next().unwrap());
-        let source = std::fs::read_to_string(file).unwrap();
+        let source = std::fs::read_to_string(&file).unwrap();
         let compile = |src| {
             let (schema, _) = syntax::parse_suite(src, root).unwrap();
             compile_contract(schema, 22).unwrap()
@@ -89,6 +89,20 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
             case,
             "aquarius_locker_feed" | "aquarius_provider" | "aquarius_provider_factory"
         ) {
+            let (suite, _) = suite_source(&file).unwrap();
+            let (contract, _) = syntax::parse_suite(&suite, root).unwrap();
+            let deploy = measure(
+                &program.wasm,
+                root,
+                22,
+                case,
+                &program.schema,
+                &contract.tests[0].checks,
+            )
+            .unwrap()
+            .remove(0);
+            assert_eq!(deploy.name, "__constructor");
+            assert_eq!(args, deploy.args, "{case} deployment input mismatch");
             assert!(probe(&program.wasm, &program.schema, root, 22, case, empty_setup).is_err());
         } else {
             assert!(args.is_empty());
