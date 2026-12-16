@@ -1091,6 +1091,27 @@ impl<'a> RuleBuilder<'a> {
         }
     }
 
+    fn storage_indices(&mut self, st: &Storage, keys: &[Term]) -> Option<Vec<u32>> {
+        if keys.len() != st.indices.len() {
+            return None;
+        }
+        keys.iter()
+            .zip(&st.indices)
+            .map(|(key, ty)| {
+                if let Term::Literal(lit) = key {
+                    // Encode the declared ledger key, not the mathematical
+                    // integer representation used by spec comparisons.
+                    let word = Self::encode_literal_val(lit, val_sort(ty)?)?;
+                    let local = self.local(ValType::I64);
+                    self.seq(&[I::I64Const(word), I::LocalSet(local)]);
+                    Some(local)
+                } else {
+                    self.eval_key_val(key)
+                }
+            })
+            .collect()
+    }
+
     fn eval_key_val(&mut self, key: &Term) -> Option<u32> {
         match key {
             Term::Param(name) => Some(self.param_vals.get(name)?.0),
@@ -1129,10 +1150,7 @@ impl<'a> RuleBuilder<'a> {
                 }
                 let st = self.contract.storage.get(name)?;
                 let sort = val_sort(&st.ty)?;
-                let key_locals = keys
-                    .iter()
-                    .map(|k| self.eval_key_val(k))
-                    .collect::<Option<Vec<_>>>()?;
+                let key_locals = self.storage_indices(st, keys)?;
                 let def_val = match default.as_deref() {
                     Some(Term::Literal(lit)) => Some(Self::encode_literal_val(lit, sort)?),
                     Some(_) => return None,
@@ -1215,10 +1233,7 @@ impl<'a> RuleBuilder<'a> {
                     self.decode_val_local(val, sort, true);
                     Some(sort)
                 } else {
-                    let key_locals = keys
-                        .iter()
-                        .map(|k| self.eval_key_val(k))
-                        .collect::<Option<Vec<_>>>()?;
+                    let key_locals = self.storage_indices(st, keys)?;
                     let def_val = match default.as_deref() {
                         Some(Term::Literal(lit)) => Some(Self::encode_literal_val(lit, sort)?),
                         Some(_) => return None,
@@ -1747,8 +1762,24 @@ fn storage_key_support(
     {
         return Err("storage key shape not supported in Certora rule");
     }
-    for k in keys {
-        term_support(c, k)?;
+    if keys.len() != st.indices.len() {
+        return Err("wrong number of storage indices");
+    }
+    for (k, ty) in keys.iter().zip(&st.indices) {
+        match k {
+            Term::Literal(lit) => {
+                let sort = val_sort(ty).ok_or("unsupported storage index type")?;
+                RuleBuilder::encode_literal_val(lit, sort)
+                    .ok_or("storage index literal cannot be encoded at the declared key type")?;
+            }
+            Term::Param(_)
+            | Term::Read {
+                old: true,
+                default: None,
+                ..
+            } => term_support(c, k)?,
+            _ => return Err("computed storage index is not supported in Certora rules"),
+        }
     }
     Ok(())
 }
@@ -3435,11 +3466,8 @@ fn build_invariant_init_rule(
     let mut reads = vec![];
     collect_reads(&renamed, &mut reads);
     for (field, keys) in reads {
-        let key_locals = keys
-            .iter()
-            .map(|k| rb.eval_key_val(k))
-            .collect::<Option<Vec<_>>>()?;
         let st = c.storage.get(&field)?;
+        let key_locals = rb.storage_indices(st, &keys)?;
         let key_val = rb.emit_storage_key(st, &key_locals)?;
         rb.seq(&[
             I::LocalGet(key_val),
