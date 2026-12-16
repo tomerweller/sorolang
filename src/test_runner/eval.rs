@@ -63,10 +63,24 @@ impl Test<'_> {
         let op = e.op.as_str();
         if op == helper::error
             && let [name] = e.args.as_slice()
-            && name.args.is_empty()
-            && let Some(code) = self.schema.errors.get(&name.op)
         {
-            return Ok(Error(ScError::Contract(*code)));
+            let id = match name.args.as_slice() {
+                [] => Some(name.op.clone()),
+                [base] if base.args.is_empty() && name.op.starts_with('.') => {
+                    Some(format!("{}{}", base.op, name.op))
+                }
+                _ => None,
+            };
+            if let Some(id) = id {
+                if let Some((_, code)) = self.schema.errors.resolve(&id)? {
+                    return Ok(Error(ScError::Contract(*code)));
+                }
+                if let Some((group, _)) = id.split_once('.')
+                    && (group == "Error" || self.schema.error_groups.contains_key(group))
+                {
+                    return Err(format!("unknown error `{id}`"));
+                }
+            }
         }
         if let Some(name) = op.strip_prefix('@') {
             if let Some(fields) = self.schema.records.get(name) {

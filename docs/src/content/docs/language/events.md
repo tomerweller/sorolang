@@ -46,7 +46,22 @@ stellar contract info interface --wasm examples/events/events.wasm --output json
 
 To document the error enum itself, put a `///` comment before `errors { Missing = 2, Paused = 1 }`. The block preserves the declared case order in the spec. A comment on a case documents that case.
 
-Use `errors AccessError { AccessDenied = 102, InvalidRequest = 103 }` to publish a separate error enum named `AccessError`. Unnamed blocks and individual `error` declarations belong to `Error`. Refer to the case directly, for example `check allowed else AccessDenied`. Two distinct `errors` blocks can publish the same case if both its name and number match. Each block preserves its own case order and comments.
+Use `errors AccessError { AccessDenied = 102, InvalidRequest = 103 }` to publish a separate error enum named `AccessError`. Unnamed blocks and individual `error` declarations belong to `Error`. Each block preserves its own case order and comments.
+
+Two named enums can use the same case name for different numbers. In that case, qualify the name in `check`, `require`, `fail`, policy guards and `env::error`. A short name such as `AccessDenied` works when it identifies one code, including when separate blocks publish the same name and number. The default `Error` enum cannot give a shared name a different number. Different case names cannot share a number.
+
+```soro
+contract Router {
+    errors RouterError { PoolNotFound = 301 }
+    errors PoolError { PoolNotFound = 404 }
+    pub fn route() { check false else RouterError.PoolNotFound }
+    pub fn get_pool() -> u32 { return fail PoolError.PoolNotFound }
+}
+test "missing pool" {
+    assert env::fails(route()) == env::error(301)
+    assert env::fails(get_pool()) == env::error(PoolError.PoolNotFound)
+}
+```
 
 ```soro example=errors/errors.soro
 ```

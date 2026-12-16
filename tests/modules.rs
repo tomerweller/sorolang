@@ -143,6 +143,87 @@ fn delegated_roles_survive_admin_renunciation_and_reindex_members() {
 }
 
 #[test]
+fn qualified_policy_errors_bind_host_and_lock_in_the_defining_scope() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("soro-error-scopes-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("child.soro"),
+        r#"contract Child {
+        errors Inner { Denied = 301 }
+        instance val: u32
+        pub fn checked() { check false else Denied }
+        pub fn required() -> u32 { return require val else Denied }
+        pub fn failed() -> u32 { return fail Denied }
+        pub fn guarded() {}
+    }"#,
+    )
+    .unwrap();
+    let src = r#"contract Parent {
+        module child = "./child"()
+        errors Outer { Denied = 404 }
+        view fn allowed() -> bool { return false }
+        policy child {
+            always: checked, required, failed
+            when allowed() else Outer.Denied: guarded
+        }
+        export checked, required, failed, guarded from child
+    }
+    test "defining scope" {
+        assert env::fails(checked()) == env::error(301)
+        assert env::fails(required()) == env::error(301)
+        assert env::fails(failed()) == env::error(301)
+        assert env::fails(guarded()) == env::error(404)
+    }"#;
+    let main = root.join("main.soro");
+    fs::write(&main, src).unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    let lock = |source: &str| {
+        soro::Source::new(source, &root)
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    let original = lock(src);
+    assert!(original.contains("else Outer.Denied"));
+    assert_ne!(original, lock(&src.replacen("404", "405", 1)));
+    let child = root.join("child.soro");
+    let inner = fs::read_to_string(&child).unwrap();
+    fs::write(&child, inner.replace("301", "302")).unwrap();
+    assert_eq!(
+        original,
+        lock(src),
+        "unselected error must not bind the policy"
+    );
+    let ambiguous = src.replace("else Outer.Denied", "else Denied");
+    assert!(
+        soro::Source::new(&ambiguous, &root)
+            .compile(30)
+            .unwrap_err()
+            .contains("ambiguous error")
+    );
+    // An initially unambiguous policy must retain its code and lock binding
+    // when an outer module introduces another Denied case.
+    fs::write(&child, inner.replace("Denied", "Other")).unwrap();
+    fs::write(&main, &ambiguous).unwrap();
+    let wrapper = r#"contract Wrapper {
+        module m = "./main"()
+        errors WrapperError { Denied = 500 }
+        policy m { always: checked, required, failed, guarded }
+        export guarded from m
+    }
+    test "nested policy" { assert env::fails(guarded()) == env::error(404) }"#;
+    let path = root.join("wrapper.soro");
+    fs::write(&path, wrapper).unwrap();
+    assert_eq!(soro::run_test_file(&path).unwrap(), 1);
+    let nested = lock(wrapper);
+    assert!(nested.contains("else Outer.Denied"));
+    fs::write(&main, ambiguous.replacen("404", "405", 1)).unwrap();
+    assert_ne!(nested, lock(wrapper));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn reject_specialization() {
     assert!(soro::compile("contract C { fn f<T: Ordered>(a: T) -> T { return a } }").is_err());
 }
