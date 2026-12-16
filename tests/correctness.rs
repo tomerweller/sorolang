@@ -577,11 +577,12 @@ fn token_model() {
 #[ignore = "requires pinned auth.wasm"]
 fn stateful() {
     let modules = [
+        soro::compile(include_str!("../examples/auth/auth.soro")).unwrap(),
         soro::compile(include_str!("../examples/tallies/tallies.soro")).unwrap(),
         std::fs::read("target/reference/auth.wasm").unwrap(),
     ];
     parallel(100_000, |seed| {
-        let pair = modules.each_ref().map(|m| {
+        let hosts = modules.each_ref().map(|m| {
             let e = env();
             e.host().enable_debug().unwrap();
             e.mock_all_auths();
@@ -600,10 +601,11 @@ fn stateful() {
         .into_iter()
         .enumerate()
         {
-            let [s, r] = pair
+            let [s, tallies, r] = hosts
                 .each_ref()
                 .map(|(e, id, users)| trace(e, id, "increment", (&users[index], n).into_val(e)));
-            assert_eq!(s, r, "seed {seed} step {step}");
+            assert_eq!(s, r, "auth seed {seed} step {step}");
+            assert_eq!(tallies, r, "Tallies seed {seed} step {step}");
             assert!(!s.events.is_empty() && !s.auth.is_empty());
             if let Some(next) = model[index].checked_add(n) {
                 assert_eq!(s.result, Ok(ScVal::U32(next)));
