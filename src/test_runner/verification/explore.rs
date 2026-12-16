@@ -119,6 +119,9 @@ impl Sequence {
             for (i, (a, b)) in calls.iter().zip(&trace).enumerate() {
                 if a.success != b.success
                     || a.outcome != b.outcome
+                    || a.before != b.before
+                    || a.before_code != b.before_code
+                    || a.code != b.code
                     || a.storage != b.storage
                     || a.auth != b.auth
                     || a.events != b.events

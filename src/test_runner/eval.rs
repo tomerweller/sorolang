@@ -413,6 +413,7 @@ impl Test<'_> {
             (helper::reset, []) => {
                 self.verify_mocks()?;
                 self.h = fresh()?;
+                self.root_hash = None;
                 self.current = default_contract_id(&self.h)?;
                 self.deployed = false;
                 self.events.clear();
@@ -606,7 +607,8 @@ impl Test<'_> {
                     }
                     return Ok(result);
                 }
-                match self.install(id, &wasm, rest)?.1 {
+                let code = self.upload(&wasm)?;
+                match self.install(id, code, rest)? {
                     Err(e) if catch => {
                         ScVal::try_from_val(&self.h, &Val::from(e.error)).map_err(err)
                     }

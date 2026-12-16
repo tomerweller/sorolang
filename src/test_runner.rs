@@ -226,6 +226,7 @@ struct Test<'a> {
     protocol: u32,
     root: &'a Path,
     wasm: &'a [u8],
+    root_hash: Option<Hash>,
     schema: &'a syntax::Contract,
     vars: BTreeMap<String, ScVal>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
@@ -267,6 +268,7 @@ impl<'a> Test<'a> {
             protocol,
             root,
             wasm,
+            root_hash: None,
             schema,
             current,
             vars: BTreeMap::new(),
@@ -284,12 +286,7 @@ impl<'a> Test<'a> {
             .map_err(err)?
             .is_some())
     }
-    fn install(
-        &mut self,
-        id: &ContractId,
-        wasm: &[u8],
-        args: &[ScVal],
-    ) -> Result<(Hash, std::result::Result<(), HostError>)> {
+    fn upload(&self, wasm: &[u8]) -> Result<Hash> {
         let h = &self.h;
         let hash = h
             .upload_wasm(h.bytes_new_from_slice(wasm).map_err(err)?)
@@ -297,7 +294,15 @@ impl<'a> Test<'a> {
         let mut bytes = [0; 32];
         h.bytes_copy_to_slice(hash, 0.into(), &mut bytes)
             .map_err(err)?;
-        let code = Hash(bytes);
+        Ok(Hash(bytes))
+    }
+    fn install(
+        &mut self,
+        id: &ContractId,
+        code: Hash,
+        args: &[ScVal],
+    ) -> Result<std::result::Result<(), HostError>> {
+        let h = &self.h;
         if *id == default_contract_id(h)? {
             // Deploy the default target through the real CreateContractV2 host
             // function using the transaction source account so pre-22 and
@@ -305,7 +310,7 @@ impl<'a> Test<'a> {
             // synthetic nonce entry in contract storage.
             let create = HostFunction::CreateContractV2(CreateContractArgsV2 {
                 contract_id_preimage: default_preimage(),
-                executable: ContractExecutable::Wasm(code.clone()),
+                executable: ContractExecutable::Wasm(code),
                 constructor_args: args.to_vec().try_into().map_err(err)?,
             });
             h.set_source_account(default_deployer()).map_err(err)?;
@@ -334,7 +339,7 @@ impl<'a> Test<'a> {
                 }
                 Err(e) => Err(e),
             };
-            return Ok((code, result));
+            return Ok(result);
         }
         let key = instance_key(id);
         let entry = LedgerEntry {
@@ -346,7 +351,7 @@ impl<'a> Test<'a> {
                 key: ScVal::LedgerKeyContractInstance,
                 durability: ContractDataDurability::Persistent,
                 val: ScVal::ContractInstance(ScContractInstance {
-                    executable: ContractExecutable::Wasm(code.clone()),
+                    executable: ContractExecutable::Wasm(code),
                     storage: None,
                 }),
             }),
@@ -376,7 +381,7 @@ impl<'a> Test<'a> {
             h.setup_storage_entry(key, old, soroban_env_host::storage::AccessType::ReadWrite)
                 .map_err(err)?;
         }
-        Ok((code, result))
+        Ok(result)
     }
     fn dependency(&self, name: &str) -> Result<Vec<u8>> {
         let path = self.root.join(name);
@@ -396,7 +401,8 @@ impl<'a> Test<'a> {
     #[cfg(test)]
     fn deploy_dependency(&mut self, id: &ContractId, name: &str, args: &[ScVal]) -> Result<()> {
         let wasm = self.dependency(name)?;
-        self.install(id, &wasm, args)?.1.map_err(err)
+        let code = self.upload(&wasm)?;
+        self.install(id, code, args)?.map_err(err)
     }
     fn invoke(
         &mut self,
@@ -405,16 +411,25 @@ impl<'a> Test<'a> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<ScVal> {
+        // Upload is setup, outside the constructor's rollback boundary.
+        let uploaded = (name == "__constructor")
+            .then(|| self.upload(self.wasm))
+            .transpose()?;
+        if let Some(hash) = &uploaded {
+            self.root_hash = Some(hash.clone());
+        }
         // Paired SDK benchmarks measure the selected target only. Verification
         // tracks every explicit call and filters by the installed code hash.
         let before = if !self.paired_meter || id == &self.current {
-            Some(meter::snapshot(&self.h, id)?)
+            Some(meter::snapshot(&self.h, id, self.root_hash.as_ref())?)
         } else {
             None
         };
-        let (deployed_code, result) = if name == "__constructor" {
-            let (code, res) = self.install(id, self.wasm, args)?;
-            (Some(code), res.map(|_| Val::VOID.into()))
+        let (deployed_code, result) = if let Some(code) = uploaded {
+            let res = self
+                .install(id, code.clone(), args)?
+                .map(|_| Val::VOID.into());
+            (Some(code), res)
         } else {
             let h = &self.h;
             let target = object(h, id)?;
@@ -458,9 +473,16 @@ impl<'a> Test<'a> {
             } else {
                 self.resources.as_ref().ok_or("missing meter")?.instructions
             };
-            let after = meter::snapshot(h, id)?;
+            let after = meter::snapshot(h, id, self.root_hash.as_ref())?;
+            let initial = if name == "__constructor" {
+                self.root_hash.as_ref()
+            } else {
+                prior.implementation.as_ref()
+            };
             if result.is_err()
-                && (prior.storage != after.storage || prior.implementation != after.implementation)
+                && (prior.storage != after.storage
+                    || prior.implementation != after.implementation
+                    || prior.code != after.code)
             {
                 return Err(format!("{name}: failed invocation changed storage"));
             }
@@ -470,10 +492,11 @@ impl<'a> Test<'a> {
                 id: id.clone(),
                 success: result.is_ok(),
                 before: prior.storage,
+                before_code: prior.code,
+                code: after.code,
                 ledger: h.get_ledger_sequence().map_err(err)?.into(),
                 memory: self.resources.as_ref().map_or(0, |r| r.mem_bytes),
-                upgrade: if name != "__constructor" && prior.implementation != after.implementation
-                {
+                upgrade: if result.is_ok() && initial != after.implementation.as_ref() {
                     Some(after.implementation.ok_or("missing upgraded code")?)
                 } else {
                     None

@@ -69,8 +69,10 @@ invocation trees and contract data after each target call, including constructor
 Snapshots include child contracts, storage keys, durability, values and live-until
 ledgers. They omit expired temporary entries and normalize the target's WASM
 hash; upgrade destinations are checked separately. A failed call must leave
-contract data unchanged on each host. Code entries and diagnostic logs are
-outside the snapshot. CPU comparisons exclude constructors and identical
+contract data and code TTLs unchanged on each host. Code snapshots compare
+hashes and live-until ledgers, normalizing only the original program hash;
+upload is setup before the constructor snapshot. Diagnostic logs are outside
+the snapshot. Default CPU comparisons exclude constructors and identical
 fixture binaries. Test-only profiles are excluded from the paired run.
 Dependencies and mocks are held fixed. Optimized Rust omits debug logging,
 so the paired run skips the log assertion. The token's test-only accessor
