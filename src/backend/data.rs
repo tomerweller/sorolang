@@ -285,29 +285,23 @@ impl Lower<'_> {
         ]);
     }
     pub(super) fn diagnostic(&mut self, text: &str, value: Option<&Expr>) -> Result<()> {
-        // Never intern the writable argument slot as part of the message.
-        self.literal_args(text);
         if let Some(arg) = value {
+            // Only the address is live during evaluation. Nested calls can
+            // reuse scratch until we store the final value for the host.
+            *self.scratch = (*self.scratch).max(8);
+            self.ops.push(Op::Scratch(0));
             self.expr(arg)?;
-            let v = self.slot();
-            self.push(I::LocalSet(v));
-            let pos = self.literals.len().next_multiple_of(8);
-            self.literals.resize(pos + 8, 0xff);
-            self.seq([
-                I::I32Const(pos as i32),
-                I::LocalGet(v),
-                I::I64Store(MemArg {
-                    offset: 0,
-                    align: 3,
-                    target: MemArgTarget::Memory(0),
-                    ordering: None,
-                }),
-            ]);
-            self.seq([
-                I::I64Const(((pos as i64) << 32) | 4),
-                I::I64Const((1 << 32) | 4),
-            ]);
+            self.push(I::I64Store(MemArg {
+                offset: 0,
+                align: 3,
+                target: MemArgTarget::Memory(0),
+                ordering: None,
+            }));
+            self.literal_args(text);
+            self.ops.push(Op::ScratchVal(0));
+            self.push(I::I64Const((1 << 32) | 4));
         } else {
+            self.literal_args(text);
             self.seq([I::I64Const(4), I::I64Const(4)]);
         }
         self.host("log_from_linear_memory");

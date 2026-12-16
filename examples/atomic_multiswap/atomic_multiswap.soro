@@ -16,13 +16,11 @@ contract Matcher {
     }
     fn attempt(scan: Scan, bid: SwapSpec, index: u32) -> Scan {
         let ask = scan.ask
-        return if scan.filled || ask.amount < bid.min_recv || ask.min_recv > bid.amount {
-            scan
-        } else { execute(scan, bid, index) }
-    }
-    fn execute(scan: Scan, bid: SwapSpec, index: u32) -> Scan {
+        if scan.filled { return scan }
+        if ask.amount < bid.min_recv { return scan }
+        if ask.min_recv > bid.amount { return scan }
+
         let book = scan.book
-        let ask = scan.ask
         let ok = match try call Market(book.market).swap(ask.address, bid.address, book.x, book.y,
             ask.amount, ask.min_recv, bid.amount, bid.min_recv) {
             Ok => true,
