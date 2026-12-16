@@ -28,6 +28,45 @@ impl Lower<'_> {
             ]);
         }
     }
+    pub(super) fn unpack(&mut self, fields: &[(String, String)]) {
+        let mut sorted = fields.iter().collect::<Vec<_>>();
+        sorted.sort();
+        let mut keys = Vec::new();
+        for (name, _) in &sorted {
+            let offset = self
+                .literals
+                .windows(name.len())
+                .position(|v| v == name.as_bytes())
+                .unwrap_or_else(|| {
+                    let pos = self.literals.len();
+                    self.literals.extend_from_slice(name.as_bytes());
+                    pos
+                });
+            keys.extend_from_slice(&(offset as u32).to_le_bytes());
+            keys.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        }
+        let symbols = self.literals.len();
+        self.literals.extend(keys);
+        *self.scratch = (*self.scratch).max(fields.len() * 8);
+        self.push(I::LocalGet(0));
+        self.push(I::I64Const(((symbols as i64) << 32) | 4));
+        self.ops.push(Op::ScratchVal(0));
+        self.push(I::I64Const(((fields.len() as i64) << 32) | 4));
+        self.host("sparse_map_unpack_to_linear_memory");
+        for (i, (_, ty)) in sorted.iter().enumerate() {
+            self.scratch_field(i);
+            self.validate(ty);
+        }
+    }
+    pub(super) fn scratch_field(&mut self, i: usize) {
+        self.ops.push(Op::Scratch(i * 8));
+        self.push(I::I64Load(MemArg {
+            offset: 0,
+            align: 3,
+            target: MemArgTarget::Memory(0),
+            ordering: None,
+        }));
+    }
     // Build large records in one host call instead of copying a growing
     // immutable map for every field.
     pub(super) fn record(&mut self, name: &str, fields: &[(String, String)]) {

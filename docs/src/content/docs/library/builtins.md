@@ -67,6 +67,7 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 | `decode::<T>(Val) → T` | Check the host representation of `T`. Container elements are checked on access. |
 | `decode::<Map<Symbol,Val>>(Val) → Map<Symbol,Val>` | Decode a field map for inspection |
 | `decode::<Vec<Val>>(Val) → Vec<Val>` | Decode a raw vector |
+| `unpack(Record)` | Unpack and validate every field of a contract record map via `sparse_map_unpack_to_linear_memory` (protocol 28+) |
 
 A failed type check during decoding traps. Nested shapes are not exhaustively validated. Check raw values before decoding where a predicate exists.
 

@@ -78,3 +78,61 @@ test "atomic_multiswap::test::test_multi_swap_with_duplicate_account" {
     assert env::invoke_at(token_2, 'balance', env::address(1)) == 290i128
     assert env::invoke_at(token_2, 'balance', env::address(2)) == 1i128
 }
+
+test "local::order_validation" {
+    env::mock_auth()
+    env::target(env::address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    let x = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let y = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    assert env::invoke_at(x, 'set_admin', env::address(3)) == unit
+    assert env::invoke_at(y, 'set_admin', env::address(3)) == unit
+    let a = env::address(1)
+    let b = env::address(2)
+    assert env::invoke_at(x, 'mint', a, 300i128) == unit
+    assert env::invoke_at(y, 'mint', b, 300i128) == unit
+    assert env::init() == unit
+    let market = env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4")
+    assert env::deploy(market, "../swap/swap.soro") == unit
+    let ask = env::map('address', a, 'amount', 100i128, 'min_recv', 100i128)
+    let bid = env::map('address', b, 'amount', 100i128, 'min_recv', 100i128)
+    let missing = env::map('amount', 100i128, 'min_recv', 100i128)
+    let bad = env::map('address', 2, 'amount', 100i128, 'min_recv', 101i128)
+    let bad_amount = env::map('address', b, 'amount', 100, 'min_recv', 101i128)
+    let bad_min = env::map('address', a, 'amount', 100i128, 'min_recv', 100)
+    let miss = env::map('address', b, 'amount', 99i128, 'min_recv', 101i128)
+    let unfunded = env::map('address', env::address(4), 'amount', 100i128, 'min_recv', 100i128)
+    let extra = env::map('address', b, 'amount', 100i128, 'min_recv', 100i128, 'extra', 1)
+    let bad_key = env::map(1, 2, 'address', b, 'amount', 100i128, 'min_recv', 100i128)
+    let invalid = env::xdr("000000020000000100000006")
+    let unexpected = env::xdr("000000020000000800000008")
+
+    // The SDK decodes an ask before fetching any bids, and a whole bid before comparing prices.
+    assert multi_swap(market, x, y, env::vec(), env::vec(bad)) == unit
+    assert env::fails(multi_swap(market, x, y, env::vec(bad), env::vec())) == invalid
+    assert env::fails(multi_swap(market, x, y, env::vec(3), env::vec())) == invalid
+    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(missing))) == invalid
+    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(bad))) == invalid
+    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(bad_amount))) == invalid
+    assert env::fails(multi_swap(market, x, y, env::vec(bad_min), env::vec(miss))) == invalid
+    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(bad_key))) == unexpected
+    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(miss, 3))) == invalid
+
+    // Removing the first bid exposes the next one. A late decode failure rolls back the fill.
+    assert env::fails(multi_swap(market, x, y, env::vec(ask, ask), env::vec(bid, bad))) == invalid
+    assert env::fails(multi_swap(market, x, y, env::vec(ask, ask), env::vec(miss, bid, bad))) == invalid
+    assert env::fails(multi_swap(market, x, y, env::vec(ask, bad), env::vec(bid))) == invalid
+    assert env::invoke_at(x, 'balance', a) == 300i128
+    assert env::invoke_at(y, 'balance', b) == 300i128
+
+    // An extra field is harmless. Even a non-map following the fill must stay unread.
+    assert multi_swap(market, x, y, env::vec(ask), env::vec(miss, extra, 3)) == unit
+    assert env::invoke_at(x, 'balance', b) == 100i128
+    assert env::invoke_at(y, 'balance', a) == 100i128
+
+    // Subsequent asks re-scan unmatched and unfunded prefixes and shift removed fills.
+    assert multi_swap(market, x, y, env::vec(ask, ask), env::vec(miss, unfunded, bid, extra, 3)) == unit
+    assert env::invoke_at(x, 'balance', a) == 0i128
+    assert env::invoke_at(x, 'balance', b) == 300i128
+    assert env::invoke_at(y, 'balance', a) == 300i128
+    assert env::invoke_at(y, 'balance', b) == 0i128
+}

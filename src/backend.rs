@@ -41,6 +41,7 @@ enum Conversion {
     SymbolCmp,
     Product,
     Record(usize),
+    Unpack(usize),
     Key(u32),
 }
 
@@ -870,6 +871,9 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.ops.push(Op::ScratchVal(0));
             lower.push(I::I64Const(((n as i64) << 32) | 4));
             lower.host("vec_new_from_linear_memory");
+        } else if let Conversion::Unpack(index) = kind {
+            let fields = c.records.values().nth(index).unwrap();
+            lower.unpack(fields);
         } else if let Conversion::Record(index) = kind {
             let (name, fields) = c.records.iter().nth(index).unwrap();
             lower.record(name, fields);

@@ -345,3 +345,23 @@ fn legacy_deploy_requires_provably_empty_arguments() {
     };
     assert_eq!(failures(20), failures(22));
 }
+
+#[test]
+fn unpack_requires_protocol_28() {
+    let src = "contract C {
+        struct Order { amount: i128, owner: Address }
+        pub fn check_order(order: Order) -> i128 {
+            unpack(order)
+            return order.amount
+        }
+    }";
+    assert!(
+        compile(src, 27)
+            .unwrap_err()
+            .contains("sparse_map_unpack_to_linear_memory unavailable")
+    );
+    for protocol in [28, 30] {
+        let wasm = compile(src, protocol).unwrap();
+        assert!(imports(&wasm, protocol).contains(&"sparse_map_unpack_to_linear_memory"));
+    }
+}
