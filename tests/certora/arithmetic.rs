@@ -24,7 +24,23 @@ const EXACT: &str = r#"contract Exact {
             ensures result * (-1) == -x
             ensures -9223372036854775808 <= result
         }
-        refund(x, y) { ensures result + y == x }
+        refund(x, y) {
+            ensures result + y == x
+            ensures result == x - y
+        }
+        rule conditional_sum(x: i128, y: i128, pick: bool) {
+            let debit: i128 = if pick { y } else { 0 }
+            let credit: i128 = if pick { 0 } else { y }
+            call refund(x, y)
+            assert x - debit + credit == result + credit * 2
+        }
+        rule mixed_sum(x: i128, pick: bool) {
+            let wide = call high()
+            let value: i128 = if pick { wide } else { x }
+            call refund(x, x)
+            assert (pick && value - x == 18446744073709551617 - x) ||
+                (!pick && value - x == result)
+        }
         high() {
             ensures result == 18446744073709551617
             ensures result * 18446744073709551615 == 340282366920938463463374607431768211455
