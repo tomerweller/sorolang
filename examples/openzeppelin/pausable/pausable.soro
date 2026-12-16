@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/pausable
 contract Pausable {
+    errors ExampleContractError {
+        Unauthorized = 1
+    }
+    errors PausableError {
+        /// The operation failed because the contract is paused.
+        EnforcedPause = 1000,
+        /// The operation failed because the contract is not paused.
+        ExpectedPause = 1001
+    }
+    /// Event emitted when the contract is paused.
+    event Paused('paused') {  }
+    /// Event emitted when the contract is unpaused.
+    event Unpaused('unpaused') {  }
     instance admin: Address key ['Owner']
     instance count: i32 key ['Counter']
     instance stopped: bool key ['Paused']
-    error Unauthorized = 1
-    error EnforcedPause = 1000
-    error ExpectedPause = 1001
 
     init(owner: Address) {
         write admin = owner
@@ -21,13 +31,13 @@ contract Pausable {
         authorize(caller)
         check !paused() else EnforcedPause
         write stopped = true
-        emit(topics: ['paused'])
+        emit Paused()
     }
     pub fn unpause(caller: Address) {
         authorize(caller)
         check paused() else ExpectedPause
         write stopped = false
-        emit(topics: ['unpaused'])
+        emit Unpaused()
     }
     pub fn increment() -> i32 {
         check !paused() else EnforcedPause

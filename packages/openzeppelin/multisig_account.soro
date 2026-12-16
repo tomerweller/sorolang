@@ -1,17 +1,72 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    struct AuthDigestPreimage { account: Address, signature_payload: Bytes32, context_rule_ids: Vec<u32> }
-    struct AuthPayload { signers: Map<Signer,Bytes>, context_rule_ids: Vec<u32> }
+    /// Event emitted when a policy is added to a context rule.
+    event PolicyAdded('policy_added') { topic context_rule_id: u32, policy_id: u32 }
+    /// Event emitted when a signer is added to a context rule.
+    event SignerAdded('signer_added') { topic context_rule_id: u32, signer_id: u32 }
+    /// Event emitted when a policy is removed from a context rule.
+    event PolicyRemoved('policy_removed') { topic context_rule_id: u32, policy_id: u32 }
+    /// Event emitted when a signer is removed from a context rule.
+    event SignerRemoved('signer_removed') { topic context_rule_id: u32, signer_id: u32 }
+    /// Event emitted when a context rule is added.
+    event ContextRuleAdded('context_rule_added') { topic context_rule_id: u32, name: String, context_type: ContextRuleType, valid_until: Option<u32>, signer_ids: Vec<u32>, policy_ids: Vec<u32> }
+    /// Event emitted when a policy is registered in the global registry.
+    event PolicyRegistered('policy_registered') { topic policy_id: u32, policy: Address }
+    /// Event emitted when a signer is registered in the global registry.
+    event SignerRegistered('signer_registered') { topic signer_id: u32, signer: Signer }
+    /// Event emitted when a context rule is removed.
+    event ContextRuleRemoved('context_rule_removed') { topic context_rule_id: u32 }
+    /// Event emitted when a policy is deregistered from the global registry.
+    event PolicyDeregistered('policy_deregistered') { topic policy_id: u32 }
+    /// Event emitted when a signer is deregistered from the global registry.
+    event SignerDeregistered('signer_deregistered') { topic signer_id: u32 }
+    /// Event emitted when a context rule name or valid_until are updated.
+    event ContextRuleMetaUpdated('context_rule_meta_updated') { topic context_rule_id: u32, name: String, valid_until: Option<u32> }
+    /// The structured message that every signer commits to in `__check_auth`.
+    ///
+    /// [`Signer::External`] signers sign [`AuthDigestPreimage::digest`], the
+    /// SHA-256 hash of this struct's XDR encoding. [`Signer::Delegated`] signers
+    /// authorize the struct itself through `require_auth_for_args`.
+    struct AuthDigestPreimage {
+        /// The smart account performing the authorization check.
+        account: Address,
+        /// The 32-byte payload provided by the host to `__check_auth`.
+        signature_payload: Bytes32,
+        /// Per-context rule IDs, aligned by index with `auth_contexts`.
+        context_rule_ids: Vec<u32>
+    }
+    /// The authorization payload passed to `__check_auth`, bundling cryptographic
+    /// proofs with context rule selection.
+    ///
+    /// This struct carries two distinct pieces of information that are both
+    /// required for authorization but cannot be derived from each other:
+    ///
+    /// - `signers` maps each [`Signer`] to its raw signature bytes, providing
+    /// cryptographic proof that the signer actually signed the transaction
+    /// payload. A context rule stores which signer *identities* are authorized
+    /// (via `signer_ids`), but the rule does not contain the signatures
+    /// themselves — those must be supplied here.
+    ///
+    /// - `context_rule_ids` tells the system which rule to validate for each auth
+    /// context. Because multiple rules can exist for the same context type, the
+    /// caller must explicitly select one per context rather than relying on
+    /// auto-discovery. Each entry is aligned by index with the `auth_contexts`
+    /// passed to `__check_auth`.
+    ///
+    /// The length of `context_rule_ids` must equal the number of auth contexts;
+    /// a mismatch is rejected with
+    /// [`SmartAccountError::ContextRuleIdsLen
+    struct AuthPayload {
+        /// Signature data mapped to each signer.
+        signers: Map<Signer,Bytes>,
+        /// Per-context rule IDs, aligned by index with `auth_contexts`.
+        context_rule_ids: Vec<u32>
+    }
     struct ContextRuleEntry {
         name: String, context_type: ContextRuleType, valid_until: Option<u32>, signer_ids: Vec<u32>, policy_ids: Vec<u32>
     }
     struct SignerEntry { signer: Signer, count: u32 }
     struct PolicyEntry { policy: Address, count: u32 }
-    struct RegisteredSigner { signer: Signer }
-    struct RegisteredPolicy { policy: Address }
-    struct SignerChange { signer_id: u32 }
-    struct PolicyChange { policy_id: u32 }
-    struct Meta { name: String, valid_until: Option<u32> }
     struct RuleWithoutExpiry { name: String, context_type: ContextRuleType, signer_ids: Vec<u32>, policy_ids: Vec<u32> }
     struct NameOnly { name: String }
     interface Policy {
@@ -20,23 +75,6 @@
         fn enforce(context: Context, signers: Vec<Signer>, rule: ContextRule, account: Address)
     }
     interface Signature { fn verify(payload: Bytes, key: Bytes, signature: Bytes) -> bool }
-    error ContextRuleNotFound = 3000
-    error UnvalidatedContext = 3002
-    error ExternalVerificationFailed = 3003
-    error NoSignersAndPolicies = 3004
-    error PastValidUntil = 3005
-    error SignerNotFound = 3006
-    error PolicyNotFound = 3008
-    error DuplicatePolicy = 3009
-    error TooManySigners = 3010
-    error TooManyPolicies = 3011
-    error MathOverflow = 3012
-    error KeyDataTooLarge = 3013
-    error ContextRuleIdsLengthMismatch = 3014
-    error NameTooLong = 3015
-    error UnauthorizedSigner = 3016
-    error DelegatedSignerIsContextContract = 3017
-    error SelfDelegatedSigner = 3018
     instance next_rule: u32 key ['NextId']
     instance count: u32 key ['Count']
     instance next_signer: u32 key ['NextSignerId']
@@ -46,14 +84,58 @@
     persistent signer_lookup[Bytes32]: u32 key 'SignerLookup'
     persistent policy_data[u32]: PolicyEntry key 'PolicyData'
     persistent policy_lookup[Address]: u32 key 'PolicyLookup'
+    /// Retrieves the number of all context rules, including expired rules.
+    /// Defaults to 0.
+    ///
+    /// A count of 0 means the account cannot authorize anything, including
+    /// adding a rule back. A non-zero count does not rule this out either,
+    /// since the remaining rules may all be expired or scoped to other
+    /// contracts (refer to [`SmartAccount::remove_context_rule`]).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub view fn get_context_rules_count() -> u32 { return read_or(count, 0) }
+    /// Computes the digest that [`Signer::External`] signers sign for
+    /// `preimage`, that is `sha256(preimage.to_xdr())`. A pure helper for
+    /// off-chain clients: simulating it verifies a locally computed digest
+    /// before any signature is collected, and it exposes
+    /// [`AuthDigestPreimage`] in the contract spec so generated bindings can
+    /// encode the value that [`Signer::Delegated`] signers authorize.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `preimage` - The structured message that signers commit to.
     pub view fn auth_digest(preimage: AuthDigestPreimage) -> Bytes32 { return sha256(to_xdr(preimage)) }
     fn lookup_signer(hash: Bytes32) -> u32 {
         let id = require signer_lookup[hash] else SignerNotFound
         extend signer_lookup[hash](threshold: 501120, to: 518400)
         return id
     }
+    /// Retrieves the global registry ID for a signer.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `signer` - The signer to look up.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::SignerNotFound`] - When the signer is not
+    /// registered in the global registry.
     pub fn get_signer_id(signer: Signer) -> u32 { return lookup_signer(sha256(to_xdr(signer))) }
+    /// Retrieves the global registry ID for a policy.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `policy` - The policy address to look up.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::PolicyNotFound`] - When the policy is not
+    /// registered in the global registry.
     pub fn get_policy_id(policy: Address) -> u32 {
         let id = require policy_lookup[policy] else PolicyNotFound
         extend policy_lookup[policy](threshold: 501120, to: 518400)
@@ -79,6 +161,19 @@
         let policies = fold(data.policy_ids, empty_vec::<Address>(), load_policy)
         return ContextRule(id: id, context_type: data.context_type, name: data.name, signers: signers, signer_ids: data.signer_ids, policies: policies, policy_ids: data.policy_ids, valid_until: data.valid_until)
     }
+    /// Retrieves a context rule by its unique ID, returning the
+    /// `ContextRule` containing all metadata, signers, and policies.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_rule_id` - The unique identifier of the context rule to
+    /// retrieve.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::ContextRuleNotFound`] - When no context rule
+    /// exists with the given ID.
     pub fn get_context_rule(context_rule_id: u32) -> ContextRule {
         return expand(context_rule_id, entry(context_rule_id))
     }
@@ -93,7 +188,7 @@
         write signer_data[id] = SignerEntry(signer: signer, count: 1)
         write signer_lookup[hash] = id
         write next_signer = increment(id)
-        emit(topics: ['signer_registered', id], data: RegisteredSigner(signer: signer))
+        emit SignerRegistered(id, signer)
         return id
     }
     fn retain_signer(id: u32) -> u32 {
@@ -109,7 +204,7 @@
     fn delete_signer(id: u32, signer: Signer) {
         delete signer_data[id]
         delete signer_lookup[sha256(to_xdr(signer))]
-        emit(topics: ['signer_deregistered', id])
+        emit SignerDeregistered(id)
     }
     fn reduce_signer(id: u32, item: SignerEntry) { write signer_data[id] = SignerEntry(signer: item.signer, count: item.count - 1) }
     fn release_signer(n: u32, id: u32, i: u32) -> u32 {
@@ -122,7 +217,7 @@
         write policy_data[id] = PolicyEntry(policy: policy, count: 1)
         write policy_lookup[policy] = id
         write next_policy = increment(id)
-        emit(topics: ['policy_registered', id], data: RegisteredPolicy(policy: policy))
+        emit PolicyRegistered(id, policy)
         return id
     }
     fn retain_policy(id: u32) -> u32 {
@@ -137,7 +232,7 @@
     fn delete_policy(id: u32, policy: Address) {
         delete policy_data[id]
         delete policy_lookup[policy]
-        emit(topics: ['policy_deregistered', id])
+        emit PolicyDeregistered(id)
     }
     fn reduce_policy(id: u32, item: PolicyEntry) { write policy_data[id] = PolicyEntry(policy: item.policy, count: item.count - 1) }
     fn release_policy(id: u32) {
@@ -192,6 +287,32 @@
         write count = get_context_rules_count() + 1
         return rule
     }
+    /// Creates a new context rule with the specified configuration, returning
+    /// the newly created `ContextRule` with a unique ID assigned. Installs
+    /// all specified policies during creation.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_type` - The type of context this rule applies to.
+    /// * `name` - Human-readable name for the context rule.
+    /// * `valid_until` - Optional expiration ledger sequence.
+    /// * `signers` - List of signers authorized by this rule.
+    /// * `policies` - Map of policy addresses to their installation parameters.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::NoSignersAndPolicies`] - When both signers and
+    /// policies are empty.
+    /// * [`SmartAccountError::TooManySigners`] - When signers exceed
+    /// MAX_SIGNERS (15).
+    /// * [`SmartAccountError::TooManyPolicies`] - When policies exceed
+    /// MAX_POLICIES (5).
+    /// * [`SmartAccountError::DuplicateSigner`] - When the same signer appears
+    /// multiple times.
+    /// * [`SmartAccountError::PastValidUntil`] - When valid_until is in the
+    /// past.
+    /// * [`SmartAccountError::MathOverflow`] - When the context rule, si
     pub fn add_context_rule(context_type: ContextRuleType, name: String, valid_until: Option<u32>, signers: Vec<Signer>, policies: Map<Address,Val>) -> ContextRule {
         auth self
         return create(context_type, name, valid_until, signers, policies)
@@ -200,18 +321,75 @@
         let updated = ContextRuleEntry(name: name, context_type: data.context_type, valid_until: expiry, signer_ids: data.signer_ids, policy_ids: data.policy_ids)
         write rules[id] = updated
         if is_some(expiry) {
-            emit(topics: ['context_rule_meta_updated', id], data: Meta(name: name, valid_until: expiry))
+            emit ContextRuleMetaUpdated(id, name, expiry)
         } else {
             emit(topics: ['context_rule_meta_updated', id], data: NameOnly(name: name))
         }
         return expand(id, updated)
     }
+    /// Updates the name of an existing context rule, returning the updated
+    /// `ContextRule` with the new name.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_rule_id` - The ID of the context rule to update.
+    /// * `name` - The new human-readable name for the context rule.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::ContextRuleNotFound`] - When no context rule
+    /// exists with the given ID.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["context_rule_meta_updated", context_rule_id: u32]`
+    /// * data - `[name: String, valid_until: Option<u32>]` (`valid_until` is
+    /// left out of the data when it is `None`)
+    ///
+    /// # Notes
+    ///
+    /// Defaults to requiring authorization from the smart account itself
+    /// (`e.current_contract_address().require_auth()`) and then delegating to
+    /// [`storage::update_context_rule_name`].
     pub fn update_context_rule_name(context_rule_id: u32, name: String) -> ContextRule {
         auth self
         check len(bytes(name)) <= 20 else NameTooLong
         let data = require rules[context_rule_id] else ContextRuleNotFound
         return update_meta(context_rule_id, data, name, data.valid_until)
     }
+    /// Updates the expiration time of an existing context rule, returning the
+    /// updated `ContextRule` with the new expiration time.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_rule_id` - The ID of the context rule to update.
+    /// * `valid_until` - New optional expiration ledger sequence. Use `None`
+    /// for no expiration.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::ContextRuleNotFound`] - When no context rule
+    /// exists with the given ID.
+    /// * [`SmartAccountError::PastValidUntil`] - When valid_until is in the
+    /// past.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["context_rule_meta_updated", context_rule_id: u32]`
+    /// * data - `[name: String, valid_until: Option<u32>]` (`valid_until` is
+    /// left out of the data when it is `None`)
+    ///
+    /// # Notes
+    ///
+    /// Defaults to requiring authorization from the smart account itself
+    /// (`e.current_contract_address().require_auth()`) and then delegating to
+    /// [`storage::update_context_rule_valid_until`].
+    ///
+    /// The library does not stop the account from giving an expiry to the last
+    /// context rule that can authorize calls to the account itself (a
+    ///
     pub fn update_context_rule_valid_until(context_rule_id: u32, valid_until: Option<u32>) -> ContextRule {
         auth self
         validate_expiry(valid_until)
@@ -223,6 +401,37 @@
         release_policy(get(rule.policy_ids, i))
         return rule
     }
+    /// Removes a context rule and cleans up all associated data. This function
+    /// uninstalls all policies associated with the rule and removes all stored
+    /// data including signers, policies, and metadata.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_rule_id` - The ID of the context rule to remove.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::ContextRuleNotFound`] - When no context rule
+    /// exists with the given ID.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["context_rule_removed", context_rule_id: u32]`
+    /// * data - `[]`
+    ///
+    /// # Notes
+    ///
+    /// Defaults to requiring authorization from the smart account itself
+    /// (`e.current_contract_address().require_auth()`) and then delegating to
+    /// [`storage::remove_context_rule`].
+    ///
+    /// The library does not stop the account from removing the last context
+    /// rule that can authorize calls to the account itself (a `Default` rule,
+    /// or a `CallContract` rule for the account's own address). Every
+    /// management function, including [`SmartAccount::add_context_rule`],
+    /// needs such a rule, so once none is valid the account is locked
+    /// permanentl
     pub fn remove_context_rule(context_rule_id: u32) {
         auth self
         let rule = expand(context_rule_id, require rules[context_rule_id] else ContextRuleNotFound)
@@ -230,7 +439,7 @@
         _ = fold(rule.signer_ids, 0, release_signer)
         delete rules[context_rule_id]
         write count = get_context_rules_count() - 1
-        emit(topics: ['context_rule_removed', context_rule_id])
+        emit ContextRuleRemoved(context_rule_id)
     }
     fn save(id: u32, data: ContextRuleEntry, sids: Vec<u32>, pids: Vec<u32>) -> ContextRuleEntry {
         validate_ids(sids, pids)
@@ -238,6 +447,34 @@
         write rules[id] = updated
         return updated
     }
+    /// Adds a new signer to an existing context rule, returning the assigned
+    /// signer ID.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_rule_id` - The ID of the context rule to modify.
+    /// * `signer` - The signer to add to the context rule.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::ContextRuleNotFound`] - When no context rule
+    /// exists with the given ID.
+    /// * [`SmartAccountError::DuplicateSigner`] - When the signer already
+    /// exists in the rule.
+    /// * [`SmartAccountError::TooManySigners`] - When adding would exceed
+    /// MAX_SIGNERS (15).
+    ///
+    /// # Events
+    ///
+    /// * topics - `["signer_added", context_rule_id: u32]`
+    /// * data - `[signer_id: u32]`
+    ///
+    /// # Notes
+    ///
+    /// Defaults to requiring authorization from the smart account itself
+    /// (`e.current_contract_address().require_auth()`) and then delegating to
+    /// [`storage::add_signer`].
     pub fn add_signer(context_rule_id: u32, signer: Signer) -> u32 {
         auth self
         check_signer(signer)
@@ -246,13 +483,13 @@
         checks.validate_unique(push(current, signer))
         let id = register_signer(signer)
         let saved = save(context_rule_id, data, push(data.signer_ids, id), data.policy_ids)
-        emit(topics: ['signer_added', context_rule_id], data: SignerChange(signer_id: id))
+        emit SignerAdded(context_rule_id, id)
         return id
     }
     struct Batch { id: u32, ids: Vec<u32> }
     fn add_one(batch: Batch, signer: Signer, i: u32) -> Batch {
         let id = register_signer(signer)
-        emit(topics: ['signer_added', batch.id], data: SignerChange(signer_id: id))
+        emit SignerAdded(batch.id, id)
         return Batch(id: batch.id, ids: push(batch.ids, id))
     }
     pub fn batch_add_signer(context_rule_id: u32, signers: Vec<Signer>) {
@@ -263,6 +500,32 @@
         let added = fold(signers, Batch(id: context_rule_id, ids: data.signer_ids), add_one)
         let saved = save(context_rule_id, data, added.ids, data.policy_ids)
     }
+    /// Removes a signer from an existing context rule. Removing the last signer
+    /// is allowed only if the rule has at least one policy.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_rule_id` - The ID of the context rule to modify.
+    /// * `signer_id` - The ID of the signer to remove from the context rule.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::ContextRuleNotFound`] - When no context rule
+    /// exists with the given ID.
+    /// * [`SmartAccountError::SignerNotFound`] - When the signer doesn't exist
+    /// in the rule.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["signer_removed", context_rule_id: u32]`
+    /// * data - `[signer_id: u32]`
+    ///
+    /// # Notes
+    ///
+    /// Defaults to requiring authorization from the smart account itself
+    /// (`e.current_contract_address().require_auth()`) and then delegating to
+    /// [`storage::remove_signer`].
     pub fn remove_signer(context_rule_id: u32, signer_id: u32) {
         auth self
         let data = entry(context_rule_id)
@@ -270,8 +533,38 @@
         check is_some(pos) else SignerNotFound
         let saved = save(context_rule_id, data, remove(data.signer_ids, unwrap(pos)), data.policy_ids)
         let released = release_signer(0, signer_id, 0)
-        emit(topics: ['signer_removed', context_rule_id], data: SignerChange(signer_id: signer_id))
+        emit SignerRemoved(context_rule_id, signer_id)
     }
+    /// Adds a new policy to an existing context rule, installs it, and returns
+    /// the assigned policy ID. The policy's `install` method will be called
+    /// during this operation.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_rule_id` - The ID of the context rule to modify.
+    /// * `policy` - The address of the policy contract to add.
+    /// * `install_param` - The installation parameter for the policy.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::ContextRuleNotFound`] - When no context rule
+    /// exists with the given ID.
+    /// * [`SmartAccountError::DuplicatePolicy`] - When the policy already
+    /// exists in the rule.
+    /// * [`SmartAccountError::TooManyPolicies`] - When adding would exceed
+    /// MAX_POLICIES (5).
+    ///
+    /// # Events
+    ///
+    /// * topics - `["policy_added", context_rule_id: u32]`
+    /// * data - `[policy_id: u32]`
+    ///
+    /// # Notes
+    ///
+    /// Defaults to requiring authorization from the smart account itself
+    /// (`e.current_contract_address().require_auth()`) and then delegating to
+    /// [`storage::add_policy`].
     pub fn add_policy(context_rule_id: u32, policy: Address, install_param: Val) -> u32 {
         auth self
         let data = entry(context_rule_id)
@@ -279,9 +572,37 @@
         check !contains(data.policy_ids, id) else DuplicatePolicy
         let saved = save(context_rule_id, data, data.signer_ids, push(data.policy_ids, id))
         call Policy(policy).install(install_param, expand(context_rule_id, saved), self)
-        emit(topics: ['policy_added', context_rule_id], data: PolicyChange(policy_id: id))
+        emit PolicyAdded(context_rule_id, id)
         return id
     }
+    /// Removes a policy from an existing context rule and uninstalls it. The
+    /// policy's `uninstall` method will be called during this operation.
+    /// Removing the last policy is allowed only if the rule has at least
+    /// one signer.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `context_rule_id` - The ID of the context rule to modify.
+    /// * `policy_id` - The ID of the policy to remove from the context rule.
+    ///
+    /// # Errors
+    ///
+    /// * [`SmartAccountError::ContextRuleNotFound`] - When no context rule
+    /// exists with the given ID.
+    /// * [`SmartAccountError::PolicyNotFound`] - When the policy doesn't exist
+    /// in the rule.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["policy_removed", context_rule_id: u32]`
+    /// * data - `[policy_id: u32]`
+    ///
+    /// # Notes
+    ///
+    /// Defaults to requiring authorization from the smart account itself
+    /// (`e.current_contract_address().require_auth()`) and then delegating to
+    /// [`storage::remove_policy`].
     pub fn remove_policy(context_rule_id: u32, policy_id: u32) {
         auth self
         let data = entry(context_rule_id)
@@ -291,7 +612,7 @@
         _ = try call Policy(get(rule.policies, unwrap(pos))).uninstall(rule, self)
         let saved = save(context_rule_id, data, data.signer_ids, remove(data.policy_ids, unwrap(pos)))
         release_policy(policy_id)
-        emit(topics: ['policy_removed', context_rule_id], data: PolicyChange(policy_id: policy_id))
+        emit PolicyRemoved(context_rule_id, policy_id)
     }
     // First resolve every context and its matched signers. Authenticate the
     // submitted signatures once, then enforce each policy on that snapshot.
@@ -359,7 +680,24 @@
         _ = fold(v.rule.policies, v, enforce_one)
         return n
     }
-    pub fn __check_auth(signature_payload: Bytes32, signatures: AuthPayload, auth_contexts: Vec<Context>) {
+    /// Verify authorization for the smart account.
+    ///
+    /// This function is called by the Soroban host when authorization is
+    /// required. It validates signatures against the configured context
+    /// rules and policies.
+    ///
+    /// # Arguments
+    ///
+    /// * `signature_payload` - Hash of the data that was signed
+    /// * `signatures` - Map of signers to their signature data
+    /// * `auth_contexts` - Contexts being authorized (contract calls,
+    /// deployments, etc.)
+    ///
+    /// # Returns
+    ///
+    /// * `Ok(())` if authorization succeeds
+    /// * `Err(SmartAccountError)` if authorization fails
+    pub fn __check_auth(signature_payload: Bytes32, signatures: AuthPayload, auth_contexts: Vec<Context>) -> Unit throws SmartAccountError {
         let ids = signatures.context_rule_ids
         check len(ids) == len(auth_contexts) else ContextRuleIdsLengthMismatch
         let signers = keys(signatures.signers)
@@ -368,12 +706,28 @@
         let preimage = AuthDigestPreimage(account: self, signature_payload: signature_payload, context_rule_ids: ids)
         _ = fold(signers, Authentication(preimage: preimage, signatures: signatures.signers, allowed: plan.allowed, contexts: auth_contexts), authenticate)
         _ = fold(plan.contexts, 0, enforce)
+        return unit
     }
+    /// Executes a function call on a target contract from within the smart
+    /// account context.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `target` - The address of the contract to call.
+    /// * `target_fn` - The function name to invoke on the target contract.
+    /// * `target_args` - Arguments to pass to the target function.
+    ///
+    /// # Notes
+    ///
+    /// Defaults to requiring authorization from the smart account itself
+    /// (`e.current_contract_address().require_auth()`) and then calling
+    /// `e.invoke_contract()`.
     pub fn execute(target: Address, target_fn: Symbol, target_args: Vec<Val>) {
         auth self
         let result = invoke(target, target_fn, target_args)
     }
-    pub fn upgrade(new_wasm_hash: Bytes32, _operator: Address) {
+    pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
         auth self
         host::upgrade(new_wasm_hash)
     }

@@ -2,44 +2,138 @@
 // OpenZeppelin Stellar Contracts v0.8.0, packages/governance/src/governor.
 // License: examples/openzeppelin/LICENSE. Both examples set quorum once.
 contract OzGovernor {
-    group Governor { name, version, voting_delay, voting_period, proposal_threshold, get_token_contract, counting_mode, proposals_need_queuing, quorum, proposal_snapshot, proposal_deadline, proposal_proposer, has_voted, proposal_state, get_proposal_id, propose, cast_vote, queue, execute, cancel }
+    /// Errors that can occur in governor operations.
+    errors GovernorError {
+        /// The proposal was not found.
+        ProposalNotFound = 4200,
+        /// The proposal already exists.
+        ProposalAlreadyExists = 4201,
+        /// The proposer does not have enough voting power.
+        InsufficientProposerVotes = 4202,
+        /// The proposal contains no actions.
+        EmptyProposal = 4203,
+        /// The targets, functions, and args vectors have different lengths.
+        InvalidProposalLength = 4204,
+        /// The proposal is not in the active state.
+        ProposalNotActive = 4205,
+        /// The proposal has not succeeded.
+        ProposalNotSuccessful = 4206,
+        /// The proposal has not been queued.
+        ProposalNotQueued = 4207,
+        /// The proposal has already been executed.
+        ProposalAlreadyExecuted = 4208,
+        /// The proposal is in a non-cancellable state (`Canceled`, `Expired`, or
+        /// `Executed`).
+        ProposalNotCancellable = 4209,
+        /// The voting delay has not been set.
+        VotingDelayNotSet = 4210,
+        /// The voting period has not been set.
+        VotingPeriodNotSet = 4211,
+        /// The proposal threshold has not been set.
+        ProposalThresholdNotSet = 4212,
+        /// The name has not been set.
+        NameNotSet = 4213,
+        /// The version has not been set.
+        VersionNotSet = 4214,
+        /// Arithmetic overflow occurred.
+        MathOverflow = 4215,
+        /// The account has already voted on this proposal.
+        AlreadyVoted = 4216,
+        /// The vote type is invalid (must be 0, 1, or 2).
+        InvalidVoteType = 4217,
+        /// The quorum has not been set.
+        QuorumNotSet = 4218,
+        /// The token contract has already been set (can only be initialized once).
+        TokenContractAlreadySet = 4219,
+        /// The token contract has not been set.
+        TokenContractNotSet = 4220,
+        /// The proposal description exceeds the maximum allowed length.
+        DescriptionTooLong = 4221,
+        /// Queuing is not enabled for this governor.
+        QueueNotEnabled = 4222,
+        /// The voting period is zero, which would leave every proposal unvotable.
+        InvalidVotingPeriod = 4223
+    }
+    /// Event emitted when a vote is cast.
+    event VoteCast('vote_cast') {
+        topic voter: Address,
+        topic proposal_id: Bytes32,
+        /// The type of vote cast.
+        vote_type: u32,
+        /// The voting power used.
+        weight: u128,
+        /// The voter's explanation for their vote.
+        reason: String
+    }
+    /// Event emitted when the quorum value is changed.
+    event QuorumChanged('quorum_changed') { old_quorum: u128, new_quorum: u128 }
+    /// Event emitted when a proposal is created.
+    event ProposalCreated('proposal_created') { topic proposal_id: Bytes32, topic proposer: Address, targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, vote_snapshot: u32, vote_end: u32, description: String }
+    /// Event emitted when a proposal is executed.
+    event ProposalExecuted('proposal_executed') { topic proposal_id: Bytes32 }
+    /// Event emitted when a proposal is cancelled.
+    event ProposalCancelled('proposal_cancelled') { topic proposal_id: Bytes32 }
+    group Governor { name, version, voting_delay, voting_period, proposal_threshold, get_token_contract, counting_mode, quorum, proposal_snapshot, proposal_deadline, proposal_proposer, has_voted, proposal_state, get_proposal_id, propose, cast_vote }
     interface Votes { fn get_votes_at_checkpoint(account: Address, ledger: u32) -> u128 }
     interface Lock {
         fn schedule(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, delay: u32, proposer: Address) -> Bytes32
         fn cancel(operation_id: Bytes32, canceller: Address)
     }
-    enum ProposalState: u32 { Pending=0, Active=1, Defeated=2, Canceled=3, Succeeded=4, Queued=5, Expired=6, Executed=7 }
+    /// The state of a proposal in its lifecycle.
+    ///
+    /// States are divided into two categories:
+    ///
+    /// ## Time-based states (derived, never stored explicitly)
+    ///
+    /// These are computed by [`get_proposal_state()`] from the current ledger
+    /// relative to the proposal's voting schedule. They are only returned when
+    /// no explicit state has been set.
+    ///
+    /// - [`Pending`](ProposalState::Pending) — voting has not started yet.
+    /// - [`Active`](ProposalState::Active) — voting is ongoing.
+    /// - [`Defeated`](ProposalState::Defeated) — voting ended **without** the
+    /// counting logic marking the proposal as `Succeeded`.
+    ///
+    /// ## Explicit states
+    ///
+    /// Set explicitly by the Governor or its extensions and persisted in
+    /// storage. Once set, they take precedence over any time-based derivation.
+    ///
+    /// - [`Canceled`](ProposalState::Canceled) — set by the Governor.
+    /// - [`Succeeded`](ProposalState::Succeeded) — set by the counting logic.
+    /// - [`Queued`](ProposalState::Queued) / [`Expired`](ProposalState::Expired) —
+    /// set by extensions like `TimelockControl`.
+    /// - [`Executed`](ProposalState::Execu
+    enum ProposalState: u32 {
+        /// The proposal is pending and voting has not started yet.
+        Pending=0,
+        /// The proposal is active and voting is ongoing.
+        Active=1,
+        /// The proposal was defeated (did not meet quorum or majority). This is
+        /// the default outcome when voting ends and the counting logic has
+        /// not marked the proposal as [`Succeeded`](ProposalState::Succeeded).
+        Defeated=2,
+        /// The proposal has been cancelled. Set by the Governor.
+        Canceled=3,
+        /// The proposal succeeded and can be executed. Set by the counting
+        /// logic when the proposal meets the required quorum and vote
+        /// thresholds. If a queuing extension is enabled, this state means the
+        /// proposal is ready to be queued.
+        Succeeded=4,
+        /// The proposal is queued for execution. Set by extensions like
+        /// `TimelockControl`.
+        Queued=5,
+        /// The proposal has expired and can no longer be executed. Set by
+        /// extensions like `TimelockControl`.
+        Expired=6,
+        /// The proposal has been executed. Set by the Governor.
+        Executed=7
+    }
     struct ProposalCore { proposer: Address, vote_snapshot: u32, vote_end: u32, state: ProposalState }
     struct QuorumCheckpoint { ledger: u32, quorum: u128 }
     struct Counts { against_votes: u128, for_votes: u128, abstain_votes: u128 }
-    struct Created { targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, vote_snapshot: u32, vote_end: u32, description: String }
-    struct Ballot { vote_type: u32, weight: u128, reason: String }
     struct Queued { eta: u32 }
-    struct Changed { old_quorum: u128, new_quorum: u128 }
     struct Calls { functions: Vec<Symbol>, args: Vec<Vec<Val>> }
-    error ProposalNotFound = 4200
-    error ProposalAlreadyExists = 4201
-    error InsufficientProposerVotes = 4202
-    error EmptyProposal = 4203
-    error InvalidProposalLength = 4204
-    error ProposalNotActive = 4205
-    error ProposalNotSuccessful = 4206
-    error ProposalNotQueued = 4207
-    error ProposalAlreadyExecuted = 4208
-    error ProposalNotCancellable = 4209
-    error VotingDelayNotSet = 4210
-    error VotingPeriodNotSet = 4211
-    error ProposalThresholdNotSet = 4212
-    error NameNotSet = 4213
-    error VersionNotSet = 4214
-    error MathOverflow = 4215
-    error AlreadyVoted = 4216
-    error InvalidVoteType = 4217
-    error QuorumNotSet = 4218
-    error TokenContractNotSet = 4220
-    error DescriptionTooLong = 4221
-    error QueueNotEnabled = 4222
-    error InvalidVotingPeriod = 4223
     instance title: String key ['Name']
     instance release: String key ['Version']
     instance delay: u32 key ['VotingDelay']
@@ -64,18 +158,118 @@ contract OzGovernor {
         write threshold = minimum
         write required[0] = QuorumCheckpoint(ledger: ledger_sequence, quorum: participation)
         write checkpoints = 1
-        emit(topics: ['quorum_changed'], data: Changed(old_quorum: 0u128, new_quorum: participation))
+        emit QuorumChanged(0u128, participation)
         if is_some(controller) { bind(unwrap(controller)) }
     }
+    /// Returns the name of the governor.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::NameNotSet`] - Occurs if the name has not been set.
     pub view fn name() -> String { return require title else NameNotSet }
+    /// Returns the version of the governor contract.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::VersionNotSet`] - Occurs if the version has not been
+    /// set.
     pub view fn version() -> String { return require release else VersionNotSet }
+    /// Returns the voting delay in ledgers.
+    ///
+    /// The voting delay is the number of ledgers between proposal creation
+    /// and the start of voting.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::VotingDelayNotSet`] - Occurs if the voting delay has
+    /// not been set.
     pub view fn voting_delay() -> u32 { return require delay else VotingDelayNotSet }
+    /// Returns the voting period in ledgers.
+    ///
+    /// The voting period is the number of ledgers during which voting is open.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::VotingPeriodNotSet`] - Occurs if the voting period
+    /// has not been set.
     pub view fn voting_period() -> u32 { return require period else VotingPeriodNotSet }
+    /// Returns the minimum voting power required to create a proposal.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::ProposalThresholdNotSet`] - Occurs if the proposal
+    /// threshold has not been set.
     pub view fn proposal_threshold() -> u128 { return require threshold else ProposalThresholdNotSet }
+    /// Returns the address of the token contract that implements the Votes
+    /// trait.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::TokenContractNotSet`] - Occurs if the token contract
+    /// has not been set.
     pub view fn get_token_contract() -> Address { return require token else TokenContractNotSet }
+    /// Returns a symbol identifying the counting strategy.
+    ///
+    /// This function is expected to be used to display human-readable
+    /// information about the counting strategy, for example in UIs.
+    ///
+    /// For simple counting, this returns `"simple"`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub view fn counting_mode() -> Symbol { return 'simple' }
+    /// Returns the address of the timelock contract.
     pub view fn timelock() -> Address { return require lock else trap }
+    /// Enables the queuing step in the proposal lifecycle.
     pub view fn proposals_need_queuing() -> bool { return present(lock) }
+    /// Returns the quorum required at the given ledger.
+    ///
+    /// The default implementation uses checkpoint-based storage, returning
+    /// the quorum value that was in effect at the requested `ledger`.
+    /// Custom implementations (e.g., fractional quorum based on total
+    /// supply) may override this to compute a dynamic quorum.
+    ///
+    /// # Dynamic Quorum Overrides
+    ///
+    /// Dynamic quorum implementations (e.g., supply-relative) should
+    /// typically **not** use [`set_quorum`] / [`storage::get_quorum`], as
+    /// those are designed for the default checkpoint-based fixed quorum.
+    /// Instead, compute the quorum from on-chain state at the requested
+    /// `ledger`.
+    ///
+    /// If the dynamic quorum depends on configurable parameters (e.g., a
+    /// quorum percentage), those parameters must themselves be queried at
+    /// the historical `ledger` — otherwise, later parameter updates would
+    /// retroactively change the outcome of existing proposals.
+    ///
+    /// This method is called with the proposal's `vote_snapshot` ledger,
+    /// which may be in the future during the `Pending` state. The override
+    /// **must not panic** on future led
     pub fn quorum(ledger: u32) -> u128 {
         let cp = require required[0] else QuorumNotSet
         extend required[0](threshold: 501120, to: 518400)
@@ -87,9 +281,47 @@ contract OzGovernor {
         extend proposals[id](threshold: 501120, to: 518400)
         return p
     }
+    /// Returns the ledger number at which voting power is retrieved for a
+    /// proposal.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `proposal_id` - The unique identifier of the proposal.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::ProposalNotFound`] - If the proposal does not exist.
     pub fn proposal_snapshot(proposal_id: Bytes32) -> u32 { return core(proposal_id).vote_snapshot }
+    /// Returns the ledger number at which voting ends for a proposal.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `proposal_id` - The unique identifier of the proposal.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::ProposalNotFound`] - If the proposal does not exist.
     pub fn proposal_deadline(proposal_id: Bytes32) -> u32 { return core(proposal_id).vote_end }
+    /// Returns the address of the proposer for a given proposal.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `proposal_id` - The unique identifier of the proposal.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::ProposalNotFound`] - If the proposal does not exist.
     pub fn proposal_proposer(proposal_id: Bytes32) -> Address { return core(proposal_id).proposer }
+    /// Returns whether an account has voted on a proposal.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `proposal_id` - The unique identifier of the proposal.
+    /// * `account` - The address to check.
     pub fn has_voted(proposal_id: Bytes32, account: Address) -> bool {
         let found = present(voted[proposal_id, account])
         if found { extend voted[proposal_id, account](threshold: 501120, to: 518400) }
@@ -110,6 +342,18 @@ contract OzGovernor {
     }
     // Ordinary progress is derived from ledger bounds. Only explicit
     // transitions (queue, cancel, execute) replace Pending in storage.
+    /// Returns the current state of a proposal.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `proposal_id` - The unique identifier of the proposal.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::ProposalNotFound`] - If the proposal does not exist.
+    /// * [`GovernorError::QuorumNotSet`] - If no quorum checkpoint exists at or
+    /// before the proposal's `vote_snapshot` ledger.
     pub fn proposal_state(proposal_id: Bytes32) -> ProposalState {
         let p = core(proposal_id)
         let minimum = quorum(p.vote_snapshot)
@@ -119,6 +363,26 @@ contract OzGovernor {
             }
         }
     }
+    /// Returns the proposal ID computed from the proposal details.
+    ///
+    /// The proposal ID is a deterministic keccak256 hash of the XDR-serialized
+    /// targets, functions, args, and description hash. This allows anyone to
+    /// compute the ID without storing the full proposal data.
+    ///
+    /// The `description_hash` is computed as
+    /// `keccak256(description.to_bytes())`, i.e., a keccak256 hash of the
+    /// raw UTF-8 bytes of the description string. Off-chain clients can
+    /// reproduce this by hashing the raw string bytes directly — no XDR
+    /// encoding is required.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `targets` - The addresses of contracts to call.
+    /// * `functions` - The function names to invoke on each target.
+    /// * `args` - The arguments for each function call.
+    /// * `description_hash` - The keccak256 hash of the description's raw
+    /// bytes.
     pub view fn get_proposal_id(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32) -> Bytes32 {
         return keccak256(concat(concat(to_xdr(targets), to_xdr(functions)), concat(to_xdr(args), bytes(description_hash))))
     }
@@ -126,6 +390,33 @@ contract OzGovernor {
         check amount <= 4294967295 - start else MathOverflow
         return start + amount
     }
+    /// Creates a new proposal and returns its unique identifier (hash).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `targets` - The addresses of contracts to call.
+    /// * `functions` - The function names to invoke on each target.
+    /// * `args` - The arguments for each function call.
+    /// * `description` - A description of the proposal.
+    /// * `proposer` - The address creating the proposal.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::InsufficientProposerVotes`] - If the proposer does
+    /// not have enough voting power.
+    /// * [`GovernorError::ProposalAlreadyExists`] - If a proposal with the same
+    /// parameters already exists.
+    /// * [`GovernorError::InvalidProposalLength`] - If the targets, functions,
+    /// and args vectors have different lengths.
+    /// * [`GovernorError::EmptyProposal`] - If the proposal contains no
+    /// actions.
+    /// * [`GovernorError::ProposalThresholdNotSet`] - If the proposal threshold
+    /// has not been set.
+    /// * [`GovernorError::VotingDelayNotSet`] - If the voting delay has not
+    /// been set.
+    /// * [`GovernorError::VotingPeriodNotSet`] - If the voting period has not
+    /// been
     pub fn propose(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description: String, proposer: Address) -> Bytes32 {
         auth proposer
         check len(targets) > 0 else EmptyProposal
@@ -139,9 +430,39 @@ contract OzGovernor {
         let snapshot = advance(ledger_sequence, voting_delay())
         let end = advance(snapshot, voting_period())
         write proposals[id] = ProposalCore(proposer: proposer, vote_snapshot: snapshot, vote_end: end, state: ProposalState.Pending)
-        emit(topics: ['proposal_created', id, proposer], data: Created(targets: targets, functions: functions, args: args, vote_snapshot: snapshot, vote_end: end, description: description))
+        emit ProposalCreated(id, proposer, targets, functions, args, snapshot, end, description)
         return id
     }
+    /// Casts a vote on a proposal and returns the voter's voting power.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `proposal_id` - The unique identifier of the proposal.
+    /// * `vote_type` - The type of vote. For simple counting: 0 = Against, 1 =
+    /// For, 2 = Abstain.
+    /// * `reason` - An optional explanation for the vote.
+    /// * `voter` - The address casting the vote.
+    ///
+    /// # Errors
+    ///
+    /// * [`GovernorError::ProposalNotFound`] - If the proposal does not exist.
+    /// * [`GovernorError::ProposalNotActive`] - If voting is not currently
+    /// open.
+    /// * [`GovernorError::QuorumNotSet`] - If no quorum checkpoint exists at or
+    /// before the proposal's `vote_snapshot` ledger.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["vote_cast", voter: Address, proposal_id: BytesN<32>]`
+    /// * data - `[vote_type: u32, weight: u128, reason: String]`
+    ///
+    /// # Notes
+    ///
+    /// * Authorization for `voter` is required.
+    /// * The `voter` parameter enables flexible access control. The implementer
+    /// can pass any address to customize who is authorized to cast votes
+    /// (e.g., for vote delegation or relaying).
     pub fn cast_vote(proposal_id: Bytes32, vote_type: u32, reason: String, voter: Address) -> u128 {
         auth voter
         check proposal_state(proposal_id) == ProposalState.Active else ProposalNotActive
@@ -153,14 +474,25 @@ contract OzGovernor {
             for_votes: if vote_type == 1 { add(c.for_votes, weight) } else { c.for_votes },
             abstain_votes: if vote_type == 2 { add(c.abstain_votes, weight) } else { c.abstain_votes })
         write voted[proposal_id, voter] = true
-        emit(topics: ['vote_cast', voter, proposal_id], data: Ballot(vote_type: vote_type, weight: weight, reason: reason))
+        emit VoteCast(voter, proposal_id, vote_type, weight, reason)
         return weight
     }
     fn transition(id: Bytes32, state: ProposalState) {
         let p = core(id)
         write proposals[id] = ProposalCore(proposer: p.proposer, vote_snapshot: p.vote_snapshot, vote_end: p.vote_end, state: state)
     }
-    pub fn queue(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32, eta: u32, _operator: Address) -> Bytes32 {
+    /// Queues a succeeded proposal: transitions governor state to `Queued`
+    /// and schedules a timelock operation that will call back into
+    /// `execute` after the delay.
+    ///
+    /// The timelock operation targets this governor contract itself:
+    /// `target = governor, function = "execute"`. This way the timelock
+    /// enforces the delay, and execution flows back through the governor
+    /// which invokes the real targets via `storage::execute`.
+    ///
+    /// The `description_hash` is reused as the timelock operation salt,
+    /// ensuring a unique timelock operation ID per proposal.
+    pub fn queue(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32, eta: u32, operator: Address) -> Bytes32 {
         check proposals_need_queuing() else QueueNotEnabled
         let id = get_proposal_id(targets, functions, args, description_hash)
         check proposal_state(id) == ProposalState.Succeeded else ProposalNotSuccessful
@@ -176,6 +508,10 @@ contract OzGovernor {
         let result = invoke(target, get(batch.functions, i), get(batch.args, i))
         return batch
     }
+    /// Executes a queued proposal by invoking the real target contracts.
+    ///
+    /// In the timelock integration, this function is called by the timelock
+    /// after the delay has elapsed. Only the timelock can trigger execution.
     pub fn execute(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32, executor: Address) -> Bytes32 {
         let delayed = proposals_need_queuing()
         check !delayed || executor == timelock() else trap
@@ -187,10 +523,15 @@ contract OzGovernor {
         check delayed || state == ProposalState.Succeeded else ProposalNotSuccessful
         _ = fold(targets, Calls(functions: functions, args: args), dispatch)
         transition(id, ProposalState.Executed)
-        emit(topics: ['proposal_executed', id])
+        emit ProposalExecuted(id)
         return id
     }
     fn unschedule(id: Bytes32) { call Lock(timelock()).cancel(require operations[id] else trap, self) }
+    /// Restricted cancellation: only the original proposer can cancel.
+    ///
+    /// Cancelling at the governor level is sufficient — if someone later
+    /// tries to trigger the timelock operation, `execute` will reject it
+    /// because the proposal is no longer in the `Queued` state.
     pub fn cancel(targets: Vec<Address>, functions: Vec<Symbol>, args: Vec<Vec<Val>>, description_hash: Bytes32, operator: Address) -> Bytes32 {
         let id = get_proposal_id(targets, functions, args, description_hash)
         let p = core(id)
@@ -200,7 +541,7 @@ contract OzGovernor {
         if proposals_need_queuing() && present(operations[id]) { unschedule(id) }
         check p.state != ProposalState.Canceled && p.state != ProposalState.Expired && p.state != ProposalState.Executed else ProposalNotCancellable
         transition(id, ProposalState.Canceled)
-        emit(topics: ['proposal_cancelled', id])
+        emit ProposalCancelled(id)
         return id
     }
 }

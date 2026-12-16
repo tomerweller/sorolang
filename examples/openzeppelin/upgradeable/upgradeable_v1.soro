@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/upgradeable/v1
 contract TokenV1 {
+    use "openzeppelin/fungible_mint"
+    use "openzeppelin/fungible_burn"
     use "openzeppelin/access_control"
     module token = "openzeppelin/fungible"()
     policy token {
@@ -31,7 +33,7 @@ contract TokenV1 {
         token.issue_untracked(to, amount)
     }
     pub fn mint(to: Address, amount: i128, caller: Address) {
-        check is_some(has_role(caller, 'minter')) else UnauthorizedRole
+        check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
         auth caller
         issue_legacy(to, amount)
     }
@@ -44,7 +46,7 @@ contract TokenV1 {
         write legacy = total_supply() - amount
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
         host::upgrade(new_wasm_hash)
     }

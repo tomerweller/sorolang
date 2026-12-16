@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-enumerable
 contract Enumerable {
+    use "openzeppelin/nft_burn"
     use "openzeppelin/nft_enumerable"
     module nft = "openzeppelin/nft"()
     policy nft {

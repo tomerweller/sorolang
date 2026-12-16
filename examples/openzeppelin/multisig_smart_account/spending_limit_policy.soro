@@ -4,6 +4,11 @@
 contract SpendingLimitPolicy {
     use "openzeppelin/spending_limit_policy"
     module types = "openzeppelin/account_types"()
+    /// Enforce the spending limit policy.
+    ///
+    /// Validates that the transaction amount does not exceed the remaining
+    /// spending limit, records the transaction amount and updates the
+    /// spending history.
     pub fn enforce(context: Context, authenticated_signers: Vec<Signer>, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check len(authenticated_signers) > 0 else NotAllowed
@@ -14,6 +19,10 @@ contract SpendingLimitPolicy {
         check amount >= 0i128 else LessThanZero
         if amount != 0i128 { charge(smart_account, context_rule.id, context, data, amount) }
     }
+    /// Uninstall the spending limit policy for a smart account.
+    ///
+    /// Removes the spending limit configuration and history for the given
+    /// context rule.
     pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check present(limits[smart_account, context_rule.id]) else SmartAccountNotInstalled

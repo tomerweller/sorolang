@@ -4,6 +4,14 @@ contract MultisigAccount {
     use "openzeppelin/multisig_account"
     module checks = "openzeppelin/signers"()
     policy checks { always: validate_unique }
+    /// Creates a default context rule with the provided signers and policies.
+    ///
+    /// # Arguments
+    ///
+    /// * `signers` - Vector of signers (Delegated or External) that can
+    /// authorize transactions
+    /// * `policies` - Map of policy contract addresses to their installation
+    /// parameters
     init(signers: Vec<Signer>, policies: Map<Address,Val>) {
         checks.init()
         let initial = create(ContextRuleType.Default, "multisig", none::<u32>(), signers, policies)

@@ -1,16 +1,58 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    errors ClaimsError {
+        /// Claim  ID does not exist.
+        ClaimNotFound = 340,
+        /// Claim Issuer cannot validate the claim (revocation, signature mismatch,
+        /// unauthorized signing key, etc.)
+        ClaimNotValid = 341
+    }
+    /// Event emitted when a claim is added.
+    event ClaimAdded('claim_added') { topic claim: Claim }
+    /// Event emitted when a claim is changed.
+    event ClaimChanged('claim_changed') { topic claim: Claim }
+    /// Event emitted when a claim is removed.
+    event ClaimRemoved('claim_removed') { topic claim: Claim }
     interface Issuer {
         fn is_claim_valid(identity: Address, claim_topic: u32, scheme: u32, sig_data: Bytes, claim_data: Bytes)
     }
-    struct Claim { topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String }
-    error ClaimNotFound = 340
+    /// Represents a claim stored on-chain.
+    struct Claim {
+        /// The claim topic (numeric identifier)
+        topic: u32,
+        /// The signature scheme used
+        scheme: u32,
+        /// The address of the claim issuer
+        issuer: Address,
+        /// The cryptographic signature
+        signature: Bytes,
+        /// The claim data
+        data: Bytes,
+        /// Optional URI for additional information
+        uri: String
+    }
     persistent claims[Bytes32]: Claim key 'Claim'
     persistent indices[u32]: Vec<Bytes32> key 'ClaimsByTopic'
+    /// Retrieves all claim IDs for a specific topic.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The Soroban environment.
+    /// * `topic` - The claim topic to filter by.
     pub fn get_claim_ids_by_topic(topic: u32) -> Vec<Bytes32> {
         if present(indices[topic]) { extend indices[topic](threshold: 501120, to: 518400) }
         return read_or(indices[topic], empty_vec::<Bytes32>())
     }
+    /// Retrieves a claim by its ID.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The Soroban environment.
+    /// * `claim_id` - The unique claim identifier.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClaimsError::ClaimNotFound`] - If the claim ID does not exist.
     pub fn get_claim(claim_id: Bytes32) -> Claim {
         let claim = require claims[claim_id] else ClaimNotFound
         extend claims[claim_id](threshold: 501120, to: 518400)
@@ -18,7 +60,7 @@
     }
     fn added(claim: Claim, id: Bytes32) {
         write indices[claim.topic] = push(read_or(indices[claim.topic], empty_vec::<Bytes32>()), id)
-        emit(topics: ['claim_added', claim])
+        emit ClaimAdded(claim)
     }
     fn changed(claim: Claim) { emit(topics: ['claim_changed', claim]) }
     pub fn add_claim(topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String) -> Bytes32 {
@@ -45,5 +87,5 @@
         let ids = read_or(indices[claim.topic], empty_vec::<Bytes32>())
         let index = index_of(ids, claim_id)
         if is_some(index) { unlink(claim.topic, ids, unwrap(index)) }
-        emit(topics: ['claim_removed', claim])
+        emit ClaimRemoved(claim)
     }

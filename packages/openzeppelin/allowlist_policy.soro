@@ -1,18 +1,46 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    /// Event emitted when a user is allowed to transfer tokens.
+    event UserAllowed('user_allowed') { topic user: Address }
+    /// Event emitted when a user is disallowed from transferring tokens.
+    event UserDisallowed('user_disallowed') { topic user: Address }
     persistent listed[Address]: Unit key 'Allowed'
     fn add(account: Address) {
         write listed[account] = unit
-        emit(topics: ['user_allowed', account])
+        emit UserAllowed(account)
     }
     fn erase_listing(account: Address) {
         delete listed[account]
-        emit(topics: ['user_disallowed', account])
+        emit UserDisallowed(account)
     }
+    /// Lists `account`. A no-op when `account` is already listed.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address to list.
+    /// * `operator` - The `manager` role holder authorizing the call.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["user_allowed", user: Address]`
+    /// * data - `[]`
     pub fn allow(account: Address, operator: Address) {
         authorize(operator)
         if !(present(listed[account])) { add(account) }
     }
+    /// Unlists `account`. A no-op when `account` is not listed.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address to unlist.
+    /// * `operator` - The `manager` role holder authorizing the call.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["user_disallowed", user: Address]`
+    /// * data - `[]`
     pub fn disallow(account: Address, operator: Address) {
         authorize(operator)
         if present(listed[account]) { erase_listing(account) }
@@ -21,7 +49,13 @@
         extend listed[account](threshold: 501120, to: 518400)
         return true
     }
+    /// Returns whether `account` is listed.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address to check.
     pub fn allowed(account: Address) -> bool {
         return if present(listed[account]) { renew(account) } else { false }
     }
-    pub fn is_authorized(account: Address, _token: Address) -> bool { return allowed(account) }
+    pub fn is_authorized(account: Address, token: Address) -> bool { return allowed(account) }

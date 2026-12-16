@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-consecutive
 contract Consecutive {
+    use "openzeppelin/nft_burn"
+    /// Event emitted when consecutive tokens are minted.
+    event ConsecutiveMint('consecutive_mint') { topic to: Address, from_token_id: u32, to_token_id: u32 }
     use "openzeppelin/nft_consecutive"
     init(uri: String, name: String, symbol: String, owner: Address) {
         write issuer = owner
@@ -19,7 +22,7 @@ contract Consecutive {
         let last = first + amount - 1
         mark(last)
         write owners[last] = to
-        emit(topics: ['consecutive_mint', to], data: MintRange(from_token_id: first, to_token_id: last))
+        emit ConsecutiveMint(to, first, last)
         return last
     }
     fn authorize(spender: Address, owner: Address, id: u32) {

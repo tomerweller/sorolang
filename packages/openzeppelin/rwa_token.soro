@@ -1,5 +1,55 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    errors RWAError {
+        /// Indicates an error related to insufficient balance for the operation.
+        InsufficientBalance = 300,
+        /// Indicates an error when an input must be >= 0.
+        LessThanZero = 301,
+        /// Indicates the address is frozen and cannot perform operations.
+        AddressFrozen = 302,
+        /// Indicates insufficient free tokens (due to partial freezing).
+        InsufficientFreeTokens = 303,
+        /// Indicates an identity cannot be verified.
+        IdentityVerificationFailed = 304,
+        /// Indicates the compliance contract is not set.
+        ComplianceNotSet = 307,
+        /// Indicates the onchain ID is not set.
+        OnchainIdNotSet = 308,
+        /// Indicates the version is not set.
+        VersionNotSet = 309,
+        /// Indicates the claim topics and issuers contract is not set.
+        ClaimTopicsAndIssuersNotSet = 310,
+        /// Indicates the identity registry storage contract is not set.
+        IdentityRegistryStorageNotSet = 311,
+        /// Indicates the identity verifier contract is not set.
+        IdentityVerifierNotSet = 312,
+        /// Indicates the old account and new account have different identities.
+        IdentityMismatch = 313,
+        /// Indicates the parallel arrays of a batch call have different lengths.
+        BatchSizeMismatch = 314
+    }
+    errors PausableError {
+        /// The operation failed because the contract is paused.
+        EnforcedPause = 1000,
+        /// The operation failed because the contract is not paused.
+        ExpectedPause = 1001
+    }
+    /// Event emitted when the contract is paused.
+    event Paused('paused') {  }
+    /// Event emitted when the contract is unpaused.
+    event Unpaused('unpaused') {  }
+    /// Event emitted when tokens are frozen.
+    event TokensFrozen('tokens_frozen') { topic user_address: Address, amount: i128 }
+    /// Event emitted when an address is frozen or unfrozen.
+    event AddressFrozen('address_frozen') { topic user_address: Address, topic is_frozen: bool }
+    /// Event emitted when compliance contract is set.
+    event ComplianceSet('compliance_set') { topic compliance: Address }
+    /// Event emitted when tokens are unfrozen.
+    event TokensUnfrozen('tokens_unfrozen') { topic user_address: Address, amount: i128 }
+    /// Event emitted when a recovery is successful.
+    event RecoverySuccess('recovery_success') { topic old_account: Address, topic new_account: Address }
+    /// Event emitted when identity verifier contract is set.
+    event IdentityVerifierSet('identity_verifier_set') { topic identity_verifier: Address }
     struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
     union TransferKind { Standard, Delegated(Address), Forced, Recovery }
     interface Compliance {
@@ -11,19 +61,6 @@
         fn verify_identity(account: Address)
         fn recovery_target(account: Address) -> Option<Address>
     }
-    error InsufficientFunds = 300
-    error NegativeFreeze = 301
-    error AddressFrozen = 302
-    error InsufficientFreeTokens = 303
-    error IdentityVerificationFailed = 304
-    error ComplianceNotSet = 307
-    error OnchainIdNotSet = 308
-    error VersionNotSet = 309
-    error IdentityVerifierNotSet = 312
-    error IdentityMismatch = 313
-    error BatchSizeMismatch = 314
-    error EnforcedPause = 1000
-    error ExpectedPause = 1001
     instance stopped: bool key ['Paused']
     instance policy_address: Address key ['Compliance']
     instance verifier: Address key ['IdentityVerifier']
@@ -31,30 +68,57 @@
     instance revision: String key ['Version']
     persistent blocked[Address]: bool key 'AddressFrozen'
     persistent locked[Address]: i128 key 'FrozenTokens'
+    /// Returns true if the contract is paused, and false otherwise.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
     pub view fn paused() -> bool { return read_or(stopped, false) }
-    pub fn pause(_caller: Address) {
+    pub fn pause(caller: Address) {
         admin_auth()
         check !paused() else EnforcedPause
         write stopped = true
-        emit(topics: ['paused'])
+        emit Paused()
     }
-    pub fn unpause(_caller: Address) {
+    pub fn unpause(caller: Address) {
         admin_auth()
         check paused() else ExpectedPause
         write stopped = false
-        emit(topics: ['unpaused'])
+        emit Unpaused()
     }
+    /// Returns the version of the token (T-REX version).
+    ///
+    /// # Errors
+    ///
+    /// * [`RWAError::VersionNotSet`] - When the token version is not set.
     pub view fn version() -> String { return require revision else VersionNotSet }
+    /// Returns the address of the onchain ID of the token.
+    ///
+    /// # Errors
+    ///
+    /// * [`RWAError::OnchainIdNotSet`] - When the onchain ID is not set.
     pub view fn onchain_id() -> Address { return require identity else OnchainIdNotSet }
+    /// Returns the Compliance contract linked to the token.
+    ///
+    /// # Errors
+    ///
+    /// * [`RWAError::ComplianceNotSet`] - When the compliance contract is not
+    /// set.
     pub view fn compliance() -> Address { return require policy_address else ComplianceNotSet }
+    /// Returns the Identity Verifier contract linked to the token.
+    ///
+    /// # Errors
+    ///
+    /// * [`RWAError::IdentityVerifierNotSet`] - When the identity verifier
+    /// contract is not set.
     pub view fn identity_verifier() -> Address { return require verifier else IdentityVerifierNotSet }
     fn bind_policy(account: Address) {
         write policy_address = account
-        emit(topics: ['compliance_set', account])
+        emit ComplianceSet(account)
     }
     fn bind_verifier(account: Address) {
         write verifier = account
-        emit(topics: ['identity_verifier_set', account])
+        emit IdentityVerifierSet(account)
     }
     pub fn set_compliance(compliance: Address, operator: Address) {
         manager(operator)
@@ -64,10 +128,22 @@
         manager(operator)
         bind_verifier(identity_verifier)
     }
+    /// Returns the freezing status of a wallet.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `user_address` - The address of the wallet to check.
     pub fn is_frozen(user_address: Address) -> bool {
         if present(blocked[user_address]) { extend blocked[user_address](threshold: 501120, to: 518400) }
         return read_or(blocked[user_address], false)
     }
+    /// Returns the amount of tokens that are partially frozen on a wallet.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `user_address` - The address of the wallet to check.
     pub fn get_frozen_tokens(user_address: Address) -> i128 {
         if present(locked[user_address]) { extend locked[user_address](threshold: 501120, to: 518400) }
         return read_or(locked[user_address], 0i128)
@@ -75,22 +151,22 @@
     fn snapshot(a: Address) -> AccountSnapshot { return AccountSnapshot(address: a, balance: balance(a), frozen: get_frozen_tokens(a)) }
     fn block_account(a: Address, freeze: bool) {
         write blocked[a] = freeze
-        emit(topics: ['address_frozen', a, freeze])
+        emit AddressFrozen(a, freeze)
     }
     fn freeze_tokens(a: Address, amount: i128) {
-        check amount >= 0i128 else NegativeFreeze
+        check amount >= 0i128 else RWAError.LessThanZero
         let funds = balance(a)
         let frozen = get_frozen_tokens(a) + amount
-        check frozen <= funds else InsufficientFunds
+        check frozen <= funds else RWAError.InsufficientBalance
         write locked[a] = frozen
-        emit(topics: ['tokens_frozen', a], data: Amount(amount: amount))
+        emit TokensFrozen(a, amount)
     }
     fn thaw(a: Address, amount: i128) {
-        check amount >= 0i128 else NegativeFreeze
+        check amount >= 0i128 else RWAError.LessThanZero
         let frozen = get_frozen_tokens(a)
         check frozen >= amount else InsufficientFreeTokens
         write locked[a] = frozen - amount
-        emit(topics: ['tokens_unfrozen', a], data: Amount(amount: amount))
+        emit TokensUnfrozen(a, amount)
     }
     pub fn set_address_frozen(user_address: Address, freeze: bool, operator: Address) {
         manager(operator)
@@ -121,7 +197,7 @@
         create(to, amount)
     }
     fn release(before: AccountSnapshot, amount: i128) {
-        check amount <= before.balance else InsufficientFunds
+        check amount <= before.balance else RWAError.InsufficientBalance
         let free = before.balance - before.frozen
         if amount > free { thaw(before.address, amount - free) }
     }
@@ -156,11 +232,55 @@
         let kind = if is_some(spender) { TransferKind.Delegated(unwrap(spender)) } else { TransferKind.Standard }
         move(src, dst, amount, kind, spender, id)
     }
+    /// Showcase: how to opt out of custodial (muxed) destinations.
+    ///
+    /// **SHOWCASE ONLY**: this override exists purely to illustrate how the
+    /// opt-out is written. It is neither a recommendation nor part of the
+    /// library's behavior, and it is not required for a conforming RWA token.
+    /// Whether to accept custodial destinations is entirely the implementor's
+    /// decision, and both answers are legitimate.
+    ///
+    /// Background: [`RWA`] accepts a muxed destination. Identity verification
+    /// and compliance run against the base address, and the muxed ID is
+    /// recorded in the transfer event so a custodian can attribute the
+    /// transfer to one of its off-chain sub-accounts. A verified holder may
+    /// therefore be a custodian holding on behalf of beneficiaries who have no
+    /// on-chain identity of their own, and the ID itself carries no on-chain
+    /// verification. That is the intended arrangement for omnibus custody, and
+    /// it is what the library does by default.
+    ///
+    /// An issuer that instead requires beneficial owners on the on-chain
+    /// register can refuse muxed destinations, which is wh
     pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
         check muxed_id(to) == none::<u64>() else IdentityVerificationFailed
         auth from
         standard(from, address(to), amount, none::<Address>(), false, muxed_id(to))
     }
+    /// Transfers `amount` of tokens from `from` to `to` using the
+    /// allowance mechanism. `amount` is then deducted from `spender`
+    /// allowance.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `spender` - The address authorizing the transfer, and having its
+    /// allowance consumed during the transfer.
+    /// * `from` - The address holding the tokens which will be transferred.
+    /// * `to` - The address receiving the transferred tokens.
+    /// * `amount` - The amount of tokens to be transferred.
+    ///
+    /// # Errors
+    ///
+    /// * [`FungibleTokenError::InsufficientBalance`] - When attempting to
+    /// transfer more tokens than `from` current balance.
+    /// * [`FungibleTokenError::LessThanZero`] - When `amount < 0`.
+    /// * [`FungibleTokenError::InsufficientAllowance`] - When attempting to
+    /// transfer more tokens than `spender` current allowance.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `[amount: i128]`
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         auth spender
         standard(from, to, amount, some(spender), false, none::<u64>())
@@ -183,7 +303,7 @@
         let frozen = get_frozen_tokens(old)
         privileged(old, new, amount, TransferKind.Recovery)
         if frozen > 0i128 { freeze_tokens(new, frozen) }
-        emit(topics: ['recovery_success', old, new])
+        emit RecoverySuccess(old, new)
         return true
     }
     pub fn recover_balance(old_account: Address, new_account: Address, operator: Address) -> bool {
@@ -207,6 +327,34 @@
         force(from, get(b.to, i), get(b.amounts, i))
         return b
     }
+    /// Transfers tokens to several recipients in a single call, moving
+    /// `amounts[i]` to `recipients[i]`. The batched form of
+    /// [`FungibleToken::transfer`], authorized once by `from`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The address of the sender.
+    /// * `recipients` - The addresses of the receivers.
+    /// * `amounts` - The number of tokens to transfer to each recipient.
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`RWA::batch_transfer`] errors.
+    ///
+    /// # Events
+    ///
+    /// For each recipient:
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `[amount: i128]`
+    ///
+    /// # Notes
+    ///
+    /// The sender's identity is verified once for the whole batch instead of
+    /// once per recipient, which is where the saving over repeated single
+    /// transfers comes from. Refer to [`RWA::batch_transfer`] for the mechanics
+    /// and the assumption that rests on, and to the batch operations section of
+    /// the [module documentation](crate::rwa) for how to size a batch.
     pub fn batch_transfer(from: Address, recipients: Vec<Address>, amounts: Vec<i128>) {
         auth from
         check len(recipients) == len(amounts) else BatchSizeMismatch

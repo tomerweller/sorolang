@@ -1,32 +1,56 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    use "openzeppelin/compliance_module"
+    /// Emitted when a time-window limit is added or updated.
+    event TimeTransferLimitSet('time_transfer_limit_set') { topic token: Address, limit_duration: u32, limit_value: i128 }
+    /// Emitted when a time-window limit is removed.
+    event TimeTransferLimitRemoved('time_transfer_limit_removed') { topic token: Address, limit_duration: u32 }
     interface Registry { fn stored_identity(account: Address) -> Address }
-    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
-    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
+    /// A single time-window limit configured for a token: at most `limit_value`
+    /// tokens may be sent within a window lasting `limit_duration` ledgers. A
+    /// window opens with the first transfer after the previous one elapsed;
+    /// per-identity consumption against the cap is tracked by
+    /// [`TransferCounter`].
     struct TransferLimit { limit_duration: u32, limit_value: i128 }
+    /// The cumulative volume one identity has sent within its currently active
+    /// window: `value` accumulates against the matching [`TransferLimit`]'s cap
+    /// until the ledger sequence reaches `deadline` (the moment the window
+    /// ends), after which the next transfer restarts the counter for a fresh
+    /// window.
+    ///
+    /// An identity will/may have multiple active counters at once if
+    /// multiple limits are configured for the token, one for each distinct
+    /// window duration.
     struct TransferCounter { value: i128, deadline: u32 }
     struct TransferCounterKey { token: Address, identity: Address, limit_duration: u32 }
-    struct Removed { limit_duration: u32 }
     struct Search { duration: u32, index: u32 }
     struct Spend { token: Address, identity: Address, amount: i128, now: u32 }
-    error TransferLimitExceeded = 383
-    error LimitBoundExceeded = 384
-    error LimitNotFound = 385
-    error InvalidAmount = 390
-    error MathOverflow = 391
-    error IdentityRegistryNotSet = 396
-    error ComplianceNotSet = 398
     persistent controllers[Address]: Address key 'Compliance'
     persistent registries[Address]: Address key 'Registry'
     persistent windows[Address]: Vec<TransferLimit> key 'Limits'
     persistent counters[TransferCounterKey]: TransferCounter key 'Counter'
     pub view fn name() -> String { return "TimeTransfersLimitsModule" }
-    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
+    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
         write controllers[token] = compliance
     }
+    /// Returns the dispatcher address authorized to drive hooks for `token`.
+    ///
+    /// State-mutating modules should call this and `require_auth()` on the
+    /// result at the top of each `on_*` hook — see the trait-level
+    /// `# Security Note` for the recommended pattern and an example.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose authorized dispatcher is being queried.
+    ///
+    /// # Errors
+    ///
+    /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
+    /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
@@ -36,10 +60,25 @@
         authorize(operator)
         write registries[token] = irs
     }
+    /// Returns the time-window limits configured for `token`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose limits are queried.
     pub fn get_time_transfer_limits(token: Address) -> Vec<TransferLimit> {
         if present(windows[token]) { extend windows[token](threshold: 501120, to: 518400) }
         return read_or(windows[token], empty_vec::<TransferLimit>())
     }
+    /// Returns the transfer counter tracked for `identity` within the
+    /// `limit_duration` window under `token`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose counter is queried.
+    /// * `identity` - The identity address.
+    /// * `limit_duration` - The window duration in ledgers.
     pub fn get_transfer_counter(token: Address, identity: Address, limit_duration: u32) -> TransferCounter {
         let key = TransferCounterKey(token: token, identity: identity, limit_duration: limit_duration)
         if present(counters[key]) { extend counters[key](threshold: 501120, to: 518400) }
@@ -62,7 +101,7 @@
         let slot = fold(old, Search(duration: duration, index: len(old)), find)
         check slot.index < len(old) else LimitNotFound
         write windows[token] = remove(old, slot.index)
-        emit(topics: ['time_transfer_limit_removed', token], data: Removed(limit_duration: duration))
+        emit TimeTransferLimitRemoved(token, duration)
         return token
     }
     pub fn set_time_transfer_limit(token: Address, limit: TransferLimit, operator: Address) {
@@ -112,5 +151,5 @@
         let exempt = match kind { Standard => false, Delegated(..) => false, Forced => true, Recovery => true }
         if !(exempt) { enforce(token, from.address, amount) }
     }
-    pub fn on_created(_to: AccountSnapshot, _amount: i128, _token: Address) {}
-    pub fn on_destroyed(_from: AccountSnapshot, _amount: i128, _token: Address) {}
+    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {}
+    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}

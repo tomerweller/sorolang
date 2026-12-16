@@ -3,24 +3,39 @@
 contract OzAccess {
     group RoleOperations { has_role, get_existing_roles, get_role_member_count, get_role_member, get_role_admin, grant_role, revoke_role, renounce_role, transfer_admin_role, accept_admin_transfer, set_role_admin, renounce_admin }
     group AccessControl { has_role, get_admin, get_existing_roles, get_role_member_count, get_role_member, get_role_admin, grant_role, revoke_role, renounce_role, set_role_admin, transfer_admin_role, accept_admin_transfer, renounce_admin }
-    error UnauthorizedRole = 2000
-    error AdminNotSet = 2001
-    error IndexOutOfBounds = 2002
-    error AdminAlreadySet = 2006
-    error RoleNotHeld = 2007
-    error RoleIsEmpty = 2008
-    error TransferInProgress = 2009
-    error MaxRolesExceeded = 2010
-    error NoPendingTransfer = 2200
-    error InvalidTransferDeadline = 2201
-    error InvalidPendingAccount = 2202
-    error TransferExpired = 2203
+    errors AccessControlError {
+        Unauthorized = 2000,
+        AdminNotSet = 2001,
+        IndexOutOfBounds = 2002,
+        AdminRoleNotFound = 2003,
+        RoleCountIsNotZero = 2004,
+        RoleNotFound = 2005,
+        AdminAlreadySet = 2006,
+        RoleNotHeld = 2007,
+        RoleIsEmpty = 2008,
+        TransferInProgress = 2009,
+        MaxRolesExceeded = 2010
+    }
+    errors RoleTransferError {
+        NoPendingTransfer = 2200,
+        InvalidLiveUntilLedger = 2201,
+        InvalidPendingAccount = 2202,
+        TransferExpired = 2203
+    }
+    /// Event emitted when a role is granted.
+    event RoleGranted('role_granted') { topic role: Symbol, topic account: Address, caller: Address }
+    /// Event emitted when a role is revoked.
+    event RoleRevoked('role_revoked') { topic role: Symbol, topic account: Address, caller: Address }
+    /// Event emitted when a role admin is changed.
+    event RoleAdminChanged('role_admin_changed') { topic role: Symbol, previous_admin_role: Symbol, new_admin_role: Symbol }
+    /// Event emitted when an admin transfer is initiated.
+    event AdminTransferInitiated('admin_transfer_initiated') { topic current_admin: Address, new_admin: Address, live_until_ledger: u32 }
+    /// Event emitted when an admin transfer is completed.
+    event AdminTransferCompleted('admin_transfer_completed') { topic new_admin: Address, previous_admin: Address }
+    /// Event emitted when the admin role is renounced.
+    event AdminRenounced('admin_renounced') { topic admin: Address }
     struct RoleAccountKey { role: Symbol, index: u32 }
     struct PendingTransfer { address: Address, live_until_ledger: u32 }
-    struct RoleChange { caller: Address }
-    struct AdminChange { previous_admin_role: Symbol, new_admin_role: Symbol }
-    struct Nomination { new_admin: Address, live_until_ledger: u32 }
-    struct Accepted { previous_admin: Address }
     instance chief: Address key ['Admin']
     temporary pending: PendingTransfer key ['PendingAdmin']
     persistent groups: Vec<Symbol> key ['ExistingRoles']
@@ -47,25 +62,83 @@ contract OzAccess {
         grant(account, role, require chief else AdminNotSet)
         return role
     }
+    /// Returns `Some(index)` if the account has the specified role,
+    /// where `index` is the position of the account for that role,
+    /// and can be used to query [`AccessControl::get_role_member()`].
+    /// Returns `None` if the account does not have the specified role.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `account` - The account to check.
+    /// * `role` - The role to check for.
     pub fn has_role(account: Address, role: Symbol) -> Option<u32> {
         if present(ranks[account, role]) { extend ranks[account, role](threshold: 1537920, to: 1555200) }
         return optional(ranks[account, role])
     }
+    /// Returns the admin account.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
     pub view fn get_admin() -> Option<Address> { return optional(chief) }
+    /// Returns a vector containing all existing roles.
+    /// Defaults to empty vector if no roles exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    ///
+    /// # Notes
+    ///
+    /// This function returns all roles that currently have at least one member.
+    /// The maximum number of roles is limited by [`MAX_ROLES`].
     pub fn get_existing_roles() -> Vec<Symbol> {
         if present(groups) { extend groups(threshold: 1537920, to: 1555200) }
         return read_or(groups, empty_vec::<Symbol>())
     }
+    /// Returns the total number of accounts that have the specified role.
+    /// If the role does not exist, returns 0.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `role` - The role to get the count for.
     pub fn get_role_member_count(role: Symbol) -> u32 {
         if present(sizes[role]) { extend sizes[role](threshold: 1537920, to: 1555200) }
         return read_or(sizes[role], 0)
     }
+    /// Returns the account at the specified index for a given role.
+    ///
+    /// A function to get all members of a role is not provided because that
+    /// would be unbounded. To enumerate all members of a role, use
+    /// [`AccessControl::get_role_member_count()`] to get the total number of
+    /// members and then use [`AccessControl::get_role_member()`] to retrieve
+    /// each member one by one.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `role` - The role to query.
+    /// * `index` - The index of the account to retrieve.
+    ///
+    /// # Errors
+    ///
+    /// * [`AccessControlError::IndexOutOfBounds`] - If the index is out of
+    /// bounds for the role's member list.
     pub fn get_role_member(role: Symbol, index: u32) -> Address {
         let key = RoleAccountKey(role: role, index: index)
         let account = require members[key] else IndexOutOfBounds
         extend members[key](threshold: 1537920, to: 1555200)
         return account
     }
+    /// Returns the admin role for a specific role.
+    /// If no admin role is explicitly set, returns `None`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `role` - The role to query the admin role for.
     pub fn get_role_admin(role: Symbol) -> Option<Symbol> {
         if present(managers[role]) { extend managers[role](threshold: 1537920, to: 1555200) }
         return optional(managers[role])
@@ -74,7 +147,7 @@ contract OzAccess {
         auth caller
         let manager = get_role_admin(role)
         let delegated = is_some(manager) && is_some(has_role(caller, unwrap(manager)))
-        check delegated || (present(chief) && caller == (require chief else trap)) else UnauthorizedRole
+        check delegated || (present(chief) && caller == (require chief else trap)) else AccessControlError.Unauthorized
     }
     fn new_group(role: Symbol) {
         let roles = get_existing_roles()
@@ -87,11 +160,32 @@ contract OzAccess {
         write members[RoleAccountKey(role: role, index: n)] = account
         write ranks[account, role] = n
         write sizes[role] = n + 1
-        emit(topics: ['role_granted', role, account], data: RoleChange(caller: caller))
+        emit RoleGranted(role, account, caller)
     }
     fn grant(account: Address, role: Symbol, caller: Address) {
         if !(is_some(has_role(account, role))) { append(account, role, caller) }
     }
+    /// Grants a role to an account.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `account` - The account to grant the role to.
+    /// * `role` - The role to grant.
+    /// * `caller` - The address of the caller, must be the admin or have the
+    /// `RoleAdmin` for the `role`.
+    ///
+    /// # Errors
+    ///
+    /// * [`AccessControlError::Unauthorized`] - If the caller does not have
+    /// enough privileges.
+    /// * [`AccessControlError::MaxRolesExceeded`] - If adding a new role would
+    /// exceed the maximum allowed number of roles.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["role_granted", role: Symbol, account: Address]`
+    /// * data - `[caller: Address]`
     pub fn grant_role(account: Address, role: Symbol, caller: Address) {
         authorize(caller, role)
         grant(account, role, caller)
@@ -119,12 +213,56 @@ contract OzAccess {
         delete ranks[account, role]
         write sizes[role] = last
         if last == 0 { erase_group(role) }
-        emit(topics: ['role_revoked', role, account], data: RoleChange(caller: caller))
+        emit RoleRevoked(role, account, caller)
     }
+    /// Revokes a role from an account.
+    /// To revoke the caller's own role, use
+    /// [`AccessControl::renounce_role()`] instead.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `account` - The account to revoke the role from.
+    /// * `role` - The role to revoke.
+    /// * `caller` - The address of the caller, must be the admin or has the
+    /// `RoleAdmin` for the `role`.
+    ///
+    /// # Errors
+    ///
+    /// * [`AccessControlError::Unauthorized`] - If the `caller` does not have
+    /// enough privileges.
+    /// * [`AccessControlError::RoleNotHeld`] - If the `account` doesn't have
+    /// the role.
+    /// * [`AccessControlError::RoleIsEmpty`] - If the role has no members.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["role_revoked", role: Symbol, account: Address]`
+    /// * data - `[caller: Address]`
     pub fn revoke_role(account: Address, role: Symbol, caller: Address) {
         authorize(caller, role)
         revoke(account, role, caller)
     }
+    /// Allows an account to renounce a role assigned to itself.
+    /// Users can only renounce roles for their own account.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `role` - The role to renounce.
+    /// * `caller` - The address of the caller, must be the account that has the
+    /// role.
+    ///
+    /// # Errors
+    ///
+    /// * [`AccessControlError::RoleNotHeld`] - If the `caller` doesn't have the
+    /// role.
+    /// * [`AccessControlError::RoleIsEmpty`] - If the role has no members.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["role_revoked", role: Symbol, account: Address]`
+    /// * data - `[caller: Address]`
     pub fn renounce_role(role: Symbol, caller: Address) {
         auth caller
         revoke(caller, role, caller)
@@ -134,11 +272,31 @@ contract OzAccess {
         auth admin
         return admin
     }
+    /// Sets `admin_role` as the admin role of `role`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `role` - The role to set the admin for.
+    /// * `admin_role` - The new admin role.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["role_admin_changed", role: Symbol]`
+    /// * data - `[previous_admin_role: Symbol, new_admin_role: Symbol]`
+    ///
+    /// # Errors
+    ///
+    /// * [`AccessControlError::AdminNotSet`] - If admin account is not set.
+    ///
+    /// # Notes
+    ///
+    /// * Authorization for the current admin is required.
     pub fn set_role_admin(role: Symbol, admin_role: Symbol) {
         let current = only_admin()
         let old = read_or(managers[role], '')
         write managers[role] = admin_role
-        emit(topics: ['role_admin_changed', role], data: AdminChange(previous_admin_role: old, new_admin_role: admin_role))
+        emit RoleAdminChanged(role, old, admin_role)
     }
     fn cancel(new: Address) {
         let p = require pending else NoPendingTransfer
@@ -146,16 +304,57 @@ contract OzAccess {
         delete pending
     }
     fn nominate(new: Address, deadline: u32) {
-        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else InvalidTransferDeadline
+        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else RoleTransferError.InvalidLiveUntilLedger
         let ttl = deadline - ledger_sequence
         write pending = PendingTransfer(address: new, live_until_ledger: deadline)
         extend pending(threshold: ttl, to: ttl)
     }
+    /// Initiates the admin role transfer.
+    /// Admin privileges for the current admin are not revoked until the
+    /// recipient accepts the transfer.
+    /// Overrides the previous pending transfer if there is one.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `new_admin` - The account to transfer the admin privileges to.
+    /// * `live_until_ledger` - The ledger number at which the pending transfer
+    /// expires. If `live_until_ledger` is `0`, the pending transfer is
+    /// cancelled. `live_until_ledger` argument is implicitly bounded by the
+    /// maximum allowed TTL extension for a temporary storage entry and
+    /// specifying a higher value will cause the code to panic.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::role_transfer::RoleTransferError::NoPendingTransfer`] - If
+    /// trying to cancel a transfer that doesn't exist.
+    /// * [`crate::role_transfer::RoleTransferError::InvalidLiveUntilLedger`] -
+    /// If the specified ledger is in the past.
+    /// * [`crate::role_transfer::RoleTransferError::InvalidPendingAccount`] -
+    /// If the specified pending account is not the same as the provided `new`
+    /// address.
+    ///
     pub fn transfer_admin_role(new_admin: Address, live_until_ledger: u32) {
         let old = only_admin()
         _ = if live_until_ledger == 0 { cancel(new_admin) } else { nominate(new_admin, live_until_ledger) }
-        emit(topics: ['admin_transfer_initiated', old], data: Nomination(new_admin: new_admin, live_until_ledger: live_until_ledger))
+        emit AdminTransferInitiated(old, new_admin, live_until_ledger)
     }
+    /// Completes the 2-step admin transfer.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["admin_transfer_completed", new_admin: Address]`
+    /// * data - `[previous_admin: Address]`
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::role_transfer::RoleTransferError::NoPendingTransfer`] - If
+    /// there is no pending transfer to accept.
+    /// * [`AccessControlError::AdminNotSet`] - If admin account is not set.
     pub fn accept_admin_transfer() {
         let old = require chief else AdminNotSet
         let p = require pending else NoPendingTransfer
@@ -163,13 +362,34 @@ contract OzAccess {
         auth p.address
         delete pending
         write chief = p.address
-        emit(topics: ['admin_transfer_completed', p.address], data: Accepted(previous_admin: old))
+        emit AdminTransferCompleted(p.address, old)
     }
+    /// Allows the current admin to renounce their role, making the contract
+    /// permanently admin-less. This is useful for decentralization purposes
+    /// or when the admin role is no longer needed. Once the admin is
+    /// renounced, it cannot be reinstated.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`AccessControlError::AdminNotSet`] - If no admin account is set.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["admin_renounced", admin: Address]`
+    /// * data - `[]`
+    ///
+    /// # Notes
+    ///
+    /// * Authorization for the current admin is required.
     pub fn renounce_admin() {
         let old = only_admin()
         check !present(pending) || ledger_sequence > (require pending else trap).live_until_ledger else TransferInProgress
         delete pending
         delete chief
-        emit(topics: ['admin_renounced', old])
+        emit AdminRenounced(old)
     }
 }

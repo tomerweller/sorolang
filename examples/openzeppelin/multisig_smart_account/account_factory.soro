@@ -4,10 +4,18 @@ contract AccountFactory {
     module checks = "openzeppelin/signers"()
     policy checks { always: validate_unique }
     instance pinned: Bytes32 key ['AccountWasmHash']
+    /// Pins the hash of the account wasm that every deployment instantiates.
+    ///
+    /// # Arguments
+    ///
+    /// * `account_wasm_hash` - Hash of an account wasm that is already uploaded
+    /// on this network.
     init(account_wasm_hash: Bytes32) {
         checks.init()
         write pinned = account_wasm_hash
     }
+    /// Returns the hash of the account wasm that every deployment
+    /// instantiates.
     pub view fn pinned_account_wasm_hash() -> Bytes32 { return require pinned else trap }
     view fn insert(signers: Map<Signer,bool>, signer: Signer, i: u32) -> Map<Signer,bool> {
         return put(signers, signer, true)
@@ -19,9 +27,31 @@ contract AccountFactory {
     view fn chain_salt(signers: Vec<Signer>, policies: Map<Address,Val>, salt: u32) -> Bytes32 {
         return sha256(to_xdr(values(signers, policies, salt)))
     }
+    /// Returns the address `deploy` creates for this tuple, whether or
+    /// not the account exists yet.
+    ///
+    /// # Arguments
+    ///
+    /// * `signers` - Signers of the account's default context rule, in any
+    /// order. Duplicate identities are rejected.
+    /// * `policies` - Policy contract addresses mapped to their install
+    /// parameters.
+    /// * `salt` - Caller-chosen value that lets one configuration have several
+    /// accounts.
     pub fn predict_address(signers: Vec<Signer>, policies: Map<Address,Val>, salt: u32) -> Address {
         return deployed_address(chain_salt(ordered(signers), policies, salt))
     }
+    /// Deploys the account for this tuple and returns its address, which is
+    /// the address `predict_address` returns for the same tuple.
+    ///
+    /// # Arguments
+    ///
+    /// * `signers` - Signers of the account's default context rule, in any
+    /// order. Duplicate identities are rejected.
+    /// * `policies` - Policy contract addresses mapped to their install
+    /// parameters.
+    /// * `salt` - Caller-chosen value that lets one configuration have several
+    /// accounts.
     pub fn deploy(signers: Vec<Signer>, policies: Map<Address,Val>, salt: u32) -> Address {
         let hash = pinned_account_wasm_hash()
         let sorted = ordered(signers)

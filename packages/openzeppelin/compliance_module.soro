@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0. License: examples/openzeppelin/LICENSE.
+    errors ComplianceModuleError {
+        /// A transfer would push the sender identity's cumulative volume above a
+        /// configured time-window limit.
+        TransferLimitExceeded = 383,
+        /// Adding another time-window limit would exceed the per-token bound.
+        LimitBoundExceeded = 384,
+        /// No time-window limit exists for the given window duration.
+        LimitNotFound = 385,
+        /// The transfer recipient's country is not on the allowlist.
+        CountryNotAllowed = 386,
+        /// The transfer recipient's country is on the restriction list.
+        CountryRestricted = 387,
+        /// Neither transfer party is on the allowlist.
+        UserNotAllowed = 388,
+        /// A mint or preset would push a wallet's lock entries above the
+        /// per-wallet bound.
+        LockBoundExceeded = 389,
+        /// An amount argument is negative when it must be non-negative.
+        InvalidAmount = 390,
+        /// Arithmetic overflow in a checked addition.
+        MathOverflow = 391,
+        /// Arithmetic underflow in a checked subtraction.
+        MathUnderflow = 392,
+        /// A transfer or mint would push an identity's aggregate balance above the
+        /// configured maximum.
+        MaxBalanceExceeded = 393,
+        /// A mint would push the tracked supply above the configured limit.
+        SupplyLimitExceeded = 394,
+        /// A preset operation was attempted after the preset phase has been
+        /// finalized.
+        PresetAlreadyCompleted = 395,
+        /// The identity registry storage address has not been configured.
+        IdentityRegistryNotSet = 396,
+        /// The two parallel arrays in a batch call have different lengths.
+        BatchSizeMismatch = 397,
+        /// No authorized compliance dispatcher has been bound for the given
+        /// token.
+        ComplianceNotSet = 398,
+        /// A transfer or burn would consume more unlocked tokens than the sender
+        /// holds.
+        InsufficientUnlockedBalance = 399
+    }
+    /// A point-in-time view of one account, captured as of *before* the operation
+    /// that triggered the hook.
+    ///
+    /// Soroban forbids reentrancy, and the token contract is still on the call
+    /// stack while a hook runs, so a module cannot call back into the token to
+    /// read a balance. The snapshot carries that state into the hook instead, so a
+    /// module can reason about a wallet's holdings without a balance mirror of its
+    /// own.
+    ///
+    /// `balance` and `frozen` are measured at the same instant, before the
+    /// operation is applied. `balance - frozen` is the wallet's free (movable)
+    /// amount. The hooks run after the operation's state changes, so the snapshot
+    /// is what gives a module a stable pre-operation view to validate against.
+    struct AccountSnapshot {
+        /// The wallet address this snapshot describes.
+        address: Address,
+        /// The wallet's total token balance, before the operation.
+        balance: i128,
+        /// The partially-frozen portion of `balance`, before the operation.
+        frozen: i128
+    }
+    /// Describes who initiated a transfer and under what authority, so each
+    /// compliance module can decide whether its policy applies.
+    ///
+    /// Privileged operations (`forced_transfer`, `recover_balance`) deliberately
+    /// bypass investor-facing policy: a sanctions rule should not block a
+    /// court-ordered seizure or an account recovery the admin is consciously
+    /// executing. At the same time, bookkeeping modules must still observe the
+    /// movement or their records drift from reality. Passing the kind into the
+    /// hook makes that decision explicit and per-module: a policy module exempts
+    /// the privileged kinds from its checks, while an accounting module updates
+    /// its books for every kind.
+    ///
+    /// The two privileged kinds differ in what happens to the tokens. A
+    /// [`TransferKind::Forced`] transfer is a seizure: the tokens leave the
+    /// holder, so wallet-bound module state (e.g. a lock schedule) is consumed
+    /// along with them. A [`TransferKind::Recovery`] transfer is a wallet
+    /// migration: the same investor continues on a new wallet, so wallet-bound
+    /// state should move to th
+    union TransferKind {
+        /// The holder moves its own tokens.
+        Standard,
+        /// A delegate moves the holder's tokens via `transfer_from`; carries the
+        /// delegate (spender) address.
+        Delegated(Address),
+        /// A privileged operation seizes the tokens (`forced_transfer`): the
+        /// tokens leave the holder for another party. Policy modules should
+        /// generally exempt this kind; bookkeeping must still be applied, and
+        /// wallet-bound restrictions are consumed with the departing tokens.
+        Forced,
+        /// A privileged operation migrates a lost wallet's balance to the same
+        /// investor's new wallet (`recover_balance`). Policy modules should
+        /// generally exempt this kind; bookkeeping must still be applied, and
+        /// wallet-bound state (e.g. lock schedules) should move to the
+        /// destination wallet.
+        Recovery
+    }

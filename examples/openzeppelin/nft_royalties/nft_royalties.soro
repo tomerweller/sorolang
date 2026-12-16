@@ -16,7 +16,7 @@ contract NftRoyalties {
         roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
     }
     fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
     pub fn mint(to: Address) -> u32 {

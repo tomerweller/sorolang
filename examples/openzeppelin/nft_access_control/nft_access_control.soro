@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-access-control
 contract NftAccessControl {
+    use "openzeppelin/nft_burn"
     use "openzeppelin/access_control"
     module nft = "openzeppelin/nft"()
     policy nft {
@@ -19,12 +20,12 @@ contract NftAccessControl {
         return vec("seems sus")
     }
     pub fn mint(to: Address, token_id: u32, caller: Address) {
-        check is_some(has_role(caller, 'minter')) else UnauthorizedRole
+        check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
         auth caller
         nft.mint_with_id(to, token_id)
     }
     fn either(caller: Address) {
-        check is_some(has_role(caller, 'minter')) || is_some(has_role(caller, 'burner')) else UnauthorizedRole
+        check is_some(has_role(caller, 'minter')) || is_some(has_role(caller, 'burner')) else AccessControlError.Unauthorized
         auth caller
     }
     pub fn multi_role_action(caller: Address) -> String {
@@ -36,11 +37,11 @@ contract NftAccessControl {
         return "multi_role_auth_action_success"
     }
     pub fn burn(from: Address, token_id: u32) {
-        check is_some(has_role(from, 'burner')) else UnauthorizedRole
+        check is_some(has_role(from, 'burner')) else AccessControlError.Unauthorized
         nft.burn(from, token_id)
     }
     pub fn burn_from(spender: Address, from: Address, token_id: u32) {
-        check is_some(has_role(spender, 'burner')) else UnauthorizedRole
+        check is_some(has_role(spender, 'burner')) else AccessControlError.Unauthorized
         nft.burn_from(spender, from, token_id)
     }
 }

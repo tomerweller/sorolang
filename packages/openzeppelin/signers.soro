@@ -2,9 +2,55 @@
 // OpenZeppelin Stellar Contracts v0.8.0, packages/accounts/src/smart_account.
 // Use with OzAccountTypes. See examples/openzeppelin/LICENSE.
 contract OzSigners {
+    /// Error codes for smart account operations.
+    errors SmartAccountError {
+        /// The specified context rule does not exist.
+        ContextRuleNotFound = 3000,
+        /// The provided context cannot be validated against any rule.
+        UnvalidatedContext = 3002,
+        /// External signature verification failed.
+        ExternalVerificationFailed = 3003,
+        /// Context rule must have at least one signer or policy.
+        NoSignersAndPolicies = 3004,
+        /// The valid_until timestamp is in the past.
+        PastValidUntil = 3005,
+        /// The specified signer was not found.
+        SignerNotFound = 3006,
+        /// The signer already exists in the context rule.
+        DuplicateSigner = 3007,
+        /// The specified policy was not found.
+        PolicyNotFound = 3008,
+        /// The policy already exists in the context rule.
+        DuplicatePolicy = 3009,
+        /// Too many signers in the context rule.
+        TooManySigners = 3010,
+        /// Too many policies in the context rule.
+        TooManyPolicies = 3011,
+        /// An internal ID counter (context rule, signer, or policy) has reached
+        /// its maximum value (`u32::MAX`) and cannot be incremented further.
+        MathOverflow = 3012,
+        /// External signer key data exceeds the maximum allowed size.
+        KeyDataTooLarge = 3013,
+        /// context_rule_ids length does not match auth_contexts length.
+        ContextRuleIdsLengthMismatch = 3014,
+        /// Context rule name exceeds the maximum allowed length.
+        NameTooLong = 3015,
+        /// A signer in `AuthPayload` is not part of any selected context rule.
+        UnauthorizedSigner = 3016,
+        /// A delegated signer's address is the contract of a context being
+        /// authorized.
+        DelegatedSignerIsContextContract = 3017,
+        /// A delegated signer's address is the smart account itself.
+        SelfDelegatedSigner = 3018
+    }
     module types = "openzeppelin/account_types"()
     interface Verifier { fn batch_canonicalize_key(keys_data: Vec<Bytes>) -> Vec<Bytes> }
-    error DuplicateSigner = 3007
+    /// Pins the hash of the account wasm that every deployment instantiates.
+    ///
+    /// # Arguments
+    ///
+    /// * `account_wasm_hash` - Hash of an account wasm that is already uploaded
+    /// on this network.
     init() {}
 
     // Batch external keys by verifier. Canonical bytes detect duplicates;

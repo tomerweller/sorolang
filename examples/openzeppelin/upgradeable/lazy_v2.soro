@@ -21,7 +21,7 @@ contract Leaderboard {
         return if (read_or(versions[user], 1)) == 1 { migrate(user, score.points) } else { score }
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
         host::upgrade(new_wasm_hash)
     }

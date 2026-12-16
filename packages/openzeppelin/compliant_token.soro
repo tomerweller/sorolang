@@ -1,41 +1,167 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    errors ComplianceError {
+        /// Indicates an admin operation was invoked before
+        /// [`storage::set_compliance_config`] established a configuration.
+        NotConfigured = 3600,
+        /// Indicates the target account is frozen.
+        AccountFrozen = 3601,
+        /// Indicates the configured policy returned `false` for the target
+        /// account.
+        NotAuthorizedByPolicy = 3602,
+        /// Indicates the underlying SAC's `authorized()` view returned `false`
+        /// for the target account (only reachable when `sac_passthrough` is
+        /// enabled).
+        NotAuthorizedBySac = 3603,
+        /// Indicates the clawback target is not frozen.
+        AccountNotFrozen = 3604,
+        /// Indicates the seize amount is not strictly positive.
+        InvalidClawbackAmount = 3605,
+        /// Indicates `destination` names this contract's own address.
+        InvalidClawbackDestination = 3606
+    }
+    errors ConfidentialTokenError {
+        /// Indicates `account` already has a confidential account registered.
+        AccountAlreadyRegistered = 3500,
+        /// Indicates the target account is not registered.
+        AccountNotRegistered = 3501,
+        /// Indicates a public amount argument is negative.
+        NegativeAmount = 3502,
+        /// Indicates a delegation already exists for `(account, spender)`.
+        DelegationAlreadyExists = 3503,
+        /// Indicates no delegation exists for `(account, spender)`.
+        DelegationNotFound = 3504,
+        /// Indicates the delegation has expired
+        /// (`ledger.sequence() > live_until_ledger`).
+        DelegationExpired = 3505,
+        /// Indicates the verifier rejected the accompanying proof.
+        InvalidProof = 3506,
+        /// Indicates the `data` payload could not be decoded into the expected
+        /// `…Payload` struct.
+        InvalidData = 3507,
+        /// Indicates the contract has not been constructed: the SEP-41 token
+        /// address is missing.
+        UnderlyingAssetNotSet = 3508,
+        /// Indicates the contract has not been constructed: the verifier
+        /// address is missing.
+        VerifierNotSet = 3509,
+        /// Indicates the contract has not been constructed: the auditor
+        /// registry address is missing.
+        AuditorNotSet = 3510,
+        /// Indicates the contract has not been constructed: the `addr_f` field is
+        /// missing.
+        AddressAsFieldNotSet = 3511,
+        /// Indicates the `addr_f` field has already been set; re-initialization is
+        /// forbidden.
+        AddressAsFieldAlreadySet = 3512,
+        /// Indicates the SEP-41 token address has already been set;
+        /// re-initialization is forbidden.
+        UnderlyingAssetAlreadySet = 3513,
+        /// Indicates a prover-supplied 32-byte field representative or Grumpkin
+        /// coordinate is not a canonical `Bn254Fr` value (`≥ r`). The Soroban
+        /// host's `bn254_fr_*` deserialiser silently reduces non-canonical
+        /// encodings, so the contract enforces canonicality at the verifier
+        /// boundary to keep stored state and emitted events byte-unique per
+        /// logical value.
+        NonCanonicalEncoding = 3514
+    }
+    errors CryptoError {
+        /// The merkle proof length is out of bounds.
+        MerkleProofOutOfBounds = 1400,
+        /// The index of the leaf is out of bounds.
+        MerkleIndexOutOfBounds = 1401,
+        /// No data in hasher state.
+        HasherEmptyState = 1402,
+        /// The point is neither the canonical identity encoding nor a canonical
+        /// on-curve point.
+        InvalidPoint = 1403
+    }
+    /// Event emitted when an account is frozen.
+    event Frozen('frozen') { topic account: Address }
+    /// Event emitted when a confidential claim is reduced by a compliance
+    /// seizure. `destination` is `None` when no underlying moved, and `Some(d)`
+    /// when exactly `amount` was transferred to `d` in the same invocation.
+    event Clawback('clawback') { topic account: Address, amount: i128, destination: Option<Address> }
+    /// Event emitted when an account is unfrozen.
+    event Unfrozen('unfrozen') { topic account: Address }
+    /// Event emitted when a confidential account merges its receiving balance
+    /// into its spendable balance.
+    event Merge('merge') { topic account: Address }
+    /// Event emitted when a deposit moves SEP-41 tokens into a confidential
+    /// receiving balance.
+    event Deposit('deposit') { topic from: Address, topic to: Address, amount: i128 }
+    /// Event emitted when a confidential account is registered.
+    event Register('register') { topic account: Address, auditor_id: u32 }
+    /// Event emitted on a confidential transfer.
+    event Transfer('transfer') { topic from: Address, topic to: Address, r_e_point: Bytes64, v_tilde: Bytes32, sigma: Bytes32, b_tilde: Bytes32, v_tilde_aud_r: Bytes32, r_tilde_aud_r: Bytes32, v_tilde_aud_s: Bytes32, b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32 }
+    /// Event emitted on a confidential withdrawal.
+    event Withdraw('withdraw') { topic from: Address, topic to: Address, amount: i128, r_e_point: Bytes64, sigma: Bytes32, b_tilde: Bytes32, b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32 }
+    /// Event emitted when the auditor registry contract address is set or
+    /// rotated. May fire more than once over the lifetime of the contract.
+    event AuditorSet('auditor_set') { auditor: Address }
+    /// Event emitted when an spender is set up.
+    event SetSpender('set_spender') { topic account: Address, topic spender: Address, live_until_ledger: u32, r_e_point: Bytes64, sigma: Bytes32, b_tilde: Bytes32, v_tilde_aud_s: Bytes32, b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32, r_a_tilde_aud_s: Bytes32 }
+    /// Event emitted when the verifier registry contract address is set or
+    /// rotated. May fire more than once over the lifetime of the contract.
+    event VerifierSet('verifier_set') { verifier: Address }
+    /// Event emitted when a delegation's escrowed allowance is folded back into
+    /// the owner's spendable balance and the delegation deleted — by the owner
+    /// through [`ConfidentialToken::revoke_spender`], or by the compliance module
+    /// through `ConfidentialClawback::force_revoke_spender`.
+    event RevokeSpender('revoke_spender') { topic account: Address, topic spender: Address, a_tilde: Bytes32, allowance_salt: Bytes32 }
+    /// Event emitted on an spender transfer.
+    event SpenderTransfer('spender_transfer') { topic spender: Address, topic from: Address, topic to: Address, r_e_point: Bytes64, v_tilde: Bytes32, sigma_a_new: Bytes32, v_tilde_aud_r: Bytes32, r_tilde_aud_r: Bytes32, v_tilde_aud_s: Bytes32, a_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32 }
+    /// Event emitted when the contract's compressed `addr_f` field is computed and
+    /// stored. Expected to fire exactly once, from the contract's constructor.
+    event AddressAsFieldSet('address_as_field_set') { address_as_field: Bytes32 }
+    /// Event emitted when the SEP-41 token address is set. Expected to fire
+    /// exactly once, from the contract's constructor.
+    event UnderlyingAssetSet('underlying_asset_set') { underlying_asset: Address }
     use "stellar/token"
     use "stellar/sac_admin"
     interface Policy { fn is_authorized(account: Address, token: Address) -> bool }
     interface Auditor { fn get_key(auditor_id: u32) -> Bytes64 }
     interface Verifier { fn verify_proof(circuit_type: u32, public_inputs: Bytes, proof: Bytes) -> bool }
-    error InvalidPoint = 1403
-    error AccountAlreadyRegistered = 3500
-    error AccountNotRegistered = 3501
-    error NegativeAmount = 3502
-    error DelegationAlreadyExists = 3503
-    error DelegationNotFound = 3504
-    error DelegationExpired = 3505
-    error InvalidProof = 3506
-    error InvalidData = 3507
-    error UnderlyingAssetNotSet = 3508
-    error VerifierNotSet = 3509
-    error AuditorNotSet = 3510
-    error AddressAsFieldNotSet = 3511
-    error AddressAsFieldAlreadySet = 3512
-    error UnderlyingAssetAlreadySet = 3513
-    error NonCanonicalEncoding = 3514
-    error NotConfigured = 3600
-    error AccountFrozen = 3601
-    error NotAuthorizedByPolicy = 3602
-    error NotAuthorizedBySac = 3603
-    error AccountNotFrozen = 3604
-    error InvalidClawbackAmount = 3605
-    error InvalidClawbackDestination = 3606
-    struct ComplianceConfig { policy: Option<Address>, sac_passthrough: bool }
-    struct ConfidentialAccount {
-        spending_public_key: Bytes64, viewing_public_key: Bytes64,
-        spendable_commitment: Bytes64, receiving_commitment: Bytes64, auditor_id: u32
+    /// Compliance configuration written once at construction and rotatable under
+    /// admin auth thereafter. Stored as an instance storage entry.
+    struct ComplianceConfig {
+        /// Optional external authorization policy (see
+        /// [`crate::compliance::Policy`]). `None` disables the
+        /// policy gate.
+        policy: Option<Address>,
+        /// When `true`, the gates additionally consult the underlying SAC's
+        /// `authorized()` view. Requires the underlying token to be a Stellar
+        /// Asset Contract — `authorized` is not part of SEP-41, and enabling
+        /// this flag over a non-SAC underlying makes every gated operation trap
+        /// (see [`check_sac`]).
+        sac_passthrough: bool
     }
+    /// On-chain confidential account record.
+    struct ConfidentialAccount {
+        /// `Y = sk · H`, the Grumpkin spending public key.
+        spending_public_key: Bytes64,
+        /// `PVK = vk · H`, the Grumpkin viewing public key.
+        viewing_public_key: Bytes64,
+        /// Spendable balance commitment `C_spend`.
+        spendable_commitment: Bytes64,
+        /// Receiving balance commitment `C_receive`.
+        receiving_commitment: Bytes64,
+        /// Index of the auditor key in the auditor registry.
+        auditor_id: u32
+    }
+    /// On-chain spender delegation record.
     struct SpenderDelegation {
-        allowance_commitment: Bytes64, a_tilde: Bytes32, escrowed_dvk: Bytes64,
-        allowance_salt: Bytes32, live_until_ledger: u32
+        /// Allowance commitment `C_a = Com(v_a, r_a)`.
+        allowance_commitment: Bytes64,
+        /// Poseidon-encrypted allowance scalar `ã`.
+        a_tilde: Bytes32,
+        /// ECDH escrow of `dvk_i` under the spender's spending key.
+        escrowed_dvk: Bytes64,
+        /// Per-delegation salt `σ_a`.
+        allowance_salt: Bytes32,
+        /// The ledger number at which the delegation expires. Spending is
+        /// authorized while `ledger.sequence() <= live_until_ledger`.
+        live_until_ledger: u32
     }
     instance asset: Address key ['UnderlyingAsset']
     instance backend: Address key ['Verifier']
@@ -46,28 +172,24 @@
     persistent nonces[Address]: u32 key 'ClawbackNonce'
     persistent accounts[Address]: ConfidentialAccount key 'Account'
     persistent allowances[Address, Address]: SpenderDelegation key 'Delegation'
-    struct UnderlyingAssetSet { underlying_asset: Address }
-    struct VerifierSet { verifier: Address }
-    struct AuditorSet { auditor: Address }
-    struct AddressAsFieldSet { address_as_field: Bytes32 }
     fn set_underlying_asset(underlying_asset: Address) {
         check !present(asset) else UnderlyingAssetAlreadySet
         write asset = underlying_asset
-        emit(topics: ['underlying_asset_set'], data: UnderlyingAssetSet(underlying_asset: underlying_asset))
+        emit UnderlyingAssetSet(underlying_asset)
     }
     fn set_verifier(verifier: Address) {
         write backend = verifier
-        emit(topics: ['verifier_set'], data: VerifierSet(verifier: verifier))
+        emit VerifierSet(verifier)
     }
     fn set_auditor(auditor: Address) {
         write audit = auditor
-        emit(topics: ['auditor_set'], data: AuditorSet(auditor: auditor))
+        emit AuditorSet(auditor)
     }
     fn set_address_as_field_element() {
         check !present(domain) else AddressAsFieldAlreadySet
         let addr = address_field(self)
         write domain = addr
-        emit(topics: ['address_as_field_set'], data: AddressAsFieldSet(address_as_field: addr))
+        emit AddressAsFieldSet(addr)
     }
 
     // Hash two little-endian 28-byte StrKey limbs with the address separator
@@ -128,11 +250,18 @@
         let g = hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")
         return repeat_while(127, Product(scalar: amount, base: g, result: identity()), has_bits, bit).result
     }
+    /// Event emitted when the compliance configuration is set or rotated.
     event ComplianceConfigChanged('compliance_config_changed') { policy: Option<Address>, sac_passthrough: bool }
     fn configure(config: ComplianceConfig) {
         write settings = config
         emit ComplianceConfigChanged(config.policy, config.sac_passthrough)
     }
+    /// Returns the active [`ComplianceConfig`], or `None` when compliance
+    /// has not been configured.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub view fn compliance_config() -> Option<ComplianceConfig> {
         return if present(settings) { some(require settings else NotConfigured) } else { none::<ComplianceConfig>() }
     }
@@ -144,18 +273,25 @@
         authorize(operator, 'freezer')
         check present(settings) else NotConfigured
         write frozen[account] = true
-        emit(topics: ['frozen', account])
+        emit Frozen(account)
     }
     pub fn unfreeze(account: Address, operator: Address) {
         authorize(operator, 'freezer')
         check present(settings) else NotConfigured
         delete frozen[account]
-        emit(topics: ['unfrozen', account])
+        emit Unfrozen(account)
     }
     fn touch(account: Address) -> bool {
         extend frozen[account](threshold: 501120, to: 518400)
         return true
     }
+    /// Returns whether `account` is frozen, or `false` when compliance has not
+    /// been configured.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address to check.
     pub fn is_frozen(account: Address) -> bool { return present(settings) && present(frozen[account]) && touch(account) }
     fn policy_check(account: Address, c: ComplianceConfig) {
         check !is_some(c.policy) || call Policy(unwrap(c.policy)).is_authorized(account, self) else NotAuthorizedByPolicy
@@ -191,16 +327,46 @@
         on_move(from, to)
         on_delegate(spender)
     }
+    /// Returns the [`ConfidentialAccount`] stored under `account`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The owner address.
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::get_account`] errors.
     pub fn confidential_balance(account: Address) -> ConfidentialAccount {
         let a = require accounts[account] else AccountNotRegistered
         extend accounts[account](threshold: 501120, to: 518400)
         return a
     }
+    /// Returns the [`SpenderDelegation`] stored under `(account,
+    /// spender)`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The delegating account.
+    /// * `spender` - The delegated spender.
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::get_spender_delegation`] errors.
     pub fn get_spender_delegation(account: Address, spender: Address) -> SpenderDelegation {
         let d = require allowances[account, spender] else DelegationNotFound
         extend allowances[account, spender](threshold: 501120, to: 518400)
         return d
     }
+    /// Returns `true` iff a delegation exists for `(account, spender)`
+    /// and is still live (`ledger.sequence() <= live_until_ledger`).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The delegating account.
+    /// * `spender` - The delegated spender.
     pub fn is_spender(account: Address, spender: Address) -> bool {
         return present(allowances[account, spender]) && ledger_sequence <= get_spender_delegation(account, spender).live_until_ledger
     }
@@ -230,12 +396,29 @@
     view fn word(amount: i128) -> Bytes { return concat(slice(bytes(zero()), 0, 16), slice(to_xdr(amount), 4, 20)) }
     struct RegisterPayload { y: Bytes64, pvk: Bytes64 }
     struct RegisterData { payload: RegisterPayload, proof: Bytes }
-    struct RegisterEvent { auditor_id: u32 }
     view fn envelope(data: Bytes) -> Val {
         let raw = from_xdr(data)
         check is_map(raw) else InvalidData
         return raw
     }
+    /// Registers a confidential account under `account`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The owner address being registered.
+    /// * `auditor_id` - The auditor key index this account commits to.
+    /// * `data` - XDR-encoded [`RegisterData`].
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::decode_data`] errors.
+    /// * refer to [`storage::register`] errors.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["register", account: Address]`
+    /// * data - `[auditor_id: u32]`
     pub fn register(account: Address, auditor_id: u32, data: Bytes) {
         auth account
         let d = decode::<RegisterData>(envelope(data))
@@ -244,9 +427,32 @@
         verify(0, vec(bytes(d.payload.y), bytes(d.payload.pvk), separator(), bytes(address_field(account))), d.proof)
         check !present(accounts[account]) else AccountAlreadyRegistered
         write accounts[account] = ConfidentialAccount(spending_public_key: d.payload.y, viewing_public_key: d.payload.pvk, spendable_commitment: identity(), receiving_commitment: identity(), auditor_id: auditor_id)
-        emit(topics: ['register', account], data: RegisterEvent(auditor_id: auditor_id))
+        emit Register(account, auditor_id)
     }
     struct AmountEvent { amount: i128 }
+    /// Deposits `amount` units of the underlying SEP-41 token from `from`
+    /// into `to`'s confidential receiving balance.
+    ///
+    /// No proof is required. The deposit commitment is `a · G` with zero
+    /// blinding, added homomorphically to `to.receiving_commitment`. The
+    /// depositor `from` does not need a registered confidential account;
+    /// only `to` does.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The depositor (SEP-41 holder).
+    /// * `to` - The confidential recipient.
+    /// * `amount` - The non-negative deposit amount.
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::deposit`] errors.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["deposit", from: Address, to: Address]`
+    /// * data - `[amount: i128]`
     pub fn deposit(from: Address, to: Address, amount: i128) {
         auth from
         on_move(from, to)
@@ -254,28 +460,66 @@
         let recipient = confidential_balance(to)
         call Token(require asset else UnderlyingAssetNotSet).transfer(from, self, amount)
         receive(to, commitment(amount))
-        emit(topics: ['deposit', from, to], data: AmountEvent(amount: amount))
+        emit Deposit(from, to, amount)
     }
+    /// Folds `account.receiving_commitment` into `account.spendable_commitment`
+    /// and resets the receiving storage entry to the identity.
+    ///
+    /// No proof is required; correctness follows from the homomorphic
+    /// property of Pedersen commitments. Only the account holder can
+    /// authorize a merge — third parties cannot weaponize it.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The owner address.
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::merge`] errors.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["merge", account: Address]`
+    /// * data - `[]`
     pub fn merge(account: Address) {
         auth account
         on_owner(account)
         let a = confidential_balance(account)
         save(account, a, add(a.spendable_commitment, a.receiving_commitment), identity())
-        emit(topics: ['merge', account])
+        emit Merge(account)
     }
     struct WithdrawPayload {
         c_spend_new: Bytes64, b_tilde: Bytes32, r_e_point: Bytes64, sigma: Bytes32,
         b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
     }
     struct WithdrawData { payload: WithdrawPayload, proof: Bytes }
-    struct WithdrawEvent {
-        amount: i128, r_e_point: Bytes64, sigma: Bytes32, b_tilde: Bytes32,
-        b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
-    }
     fn pay(to: Address, amount: i128) -> bool {
         call Token(require asset else UnderlyingAssetNotSet).transfer(self, to, amount)
         return true
     }
+    /// Withdraws `amount` units to the public SEP-41 address `to` from the
+    /// confidential spendable balance of `from`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The confidential account spending the funds.
+    /// * `to` - The SEP-41 recipient.
+    /// * `amount` - The non-negative withdrawal amount.
+    /// * `data` - XDR-encoded [`WithdrawData`].
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::decode_data`] errors.
+    /// * refer to [`storage::withdraw`] errors.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["withdraw", from: Address, to: Address]`
+    /// * data - `[amount: i128, r_e_point: BytesN<64>, sigma: BytesN<32>,
+    /// b_tilde: BytesN<32>, b_tilde_aud_s: BytesN<32>, r_tilde_aud_s:
+    /// BytesN<32>]`
     pub fn withdraw(from: Address, to: Address, amount: i128, data: Bytes) {
         auth from
         let d = decode::<WithdrawData>(envelope(data))
@@ -288,7 +532,7 @@
             bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)), d.proof)
         save(from, a, p.c_spend_new, a.receiving_commitment)
         let paid = pay(to, amount)
-        emit(topics: ['withdraw', from, to], data: WithdrawEvent(amount: amount, r_e_point: p.r_e_point, sigma: p.sigma, b_tilde: p.b_tilde, b_tilde_aud_s: p.b_tilde_aud_s, r_tilde_aud_s: p.r_tilde_aud_s))
+        emit Withdraw(from, to, amount, p.r_e_point, p.sigma, p.b_tilde, p.b_tilde_aud_s, p.r_tilde_aud_s)
     }
     struct TransferPayload {
         c_spend_new: Bytes64, c_transfer: Bytes64, r_e_point: Bytes64, v_tilde: Bytes32, b_tilde: Bytes32,
@@ -296,10 +540,25 @@
         b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
     }
     struct TransferData { payload: TransferPayload, proof: Bytes }
-    struct TransferEvent {
-        r_e_point: Bytes64, v_tilde: Bytes32, sigma: Bytes32, b_tilde: Bytes32, v_tilde_aud_r: Bytes32,
-        r_tilde_aud_r: Bytes32, v_tilde_aud_s: Bytes32, b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
-    }
+    /// Sends a confidential transfer from `from` to `to`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The sender.
+    /// * `to` - The recipient.
+    /// * `data` - XDR-encoded [`TransferData`].
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::decode_data`] errors.
+    /// * refer to [`storage::confidential_transfer`] errors.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `[r_e_point, v_tilde, sigma, b_tilde, v_tilde_aud_r,
+    /// r_tilde_aud_r, v_tilde_aud_s, b_tilde_aud_s, r_tilde_aud_s]`
     pub fn confidential_transfer(from: Address, to: Address, data: Bytes) {
         auth from
         let d = decode::<TransferData>(envelope(data))
@@ -314,8 +573,7 @@
         save(from, a, p.c_spend_new, a.receiving_commitment)
         let spend = if from == to { p.c_spend_new } else { b.spendable_commitment }
         save(to, b, spend, add(b.receiving_commitment, p.c_transfer))
-        emit(topics: ['transfer', from, to], data: TransferEvent(r_e_point: p.r_e_point, v_tilde: p.v_tilde, sigma: p.sigma, b_tilde: p.b_tilde,
-            v_tilde_aud_r: p.v_tilde_aud_r, r_tilde_aud_r: p.r_tilde_aud_r, v_tilde_aud_s: p.v_tilde_aud_s, b_tilde_aud_s: p.b_tilde_aud_s, r_tilde_aud_s: p.r_tilde_aud_s))
+        emit Transfer(from, to, p.r_e_point, p.v_tilde, p.sigma, p.b_tilde, p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.b_tilde_aud_s, p.r_tilde_aud_s)
     }
     struct SetSpenderPayload {
         c_spend_new: Bytes64, c_a: Bytes64, escrowed_dvk: Bytes64, b_tilde: Bytes32, a_tilde: Bytes32,
@@ -323,10 +581,32 @@
         b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32, r_a_tilde_aud_s: Bytes32
     }
     struct SetSpenderData { payload: SetSpenderPayload, proof: Bytes }
-    struct SetSpenderEvent {
-        live_until_ledger: u32, r_e_point: Bytes64, sigma: Bytes32, b_tilde: Bytes32,
-        v_tilde_aud_s: Bytes32, b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32, r_a_tilde_aud_s: Bytes32
-    }
+    /// Escrows an allowance from `account`'s spendable balance and delegates it
+    /// to `spender`. Reverts if a delegation already exists for the `(account,
+    /// spender)` pair.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The delegating owner.
+    /// * `spender` - The delegated spender. Must be a registered confidential
+    /// account so its spending key is available for the `dvk` escrow ECDH.
+    /// * `live_until_ledger` - The ledger number at which the delegation
+    /// expires. Spending is authorized while `ledger.sequence() <=
+    /// live_until_ledger`. The escrowed value persists until
+    /// [`ConfidentialToken::revoke_spender`].
+    /// * `data` - XDR-encoded [`SetSpenderData`].
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::decode_data`] errors.
+    /// * refer to [`storage::set_spender`] errors.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["set_spender", account: Address, spender: Address]`
+    /// * data - `[live_until_ledger: u32, r_e_point, sigma, b_tilde,
+    /// v_tilde_aud_s, b_tilde_aud_s, r_tilde_aud_s, r_a_tilde_aud_s]`
     pub fn set_spender(account: Address, spender: Address, live_until_ledger: u32, data: Bytes) {
         auth account
         let d = decode::<SetSpenderData>(envelope(data))
@@ -343,8 +623,7 @@
         save(account, a, p.c_spend_new, a.receiving_commitment)
         check !present(allowances[account, spender]) else DelegationAlreadyExists
         write allowances[account, spender] = SpenderDelegation(allowance_commitment: p.c_a, a_tilde: p.a_tilde, escrowed_dvk: p.escrowed_dvk, allowance_salt: p.sigma_a, live_until_ledger: live_until_ledger)
-        emit(topics: ['set_spender', account, spender], data: SetSpenderEvent(live_until_ledger: live_until_ledger, r_e_point: p.r_e_point,
-            sigma: p.sigma, b_tilde: p.b_tilde, v_tilde_aud_s: p.v_tilde_aud_s, b_tilde_aud_s: p.b_tilde_aud_s, r_tilde_aud_s: p.r_tilde_aud_s, r_a_tilde_aud_s: p.r_a_tilde_aud_s))
+        emit SetSpender(account, spender, live_until_ledger, p.r_e_point, p.sigma, p.b_tilde, p.v_tilde_aud_s, p.b_tilde_aud_s, p.r_tilde_aud_s, p.r_a_tilde_aud_s)
     }
     struct SpenderTransferPayload {
         c_a_new: Bytes64, c_transfer: Bytes64, r_e_point: Bytes64, v_tilde: Bytes32, a_tilde_new: Bytes32,
@@ -352,10 +631,30 @@
         a_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
     }
     struct SpenderTransferData { payload: SpenderTransferPayload, proof: Bytes }
-    struct SpenderTransferEvent {
-        r_e_point: Bytes64, v_tilde: Bytes32, sigma_a_new: Bytes32, v_tilde_aud_r: Bytes32,
-        r_tilde_aud_r: Bytes32, v_tilde_aud_s: Bytes32, a_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
-    }
+    /// Spends from `from`'s allowance escrowed to `spender`, transferring
+    /// confidentially to `to`. The owner's authorization was
+    /// granted at `set_spender` and persists in the on-chain delegation
+    /// entry; only the spender authorizes this call.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `spender` - The delegated spender (the auth principal).
+    /// * `from` - The owner whose allowance is being spent.
+    /// * `to` - The recipient.
+    /// * `data` - XDR-encoded [`SpenderTransferData`].
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::decode_data`] errors.
+    /// * refer to [`storage::confidential_transfer_from`] errors.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["spender_transfer", spender: Address, from: Address, to:
+    /// Address]`
+    /// * data - `[r_e_point, v_tilde, sigma_a_new, v_tilde_aud_r,
+    /// r_tilde_aud_r, v_tilde_aud_s, a_tilde_aud_s, r_tilde_aud_s]`
     pub fn confidential_transfer_from(spender: Address, from: Address, to: Address, data: Bytes) {
         auth spender
         let d = decode::<SpenderTransferData>(envelope(data))
@@ -372,17 +671,36 @@
             bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.a_tilde_aud_s), bytes(p.r_tilde_aud_s)), d.proof)
         write allowances[from, spender] = SpenderDelegation(allowance_commitment: p.c_a_new, a_tilde: p.a_tilde_new, escrowed_dvk: old.escrowed_dvk, allowance_salt: p.sigma_a_new, live_until_ledger: old.live_until_ledger)
         receive(to, p.c_transfer)
-        emit(topics: ['spender_transfer', spender, from, to], data: SpenderTransferEvent(r_e_point: p.r_e_point,
-            v_tilde: p.v_tilde, sigma_a_new: p.sigma_a_new, v_tilde_aud_r: p.v_tilde_aud_r, r_tilde_aud_r: p.r_tilde_aud_r, v_tilde_aud_s: p.v_tilde_aud_s, a_tilde_aud_s: p.a_tilde_aud_s, r_tilde_aud_s: p.r_tilde_aud_s))
+        emit SpenderTransfer(spender, from, to, p.r_e_point, p.v_tilde, p.sigma_a_new, p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.a_tilde_aud_s, p.r_tilde_aud_s)
     }
-    struct RevokeEvent { a_tilde: Bytes32, allowance_salt: Bytes32 }
     fn revoke(account: Address, spender: Address) {
         let a = confidential_balance(account)
         let d = get_spender_delegation(account, spender)
         save(account, a, add(a.spendable_commitment, d.allowance_commitment), a.receiving_commitment)
         delete allowances[account, spender]
-        emit(topics: ['revoke_spender', account, spender], data: RevokeEvent(a_tilde: d.a_tilde, allowance_salt: d.allowance_salt))
+        emit RevokeSpender(account, spender, d.a_tilde, d.allowance_salt)
     }
+    /// Revokes the `(account, spender)` delegation and folds the
+    /// remaining escrowed allowance back into `account`'s spendable balance.
+    /// Works for both active and expired-but-not-revoked delegations.
+    ///
+    /// No proof is required; correctness follows from the homomorphic
+    /// property of Pedersen commitments.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The owner reclaiming the allowance.
+    /// * `spender` - The previously-delegated spender.
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::revoke_spender`] errors.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["revoke_spender", account: Address, spender: Address]`
+    /// * data - `[a_tilde: BytesN<32>, allowance_salt: BytesN<32>]`
     pub fn revoke_spender(account: Address, spender: Address) {
         auth account
         on_owner(account)
@@ -397,9 +715,15 @@
         extend nonces[account](threshold: 501120, to: 518400)
         return require nonces[account] else trap
     }
+    /// Returns the number of seizures executed against `account`, which the
+    /// auditor binds into the next clawback proof.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The confidential account to query.
     pub fn clawback_nonce(account: Address) -> u32 { return if present(nonces[account]) { nonce(account) } else { 0 } }
     struct ClawbackData { proof: Bytes }
-    struct ClawbackEvent { amount: i128, destination: Option<Address> }
     pub fn clawback(account: Address, amount: i128, destination: Option<Address>, data: Bytes, operator: Address) {
         authorize(operator, 'clawback')
         let d = decode::<ClawbackData>(envelope(data))
@@ -420,7 +744,7 @@
         let paid = is_some(destination) && pay(unwrap(destination), amount)
         // The SDK omits absent optional fields from event maps.
         if is_some(destination) {
-            emit(topics: ['clawback', account], data: ClawbackEvent(amount: amount, destination: destination))
+            emit Clawback(account, amount, destination)
         } else {
             emit(topics: ['clawback', account], data: AmountEvent(amount: amount))
         }

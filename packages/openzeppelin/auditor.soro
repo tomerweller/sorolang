@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    error AuditorAlreadyRegistered = 3300
-    error AuditorNotRegistered = 3301
-    error IdentityPoint = 3302
-    error PointNotOnCurve = 3303
-    struct Registered { point: Bytes64 }
-    struct Rotated { old_point: Bytes64, new_point: Bytes64 }
+    errors AuditorError {
+        /// Indicates the `auditor_id` is already registered.
+        AuditorAlreadyRegistered = 3300,
+        /// Indicates no key is registered under `auditor_id`.
+        AuditorNotRegistered = 3301,
+        /// Indicates the point is the identity `(0, 0)`, which is forbidden as an
+        /// auditor public key.
+        IdentityPoint = 3302,
+        /// Indicates the point is non-canonical or does not satisfy
+        /// `y² ≡ x³ - 17 (mod r)`.
+        PointNotOnCurve = 3303
+    }
+    /// Event emitted when an auditor key is rotated.
+    event AuditorRotated('auditor_rotated') { topic auditor_id: u32, old_point: Bytes64, new_point: Bytes64 }
+    /// Event emitted when a new auditor key is registered.
+    event AuditorRegistered('auditor_registered') { topic auditor_id: u32, point: Bytes64 }
     persistent entries[u32]: Bytes64 key 'Key'
     view fn validate(point: Bytes64) {
         /* Grumpkin is defined over BN254's scalar field. Check canonical
@@ -24,15 +34,26 @@
         check !present(entries[auditor_id]) else AuditorAlreadyRegistered
         validate(point)
         write entries[auditor_id] = point
-        emit(topics: ['auditor_registered', auditor_id], data: Registered(point: point))
+        emit AuditorRegistered(auditor_id, point)
     }
     pub fn rotate_key(auditor_id: u32, new_point: Bytes64, operator: Address) {
         authorize(operator)
         let old = require entries[auditor_id] else AuditorNotRegistered
         validate(new_point)
         write entries[auditor_id] = new_point
-        emit(topics: ['auditor_rotated', auditor_id], data: Rotated(old_point: old, new_point: new_point))
+        emit AuditorRotated(auditor_id, old, new_point)
     }
+    /// Returns the Grumpkin public key registered under `auditor_id`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `auditor_id` - The identifier of the auditor whose key is requested.
+    ///
+    /// # Errors
+    ///
+    /// * [`AuditorError::AuditorNotRegistered`] - When `auditor_id` has no
+    /// registered key.
     pub fn get_key(auditor_id: u32) -> Bytes64 {
         let stored = require entries[auditor_id] else AuditorNotRegistered
         extend entries[auditor_id](threshold: 501120, to: 518400)

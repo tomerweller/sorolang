@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-sequential-minting
 contract SequentialMinting {
+    use "openzeppelin/nft_burn"
     module nft = "openzeppelin/nft"()
     policy nft {
         always: balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all,

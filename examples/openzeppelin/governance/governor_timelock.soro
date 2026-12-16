@@ -7,6 +7,12 @@ contract GovernorTimelock {
             proposal_proposer, propose, cast_vote, queue, execute, cancel
     }
     export Governor from gov
+    /// Event emitted when a proposal is queued.
+    event ProposalQueued('proposal_queued') { topic proposal_id: Bytes32, eta: u32 }
+    export proposals_need_queuing from gov
+    export queue from gov
+    export execute from gov
+    export cancel from gov
     export timelock from gov
     init(token_contract: Address, timelock_contract: Address, voting_delay: u32, voting_period: u32, proposal_threshold: u128, quorum: u128) {
         gov.init("GovernorTimelock", token_contract, some(timelock_contract), voting_delay, voting_period, proposal_threshold, quorum)

@@ -1,22 +1,70 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/timelock-controller
 contract TimelockController {
+    errors TimelockControllerError {
+        Mismatch = 0
+    }
+    /// Errors that can occur in timelock operations.
+    errors TimelockError {
+        /// The operation is already scheduled
+        OperationAlreadyScheduled = 4000,
+        /// The delay is less than the minimum required delay
+        InsufficientDelay = 4001,
+        /// The operation is not in the expected state
+        InvalidOperationState = 4002,
+        /// A predecessor operation has not been executed yet
+        UnexecutedPredecessor = 4003,
+        /// The caller is not authorized to perform this action
+        Unauthorized = 4004,
+        /// The minimum delay has not been set
+        MinDelayNotSet = 4005,
+        /// The operation has not been scheduled
+        OperationNotScheduled = 4006
+    }
+    /// Event emitted when the minimum delay is changed.
+    event MinDelayChanged('min_delay_changed') { old_delay: u32, new_delay: u32 }
+    /// Event emitted when an operation is executed.
+    event OperationExecuted('operation_executed') { topic id: Bytes32, topic target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32 }
+    /// Event emitted when an operation is cancelled.
+    event OperationCancelled('operation_cancelled') { topic id: Bytes32 }
+    /// Event emitted when an operation is scheduled.
+    event OperationScheduled('operation_scheduled') { topic id: Bytes32, topic target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, delay: u32 }
     module types = "openzeppelin/account_types"()
     use "openzeppelin/access_control"
-    enum OperationState { Unset, Waiting, Ready, Done }
+    /// The state of an operation in the timelock system.
+    enum OperationState {
+        /// Operation has not been scheduled
+        Unset,
+        /// Operation is scheduled but the delay period has not passed
+        Waiting,
+        /// Operation is ready to be executed (delay has passed)
+        Ready,
+        /// Operation has been executed
+        Done
+    }
     struct OperationMeta { predecessor: Bytes32, salt: Bytes32, executor: Option<Address> }
-    struct DelayChange { old_delay: u32, new_delay: u32 }
-    struct Scheduled { function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, delay: u32 }
-    struct Executed { function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32 }
-    error Mismatch = 0
-    error OperationAlreadyScheduled = 4000
-    error InsufficientDelay = 4001
-    error InvalidOperationState = 4002
-    error UnexecutedPredecessor = 4003
-    error Unauthorized = 4004
-    error MinDelayNotSet = 4005
     instance minimum: u32 key ['MinDelay']
     persistent ready[Bytes32]: u32 key 'OperationLedger'
+    /// Initializes the timelock controller.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `min_delay` - Initial minimum delay in ledgers for operations.
+    /// * `proposers` - Accounts to be granted proposer and canceller roles.
+    /// * `executors` - Accounts to be granted executor role.
+    /// * `admin` - Optional account to be granted admin role for initial setup.
+    /// If provided, this admin can configure roles without delay but should
+    /// renounce the role after setup to enforce timelock governance.
+    ///
+    /// # Notes
+    ///
+    /// - The contract itself is always granted the admin role for
+    /// self-administration.
+    /// - Proposers are automatically granted the canceller role.
+    /// - If an external admin is provided, they should renounce their admin
+    /// role after initial configuration to ensure all admin actions go
+    /// through the timelock.
     init(min_delay: u32, proposers: Vec<Address>, executors: Vec<Address>, admin: Option<Address>) {
         let chief = if is_some(admin) { unwrap(admin) } else { self }
         roles.init(chief, proposers, vec('proposer', 'canceller'), executors)
@@ -25,23 +73,55 @@ contract TimelockController {
     fn set_delay(delay: u32) {
         let old = read_or(minimum, 0)
         write minimum = delay
-        emit(topics: ['min_delay_changed'], data: DelayChange(old_delay: old, new_delay: delay))
+        emit MinDelayChanged(old, delay)
     }
+    /// Returns the minimum delay in ledgers required for operations.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`TimelockError::MinDelayNotSet`] - If the minimum delay has not been
+    /// initialized.
     pub view fn get_min_delay() -> u32 { return require minimum else MinDelayNotSet }
-    pub fn update_delay(new_delay: u32, _operator: Address) {
+    pub fn update_delay(new_delay: u32, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
         set_delay(new_delay)
     }
+    /// Computes the unique identifier for an operation from its parameters.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `target` - The target contract address.
+    /// * `function` - The function name to invoke.
+    /// * `args` - The arguments to pass to the function.
+    /// * `predecessor` - The predecessor operation ID.
+    /// * `salt` - The salt for uniqueness.
     pub view fn hash_operation(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32) -> Bytes32 {
         let invocation = concat(concat(to_xdr(target), to_xdr(function)), to_xdr(args))
         return keccak256(concat(invocation, concat(bytes(predecessor), bytes(salt))))
     }
+    /// Returns the ledger sequence number at which an operation becomes ready.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `operation_id` - The unique identifier of the operation.
     pub fn get_operation_ledger(operation_id: Bytes32) -> u32 {
         if present(ready[operation_id]) { extend ready[operation_id](threshold: 501120, to: 518400) }
         return read_or(ready[operation_id], 0)
     }
+    /// Returns the current state of an operation.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `operation_id` - The unique identifier of the operation.
     pub fn get_operation_state(operation_id: Bytes32) -> OperationState {
         let when = get_operation_ledger(operation_id)
         return if when == 0 { OperationState.Unset } else {
@@ -51,22 +131,22 @@ contract TimelockController {
         }
     }
     pub fn schedule(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, delay: u32, proposer: Address) -> Bytes32 {
-        check is_some(has_role(proposer, 'proposer')) else UnauthorizedRole
+        check is_some(has_role(proposer, 'proposer')) else AccessControlError.Unauthorized
         auth proposer
         let id = hash_operation(target, function, args, predecessor, salt)
         check get_operation_state(id) == OperationState.Unset else OperationAlreadyScheduled
         check delay >= get_min_delay() else InsufficientDelay
         write ready[id] = if delay > 4294967295 - ledger_sequence { 4294967295 } else { ledger_sequence + delay }
-        emit(topics: ['operation_scheduled', id, target], data: Scheduled(function: function, args: args, predecessor: predecessor, salt: salt, delay: delay))
+        emit OperationScheduled(id, target, function, args, predecessor, salt, delay)
         return id
     }
     pub fn cancel(operation_id: Bytes32, canceller: Address) {
-        check is_some(has_role(canceller, 'canceller')) else UnauthorizedRole
+        check is_some(has_role(canceller, 'canceller')) else AccessControlError.Unauthorized
         auth canceller
         let state = get_operation_state(operation_id)
         check state == OperationState.Waiting || state == OperationState.Ready else InvalidOperationState
         delete ready[operation_id]
-        emit(topics: ['operation_cancelled', operation_id])
+        emit OperationCancelled(operation_id)
     }
     fn consume(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32) {
         let id = hash_operation(target, function, args, predecessor, salt)
@@ -74,10 +154,10 @@ contract TimelockController {
         let zero = hex("0000000000000000000000000000000000000000000000000000000000000000")
         check predecessor == zero || get_operation_state(predecessor) == OperationState.Done else UnexecutedPredecessor
         write ready[id] = 1
-        emit(topics: ['operation_executed', id, target], data: Executed(function: function, args: args, predecessor: predecessor, salt: salt))
+        emit OperationExecuted(id, target, function, args, predecessor, salt)
     }
     fn authorize(executor: Address) {
-        check is_some(has_role(executor, 'executor')) else UnauthorizedRole
+        check is_some(has_role(executor, 'executor')) else AccessControlError.Unauthorized
         auth executor
     }
     pub fn execute(target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32, executor: Option<Address>) -> Val {
@@ -88,17 +168,17 @@ contract TimelockController {
     // Self-admin operations run in the host's custom account auth frame.
     // Bind each executor to the complete scheduled operation.
     fn scoped(executor: Address, tag: Symbol, target: Address, function: Symbol, args: Vec<Val>, predecessor: Bytes32, salt: Bytes32) {
-        check is_some(has_role(executor, 'executor')) else UnauthorizedRole
+        check is_some(has_role(executor, 'executor')) else AccessControlError.Unauthorized
         auth executor for (tag, target, function, args, predecessor, salt)
     }
     fn self_call(ctx: ContractContext, meta: OperationMeta) {
-        check ctx.contract == self else Unauthorized
+        check ctx.contract == self else TimelockError.Unauthorized
         if get_role_member_count('executor') != 0 {
             scoped(unwrap(meta.executor), 'execute_op', ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
         }
         consume(ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
     }
-    fn reject() { check false else Unauthorized }
+    fn reject() { check false else TimelockError.Unauthorized }
     fn verify(entries: Vec<OperationMeta>, context: Context, i: u32) -> Vec<OperationMeta> {
         _ = match context {
             Contract(ctx) => self_call(ctx, get(entries, i)),
@@ -106,8 +186,28 @@ contract TimelockController {
         }
         return entries
     }
-    pub fn __check_auth(_signature_payload: Bytes32, context_meta: Vec<OperationMeta>, auth_contexts: Vec<Context>) {
+    /// Custom authorization check for self-administration operations.
+    ///
+    /// This enables the timelock contract to execute operations on itself when
+    /// the admin is set to the contract's own address. Unlike external
+    /// operations which use `execute_op`, self-administration operations are
+    /// executed by calling the admin function directly (e.g., `update_delay`,
+    /// `grant_role`).
+    ///
+    /// The `__check_auth` implementation validates that:
+    /// - The operation targets the timelock contract itself
+    /// - The operation was properly scheduled and is ready for execution
+    /// - The predecessor and salt match the scheduled operation
+    /// - The executor (if any) has role and has authorized the invocation
+    ///
+    /// The caller must construct an `OperationMeta` signature containing the
+    /// `predecessor` and `salt` values that were used when scheduling the
+    /// operation, allowing this function to validate and mark the operation as
+    /// executed.
+    pub fn __check_auth(signature_payload: Bytes32, context_meta: Vec<OperationMeta>, auth_contexts: Vec<Context>) -> Unit throws TimelockError
+        panics(TimelockControllerError.Mismatch, AccessControlError.Unauthorized) {
         check len(auth_contexts) == len(context_meta) else Mismatch
         _ = fold(auth_contexts, context_meta, verify)
+        return unit
     }
 }

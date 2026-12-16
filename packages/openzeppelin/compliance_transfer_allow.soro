@@ -1,19 +1,34 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
-    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
-    struct Membership { user: Address }
-    error UserNotAllowed = 388
-    error ComplianceNotSet = 398
+    use "openzeppelin/compliance_module"
+    /// Emitted when an address is added to the transfer allowlist.
+    event UserAllowed('user_allowed') { topic token: Address, user: Address }
+    /// Emitted when an address is removed from the transfer allowlist.
+    event UserDisallowed('user_disallowed') { topic token: Address, user: Address }
     persistent controllers[Address]: Address key 'Compliance'
     persistent allowed[Address, Address]: Unit key 'AllowedUser'
     pub view fn name() -> String { return "TransferAllowModule" }
-    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
+    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
         write controllers[token] = compliance
     }
+    /// Returns the dispatcher address authorized to drive hooks for `token`.
+    ///
+    /// State-mutating modules should call this and `require_auth()` on the
+    /// result at the top of each `on_*` hook — see the trait-level
+    /// `# Security Note` for the recommended pattern and an example.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose authorized dispatcher is being queried.
+    ///
+    /// # Errors
+    ///
+    /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
+    /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
@@ -23,16 +38,23 @@
         extend allowed[token, user](threshold: 501120, to: 518400)
         return true
     }
+    /// Returns `true` if `user` is on the transfer allowlist for `token`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose allowlist is queried.
+    /// * `user` - The address to check.
     pub fn is_user_allowed(token: Address, user: Address) -> bool {
         return if present(allowed[token, user]) { renew(token, user) } else { false }
     }
     fn add(token: Address, user: Address) {
         write allowed[token, user] = unit
-        emit(topics: ['user_allowed', token], data: Membership(user: user))
+        emit UserAllowed(token, user)
     }
     fn delist(token: Address, user: Address) {
         delete allowed[token, user]
-        emit(topics: ['user_disallowed', token], data: Membership(user: user))
+        emit UserDisallowed(token, user)
     }
     fn allow(token: Address, user: Address, i: u32) -> Address {
         if !(is_user_allowed(token, user)) { add(token, user) }
@@ -64,9 +86,9 @@
         let recipient = is_user_allowed(token, to)
         return sender || recipient
     }
-    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, _amount: i128, kind: TransferKind, token: Address) {
+    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         let exempt = match kind { Standard => false, Delegated(..) => false, Forced => true, Recovery => true }
         check exempt || permitted(token, from.address, to.address) else UserNotAllowed
     }
-    pub fn on_created(_to: AccountSnapshot, _amount: i128, _token: Address) {}
-    pub fn on_destroyed(_from: AccountSnapshot, _amount: i128, _token: Address) {}
+    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {}
+    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}

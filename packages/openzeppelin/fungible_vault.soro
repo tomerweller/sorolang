@@ -1,28 +1,81 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    errors VaultTokenError {
+        /// Indicates access to uninitialized vault asset address.
+        VaultAssetAddressNotSet = 400,
+        /// Indicates that vault asset address is already set.
+        VaultAssetAddressAlreadySet = 401,
+        /// Indicates that vault virtual decimals offset is already set.
+        VaultVirtualDecimalsOffsetAlreadySet = 402,
+        /// Indicates the amount is not a valid vault assets value.
+        VaultInvalidAssetsAmount = 403,
+        /// Indicates the amount is not a valid vault shares value.
+        VaultInvalidSharesAmount = 404,
+        /// Attempted to deposit more assets than the max amount for address.
+        VaultExceededMaxDeposit = 405,
+        /// Attempted to mint more shares than the max amount for address.
+        VaultExceededMaxMint = 406,
+        /// Attempted to withdraw more assets than the max amount for address.
+        VaultExceededMaxWithdraw = 407,
+        /// Attempted to redeem more shares than the max amount for address.
+        VaultExceededMaxRedeem = 408,
+        /// Maximum number of decimals offset exceeded
+        VaultMaxDecimalsOffsetExceeded = 409,
+        /// Indicates overflow due to mathematical operations
+        MathOverflow = 410,
+        /// Attempted to deposit a positive amount of assets that would mint zero
+        /// shares.
+        VaultZeroShares = 411,
+        /// Attempted to redeem a positive amount of shares that would return zero
+        /// assets.
+        VaultZeroAssets = 412
+    }
+    errors SorobanFixedPointError {
+        /// Arithmetic overflow occurred
+        Overflow = 1500,
+        /// Division by zero
+        DivisionByZero = 1501,
+        /// Base is outside the valid domain (e.g. `ln(x)` for `x <= 0`,
+        /// or `powf(x, y)` with non-positive `x` combined with float exponent).
+        InvalidBase = 1502
+    }
+    /// Event emitted when underlying assets are deposited into the vault.
+    event Deposit('deposit') { topic operator: Address, topic from: Address, topic receiver: Address, assets: i128, shares: i128 }
+    /// Event emitted when shares are exchanged back for underlying assets.
+    event Withdraw('withdraw') { topic operator: Address, topic receiver: Address, topic owner: Address, assets: i128, shares: i128 }
     use "stellar/token"
-    struct Exchange { assets: i128, shares: i128 }
-    error VaultAssetAddressNotSet = 400
-    error VaultInvalidAssetsAmount = 403
-    error VaultInvalidSharesAmount = 404
-    error VaultExceededMaxDeposit = 405
-    error VaultExceededMaxMint = 406
-    error VaultExceededMaxWithdraw = 407
-    error VaultExceededMaxRedeem = 408
-    error VaultMaxDecimalsOffsetExceeded = 409
-    error VaultOverflow = 410
-    error VaultZeroShares = 411
-    error VaultZeroAssets = 412
-    error FixedPointOverflow = 1500
     instance underlying: Address key ['AssetAddress']
     instance offset: u32 key ['VirtualDecimalsOffset']
+    /// Returns the address of the underlying asset that the vault manages.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
+    /// vault's underlying asset address has not been initialized.
     pub view fn query_asset() -> Address { return require underlying else VaultAssetAddressNotSet }
     pub fn decimals() -> u32 {
         let base = call Token(query_asset()).decimals()
         let extra = read_or(offset, 0)
-        check base <= 4294967295 - extra else VaultOverflow
+        check base <= 4294967295 - extra else VaultTokenError.MathOverflow
         return base + extra
     }
+    /// Returns the total amount of underlying assets held by the vault.
+    ///
+    /// This represents the vault's balance of the underlying asset, which
+    /// determines the conversion rate between shares and assets.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
+    /// vault's underlying asset address has not been initialized.
     pub fn total_assets() -> i128 { return call Token(query_asset()).balance(self) }
     view fn maximum() -> i128 { return 170141183460469231731687303715884105727i128 }
     // The constructor caps the offset at ten. These powers fit in the
@@ -38,12 +91,12 @@
     fn effective_supply() -> i128 {
         let extra = virtual_shares()
         let issued = total_supply()
-        check issued <= 170141183460469231731687303705884105727i128 || issued <= maximum() - extra else VaultOverflow
+        check issued <= 170141183460469231731687303705884105727i128 || issued <= maximum() - extra else VaultTokenError.MathOverflow
         return issued + extra
     }
     fn effective_assets() -> i128 {
         let held = total_assets()
-        check held < maximum() else VaultOverflow
+        check held < maximum() else VaultTokenError.MathOverflow
         return held + 1i128
     }
     // When y > d, test the quotient bound before narrowing the 256-bit
@@ -53,7 +106,7 @@
         return x <= bound || (!ceil && x == bound + 1i128 && y - mul_rem(maximum(), d, y) < d)
     }
     view fn convert(x: i128, y: i128, d: i128, ceil: bool) -> i128 {
-        check y <= d || (x <= 9223372036854775807i128 && y <= 9223372036854775807i128) || fits(x, y, d, ceil) else FixedPointOverflow
+        check y <= d || (x <= 9223372036854775807i128 && y <= 9223372036854775807i128) || fits(x, y, d, ceil) else Overflow
         let base = mul_div(x, y, d)
         return if ceil && mul_rem(x, y, d) != 0i128 { base + 1i128 } else { base }
     }
@@ -65,11 +118,95 @@
         check shares >= 0i128 else VaultInvalidSharesAmount
         return if shares == 0i128 { 0i128 } else { convert(shares, effective_assets(), effective_supply(), ceil) }
     }
+    /// Converts an amount of underlying assets to the equivalent amount of
+    /// vault shares (rounded down).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `assets` - The amount of underlying assets to convert.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultInvalidAssetsAmount`] - When
+    /// assets < 0.
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
     pub fn convert_to_shares(assets: i128) -> i128 { return to_shares(assets, false) }
+    /// Converts an amount of vault shares to the equivalent amount of
+    /// underlying assets (rounded down).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `shares` - The amount of vault shares to convert.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultInvalidSharesAmount`] - When
+    /// shares < 0.
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
     pub fn convert_to_assets(shares: i128) -> i128 { return to_assets(shares, false) }
+    /// Simulates and returns the amount of vault shares that would be minted
+    /// for a given deposit of underlying assets (rounded down).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `assets` - The amount of underlying assets to simulate depositing.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultInvalidAssetsAmount`] - When
+    /// assets < 0.
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
     pub fn preview_deposit(assets: i128) -> i128 { return convert_to_shares(assets) }
+    /// Simulates and returns the amount of underlying assets required to mint
+    /// a given amount of vault shares (rounded up).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `shares` - The amount of vault shares to simulate minting.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultInvalidSharesAmount`] - When
+    /// shares < 0.
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
     pub fn preview_mint(shares: i128) -> i128 { return to_assets(shares, true) }
+    /// Simulates and returns the amount of vault shares that would be burned
+    /// to withdraw a given amount of underlying assets (rounded up).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `assets` - The amount of underlying assets to simulate withdrawing.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultInvalidAssetsAmount`] - When
+    /// assets < 0.
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
     pub fn preview_withdraw(assets: i128) -> i128 { return to_shares(assets, true) }
+    /// Simulates and returns the amount of underlying assets that would be
+    /// received for redeeming a given amount of vault shares (rounded down).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `shares` - The amount of vault shares to simulate redeeming.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultInvalidSharesAmount`] - When
+    /// shares < 0.
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
     pub fn preview_redeem(shares: i128) -> i128 { return convert_to_assets(shares) }
     fn available() -> i128 {
         let remaining = maximum() - virtual_shares() - total_supply()
@@ -84,6 +221,31 @@
         let held = total_assets()
         return if held == maximum() { 0i128 } else { payable(limit, held + 1i128) }
     }
+    /// Returns the maximum amount of vault shares that can be minted
+    /// for the given receiver address.
+    ///
+    /// Two limits apply, and the smaller one is returned:
+    ///
+    /// * The share supply must stay below `i128::MAX - 10^offset`, because
+    /// every conversion computes `total_supply + 10^offset`. So at most
+    /// `i128::MAX - 10^offset - total_supply` more shares can be minted.
+    /// * Minting has to be paid for in assets, and the payment cannot exceed
+    /// `i128::MAX`. Once a share is worth more than one asset base unit, this
+    /// caps the shares at what `i128::MAX` assets buy at the current price.
+    ///
+    /// Returns `0` when the share supply has reached its limit, or when the
+    /// vault holds `i128::MAX` assets (no mint can succeed then, because
+    /// `total_assets + 1` overflows).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `receiver` - The address that would receive the vault shares.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
+    /// vault's underlying asset address has not been initialized.
     pub fn max_mint(receiver: Address) -> i128 {
         let limit = available()
         return if limit == 0i128 { 0i128 } else { mint_bound(limit) }
@@ -96,25 +258,102 @@
             else { mul_div(shares, held + 1i128, supply) }
         }
     }
+    /// Returns the maximum amount of underlying assets that can be deposited
+    /// for the given receiver address.
+    ///
+    /// This is `max_mint` converted to assets rounding down, so
+    /// depositing this amount never mints more shares than the vault accepts.
+    /// Returns `0` when the vault's totals are too large for any deposit to
+    /// succeed.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `receiver` - The address that would receive the vault shares.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
+    /// vault's underlying asset address has not been initialized.
     pub fn max_deposit(receiver: Address) -> i128 {
         let shares = max_mint(receiver)
         return if shares == 0i128 { 0i128 } else { asset_bound(shares) }
     }
+    /// Returns the maximum amount of underlying assets that can be
+    /// withdrawn by the given owner, limited by their vault share balance.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `owner` - The address that owns the vault shares.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultInvalidSharesAmount`] - When
+    /// shares < 0.
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
     pub fn max_withdraw(owner: Address) -> i128 { return convert_to_assets(balance(owner)) }
+    /// Returns the maximum amount of vault shares that can be redeemed
+    /// by the given owner.
+    ///
+    /// This is the owner's vault share balance, or `0` when that balance is
+    /// worth zero assets (see
+    /// [`crate::vault::VaultTokenError::VaultZeroAssets`]).
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `owner` - The address that owns the vault shares.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
     pub fn max_redeem(owner: Address) -> i128 {
         let shares = balance(owner)
         return if convert_to_assets(shares) == 0i128 { 0i128 } else { shares }
     }
     fn receive(operator: Address, from: Address, receiver: Address, assets: i128, shares: i128) {
-        check shares <= available() else VaultOverflow
+        check shares <= available() else VaultTokenError.MathOverflow
         _ = if operator == from {
             call Token(query_asset()).transfer(from, self, assets)
         } else {
             call Token(query_asset()).transfer_from(operator, from, self, assets)
         }
         token.issue_shares(receiver, shares)
-        emit(topics: ['deposit', operator, from, receiver], data: Exchange(assets: assets, shares: shares))
+        emit Deposit(operator, from, receiver, assets, shares)
     }
+    /// Deposits underlying assets into the vault and mints vault shares
+    /// to the receiver, returning the amount of vault shares minted.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `assets` - The amount of underlying assets to deposit.
+    /// * `receiver` - The address that will receive the minted vault shares.
+    /// * `from` - The address that will provide the underlying assets.
+    /// * `operator` - The address performing the deposit operation.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultExceededMaxDeposit`] - When
+    /// attempting to deposit more assets than the maximum allowed for the
+    /// receiver.
+    /// * [`crate::vault::VaultTokenError::VaultZeroShares`] - When a positive
+    /// amount of assets would mint zero shares.
+    /// * [`crate::vault::VaultTokenError::VaultInvalidAssetsAmount`] - When
+    /// `assets < 0`.
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["deposit", operator: Address, from: Address, receiver:
+    /// Address]`
+    /// * data - `[assets: i128, shares: i128]`
+    ///
+    /// # Note
     pub fn deposit(assets: i128, receiver: Address, from: Address, operator: Address) -> i128 {
         auth operator
         check assets >= 0i128 else VaultInvalidAssetsAmount
@@ -125,6 +364,37 @@
         receive(operator, from, receiver, assets, shares)
         return shares
     }
+    /// Mints a specific amount of vault shares to the receiver by depositing
+    /// the required amount of underlying assets, returning the amount of assets
+    /// deposited.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `shares` - The amount of vault shares to mint.
+    /// * `receiver` - The address that will receive the minted vault shares.
+    /// * `from` - The address that will provide the underlying assets.
+    /// * `operator` - The address performing the mint operation.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultExceededMaxMint`] - When
+    /// attempting to mint more shares than the maximum allowed for the
+    /// receiver.
+    /// * [`crate::vault::VaultTokenError::VaultInvalidSharesAmount`] - When
+    /// `shares < 0`.
+    /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
+    /// operations result in overflow.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["deposit", operator: Address, from: Address, receiver:
+    /// Address]`
+    /// * data - `[assets: i128, shares: i128]`
+    ///
+    /// # Notes
+    ///
+    /// Authorization from `operator` is required.
     pub fn mint(shares: i128, receiver: Address, from: Address, operator: Address) -> i128 {
         auth operator
         check shares <= max_mint(receiver) else VaultExceededMaxMint
@@ -135,8 +405,35 @@
     fn release(operator: Address, receiver: Address, owner: Address, assets: i128, shares: i128) {
         token.redeem_shares(owner, operator, shares)
         call Token(query_asset()).transfer(self, receiver, assets)
-        emit(topics: ['withdraw', operator, receiver, owner], data: Exchange(assets: assets, shares: shares))
+        emit Withdraw(operator, receiver, owner, assets, shares)
     }
+    /// Withdraws a specific amount of underlying assets from the vault
+    /// by burning the required amount of vault shares from the owner,
+    /// returning the amount of vault shares burned.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `assets` - The amount of underlying assets to withdraw.
+    /// * `receiver` - The address that will receive the underlying assets.
+    /// * `owner` - The address that owns the vault shares to be burned.
+    /// * `operator` - The address performing the withdrawal operation.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultExceededMaxWithdraw`] - When
+    /// attempting to withdraw more assets than the maximum allowed for the
+    /// owner.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["withdraw", operator: Address, receiver: Address, owner:
+    /// Address]`
+    /// * data - `[assets: i128, shares: i128]`
+    ///
+    /// # Notes
+    ///
+    /// Authorization from `operator` is required.
     pub fn withdraw(assets: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
         auth operator
         check assets <= max_withdraw(owner) else VaultExceededMaxWithdraw
@@ -144,6 +441,30 @@
         release(operator, receiver, owner, assets, shares)
         return shares
     }
+    /// Redeems a specific amount of vault shares for underlying assets,
+    /// returning the amount of underlying assets received.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `shares` - The amount of vault shares to redeem.
+    /// * `receiver` - The address that will receive the underlying assets.
+    /// * `owner` - The address that owns the vault shares to be burned.
+    /// * `operator` - The address performing the redemption operation.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::vault::VaultTokenError::VaultExceededMaxRedeem`] - When
+    /// attempting to redeem more shares than the maximum allowed for the
+    /// owner.
+    /// * [`crate::vault::VaultTokenError::VaultZeroAssets`] - When a positive
+    /// amount of shares would redeem zero assets while the owner's balance is
+    /// worth at least one unit of the asset. When the whole balance is worth
+    /// zero assets, `max_redeem` is `0` and the redemption fails with
+    /// [`crate::vault::VaultTokenError::VaultExceededMaxRedeem`] instead.
+    /// * [`crate::vault::VaultTokenError::VaultInvalidSharesAmount`] - When
+    /// `shares < 0`.
+    /// * [`crate::vault::VaultTok
     pub fn redeem(shares: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
         auth operator
         check shares <= max_redeem(owner) else VaultExceededMaxRedeem

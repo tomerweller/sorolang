@@ -1,31 +1,81 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    error ClaimTopicDoesNotExist = 370
-    error IssuerDoesNotExist = 371
-    error ClaimTopicAlreadyExists = 372
-    error IssuerAlreadyExists = 373
-    error MaxClaimTopicsLimitReached = 374
-    error MaxIssuersLimitReached = 375
-    error ClaimTopicsSetCannotBeEmpty = 376
-    struct TopicList { claim_topics: Vec<u32> }
+    errors ClaimTopicsAndIssuersError {
+        /// Indicates a non-existent claim topic.
+        ClaimTopicDoesNotExist = 370,
+        /// Indicates a non-existent trusted issuer.
+        IssuerDoesNotExist = 371,
+        /// Indicates a claim topic already exists.
+        ClaimTopicAlreadyExists = 372,
+        /// Indicates a trusted issuer already exists.
+        IssuerAlreadyExists = 373,
+        /// Indicates max claim topics limit is reached.
+        MaxClaimTopicsLimitReached = 374,
+        /// Indicates max trusted issuers limit is reached.
+        MaxIssuersLimitReached = 375,
+        /// Indicates claim topics set provided for the issuer cannot be empty.
+        ClaimTopicsSetCannotBeEmpty = 376
+    }
+    /// Event emitted when a claim topic is added.
+    event ClaimTopicAdded('claim_topic_added') { topic claim_topic: u32 }
+    /// Event emitted when a claim topic is removed.
+    event ClaimTopicRemoved('claim_topic_removed') { topic claim_topic: u32 }
+    /// Event emitted when a trusted issuer is added.
+    event TrustedIssuerAdded('trusted_issuer_added') { topic trusted_issuer: Address, claim_topics: Vec<u32> }
+    /// Event emitted when issuer topics are updated.
+    event IssuerTopicsUpdated('issuer_topics_updated') { topic trusted_issuer: Address, claim_topics: Vec<u32> }
+    /// Event emitted when a trusted issuer is removed.
+    event TrustedIssuerRemoved('trusted_issuer_removed') { topic trusted_issuer: Address }
     struct Diff { issuer: Address, exclude: Vec<u32> }
     persistent topics: Vec<u32> key ['ClaimTopics']
     persistent trusted: Vec<Address> key ['TrustedIssuers']
     persistent by_issuer[Address]: Vec<u32> key 'IssuerClaimTopics'
     persistent by_topic[u32]: Vec<Address> key 'ClaimTopicIssuers'
+    /// Returns the claim topics for the security token.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub fn get_claim_topics() -> Vec<u32> {
         if present(topics) { extend topics(threshold: 501120, to: 518400) }
         return read_or(topics, empty_vec::<u32>())
     }
+    /// Returns all the trusted claim issuers stored.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub fn get_trusted_issuers() -> Vec<Address> {
         if present(trusted) { extend trusted(threshold: 501120, to: 518400) }
         return read_or(trusted, empty_vec::<Address>())
     }
+    /// Returns all the trusted issuers allowed for a given claim topic.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `claim_topic` - The claim topic to get the trusted issuers for.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClaimTopicsAndIssuersError::ClaimTopicDoesNotExist`] - If the claim
+    /// topic does not exist.
     pub fn get_claim_topic_issuers(claim_topic: u32) -> Vec<Address> {
         let result = require by_topic[claim_topic] else ClaimTopicDoesNotExist
         extend by_topic[claim_topic](threshold: 501120, to: 518400)
         return result
     }
+    /// Returns all the claim topics of trusted claim issuer.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `trusted_issuer` - The trusted issuer concerned.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClaimTopicsAndIssuersError::IssuerDoesNotExist`] - If the trusted
+    /// issuer does not exist.
     pub fn get_trusted_issuer_claim_topics(trusted_issuer: Address) -> Vec<u32> {
         let result = require by_issuer[trusted_issuer] else IssuerDoesNotExist
         extend by_issuer[trusted_issuer](threshold: 501120, to: 518400)
@@ -34,10 +84,36 @@
     fn collect(result: Map<u32,Vec<Address>>, topic: u32, i: u32) -> Map<u32,Vec<Address>> {
         return put(result, topic, get_claim_topic_issuers(topic))
     }
+    /// Returns all the claim topics and their corresponding trusted issuers as
+    /// a Mapping.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub fn get_claim_topics_and_issuers() -> Map<u32,Vec<Address>> {
         return fold(get_claim_topics(), empty_map::<u32,Vec<Address>>(), collect)
     }
+    /// Checks if the claim issuer contract is trusted.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `issuer` - The address of the claim issuer contract.
     pub fn is_trusted_issuer(issuer: Address) -> bool { return contains(get_trusted_issuers(), issuer) }
+    /// Checks if the trusted claim issuer is allowed to emit a certain claim
+    /// topic.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `issuer` - The address of the trusted issuer's claim issuer contract.
+    /// * `claim_topic` - The claim topic that has to be checked to know if the
+    /// issuer is allowed to emit it.
+    ///
+    /// # Errors
+    ///
+    /// * [`ClaimTopicsAndIssuersError::IssuerDoesNotExist`] - If the trusted
+    /// issuer does not exist.
     pub fn has_claim_topic(issuer: Address, claim_topic: u32) -> bool {
         return contains(get_trusted_issuer_claim_topics(issuer), claim_topic)
     }
@@ -48,7 +124,7 @@
         check !contains(old, claim_topic) else ClaimTopicAlreadyExists
         write topics = push(old, claim_topic)
         write by_topic[claim_topic] = empty_vec::<Address>()
-        emit(topics: ['claim_topic_added', claim_topic])
+        emit ClaimTopicAdded(claim_topic)
     }
     fn drop_topic(issuer: Address, old: Vec<u32>, index: u32) { write by_issuer[issuer] = remove(old, index) }
     fn forget(topic: u32, issuer: Address, i: u32) -> u32 {
@@ -65,7 +141,7 @@
         write topics = remove(old, unwrap(index))
         _ = fold(get_trusted_issuers(), claim_topic, forget)
         delete by_topic[claim_topic]
-        emit(topics: ['claim_topic_removed', claim_topic])
+        emit ClaimTopicRemoved(claim_topic)
     }
     view fn unique(seen: Vec<u32>, topic: u32, i: u32) -> Vec<u32> {
         check !contains(seen, topic) else ClaimTopicAlreadyExists
@@ -108,7 +184,7 @@
         write trusted = push(old, trusted_issuer)
         write by_issuer[trusted_issuer] = claim_topics
         _ = fold(claim_topics, Diff(issuer: trusted_issuer, exclude: empty_vec::<u32>()), link)
-        emit(topics: ['trusted_issuer_added', trusted_issuer], data: TopicList(claim_topics: claim_topics))
+        emit TrustedIssuerAdded(trusted_issuer, claim_topics)
     }
     pub fn remove_trusted_issuer(trusted_issuer: Address, operator: Address) {
         authorize(operator)
@@ -119,7 +195,7 @@
         write trusted = remove(old, unwrap(index))
         delete by_issuer[trusted_issuer]
         _ = fold(selected, Diff(issuer: trusted_issuer, exclude: empty_vec::<u32>()), unlink)
-        emit(topics: ['trusted_issuer_removed', trusted_issuer])
+        emit TrustedIssuerRemoved(trusted_issuer)
     }
     pub fn update_issuer_claim_topics(trusted_issuer: Address, claim_topics: Vec<u32>, operator: Address) {
         authorize(operator)
@@ -129,5 +205,5 @@
         write by_issuer[trusted_issuer] = claim_topics
         _ = fold(old, Diff(issuer: trusted_issuer, exclude: claim_topics), unlink)
         _ = fold(claim_topics, Diff(issuer: trusted_issuer, exclude: old), link)
-        emit(topics: ['issuer_topics_updated', trusted_issuer], data: TopicList(claim_topics: claim_topics))
+        emit IssuerTopicsUpdated(trusted_issuer, claim_topics)
     }
