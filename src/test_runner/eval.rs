@@ -379,10 +379,9 @@ impl Test<'_> {
                 ))
             }
             (helper::auths, []) => vector(
-                h.get_authenticated_authorizations()
-                    .map_err(err)?
-                    .into_iter()
-                    .map(|(a, i)| vector(vec![Address(a), auth_tree(&i)?]))
+                self.auth
+                    .iter()
+                    .map(|(a, i)| vector(vec![Address(a.clone()), auth_tree(i)?]))
                     .collect::<Result<_>>()?,
             ),
             (helper::ttl_limits, [U32(p), U32(t), U32(max)]) => {
@@ -414,9 +413,10 @@ impl Test<'_> {
             (helper::reset, []) => {
                 self.verify_mocks()?;
                 self.h = fresh()?;
-                self.current = contract([0xff; 32]);
+                self.current = default_contract_id(&self.h)?;
                 self.deployed = false;
                 self.events.clear();
+                self.auth.clear();
                 self.mocks.clear();
                 self.resources = None;
                 Ok(Void)
@@ -606,7 +606,7 @@ impl Test<'_> {
                     }
                     return Ok(result);
                 }
-                match self.install(id, &wasm, rest)? {
+                match self.install(id, &wasm, rest)?.1 {
                     Err(e) if catch => {
                         ScVal::try_from_val(&self.h, &Val::from(e.error)).map_err(err)
                     }

@@ -92,24 +92,291 @@ fn measure(
 }
 
 #[test]
-fn constructor_costs_are_not_upload_costs() {
-    let src = "contract Sample { instance n: u32 init() { write n = 7 } }";
+fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     let root = Path::new(".");
-    let (contract, _) = syntax::parse_suite(src, root).unwrap();
-    let p = compile_contract(contract, 30).unwrap();
+    let src = "contract Sample { instance n: u32 init() { write n = 7 } }";
+    let (parsed, _) = syntax::parse_suite(src, root).unwrap();
+    let p = compile_contract(parsed, 30).unwrap();
     let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
-    t.invoke(&t.current.clone(), "__constructor", &[], CallMode::Normal)
+    let id = t.current.clone();
+    t.invoke(&id, "__constructor", &[], CallMode::Normal)
         .unwrap();
     let call = &t.calls[0];
+    let res = call.resources.as_ref().unwrap();
     assert!(call.cpu > 0 && call.memory > 0);
-    assert_eq!(call.resources.as_ref().unwrap().write_entries, 1);
-
-    let (contract, _) = syntax::parse_suite("contract Legacy { pub fn ping() {} }", root).unwrap();
-    let p = compile_contract(contract, 20).unwrap();
-    let mut t = Test::new(&p.wasm, &p.schema, root, 20).unwrap();
-    t.invoke(&t.current.clone(), "__constructor", &[], CallMode::Normal)
+    assert_eq!(res.write_entries, 1);
+    assert_eq!(res.persistent_entry_rent_bumps, 1);
+    assert_eq!(res.temporary_entry_rent_bumps, 0);
+    assert_eq!(
+        format!(
+            "{:?}",
+            t.h.get_detailed_last_invocation_resources()
+                .unwrap()
+                .invocation
+        ),
+        "CreateContractEntryPoint"
+    );
+    assert_eq!(
+        call.implementation,
+        Some(Hash(Sha256::digest(&p.wasm).into()))
+    );
+    // Duplicate deployment at the default target must fail and preserve state.
+    let dup = t
+        .invoke(&id, "__constructor", &[], CallMode::ExpectFail)
         .unwrap();
-    assert!(t.calls[0].resources.is_none());
+    assert_eq!(
+        dup,
+        ScVal::Error(ScError::Storage(ScErrorCode::ExistingValue))
+    );
+    assert_eq!(t.calls[1].before, t.calls[1].storage);
+
+    // Pre-22 implicit deployment runs through real CreateContractV2 metering.
+    let legacy_src =
+        "contract Legacy { pub fn ping() -> u32 { return 1 } } test \"t\" { assert ping() == 1 }";
+    let (mut legacy, _) = syntax::parse_suite(legacy_src, root).unwrap();
+    let legacy_checks = std::mem::take(&mut legacy.tests)[0].checks.clone();
+    let p20 = compile_contract(legacy, 20).unwrap();
+    let calls20 = measure(&p20.wasm, root, 20, "legacy", &p20.schema, &legacy_checks).unwrap();
+    assert_eq!(calls20.len(), 2);
+    let deploy20 = &calls20[0];
+    let res20 = deploy20.resources.as_ref().unwrap();
+    assert_eq!(deploy20.name, "__constructor");
+    assert!(deploy20.cpu > 0 && deploy20.memory > 0);
+    assert_eq!(res20.write_entries, 1);
+    assert_eq!(res20.persistent_entry_rent_bumps, 1);
+    assert_eq!(res20.temporary_entry_rent_bumps, 0);
+    assert_eq!(res20.write_bytes, 104);
+    assert_eq!(
+        deploy20.implementation,
+        Some(Hash(Sha256::digest(&p20.wasm).into()))
+    );
+    assert_eq!(calls20[1].name, "ping");
+    assert_eq!(calls20[1].outcome, ScVal::U32(1));
+
+    // Pre-22 deployment rejects constructor arguments, rolls back, and still meters.
+    let mut t20_bad = Test::new(&p20.wasm, &p20.schema, root, 20).unwrap();
+    let id20_bad = t20_bad.current.clone();
+    let rej = t20_bad
+        .invoke(
+            &id20_bad,
+            "__constructor",
+            &[ScVal::U32(1)],
+            CallMode::ExpectFail,
+        )
+        .unwrap();
+    assert_eq!(
+        rej,
+        ScVal::Error(ScError::Context(ScErrorCode::InvalidAction))
+    );
+    assert!(!t20_bad.has_instance(&id20_bad).unwrap());
+    assert!(!t20_bad.calls[0].success);
+    assert!(t20_bad.calls[0].resources.is_some());
+    assert!(t20_bad.calls[0].cpu > 0);
+
+    // Custom explicit IDs have no CreateContractV2 preimage: post-22 still meters
+    // constructor execution, while pre-22 stays fail-closed (no upload substitution).
+    let custom = contract([7; 32]);
+    let mut t_custom30 = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    t_custom30.current = custom.clone();
+    t_custom30
+        .invoke(&custom, "__constructor", &[], CallMode::Normal)
+        .unwrap();
+    assert_eq!(
+        t_custom30.calls[0]
+            .resources
+            .as_ref()
+            .unwrap()
+            .write_entries,
+        1
+    );
+
+    let mut t_custom20 = Test::new(&p20.wasm, &p20.schema, root, 20).unwrap();
+    t_custom20.current = custom.clone();
+    t_custom20
+        .invoke(&custom, "__constructor", &[], CallMode::Normal)
+        .unwrap();
+    assert!(t_custom20.calls[0].resources.is_none());
+}
+
+#[test]
+fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
+    let root = Path::new(".");
+    let src = "contract Guarded {
+        instance owner: Address
+        init(admin: Address) {
+            auth admin
+            write owner = admin
+        }
+        pub fn touch(caller: Address) {
+            auth caller
+        }
+    }";
+    let (parsed, _) = syntax::parse_suite(src, root).unwrap();
+    let p = compile_contract(parsed, 30).unwrap();
+    let admin = address(&contract([1; 32]));
+
+    // Without mock_auth, CreateContractV2 must still reject constructor require_auth.
+    let mut enforcing = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    let id = enforcing.current.clone();
+    let denied = enforcing
+        .invoke(
+            &id,
+            "__constructor",
+            std::slice::from_ref(&admin),
+            CallMode::ExpectFail,
+        )
+        .unwrap();
+    assert_eq!(
+        denied,
+        ScVal::Error(ScError::Context(ScErrorCode::InvalidAction))
+    );
+    assert!(!enforcing.has_instance(&id).unwrap());
+
+    // With mock_auth, constructor auth succeeds and keeps the admin signer entry.
+    let mut recorded = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    recorded.h.switch_to_recording_auth(false).unwrap();
+    let id = recorded.current.clone();
+    recorded
+        .invoke(
+            &id,
+            "__constructor",
+            std::slice::from_ref(&admin),
+            CallMode::Normal,
+        )
+        .unwrap();
+    assert!(recorded.calls[0].auth.iter().any(|(addr, inv)| {
+        *addr == ScAddress::Contract(contract([1; 32]))
+            && matches!(
+                &inv.function,
+                SorobanAuthorizedFunction::ContractFn(f)
+                    if f.function_name.to_utf8_string_lossy() == "__constructor"
+            )
+    }));
+
+    // Enforcing mode must remain active for subsequent method calls after deployment.
+    let no_auth_ctor = "contract OpenInit {
+        pub fn touch(caller: Address) { auth caller }
+    }";
+    let (open, _) = syntax::parse_suite(no_auth_ctor, root).unwrap();
+    let p_open = compile_contract(open, 30).unwrap();
+    let mut t = Test::new(&p_open.wasm, &p_open.schema, root, 30).unwrap();
+    let id = t.current.clone();
+    t.invoke(&id, "__constructor", &[], CallMode::Normal)
+        .unwrap();
+    let method_denied = t
+        .invoke(&id, "touch", &[admin], CallMode::ExpectFail)
+        .unwrap();
+    assert_eq!(
+        method_denied,
+        ScVal::Error(ScError::Auth(ScErrorCode::InvalidAction))
+    );
+}
+
+#[test]
+fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_ids() {
+    let root = Path::new(".");
+    let light_src = "contract Pair {
+        pub fn ping() -> u32 { return 1 }
+    }
+    test \"t\" { assert ping() == 1 }";
+    let heavy_src = "contract Pair {
+        pub fn ping() -> u32 { return 1 }
+        pub fn extra(a: u32, b: u32, c: u32, d: u32) -> u32 {
+            return a + b + c + d + a * 3 + b * 5 + c * 7 + d * 11
+        }
+    }
+    test \"t\" { assert ping() == 1 }";
+    let (mut light_c, _) = syntax::parse_suite(light_src, root).unwrap();
+    let checks = std::mem::take(&mut light_c.tests)[0].checks.clone();
+    let (mut heavy_c, _) = syntax::parse_suite(heavy_src, root).unwrap();
+    heavy_c.tests.clear();
+    let light = compile_contract(light_c, 20).unwrap();
+    let heavy = compile_contract(heavy_c, 20).unwrap();
+    assert_eq!(wasm_protocol(&light.wasm).unwrap(), 20);
+    assert_eq!(wasm_protocol(&heavy.wasm).unwrap(), 20);
+    assert!(wasm_protocol(&[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]).is_err());
+
+    let a_light = measure(&light.wasm, root, 20, "pair", &light.schema, &checks).unwrap();
+    let b_heavy = measure(&heavy.wasm, root, 20, "pair", &light.schema, &checks).unwrap();
+    // Lighter Soro vs heavier reference passes strict deployment and method gates.
+    let (rows, regressions, missing) = compare_trace("pair", "t", &a_light, &b_heavy, true);
+    assert!(missing.is_empty(), "{missing:?}");
+    assert!(regressions.is_empty(), "{regressions:?}");
+    assert!(rows.iter().any(|(deploy, _)| *deploy));
+    // Reversed (heavier Soro vs lighter reference) must flag a strict deployment regression.
+    let (_, bad, missing) = compare_trace("pair", "t", &b_heavy, &a_light, true);
+    assert!(missing.is_empty(), "{missing:?}");
+    assert!(
+        bad.iter().any(|row| row.contains(" #0 __constructor ")),
+        "{bad:?}"
+    );
+    // Identical WASMs must be rejected even on __constructor in strict mode.
+    let (_, _, same) = compare_trace("pair", "t", &a_light, &a_light, true);
+    assert!(
+        same.iter()
+            .any(|msg| msg.contains("__constructor expected distinct WASMs")),
+        "{same:?}"
+    );
+    // Custom-ID pre-22 deployments remain fail-closed as unmetered constructors.
+    let custom_src = "contract Pair {
+        pub fn ping() -> u32 { return 1 }
+    }
+    test \"t\" {
+        env::target(env::address(9))
+        assert ping() == 1
+    }";
+    let (mut custom_c, _) = syntax::parse_suite(custom_src, root).unwrap();
+    let custom_checks = std::mem::take(&mut custom_c.tests)[0].checks.clone();
+    let a_custom = measure(&light.wasm, root, 20, "pair", &light.schema, &custom_checks).unwrap();
+    let b_custom = measure(&heavy.wasm, root, 20, "pair", &light.schema, &custom_checks).unwrap();
+    let (_, _, unmetered) = compare_trace("pair", "t", &a_custom, &b_custom, true);
+    assert!(
+        unmetered
+            .iter()
+            .any(|msg| msg.contains("unmetered constructor")),
+        "{unmetered:?}"
+    );
+
+    // Constructor auth divergence is still caught after deployer-hash normalization.
+    let auth_src = "contract AuthCtor {
+        instance owner: Address
+        init(admin: Address) {
+            auth admin
+            write owner = admin
+        }
+    }
+    test \"t\" {
+        env::mock_auth()
+        assert env::init(env::address(1)) == unit
+    }";
+    let no_auth_src = "contract AuthCtor {
+        instance owner: Address
+        init(admin: Address) {
+            write owner = admin
+        }
+    }";
+    let (mut auth_c, _) = syntax::parse_suite(auth_src, root).unwrap();
+    let auth_checks = std::mem::take(&mut auth_c.tests)[0].checks.clone();
+    let (no_auth_c, _) = syntax::parse_suite(no_auth_src, root).unwrap();
+    let p_auth = compile_contract(auth_c, 30).unwrap();
+    let p_no_auth = compile_contract(no_auth_c, 30).unwrap();
+    let calls_auth = measure(&p_auth.wasm, root, 30, "auth", &p_auth.schema, &auth_checks).unwrap();
+    let calls_no_auth = measure(
+        &p_no_auth.wasm,
+        root,
+        30,
+        "auth",
+        &p_auth.schema,
+        &auth_checks,
+    )
+    .unwrap();
+    assert_ne!(calls_auth[0].auth, calls_no_auth[0].auth);
+    assert!(
+        std::panic::catch_unwind(|| {
+            compare_trace("auth", "t", &calls_auth, &calls_no_auth, true);
+        })
+        .is_err()
+    );
 }
 
 #[test]
@@ -128,6 +395,27 @@ fn amm_invocations() {
 #[ignore = "requires conformance/protocols.py"]
 fn protocol_invocations() {
     compare(&["protocol"], false);
+}
+
+#[cfg(test)]
+fn wasm_protocol(wasm: &[u8]) -> Result<u32> {
+    let mut protocol = None;
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        if let wasmparser::Payload::CustomSection(section) = payload.map_err(err)?
+            && section.name() == "contractenvmetav0"
+        {
+            let mut data = section.data();
+            while !data.is_empty() {
+                let ScEnvMetaEntry::ScEnvMetaKindInterfaceVersion(v) =
+                    ScEnvMetaEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
+                        .map_err(err)?;
+                if protocol.replace(v.protocol).is_some() {
+                    return Err("duplicate contractenvmetav0 interface version".into());
+                }
+            }
+        }
+    }
+    protocol.ok_or_else(|| "missing contractenvmetav0".into())
 }
 
 #[cfg(test)]
@@ -247,6 +535,75 @@ fn protocol_replay_wasms() {
 }
 
 #[cfg(test)]
+fn compare_trace(
+    case: &str,
+    name: &str,
+    a: &[Call],
+    b: &[Call],
+    strict: bool,
+) -> (Vec<(bool, String)>, Vec<String>, Vec<String>) {
+    assert_eq!(a.len(), b.len());
+    let mut rows = vec![];
+    let mut regressions = vec![];
+    let mut missing = vec![];
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        assert_eq!(x.success, y.success);
+        assert_eq!(x.before, y.before);
+        assert_eq!(x.ledger, y.ledger);
+        assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
+        assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
+        assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
+        assert_eq!(x.storage, y.storage, "{case} {name} #{i} {}", x.name);
+        assert_eq!(
+            (&x.name, &x.args, &x.outcome),
+            (&y.name, &y.args, &y.outcome),
+            "{case} {name} #{i}"
+        );
+        // After an upgrade both sides can be running the same
+        // fixture. That is not a Rust/Soro comparison.
+        if x.name == "__constructor" {
+            if !strict {
+                continue;
+            }
+            if x.resources.is_none() || y.resources.is_none() {
+                missing.push(format!("{case} {name} #{i} unmetered constructor"));
+                continue;
+            }
+            if x.implementation == y.implementation {
+                missing.push(format!(
+                    "{case} {name} #{i} {} expected distinct WASMs",
+                    x.name
+                ));
+                continue;
+            }
+        } else if x.implementation == y.implementation {
+            if strict {
+                missing.push(format!(
+                    "{case} {name} #{i} {} expected distinct WASMs",
+                    x.name
+                ));
+            }
+            continue;
+        }
+        let mut row = format!("{case} {name} #{i} {} {} {}", x.name, x.cpu, y.cpu);
+        let higher = if strict {
+            let a = costs(x.resources.as_ref().unwrap());
+            let b = costs(y.resources.as_ref().unwrap());
+            row.push_str(&format!(" {a:?} {b:?}"));
+            a.iter().zip(b).any(|(&v, limit)| v > limit)
+        } else {
+            x.cpu > y.cpu
+        };
+        if higher {
+            regressions.push(row.clone());
+        }
+        // Keep method inventory counts independent of setup.
+        rows.push((x.name == "__constructor", row));
+    }
+    (rows, regressions, missing)
+}
+
+#[cfg(test)]
 fn compare(inventories: &[&str], enforce_cost: bool) {
     use std::sync::{
         Mutex,
@@ -268,14 +625,32 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                 continue;
             }
             let path = Path::new("examples").join(file);
-            let (src, protocol) = suite_source(&path).unwrap();
+            let (src, fallback_protocol) = suite_source(&path).unwrap();
             let (mut contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
             let tests = std::mem::take(&mut contract.tests);
-            let soro = compile_contract(contract, protocol).unwrap();
             let rust = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
                 .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
+            let reference_protocol = wasm_protocol(&rust)
+                .unwrap_or_else(|e| panic!("{case}: invalid reference protocol: {e}"));
+            let (protocol, soro) = match compile_contract(contract.clone(), reference_protocol) {
+                Ok(soro) => (reference_protocol, soro),
+                Err(compile_err) => {
+                    if strict {
+                        gaps.push(format!(
+                            "{case}: cannot compile for reference protocol {reference_protocol}: {compile_err}"
+                        ));
+                    }
+                    (
+                        fallback_protocol,
+                        compile_contract(contract, fallback_protocol).unwrap(),
+                    )
+                }
+            };
             let case_idx = prepared.len();
             if strict {
+                if protocol == reference_protocol && wasm_protocol(&soro.wasm) != Ok(protocol) {
+                    gaps.push(format!("{case}: protocol mismatch"));
+                }
                 let a = spec_entries(&soro.wasm, &format!("{case} Soro"), &mut gaps);
                 let b = spec_entries(&rust, &format!("{case} reference"), &mut gaps);
                 if a != b {
@@ -342,58 +717,7 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                         |wasm: &[u8]| measure(wasm, root, *protocol, case, &soro.schema, checks);
                     let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
                     let b = run(rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
-                    assert_eq!(a.len(), b.len());
-                    let mut rows = vec![];
-                    let mut regressions = vec![];
-                    let mut missing = vec![];
-                    for (i, (x, y)) in a.iter().zip(&b).enumerate() {
-                        assert_eq!(x.success, y.success);
-                        assert_eq!(x.before, y.before);
-                        assert_eq!(x.ledger, y.ledger);
-                        assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
-                        assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
-                        assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
-                        assert_eq!(x.storage, y.storage, "{case} {name} #{i} {}", x.name);
-                        assert_eq!(
-                            (&x.name, &x.args, &x.outcome),
-                            (&y.name, &y.args, &y.outcome),
-                            "{case} {name} #{i}"
-                        );
-                        // After an upgrade both sides can be running the same
-                        // fixture. That is not a Rust/Soro comparison.
-                        if x.name == "__constructor" {
-                            if !strict {
-                                continue;
-                            }
-                            if x.resources.is_none() || y.resources.is_none() {
-                                missing.push(format!("{case} {name} #{i} unmetered constructor"));
-                                continue;
-                            }
-                        } else if x.implementation == y.implementation {
-                            if strict {
-                                missing.push(format!(
-                                    "{case} {name} #{i} {} expected distinct WASMs",
-                                    x.name
-                                ));
-                            }
-                            continue;
-                        }
-                        let mut row = format!("{case} {name} #{i} {} {} {}", x.name, x.cpu, y.cpu);
-                        let higher = if strict {
-                            let a = costs(x.resources.as_ref().unwrap());
-                            let b = costs(y.resources.as_ref().unwrap());
-                            row.push_str(&format!(" {a:?} {b:?}"));
-                            a.iter().zip(b).any(|(&v, limit)| v > limit)
-                        } else {
-                            x.cpu > y.cpu
-                        };
-                        if higher {
-                            regressions.push(row.clone());
-                        }
-                        // Keep method inventory counts independent of setup.
-                        rows.push((x.name == "__constructor", row));
-                    }
-                    results.lock().unwrap()[idx] = Some((rows, regressions, missing));
+                    results.lock().unwrap()[idx] = Some(compare_trace(case, name, &a, &b, strict));
                 }
             });
         }

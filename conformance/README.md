@@ -85,11 +85,17 @@ cargo test --locked --lib paired_invocations -- --ignored --nocapture
 ```
 
 For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
-for any inventory. It checks exports and full contract specs, then reports
-per-call costs even if metadata differs. Strict mode also measures constructor
-execution (excluding WASM upload and manual instance setup). It fails on
-missing meters, including pre-protocol-22 constructor bypasses, shared
-implementations, metadata gaps or any higher cost. The historical CPU tables
+for any inventory. It compiles Soro for the reference artifact's
+`contractenvmetav0` protocol (recording a gap if compilation at that protocol
+fails), checks exports and full contract specs, then reports per-call costs
+even if metadata differs. Default-target deployments run through the host's
+`CreateContractV2` entry point (excluding WASM upload), metering real contract
+creation and constructor execution for both pre-22 and post-22 modules.
+Custom-ID deployments (`env::target` or `env::init_at`) measure constructor
+execution via `call_constructor_for_stored_contract_unsafe`, so pre-protocol-22
+custom-ID deployments remain fail-closed without a meter. Strict mode fails on
+protocol gaps, missing meters, shared implementations (including deployments),
+metadata gaps or any higher cost. The historical CPU tables
 use the default mode. Passing those tables does not establish strict parity.
 For example, legacy AMM artifacts such as `soroswap_library` export an
 additional `_` function absent from the published spec. This fails the
