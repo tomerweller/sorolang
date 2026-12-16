@@ -1,4 +1,29 @@
 #[test]
+fn verify_rejects_conflicting_inputs_before_opening_the_contract() {
+    for options in [
+        "--reference first.wasm --reference second.wasm",
+        "--artifact first.wasm --artifact second.wasm",
+        "--deployment a --contract-id id --deployment b",
+        "--deployment a --contract-id id --contract-id other",
+        "--seed 0 --seed 1",
+        "--cases 1 --cases 2",
+        "--seed 0 --infer",
+        "--lock --seed 0",
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_soro"))
+            .args(["verify", "missing.soro"])
+            .args(options.split_whitespace())
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("usage:"),
+            "{options}"
+        );
+    }
+}
+
+#[test]
 fn tests_execute_isolated_wasm_and_do_not_ship() {
     let src = include_str!("../examples/counter/counter.soro");
     let test = format!(
