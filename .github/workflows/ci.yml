@@ -307,6 +307,11 @@ jobs:
       - run: python3 correctness/report.py
         id: correctness
       - run: cargo test --locked --release --lib amm_invocations -- --ignored
+      - name: Compare pinned Aquarius deployments, calls and linker probes
+        run: cargo test --locked --release --lib amm_invocations -- --ignored --nocapture
+        env:
+          SORO_STRICT_PARITY: "1"
+          SORO_METER_CASE: aquarius_
       - name: Check Reflector specs, behavior and every resource field
         env:
           SORO_STRICT_PARITY: '1'

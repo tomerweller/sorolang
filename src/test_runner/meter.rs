@@ -949,6 +949,21 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
         regressions.extend(bad);
     }
     println!("Measured {total} calls, {} regressions", regressions.len());
+    if strict && inventories == ["amm"] && filter == "aquarius_" {
+        let cases = prepared
+            .iter()
+            .map(|p| &p.0)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(
+            (prepared.len(), cases.len()),
+            (10, 10),
+            "Aquarius probe coverage"
+        );
+        assert!(
+            constructors >= 34 && total - constructors >= 260,
+            "Aquarius call coverage"
+        );
+    }
     assert!(total > constructors, "no matching method calls");
     if enforce_cost || strict {
         gaps.extend(regressions);

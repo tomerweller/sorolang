@@ -227,8 +227,18 @@ The Aquarius multi-pool trade uses relaxed host resource limits on both sides.
 The second command runs adjacent test cases with the same native comparison
 described above. Deployed fixtures in these cases use the
 same Soro code on both hosts. Set `SORO_METER_CASE=aquarius_pool` to filter
-the paired run. CPU differences are reported, not gated against these
-unoptimized-by-Stellar-CLI builds.
+the paired run. The default run reports CPU differences. CI also runs:
+
+```sh
+SORO_STRICT_PARITY=1 SORO_METER_CASE=aquarius_ cargo test --locked --release --lib amm_invocations -- --ignored --nocapture
+```
+
+The strict run checks all ten pinned binaries, compares raw function
+signatures and complete specs, and meters each deployment and method
+against its own reference. It probes `_` on isolated deployments, requiring
+the same `WasmVm/UnexpectedSize` failure without effects. The calculator's
+`test_out_of_fuel` exercises the compiled SDK's budget rejection at normal
+limits and reads the pool registry again after rollback.
 
 These are selected ports of upstream scenarios. Every paired call must match
 the Rust contract-data snapshot, including expiry. The integration trades

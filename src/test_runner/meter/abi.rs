@@ -4,6 +4,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use wasmparser::{ExternalKind, FuncType, Parser, Payload, TypeRef};
 
+mod aquarius;
+
 const GOVERNOR_PINS: &str = include_str!("../../../conformance/sdk20-markers.txt");
 const GOVERNOR_CASES: &[&str] = &[
     "governor_admin",
@@ -37,14 +39,17 @@ fn empty_setup(_case: &str, _test: &mut Test) -> Result<ProbeSetup> {
     Ok(ProbeSetup::default())
 }
 
-const POLICIES: &[MarkerPolicy] = &[MarkerPolicy {
-    label: "SDK 20.5.0",
-    revision: "a2ac6de81055be5bd13e31f922c9546309bfdb8a",
-    sdk: "20.5.0",
-    manifest: GOVERNOR_PINS,
-    cases: GOVERNOR_CASES,
-    setup: empty_setup,
-}];
+const POLICIES: &[MarkerPolicy] = &[
+    MarkerPolicy {
+        label: "SDK 20.5.0",
+        revision: "a2ac6de81055be5bd13e31f922c9546309bfdb8a",
+        sdk: "20.5.0",
+        manifest: GOVERNOR_PINS,
+        cases: GOVERNOR_CASES,
+        setup: empty_setup,
+    },
+    aquarius::POLICY,
+];
 
 pub(super) fn sha256(wasm: &[u8]) -> String {
     format!("{:x}", Sha256::digest(wasm))
