@@ -92,6 +92,27 @@ fn measure(
 }
 
 #[test]
+fn constructor_costs_are_not_upload_costs() {
+    let src = "contract Sample { instance n: u32 init() { write n = 7 } }";
+    let root = Path::new(".");
+    let (contract, _) = syntax::parse_suite(src, root).unwrap();
+    let p = compile_contract(contract, 30).unwrap();
+    let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    t.invoke(&t.current.clone(), "__constructor", &[], CallMode::Normal)
+        .unwrap();
+    let call = &t.calls[0];
+    assert!(call.cpu > 0 && call.memory > 0);
+    assert_eq!(call.resources.as_ref().unwrap().write_entries, 1);
+
+    let (contract, _) = syntax::parse_suite("contract Legacy { pub fn ping() {} }", root).unwrap();
+    let p = compile_contract(contract, 20).unwrap();
+    let mut t = Test::new(&p.wasm, &p.schema, root, 20).unwrap();
+    t.invoke(&t.current.clone(), "__constructor", &[], CallMode::Normal)
+        .unwrap();
+    assert!(t.calls[0].resources.is_none());
+}
+
+#[test]
 #[ignore = "requires optimized WASMs from conformance/replay.py"]
 fn paired_invocations() {
     compare(&["oz", "stellar"], true);
@@ -110,7 +131,7 @@ fn protocol_invocations() {
 }
 
 #[cfg(test)]
-fn spec_entries(wasm: &[u8]) -> Vec<ScSpecEntry> {
+fn spec_entries(wasm: &[u8]) -> Result<Vec<ScSpecEntry>> {
     let mut entries = vec![];
     let mut exports = vec![];
     for payload in wasmparser::Parser::new(0).parse_all(wasm) {
@@ -134,7 +155,9 @@ fn spec_entries(wasm: &[u8]) -> Vec<ScSpecEntry> {
             }
         }
     }
-    assert!(!entries.is_empty());
+    if entries.is_empty() {
+        return Err("empty contract spec".into());
+    }
     let mut functions = entries
         .iter()
         .filter_map(|entry| match entry {
@@ -144,9 +167,11 @@ fn spec_entries(wasm: &[u8]) -> Vec<ScSpecEntry> {
         .collect::<Vec<_>>();
     functions.sort();
     exports.sort();
-    assert_eq!(exports, functions, "exports disagree with contract spec");
+    if exports != functions {
+        return Err("exports disagree with contract spec".into());
+    }
     entries.sort();
-    entries
+    Ok(entries)
 }
 
 #[cfg(test)]
@@ -221,6 +246,7 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
     let strict = std::env::var_os("SORO_STRICT_PARITY").is_some();
     let mut prepared = vec![];
     let mut work = vec![];
+    let mut gaps = vec![];
     for inventory in inventories {
         let text = std::fs::read_to_string(format!("conformance/{inventory}-tests.txt")).unwrap();
         for line in text.lines().filter(|l| !l.starts_with(' ')) {
@@ -240,11 +266,11 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                 .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let case_idx = prepared.len();
             if strict {
-                assert_eq!(
-                    spec_entries(&soro.wasm),
-                    spec_entries(&rust),
-                    "{case} contract spec"
-                );
+                match (spec_entries(&soro.wasm), spec_entries(&rust)) {
+                    (Ok(a), Ok(b)) if a == b => (),
+                    (Ok(_), Ok(_)) => gaps.push(format!("{case}: contract spec mismatch")),
+                    (Err(e), _) | (_, Err(e)) => gaps.push(format!("{case}: {e}")),
+                }
             }
             let prefix = format!("{case}::");
             prepared.push((
@@ -272,14 +298,20 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                 }
                 work.push((case_idx, name, checks));
             }
-            if !enforce_cost {
-                assert!(work.len() > start, "{case}: no paired tests");
+            if work.len() == start && (strict || !enforce_cost) {
+                gaps.push(format!("{case}: no paired tests"));
             }
         }
     }
     let workers = std::thread::available_parallelism()
         .map_or(4, usize::from)
-        .min(16)
+        .min(
+            std::env::var("RUST_TEST_THREADS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(16)
+                .clamp(1, 16),
+        )
         .min(work.len().max(1));
     let next = AtomicUsize::new(0);
     let results = Mutex::new(vec![None; work.len()]);
@@ -303,6 +335,7 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                     assert_eq!(a.len(), b.len());
                     let mut rows = vec![];
                     let mut regressions = vec![];
+                    let mut missing = vec![];
                     for (i, (x, y)) in a.iter().zip(&b).enumerate() {
                         assert_eq!(x.success, y.success);
                         assert_eq!(x.before, y.before);
@@ -318,9 +351,20 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                         );
                         // After an upgrade both sides can be running the same
                         // fixture. That is not a Rust/Soro comparison.
-                        if x.implementation == y.implementation {
+                        if x.name == "__constructor" {
+                            if !strict {
+                                continue;
+                            }
+                            if x.resources.is_none() || y.resources.is_none() {
+                                missing.push(format!("{case} {name} #{i} unmetered constructor"));
+                                continue;
+                            }
+                        } else if x.implementation == y.implementation {
                             if strict {
-                                assert_eq!(x.name, "__constructor", "expected distinct WASMs");
+                                missing.push(format!(
+                                    "{case} {name} #{i} {} expected distinct WASMs",
+                                    x.name
+                                ));
                             }
                             continue;
                         }
@@ -338,7 +382,7 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                         }
                         rows.push(row);
                     }
-                    results.lock().unwrap()[idx] = Some((rows, regressions));
+                    results.lock().unwrap()[idx] = Some((rows, regressions, missing));
                 }
             });
         }
@@ -346,7 +390,8 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
     let mut regressions = vec![];
     let mut total = 0;
     for slot in results.into_inner().unwrap() {
-        let (rows, bad) = slot.unwrap();
+        let (rows, bad, missing) = slot.unwrap();
+        gaps.extend(missing);
         for row in rows {
             println!("PAIRED {row}");
             total += 1;
@@ -356,6 +401,7 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
     println!("Measured {total} calls, {} regressions", regressions.len());
     assert!(total > 0, "no matching calls");
     if enforce_cost || strict {
-        assert!(regressions.is_empty(), "{}", regressions.join("\n"));
+        gaps.extend(regressions);
     }
+    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
 }
