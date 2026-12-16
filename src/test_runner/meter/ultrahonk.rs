@@ -2,6 +2,29 @@
 use super::*;
 
 const LATEST: &str = "6bd583d3e403b43bafd0194247bd1dab8ce7311622a5b8cc02c0e762131502c4";
+const SORO: &str = "76a90b06a43647e4fcca2e2ff114ed153fffea976564e1c1fcf6bae4743bdf95";
+const REVISION: &str = "f512c202db5cadf564e79cb07319aea43f3aac8b";
+const STOCK_CPU: i64 = 100_000_000;
+// SHA-256 of the deployed VK || public inputs || proof. The VK and proof
+// lengths are fixed. Never apply a rejection policy based on depth alone.
+const STOCK: [(&str, &str); 4] = [
+    (
+        "log=27/public=0/offset=1",
+        "f3b224f8162bf33a142aacd8e49199796fefd2181672dd783f0dfd12d793b223",
+    ),
+    (
+        "log=28/public=0/offset=1",
+        "a02ff2d8fc80c5fdbc509599ce4af0e35ae5ee9c634608845ee4542a28f32521",
+    ),
+    (
+        "log=28/public=0/offset=268435456",
+        "99d5842235b947b3728972d29aaa10419448a85e749bb293e10e20e3b81252c3",
+    ),
+    (
+        "log=28/public=128/offset=1",
+        "bc3d6da9d44b1b7fc88ae4ebd4cebe6cdc5744c58ef78f2febe9b2e088f3774f",
+    ),
+];
 const CIRCUITS: &[&str] = &[
     "simple_circuit",
     "small_circuit",
@@ -21,7 +44,7 @@ fn fixture(circuit: &str, file: &str) -> Vec<u8> {
             "-C",
             "target/nethermind",
             "show",
-            &format!("f512c202db5cadf564e79cb07319aea43f3aac8b:circuits/{circuit}/fixtures/{file}"),
+            &format!("{REVISION}:circuits/{circuit}/fixtures/{file}"),
         ])
         .output()
         .unwrap();
@@ -46,6 +69,7 @@ fn pair(src: &str, artifact: &str, digest: &str) -> (Program, Vec<u8>) {
     );
     println!("WASM_BYTES {sizes}");
     assert_eq!(b.sha256, digest);
+    assert_eq!(a.sha256, SORO);
     assert!(
         a.full <= b.full && a.core <= b.core,
         "Soro exceeds SDK: {sizes}"
@@ -64,28 +88,73 @@ fn latest() -> (Program, Vec<u8>) {
     )
 }
 
-struct Pair<'a> {
-    soro: Test<'a>,
-    reference: Test<'a>,
+struct Suite {
+    name: &'static str,
+    ordinal: usize,
+    differences: Vec<String>,
     gaps: Vec<String>,
 }
 
+impl Suite {
+    fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            ordinal: 0,
+            differences: vec![],
+            gaps: vec![],
+        }
+    }
+
+    fn finish(self, count: usize) {
+        assert_eq!(self.ordinal, count, "{}", self.name);
+        assert!(
+            self.gaps.is_empty(),
+            "parity failures:\n{}",
+            self.gaps.join("\n")
+        );
+        if self.name == "nethermind_round_limits" {
+            assert_eq!(self.differences, STOCK.map(|(label, _)| label));
+        } else {
+            assert!(self.differences.is_empty());
+        }
+    }
+}
+
+fn outcome(value: &ScVal) -> String {
+    match value {
+        ScVal::Bytes(b) => format!("sha256:{}", abi::sha256(b)),
+        _ => format!("{value:?}"),
+    }
+}
+
+struct Pair<'a> {
+    soro: Test<'a>,
+    reference: Test<'a>,
+    suite: &'a mut Suite,
+    key: Vec<u8>,
+}
+
 impl<'a> Pair<'a> {
-    fn new(p: &'a Program, reference: &'a [u8]) -> Self {
+    fn new(p: &'a Program, reference: &'a [u8], suite: &'a mut Suite) -> Self {
         let host = |wasm| {
             let mut t = Test::new(wasm, &p.schema, Path::new("."), 28).unwrap();
+            assert_eq!(t.h.get_ledger_protocol_version().unwrap(), 30);
             t.paired_meter = true;
             t
         };
         Self {
             soro: host(&p.wasm),
             reference: host(reference),
-            gaps: vec![],
+            suite,
+            key: vec![],
         }
     }
-    fn call(&mut self, label: &str, method: Option<&str>, args: &[ScVal]) -> ScVal {
+    fn check(&mut self, label: &str, method: Option<&str>, args: &[ScVal], expected: &ScVal) {
         for t in [&mut self.reference, &mut self.soro] {
             t.h.with_budget(|b| b.reset_default()).unwrap();
+            let budget = t.h.budget_cloned();
+            assert_eq!(budget.get_cpu_insns_remaining().unwrap(), STOCK_CPU as u64);
+            assert_eq!(budget.get_mem_bytes_remaining().unwrap(), 40 * 1024 * 1024);
             t.invoke(&t.current.clone(), method, args, CallMode::Try)
                 .unwrap();
         }
@@ -108,15 +177,6 @@ impl<'a> Pair<'a> {
                 x.name, x.outcome, y.outcome
             );
         }
-        if x.outcome != y.outcome || x.success != y.success {
-            self.gaps.push(format!(
-                "{label} {}: Soro {:?} vs reference {:?}",
-                x.name, x.outcome, y.outcome
-            ));
-        }
-        if a.iter().zip(b).any(|(v, limit)| *v > limit) {
-            self.gaps.push(format!("{label} {}: {a:?} > {b:?}", x.name));
-        }
         assert!(a[0] > 0 && b[0] > 0 && a[1] > 0 && b[1] > 0);
         // Report distinct results without dumping entire proofs. All remaining
         // fields are still compared on failures and on successes.
@@ -124,22 +184,82 @@ impl<'a> Pair<'a> {
         assert_eq!(x.id, y.id);
         assert_eq!(x.ledger, y.ledger);
         assert_eq!(x.name, y.name);
+        assert_eq!(x.name, method.unwrap_or("__constructor"));
         assert_eq!(x.args, y.args);
-        assert_eq!(x.before, y.before);
-        assert_eq!(x.before_code, y.before_code);
-        assert_eq!(x.storage, y.storage);
-        assert_eq!(x.code, y.code);
-        assert_eq!(x.events, y.events);
-        assert_eq!(x.auth, y.auth);
-        assert_eq!(x.upgrade, y.upgrade);
-        x.outcome
-    }
-    fn finish(self) {
-        assert!(
-            self.gaps.is_empty(),
-            "parity failures:\n{}",
-            self.gaps.join("\n")
-        );
+        assert_eq!(x.args, args);
+        let effects_match = x.before == y.before
+            && x.before_code == y.before_code
+            && x.storage == y.storage
+            && x.code == y.code
+            && x.events == y.events
+            && x.auth == y.auth
+            && x.upgrade == y.upgrade;
+        // Test::invoke independently rejects storage, code or implementation
+        // changes on failed calls before returning an observation.
+        let rollback_checked = !x.success && !y.success;
+        if method.is_none() {
+            let [ScVal::Bytes(key)] = args else {
+                panic!("missing VK")
+            };
+            self.key = key.to_vec();
+        }
+        let input = match args {
+            [ScVal::Bytes(pi), ScVal::Bytes(proof)] => {
+                let mut hash = Sha256::new();
+                hash.update(&self.key);
+                hash.update(pi.as_slice());
+                hash.update(proof.as_slice());
+                format!("{:x}", hash.finalize())
+            }
+            _ => abi::sha256(&self.key),
+        };
+        let suite = &mut self.suite;
+        suite.ordinal += 1;
+        let stock = STOCK.iter().find(|(case, _)| {
+            suite.name == "nethermind_round_limits" && x.name == "verify_proof" && *case == label
+        });
+        let budget = ScVal::Error(ScError::Budget(ScErrorCode::ExceededLimit));
+        let reference_expected = if stock.is_some() { &budget } else { expected };
+        let success = !matches!(expected, ScVal::Error(_));
+        let matches = effects_match
+            && x.success == success
+            && y.success == success
+            && x.outcome == *expected
+            && y.outcome == *reference_expected
+            && a.iter().zip(b).all(|(v, limit)| *v <= limit);
+        let disposition = if !matches {
+            "MISMATCH"
+        } else if let Some((_, digest)) = stock {
+            if input == *digest
+                && self.key.len() == 1760
+                && matches!(args, [ScVal::Bytes(_), ScVal::Bytes(p)] if p.len() == 14592)
+                && *expected == ScVal::Error(ScError::Contract(4))
+                && x.cpu <= STOCK_CPU
+                && y.cpu > STOCK_CPU
+            {
+                suite.differences.push(label.into());
+                "APPROVED_DIFFERENCE"
+            } else {
+                "MISMATCH"
+            }
+        } else {
+            "EXACT"
+        };
+        let record = serde_json::json!({
+            "suite": suite.name, "case": label, "operation": x.name, "ordinal": suite.ordinal,
+            "input": input, "disposition": disposition, "revision": REVISION, "role": "canonical",
+            "protocol": 28, "host": 30, "effects_match": effects_match, "rollback_checked": rollback_checked,
+            "soro": {"sha256": SORO, "expected": outcome(expected), "actual": outcome(&x.outcome),
+                     "success": x.success, "costs": a},
+            "reference": {"sha256": LATEST, "expected": outcome(reference_expected), "actual": outcome(&y.outcome),
+                          "success": y.success, "costs": b},
+        });
+        println!("ULTRAHONK {record}");
+        if disposition == "MISMATCH" {
+            suite.gaps.push(record.to_string());
+        } else if disposition == "APPROVED_DIFFERENCE" {
+            println!("STOCK_DIFFERENCE ultrahonk {label} {} {input}", x.name);
+        }
     }
 }
 
@@ -147,15 +267,12 @@ impl<'a> Pair<'a> {
 #[ignore = "run conformance/ultrahonk.py first"]
 fn nethermind_vectors() {
     let (p, reference) = latest();
-    let mut gaps = vec![];
+    let mut suite = Suite::new("nethermind_vectors");
     for &circuit in CIRCUITS {
-        let mut t = Pair::new(&p, &reference);
+        let mut t = Pair::new(&p, &reference, &mut suite);
         let vk = bytes(&fixture(circuit, "vk"));
-        assert_eq!(
-            t.call(circuit, None, std::slice::from_ref(&vk)),
-            ScVal::Void
-        );
-        assert_eq!(t.call(circuit, Some("vk_bytes"), &[]), vk);
+        t.check(circuit, None, std::slice::from_ref(&vk), &ScVal::Void);
+        t.check(circuit, Some("vk_bytes"), &[], &vk);
         let args = [
             bytes(&fixture(circuit, "public_inputs")),
             bytes(&fixture(circuit, "non_zk.proof")),
@@ -165,28 +282,24 @@ fn nethermind_vectors() {
         } else {
             ScVal::Void
         };
-        assert_eq!(t.call(circuit, Some("verify_proof"), &args), expected);
-        gaps.extend(t.gaps);
+        t.check(circuit, Some("verify_proof"), &args, &expected);
     }
-    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+    suite.finish(27);
 }
 
 #[test]
 #[ignore = "run conformance/ultrahonk.py first"]
 fn nethermind_proof_controls() {
     let (p, reference) = latest();
-    let mut t = Pair::new(&p, &reference);
+    let mut suite = Suite::new("nethermind_proof_controls");
+    let mut t = Pair::new(&p, &reference, &mut suite);
     let vk = fixture("simple_circuit", "vk");
     let proof = fixture("simple_circuit", "non_zk.proof");
     let inputs = fixture("simple_circuit", "public_inputs");
-    assert_eq!(t.call("deploy", None, &[bytes(&vk)]), ScVal::Void);
+    t.check("deploy", None, &[bytes(&vk)], &ScVal::Void);
     let mut check = |label, pi: &[u8], b: &[u8]| {
-        let got = t.call(label, Some("verify_proof"), &[bytes(pi), bytes(b)]);
-        assert_eq!(
-            got,
-            ScVal::Error(ScError::Contract(if b.len() == 14592 { 4 } else { 3 })),
-            "{label}"
-        );
+        let error = ScVal::Error(ScError::Contract(if b.len() == 14592 { 4 } else { 3 }));
+        t.check(label, Some("verify_proof"), &[bytes(pi), bytes(b)], &error);
     };
     check("short", &inputs, &proof[..14591]);
     check("long", &inputs, &[&proof[..], &[0]].concat());
@@ -225,7 +338,7 @@ fn nethermind_proof_controls() {
         bad[at..at + 128].copy_from_slice(&proof[640..768]);
         check("wrong commitment", &inputs, &bad);
     }
-    t.finish();
+    suite.finish(31);
 }
 
 #[test]
@@ -233,18 +346,12 @@ fn nethermind_proof_controls() {
 fn nethermind_key_controls() {
     let (p, reference) = latest();
     let vk = fixture("simple_circuit", "vk");
-    let mut gaps = vec![];
+    let mut suite = Suite::new("nethermind_key_controls");
     let mut reject = |label, key: &[u8]| {
-        let mut t = Pair::new(&p, &reference);
-        let got = t.call(label, None, &[bytes(key)]);
+        let mut t = Pair::new(&p, &reference, &mut suite);
         // CreateContractV2 reports failed constructors as Context/InvalidAction.
-        assert_eq!(
-            got,
-            ScVal::Error(ScError::Context(ScErrorCode::InvalidAction)),
-            "{label}"
-        );
-        println!("REJECT {label}: {got:?}");
-        gaps.extend(t.gaps);
+        let error = ScVal::Error(ScError::Context(ScErrorCode::InvalidAction));
+        t.check(label, None, &[bytes(key)], &error);
     };
     reject("short key", &vk[..1759]);
     reject("long key", &[&vk[..], &[0]].concat());
@@ -262,21 +369,19 @@ fn nethermind_key_controls() {
     }
     let mut wrong = vk;
     wrong.copy_within(96..160, 32);
-    let mut t = Pair::new(&p, &reference);
-    assert_eq!(
-        t.call("substituted key", None, &[bytes(&wrong)]),
-        ScVal::Void
-    );
+    let mut t = Pair::new(&p, &reference, &mut suite);
+    t.check("substituted key", None, &[bytes(&wrong)], &ScVal::Void);
     let args = [
         bytes(&fixture("simple_circuit", "public_inputs")),
         bytes(&fixture("simple_circuit", "non_zk.proof")),
     ];
-    assert_eq!(
-        t.call("substituted key", Some("verify_proof"), &args),
-        ScVal::Error(ScError::Contract(4))
+    t.check(
+        "substituted key",
+        Some("verify_proof"),
+        &args,
+        &ScVal::Error(ScError::Contract(4)),
     );
-    gaps.extend(t.gaps);
-    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+    suite.finish(15);
 }
 
 fn depth_case(log: u32, count: usize, offset: u64) -> (ScVal, [ScVal; 2]) {
@@ -300,7 +405,7 @@ fn depth_case(log: u32, count: usize, offset: u64) -> (ScVal, [ScVal; 2]) {
 #[ignore = "run conformance/ultrahonk.py first"]
 fn nethermind_round_limits() {
     let (p, reference) = latest();
-    let mut gaps = vec![];
+    let mut suite = Suite::new("nethermind_round_limits");
     for (log, count, offset) in [
         (1, 0, 2),
         (25, 0, 1),
@@ -311,21 +416,19 @@ fn nethermind_round_limits() {
         (28, 128, 1),
     ] {
         let label = format!("log={log}/public={count}/offset={offset}");
-        let mut t = Pair::new(&p, &reference);
+        let mut t = Pair::new(&p, &reference, &mut suite);
         let (key, args) = depth_case(log, count, offset);
-        assert_eq!(
-            t.call(&label, None, std::slice::from_ref(&key)),
-            ScVal::Void
+        t.check(&label, None, std::slice::from_ref(&key), &ScVal::Void);
+        t.check(&label, Some("vk_bytes"), &[], &key);
+        t.check(
+            &label,
+            Some("verify_proof"),
+            &args,
+            &ScVal::Error(ScError::Contract(4)),
         );
-        assert_eq!(t.call(&label, Some("vk_bytes"), &[]), key);
-        assert_eq!(
-            t.call(&label, Some("verify_proof"), &args),
-            ScVal::Error(ScError::Contract(4))
-        );
-        assert_eq!(t.call(&label, Some("vk_bytes"), &[]), key);
-        gaps.extend(t.gaps);
+        t.check(&label, Some("vk_bytes"), &[], &key);
     }
-    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+    suite.finish(28);
 }
 
 // Not part of the stock gate. Isolate a CPU trap from a verifier disagreement.

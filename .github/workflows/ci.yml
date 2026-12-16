@@ -400,6 +400,7 @@ jobs:
           grep -Fq 'HONK recursive verify_proof ' target/ultrahonk.log
           if (( status != 0 )); then exit "$status"; fi
           grep -Fq 'test result: ok. 4 passed; 0 failed; 0 ignored;' target/ultrahonk.log
+          python3 conformance/ultrahonk_evidence.py target/ultrahonk.log
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && hashFiles('target/ultrahonk.log') != '' }}
         with:

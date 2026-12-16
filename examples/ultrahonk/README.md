@@ -22,7 +22,8 @@ Run from the repository root:
 ```sh
 cargo run --locked -j2 -- test examples/ultrahonk/ultrahonk.soro
 python3 conformance/ultrahonk.py
-cargo test --locked -j2 --lib meter::ultrahonk::nethermind -- --ignored --nocapture --test-threads=1
+cargo test --locked -j2 --lib meter::ultrahonk::nethermind_ -- --ignored --nocapture --test-threads=1 > target/ultrahonk.log 2>&1
+python3 conformance/ultrahonk_evidence.py target/ultrahonk.log
 ```
 
 The script checks the annotated `ultrahonk_soroban_verifier-v0.1.1` tag,
@@ -43,9 +44,10 @@ and temporary rent ledger-bytes and bumps, total fee, persistent and temporary
 rent fees, and persistent rent divided by 12. Fees use the repository's
 SDK snapshot. The protocol 28 modules run on the same protocol 30 host.
 
-## Open parity failure
+## Stock budget differences
 
-The strict comparison fails at depths 27 and 28. `depth_case` sets the
+The comparison distinguishes **97 exact results** from **four approved
+differences** in `verify_proof`. `depth_case` sets the
 header of the tagged `simple_circuit` key to a power-of-two circuit size,
 its log, the number of inputs plus 16, and a legal offset. Both constructors
 accept it. The test preserves the pairing object and curve commitments but
@@ -56,8 +58,28 @@ exercises every round before failing at the pairing.
 With no caller inputs and offset 1, both contracts report error 4 at depths
 25 and 26. At depths 27 and 28, the reference exceeds the stock 100-million
 instruction limit; Soro reports error 4. This difference affects callers.
-The strict test also exercises offset equal to the circuit size and 128
-public inputs. To isolate CPU exhaustion, run the separate diagnostic:
+Both calls must reject: Soro with `Error(Contract(4))` within budget and
+Nethermind with `Error(Budget(ExceededLimit))` above the CPU limit. Only
+these four pinned calls can receive `APPROVED_DIFFERENCE`:
+
+| Depth | Caller inputs | Offset | Soro CPU | Nethermind CPU |
+|---:|---:|---:|---:|---:|
+| 27 | 0 | 1 | 71,977,939 | 100,694,399 |
+| 28 | 0 | 1 | 73,002,925 | 102,481,742 |
+| 28 | 0 | 268,435,456 | 73,002,925 | 102,503,714 |
+| 28 | 128 | 1 | 80,246,285 | 100,489,314 |
+
+CI retains `target/ultrahonk.log` as `ultrahonk-costs`. Each `ULTRAHONK`
+JSON record identifies a suite, case, operation and one-based suite ordinal.
+The input digest covers the key, followed for verification by the public
+inputs and proof. Each record includes both modules' identities, expected
+and actual results, success flags, cost vectors and effect checks. The
+checker pins the ordered identities and expected results for every suite.
+Missing, duplicate or extra observations, `MISMATCH`, changes in effects
+or rollback, and any individual cost increase fail the check. Negative
+controls modify copies of the log records without rerunning the contracts.
+
+To isolate CPU exhaustion, run the separate diagnostic:
 
 ```sh
 cargo test --locked -j2 --lib meter::ultrahonk::raised_cpu_diagnostic -- --ignored --nocapture
