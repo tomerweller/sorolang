@@ -183,16 +183,16 @@ rent divided by twelve. Set `RUST_TEST_THREADS` to bound the comparison pool.
 ## Contract build times
 
 <!-- build-times -->
-Median Rust/Soro rebuild time: **192×** across 5 Stellar examples.
-Measured [Soro `8040ebc`](https://github.com/tomerweller/sorolang/tree/8040ebc9476c221ac1875a036b77868b07e66e7b) on Linux (AMD Ryzen 9 9950X 16-Core Processor), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
+Median Rust/Soro rebuild time: **196×** across 5 Stellar examples.
+Measured [Soro `1a7c462`](https://github.com/tomerweller/sorolang/tree/1a7c462888f02ebb4d66af385898ab7c79bbf62d) on Linux (AMD Ryzen 9 9950X 16-Core Processor), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
 
 | Contract | Renamed export | Soro (ms) | Rust SDK (ms) | Rust / Soro |
 | --- | --- | ---: | ---: | ---: |
-| increment | `increment` | 0.803 | 152.282 | 190× |
-| atomic_swap | `swap` | 0.921 | 169.029 | 184× |
-| token | `mint` | 1.301 | 279.936 | 215× |
-| liquidity_pool | `deposit` | 1.328 | 255.113 | 192× |
-| timelock | `claim` | 0.952 | 227.360 | 239× |
+| increment | `increment` | 0.837 | 149.944 | 179× |
+| atomic_swap | `swap` | 0.991 | 169.431 | 171× |
+| token | `mint` | 1.317 | 278.483 | 211× |
+| liquidity_pool | `deposit` | 1.308 | 256.120 | 196× |
+| timelock | `claim` | 0.970 | 227.913 | 235× |
 <!-- /build-times -->
 
 Each row compares the median wall time of **12 identical export renames per

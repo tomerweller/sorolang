@@ -77,11 +77,11 @@
       44911
     ],
     "increment": [
-      282,
+      346,
       613
     ],
     "increment_with_fuzz": [
-      282,
+      346,
       613
     ],
     "increment_with_pause": [
@@ -3225,11 +3225,11 @@
       404558217
     ],
     "increment \u00b7 increment": [
-      99653,
+      99660,
       241062
     ],
     "increment_with_fuzz \u00b7 increment": [
-      99653,
+      99660,
       241062
     ],
     "increment_with_pause \u00b7 increment": [
