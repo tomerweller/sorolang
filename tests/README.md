@@ -53,7 +53,7 @@ has an independent oracle, such as a Rust SDK contract or a Certora rule.
 
 ## Reproduce a failure
 
-For the six proof baselines, `tests/verify_ci.py` checks the exported rule
+For locked proof baselines, `tests/verify_ci.py` checks the exported rule
 names and expected verdicts as well as totals. When a specification changes,
 review the affected postconditions, invariant steps and witnesses against
 the source and lock before changing the expected inventory.

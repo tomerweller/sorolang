@@ -579,6 +579,12 @@ fn hash_term(h: &mut Sha256, term: &Term) {
             h.update(s.as_bytes());
         }
         Term::Result => h.update(b"R"),
+        Term::OldAddressField { storage, field } => {
+            h.update(b"F:");
+            h.update(storage.as_bytes());
+            h.update(b".");
+            h.update(field.as_bytes());
+        }
         Term::Read {
             old,
             name,
@@ -742,6 +748,7 @@ pub(crate) fn requirement(term: &Term, nested: bool) -> String {
     match term {
         Term::Literal(x) | Term::Param(x) => x.clone(),
         Term::Result => "result".into(),
+        Term::OldAddressField { storage, field } => format!("old({storage}.{field})"),
         Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
         Term::Unary(op, x) => format!(
             "{}{}",

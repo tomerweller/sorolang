@@ -1,10 +1,15 @@
-// Partial Certora verification (2/6 claims proven; 4 unmodeled).
+// Partial Certora verification (7/11 claims proven; 4 unmodeled).
 spec Swap {
     // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
     on_failure rollback // host-only
+    rule positive_refunds(a: Address, b: Address, x: Address, y: Address, offer_a: i128, min_b: i128, offer_b: i128, min_a: i128) { call swap(a, b, x, y, offer_a, min_b, offer_b, min_a); satisfy (((min_a > 0) && (min_b > 0)) && (offer_a > min_a)) && (offer_b > min_b) } // explicit
 
     swap(a: Address, b: Address, token_a: Address, token_b: Address, amount_a: i128, min_b_for_a: i128, amount_b: i128, min_a_for_b: i128) {
+        ensures (amount_a - min_a_for_b) >= 0 // explicit
+        ensures (amount_b - min_b_for_a) >= 0 // explicit
+        ensures (min_a_for_b + (amount_a - min_a_for_b)) == amount_a // explicit
+        ensures (min_b_for_a + (amount_b - min_b_for_a)) == amount_b // explicit
         ensures (amount_b >= min_b_for_a)
         ensures (amount_a >= min_a_for_b)
         ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a) // unmodeled
@@ -13,4 +18,4 @@ spec Swap {
         ensures event_count() == 0 // unmodeled
     }
 }
-// obligations: sha256:1b86b6c98ebc2281794e860b5b8241563d279548dc813ef29f86db2372e4f2d3
+// obligations: sha256:9e1d8f7832511341150f4adceade04625474bf5011128aededa7d5e94071efc4

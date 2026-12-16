@@ -278,6 +278,20 @@ impl Frame<'_> {
                 Value::from(call.args.get(i).ok_or("missing argument")?)?
             }
             Term::Result => Value::from(&call.outcome)?,
+            Term::OldAddressField { storage, field } => {
+                let key = symbol(field)?;
+                match read(&call.before, &call.id, &self.c.storage[storage], vec![])? {
+                    Some(ScVal::Map(Some(map))) => {
+                        let entry = map
+                            .iter()
+                            .find(|e| e.key == key)
+                            .ok_or("missing address field")?;
+                        Value::from(&entry.val)?
+                    }
+                    None => Address(None),
+                    _ => return Err("expected a stored record".into()),
+                }
+            }
             Term::Read {
                 old,
                 name,

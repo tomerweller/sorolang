@@ -47,6 +47,10 @@ pub enum Term {
     Literal(String),
     Param(String),
     Result,
+    OldAddressField {
+        storage: String,
+        field: String,
+    },
     Read {
         old: bool,
         name: String,
@@ -289,6 +293,34 @@ impl Context<'_> {
                 Ok((
                     Sort::Bool,
                     Term::Authorized(Box::new(who), ty == Sort::OptionalAddress),
+                ))
+            }
+            (_, [base]) if old && op.starts_with('.') && base.args.is_empty() => {
+                let storage = &base.op;
+                let field = &op[1..];
+                let slot = self.contract.storage.get(storage).ok_or_else(invalid)?;
+                if slot.class == 0
+                    || !slot.indices.is_empty()
+                    || self
+                        .method
+                        .is_some_and(|m| m.params.iter().any(|(p, _)| p == storage))
+                    || !self.contract.records.get(&slot.ty).is_some_and(|fields| {
+                        fields
+                            .iter()
+                            .any(|(name, ty)| name == field && ty == "Address")
+                    })
+                {
+                    return Err((
+                        at,
+                        "expected an Address field of unindexed non-temporary storage".into(),
+                    ));
+                }
+                Ok((
+                    Sort::OptionalAddress,
+                    Term::OldAddressField {
+                        storage: storage.clone(),
+                        field: field.into(),
+                    },
                 ))
             }
             ("@read_or", [key, default]) if key.op.starts_with('#') || key.args.is_empty() => self
