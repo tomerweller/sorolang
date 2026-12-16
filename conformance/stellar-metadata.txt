@@ -1,0 +1,39 @@
+UNRESOLVED account examples/account/account.soro protocol=30 sdk=c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f
+contract spec mismatch
+Soro {"function_v0":{"doc":"","name":"__check_auth","inputs":[{"doc":"","name":"signature_payload","type":{"bytes_n":{"n":32}}},{"doc":"","name":"signatures","type":{"vec":{"element_type":{"udt":{"name":"AccSignature"}}}}},{"doc":"","name":"auth_context","type":{"vec":{"element_type":"val"}}}],"outputs":[]}}
+Soro {"function_v0":{"doc":"","name":"__constructor","inputs":[{"doc":"","name":"keys","type":{"vec":{"element_type":{"bytes_n":{"n":32}}}}}],"outputs":[]}}
+Soro {"udt_error_enum_v0":{"doc":"","lib":"","name":"Error","cases":[{"doc":"","name":"BadSignatureOrder","value":3},{"doc":"","name":"NegativeAmount","value":2},{"doc":"","name":"NotEnoughSigners","value":1},{"doc":"","name":"UnknownSigner","value":4}]}}
+SDK {"function_v0":{"doc":"","name":"__check_auth","inputs":[{"doc":"","name":"signature_payload","type":{"bytes_n":{"n":32}}},{"doc":"","name":"signatures","type":{"vec":{"element_type":{"udt":{"name":"AccSignature"}}}}},{"doc":"","name":"auth_context","type":{"vec":{"element_type":{"udt":{"name":"Context"}}}}}],"outputs":[{"result":{"ok_type":"void","error_type":{"udt":{"name":"AccError"}}}}]}}
+SDK {"function_v0":{"doc":"","name":"__constructor","inputs":[{"doc":"","name":"signers","type":{"vec":{"element_type":{"bytes_n":{"n":32}}}}}],"outputs":[]}}
+SDK {"udt_struct_v0":{"doc":"Authorization context for `create_contract` host function that creates a\\nnew contract on behalf of authorizer address.","lib":"","name":"CreateContractHostFnContext","fields":[{"doc":"","name":"executable","type":{"udt":{"name":"ContractExecutable"}}},{"doc":"","name":"salt","type":{"bytes_n":{"n":32}}}]}}
+SDK {"udt_struct_v0":{"doc":"Authorization context for `create_contract` host function that creates a\\nnew contract on behalf of authorizer address.\\nThis is the same as `CreateContractHostFnContext`, but also has\\ncontract constructor arguments.","lib":"","name":"CreateContractWithConstructorHostFnContext","fields":[{"doc":"","name":"constructor_args","type":{"vec":{"element_type":"val"}}},{"doc":"","name":"executable","type":{"udt":{"name":"ContractExecutable"}}},{"doc":"","name":"salt","type":{"bytes_n":{"n":32}}}]}}
+SDK {"udt_struct_v0":{"doc":"Authorization context of a single contract call.\\n\\nThis struct corresponds to a `require_auth_for_args` call for an address\\nfrom `contract` function with `fn_name` name and `args` arguments.","lib":"","name":"ContractContext","fields":[{"doc":"","name":"args","type":{"vec":{"element_type":"val"}}},{"doc":"","name":"contract","type":"address"},{"doc":"","name":"fn_name","type":"symbol"}]}}
+SDK {"udt_struct_v0":{"doc":"Executable referenced via a persistent storage entry owned by a contract,\\neither this contract or another contract.\\n\\nThe persistent storage entry owned by the `owner` has the `tag` as its key.","lib":"","name":"ContractExecutableRef","fields":[{"doc":"","name":"owner","type":"address"},{"doc":"","name":"tag","type":"string"}]}}
+SDK {"udt_union_v0":{"doc":"Context of a single authorized call performed by an address.\\n\\nCustom account contracts that implement `__check_auth` special function\\nreceive a list of `Context` values corresponding to all the calls that\\nneed to be authorized.","lib":"","name":"Context","cases":[{"tuple_v0":{"doc":"Contract invocation.","name":"Contract","type":[{"udt":{"name":"ContractContext"}}]}},{"tuple_v0":{"doc":"Contract that has a constructor with no arguments is created.","name":"CreateContractHostFn","type":[{"udt":{"name":"CreateContractHostFnContext"}}]}},{"tuple_v0":{"doc":"Contract that has a constructor with 1 or more arguments is created.","name":"CreateContractWithCtorHostFn","type":[{"udt":{"name":"CreateContractWithConstructorHostFnContext"}}]}}]}}
+SDK {"udt_union_v0":{"doc":"Contract executable used for creating a new contract and used in\\n`CreateContractHostFnContext`.","lib":"","name":"ContractExecutable","cases":[{"tuple_v0":{"doc":"Executable specified by the contract instance as a specific Wasm contract code entry identified by its Wasm sha256 hash.","name":"Wasm","type":[{"bytes_n":{"n":32}}]}},{"tuple_v0":{"doc":"Executable reference via a persistent storage entry owned by this contract or another contract.","name":"ExternalRef","type":[{"udt":{"name":"ContractExecutableRef"}}]}}]}}
+SDK {"udt_error_enum_v0":{"doc":"","lib":"","name":"AccError","cases":[{"doc":"","name":"NotEnoughSigners","value":1},{"doc":"","name":"NegativeAmount","value":2},{"doc":"","name":"BadSignatureOrder","value":3},{"doc":"","name":"UnknownSigner","value":4}]}}
+
+UNRESOLVED alloc examples/alloc/alloc.soro protocol=30 sdk=cb3d5d3b00812a8712465baf756b3ffc476cb57e6d36a7c8f02a3052be5e54bf
+contract spec mismatch
+Soro {"function_v0":{"doc":"","name":"sum","inputs":[{"doc":"","name":"count","type":"u32"}],"outputs":["u32"]}}
+SDK {"function_v0":{"doc":"Allocates a temporary vector holding values (0..count), then computes and returns their sum.","name":"sum","inputs":[{"doc":"","name":"count","type":"u32"}],"outputs":["u32"]}}
+
+UNRESOLVED atomic_swap examples/swap/swap.soro protocol=30 sdk=dea2e2d6a16be3ab4f4b096ac49baa02175ee93856ab424c4e2f0c1ebd4a24f1
+contract spec mismatch
+Soro {"udt_error_enum_v0":{"doc":"","lib":"","name":"Error","cases":[{"doc":"","name":"TooLittleA","value":2},{"doc":"","name":"TooLittleB","value":1}]}}
+
+UNRESOLVED auth examples/tallies/tallies.soro protocol=30 sdk=55ead0aef5aae7f453322be2c8d91a096663bcff332dc379bf77892c4072fe3f
+raw function export mismatch
+Soro export "total": FuncType { params: [I64], results: [I64] }
+contract spec mismatch
+Soro {"function_v0":{"doc":"","name":"increment","inputs":[{"doc":"","name":"user","type":"address"},{"doc":"","name":"value","type":"u32"}],"outputs":["u32"]}}
+Soro {"function_v0":{"doc":"","name":"total","inputs":[{"doc":"","name":"user","type":"address"}],"outputs":["u32"]}}
+SDK {"function_v0":{"doc":"Increment increments a counter for the user, and returns the value.","name":"increment","inputs":[{"doc":"","name":"user","type":"address"},{"doc":"","name":"value","type":"u32"}],"outputs":["u32"]}}
+
+UNRESOLVED deep_contract_auth examples/deep_contract_auth/a.soro protocol=30 sdk=45943c7a494e041a66b6c6eacc02eb6ed5606a5b3c1b8321758317cbf0084c31
+raw function export mismatch
+SDK export "authorized_fn_b": FuncType { params: [I64, I64], results: [I64] }
+SDK export "authorized_fn_c": FuncType { params: [I64], results: [I64] }
+contract spec mismatch
+SDK {"function_v0":{"doc":"","name":"authorized_fn_b","inputs":[{"doc":"","name":"authorizer","type":"address"},{"doc":"","name":"contract_c_address","type":"address"}],"outputs":[]}}
+SDK {"function_v0":{"doc":"","name":"authorized_fn_c","inputs":[{"doc":"","name":"authorizer","type":"address"}],"outputs":[]}}

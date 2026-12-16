@@ -66,8 +66,7 @@ for current measurements. For size, source and CPU, take the median of
 These are upstream cases, not unique binaries: some workspaces reuse the
 same contract. Deep authorization deploys one module at three addresses.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
-no matched pair. Sizes include embedded specs; documentation and event
-metadata are not identical across all pairs. Size and source include the
+no matched pair. Sizes include embedded specs. Size and source include the
 [Stellar auth port](../examples/auth/auth.soro). The separate
 [Tallies example](../examples/tallies/tallies.soro) adds `total` and retains
 its own tests and proof lock. The OpenZeppelin
@@ -75,6 +74,7 @@ identity registry comparison uses the manager-only SDK interface. The separate
 `IdentityRegistryExtended` example adds role management. Replay checks exported
 function names before adding test helpers. Equal names alone do not prove
 equivalent semantics. We retain calls to shared methods in the CPU comparison.
+See [published interfaces](#published-interfaces) for the independent metadata checks.
 
 Source counts cover the inventory's `.soro` file and the corresponding
 crate's Rust `src` files, excluding separate tests, comments, blank lines
@@ -198,6 +198,9 @@ custom-ID deployments remain fail-closed without a meter. Strict mode fails on
 protocol gaps, missing meters, shared implementations (including deployments),
 metadata gaps or any higher cost. The historical CPU tables
 use the default mode. Passing those tables does not establish strict parity.
+See [parity decisions and evidence](PARITY.md) for the distinction between
+exact matches and specifically approved outcomes.
+
 Some SDK builds export a `_` function absent from the published spec.
 Strict mode requires a pinned build, matching local no-op bodies and
 isolated probes on both hosts. An unmatched export fails the comparison.
@@ -214,6 +217,68 @@ bytes, disk reads, memory reads, writes, disk read bytes, write bytes, event
 bytes, persistent rent ledger-bytes and bumps, temporary rent ledger-bytes
 and bumps, estimated total fee, persistent rent, temporary rent and persistent
 rent divided by twelve. Set `RUST_TEST_THREADS` to bound the comparison pool.
+
+## Published interfaces
+
+CI compiles each port at the SDK artifact's `contractenvmetav0` protocol
+without fallback. It requires one stable interface version, compares exported
+WASM function names, parameters and results, and checks them against the
+published functions. It decodes **every** `contractspecv0` entry, ignoring
+only top-level entry order. Documentation, argument names, types, errors,
+case order and values, events, and nested fields all count. Missing, extra,
+duplicate or malformed entries fail. Toolchain provenance (`contractmetav0`
+compiler/SDK versions, producers, names and other unrelated custom sections)
+is outside this comparison. Artifact digests identify references, not a
+requirement for identical Soro and Rust binaries.
+
+Run from the repository root after installing the comparison tools:
+
+```sh
+python3 conformance/replay.py stellar
+python3 conformance/replay.py oz
+python3 conformance/votes.py
+python3 conformance/metadata.py matched
+
+python3 conformance/build.py
+python3 conformance/blend.py
+python3 correctness/generate.py
+python3 conformance/metadata.py differential
+```
+
+The matched gate covers 42 Stellar and 54 OpenZeppelin rows (including
+four dependency-only rows each), plus the pinned Votes package facade.
+The strict invocation jobs cover 10 Aquarius, 5 Soroswap, 5 Governor
+(including the subcall fixture) and 2 Reflector contracts. Soroswap uses
+three builds per contract: **119 cases, 129 reference WASMs** in all.
+The pending confidential verifier has no counterpart. Shared mocks and
+private test-only wrappers without independent SDK binaries are not pairs.
+The differential gate also checks the 19 separately built Stellar benchmark
+artifacts, 100 generated WASM batches and the primitives module, plus the
+three Blend releases.
+
+**Every `UNRESOLVED` difference fails CI.** Both metadata commands require
+zero discrepancies, regardless of `SORO_STRICT_PARITY`. The historical
+[Stellar](stellar-metadata.txt) and [Blend](blend-metadata.txt) diagnostic
+snapshots record the complete differing entries, raw export signatures,
+source paths, protocols and SDK SHA-256 digests at `fc7cdfb`. The tests
+never read them. Independent CI steps keep snapshot, stock and verifier
+checks running even when an interface comparison fails.
+
+Blend uses the same strict linker probes as the pinned AMM and Governor
+builds. The [three release digests](blend-markers.txt) bind each case to
+SDK 22.0.7. Both modules must export the same undeclared `_ () -> ()`
+with the exact local no-op body. The probe deploys each on an isolated host
+with identical typed arguments, including a shared uploaded pool hash for
+the factory and a nonempty backstop drop list. Only the pool constructor
+uses recording authorization. With enforcing authorization restored, `_`
+must fail identically without effects or a higher cost in any dimension.
+Missing or mismatched markers, unrecognized builds and spec differences fail.
+
+The matched test also uses the split A/B/C modules and numbered Swap as
+negative controls. It checks each split method against its SDK entry and
+requires each partial module to fail the full comparison. Numbered Swap has
+matching raw exports but must expose its extra numbered errors. These
+controls never replace the full comparison for the inventory path.
 
 ## Contract build times
 

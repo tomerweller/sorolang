@@ -802,6 +802,9 @@ fn wasm_protocol(wasm: &[u8]) -> Result<u32> {
                 let ScEnvMetaEntry::ScEnvMetaKindInterfaceVersion(v) =
                     ScEnvMetaEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
                         .map_err(err)?;
+                if v.pre_release != 0 {
+                    return Err(format!("unsupported prerelease interface {v:?}"));
+                }
                 if protocol.replace(v.protocol).is_some() {
                     return Err("duplicate contractenvmetav0 interface version".into());
                 }
