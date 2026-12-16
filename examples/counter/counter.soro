@@ -3,6 +3,7 @@
 contract Counter {
     instance count: u32 key 'COUNTER'
 
+    /// Increment increments an internal counter, and returns the value.
     pub fn increment() -> u32 {
         let next = (read_or(count, 0)) + 1
         write count = next
