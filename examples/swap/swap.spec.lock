@@ -1,15 +1,15 @@
-// Inferred guarantees for standalone execution.
+// Partial Certora verification (2/6 claims proven; 4 unmodeled).
 spec Swap {
     standard Core_v1
-    on_failure rollback
+    on_failure rollback // host-checked
 
     swap(a: Address, b: Address, token_a: Address, token_b: Address, amount_a: i128, min_b_for_a: i128, amount_b: i128, min_a_for_b: i128) {
         ensures (amount_b >= min_b_for_a)
         ensures (amount_a >= min_a_for_b)
-        ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a)
-        ensures authorized(b) for (token_b, token_a, amount_b, min_a_for_b)
-        ensures auth_count() == 2
-        ensures event_count() == 0
+        ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a) // unmodeled
+        ensures authorized(b) for (token_b, token_a, amount_b, min_a_for_b) // unmodeled
+        ensures auth_count() == 2 // unmodeled
+        ensures event_count() == 0 // unmodeled
     }
 }
-// obligations: sha256:6b3a70da19b3ec9519bc1a0e3cc5824efcf41c7f083f132ab876f62e58d93900
+// obligations: sha256:ffedc803938de8f7e26ccded77e5e811790e09932be48164fda746a36b4c3040

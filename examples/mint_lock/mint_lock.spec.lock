@@ -1,26 +1,26 @@
-// Checked guarantees for standalone execution.
+// Partial Certora verification (7/22 claims proven; 15 unmodeled).
 spec MintLock {
     standard Core_v1
-    on_failure rollback
+    on_failure rollback // host-checked
 
     init(admin: Address) {
         ensures owner == admin
-        ensures unchanged(quotas)
-        ensures unchanged(usage)
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures unchanged(quotas) // unmodeled
+        ensures unchanged(usage) // unmodeled
+        ensures auth_count() == 0 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 
     admin() -> Address {
         ensures old(present(owner))
         ensures result == old(owner)
         ensures unchanged(owner)
-        ensures unchanged(quotas)
-        ensures unchanged(usage)
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures unchanged(quotas) // unmodeled
+        ensures unchanged(usage) // unmodeled
+        ensures auth_count() == 0 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 
     mint(contract: Address, minter: Address, to: Address, amount: i128) {
@@ -35,15 +35,15 @@ spec MintLock {
         ensures authorized(old(owner)) for invocation // Ownable
         ensures owner == new_admin // Ownable
         ensures old(present(owner))
-        ensures unchanged(quotas)
-        ensures unchanged(usage)
-        ensures auth_count() == 1
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures unchanged(quotas) // unmodeled
+        ensures unchanged(usage) // unmodeled
+        ensures auth_count() == 1 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 
     set_minter(contract: Address, minter: Address, config: MinterConfig) {
         partial // No inferred success guarantees.
     }
 }
-// obligations: sha256:6688a33c18f10221913e5af8dbd7140bbe3f86a4851a8e8156c4981b0030b00a
+// obligations: sha256:7c2b8e98f968add0ff53c694f0d5ff621c5d599bb99d84cf11f26a0566a3dc74

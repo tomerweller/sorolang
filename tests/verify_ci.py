@@ -8,6 +8,16 @@ import tempfile
 import unittest
 
 
+EXPECTED_COVERAGE = {
+    "examples/counter/counter.soro": ("Counter", "partial", 5, 6),
+    "examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 7),
+    "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 50, 70),
+    "examples/swap/swap.soro": ("Swap", "partial", 2, 2),
+    "examples/tallies/tallies.soro": ("Tallies", "partial", 8, 11),
+    "examples/upgrade/old_contract.soro": ("Old", "partial", 6, 4),
+}
+
+
 class LockedContracts(unittest.TestCase):
     def test_locked_contracts(self):
         tallies = Path("examples/tallies/tallies.soro")
@@ -16,11 +26,24 @@ class LockedContracts(unittest.TestCase):
             for root in ("examples", "packages")
             for lock in Path(root).rglob("*.spec.lock")
         }
+        self.assertEqual({str(s) for s in sources}, set(EXPECTED_COVERAGE))
         for source in sorted(sources | {tallies}):
             with self.subTest(source=source):
                 args = ["--deep", "--cases", "12"] if source == tallies else []
                 print(f"Verifying {source}", flush=True)
                 subprocess.run(["target/debug/soro", "verify", source, *args], check=True)
+                contract, want_proof, want_rules, want_proven = EXPECTED_COVERAGE[str(source)]
+                report = json.loads(
+                    (Path("target/verification") / contract / "report.json").read_text()
+                )
+                self.assertEqual(report["proof"], want_proof)
+                self.assertEqual(report["spec_lock"], "matched")
+                self.assertEqual(
+                    report["certora"]["release_sha256"], report["compiled_sha256"]
+                )
+                self.assertEqual(len(report["certora"]["rules"]), want_rules)
+                proven = sum(1 for row in report["claims"] if row["proof"] == "checked")
+                self.assertEqual(proven, want_proven)
 
 
 class VerificationFailures(unittest.TestCase):
@@ -64,7 +87,7 @@ class VerificationFailures(unittest.TestCase):
         lock = self.root / "tallies.spec.lock"
         lock.write_text("stale\n")
         data, error = self.failure()
-        self.assertEqual(data["proof"], "checked")
+        self.assertEqual(data["proof"], "partial")
         self.assertEqual(data["spec_lock"], "changed")
         self.assertIn("-stale", error)
         self.assertEqual(lock.read_text(), "stale\n")

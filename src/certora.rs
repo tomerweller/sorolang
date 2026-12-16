@@ -3,7 +3,8 @@
 use crate::{
     Result,
     guarantees::{
-        self, Claim, ClaimKind, Guarantees, Invariant, MethodGuarantees, PolicyGuarantee,
+        self, Claim, ClaimKind, ClaimOrigin, Guarantees, Invariant, MethodGuarantees,
+        PolicyGuarantee,
     },
     ir::{Typed, integer},
     spec::Term,
@@ -69,6 +70,29 @@ pub struct SkippedClaim {
     pub claim: String,
     /// Explanation of why Certora could not model or check this claim.
     pub reason: String,
+    /// True when omitting this claim must fail verification (explicit specs,
+    /// module policies, and non-inferred invariants).
+    pub required: bool,
+}
+
+/// Overall proof coverage status returned by [`prove_bundle`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ProofStatus {
+    /// Every guarantee claim was compiled and proven with zero omissions.
+    Checked,
+    /// All safety rules, reachability witnesses, and required specs/policies
+    /// passed, but some inferred or host-only claims remain unmodeled in Certora 8.22.0.
+    Partial,
+}
+
+impl ProofStatus {
+    /// Canonical lowercase status string for JSON reports and CLI output.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Checked => "checked",
+            Self::Partial => "partial",
+        }
+    }
 }
 
 /// Validated Certora verification WASM bundle built around an unmodified release module.
@@ -507,6 +531,8 @@ struct Imports {
     obj_cmp_fn: u32,
     vec_from_mem_fn: u32,
     sym_from_mem_fn: u32,
+    u64_to_val_fn: u32,
+    i64_to_val_fn: u32,
     i128_lo64_fn: u32,
     i128_hi64_fn: u32,
 }
@@ -1124,7 +1150,38 @@ impl<'a> RuleBuilder<'a> {
                     Some(sort)
                 }
             }
-            Term::Authorized(who, _) => {
+            Term::Authorized(who, optional) => {
+                if *optional
+                    && let Term::Read {
+                        old: true,
+                        name,
+                        keys,
+                        default: None,
+                        ..
+                    } = who.as_ref()
+                {
+                    let ck = read_cache_key(name, keys, None);
+                    let &(val, has_opt, sort) = self.old_reads.get(&ck)?;
+                    if sort != ValSort::Address {
+                        return None;
+                    }
+                    let has = has_opt?;
+                    let out = self.local(ValType::I32);
+                    self.seq(&[
+                        I::LocalGet(has),
+                        I::If(BlockType::Empty),
+                        I::LocalGet(val),
+                        I::Call(self.imp.is_auth_fn),
+                        I::I32WrapI64,
+                        I::LocalSet(out),
+                        I::Else,
+                        I::I32Const(0),
+                        I::LocalSet(out),
+                        I::End,
+                        I::LocalGet(out),
+                    ]);
+                    return Some(ValSort::Bool);
+                }
                 let sort = self.eval_term(who)?;
                 if sort != ValSort::Address {
                     return None;
@@ -1147,10 +1204,13 @@ impl<'a> RuleBuilder<'a> {
                         let tmp = self.local(ValType::I64);
                         self.seq(&[
                             I::LocalSet(tmp),
-                            I::I64Const(0),
+                            // Reject wrapping negation of i64::MIN.
                             I::LocalGet(tmp),
-                            I::I64Sub,
+                            I::I64Const(i64::MIN),
+                            I::I64Ne,
                         ]);
+                        self.assert_i32();
+                        self.seq(&[I::I64Const(0), I::LocalGet(tmp), I::I64Sub]);
                         Some(ValSort::I128)
                     }
                     _ => None,
@@ -1185,11 +1245,79 @@ impl<'a> RuleBuilder<'a> {
                         Some(ValSort::Bool)
                     }
                     "+" | "-" | "*" if is_int_sort(ls) && is_int_sort(rs) => {
-                        self.emit(match op.as_str() {
-                            "+" => I::I64Add,
-                            "-" => I::I64Sub,
-                            _ => I::I64Mul,
-                        });
+                        let a = self.local(ValType::I64);
+                        let b = self.local(ValType::I64);
+                        let res = self.local(ValType::I64);
+                        self.seq(&[I::LocalSet(b), I::LocalSet(a)]);
+                        match op.as_str() {
+                            "+" => {
+                                // Overflow iff ((a ^ res) & (b ^ res)) < 0.
+                                self.seq(&[
+                                    I::LocalGet(a),
+                                    I::LocalGet(b),
+                                    I::I64Add,
+                                    I::LocalTee(res),
+                                    I::LocalGet(a),
+                                    I::I64Xor,
+                                    I::LocalGet(b),
+                                    I::LocalGet(res),
+                                    I::I64Xor,
+                                    I::I64And,
+                                    I::I64Const(0),
+                                    I::I64GeS,
+                                ]);
+                                self.assert_i32();
+                            }
+                            "-" => {
+                                // Overflow iff ((a ^ b) & (a ^ res)) < 0.
+                                self.seq(&[
+                                    I::LocalGet(a),
+                                    I::LocalGet(b),
+                                    I::I64Sub,
+                                    I::LocalSet(res),
+                                    I::LocalGet(a),
+                                    I::LocalGet(b),
+                                    I::I64Xor,
+                                    I::LocalGet(a),
+                                    I::LocalGet(res),
+                                    I::I64Xor,
+                                    I::I64And,
+                                    I::I64Const(0),
+                                    I::I64GeS,
+                                ]);
+                                self.assert_i32();
+                            }
+                            _ => {
+                                // Exact signed 64-bit multiplication overflow check:
+                                // a == 0 || ((a != -1 || b != i64::MIN) && (a * b) / a == b)
+                                self.seq(&[
+                                    I::LocalGet(a),
+                                    I::LocalGet(b),
+                                    I::I64Mul,
+                                    I::LocalSet(res),
+                                    I::LocalGet(a),
+                                    I::I64Const(0),
+                                    I::I64Ne,
+                                    I::If(BlockType::Empty),
+                                    I::LocalGet(a),
+                                    I::I64Const(-1),
+                                    I::I64Ne,
+                                    I::LocalGet(b),
+                                    I::I64Const(i64::MIN),
+                                    I::I64Ne,
+                                    I::I32Or,
+                                    I::Call(self.imp.assert_fn),
+                                    I::LocalGet(res),
+                                    I::LocalGet(a),
+                                    I::I64DivS,
+                                    I::LocalGet(b),
+                                    I::I64Eq,
+                                    I::Call(self.imp.assert_fn),
+                                    I::End,
+                                ]);
+                            }
+                        }
+                        self.emit(I::LocalGet(res));
                         Some(ValSort::I128)
                     }
                     "==" | "!=" | "<" | "<=" | ">" | ">=" if is_int_sort(ls) && is_int_sort(rs) => {
@@ -1211,10 +1339,84 @@ impl<'a> RuleBuilder<'a> {
 
     fn decode_val_local(&mut self, local: u32, sort: ValSort, known_small: bool) {
         match sort {
-            ValSort::U32 => self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrU]),
-            ValSort::I32 => self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrS]),
-            ValSort::U64 => self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrU]),
-            ValSort::I64 => self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrS]),
+            ValSort::U32 => {
+                if !known_small {
+                    self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(4), I::I32Eq]);
+                    self.assert_i32();
+                }
+                self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrU]);
+            }
+            ValSort::I32 => {
+                if !known_small {
+                    self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(5), I::I32Eq]);
+                    self.assert_i32();
+                }
+                self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrS]);
+            }
+            ValSort::U64 if known_small => {
+                self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrU]);
+            }
+            ValSort::U64 => {
+                let out = self.local(ValType::I64);
+                self.seq(&[
+                    I::LocalGet(local),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(6),
+                    I::I64Eq,
+                    I::If(BlockType::Empty),
+                    I::LocalGet(local),
+                    I::I64Const(8),
+                    I::I64ShrU,
+                    I::LocalSet(out),
+                    I::Else,
+                    I::LocalGet(local),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(64),
+                    I::I64Eq,
+                    I::Call(self.imp.assert_fn),
+                    I::LocalGet(local),
+                    I::Call(self.imp.u64_to_val_fn),
+                    I::LocalTee(out),
+                    // Ensure value fits in signed i64 so signed comparisons stay exact.
+                    I::I64Const(0),
+                    I::I64GeS,
+                    I::Call(self.imp.assert_fn),
+                    I::End,
+                    I::LocalGet(out),
+                ]);
+            }
+            ValSort::I64 if known_small => {
+                self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrS]);
+            }
+            ValSort::I64 => {
+                let out = self.local(ValType::I64);
+                self.seq(&[
+                    I::LocalGet(local),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(7),
+                    I::I64Eq,
+                    I::If(BlockType::Empty),
+                    I::LocalGet(local),
+                    I::I64Const(8),
+                    I::I64ShrS,
+                    I::LocalSet(out),
+                    I::Else,
+                    I::LocalGet(local),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(65),
+                    I::I64Eq,
+                    I::Call(self.imp.assert_fn),
+                    I::LocalGet(local),
+                    I::Call(self.imp.i64_to_val_fn),
+                    I::LocalSet(out),
+                    I::End,
+                    I::LocalGet(out),
+                ]);
+            }
             ValSort::I128 if known_small => {
                 self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrS]);
             }
@@ -1256,8 +1458,26 @@ impl<'a> RuleBuilder<'a> {
                     I::LocalGet(out),
                 ]);
             }
-            ValSort::Bool => self.seq(&[I::LocalGet(local), I::I32WrapI64]),
-            ValSort::Address => self.emit(I::LocalGet(local)),
+            ValSort::Bool => {
+                if !known_small {
+                    self.seq(&[I::LocalGet(local), I::I64Const(1), I::I64LeU]);
+                    self.assert_i32();
+                }
+                self.seq(&[I::LocalGet(local), I::I32WrapI64]);
+            }
+            ValSort::Address => {
+                if !known_small {
+                    self.seq(&[
+                        I::LocalGet(local),
+                        I::I64Const(255),
+                        I::I64And,
+                        I::I64Const(77),
+                        I::I64Eq,
+                    ]);
+                    self.assert_i32();
+                }
+                self.emit(I::LocalGet(local));
+            }
         }
     }
 
@@ -1376,6 +1596,14 @@ fn storage_key_support(
 }
 
 fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
+    term_support_inner(c, term, false)
+}
+
+fn term_support_inner(
+    c: &Contract,
+    term: &Term,
+    in_branch: bool,
+) -> std::result::Result<(), &'static str> {
     match term {
         Term::Literal(_) | Term::Param(_) | Term::Result => Ok(()),
         Term::Read {
@@ -1384,6 +1612,9 @@ fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static s
             default,
             ..
         } => {
+            if in_branch && default.is_none() {
+                return Err("bare storage read inside negation or disjunction not supported");
+            }
             storage_key_support(c, name, keys)?;
             let st = c.storage.get(name).ok_or("unknown storage field")?;
             val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
@@ -1394,10 +1625,30 @@ fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static s
             }
             Ok(())
         }
-        Term::Authorized(who, _) | Term::Unary(_, who) => term_support(c, who),
-        Term::Binary(_, a, b) => {
-            term_support(c, a)?;
-            term_support(c, b)
+        Term::Authorized(who, optional) => {
+            if *optional
+                && let Term::Read {
+                    old: true,
+                    name,
+                    keys,
+                    default: None,
+                    ..
+                } = who.as_ref()
+            {
+                storage_key_support(c, name, keys)?;
+                let st = c.storage.get(name).ok_or("unknown storage field")?;
+                if st.ty != "Address" {
+                    return Err("authorized principal storage field must be Address");
+                }
+                return Ok(());
+            }
+            term_support_inner(c, who, in_branch)
+        }
+        Term::Unary(op, inner) => term_support_inner(c, inner, in_branch || op == "!"),
+        Term::Binary(op, a, b) => {
+            let branch = in_branch || op == "||";
+            term_support_inner(c, a, branch)?;
+            term_support_inner(c, b, branch)
         }
     }
 }
@@ -1436,6 +1687,8 @@ pub(crate) fn build_bundle(
             idx
         };
 
+    let (u64_m, u64_n, _) = crate::abi::import("obj_to_u64");
+    let (i64_m, i64_n, _) = crate::abi::import("obj_to_i64");
     let imp = Imports {
         assert_fn: ensure_import("env", "CERTORA_assert_c", vec![ValType::I32], vec![]),
         assume_fn: ensure_import("env", "CERTORA_assume_c", vec![ValType::I32], vec![]),
@@ -1475,6 +1728,8 @@ pub(crate) fn build_bundle(
             vec![ValType::I64, ValType::I64],
             vec![ValType::I64],
         ),
+        u64_to_val_fn: ensure_import(u64_m, u64_n, vec![ValType::I64], vec![ValType::I64]),
+        i64_to_val_fn: ensure_import(i64_m, i64_n, vec![ValType::I64], vec![ValType::I64]),
         i128_lo64_fn: ensure_import("i", "7", vec![ValType::I64], vec![ValType::I64]),
         i128_hi64_fn: ensure_import("i", "8", vec![ValType::I64], vec![ValType::I64]),
     };
@@ -1507,7 +1762,9 @@ pub(crate) fn build_bundle(
     let mut skipped = vec![];
     let mut needs_memory = false;
 
-    // 1. Policy rules: when predicate fails, guarded function must trap/error.
+    // 1. Policy rules: when predicate fails, guarded function must not return
+    // normally, and each distinct violating predicate must itself be satisfiable.
+    let mut policy_sat_seen: BTreeSet<(String, bool)> = BTreeSet::new();
     for policy in &guarantees.policies {
         if let Some((rule, params, func, mem)) = build_policy_rule(
             c,
@@ -1520,6 +1777,20 @@ pub(crate) fn build_bundle(
             needs_memory |= mem;
             rule_bodies.push((rule.name.clone(), params, func));
             rules.push(rule);
+            if policy_sat_seen.insert((policy.predicate.clone(), policy.negated))
+                && let Some((sat, s_params, s_func, s_mem)) = build_policy_sat_rule(
+                    c,
+                    &imp,
+                    &fn_index,
+                    &mut rule_data,
+                    &mut rule_symbols,
+                    policy,
+                )
+            {
+                needs_memory |= s_mem;
+                rule_bodies.push((sat.name.clone(), s_params, s_func));
+                rules.push(sat);
+            }
         } else {
             let sign = if policy.negated { "!" } else { "" };
             skipped.push(SkippedClaim {
@@ -1529,6 +1800,7 @@ pub(crate) fn build_bundle(
                     policy.path, sign, policy.display_pred, policy.error_label
                 ),
                 reason: "policy parameter types not supported in Certora rule".into(),
+                required: true,
             });
         }
     }
@@ -1543,6 +1815,7 @@ pub(crate) fn build_bundle(
                     method: method_name.clone(),
                     claim: format!("ensures {}", claim.text),
                     reason: reason.into(),
+                    required: claim.origin == ClaimOrigin::Explicit,
                 }),
             }
         }
@@ -1584,21 +1857,81 @@ pub(crate) fn build_bundle(
                     method: method_name.clone(),
                     claim: format!("ensures {}", claim.text),
                     reason: "method parameter or return types not supported in Certora rule".into(),
+                    required: claim.origin == ClaimOrigin::Explicit,
                 });
             }
         }
     }
 
-    // 3. Invariant inductive rules across all public non-constructor methods.
+    // 3. Invariant rules: base/initialization, pre-state non-vacuity witness,
+    // and inductive preservation across EVERY public non-constructor entry point.
     for (inv_idx, inv) in guarantees.invariants.iter().enumerate() {
+        let required = inv.origin != ClaimOrigin::Inferred;
+        let inv_claim = format!("invariant {}", inv.display);
         if let Err(reason) = term_support(c, &inv.term) {
             skipped.push(SkippedClaim {
                 method: "*".into(),
-                claim: format!("invariant {}", inv.display),
+                claim: inv_claim,
                 reason: reason.into(),
+                required,
             });
             continue;
         }
+        let mut missing_parts: Vec<String> = vec![];
+
+        // 3a. Base / initialization rule (empty storage, plus __constructor if present).
+        let ctor = guarantees.methods.get("__constructor");
+        if let Some((init_rule, init_params, init_func, init_mem)) = build_invariant_init_rule(
+            c,
+            &imp,
+            &fn_index,
+            &mut rule_data,
+            &mut rule_symbols,
+            inv_idx,
+            inv,
+            ctor,
+            false,
+        ) {
+            needs_memory |= init_mem;
+            rule_bodies.push((init_rule.name.clone(), init_params, init_func));
+            rules.push(init_rule);
+            if ctor.is_some()
+                && let Some((reach, r_params, r_func, r_mem)) = build_invariant_init_rule(
+                    c,
+                    &imp,
+                    &fn_index,
+                    &mut rule_data,
+                    &mut rule_symbols,
+                    inv_idx,
+                    inv,
+                    ctor,
+                    true,
+                )
+            {
+                needs_memory |= r_mem;
+                rule_bodies.push((reach.name.clone(), r_params, r_func));
+                rules.push(reach);
+            }
+        } else {
+            missing_parts.push(if ctor.is_some() {
+                "__constructor".into()
+            } else {
+                "initial".into()
+            });
+        }
+
+        // 3b. Pre-state satisfiability witness (rejects vacuous invariants like `invariant false`).
+        if let Some((sat, s_params, s_func, s_mem)) =
+            build_invariant_sat_rule(c, &imp, &mut rule_data, &mut rule_symbols, inv_idx, inv)
+        {
+            needs_memory |= s_mem;
+            rule_bodies.push((sat.name.clone(), s_params, s_func));
+            rules.push(sat);
+        } else {
+            missing_parts.push("satisfiability".into());
+        }
+
+        // 3c. Inductive step across EVERY public non-constructor entry point.
         for (method_name, method) in &guarantees.methods {
             if method_name == "__constructor" {
                 continue;
@@ -1617,8 +1950,31 @@ pub(crate) fn build_bundle(
                 needs_memory |= mem;
                 rule_bodies.push((rule.name.clone(), params, func));
                 rules.push(rule);
+            } else {
+                missing_parts.push(method_name.clone());
+                skipped.push(SkippedClaim {
+                    method: method_name.clone(),
+                    claim: inv_claim.clone(),
+                    reason: "method parameter types not supported in Certora invariant rule".into(),
+                    required,
+                });
             }
         }
+        if !missing_parts.is_empty() {
+            skipped.push(SkippedClaim {
+                method: "*".into(),
+                claim: inv_claim,
+                reason: format!(
+                    "partial invariant preservation only; uncovered entries: {}",
+                    missing_parts.join(", ")
+                ),
+                required,
+            });
+        }
+    }
+
+    if needs_memory {
+        verify_rule_memory_isolation(&parsed, &rule_data)?;
     }
 
     // Assemble the final WASM module verbatim from release + added imports + rules.
@@ -1784,6 +2140,188 @@ pub(crate) fn build_bundle(
     })
 }
 
+/// Prove that no data segment or instruction in the release module can overlap
+/// the Certora rule memory range `[RULE_DATA_BASE, 65536)`, or fail closed.
+fn verify_rule_memory_isolation(
+    parsed: &ParsedModule,
+    rule_data: &[u8],
+) -> std::result::Result<(), String> {
+    if (RULE_DATA_BASE as u64) + (rule_data.len() as u64) > (RULE_SCRATCH as u64) {
+        return Err("Certora rule static symbol table overlaps rule scratch memory".into());
+    }
+    for (mem, off, bytes) in &parsed.data {
+        if *mem != 0 || *off < 0 || (*off as u64) + (bytes.len() as u64) > (RULE_DATA_BASE as u64) {
+            return Err(format!(
+                "cannot isolate Certora rule memory: release data segment at offset {off} ({} bytes) overlaps rule region at {RULE_DATA_BASE}",
+                bytes.len()
+            ));
+        }
+    }
+    if parsed.globals.iter().any(|(_, mutable, _)| *mutable) {
+        return Err(
+            "cannot isolate Certora rule memory from mutable release globals (arena allocator)"
+                .into(),
+        );
+    }
+    for (body_idx, (_, ops)) in parsed.bodies.iter().enumerate() {
+        let mut stack: Vec<Option<i32>> = vec![];
+        for op in ops {
+            match op {
+                Operator::I32Const { value } => stack.push(Some(*value)),
+                Operator::I64Const { .. }
+                | Operator::LocalGet { .. }
+                | Operator::GlobalGet { .. }
+                | Operator::MemorySize { .. } => stack.push(None),
+                Operator::LocalSet { .. } | Operator::Drop => {
+                    stack.pop();
+                }
+                Operator::LocalTee { .. }
+                | Operator::I32Eqz
+                | Operator::I64Eqz
+                | Operator::I32WrapI64
+                | Operator::I64ExtendI32S
+                | Operator::I64ExtendI32U
+                | Operator::I32Clz
+                | Operator::I32Ctz
+                | Operator::I32Popcnt
+                | Operator::I64Clz
+                | Operator::I64Ctz
+                | Operator::I64Popcnt
+                | Operator::I32Load { .. }
+                | Operator::I32Load8S { .. }
+                | Operator::I32Load8U { .. }
+                | Operator::I32Load16S { .. }
+                | Operator::I32Load16U { .. }
+                | Operator::I64Load { .. }
+                | Operator::I64Load8S { .. }
+                | Operator::I64Load8U { .. }
+                | Operator::I64Load16S { .. }
+                | Operator::I64Load16U { .. }
+                | Operator::I64Load32S { .. }
+                | Operator::I64Load32U { .. } => {
+                    stack.pop();
+                    stack.push(None);
+                }
+                Operator::I32Eq
+                | Operator::I32Ne
+                | Operator::I32LtS
+                | Operator::I32LtU
+                | Operator::I32GtS
+                | Operator::I32GtU
+                | Operator::I32LeS
+                | Operator::I32LeU
+                | Operator::I32GeS
+                | Operator::I32GeU
+                | Operator::I64Eq
+                | Operator::I64Ne
+                | Operator::I64LtS
+                | Operator::I64LtU
+                | Operator::I64GtS
+                | Operator::I64GtU
+                | Operator::I64LeS
+                | Operator::I64LeU
+                | Operator::I64GeS
+                | Operator::I64GeU
+                | Operator::I32Add
+                | Operator::I32Sub
+                | Operator::I32Mul
+                | Operator::I32DivS
+                | Operator::I32DivU
+                | Operator::I32RemS
+                | Operator::I32RemU
+                | Operator::I32And
+                | Operator::I32Or
+                | Operator::I32Xor
+                | Operator::I32Shl
+                | Operator::I32ShrS
+                | Operator::I32ShrU
+                | Operator::I32Rotl
+                | Operator::I32Rotr
+                | Operator::I64Add
+                | Operator::I64Sub
+                | Operator::I64Mul
+                | Operator::I64DivS
+                | Operator::I64DivU
+                | Operator::I64RemS
+                | Operator::I64RemU
+                | Operator::I64And
+                | Operator::I64Or
+                | Operator::I64Xor
+                | Operator::I64Shl
+                | Operator::I64ShrS
+                | Operator::I64ShrU
+                | Operator::I64Rotl
+                | Operator::I64Rotr => {
+                    stack.pop();
+                    stack.pop();
+                    stack.push(None);
+                }
+                Operator::Select => {
+                    stack.pop();
+                    stack.pop();
+                    stack.pop();
+                    stack.push(None);
+                }
+                Operator::Call { function_index } => {
+                    let ty_idx = if (*function_index as usize) < parsed.imports.len() {
+                        parsed.imports[*function_index as usize].2
+                    } else {
+                        parsed.func_types[*function_index as usize - parsed.imports.len()]
+                    };
+                    let (params, results) = &parsed.types[ty_idx as usize];
+                    for _ in 0..params.len() {
+                        stack.pop();
+                    }
+                    for _ in 0..results.len() {
+                        stack.push(None);
+                    }
+                }
+                Operator::MemoryGrow { .. }
+                | Operator::MemoryCopy { .. }
+                | Operator::MemoryFill { .. }
+                | Operator::GlobalSet { .. } => {
+                    return Err(format!(
+                        "cannot isolate Certora rule memory from dynamic memory/global operation {op:?} in function {body_idx}"
+                    ));
+                }
+                Operator::I32Store { memarg }
+                | Operator::I32Store8 { memarg }
+                | Operator::I32Store16 { memarg }
+                | Operator::I64Store { memarg }
+                | Operator::I64Store8 { memarg }
+                | Operator::I64Store16 { memarg }
+                | Operator::I64Store32 { memarg } => {
+                    let width: u64 = match op {
+                        Operator::I32Store8 { .. } | Operator::I64Store8 { .. } => 1,
+                        Operator::I32Store16 { .. } | Operator::I64Store16 { .. } => 2,
+                        Operator::I32Store { .. } | Operator::I64Store32 { .. } => 4,
+                        Operator::I64Store { .. } => 8,
+                        _ => unreachable!(),
+                    };
+                    let _val = stack.pop();
+                    let addr = stack.pop().flatten().ok_or_else(|| {
+                        format!(
+                            "cannot prove Certora rule memory isolation: non-constant store address in function {body_idx}"
+                        )
+                    })?;
+                    if addr < 0 || (addr as u64) + memarg.offset + width > RULE_DATA_BASE as u64 {
+                        return Err(format!(
+                            "cannot prove Certora rule memory isolation: store to {}+{width} in function {body_idx} overlaps rule region at {RULE_DATA_BASE}",
+                            (addr as i64) + (memarg.offset as i64)
+                        ));
+                    }
+                }
+                Operator::Nop => {}
+                _ => {
+                    // Conservative reset across control-flow boundaries.
+                    stack.clear();
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn verify_unmodified_preservation(
     before: &ParsedModule,
     after_wasm: &[u8],
@@ -1791,13 +2329,46 @@ fn verify_unmodified_preservation(
     shift: u32,
 ) -> std::result::Result<(), String> {
     let after = parse_module(after_wasm)?;
+    if after.types.len() < before.types.len()
+        || after.types[..before.types.len()] != before.types[..]
+    {
+        return Err("instrumentation altered original WASM types".into());
+    }
     if after.imports.len() != before.imports.len() + shift as usize {
         return Err("unexpected import count after instrumentation".into());
     }
     for (a, b) in before.imports.iter().zip(&after.imports) {
-        if a.0 != b.0 || a.1 != b.1 {
+        if a != b {
             return Err("instrumentation altered an original import".into());
         }
+    }
+    if !before.memories.is_empty() && after.memories != before.memories {
+        return Err("instrumentation altered original WASM memory section".into());
+    }
+    if after.globals != before.globals {
+        return Err("instrumentation altered original WASM globals".into());
+    }
+    if after.exports.len() < before.exports.len() {
+        return Err("instrumentation dropped original exports".into());
+    }
+    for (before_exp, after_exp) in before.exports.iter().zip(&after.exports) {
+        let expected_idx = match before_exp.1 {
+            ExternalKind::Func if before_exp.2 >= orig_imports => before_exp.2 + shift,
+            _ => before_exp.2,
+        };
+        if before_exp.0 != after_exp.0 || before_exp.1 != after_exp.1 || expected_idx != after_exp.2
+        {
+            return Err(format!(
+                "instrumentation altered original export `{}`",
+                before_exp.0
+            ));
+        }
+    }
+    if after.data.len() < before.data.len() || after.data[..before.data.len()] != before.data[..] {
+        return Err("instrumentation altered original WASM data segments".into());
+    }
+    if after.custom != before.custom {
+        return Err("instrumentation altered original WASM custom sections".into());
     }
     if after.bodies.len() < before.bodies.len() {
         return Err("instrumentation dropped original functions".into());
@@ -1885,6 +2456,46 @@ fn build_policy_rule(
             policy.path, sign, policy.display_pred, policy.error_label
         )],
         expect_violation: false,
+    };
+    Some((rule, params, func, mem))
+}
+
+/// Reachability witness (`expect_violation: true`) proving the violating
+/// precondition of a module policy guard is satisfiable (non-vacuous).
+fn build_policy_sat_rule(
+    c: &Contract,
+    imp: &Imports,
+    fn_index: &BTreeMap<String, u32>,
+    rule_data: &mut Vec<u8>,
+    rule_symbols: &mut BTreeMap<String, usize>,
+    policy: &PolicyGuarantee,
+) -> Option<(Rule, Vec<ValType>, Function, bool)> {
+    let pred_idx = *fn_index.get(&policy.predicate)?;
+    let mut rb = RuleBuilder::new(c, imp, rule_data, rule_symbols);
+    let pred_res = rb.local(ValType::I64);
+    rb.seq(&[I::Call(pred_idx), I::LocalSet(pred_res)]);
+    let violating = if policy.negated { 1 } else { 0 };
+    rb.seq(&[I::LocalGet(pred_res), I::I64Const(violating), I::I64Eq]);
+    rb.assume_i32();
+    rb.emit(I::I32Const(0));
+    rb.assert_i32();
+
+    let mem = rb.needs_memory;
+    let (params, func) = rb.finish();
+    let sign = if policy.negated { "!" } else { "" };
+    let suffix = if policy.negated { "neg" } else { "pos" };
+    let rule = Rule {
+        name: format!(
+            "__certora_policy_sat_{}_{suffix}",
+            sanitize_id(&policy.predicate)
+        ),
+        kind: RuleKind::Reachability,
+        method: "*".into(),
+        claims: vec![format!(
+            "policy precondition satisfiable for {}{}()",
+            sign, policy.display_pred
+        )],
+        expect_violation: true,
     };
     Some((rule, params, func, mem))
 }
@@ -2192,6 +2803,207 @@ fn build_method_rule(
     Some((rule, params, func, mem))
 }
 
+/// Base/initialization rule for an invariant: starts from empty contract storage
+/// (for all storage slots touched by the invariant and constructor) and either
+/// asserts the invariant directly (constructorless) or calls `__constructor`
+/// before asserting the invariant (or `assert(0)` when `reachability` is true).
+#[allow(clippy::too_many_arguments)]
+fn build_invariant_init_rule(
+    c: &Contract,
+    imp: &Imports,
+    fn_index: &BTreeMap<String, u32>,
+    rule_data: &mut Vec<u8>,
+    rule_symbols: &mut BTreeMap<String, usize>,
+    inv_idx: usize,
+    inv: &Invariant,
+    ctor: Option<&MethodGuarantees>,
+    reachability: bool,
+) -> Option<(Rule, Vec<ValType>, Function, bool)> {
+    let mut rb = RuleBuilder::new(c, imp, rule_data, rule_symbols);
+    let mut ctor_raw = vec![];
+    if let Some(m) = ctor {
+        for (name, ty) in &m.params {
+            ctor_raw.push((name.clone(), ty.clone(), rb.add_param(param_wasm_type(ty)?)));
+        }
+    }
+    let mut binder_names = BTreeSet::new();
+    let mut raw_binders = vec![];
+    for (bname, bty) in &inv.binders {
+        let unique = if ctor.is_some_and(|m| m.params.iter().any(|(p, _)| p == bname)) {
+            format!("$inv_{bname}")
+        } else {
+            bname.clone()
+        };
+        binder_names.insert((bname.clone(), unique.clone()));
+        raw_binders.push((unique, bty.clone(), rb.add_param(param_wasm_type(bty)?)));
+    }
+    let mut call_args = vec![];
+    let mut addr_params = vec![];
+    for (name, ty, raw) in ctor_raw {
+        let val = rb.bind_param(&name, &ty, raw)?;
+        if matches!(ty.as_str(), "Address" | "MuxedAddress") {
+            addr_params.push(val);
+        }
+        call_args.push(val);
+    }
+    for (name, ty, raw) in raw_binders {
+        rb.bind_param(&name, &ty, raw)?;
+    }
+
+    let renamed = rename_params(&inv.term, &binder_names);
+    // Assume fresh empty storage for every slot read by the invariant.
+    let mut reads = vec![];
+    collect_reads(&renamed, &mut reads);
+    for (field, keys) in reads {
+        let key_locals = keys
+            .iter()
+            .map(|k| rb.eval_key_val(k))
+            .collect::<Option<Vec<_>>>()?;
+        let st = c.storage.get(&field)?;
+        let key_val = rb.emit_storage_key(st, &key_locals)?;
+        rb.seq(&[
+            I::LocalGet(key_val),
+            I::I64Const(st.class),
+            I::Call(rb.imp.has_data_fn),
+            I::I64Eqz,
+        ]);
+        rb.assume_i32();
+    }
+    // For constructors, also assume empty initial storage for other unindexed
+    // fields and Address-indexed maps at constructor Address parameters.
+    if ctor.is_some() {
+        for st in c.storage.values() {
+            if st.class == 0 {
+                continue;
+            }
+            if st.indices.is_empty() {
+                if let Some(key_val) = rb.emit_storage_key(st, &[]) {
+                    rb.seq(&[
+                        I::LocalGet(key_val),
+                        I::I64Const(st.class),
+                        I::Call(rb.imp.has_data_fn),
+                        I::I64Eqz,
+                    ]);
+                    rb.assume_i32();
+                }
+            } else if st.indices.len() == 1 && st.indices[0] == "Address" {
+                for &addr in &addr_params {
+                    if let Some(key_val) = rb.emit_storage_key(st, &[addr]) {
+                        rb.seq(&[
+                            I::LocalGet(key_val),
+                            I::I64Const(st.class),
+                            I::Call(rb.imp.has_data_fn),
+                            I::I64Eqz,
+                        ]);
+                        rb.assume_i32();
+                    }
+                }
+            }
+        }
+        let target_idx = *fn_index.get("__constructor")?;
+        for arg in call_args {
+            rb.emit(I::LocalGet(arg));
+        }
+        rb.seq(&[I::Call(target_idx), I::Drop]);
+    }
+
+    if reachability {
+        rb.emit(I::I32Const(0));
+        rb.assert_i32();
+    } else {
+        let post_sort = rb.eval_term(&renamed)?;
+        if post_sort != ValSort::Bool {
+            return None;
+        }
+        rb.assert_i32();
+    }
+
+    let mem = rb.needs_memory;
+    let (params, func) = rb.finish();
+    let name = if reachability {
+        format!("__certora_inv_{inv_idx}_init_reach")
+    } else {
+        format!("__certora_inv_{inv_idx}_init")
+    };
+    let rule = Rule {
+        name,
+        kind: if reachability {
+            RuleKind::Reachability
+        } else {
+            RuleKind::Invariant
+        },
+        method: if ctor.is_some() {
+            "__constructor".into()
+        } else {
+            "*".into()
+        },
+        claims: vec![format!("invariant {}", inv.display)],
+        expect_violation: reachability,
+    };
+    Some((rule, params, func, mem))
+}
+
+/// Pre-state satisfiability witness (`expect_violation: true`) proving an
+/// invariant's precondition is non-vacuous (rejects `invariant false`).
+fn build_invariant_sat_rule(
+    c: &Contract,
+    imp: &Imports,
+    rule_data: &mut Vec<u8>,
+    rule_symbols: &mut BTreeMap<String, usize>,
+    inv_idx: usize,
+    inv: &Invariant,
+) -> Option<(Rule, Vec<ValType>, Function, bool)> {
+    let mut rb = RuleBuilder::new(c, imp, rule_data, rule_symbols);
+    let mut raw_binders = vec![];
+    for (bname, bty) in &inv.binders {
+        raw_binders.push((
+            bname.clone(),
+            bty.clone(),
+            rb.add_param(param_wasm_type(bty)?),
+        ));
+    }
+    for (name, ty, raw) in raw_binders {
+        rb.bind_param(&name, &ty, raw)?;
+    }
+    let pre_term = mark_old(&inv.term);
+    rb.capture_old_reads(&pre_term)?;
+    let pre_sort = rb.eval_term(&pre_term)?;
+    if pre_sort != ValSort::Bool {
+        return None;
+    }
+    rb.assume_i32();
+    rb.emit(I::I32Const(0));
+    rb.assert_i32();
+
+    let mem = rb.needs_memory;
+    let (params, func) = rb.finish();
+    let rule = Rule {
+        name: format!("__certora_inv_{inv_idx}_sat"),
+        kind: RuleKind::Reachability,
+        method: "*".into(),
+        claims: vec![format!("invariant {}", inv.display)],
+        expect_violation: true,
+    };
+    Some((rule, params, func, mem))
+}
+
+fn collect_reads(term: &Term, out: &mut Vec<(String, Vec<Term>)>) {
+    match term {
+        Term::Read { name, keys, .. } => {
+            out.push((name.clone(), keys.clone()));
+            for k in keys {
+                collect_reads(k, out);
+            }
+        }
+        Term::Authorized(inner, _) | Term::Unary(_, inner) => collect_reads(inner, out),
+        Term::Binary(_, a, b) => {
+            collect_reads(a, out);
+            collect_reads(b, out);
+        }
+        Term::Literal(_) | Term::Param(_) | Term::Result => {}
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_invariant_rule(
     c: &Contract,
@@ -2350,10 +3162,16 @@ impl Default for ProveOptions {
 pub struct ProveReport {
     /// Compiled verification bundle that was checked.
     pub bundle: Bundle,
+    /// Overall proof status (`Checked` with zero omissions, or `Partial` when
+    /// some non-required claims remain unmodeled in Certora 8.22.0).
+    pub status: ProofStatus,
     /// Per-rule verdict reported by Certora (`"SUCCESS"`, `"FAIL"`, etc.).
     pub results: BTreeMap<String, String>,
-    /// `(method, claim)` pairs discharged by Certora (`"*"` for policies and invariants).
+    /// `(method, claim)` pairs fully discharged by Certora (`"*"` for policies and invariants).
     pub checked_claims: BTreeSet<(String, String)>,
+    /// `(method, claim)` pairs with partial Certora coverage (e.g. invariant proven
+    /// on some entries while other entries were unsupported).
+    pub partial_claims: BTreeSet<(String, String)>,
     /// Human-readable summary of verification assumptions and skipped claims.
     pub assumptions: String,
 }
@@ -2455,13 +3273,19 @@ pub fn assumptions(bundle: &Bundle) -> String {
     .unwrap();
     writeln!(
         out,
-        "i128_domain: rule parameters and pre-state i128 storage reads bounded to [-2^48, 2^48] (I128Small tag 11) because Certora 8.22.0 obj_cmp models equality only on I128Object"
+        "i128_domain: rule parameters and pre-state i128 storage reads bounded to [-2^48, 2^48] (I128Small tag 11) because Certora 8.22.0 obj_cmp models equality only on I128Object; spec arithmetic asserts no signed i64 overflow and validates post-state Val tags"
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "policy_errors: policy rules verify violating-precondition reachability and non-return on guard failure; Certora 8.22.0 models fail_with_error as an untyped trap, so named error identity relies on static policy lowering and host tests"
     )
     .unwrap();
     if !bundle.skipped.is_empty() {
         writeln!(out, "unmodeled_claims:").unwrap();
         for s in &bundle.skipped {
-            writeln!(out, "  - [{}] {}: {}", s.method, s.claim, s.reason).unwrap();
+            let tag = if s.required { "required" } else { "optional" };
+            writeln!(out, "  - [{}|{}] {}: {}", s.method, tag, s.claim, s.reason).unwrap();
         }
     }
     out
@@ -2469,19 +3293,32 @@ pub fn assumptions(bundle: &Bundle) -> String {
 
 /// Run Certora Prover on a compiled [`Bundle`] and check that every safety rule
 /// verifies (`SUCCESS`) and every reachability witness is reachable (`FAIL`).
+/// Fails closed if there are zero safety rules or any required claim was skipped.
 pub fn prove_bundle(
     bundle: &Bundle,
     opts: &ProveOptions,
 ) -> std::result::Result<ProveReport, String> {
     let jar = find_jar(opts.jar.as_deref())?;
     let assumptions = assumptions(bundle);
-    if bundle.rules.is_empty() {
-        return Ok(ProveReport {
-            bundle: bundle.clone(),
-            results: BTreeMap::new(),
-            checked_claims: BTreeSet::new(),
-            assumptions,
-        });
+
+    let unmet_required: Vec<String> = bundle
+        .skipped
+        .iter()
+        .filter(|s| s.required)
+        .map(|s| format!("[{}] {}: {}", s.method, s.claim, s.reason))
+        .collect();
+    if !unmet_required.is_empty() {
+        return Err(format!(
+            "verification incomplete: required specification claims are not supported by Certora:\n  {}",
+            unmet_required.join("\n  ")
+        ));
+    }
+
+    let safety_count = bundle.rules.iter().filter(|r| !r.expect_violation).count();
+    if safety_count == 0 {
+        return Err(
+            "verification incomplete: zero Certora safety rules generated for this contract".into(),
+        );
     }
 
     let dir = TempDir::new("soro-certora-prove")?;
@@ -2512,7 +3349,7 @@ pub fn prove_bundle(
         .output()
         .map_err(|e| {
             format!(
-                "cannot run java for Certora Prover 8.22.0 ({e}); install Java 21 and z3/cvc5 on PATH or pass --quick"
+                "cannot run java for Certora Prover 8.22.0 ({e}); install Java 21, z3, cvc5 and rustfilt on PATH or pass --quick"
             )
         })?;
 
@@ -2521,17 +3358,25 @@ pub fn prove_bundle(
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let report_path = std::fs::read_dir(&dir.0)
+    let expected_code = if bundle.rules.iter().any(|r| r.expect_violation) {
+        100
+    } else {
+        0
+    };
+    let report_paths: Vec<PathBuf> = std::fs::read_dir(&dir.0)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok().map(|e| e.path().join("Reports/output.json")))
-        .find(|p| p.exists())
-        .ok_or_else(|| {
-            format!(
-                "verification incomplete: Certora Prover 8.22.0 did not produce Reports/output.json (ensure Java 21 and z3/cvc5 are on PATH, or pass --quick)\n{}",
-                combined.trim()
-            )
-        })?;
-    let raw = std::fs::read_to_string(&report_path).map_err(|e| e.to_string())?;
+        .filter(|p| p.exists())
+        .collect();
+    if report_paths.len() != 1 {
+        return Err(format!(
+            "verification incomplete: expected 1 Certora Reports/output.json, found {} (exit {:?})\n{}",
+            report_paths.len(),
+            output.status.code(),
+            combined.trim()
+        ));
+    }
+    let raw = std::fs::read_to_string(&report_paths[0]).map_err(|e| e.to_string())?;
     let parsed: serde_json::Value = serde_json::from_str(&raw)
         .map_err(|e| format!("verification incomplete: invalid Certora output.json: {e}"))?;
     let rules_map = parsed
@@ -2543,6 +3388,10 @@ pub fn prove_bundle(
                 combined.trim()
             )
         })?;
+
+    let expected_names: BTreeSet<&str> = bundle.rules.iter().map(|r| r.name.as_str()).collect();
+    let actual_names: BTreeSet<&str> = rules_map.keys().map(String::as_str).collect();
+    let unexpected: Vec<&str> = actual_names.difference(&expected_names).copied().collect();
 
     let mut results = BTreeMap::new();
     let mut failures = vec![];
@@ -2575,12 +3424,28 @@ pub fn prove_bundle(
             failures.push(detail);
         }
     }
+    if !unexpected.is_empty() {
+        failures.push(format!(
+            "unexpected rules in Certora output.json: {}",
+            unexpected.join(", ")
+        ));
+    }
+    if output.status.code() != Some(expected_code) {
+        failures.push(format!(
+            "unexpected Certora process exit code: expected {expected_code}, got {:?}",
+            output.status.code()
+        ));
+    }
     if !failures.is_empty() {
         let mut msg = format!(
             "verification incomplete: Certora Prover reported rule failures:\n  {}",
             failures.join("\n  ")
         );
-        if failures.iter().any(|f| f.contains("got MISSING")) && !combined.trim().is_empty() {
+        if failures
+            .iter()
+            .any(|f| f.contains("got MISSING") || f.contains("exit code"))
+            && !combined.trim().is_empty()
+        {
             let tail: Vec<&str> = combined.lines().take(12).collect();
             msg.push_str("\nCertora output:\n");
             msg.push_str(&tail.join("\n"));
@@ -2594,6 +3459,7 @@ pub fn prove_bundle(
         .map(|s| (s.method.clone(), s.claim.clone()))
         .collect();
     let mut checked_claims = BTreeSet::new();
+    let mut partial_claims = BTreeSet::new();
     for rule in &bundle.rules {
         if rule.expect_violation {
             continue;
@@ -2611,8 +3477,11 @@ pub fn prove_bundle(
             }
             RuleKind::Invariant => {
                 for c in &rule.claims {
-                    if !skipped_pairs.contains(&("*".into(), c.clone())) {
-                        checked_claims.insert(("*".into(), c.clone()));
+                    let key = ("*".into(), c.clone());
+                    if skipped_pairs.contains(&key) {
+                        partial_claims.insert(key);
+                    } else {
+                        checked_claims.insert(key);
                     }
                 }
             }
@@ -2620,10 +3489,18 @@ pub fn prove_bundle(
         }
     }
 
+    let status = if bundle.skipped.is_empty() {
+        ProofStatus::Checked
+    } else {
+        ProofStatus::Partial
+    };
+
     Ok(ProveReport {
         bundle: bundle.clone(),
+        status,
         results,
         checked_claims,
+        partial_claims,
         assumptions,
     })
 }

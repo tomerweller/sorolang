@@ -6,8 +6,10 @@ use crate::{
     syntax::{Contract, Expr, Func},
 };
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+
+type ClaimKey = (String, String);
 
 /// Provenance of a contract guarantee claim.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -208,39 +210,89 @@ impl Guarantees {
 
     /// Render the canonical human-readable specification lock and semantic digest.
     pub fn render_lock(&self) -> String {
+        self.render_lock_inner(None)
+    }
+
+    /// Render the canonical specification lock annotated with exact prover coverage
+    /// so unmodeled and partially-proven obligations are never presented as fully proven.
+    pub fn render_lock_with_coverage(
+        &self,
+        checked: &BTreeSet<(String, String)>,
+        partial: &BTreeSet<(String, String)>,
+    ) -> String {
+        self.render_lock_inner(Some((checked, partial)))
+    }
+
+    fn render_lock_inner(
+        &self,
+        coverage: Option<(&BTreeSet<ClaimKey>, &BTreeSet<ClaimKey>)>,
+    ) -> String {
+        let annotate = |method: &str, claim: &str, origin: Option<&str>| -> String {
+            let status = coverage.map(|(checked, partial)| {
+                let key = (method.to_owned(), claim.to_owned());
+                if checked.contains(&key) {
+                    None
+                } else if partial.contains(&key) {
+                    Some("partial")
+                } else {
+                    Some("unmodeled")
+                }
+            });
+            match (origin, status.flatten()) {
+                (Some(o), Some(s)) => format!(" // {o}; {s}"),
+                (Some(o), None) => format!(" // {o}"),
+                (None, Some(s)) => format!(" // {s}"),
+                (None, None) => String::new(),
+            }
+        };
+
         let mut out = String::new();
-        writeln!(
-            out,
-            "// {} guarantees for standalone execution.\nspec {} {{",
-            if self.checked { "Checked" } else { "Inferred" },
-            self.contract
-        )
-        .unwrap();
-        out.push_str("    standard Core_v1\n    on_failure rollback\n");
+        let header = if let Some((checked, _)) = coverage {
+            let mut total = self.policies.len() + self.invariants.len();
+            for m in self.methods.values() {
+                total += m.claims.len() + usize::from(m.denial_auth.is_some());
+            }
+            let proven = checked.len();
+            if proven >= total {
+                format!(
+                    "// {} guarantees (Certora: {proven}/{total} claims proven).",
+                    if self.checked { "Checked" } else { "Inferred" }
+                )
+            } else {
+                format!(
+                    "// Partial Certora verification ({proven}/{total} claims proven; {} unmodeled).",
+                    total.saturating_sub(proven)
+                )
+            }
+        } else {
+            format!(
+                "// {} guarantees for standalone execution.",
+                if self.checked { "Checked" } else { "Inferred" }
+            )
+        };
+        writeln!(out, "{header}\nspec {} {{", self.contract).unwrap();
+        if coverage.is_some() {
+            out.push_str("    standard Core_v1\n    on_failure rollback // host-checked\n");
+        } else {
+            out.push_str("    standard Core_v1\n    on_failure rollback\n");
+        }
         for policy in &self.policies {
             let sign = if policy.negated { "!" } else { "" };
-            writeln!(
-                out,
-                "    policy {} when {}{}() else {}",
+            let text = format!(
+                "policy {} when {}{}() else {}",
                 policy.path, sign, policy.display_pred, policy.error_label
-            )
-            .unwrap();
+            );
+            let note = annotate("*", &text, None);
+            writeln!(out, "    {text}{note}").unwrap();
         }
         if self.fungible {
             out.push_str("    standard Fungible\n");
         }
         for inv in &self.invariants {
-            if inv.origin == ClaimOrigin::Inferred {
-                writeln!(out, "    invariant {}", inv.display).unwrap();
-            } else {
-                writeln!(
-                    out,
-                    "    invariant {} // {}",
-                    inv.display,
-                    inv.origin.label()
-                )
-                .unwrap();
-            }
+            let text = format!("invariant {}", inv.display);
+            let origin = (inv.origin != ClaimOrigin::Inferred).then_some(inv.origin.label());
+            let note = annotate("*", &text, origin);
+            writeln!(out, "    {text}{note}").unwrap();
         }
         for (name, method) in &self.methods {
             let params = method
@@ -261,27 +313,21 @@ impl Guarantees {
             };
             writeln!(out, "\n    {label}({params}){result} {{").unwrap();
             if let Some(who) = &method.denial_auth {
-                writeln!(
-                    out,
-                    "        rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()"
-                )
-                .unwrap();
+                let text = format!(
+                    "rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()"
+                );
+                let note = annotate(name, &text, None);
+                writeln!(out, "        {text}{note}").unwrap();
             }
             if method.partial && method.claims.is_empty() {
                 out.push_str("        partial // No inferred success guarantees.\n");
             }
             for claim in &method.claims {
-                if claim.origin == ClaimOrigin::Inferred {
-                    writeln!(out, "        ensures {}", claim.text).unwrap();
-                } else {
-                    writeln!(
-                        out,
-                        "        ensures {} // {}",
-                        claim.text,
-                        claim.origin.label()
-                    )
-                    .unwrap();
-                }
+                let text = format!("ensures {}", claim.text);
+                let origin =
+                    (claim.origin != ClaimOrigin::Inferred).then_some(claim.origin.label());
+                let note = annotate(name, &text, origin);
+                writeln!(out, "        {text}{note}").unwrap();
             }
             out.push_str("    }\n");
         }

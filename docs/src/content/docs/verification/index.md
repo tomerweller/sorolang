@@ -49,7 +49,7 @@ cp examples/tallies/tallies.soro target/proof/main.soro
 soro verify target/proof/main.soro --lock
 ```
 
-Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Certora proves the new sum, but verification fails because it differs from `main.spec.lock`. The [report](/testing/#read-the-report-and-retain-failures) shows `proof: checked` and `spec_lock: changed`. A failed proof leaves the lock `not checked`. Review the diff before using `--lock` to accept a change.
+Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Certora proves the new sum, but verification fails because it differs from `main.spec.lock`. The [report](/testing/#read-the-report-and-retain-failures) shows `proof: partial` (or `checked` when no claims are unmodeled) and `spec_lock: changed`. A failed proof leaves the lock `not checked`. Review the diff before using `--lock` to accept a change.
 
 ## 4. Inspect rules and assumptions
 

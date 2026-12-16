@@ -1,26 +1,26 @@
-// Checked guarantees for standalone execution.
+// Partial Certora verification (4/11 claims proven; 7 unmodeled).
 spec Old {
     standard Core_v1
-    on_failure rollback
+    on_failure rollback // host-checked
 
     init(admin: Address) {
         ensures owner == admin
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures auth_count() == 0 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 
     upgrade(new_wasm_hash: Bytes32) {
         ensures authorized(old(owner)) for invocation before upgrade // Upgradeable
-        ensures upgraded_to(new_wasm_hash) // Upgradeable
+        ensures upgraded_to(new_wasm_hash) // Upgradeable; unmodeled
     }
 
     version() -> u32 {
         ensures result == 1
         ensures unchanged(owner)
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures auth_count() == 0 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:43f4cab36539b339c679a4605833437732450cc34e75b71495cee80eeca49f9c
+// obligations: sha256:3b989e3fdf741a79eac2250e4af8cae01ab70d94f90498ccecf790c2d6484034

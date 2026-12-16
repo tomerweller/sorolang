@@ -1,7 +1,7 @@
-// Checked guarantees for standalone execution.
+// Partial Certora verification (70/100 claims proven; 30 unmodeled).
 spec PausableToken {
     standard Core_v1
-    on_failure rollback
+    on_failure rollback // host-checked
     policy token.burn_from_untracked when !paused() else EnforcedPause
     policy token.burn_untracked when !paused() else EnforcedPause
     policy token.increase_supply when !paused() else EnforcedPause
@@ -25,35 +25,35 @@ spec PausableToken {
     approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         ensures authorized(owner) // Fungible
         ensures amount >= 0 // Fungible
-        ensures single_event(['approve', owner, spender], AllowanceData(amount, live_until_ledger)) // Fungible
+        ensures single_event(['approve', owner, spender], AllowanceData(amount, live_until_ledger)) // Fungible; unmodeled
     }
 
     balance(account: Address) -> i128 {
         ensures result == old(read_or(token.balances[account], 0))
         ensures unchanged(token.balances)
-        ensures unchanged(token.grants)
+        ensures unchanged(token.grants) // unmodeled
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
         ensures unchanged(stopped)
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures auth_count() == 0 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 
     burn(from: Address, amount: i128) {
         ensures authorized(from) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) - amount // Fungible
-        ensures single_event(['burn', from], Amount(amount)) // Fungible
+        ensures single_event(['burn', from], Amount(amount)) // Fungible; unmodeled
     }
 
     burn_from(spender: Address, from: Address, amount: i128) {
         ensures authorized(spender) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) - amount // Fungible
-        ensures single_event(['burn', from], Amount(amount)) // Fungible
-        ensures spends_live_allowance(from, spender, amount) // Fungible
+        ensures single_event(['burn', from], Amount(amount)) // Fungible; unmodeled
+        ensures spends_live_allowance(from, spender, amount) // Fungible; unmodeled
     }
 
     decimals() -> u32 {
@@ -62,7 +62,7 @@ spec PausableToken {
 
     mint(to: Address, amount: i128) {
         ensures amount >= 0 // Fungible
-        ensures single_event(['mint', to], Amount(amount)) // Fungible
+        ensures single_event(['mint', to], Amount(amount)) // Fungible; unmodeled
         ensures balance(to) == (old(balance(to)) + amount) // Fungible
         ensures total_supply() == (old(total_supply()) + amount) // Fungible
         ensures authorized(old(admin)) // explicit
@@ -82,27 +82,27 @@ spec PausableToken {
         ensures !old(read_or(stopped, false))
         ensures stopped == true
         ensures unchanged(token.balances)
-        ensures unchanged(token.grants)
+        ensures unchanged(token.grants) // unmodeled
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
-        ensures auth_count() == 1
-        ensures event_count() == 1
-        ensures single_event_topics('paused')
-        ensures external_calls() == 0
+        ensures auth_count() == 1 // unmodeled
+        ensures event_count() == 1 // unmodeled
+        ensures single_event_topics('paused') // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 
     paused() -> bool {
         ensures result == old(read_or(stopped, false))
         ensures unchanged(token.balances)
-        ensures unchanged(token.grants)
+        ensures unchanged(token.grants) // unmodeled
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
         ensures unchanged(stopped)
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures auth_count() == 0 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 
     symbol() -> String {
@@ -112,19 +112,19 @@ spec PausableToken {
     total_supply() -> i128 {
         ensures result == old(read_or(token.supply, 0))
         ensures unchanged(token.balances)
-        ensures unchanged(token.grants)
+        ensures unchanged(token.grants) // unmodeled
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
         ensures unchanged(stopped)
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures auth_count() == 0 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 
     transfer(from: Address, to: MuxedAddress, amount: i128) {
         ensures amount >= 0 // Fungible
-        ensures single_event(['transfer', from, address(to)], payment(amount, muxed_id(to))) // Fungible
+        ensures single_event(['transfer', from, address(to)], payment(amount, muxed_id(to))) // Fungible; unmodeled
         ensures authorized(from) // Fungible
         ensures total_supply() == old(total_supply()) // Fungible
         ensures !old(paused()) // explicit
@@ -134,8 +134,8 @@ spec PausableToken {
         ensures authorized(spender) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) // Fungible
-        ensures single_event(['transfer', from, to], amount) // Fungible
-        ensures spends_live_allowance(from, spender, amount) // Fungible
+        ensures single_event(['transfer', from, to], amount) // Fungible; unmodeled
+        ensures spends_live_allowance(from, spender, amount) // Fungible; unmodeled
     }
 
     unpause(caller: Address) {
@@ -147,14 +147,14 @@ spec PausableToken {
         ensures old(read_or(stopped, false))
         ensures stopped == false
         ensures unchanged(token.balances)
-        ensures unchanged(token.grants)
+        ensures unchanged(token.grants) // unmodeled
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
-        ensures auth_count() == 1
-        ensures event_count() == 1
-        ensures single_event_topics('unpaused')
-        ensures external_calls() == 0
+        ensures auth_count() == 1 // unmodeled
+        ensures event_count() == 1 // unmodeled
+        ensures single_event_topics('unpaused') // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:b71ad787410e75c5dee3db8481b2ce42a9d005c973be33ae259185bc821d4ed4
+// obligations: sha256:13b55696118736a71b324c9d5bc2a4ab02f21d1aa4eb945cf1fa3fc4711fc20d

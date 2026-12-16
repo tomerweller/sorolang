@@ -1,6 +1,6 @@
 use soro::{
     Source,
-    certora::{Bundle, ProveOptions, Rule, RuleKind, prove_bundle},
+    certora::{Bundle, ProofStatus, ProveOptions, Rule, RuleKind, prove_bundle},
 };
 use std::path::Path;
 use std::process::Command;
@@ -62,7 +62,150 @@ fn emits_validated_certora_bundles_for_locked_contracts() {
             invs >= min_invs,
             "{path}: expected >= {min_invs} invariant rules, got {invs}"
         );
+        if min_invs > 0 {
+            assert!(
+                b.rules.iter().any(|r| r.name == "__certora_inv_0_init"),
+                "{path}: missing base/init rule __certora_inv_0_init"
+            );
+            assert!(
+                b.rules
+                    .iter()
+                    .any(|r| r.name == "__certora_inv_0_sat" && r.expect_violation),
+                "{path}: missing non-vacuity witness __certora_inv_0_sat"
+            );
+        }
+        if min_policies > 0 {
+            assert!(
+                b.rules
+                    .iter()
+                    .any(|r| r.name.starts_with("__certora_policy_sat_") && r.expect_violation),
+                "{path}: missing policy precondition satisfiability witness"
+            );
+        }
     }
+}
+
+#[test]
+fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
+    let src = r#"
+    contract MixedEntries {
+        instance count: u32 key 'C'
+        pub fn inc(n: u32) -> u32 {
+            let next = read_or(count, 0) + n
+            write count = next
+            return next
+        }
+        pub fn batch(items: Vec<u32>) -> u32 {
+            return len(items)
+        }
+        spec {
+            invariant read_or(count, 0) >= 0
+        }
+    }"#;
+    let bundle = Source::new(src, Path::new(".")).emit_certora(30).unwrap();
+    assert!(
+        bundle
+            .skipped
+            .iter()
+            .any(|s| s.method == "batch" && s.claim.contains("invariant") && s.required),
+        "expected skipped required entry for batch: {:?}",
+        bundle.skipped
+    );
+    assert!(
+        bundle
+            .skipped
+            .iter()
+            .any(|s| s.method == "*" && s.reason.contains("partial invariant") && s.required),
+        "expected partial invariant summary: {:?}",
+        bundle.skipped
+    );
+    // Even with a dummy JAR path that exists (Cargo.toml), prove_bundle must fail
+    // closed before invoking Java because a required explicit invariant is uncovered.
+    let err = prove_bundle(
+        &bundle,
+        &ProveOptions {
+            jar: Some(Path::new("Cargo.toml").to_path_buf()),
+            timeout_secs: 5,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("required specification claims are not supported"),
+        "{err}"
+    );
+}
+
+#[test]
+fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
+    let zero_bundle = Bundle {
+        wasm: vec![],
+        release_sha256: "empty".into(),
+        rules: vec![],
+        skipped: vec![],
+    };
+    let err = prove_bundle(
+        &zero_bundle,
+        &ProveOptions {
+            jar: Some(Path::new("Cargo.toml").to_path_buf()),
+            timeout_secs: 5,
+        },
+    )
+    .unwrap_err();
+    assert!(err.contains("zero Certora safety rules"), "{err}");
+
+    // Arena contract (local record + indexed storage) fails closed on rule memory
+    // isolation without breaking `--quick` or losing host results in full `verify`.
+    let arena_src = r#"
+    contract ArenaCheck {
+        local struct Pair { a: u32, b: u32 }
+        persistent vals[Address]: u32 key 'V'
+        pub fn touch(who: Address, n: u32) -> u32 {
+            let p = Pair(a: n, b: n)
+            write vals[who] = p.a
+            return p.b
+        }
+        spec {
+            touch(who, n) {
+                ensures read_or(vals[who], 0) == n
+            }
+        }
+    }"#;
+    let emit_err = Source::new(arena_src, Path::new("."))
+        .emit_certora(30)
+        .unwrap_err();
+    assert!(
+        emit_err.contains("cannot isolate Certora rule memory"),
+        "{emit_err}"
+    );
+    let root = std::env::temp_dir().join(format!("soro-arena-quick-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("main.soro"), arena_src).unwrap();
+    let quick = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .args(["verify", "--quick"])
+        .output()
+        .unwrap();
+    assert!(quick.status.success(), "{quick:?}");
+    let q_report: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(root.join("target/verification/ArenaCheck/report.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(q_report["host"], "completed");
+    assert_eq!(q_report["proof"], "not run");
+
+    let full = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&root)
+        .args(["verify", "--cases", "2"])
+        .output()
+        .unwrap();
+    assert!(!full.status.success(), "{full:?}");
+    let f_report: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(root.join("target/verification/ArenaCheck/report.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(f_report["host"], "completed");
+    assert_eq!(f_report["proof"], "incomplete");
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -125,10 +268,74 @@ fn certora_prover_discharges_generated_rules() {
         );
         let report = prove_bundle(&bundle, &opts)
             .unwrap_or_else(|e| panic!("{tag}: Certora verification failed:\n{e}"));
+        assert_eq!(
+            report.status,
+            ProofStatus::Partial,
+            "{tag}: expected Partial status when host-only/unmodeled claims exist"
+        );
+        if tag == "swap" {
+            assert_eq!(report.checked_claims.len(), 2);
+            assert!(
+                bundle
+                    .skipped
+                    .iter()
+                    .any(|s| s.claim.contains("authorized(a) for"))
+            );
+            assert!(
+                bundle
+                    .skipped
+                    .iter()
+                    .any(|s| s.claim.contains("event_count() == 0"))
+            );
+        }
         for rule in &bundle.rules {
             println!("PASS {tag}/{}: {}", rule.name, report.results[&rule.name]);
         }
     }
+
+    // Negative control 4: `invariant false` MUST fail verification (base + sat).
+    let false_inv = r#"
+    contract FalseInv {
+        instance x: u32 key 'X'
+        pub fn get() -> u32 { return read_or(x, 0) }
+        spec {
+            invariant false
+        }
+    }"#;
+    let false_inv_bundle = Source::new(false_inv, Path::new("."))
+        .emit_certora(30)
+        .unwrap();
+    let err = prove_bundle(&false_inv_bundle, &opts).unwrap_err();
+    assert!(
+        err.contains("__certora_inv_0_init") && err.contains("__certora_inv_0_sat"),
+        "{err}"
+    );
+
+    // Negative control 5: a vacuous policy guard (`blocked()` always false) MUST fail.
+    let dead_root = std::env::temp_dir().join(format!("soro-dead-policy-{}", std::process::id()));
+    std::fs::create_dir_all(&dead_root).unwrap();
+    std::fs::write(
+        dead_root.join("inner.soro"),
+        "contract Inner { instance active: bool pub fn enable() { write active = true } }",
+    )
+    .unwrap();
+    let dead_policy = r#"
+    contract DeadPolicy {
+        module inner = "./inner"()
+        error Disabled = 2
+        view fn blocked() -> bool { return false }
+        policy inner { when !blocked() else Disabled: enable }
+        pub fn via() { inner.enable() }
+    }"#;
+    let dead_bundle = Source::new(dead_policy, &dead_root)
+        .emit_certora(30)
+        .unwrap();
+    let err = prove_bundle(&dead_bundle, &opts).unwrap_err();
+    assert!(
+        err.contains("__certora_policy_sat_blocked_neg") && err.contains("vacuous"),
+        "{err}"
+    );
+    std::fs::remove_dir_all(dead_root).unwrap();
 
     // Negative control 1: a deliberately false explicit spec MUST fail verification.
     let broken = r#"
@@ -460,7 +667,8 @@ fn guards_and_upgrade_authority_are_checked_independently() {
         root.join("middle.soro"),
         r#"contract Middle {
         module inner = "./inner"()
-        view fn allowed() -> bool { return true }
+        instance ok: bool key 'OK'
+        view fn allowed() -> bool { return read_or(ok, true) }
         policy inner { when allowed() else trap: enable }
         export enable from inner
     }"#,
@@ -470,7 +678,8 @@ fn guards_and_upgrade_authority_are_checked_independently() {
         r#"contract App {
         module middle = "./middle"()
         error Disabled = 2
-        view fn blocked() -> bool { return false }
+        instance stop: bool key 'STOP'
+        view fn blocked() -> bool { return read_or(stop, false) }
         policy middle { when !blocked() else Disabled: enable }
         pub fn via() { middle.enable() }
     }"#,

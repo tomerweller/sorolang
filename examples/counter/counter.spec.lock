@@ -1,7 +1,7 @@
-// Inferred guarantees for standalone execution.
+// Partial Certora verification (6/9 claims proven; 3 unmodeled).
 spec Counter {
     standard Core_v1
-    on_failure rollback
+    on_failure rollback // host-checked
     invariant read_or(count, 0) >= 0
 
     increment() -> u32 {
@@ -10,9 +10,9 @@ spec Counter {
         ensures count >= old(read_or(count, 0))
         ensures count > old(read_or(count, 0))
         ensures result == (old(read_or(count, 0)) + 1)
-        ensures auth_count() == 0
-        ensures event_count() == 0
-        ensures external_calls() == 0
+        ensures auth_count() == 0 // unmodeled
+        ensures event_count() == 0 // unmodeled
+        ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:bff077f87d7562b83c41aac3d145f4fde63e4a31e962268264a8bfd054713379
+// obligations: sha256:dc6c30cebba737fa45e4b2fef97fc6a146d5c3d27e33caefb89675e52b40e018
