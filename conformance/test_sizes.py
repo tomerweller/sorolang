@@ -38,6 +38,24 @@ class Sizes(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "digest mismatch"):
                 measure("counter", [soro], reference, hashes, full)
 
+    def test_independent_size_ceilings(self):
+        build_tools()
+        with TemporaryDirectory(dir=ROOT / "target") as folder:
+            a, b = (Path(folder) / name for name in ("a.wasm", "b.wasm"))
+            header = b"\0asm\x01\0\0\0"
+            memory = b"\x05\x03\x01\0\x01"
+            custom = b"\0\x05\x04name"
+            for left, right, error in [
+                (custom, b"", "full: Soro 15 > Rust 8"),
+                (memory, custom, "core: Soro 13 > Rust 8"),
+                (memory, b"", "full: Soro 13 > Rust 8.*core: Soro 13 > Rust 8"),
+            ]:
+                a.write_bytes(header + left)
+                b.write_bytes(header + right)
+                hashes = [sha256(p.read_bytes()).hexdigest() for p in (a, b)]
+                with self.assertRaisesRegex(SystemExit, error):
+                    measure("fixture", [a], b, hashes)
+
     def test_published_inventories(self):
         root = ROOT / "conformance"
         matched = {"blend/factory", "blend/pool", "blend/backstop"}
@@ -51,6 +69,8 @@ class Sizes(unittest.TestCase):
             data = json.loads((root / f"{name}.json").read_text())
             self.assertEqual(data["artifacts"].keys(), inventory)
             for case, row in data["artifacts"].items():
+                for metric in ("full", "core"):
+                    self.assertLessEqual(*row[metric], msg=f"{case} {metric}")
                 for full, core, custom, spec in zip(*(row[k] for k in
                         ("full", "core", "custom", "contractspecv0")), strict=True):
                     self.assertEqual(full, core + custom, case)
