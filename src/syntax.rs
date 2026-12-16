@@ -112,7 +112,7 @@ pub struct Contract {
     pub docs: BTreeMap<String, Doc>,
     pub public_records: std::collections::BTreeSet<String>,
     pub local_records: std::collections::BTreeSet<String>,
-    pub error_order: Vec<String>,
+    pub error_groups: BTreeMap<String, Vec<String>>,
     pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
     pub tests: Vec<TestCase>,
@@ -132,6 +132,19 @@ pub struct Contract {
 }
 
 impl Contract {
+    fn error_group(&self, case: &str) -> &str {
+        self.error_groups
+            .iter()
+            .find(|(_, cases)| cases.iter().any(|c| c == case))
+            .map_or("Error", |(name, _)| name)
+    }
+
+    fn has_type(&self, name: &str) -> bool {
+        self.records.contains_key(name)
+            || self.enums.contains_key(name)
+            || self.schemas.contains_key(name)
+    }
+
     // Modules and test fixtures can import the same wire declarations.
     // Merge only identical definitions, never their source positions.
     pub fn merge_declarations(&mut self, source: &mut Self, at: usize) -> Result<()> {
@@ -144,9 +157,23 @@ impl Contract {
             return Err((at, "local record collision".into()));
         }
         self.local_records.append(&mut source.local_records);
-        for name in take(&mut source.error_order) {
-            if !self.error_order.contains(&name) {
-                self.error_order.push(name);
+        if self.error_groups.keys().any(|n| source.has_type(n))
+            || source.error_groups.keys().any(|n| self.has_type(n))
+            || source.errors.keys().any(|case| {
+                self.errors.contains_key(case) && self.error_group(case) != source.error_group(case)
+            })
+        {
+            return Err((at, "error group collision".into()));
+        }
+        for (group, cases) in take(&mut source.error_groups) {
+            let existing = self.error_groups.entry(group.clone()).or_default();
+            if group != "Error" && !existing.is_empty() && *existing != cases {
+                return Err((at, "error group collision".into()));
+            }
+            for case in cases {
+                if !existing.contains(&case) {
+                    existing.push(case);
+                }
             }
         }
         for (name, mut interface) in take(&mut source.interfaces) {

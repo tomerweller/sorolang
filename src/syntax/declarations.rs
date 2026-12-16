@@ -185,6 +185,20 @@ impl Parser<'_> {
         Ok(spec)
     }
 
+    fn check_type_name(c: &Contract, n: &str, at: usize) -> Result<()> {
+        if c.has_type(n)
+            || c.error_groups.contains_key(n)
+            || crate::ir::builtin_type(n)
+            || matches!(
+                n,
+                "Map" | "Vec" | "Option" | "Tuple" | "Outcome" | "Error" | "void"
+            )
+        {
+            return Err((at, "duplicate or reserved type".into()));
+        }
+        Ok(())
+    }
+
     pub(super) fn members(
         &mut self,
         c: &mut Contract,
@@ -343,18 +357,29 @@ impl Parser<'_> {
             }
             let grouped = self.eat("errors");
             if grouped || self.eat("error") {
-                if grouped {
-                    if !c.error_order.is_empty() {
+                let group = if grouped {
+                    let group = if self.token() == "{" {
+                        "Error".to_string()
+                    } else {
+                        let n = self.ident()?;
+                        Self::check_type_name(c, &n, at)?;
+                        n
+                    };
+                    if c.error_groups.contains_key(&group) {
                         return Err((at, "duplicate errors block".into()));
                     }
-                    self.document(c, doc, "errors".into())?;
+                    self.document(c, doc, format!("errors {group}"))?;
                     self.need("{")?;
-                }
+                    Some(group)
+                } else {
+                    None
+                };
+                let mut names = vec![];
                 loop {
                     let doc = if grouped { self.offset() } else { doc };
                     let name = self.ident()?;
                     if grouped {
-                        c.error_order.push(name.clone());
+                        names.push(name.clone());
                     }
                     if name == "trap" {
                         return Err((at, "reserved failure name".into()));
@@ -374,6 +399,9 @@ impl Parser<'_> {
                     if !grouped || self.list_end("}")? {
                         break;
                     }
+                }
+                if let Some(group) = group {
+                    c.error_groups.insert(group, names);
                 }
                 self.eat(";");
                 continue;
@@ -399,17 +427,7 @@ impl Parser<'_> {
                     c.local_records.insert(n.clone());
                 }
                 self.document(c, doc, format!("type {n}"))?;
-                if c.records.contains_key(&n)
-                    || c.enums.contains_key(&n)
-                    || c.schemas.contains_key(&n)
-                    || crate::ir::builtin_type(&n)
-                    || matches!(
-                        n.as_str(),
-                        "Map" | "Vec" | "Option" | "Tuple" | "Outcome" | "Error" | "void"
-                    )
-                {
-                    return Err((at, "duplicate or reserved type".into()));
-                }
+                Self::check_type_name(c, &n, at)?;
                 if record && self.token() == "(" {
                     let types = self.payload(c, Some(&n))?;
                     c.schemas.insert(n, Schema::Tuple(types));

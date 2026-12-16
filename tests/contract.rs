@@ -44,6 +44,24 @@ fn local_records_never_become_host_values() {
 }
 
 #[test]
+fn error_enums_share_codes_and_cannot_shadow_wire_types() {
+    for member in [
+        "error Other = 9",
+        "errors { Denied = 8 }",
+        "errors Access { Missing = 8 }",
+        "struct Access { n: u32 }",
+    ] {
+        let source =
+            format!("contract C {{ errors Access {{ Denied = 9 }} {member} pub fn f() {{}} }}");
+        assert!(soro::compile(&source).is_err(), "{member}");
+    }
+    assert!(
+        soro::compile("contract C { enum State { A } errors State { Denied = 9 } pub fn f() {} }")
+            .is_err()
+    );
+}
+
+#[test]
 fn documentation_and_event_only_types_reach_the_wasm_spec() {
     use soroban_env_host::xdr::{Limited, ScSpecEventDataFormat, ScSpecEventParamLocationV0};
     let source = r#"
@@ -55,6 +73,11 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
         }
         /// Cannot decrease.
         error Decrease = 1
+        /// Restricted operations.
+        errors AccessError {
+            /// Caller lacks permission.
+            Denied = 9, Blocked = 8
+        }
         /** Count changed.
          * Includes the new state. */
         event Changed('change') {
@@ -70,12 +93,14 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
             /// Next count.
             n: u32
         ) {
+            check n > 0 else Denied
             emit Changed(n, Snapshot(count: n))
         }
     }
     test "published map" {
         assert publish(7) == unit
         assert env::events() == env::vec(env::vec(self, env::vec('change', 7), env::map('state', env::map('count', 7))))
+        assert env::fails(publish(0)) == env::error(9)
     }"#;
     let wasm = soro::compile(source).unwrap();
     assert_eq!(soro::run_tests(source).unwrap(), 1);
@@ -94,6 +119,7 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
     }
     let [
         ScSpecEntry::UdtStructV0(record),
+        ScSpecEntry::UdtErrorEnumV0(access),
         ScSpecEntry::UdtErrorEnumV0(errors),
         ScSpecEntry::EventV0(event),
         ScSpecEntry::FunctionV0(function),
@@ -103,6 +129,14 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
     };
     assert_eq!(record.doc.as_slice(), b"Saved state.");
     assert_eq!(record.fields[0].doc.as_slice(), b"New count.");
+    assert_eq!(access.name.as_slice(), b"AccessError");
+    assert_eq!(access.doc.as_slice(), b"Restricted operations.");
+    assert_eq!(access.cases.len(), 2);
+    assert_eq!(access.cases[0].doc.as_slice(), b"Caller lacks permission.");
+    assert_eq!(access.cases[0].value, 9);
+    assert_eq!(access.cases[1].name.as_slice(), b"Blocked");
+    assert_eq!(errors.name.as_slice(), b"Error");
+    assert_eq!(errors.cases.len(), 1);
     assert_eq!(errors.cases[0].doc.as_slice(), b"Cannot decrease.");
     assert_eq!(
         event.doc.as_slice(),

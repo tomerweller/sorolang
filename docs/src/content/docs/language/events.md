@@ -46,6 +46,8 @@ stellar contract info interface --wasm examples/events/events.wasm --output json
 
 To document the error enum itself, put a `///` comment before `errors { Missing = 2, Paused = 1 }`. The block preserves the declared case order in the spec. A comment on a case documents that case.
 
+Use `errors AccessError { AccessDenied = 102, InvalidRequest = 103 }` to publish a separate error enum named `AccessError`. Unnamed blocks and individual `error` declarations belong to `Error`. Case names and numeric codes must be unique across the contract. Refer to the case directly, for example `check allowed else AccessDenied`.
+
 ```soro example=errors/errors.soro
 ```
 
