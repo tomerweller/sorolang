@@ -214,7 +214,6 @@ pub(super) fn signature(op: B) -> Option<Signature> {
         B::BnPairing => (&["Vec<Bytes64>", "Vec<Bytes128>"], "bool", host),
         B::Upgrade => (&["Bytes32"], "void", Some("upgrade")),
         B::Strkey => (&["Address"], "String", None),
-        B::Concat => (&["Bytes", "Bytes"], "Bytes", None),
         B::Sqrt => (&["i128"], "i128", arithmetic),
         B::EmptyBytes => (&[], "Bytes", None),
         B::VoidVal => (&[], "Val", None),
