@@ -2022,7 +2022,7 @@ pub(crate) fn build_bundle(
         if let Some(who) = &method.denial_auth {
             skipped.push(SkippedClaim {
                 method: method_name.clone(),
-                claim: format!("rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()"),
+                claim: guarantees::denial_claim(who),
                 reason: "host authorization denial is not a Certora non-return proof".into(),
                 required: false,
             });

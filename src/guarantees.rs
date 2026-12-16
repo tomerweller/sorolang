@@ -243,7 +243,43 @@ impl ProofRule<Term> {
     }
 }
 
+pub(crate) fn denial_claim(who: &str) -> String {
+    format!("rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()")
+}
+
 impl Guarantees {
+    /// Source obligations in lock order, before splitting named policies into
+    /// proof facets. Each row holds the method, complete statement and origin.
+    pub fn report_claims(&self) -> Vec<(String, String, String)> {
+        let mut rows = vec![("*".into(), "on_failure rollback".into(), "Core_v1".into())];
+        for policy in &self.policies {
+            rows.push(("*".into(), policy.claim(), "policy".into()));
+        }
+        for (name, rule) in &self.rules {
+            rows.push(("*".into(), rule.statement(name), "explicit".into()));
+        }
+        for inv in &self.invariants {
+            rows.push((
+                "*".into(),
+                format!("invariant {}", inv.display),
+                inv.origin.label().into(),
+            ));
+        }
+        for (method, guarantees) in &self.methods {
+            if let Some(who) = &guarantees.denial_auth {
+                rows.push((method.clone(), denial_claim(who), "inferred".into()));
+            }
+            for claim in &guarantees.claims {
+                rows.push((
+                    method.clone(),
+                    format!("ensures {}", claim.text),
+                    claim.origin.label().into(),
+                ));
+            }
+        }
+        rows
+    }
+
     /// Extract executable host observations for every public method.
     pub(crate) fn observations(&self) -> BTreeMap<String, Vec<(String, Observation)>> {
         self.methods
@@ -399,9 +435,7 @@ impl Guarantees {
             };
             writeln!(out, "\n    {label}({params}){result} {{").unwrap();
             if let Some(who) = &method.denial_auth {
-                let text = format!(
-                    "rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()"
-                );
+                let text = denial_claim(who);
                 let note = annotate(name, &text, None);
                 writeln!(out, "        {text}{note}").unwrap();
             }
