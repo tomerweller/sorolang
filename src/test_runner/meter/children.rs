@@ -13,8 +13,19 @@ pub(in crate::test_runner) struct Nested {
     counters: [i64; 16],
 }
 
-// The host exposes the nodes but not their concrete types. Walk the actual
-// invocation tree, not diagnostic events (which can include failed calls).
+// A failed call need not emit fn_return. Match every meter frame against
+// its entry instead, including attempted calls that were rolled back.
+fn frame_identity(topics: &[ScVal]) -> Result<(ContractId, ScSymbol)> {
+    let [_, ScVal::Bytes(bytes), ScVal::Symbol(method)] = topics else {
+        return Err("malformed fn_call identity".into());
+    };
+    if method.0.is_empty() {
+        return Err("missing fn_call method".into());
+    }
+    let hash = bytes.0.as_slice().try_into().map_err(err)?;
+    Ok((ContractId(Hash(hash)), method.clone()))
+}
+
 pub(in crate::test_runner) fn nested(host: &Host) -> Result<Vec<Nested>> {
     let tree = host
         .get_detailed_last_invocation_resources()
@@ -22,24 +33,15 @@ pub(in crate::test_runner) fn nested(host: &Host) -> Result<Vec<Nested>> {
     let mut pending = vec![(0, &tree)];
     let mut result = vec![];
     let tag = symbol("fn_call")?;
-    let mut events = host
-        .get_diagnostic_events()
-        .map_err(err)?
-        .0
-        .into_iter()
-        .filter_map(|e| {
-            let ContractEventBody::V0(body) = e.event.body;
-            let [name, ScVal::Bytes(bytes), ScVal::Symbol(method)] = body.topics.as_slice() else {
-                return None;
-            };
-            if name != &tag {
-                return None;
-            }
-            let id = ContractId(Hash(bytes.0.as_slice().try_into().ok()?));
-            let identity = (id, method.clone());
-            Some((identity, e.event.contract_id, body.data, e.failed_call))
-        })
-        .peekable();
+    let mut entries = vec![];
+    for e in host.get_diagnostic_events().map_err(err)?.0 {
+        let ContractEventBody::V0(body) = e.event.body;
+        if body.topics.first() == Some(&tag) {
+            let identity = frame_identity(body.topics.as_slice())?;
+            entries.push((identity, e.event.contract_id, body.data, e.failed_call));
+        }
+    }
+    let mut events = entries.into_iter().peekable();
     // Like the account probe, obtain the private meter enum on an isolated
     // empty ledger. Neither diagnostic text nor method names identify a role.
     let expected = |(id, method): &(ContractId, ScSymbol)| {
@@ -59,6 +61,7 @@ pub(in crate::test_runner) fn nested(host: &Host) -> Result<Vec<Nested>> {
     {
         events.next();
     }
+    let mut parents = vec![];
     while let Some((depth, node)) = pending.pop() {
         pending.extend(
             node.sub_call_resources
@@ -70,6 +73,13 @@ pub(in crate::test_runner) fn nested(host: &Host) -> Result<Vec<Nested>> {
             continue;
         }
         let r = &node.resources;
+        let index = result.len();
+        if r.instructions <= 0 {
+            return Err(format!(
+                "incomplete nested meter #{index}: {:?}",
+                node.invocation
+            ));
+        }
         // The fee estimate uses the host's conversion. Retain signed raw
         // deltas (a subcall can shrink an earlier write) for the cost gates.
         let mut counters = costs(&r.clone().into());
@@ -85,10 +95,15 @@ pub(in crate::test_runner) fn nested(host: &Host) -> Result<Vec<Nested>> {
         counters[11] = r.temporary_entry_rent_bumps.into();
         let (identity, caller, data, failed) = events
             .next()
-            .ok_or_else(|| format!("missing fn_call for {:?}", node.invocation))?;
+            .ok_or_else(|| format!("missing fn_call for nested #{index}: {:?}", node.invocation))?;
+        parents.truncate(depth - 1);
+        if depth > 1 && caller.as_ref() != parents.last() {
+            return Err(format!("wrong or missing caller for nested #{index}"));
+        }
+        parents.push(identity.0.clone());
         if expected(&identity)?.invocation != node.invocation {
             return Err(format!(
-                "fn_call and meter disagree for {:?}",
+                "fn_call and meter disagree for nested #{index}: {:?}",
                 node.invocation
             ));
         }
@@ -522,6 +537,19 @@ impl Graph {
 
 fn higher(a: &[i64; 16], b: &[i64; 16]) -> bool {
     a.iter().zip(b).any(|(v, limit)| v > limit)
+}
+
+#[test]
+fn incomplete_frame_identity_is_not_a_call() {
+    let tag = symbol("fn_call").unwrap();
+    let id = ScVal::Bytes(ScBytes(vec![0; 32].try_into().unwrap()));
+    let empty = ScVal::Symbol(ScSymbol::default());
+    assert!(frame_identity(&[tag.clone(), id.clone(), empty]).is_err());
+    assert!(frame_identity(&[tag.clone(), id.clone()]).is_err());
+    let method = symbol("transfer").unwrap();
+    assert!(frame_identity(&[tag.clone(), ScVal::Void, method.clone()]).is_err());
+    // An all-zero contract ID alone does not establish a missing identity.
+    assert!(frame_identity(&[tag, id, method]).is_ok());
 }
 
 #[test]
