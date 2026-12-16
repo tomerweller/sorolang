@@ -1,6 +1,7 @@
 import Std
+import WasmTarget
 
-/- Binary reader for the protocol-30 certificate subset. All reads are
+/- Binary reader for the certificate subset. All reads are
    bounded by the enclosing section/body. Unknown sections and opcodes
    fail closed. No encoder or compiler layout offsets are used here. -/
 namespace WasmDecode
@@ -71,19 +72,23 @@ abbrev Instruction := UInt8 × Nat
 
 def immediate (op : UInt8) : Parser Nat := fun bs => do
   match op with
-  | 16 | 32 | 33 | 34 => u32 bs
+  | 55 =>
+    let (3,bs) ← u32 bs | none
+    let (0,bs) ← u32 bs | none
+    return (0,bs)
+  | 12 | 13 | 16 | 32 | 33 | 34 => u32 bs
   | 65 | 66 =>
     let width := if op == 65 then 32 else 64
     let (n,rest) ← readLEB true (if op == 65 then 5 else 10) bs
     let limit : Int := 2^(width-1)
     guard (-limit ≤ n ∧ n < limit)
     return ((n % (2*limit)).toNat, rest)
-  | 4 =>
+  | 2 | 3 | 4 =>
     let b::rest := bs | none
-    guard (b == 64 || b == 126)
+    guard (b == 64 || b == 126 || b == 127)
     return (b.toNat,rest)
-  | 0 | 5 | 11 | 15 | 26 | 69 | 71 | 81 | 82 | 84 | 86 | 88 | 90
-  | 124 | 125 | 126 | 127 | 128 | 129 | 130 | 131 | 132 | 134 | 135 | 136
+  | 0 | 5 | 11 | 15 | 26 | 69 | 71 | 80 | 81 | 82 | 83 | 84 | 86 | 87 | 88 | 89 | 90 | 113
+  | 124 | 125 | 126 | 127 | 128 | 129 | 130 | 131 | 132 | 133 | 134 | 135 | 136
   | 167 | 172 | 173 => return (0,bs)
   | _ => none
 
@@ -117,7 +122,9 @@ structure Module where
   bodies : List Body
   deriving DecidableEq
 
-def parse : Bytes → Option Module
+-- Retain the complete, section-aligned metadata, including both headers.
+-- A nested copy inside the spec payload cannot stand in for these sections.
+def parseWithMetadata : Bytes → Option (Module × Bytes)
   | 0::97::115::109::1::0::0::0::bs => do
     let (ts,bs) ← readSection 1 bs
     let types ← vector functionType ts
@@ -131,15 +138,23 @@ def parse : Bytes → Option Module
     let (cs,bs) ← readSection 10 bs
     let bodies ← vector body cs
     guard (arities.length == bodies.length)
+    let metadata := bs
     let (env,bs) ← readSection 0 bs
     let (spec,[]) ← readSection 0 bs | none
     let (name,version) ← chunk env
     guard (name == "contractenvmetav0".toList.map (·.toNat.toUInt8))
-    guard (version == [0,0,0,0,0,0,0,30,0,0,0,0])
+    guard (version == [0,0,0,0,0,0,0,WasmTarget.protocol,0,0,0,0])
     let (name,_) ← chunk spec
     guard (name == "contractspecv0".toList.map (·.toNat.toUInt8))
-    return ⟨imports,arities,exports,bodies⟩
+    return (⟨imports,arities,exports,bodies⟩,metadata)
   | _ => none
+
+def parse (bs : Bytes) : Option Module := (parseWithMetadata bs).map Prod.fst
+
+def parseExact (bs expected : Bytes) : Option Module := do
+  let (m,actual) ← parseWithMetadata bs
+  guard (actual == expected)
+  return m
 
 -- Execution inside a straight-line block, stack top first. Local and
 -- operand types are checked separately by WASM validation. A trap cannot
@@ -157,6 +172,10 @@ abbrev Machine := List Nat → Locals → Outcome
 
 -- Keep the large modulus behind a definition during symbolic execution.
 def sub64 (a b : Nat) := (2^64 + a - b) % 2^64
+def signed64 (w : Nat) := (Int.ofNat w).bmod (2^64)
+def signedLT (a b : Nat) : Nat := if signed64 a < signed64 b then 1 else 0
+def shrSigned64 (w b : Nat) :=
+  ((signed64 w / (2 : Int)^(b%64)) % 2^64).toNat
 
 def next (k : Machine) : Instruction → Machine
   | (0,_), _, _ => .trap
@@ -164,9 +183,20 @@ def next (k : Machine) : Instruction → Machine
   | (33,i), a::s, l => k s (update l i a)
   | (34,i), a::s, l => k (a::s) (update l i a)
   | (65,n), s, l | (66,n), s, l => k (n::s) l
-  | (167,_), a::s, l => k (a % 2^32::s) l
+  -- i32.wrap_i64 and i64.extend_i32_u both retain the low 32 bits
+  -- in this natural-number representation of stack words.
+  | (167,_), a::s, l | (173,_), a::s, l => k (a % 2^32::s) l
+  | (69,_), a::s, l | (80,_), a::s, l => k ((if a = 0 then 1 else 0)::s) l
+  | (81,_), b::a::s, l => k ((if a = b then 1 else 0)::s) l
   | (71,_), b::a::s, l | (82,_), b::a::s, l => k ((if a = b then 0 else 1)::s) l
+  | (83,_), b::a::s, l => k (signedLT a b::s) l
+  | (84,_), b::a::s, l => k ((if a < b then 1 else 0)::s) l
   | (86,_), b::a::s, l => k ((if a > b then 1 else 0)::s) l
+  | (87,_), b::a::s, l => k ((if signed64 a ≤ signed64 b then 1 else 0)::s) l
+  | (88,_), b::a::s, l => k ((if a ≤ b then 1 else 0)::s) l
+  | (89,_), b::a::s, l => k ((if signed64 a ≥ signed64 b then 1 else 0)::s) l
+  | (90,_), b::a::s, l => k ((if a ≥ b then 1 else 0)::s) l
+  | (113,_), b::a::s, l => k ((a &&& b)::s) l
   | (124,_), b::a::s, l => k ((a+b) % 2^64::s) l
   | (125,_), b::a::s, l => k (sub64 a b::s) l
   | (126,_), b::a::s, l => k ((a*b) % 2^64::s) l
@@ -174,7 +204,9 @@ def next (k : Machine) : Instruction → Machine
   | (130,_), b::a::s, l => if b = 0 then .trap else k (a%b::s) l
   | (131,_), b::a::s, l => k ((a &&& b)::s) l
   | (132,_), b::a::s, l => k ((a ||| b)::s) l
+  | (133,_), b::a::s, l => k ((a ^^^ b)::s) l
   | (134,_), b::a::s, l => k ((a <<< (b%64)) % 2^64::s) l
+  | (135,_), b::a::s, l => k (shrSigned64 a b::s) l
   | (136,_), b::a::s, l => k ((a >>> (b%64))::s) l
   | _, _, _ => .invalid
 

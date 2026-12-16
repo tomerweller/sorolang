@@ -1,7 +1,7 @@
 //! Translation certificates for checked IR and a separate two-program screen.
 //! The template screen is independent of the compiler. The Lean certificate
 //! additionally checks the generated model against the serialized bytes.
-use super::{Result, err};
+use super::{Result, digest, err, hex_hash};
 use crate::{
     ir::Kind,
     syntax::{Contract, Expr, Func},
@@ -11,7 +11,14 @@ use soroban_env_common::{
     xdr::{Limits, ReadXdr, ScSpecEntry, ScSpecTypeDef},
 };
 use wasmparser::{Parser, Payload, Validator};
+mod data;
+mod delegates;
 mod effects;
+mod key_fold;
+mod memory;
+mod record;
+mod settlement;
+mod views;
 
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
 const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
@@ -56,6 +63,20 @@ fn arithmetic(e: &Expr) -> Option<&'static str> {
     })
 }
 
+fn bitwise(e: &Expr) -> Option<&'static str> {
+    use crate::ir::Op;
+    match e.kind() {
+        Kind::Builtin(Op::BitAnd) => Some(".band"),
+        Kind::Builtin(Op::BitOr) => Some(".bor"),
+        Kind::Builtin(Op::BitXor) => Some(".bxor"),
+        _ => None,
+    }
+}
+
+fn wide(t: &str) -> bool {
+    matches!(t, "u64" | "i64" | "u128" | "i128" | "u256" | "i256")
+}
+
 fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> Option<String> {
     if e.ty().as_str() != f.output {
         return None;
@@ -63,11 +84,25 @@ fn expression(c: &Contract, f: &Func, e: &Expr, ops: &mut Vec<&'static str>) -> 
     match (e.kind(), e.args.as_slice()) {
         (Kind::Value, []) if e.op == f.params[0].0 => Some(".first".into()),
         (Kind::Value, []) if e.op == f.params[1].0 => Some(".second".into()),
+        (Kind::Value, []) if wide(&f.output) => {
+            let n = e.op.strip_suffix(&f.output)?.parse::<i64>().ok()?;
+            let bits = if f.output.starts_with('i') { 55 } else { 56 };
+            if !(-(1i64 << bits)..(1i64 << bits)).contains(&n) {
+                return None;
+            }
+            Some(format!("(.lit ({n}))"))
+        }
         (Kind::Value, []) if f.output == "i32" => {
             let n = e.op.strip_suffix("i32")?.parse::<i32>().ok()?;
             Some(format!("(.lit ⟨({n}), by unfold Fits; decide⟩)"))
         }
         (Kind::Value, []) => Some(format!("(.lit ⟨{}, by decide⟩)", e.op.parse::<u32>().ok()?)),
+        (Kind::Builtin(_), [l, r]) if f.output == "u32" => {
+            let op = bitwise(e)?;
+            let l = expression(c, f, l, ops)?;
+            let r = expression(c, f, r, ops)?;
+            Some(format!("(.bits {op} {l} {r})"))
+        }
         (Kind::Checked, [l, r]) => {
             let op = arithmetic(e)?;
             let l = expression(c, f, l, ops)?;
@@ -109,7 +144,59 @@ fn shared_ops(ops: &[&'static str]) -> Vec<&'static str> {
     helpers
 }
 
-fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
+enum Machine {
+    Memory,
+    Expression,
+    Signed,
+    Loop,
+    Wide,
+    Data,
+}
+
+// Serialize source references directly. Unlike the lowering witness, a
+// local call contains no copy of the callee's body.
+fn source_term(c: &Contract, f: &Func, e: &Expr) -> Option<String> {
+    let child = |arg| source_term(c, f, arg);
+    Some(match (e.kind(), e.args.as_slice()) {
+        (Kind::Value, []) => match f.params.iter().position(|(n, _)| *n == e.op) {
+            Some(0) => ".first".into(),
+            Some(1) => ".second".into(),
+            None => format!("(.lit ⟨{}, by decide⟩)", e.op.parse::<u32>().ok()?),
+            _ => return None,
+        },
+        (Kind::Checked, [l, r]) => format!("(.bin {} {} {})", arithmetic(e)?, child(l)?, child(r)?),
+        (Kind::Builtin(_), [l, r]) => {
+            format!("(.bits {} {} {})", bitwise(e)?, child(l)?, child(r)?)
+        }
+        (Kind::Builtin(crate::ir::Op::Repeat), [limit, init, step])
+            if child(limit)? == ".first" && child(init)? == ".second" =>
+        {
+            let index = c.functions.iter().position(|g| g.name == step.op)?;
+            format!("(.repeatCall {index})")
+        }
+        (Kind::LocalCall, [l, r]) => {
+            let name = e.op.get(1..)?;
+            let index = c.functions.iter().position(|g| g.name == name)?;
+            format!("(.call {index} {} {})", child(l)?, child(r)?)
+        }
+        (Kind::Branch, [test, yes, no]) => {
+            let [l, r] = test.args.as_slice() else {
+                return None;
+            };
+            format!(
+                "(.branch {} {} {} {} {})",
+                comparison(test)?,
+                child(l)?,
+                child(r)?,
+                child(yes)?,
+                child(no)?
+            )
+        }
+        _ => return None,
+    })
+}
+
+fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<(Machine, String)> {
     let c = &ir.contract;
     if !c.docs.is_empty()
         || !c.errors.is_empty()
@@ -120,11 +207,18 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
     {
         return None;
     }
+    if let Some(bridge) = memory::witness(c, wasm) {
+        return Some((Machine::Memory, bridge));
+    }
+    if let Some(bridge) = data::witness(c, wasm) {
+        return Some((Machine::Data, bridge));
+    }
     let mut ops = Vec::new();
     let mut bodies = Vec::new();
     let mut names = Vec::new();
     let mut unfold = Vec::new();
     let mut entry = None;
+    let mut callback = None;
     for (i, f) in c.functions.iter().enumerate() {
         let [ret] = f.body.as_slice() else {
             return None;
@@ -135,7 +229,8 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
         if f.imported
             || f.params.len() != 2
             || f.params.iter().any(|(_, t)| t != &f.output)
-            || !(f.output == "u32" || (f.output == "i32" && c.functions.len() == 1))
+            || !(f.output == "u32"
+                || ((f.output == "i32" || wide(&f.output)) && c.functions.len() == 1))
             || ret.op != "return"
             || !crate::syntax::valid_symbol(&f.name)
         {
@@ -144,9 +239,54 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
         if f.public && entry.replace(i).is_some() {
             return None;
         }
+        if f.public && f.output == "u32" && e.kind() == Kind::Builtin(crate::ir::Op::Repeat) {
+            let [limit, init, step] = e.args.as_slice() else {
+                return None;
+            };
+            if limit.kind() != Kind::Value
+                || init.kind() != Kind::Value
+                || limit.op != f.params[0].0
+                || init.op != f.params[1].0
+            {
+                return None;
+            }
+            let j = c
+                .functions
+                .iter()
+                .position(|g| !g.public && g.name == step.op)?;
+            callback = Some((j, &step.op));
+            names.push(format!("expr{j}"));
+            bodies.push(String::new());
+            continue;
+        }
         let expr = expression(c, f, e, &mut ops)?;
+        if f.public && wide(&f.output) {
+            if ops.is_empty()
+                || (f.output == "i128"
+                    && ops
+                        .iter()
+                        .any(|op| *op != ".rem" && ops.iter().filter(|x| *x == op).count() >= 8))
+            {
+                return None;
+            }
+            return Some((
+                Machine::Wide,
+                include_str!("../../../lean/WideCertificate.lean.in")
+                    .replace("@CONTRACT@", &c.name)
+                    .replace("@FUNCTION@", &f.name)
+                    .replace("@TREE@", &expr)
+                    .replace("@TYPE@", &f.output)
+                    .replace("@BITS@", &f.output[1..])
+                    .replace("@SIGNED@", &f.output.starts_with('i').to_string())
+                    .replace("@BYTES@", &format!("{wasm:?}"))
+                    .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
+                    .replace("@ARG_A@", &format!("{:?}", f.params[0].0.as_bytes()))
+                    .replace("@ARG_B@", &format!("{:?}", f.params[1].0.as_bytes())),
+            ));
+        }
         if f.output == "i32" && f.public {
-            return Some(
+            return Some((
+                Machine::Signed,
                 include_str!("../../../lean/SignedCertificate.lean.in")
                     .replace("@CONTRACT@", &c.name)
                     .replace("@FUNCTION@", &f.name)
@@ -155,7 +295,7 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
                     .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
                     .replace("@ARG_A@", &format!("{:?}", f.params[0].0.as_bytes()))
                     .replace("@ARG_B@", &format!("{:?}", f.params[1].0.as_bytes())),
-            );
+            ));
         }
         names.push(format!("expr{i}"));
         bodies.push(format!("def expr{i} : Expr := {expr}\n"));
@@ -174,8 +314,28 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
     }
     // Repeated operators become helpers in order of first use, postorder.
     let helpers = shared_ops(&ops);
-    Some(
-        include_str!("../../../lean/ExprCertificate.lean.in")
+    let (common, tail) =
+        include_str!("../../../lean/ExprCertificate.lean.in").split_once("@BEGIN_EXPRESSION@")?;
+    let (proof, end) = tail.split_once("@END_EXPRESSION@")?;
+    let proof = match callback {
+        Some((j, name)) => include_str!("../../../lean/LoopCertificate.lean.in")
+            .replace("@CALLBACK_INDEX@", &j.to_string())
+            .replace("@CALLBACK@", name),
+        None => proof.to_string(),
+    };
+    let terms = c
+        .functions
+        .iter()
+        .map(|g| source_term(c, g, &g.body[0].args[0]))
+        .collect::<Option<Vec<_>>>()?;
+    Some((
+        if callback.is_some() {
+            Machine::Loop
+        } else {
+            Machine::Expression
+        },
+        format!("{common}{proof}{end}")
+            .replace("@TERMS@", &format!("[{}]", terms.join(",")))
             .replace("@CONTRACT@", &c.name)
             .replace("@FUNCTION@", &f.name)
             .replace("@EXPR@", &names[index])
@@ -188,26 +348,49 @@ fn witness(ir: &crate::ir::Typed, wasm: &[u8]) -> Option<String> {
             .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
             .replace("@ARG_A@", &format!("{:?}", a.as_bytes()))
             .replace("@ARG_B@", &format!("{:?}", b.as_bytes())),
-    )
+    ))
 }
 
-fn prove(model: &str, semantics: &str, bridge: &str) -> Result<String> {
+fn prove(
+    protocol: u32,
+    source: &str,
+    wasm: &[u8],
+    model: &str,
+    semantics: &str,
+    bridge: &str,
+    supplied: Option<&str>,
+) -> Result<String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
     // One replayable file, without project imports or proof companions.
+    let model_hash = hex_hash(&digest(model.as_bytes()));
     let model = model
         .strip_prefix("import SoroHost\n")
         .ok_or("unexpected shared model header")?;
-    let semantics = semantics.trim_start_matches("import Std\n").replacen(
-        "import WasmDecode\n",
-        include_str!("../../../lean/WasmDecode.lean").trim_start_matches("import Std\n"),
-        1,
-    );
+    let semantics = semantics
+        .trim_start_matches("import Std\n")
+        .replacen(
+            "import WasmDecode\n",
+            include_str!("../../../lean/WasmDecode.lean").trim_start_matches("import Std\n"),
+            1,
+        )
+        .replacen(
+            "import WasmTarget\n",
+            &format!("def WasmTarget.protocol : UInt8 := {protocol}\n"),
+            1,
+        );
     let proof = format!(
-        "import Lean\n{}\n{semantics}\n{model}\n{bridge}",
+        "-- Soro translation: protocol {protocol}\n-- source-sha256: {}\n-- shared-model-sha256: {model_hash}\n-- wasm-sha256: {}\nimport Lean\n{}\n{semantics}\n{model}\n{bridge}",
+        hex_hash(&digest(source.as_bytes())),
+        hex_hash(&digest(wasm)),
         crate::lean_host()
     );
+    // Lean files can execute commands. Only the locally reconstructed
+    // certificate is ever sent to Lean, after exact comparison.
+    if supplied.is_some_and(|s| s != proof) {
+        return Err("certificate does not match source, WASM or checker revision".into());
+    }
     let mut lean = Command::new("lean")
         .args(["-DwarningAsError=true", "--stdin"])
         .stdin(Stdio::piped())
@@ -224,43 +407,174 @@ fn prove(model: &str, semantics: &str, bridge: &str) -> Result<String> {
 
 pub(super) fn certificate(
     ir: &crate::ir::Typed,
+    protocol: u32,
     wasm: &[u8],
-    template: Option<&str>,
+    source: &str,
+    supplied: Option<&str>,
 ) -> Result<Option<String>> {
+    // The original raw-byte interpreter is specific to protocol 30.
+    // On 28 use the general expression derivation for those two programs.
+    let template = match protocol {
+        30 => validate(source, wasm)?,
+        28 => None,
+        _ => return Err("unsupported translation protocol".into()),
+    };
     let combined;
+    if protocol == 30 && views::covers(ir) {
+        let model = crate::lean::shared(ir).map_err(err)?;
+        let bridge = views::bridge(ir, wasm, &model)?;
+        return prove(
+            protocol,
+            source,
+            wasm,
+            &model,
+            &views::semantics(ir),
+            &bridge,
+            supplied,
+        )
+        .map(Some);
+    }
     let (semantics, bridge) = if let Some(op) = template {
         let bridge = include_str!("../../../lean/CalcCertificate.lean.in")
             .replace("@OP@", op)
             .replace("@BYTES@", &format!("{wasm:?}"));
         (include_str!("../../../lean/WasmCalc.lean"), bridge)
-    } else if let Some(bridge) = witness(ir, wasm) {
-        let expr = include_str!("../../../lean/WasmExpr.lean");
-        if ir.contract.functions[0].output == "i32" {
-            combined = format!(
-                "{expr}\n{}",
-                include_str!("../../../lean/WasmSigned.lean")
-                    .trim_start_matches("import WasmExpr\n")
-            );
-            (combined.as_str(), bridge)
-        } else {
-            (expr, bridge)
+    } else if let Some((kind, bridge)) = witness(ir, wasm) {
+        if protocol == 28 && matches!(kind, Machine::Wide | Machine::Data | Machine::Memory) {
+            return Ok(None);
         }
-    } else if let Some(bridge) = effects::witness(&ir.contract, wasm) {
+        let expr = include_str!("../../../lean/WasmExpr.lean");
+        let machine = match kind {
+            Machine::Memory => include_str!("../../../lean/WasmMemory.lean"),
+            Machine::Signed => include_str!("../../../lean/WasmSigned.lean"),
+            Machine::Wide => include_str!("../../../lean/WasmWide.lean"),
+            Machine::Data => include_str!("../../../lean/WasmData.lean"),
+            _ => include_str!("../../../lean/WasmControl.lean"),
+        };
+        let source_semantics = if matches!(kind, Machine::Expression | Machine::Loop) {
+            include_str!("../../../lean/CheckedCalls.lean").trim_start_matches("import WasmExpr\n")
+        } else {
+            ""
+        };
+        let execution = if matches!(kind, Machine::Memory) {
+            include_str!("../../../lean/WasmMemoryCall.lean")
+                .trim_start_matches("import WasmMemory\n")
+        } else if matches!(kind, Machine::Expression | Machine::Loop) {
+            include_str!("../../../lean/WasmExecute.lean")
+                .trim_start_matches("import WasmControl\n")
+        } else {
+            ""
+        };
+        let extension = if matches!(kind, Machine::Memory) {
+            include_str!("../../../lean/WasmAuthorization.lean")
+                .trim_start_matches("import WasmMemoryCall\n")
+                .to_owned()
+        } else if matches!(kind, Machine::Loop) {
+            format!(
+                "{}\n{}",
+                include_str!("../../../lean/WasmLoop.lean")
+                    .trim_start_matches("import WasmControl\n"),
+                include_str!("../../../lean/WasmRepeatExecute.lean")
+                    .trim_start_matches("import WasmLoop\nimport WasmExecute\n")
+            )
+        } else {
+            String::new()
+        };
         combined = format!(
-            "{}\n{}",
+            "{expr}\n{}\n{source_semantics}\n{execution}\n{extension}",
+            machine.trim_start_matches("import WasmExpr\n")
+        );
+        (combined.as_str(), bridge)
+    } else if protocol == 30
+        && let Some(bridge) = settlement::witness(&ir.contract, wasm)
+    {
+        combined = format!(
+            "{}\n{}\n{}\n{}",
             include_str!("../../../lean/WasmExpr.lean"),
-            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n")
+            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmWide.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmSettlement.lean")
+                .trim_start_matches("import WasmHost\nimport WasmWide\n")
+        );
+        (combined.as_str(), bridge)
+    } else if protocol == 30
+        && let Some(bridge) = key_fold::witness(&ir.contract, wasm)
+            .or_else(|| delegates::witness(&ir.contract, wasm))
+            .or_else(|| delegates::signers(&ir.contract, wasm))
+    {
+        combined = format!(
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            include_str!("../../../lean/WasmExpr.lean"),
+            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmKeyFold.lean").trim_start_matches("import WasmHost\n"),
+            include_str!("../../../lean/WasmDelegates.lean")
+                .trim_start_matches("import WasmKeyFold\n"),
+            include_str!("../../../lean/WasmMemory.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmSigners.lean")
+                .trim_start_matches("import WasmDelegates\nimport WasmMemory\n")
+        );
+        (
+            combined.as_str(),
+            bridge.replace("@WALK@", include_str!("../../../lean/EffectWalk.lean.in")),
+        )
+    } else if protocol == 30
+        && let Some(bridge) = record::indexed(&ir.contract, wasm)
+    {
+        combined = format!(
+            "{}\n{}\n{}",
+            include_str!("../../../lean/WasmExpr.lean"),
+            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmEnumRecord.lean")
+                .trim_start_matches("import WasmHost\n")
+        );
+        (combined.as_str(), bridge)
+    } else if protocol == 30
+        && let Some(bridge) =
+            effects::witness(&ir.contract, wasm).or_else(|| record::witness(&ir.contract, wasm))
+    {
+        combined = format!(
+            "{}\n{}\n{}\n{}\n{}",
+            include_str!("../../../lean/WasmExpr.lean"),
+            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
+            include_str!("../../../lean/WasmHostSound.lean")
+                .trim_start_matches("import WasmHost\n"),
+            include_str!("../../../lean/WasmGuards.lean").trim_start_matches("import WasmHost\n"),
+            include_str!("../../../lean/WasmRecord.lean").trim_start_matches("import WasmHost\n")
         );
         (combined.as_str(), bridge)
     } else {
         return Ok(None);
     };
+    upload(protocol, wasm)?;
     let model = crate::lean::shared(ir).map_err(err)?;
     let bridge = bridge.replace(
         "@ARITHMETIC@",
         include_str!("../../../lean/ArithmeticBridge.lean.in"),
     );
-    prove(&model, semantics, &bridge).map(Some)
+    prove(protocol, source, wasm, &model, semantics, &bridge, supplied).map(Some)
+}
+
+pub(super) fn upload(protocol: u32, wasm: &[u8]) -> Result<()> {
+    // WASM validation alone does not resolve imports. Instantiate through
+    // the pinned Soroban upload path, including imports never called.
+    use soroban_env_host::{Env as _, EnvBase as _};
+    // The pinned host runs ledger 30. The supported protocol-28 subset
+    // has an empty import environment; reject even unused imports there.
+    if protocol == 28 {
+        for section in Parser::new(0).parse_all(wasm) {
+            if let Payload::ImportSection(imports) = section.map_err(err)?
+                && imports.count() != 0
+            {
+                return Err("protocol 28 translation requires an import-free module".into());
+            }
+        }
+    }
+    let host = super::fresh()?;
+    host.with_mut_ledger_info(|info| info.protocol_version = 30)
+        .map_err(err)?;
+    host.upload_wasm(host.bytes_new_from_slice(wasm).map_err(err)?)
+        .map_err(|e| format!("Soroban protocol {protocol} upload rejected: {e:?}"))?;
+    Ok(())
 }
 
 fn accepts(source: &str, wasm: &[u8]) -> bool {

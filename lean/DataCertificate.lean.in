@@ -1,0 +1,133 @@
+open Soro Soro_@CONTRACT@ WasmData
+namespace DataCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+@CHECKED_DATA@
+
+inductive Item where
+  | num (n : Int)
+  | vec (v : List Int)
+  | bytes (b : Soro.Bytes)
+  | dict (m : List (Int × Int))
+  | optional (v : Option Int)
+  | boolean (v : Bool)
+
+def applyAction (args : List Item) : Action → List Item → SoroM (List Item)
+  | .load i, s => do
+    let some v := args[i]? | throw .decode
+    return v::s
+  | .lit n, s => pure (.num n::s)
+  | .emptyVec, s => pure (.vec []::s)
+  | .push, .num n::.vec v::s => pure (.vec (v ++ [n])::s)
+  | .prepend, .num n::.vec v::s => pure (.vec (n::v)::s)
+  | .get, .num i::.vec v::s => do return .num (← atIndex v i)::s
+  | .remove, .num i::.vec v::s => do return .vec (← removeAt v i)::s
+  | .set, .num n::.num i::.vec v::s => do return .vec (← setAt v i n)::s
+  | .size, .vec v::s => pure (.num v.length::s)
+  | .slice, .num b::.num a::.vec v::s => do return .vec (← sliceM v a b)::s
+  | .indexOf, .num n::.vec v::s => pure (.optional ((v.findIdx? (· == n)).map Int.ofNat)::s)
+  | .present, .optional v::s => pure (.boolean v.isSome::s)
+  | .emptyBytes, s => pure (.bytes []::s)
+  | .append, .bytes y::.bytes x::s => pure (.bytes (x ++ y)::s)
+  | .setByte, .num n::.num i::.bytes v::s => do return .bytes (← setByte v i n)::s
+  | .byteAt, .num i::.bytes v::s => do return .num (Int.ofNat (← atIndex v i).toNat)::s
+  | .length, .bytes v::s => pure (.num v.length::s)
+  | .cut, .num b::.num a::.bytes v::s => do return .bytes (← sliceM v a b)::s
+  | .sha, .bytes v::s => pure (.bytes (Hash.sha256 v)::s)
+  | .keccak, .bytes v::s => pure (.bytes (Hash.keccak256 v)::s)
+  | .emptyMap, s => pure (.dict []::s)
+  | .put, .num v::.num k::.dict m::s => pure (.dict (mapPut m k v (fun a b => decide (a < b)))::s)
+  | .erase, .num k::.dict m::s => do return .dict (← mapErase m k)::s
+  | .keys, .dict m::s => pure (.vec (m.map Prod.fst)::s)
+  | .count, .dict m::s => pure (.num m.length::s)
+  | _,_ => throw .decode
+
+-- A lookup evaluates all three arguments before testing membership.
+-- Saved locals must be fresh even during a nested default expression.
+def run (args : List Item) : List Action → List Item → List (Nat × Item) → SoroM @RESULT@
+  | [], [.@OUTPUT@ v], [] => pure v
+  | .save i::actions, v::s, slots => do
+    if slots.any (fun p => p.1 == i) then throw .decode
+    run args actions s ((i,v)::slots)
+  | .checkedGet i::actions, s, slots => do
+    if slots.any (fun p => p.1 == i) then throw .decode
+    run args actions (← applyAction args .get s) slots
+  | .lookup m k d::actions, s, (z,.num fallback)::(y,.num key)::(x,.dict dict)::slots => do
+    if x != m || y != k || z != d then throw .decode
+    let value := (List.lookup key dict).getD fallback
+    run args actions (.num value::s) slots
+  | a::actions, s, slots => do run args actions (← applyAction args a s) slots
+  | _,_,_ => throw .decode
+
+def wasm : WasmExpr.Bytes := @BYTES@
+def name : WasmExpr.Bytes := @EXPORT@
+def params : List (WasmExpr.Bytes × Ty) := @PARAMS@
+def code := (WasmDecode.parse wasm).getD ⟨[],[],[],[]⟩
+def plan : List Action := @ACTIONS@
+
+theorem parsed : WasmData.read wasm name params = some plan := by decide +kernel
+
+def source @BINDERS@ : Term @TY@ := @TERM@
+
+def enter @BINDERS@ (body : SoroM @RESULT@) : SoroM @RESULT@ := do
+  @GUARDS@
+  modify fun s => {s with
+    entry := "@FUNCTION@"
+    scope := @SCOPE@
+    pending := []
+    active := if s.ancestors.isEmpty then [] else s.active}
+  body
+
+def execute @BINDERS@ : SoroM @RESULT@ := enter @ARGS@ do
+  let some actions := WasmData.read wasm name params | throw .decode
+  run @INPUTS@ actions [] []
+
+theorem membership (xs : List Int) (n : Int) :
+    ((xs.findIdx? (· == n)).map Int.ofNat).isSome = xs.contains n := by
+  simp only [Option.isSome_map, List.findIdx?_isSome, List.contains_eq_any_beq]
+  congr 1
+  funext a
+  apply Bool.eq_iff_iff.mpr
+  rw [beq_iff_eq, beq_iff_eq]
+  exact eq_comm
+
+theorem entry_eq @BINDERS@ :
+    entry_@FUNCTION@ @ARGS@ = enter @ARGS@ (evaluate (source @ARGS@)) := by
+  set_option linter.unusedSimpArgs false in
+    simp only [entry_@FUNCTION@, f_@FUNCTION@, enter, evaluate, source,
+      vectorLiteral, List.foldl_cons, List.foldl_nil,
+      bind_assoc, pure_bind, bind_pure] <;> rfl
+
+theorem source_eq @BINDERS@ :
+    enter @ARGS@ (evaluate (source @ARGS@)) = execute @ARGS@ := by
+  set_option linter.unusedSimpArgs false in
+    simp only [source, evaluate, execute, parsed, plan, run, applyAction,
+      vectorLiteral, List.foldl_cons, List.foldl_nil,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, bind_assoc, pure_bind, bind_pure, membership,
+      List.any_cons, List.any_nil, Nat.reduceBEq, Nat.reduceBNe, Bool.false_or,
+      Bool.false_eq_true, ↓reduceIte] <;> rfl
+
+theorem transfer :
+    WasmDecode.parse wasm = some code ∧
+    wasm = WasmExpr.singleExport code name
+      (WasmExpr.entryMetadata name (params.map fun (n,t) => (n,WasmData.spec t)) (WasmData.spec @TY@)) ∧
+    WasmData.read wasm name params = some plan ∧
+    ∀ (s : State) @BINDERS@,
+      entry_@FUNCTION@ @ARGS@ = enter @ARGS@ (evaluate (source @ARGS@)) ∧
+      step (entry_@FUNCTION@ @ARGS@) s = step (execute @ARGS@) s ∧
+      (∀ reason, (execute @ARGS@).run s = .error reason →
+        step (entry_@FUNCTION@ @ARGS@) s = (.error reason,s)) := by
+  refine ⟨by decide +kernel,by decide +kernel,parsed,?_⟩
+  intro s @ARGS@
+  refine ⟨entry_eq @ARGS@, ?_⟩
+  rw [entry_eq, source_eq]
+  refine ⟨rfl, ?_⟩
+  intro reason h
+  rw [step,h]
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end DataCertificate

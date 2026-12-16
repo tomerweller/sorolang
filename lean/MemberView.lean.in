@@ -1,0 +1,50 @@
+namespace MemberView
+open Soro @MODEL@ CheckedMember
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+def entry : Entry := @MEMBER@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (MemberImage.decode AdminView.wasm AdminView.metadata).any
+    MemberImage.accepts = true := by decide +kernel
+
+def recordKey (k : CheckedMember.Key) : R_RoleAccountKey := ⟨k.role,k.index.val⟩
+theorem fields (k : CheckedMember.Key) : (recordKey k).toVal =
+    Val.dict [(.text "Symbol" "index",.number "u32" k.index.val),
+              (.text "Symbol" "role",.text "Symbol" k.role)] := rfl
+
+def source : Source SoroM where
+  enter name k := modify fun s => {s with
+    entry := name, scope := [.text "Symbol" k.role,.number "u32" k.index.val], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+  get cls key k := storageRead (Location.mk cls key [(recordKey k).toVal])
+    (fun s => s.s_ₘroles_members (recordKey k)) false
+    (some (fun raw => match raw with | .text "Address" a => some a | _ => none))
+  extend cls key k t r := renew (Location.mk cls key [(recordKey k).toVal]) t r
+  missing code := if code = errorCode .err_IndexOutOfBounds then
+    throw (.contract .err_IndexOutOfBounds) else throw .decode
+  invalid := throw .decode
+
+theorem agrees (r : String) (n : WasmExpr.U) :
+    eval source entry r n = entry_get_role_member r n.val := by
+  have range : inRange 32 false n.val = true := by
+    simp [inRange]
+    omega
+  rw [table]
+  simp [eval,source,reviewed,entry_get_role_member,f_get_role_member,range,recordKey,errorCode]
+  iterate 2 (apply congrArg (Bind.bind _); funext hit)
+  cases hit <;> rfl
+
+theorem finishes (r : Nat) (n : WasmExpr.U) (tag : IndexedFrames.symbol r) :
+    ∃ i, MemberImage.decode AdminView.wasm AdminView.metadata = some i ∧
+      Ready i.helper i.ptr (CountImage.initial i) ∧
+      RankFrames.Ends (MemberImage.trace i r (WasmExpr.pack n.val)) :=
+  MemberImage.terminates _ _ image r n tag
+
+theorem composed (h : Host SoroM) (o : Objects) (r : String) (n : WasmExpr.U)
+    (c : Laws source h o ⟨r,n⟩) :
+    (do source.enter "get_role_member" ⟨r,n⟩
+        MemberImage.execute AdminView.wasm AdminView.metadata h o.role (WasmExpr.pack n.val)) =
+      (do return o.addr (← eval source entry r n)) :=
+  MemberImage.composed entry table _ _ image source h o r n c (by intros; rfl)
+end MemberView

@@ -1,0 +1,43 @@
+namespace SignerArtifact
+open Soro Soro_OneOfN SignerFrames SignerAgreement WasmExecution
+set_option maxRecDepth 16384
+set_option maxHeartbeats 12000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedMembership.Program := @PROJECTION@
+theorem table : program = SignerSource.reviewed := by decide +kernel
+def decode (bs : WasmDecode.Bytes) : Option (WasmDecode.Module × WasmDecode.Bytes) := do
+  let (fs,bodies,data) ← WasmMemory.readModule [1,3,3] [(ctor,0),(auth,2)] spec bs
+  return (⟨fs,[1,3,3],[(ctor,fs.length),(auth,fs.length+2)],bodies⟩,data)
+def data := WasmDelegates.names "public_key"
+theorem decoded : decode wasm = some (image,data) := by decide +kernel
+def code := (decode wasm).getD (⟨[],[],[],[]⟩,[])
+theorem linked : code = (image,data) := by rw [code,decoded]; rfl
+theorem slice : WasmMemory.slice code.2 4 (WasmExpr.pack 10) = some data := by
+  rw [linked]
+  decide +kernel
+
+theorem finishes (f v n p r ctx : Nat) (bound : n < 2^32) :
+    Terminates (WasmVectorFold.replies n) (enterExport code.1 ctor [v] (f+n*22+25)) ∧
+    Terminates (fun _ _ _ => True) (enterExport code.1 auth [p,r,ctx] (f+52)) := by
+  rw [linked]
+  exact ⟨terminates f v n bound,SignerFrames.finishes f p r ctx⟩
+
+theorem constructor (c : Laws h o code.2) (f : Nat) (xs : List Bytes)
+    (bound : xs.length < 2^32) (valid : SignerSource.Valid xs) :
+    (do SignerSource.enter "__constructor" [.vector (xs.map (.bytes "Bytes" ·))]
+        play h (enterExport code.1 ctor [o.signers xs] (f+xs.length*22+25)) ()) =
+      (do CheckedMembership.init SignerSource.host program xs; pure 2) := by
+  rw [show code.1 = image from congrArg Prod.fst linked,init_ok c f xs bound valid,
+    SignerSource.constructor table xs valid]
+  simp [SignerSource.enter,entry___constructor]
+
+theorem authentication (c : Laws h o code.2) (f : Nat) (p k s : Bytes) (ctx : List Val)
+    (hp : p.length = 32) (hk : k.length = 32) (hs : s.length = 64) :
+    (do SignerSource.enter "__check_auth" [.bytes "Bytes" p,R_Signature.toVal ⟨k,s⟩,.vector ctx]
+        play h (enterExport code.1 auth [o.bytes p,o.record k s,o.context ctx] (f+52)) ()) =
+      (do CheckedMembership.auth SignerSource.host program p k s ctx; pure 2) := by
+  rw [show code.1 = image from congrArg Prod.fst linked,auth_ok c slice f p k s ctx hp hk hs,
+    SignerSource.auth table p k s ctx hp]
+  simp [SignerSource.enter,entry___check_auth,hp]
+end SignerArtifact

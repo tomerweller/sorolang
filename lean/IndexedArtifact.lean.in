@@ -1,0 +1,38 @@
+namespace IndexedArtifact
+open Soro_Tallies IndexedSource IndexedAgreement WasmExecution WasmIndexed
+open WasmExpr (pack U)
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedIndexed.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some (image key 0) := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = image key 0 := by rw [code,decoded]; rfl
+
+theorem terminates (fuel a : Nat) (n : U) (tag : a &&& 255 = 77) :
+    Terminates (fun _ _ _ => True) (enterExport code getter [a] (fuel+26)) ∧
+    Terminates (fun _ _ _ => True) (enterExport code setter [a,pack n.val] (fuel+43)) := by
+  rw [linked,total_run _ _ _ _ tag,increment_run _ _ _ _ _ tag]
+  exact finishes _ _ _ _
+
+theorem total (c : Laws h o a typedRead) (fuel : Nat) :
+    (do enter "total" [.text "Address" a]
+        play h (enterExport code getter [o.address] (fuel+26)) none) =
+      (do let z ← CheckedIndexed.invoke host program "total" a []; pure (pack z.toNat)) := by
+  rw [linked,getter_ok c,total_source table]
+  simp only [entry_total,enter,bind_assoc]
+
+theorem increment (c : Laws h o a typedRead) (n : U) (fuel : Nat) :
+    (do enter "increment" [.text "Address" a,.number "u32" n.val]
+        play h (enterExport code setter [o.address,pack n.val] (fuel+43)) none) =
+      (do let z ← CheckedIndexed.invoke host program "increment" a [n.val]; pure (pack z.toNat)) := by
+  rw [linked,increment_ok c,increment_source table]
+  simp only [entry_increment,valid,enter,bind_assoc,Bool.not_true,Bool.false_eq_true,↓reduceIte]
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``terminates do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax}"
+end IndexedArtifact

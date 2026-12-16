@@ -1,0 +1,46 @@
+namespace GuardArtifact
+open Soro_IncrementWithPause GuardAgreement GuardSource WasmGuard WasmExecution
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedGuard.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some module := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = module := by rw [code,decoded]; rfl
+
+theorem terminates (w : Nat) :
+    Terminates (fun _ _ _ => True) (invoke code ctor [w]) ∧
+    Terminates (fun _ _ _ => True) (invoke code entry []) := by
+  rw [linked,module,init_run,execution]
+  constructor
+  · split
+    · exact .request fun _ _ => .result
+    · exact .trap
+  · exact finishes _ _ _ _ _ _
+
+def source (name : String) (args : List CheckedBytes.Input) : SoroM Nat := do
+  match ← CheckedGuard.invoke host program name args with
+  | none => pure 2
+  | some n => pure (WasmExpr.pack n.toNat)
+
+theorem registration (c : Laws h addr empty typed) (a : Soro.Address) :
+    (do enter "__constructor" [.text "Address" a]
+        playTracked h classify (invoke code ctor [addr a]) .initial) =
+      source "__constructor" [.address a] := by
+  rw [linked,init_ok c,source,GuardSource.constructor table]
+  simp only [entry___constructor,enter,bind_assoc,pure_bind]
+
+theorem update (c : Laws h addr empty typed) :
+    (do enter "increment" []
+        playTracked h classify (invoke code entry []) .initial) =
+      source "increment" [] := by
+  rw [linked,increment_ok c,source,GuardSource.increment table]
+  simp only [entry_increment,enter,bind_assoc,pure_bind]
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``terminates do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax}"
+end GuardArtifact

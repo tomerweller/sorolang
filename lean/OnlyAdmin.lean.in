@@ -1,0 +1,194 @@
+namespace OnlyAdmin
+open Soro @MODEL@ CheckedAdmin AdminFrames AdminImage
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+def setter : CheckedSetter.Entry := @SET@
+def renunciation : CheckedRenounce.Entry := @RENOUNCE@
+def transferEntry : CheckedTransfer.Entry := @TRANSFER@
+def entry : Caller → CheckedAdmin.Prefix
+  | .setRole => setter.gate
+  | .transfer => transferEntry.gate
+  | .renounce => renunciation.gate
+theorem table (c : Caller) : entry c = expected c := by cases c <;> decide +kernel
+
+def image (c : Caller) := decode c AdminView.wasm AdminView.metadata
+theorem accepted (c : Caller) : (image c).any (accepts c) = true := by
+  cases c <;> decide +kernel
+theorem sameHelper (c : Caller) :
+    (image c).map Image.index = (image .renounce).map Image.index := by
+  cases c <;> decide +kernel
+
+-- TransferView connects these caller requests to both private frames.
+theorem transferImage : TransferImage.verified AdminView.wasm AdminView.metadata = true :=
+  by decide +kernel
+
+theorem transferTTL (i : AdminImage.Image) (dec : image .transfer = some i)
+    (x : TransferImage.Extra) (extra : TransferImage.info AdminView.wasm AdminView.metadata i = some x)
+    (deadline now : WasmExpr.U) :
+    TransferFrames.runPair x.subtract (WasmExpr.pack deadline.val) (WasmExpr.pack now.val) =
+      TransferFrames.reply (WasmExpr.encoded (WasmExpr.arith .sub deadline now)) :=
+  TransferImage.subtraction transferImage dec extra deadline now
+
+theorem transferCaller (l : WasmDecode.Locals) (a : Nat) :
+    ∃ i x, image .transfer = some i ∧
+      TransferImage.info AdminView.wasm AdminView.metadata i = some x ∧
+      rest .transfer i l 28 a = TransferFrames.requests x.cancel.marker x.nominate.marker
+        x.topic x.deadline a (l 0) (l 1) ∧ RankFrames.Ends (rest .transfer i l 28 a) := by
+  have ok := accepted .transfer
+  cases dec : image .transfer with
+  | none => simp [dec] at ok
+  | some i =>
+    obtain ⟨x,extra,run⟩ := TransferImage.resolve transferImage dec
+    refine ⟨i,x,rfl,extra,run l a,?_⟩
+    rw [run]
+    exact TransferFrames.done _ _ _ _ _ _ _
+
+def source : CheckedAdmin.Source SoroM where
+  toSource := AdminView.source
+  missing code := if code = errorCode .err_AdminNotSet then
+    throw (.contract .err_AdminNotSet) else throw .decode
+  authorize a := do authorize a false (← get).scope
+  malformed := throw .decode
+
+theorem agrees (c : Caller) : eval source (entry c).helper = f_ₘroles_only_admin := by
+  have e : (entry c).helper = reviewed := by rw [table]; cases c <;> rfl
+  rw [e]
+  simp [eval,reviewed,source,AdminView.source,f_ₘroles_only_admin,errorCode]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> rfl
+
+inductive Input where
+  | setRole (role adminRole : String)
+  | transfer (newAdmin : Address) (deadline : WasmExpr.U)
+  | renounce
+
+def caller : Input → Caller
+  | .setRole .. => .setRole
+  | .transfer .. => .transfer
+  | .renounce => .renounce
+
+def scope : Input → List Val
+  | .setRole r a => [.text "Symbol" r,.text "Symbol" a]
+  | .transfer a n => [.text "Address" a,.number "u32" n.val]
+  | .renounce => []
+
+def enter (x : Input) : SoroM Unit := modify fun s => {s with
+  entry := (expected (caller x)).name, scope := scope x, pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+
+def args (sym addr : String → Nat) (x : Input) : WasmDecode.Locals :=
+  CheckedRole.localArgs (match x with
+    | .setRole r a => [sym r,sym a]
+    | .transfer a n => [addr a,WasmExpr.pack n.val]
+    | .renounce => [])
+
+theorem tagged (sym addr : String → Nat) (hs : ∀ r, IndexedFrames.symbol (sym r))
+    (ha : ∀ a, addr a &&& 255 = 77) (x : Input) : valid (caller x) (args sym addr x) := by
+  cases x with
+  | setRole r a => exact ⟨hs r,hs a⟩
+  | transfer a n =>
+    exact ⟨ha a,show WasmExpr.pack n.val % 2^32 = 4 by unfold WasmExpr.pack; omega⟩
+  | renounce => trivial
+
+-- The candidate source continuations are checked against the generated
+-- entry functions below. No correctness of their lowering is assumed here.
+def setRest (v_role v_admin_role : String) (_v_current : Address) : SoroM Unit := do
+@SET_REST@
+set_option linter.unusedVariables false in
+def transferRest (v_new_admin : Address) (v_live_until_ledger : Int) (v_old : Address) : SoroM Unit := do
+@TRANSFER_REST@
+def renounceRest (v_old : Address) : SoroM Unit := do
+@RENOUNCE_REST@
+def suffix : Input → Address → SoroM Unit
+  | .setRole r a => setRest r a
+  | .transfer a n => transferRest a n.val
+  | .renounce => renounceRest
+
+def model : Input → SoroM Unit
+  | .setRole r a => entry_set_role_admin r a
+  | .transfer a n => entry_transfer_admin_role a n.val
+  | .renounce => entry_renounce_admin
+
+theorem sourceCall (x : Input) :
+    (do enter x; suffix x (← eval source (entry (caller x)).helper)) = model x := by
+  rw [agrees]
+  cases x with
+  | setRole _ _ => rfl
+  | renounce => rfl
+  | transfer a n =>
+    have range : inRange 32 false n.val = true := by simp [inRange]; omega
+    simp only [model,entry_transfer_admin_role,range,Bool.not_true,Bool.false_eq_true,↓reduceIte]
+    rfl
+
+theorem finishes (c : Caller) (l : WasmDecode.Locals) (ok : valid c l) (f : Nat) :
+    ∃ i, image c = some i ∧ RankFrames.Ends (helperTrace i) ∧
+      callerTrace c i l f = .request marker [] (rest c i l f) := by
+  have h := accepted c
+  cases dec : image c with
+  | none => simp [dec] at h
+  | some i =>
+    rw [dec,Option.any_some] at h
+    exact ⟨i,rfl,AdminImage.finishes c i h l ok f⟩
+
+def execute (x : Input) (h : Host SoroM) (sym addr : String → Nat) (f : Nat)
+    (resume : WasmExecution.Trace → SoroM Nat) : SoroM Nat := do
+  enter x
+  let some i := image (caller x) | return ← h.invalid
+  invoke h i resume (callerTrace (caller x) i (args sym addr x) f)
+
+theorem through (x : Input) (h : Host SoroM) (sym addr : String → Nat)
+    (hs : ∀ r, IndexedFrames.symbol (sym r)) (laws : Laws source h addr)
+    (f : Nat) (resume : WasmExecution.Trace → SoroM Nat) :
+    ∃ i, image (caller x) = some i ∧ execute x h sym addr f resume =
+      (do enter x
+          let a ← eval source (entry (caller x)).helper
+          resume (rest (caller x) i (args sym addr x) f (addr a))) := by
+  have ok := accepted (caller x)
+  cases dec : image (caller x) with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    refine ⟨i,rfl,?_⟩
+    simp only [execute,dec,throughCall _ _ (table _) i ok _ (tagged sym addr hs laws.tag x)
+      source h addr laws (by intros; rfl) f resume]
+
+def authorizeEntry (x : Input) : SoroM Address := do
+  enter x
+  eval source (entry (caller x)).helper
+
+theorem failedBind (action : SoroM Address) (pre post : State) (e : Failure)
+    (bad : (ExceptT.run action).run pre = (.error e,post)) (next : Address → SoroM α) :
+    (ExceptT.run (action >>= next)).run pre = (.error e,post) := by
+  rw [ExceptT.run_bind,StateT.run_bind,bad]
+  rfl
+
+-- Any failed read or authorization preserves the entire attempted state,
+-- independently of the suffix interpreter or the remaining fuel.
+theorem rejected (x : Input) (h : Host SoroM) (sym addr : String → Nat)
+    (hs : ∀ r, IndexedFrames.symbol (sym r)) (laws : Laws source h addr)
+    (f : Nat) (resume : WasmExecution.Trace → SoroM Nat) (pre post : State) (e : Failure)
+    (bad : (ExceptT.run (authorizeEntry x)).run pre = (.error e,post)) :
+    (ExceptT.run (execute x h sym addr f resume)).run pre = (.error e,post) ∧
+    (ExceptT.run (model x)).run pre = (.error e,post) := by
+  obtain ⟨i,_,eq⟩ := through x h sym addr hs laws f resume
+  rw [eq,← sourceCall]
+  have target := failedBind _ _ _ _ bad fun a =>
+    resume (rest (caller x) i (args sym addr x) f (addr a))
+  have logical := failedBind _ _ _ _ bad (suffix x)
+  simp only [authorizeEntry,bind_assoc] at target logical
+  exact ⟨target,logical⟩
+
+-- A composition rule, with the exact remaining caller code as an obligation.
+theorem composeSuffix (x : Input) (h : Host SoroM) (sym addr : String → Nat)
+    (hs : ∀ r, IndexedFrames.symbol (sym r)) (laws : Laws source h addr)
+    (f : Nat) (resume : WasmExecution.Trace → SoroM Nat)
+    (tail : ∀ i, image (caller x) = some i → ∀ a,
+      resume (rest (caller x) i (args sym addr x) f (addr a)) =
+        (do suffix x a; pure 2)) :
+    execute x h sym addr f resume = (do model x; pure 2) := by
+  obtain ⟨i,dec,eq⟩ := through x h sym addr hs laws f resume
+  rw [eq,← sourceCall]
+  simp only [tail i dec,bind_assoc]
+end OnlyAdmin

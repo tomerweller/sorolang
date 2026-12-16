@@ -1,0 +1,41 @@
+namespace PolicyView
+open Soro @MODEL@ ListedRead WasmExecution
+open ListedView (image verified enter source)
+set_option synthInstance.maxSize 512
+def entry : CheckedRemoval.Function := @POLICY@
+theorem table : entry = wrapper := by decide +kernel
+def start (a t : Address) := enter "is_authorized" [.text "Address" a,.text "Address" t]
+def action (a t : Address) : SoroM Bool := do
+  start a t
+  if entry = wrapper then ListedView.body a else throw .decode
+theorem agrees (a t : Address) : action a t = entry_is_authorized a t := by
+  simp [action,start,enter,table,ListedView.local_eq,entry_is_authorized,f_is_authorized]
+theorem finishes (x y : Nat) (tag : x &&& 255 = 77) (hy : y &&& 255 = 77) :
+    ∃ i, image = some i ∧ CheckedRole.Valid i.helper ∧ RankFrames.Ends (frame i i.outer [x,y]) ∧
+      RankFrames.Ends (frame i i.main [x]) ∧ RankFrames.Ends (frame i i.aux [x]) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have r := sound ok tag
+    refine ⟨i,rfl,r.valid,?_,ends r⟩
+    rw [r.outer y hy]
+    exact .request fun _ _ => .result
+def run (h : CheckedRole.Host SoroM) (mem : WasmKeyMemory.Memory) (a t : Address) (x y : Nat) :
+    SoroM Nat := do
+  start a t
+  match image with
+  | none => h.invalid
+  | some i => play (caller i h) (frame i i.outer [x,y]) (.probe,mem)
+theorem composed (h : CheckedRole.Host SoroM) (mem : WasmKeyMemory.Memory) (a t : Address)
+    (x y vec : Nat) (c : Laws (source a) h x vec) (hy : y &&& 255 = 77) :
+    run h mem a t x y = (do return (← entry_is_authorized a t).toNat) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,forwarded c (sound ok c.tag) mem y hy,← agrees,action,table,
+      ListedView.body,ListedView.table,↓reduceIte,bind_assoc]
+end PolicyView

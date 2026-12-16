@@ -1,0 +1,57 @@
+namespace @VIEW@
+open Soro @MODEL@ SupplyHook SupplyActions WasmExecution
+open AdminView (wasm metadata)
+open SupplyRead (Amount)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+def entry : Entry := @SUPPLY_HOOK@
+theorem table : entry = reviewed @CREATE@ := by decide +kernel
+def image := decode @CREATE@ wasm metadata
+theorem verified : image.any (accepts @CREATE@) = true := by decide +kernel
+def action (r : R_AccountSnapshot) (x : Amount) (a : Address) : SoroM Unit := do
+  start @CREATE@ r x a
+  if entry = reviewed @CREATE@ then eval (source a) @CREATE@ x else throw .decode
+theorem agrees (r : R_AccountSnapshot) (x : Amount) (a : Address) (pre : State)
+    (bounds : Bounds @CREATE@ r x a pre) :
+    (ExceptT.run (action r x a)).run pre =
+      (ExceptT.run (entry_@FN@ r x.val a)).run pre := by
+  have valid : inRange 128 true x.val = true := decide_eq_true x.property
+  simp only [action,table,↓reduceIte]
+  rw [same _ _ _ _ _ bounds]
+  simp [body,gate,auth,rest,start,entry_@FN@,f_@FN@,valid@EXTRA@]
+theorem finishes (r w t : Nat) (map : r &&& 255 = 76) (num : EmptyHook.tagged w)
+    (token : t &&& 255 = 77) :
+    ∃ i, image = some i ∧ RankFrames.Ends (trace i r w t) ∧
+      ∀ n, RankFrames.Ends (helper i.widenBody n) ∧ RankFrames.Ends (helper i.narrowBody n) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨eq,up,down⟩ := sound ok r w t map num token
+    refine ⟨i,rfl,eq.symm ▸ ends _ _ _,fun n => ?_⟩
+    rw [up,down]
+    exact helpersEnd n
+def run (d : Hosts) (h : Host SoroM) (r : R_AccountSnapshot) (x : Amount)
+    (a : Address) (v w t : Nat) : SoroM Nat := do
+  start @CREATE@ r x a
+  match image with
+  | none => h.invalid
+  | some i => play (machine h i (nested d)) (trace i v w t) ()
+theorem composed (d : Hosts) (h : Host SoroM) (o : Numbers) (addr : Address → Nat)
+    (r : R_AccountSnapshot) (x : Amount) (a : Address) (pre : State) (v : Nat)
+    (map : v &&& 255 = 76) (bounds : Bounds @CREATE@ r x a pre) (c : Imports d h o addr a) :
+    (ExceptT.run (run d h r x a v (o.num x.val) (addr a))).run pre =
+      (ExceptT.run (do entry_@FN@ r x.val a; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨_,_,ctlLaw⟩ := c.controller
+    obtain ⟨eq,up,down⟩ := sound ok _ _ _ map (c.numeric.rep x).tag ctlLaw.tag
+    have runEq : run d h r x a v (o.num x.val) (addr a) = (do action r x a; pure (2 : Nat)) := by
+      simp only [run,dec,eq,agreement (laws c i up down) _ x,action,table,↓reduceIte,bind_assoc]
+    rw [runEq,ExceptT.run_bind,StateT.run_bind,agrees r x a pre bounds]
+    rfl
+end @VIEW@

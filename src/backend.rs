@@ -9,7 +9,7 @@ mod constant;
 mod data;
 mod fixed;
 mod integers;
-mod spec;
+pub(crate) mod spec;
 pub use constant::constant_contract;
 
 enum Op {

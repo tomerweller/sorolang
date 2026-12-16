@@ -1,0 +1,113 @@
+namespace @VIEW@
+open Soro @MODEL@ ListedWrite WasmExecution
+open AdminView (wasm metadata)
+open RevokeView (After Fits rankRead rank_eq calls Readers)
+set_option maxHeartbeats 15000000
+set_option maxRecDepth 65536
+set_option synthInstance.maxSize 512
+def entry : Entry := @CHANGE@
+def gateIndex := entry.gate.1
+def changeIndex := entry.effect.1
+theorem table : entry = reviewed @ADD@ gateIndex changeIndex := by decide +kernel
+theorem error : errorCode .err_UnauthorizedRole = 2000 := rfl
+def image := decode @ADD@ gateIndex changeIndex wasm metadata
+theorem verified : image.any (accepts @ADD@) = true := by decide +kernel
+
+def enter (a x : Address) := ListedView.enter "@FN@" [.text "Address" a,.text "Address" x]
+def source (a x : Address) : Source SoroM where
+  rank := RevokeView.source.rank x "manager"
+  auth := RevokeView.source.auth x
+  deny := throw (.contract .err_UnauthorizedRole)
+  present := (ListedView.source a).present
+  change := do
+    storageWrite (.mk 1 "Allowed" [.text "Address" a]) (if @ADD@ then some Val.unit else none)
+    modify fun s => {s with s_listed := fun k =>
+      if k == a then (if @ADD@ then some () else none) else s.s_listed k}
+  emit := modifyLog [.text "Symbol" (topic @ADD@),.text "Address" a] (.dict [])
+def action (a x : Address) : SoroM Unit := do
+  enter a x
+  if entry = reviewed @ADD@ gateIndex changeIndex then eval (source a x) @ADD@ else throw .decode
+def Bounds (a x : Address) (pre : State) :=
+  After (enter a x) pre fun _ t => After (rankRead x "manager") t fun v _ => Fits v
+theorem tail (a x : Address) :
+    (do let hit ← (source a x).present
+        if hit != @ADD@ then (source a x).change; (source a x).emit) =
+    (do let hit ← (source a x).present
+        chooseM (if @ADD@ then !hit else hit) (f_@EFFECT@ a) (pure ())) := by
+  apply congrArg (Bind.bind _)
+  funext b
+  cases b <;> simp [source,chooseM,f_@EFFECT@,topic]
+theorem agrees (a x : Address) (pre : State) (bounds : Bounds a x pre) :
+    (ExceptT.run (action a x)).run pre = (ExceptT.run (entry_@FN@ a x)).run pre := by
+  simp only [action,table,↓reduceIte,entry_@FN@]
+  apply RenounceView.bindEq
+  intro u t ht
+  have read : (source a x).rank =
+      rankRead x "manager" >>= CheckedRank.checked RankView.badRank := rfl
+  rw [eval,tail,ListedWrite.authorize,read,f_@FN@,f_authorize,← rank_eq]
+  simp only [bind_assoc]
+  apply RenounceView.bindEq
+  intro v s hv
+  cases v with
+  | none => rfl
+  | some n =>
+    rw [CheckedRank.typed _ _ (bounds u t ht _ s hv n rfl)]
+    simp [source,RevokeView.source,ListedView.source]
+
+def nestedSource : CheckedRank.Source SoroM :=
+  {RankView.source with enter := fun _ _ => pure ()}
+theorem nested (d : Readers) (o : CheckedRank.Objects) (a x : Address)
+    (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank) :
+    (calls d).rank (o.addr x) ManagerUpgrade.role =
+      (do return CheckedRank.encode (← (source a x).rank)) := by
+  have eq := RankImage.composed RankView.entry RankView.table wasm metadata RankView.image
+    nestedSource d.rank o x "manager" RankView.badRank law (fun _ => 0)
+  rw [symbol] at eq
+  simp only [nestedSource,pure_bind] at eq
+  have read : (source a x).rank =
+      rankRead x "manager" >>= CheckedRank.checked RankView.badRank := rfl
+  rw [read,bind_assoc]
+  exact eq
+
+def run (h : RemovalRuntime.Host SoroM) (d : Readers) (a x : Address) (w z : Nat) : SoroM Nat := do
+  enter a x
+  match image with
+  | none => h.invalid
+  | some i =>
+    play (RemovalRuntime.layer h (outer i h (calls d))) (RemovalImage.frame i.shared i.main 30 [w,z]) .ready
+theorem composed (h : RemovalRuntime.Host SoroM) (d : Readers) (o : CheckedRank.Objects)
+    (a x : Address) (pre : State) (w : Nat) (obj : Objects) (bounds : Bounds a x pre)
+    (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank)
+    (imports : ∀ i, image = some i → Laws (source a x) h (calls d) obj @ADD@ w (o.addr x) i.ptr) :
+    (ExceptT.run (run h d a x w (o.addr x))).run pre =
+    (ExceptT.run (do entry_@FN@ a x; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have c := imports i dec
+    have eq := agreement c (sound ok c.tag law.address.1) (nested d o a x symbol law) (fun _ _ => rfl)
+    have ag := agrees a x pre bounds
+    simp only [action,table,↓reduceIte] at ag
+    simp only [run,dec,eq]
+    rw [← bind_assoc,ExceptT.run_bind,StateT.run_bind,ag]
+    rfl
+theorem finishes (a x : Nat) (ha : a &&& 255 = 77) (hx : x &&& 255 = 77) :
+    ∃ i, image = some i ∧ CheckedRole.Valid i.shared.pair ∧
+      (RankFrames.Ends (RemovalImage.frame i.shared i.main 30 [a,x]) ∧
+       RankFrames.Ends (RemovalImage.frame i.shared i.guardBody 22 [x]) ∧
+       RankFrames.Ends (RemovalImage.frame i.shared i.change 22 [a])) ∧
+      ∃ j, RankImage.decode wasm metadata = some j ∧ CheckedRank.Valid j.links.build j.helper ∧
+        RankFrames.Ends (RankImage.trace j x ManagerUpgrade.role) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have r := sound ok ha hx
+    exact ⟨i,rfl,r.valid,ends r,RankView.finishes x ManagerUpgrade.role hx
+      (by unfold IndexedFrames.symbol; decide +kernel)⟩
+end @VIEW@

@@ -1,0 +1,105 @@
+open Soro Soro_@CONTRACT@ WasmEnumRecord
+namespace EnumRecordCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmExpr.Bytes := @BYTES@
+def schema : Schema := ⟨"@KEY@","@FIELD@","@STATUS@","@ACTIVE@","@INACTIVE@","@TOPIC@",
+  (@FUNCTIONS@),(@PARAMS@),[@ERRORS@]⟩
+def plan : Plan := ⟨@PLAN@⟩
+def decoded := WasmEnumRecord.read schema wasm
+theorem recovered : decoded = some plan := by decide +kernel
+
+def location (p : Plan) (i : Int) : Location := ⟨p.durability,schema.key,[.number "u32" i]⟩
+
+def decode (v : Val) : Option R_@RECORD@ := do
+  let fields ← v.fields
+  let raw ← List.lookup schema.field fields
+  let tag ← List.lookup schema.status fields
+  let n ← (match raw with
+    | .number "u32" x => if inRange 32 false x then some x else none
+    | _ => none)
+  let status ← (match tag.elements with
+    | some [.text "Symbol" "@ACTIVE@"] => some R_@ENUM@.c_@ACTIVE@
+    | some [.text "Symbol" "@INACTIVE@"] => some R_@ENUM@.c_@INACTIVE@
+    | _ => none)
+  return R_@RECORD@.mk n status
+
+def failure (n : Nat) : Failure :=
+  if n == errorCode .err_@EMPTY@ then .contract .err_@EMPTY@
+  else if n == errorCode .err_@MISSING@ then .contract .err_@MISSING@ else .decode
+
+def enter (name : String) (args : List Val) : SoroM Unit :=
+  modify fun st => {st with
+    entry := name,scope := args,pending := [],
+    active := if st.ancestors.isEmpty then [] else st.active}
+
+def save (i x : Int) : SoroM Unit := do
+  let some p := decoded | throw .decode
+  if !(inRange 32 false i) then throw .decode
+  if !(inRange 32 false x) then throw .decode
+  enter "@SAVE@" [.number "u32" i,.number "u32" x]
+  if !decide (x > (p.minimum : Int)) then throw (failure p.rejected)
+  let data := Val.dict [(.text "Symbol" schema.field,.number "u32" x),
+    (.text "Symbol" schema.status,.vector [.text "Symbol" schema.active])]
+  storageWrite (location p i) (some data)
+  modify fun st => {st with
+    s_@CELL@ := fun k => if k == i then some (R_@RECORD@.mk x .c_@ACTIVE@) else st.s_@CELL@ k}
+  renew (location p i) p.threshold p.renewal
+  modifyLog [.text "Symbol" schema.topic,.number "u32" i] (.number "u32" x)
+  pure ()
+
+def amount (i : Int) : SoroM Int := do
+  let some p := decoded | throw .decode
+  if !(inRange 32 false i) then throw .decode
+  enter "@GET@" [.number "u32" i]
+  let raw ← storageRead (location p i) (fun st => st.s_@CELL@ i) false (some decode)
+  let v ← readM raw (throw (failure p.missing))
+  let n ← (match v.f_@STATUS@ with
+    | .c_@ACTIVE@ => pure v.f_@FIELD@
+    | .c_@INACTIVE@ => pure (p.fallback : Int) : SoroM Int)
+  pure n
+
+def remove (i : Int) : SoroM Unit := do
+  let some p := decoded | throw .decode
+  if !(inRange 32 false i) then throw .decode
+  enter "@DEL@" [.number "u32" i]
+  storageWrite (location p i) none
+  modify fun st => {st with s_@CELL@ := fun k => if k == i then none else st.s_@CELL@ k}
+  pure ()
+
+def Agrees (a b : SoroM α) : Prop :=
+  ∀ st, step a st = step b st ∧ SoroM.attempted a st = SoroM.attempted b st ∧
+    ∀ e, b.run st = .error e → step a st = (.error e,st)
+
+theorem agrees {a b : SoroM α} (h : a = b) : Agrees a b := by
+  subst a
+  intro st
+  refine ⟨rfl,rfl,?_⟩
+  intro e run
+  rw [step,run]
+
+theorem transfer :
+    decoded = some plan ∧
+    (∀ i x, Agrees (entry_@SAVE@ i x) (save i x)) ∧
+    (∀ i, Agrees (entry_@GET@ i) (amount i)) ∧
+    ∀ i, Agrees (entry_@DEL@ i) (remove i) := by
+  refine ⟨recovered,?_,?_,?_⟩
+  · intro i x
+    apply agrees
+    rw [save,recovered]
+    rfl
+  · intro i
+    apply agrees
+    simp only [amount,recovered,entry_@GET@,f_@GET@,bind_pure]
+    <;> rfl
+  · intro i
+    apply agrees
+    rw [remove,recovered]
+    rfl
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end EnumRecordCertificate

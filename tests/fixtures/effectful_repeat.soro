@@ -1,0 +1,16 @@
+contract FoldStore {
+    instance last: u32 key 'last'
+
+    pub fn sum(n: u32, start: u32) -> u32 {
+        return repeat(n, start, accumulate)
+    }
+
+    fn accumulate(acc: u32, i: u32) -> u32 {
+        write last = acc
+        return acc + i
+    }
+
+    pub view fn add(a: u32, b: u32) -> u32 {
+        return a + b
+    }
+}

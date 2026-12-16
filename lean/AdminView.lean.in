@@ -1,0 +1,40 @@
+namespace AdminView
+open Soro @MODEL@ CheckedView WasmExecution
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+def wasm : WasmDecode.Bytes := @WASM@
+def metadata : WasmDecode.Bytes := @METADATA@
+theorem interfaceBound : (ExportSlice.directory metadata wasm).any
+    (fun d => d.matchesInterface @ARITIES@ @PUBLIC@) = true := by decide +kernel
+def entry : Entry := @ENTRY@
+def name := "get_admin".toUTF8.toList
+def key := WasmExpr.shortSymbol "Admin"
+def leaf := ExportSlice.read name metadata wasm
+def links := (leaf.map resolve).getD ⟨0,0,0,0⟩
+
+theorem table : entry = reviewed "get_admin" "$roles_chief" "Admin" 2 := by decide +kernel
+theorem image : leaf.any (matchesLeaf links key 2) = true := by decide +kernel
+
+def source : Source SoroM Address where
+  enter name := modify fun s => {s with
+    entry := name, scope := [], pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+  read cls k := storageRead (Location.mk cls k []) (fun s => s.s_ₘroles_chief) false
+    (some (fun raw => match raw with | .text "Address" a => some a | _ => none))
+  invalid := throw .decode
+
+theorem agrees : eval source entry = entry_get_admin := by
+  rw [table]
+  simp [eval,reviewed,source,entry_get_admin,f_get_admin]
+
+theorem finishes : Terminates (fun _ _ _ => True) (ExportSlice.execute wasm name metadata []) := by
+  rw [decoded wasm name metadata links key 2 image]
+  exact CheckedView.finishes _ _
+
+theorem composed (h : Runtime SoroM (Option Address)) (addr : Address → Nat)
+    (laws : Laws source h addr 2 "Admin") :
+    (do source.enter "get_admin"; play h (ExportSlice.execute wasm name metadata []) none) =
+      (do let hit ← eval source entry; pure ((hit.map addr).getD 2)) :=
+  CheckedView.composed entry "get_admin" "$roles_chief" "Admin" 2 table wasm metadata links
+    image source h addr laws
+end AdminView

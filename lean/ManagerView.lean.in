@@ -1,0 +1,104 @@
+namespace ManagerView
+open Soro @MODEL@ ManagerUpgrade
+open AdminView (wasm metadata)
+open RevokeView (After Fits rankRead rank_eq calls Readers)
+set_option maxHeartbeats 15000000
+set_option maxRecDepth 65536
+
+def entry : Entry := @UPGRADE@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (decode wasm metadata).any accepts = true := by decide +kernel
+theorem error : errorCode .err_UnauthorizedRole = 2000 := rfl
+
+def enter (hash : Bytes) (a : Address) : SoroM Unit :=
+  modify fun s => {s with
+    entry := "upgrade", scope := [.bytes "Bytes" hash,.text "Address" a],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def source (hash : Bytes) (a : Address) : Source SoroM where
+  rank := RevokeView.source.rank a "manager"
+  deny := throw (.contract .err_UnauthorizedRole)
+  auth := RevokeView.source.auth a
+  install := upgradeCode hash
+
+def action (hash : Bytes) (a : Address) : SoroM Unit := do
+  enter hash a
+  if entry = reviewed then eval (source hash a) else throw .decode
+def Bounds (hash : Bytes) (a : Address) (pre : State) :=
+  After (enter hash a) pre fun _ t => After (rankRead a "manager") t fun v _ => Fits v
+
+theorem agrees (hash : Bytes) (a : Address) (pre : State)
+    (valid : hash.length = 32) (bounds : Bounds hash a pre) :
+    (ExceptT.run (action hash a)).run pre =
+    (ExceptT.run (entry_upgrade hash a)).run pre := by
+  simp only [action,table,↓reduceIte,entry_upgrade,valid,bne_self_eq_false,Bool.false_eq_true]
+  apply RenounceView.bindEq
+  intro u t ht
+  have read : (source hash a).rank =
+      rankRead a "manager" >>= CheckedRank.checked RankView.badRank := rfl
+  rw [eval,read,bind_assoc,f_upgrade,← rank_eq]
+  apply RenounceView.bindEq
+  intro v s hv
+  cases v with
+  | none => rfl
+  | some n =>
+    rw [CheckedRank.typed _ _ (bounds u t ht _ s hv n rfl)]
+    simp [source,RevokeView.source]
+
+def nestedSource : CheckedRank.Source SoroM :=
+  {RankView.source with enter := fun _ _ => pure ()}
+
+theorem nested (d : Readers) (o : CheckedRank.Objects) (hash : Bytes) (a : Address)
+    (symbol : o.sym "manager" = role)
+    (law : CheckedRank.Laws nestedSource d.rank o a "manager" RankView.badRank) :
+    (calls d).rank (o.addr a) role = (do return CheckedRank.encode (← (source hash a).rank)) := by
+  have eq := RankImage.composed RankView.entry RankView.table wasm metadata RankView.image
+    nestedSource d.rank o a "manager" RankView.badRank law (fun _ => 0)
+  rw [symbol] at eq
+  simp only [nestedSource,pure_bind] at eq
+  have read : (source hash a).rank =
+      rankRead a "manager" >>= CheckedRank.checked RankView.badRank := rfl
+  rw [read,bind_assoc]
+  exact eq
+
+def run (h : RemovalRuntime.Host SoroM) (d : Readers) (hash : Bytes) (a : Address)
+    (word account : Nat) : SoroM Nat := do
+  enter hash a
+  match decode wasm metadata with
+  | some i => execute i h (calls d) word account
+  | none => h.invalid
+
+theorem composed (h : RemovalRuntime.Host SoroM) (d : Readers) (o : CheckedRank.Objects)
+    (hash : Bytes) (a : Address) (pre : State) (word : Nat)
+    (valid : hash.length = 32) (bounds : Bounds hash a pre)
+    (symbol : o.sym "manager" = role)
+    (law : CheckedRank.Laws nestedSource d.rank o a "manager" RankView.badRank)
+    (imports : Laws h (source hash a) word (o.addr a)) :
+    (ExceptT.run (run h d hash a word (o.addr a))).run pre =
+    (ExceptT.run (do entry_upgrade hash a; pure (2 : Nat))).run pre := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have eq := agreement ok h (calls d) (source hash a) word (o.addr a) law.address.1 imports
+      (nested d o hash a symbol law) (fun _ _ => rfl)
+    have ag := agrees hash a pre valid bounds
+    simp only [action,table,↓reduceIte] at ag
+    simp only [run,dec,eq]
+    rw [← bind_assoc,ExceptT.run_bind,StateT.run_bind,ag]
+    rfl
+
+theorem finishes (hash a : Nat) (ha : a &&& 255 = 77) :
+    ∃ i, decode wasm metadata = some i ∧
+      RankFrames.Ends (RemovalImage.frame i.shared i.main 33 [hash,a]) ∧
+      ∃ j, RankImage.decode wasm metadata = some j ∧ CheckedRank.Valid j.links.build j.helper ∧
+        RankFrames.Ends (RankImage.trace j a role) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    refine ⟨i,rfl,?_,RankView.finishes a role ha (by unfold IndexedFrames.symbol; decide +kernel)⟩
+    rw [runs ok hash a ha]
+    exact ends _ _
+end ManagerView

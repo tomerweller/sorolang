@@ -1,0 +1,52 @@
+namespace SetterView
+open Soro @MODEL@ CheckedSetter
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+theorem table : OnlyAdmin.setter = reviewed := by decide +kernel
+theorem image : SetterImage.verified wasm metadata = true := by decide +kernel
+theorem fields (old a : String) : (R_AdminChange.mk old a).toVal =
+    Val.dict [(.text "Symbol" "new_admin_role",.text "Symbol" a),
+              (.text "Symbol" "previous_admin_role",.text "Symbol" old)] := rfl
+
+def source : Source SoroM where
+  read cls k r := storageRead (Location.mk cls k [.text "Symbol" r])
+    (fun s => s.s_ₘroles_managers r) false
+    (some (fun raw => match raw with | .text "Symbol" x => some x | _ => none))
+  put cls k r a := do
+    storageWrite (Location.mk cls k [.text "Symbol" r]) (some (.text "Symbol" a))
+    modify fun s => {s with
+      s_ₘroles_managers := fun i => if i == r then some a else s.s_ₘroles_managers i}
+  log t r old a := modifyLog [.text "Symbol" t,.text "Symbol" r] (R_AdminChange.mk old a).toVal
+  invalid := throw .decode
+
+theorem agrees (r a admin : String) :
+    eval source OnlyAdmin.setter r a = OnlyAdmin.setRest r a admin := by
+  rw [table]
+  simp [eval,reviewed,AdminFrames.expected,source,OnlyAdmin.setRest]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> rfl
+
+theorem finishes (l : WasmDecode.Locals) (ok : AdminFrames.valid .setRole l) :
+    ∃ i, OnlyAdmin.image .setRole = some i ∧ RankFrames.Ends (AdminImage.helperTrace i) ∧
+      AdminImage.callerTrace .setRole i l 53 =
+        .request AdminFrames.marker [] (AdminImage.rest .setRole i l 53) ∧
+      ∀ admin, RankFrames.Ends (AdminImage.rest .setRole i l 53 admin) := by
+  obtain ⟨i,dec,helper,caller⟩ := OnlyAdmin.finishes .setRole l ok 53
+  obtain ⟨x,_,link,_,code⟩ := SetterImage.resolve image dec
+  refine ⟨i,dec,helper,caller,fun admin => ?_⟩
+  rw [SetterImage.tail_run i x link code]
+  exact SetterFrames.done _ _ _ _
+
+theorem composed (gate : CheckedAdmin.Host SoroM) (addr : String → Nat)
+    (auth : CheckedAdmin.Laws OnlyAdmin.source gate addr)
+    (h : Host SoroM) (o : Objects) (r a : String) (c : Laws source h o r a) :
+    OnlyAdmin.execute (.setRole r a) gate o.sym addr 53 (SetterImage.resume wasm metadata h) =
+      (do entry_set_role_admin r a; pure 2) := by
+  apply OnlyAdmin.composeSuffix (.setRole r a) gate o.sym addr c.tag auth
+  intro i dec admin
+  rw [OnlyAdmin.suffix,← agrees,table]
+  exact SetterImage.composed image dec c _ rfl rfl _
+end SetterView

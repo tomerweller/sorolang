@@ -1,0 +1,19 @@
+namespace ParityArtifact
+open Soro_Alloc ParityAgreement WasmExecution WasmParity
+open WasmExpr (pack U)
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedSource.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some image := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+
+theorem composed (x : U) (s : State) (fuel : Nat) :
+    SoroM.attempted (action program x) s = [] ∧
+    Matches (action program x) s (frame x s)
+      (enterExport code name [pack x.val] (fuel+67)) := by
+  rw [code,decoded]
+  exact transfer table x s fuel
+end ParityArtifact

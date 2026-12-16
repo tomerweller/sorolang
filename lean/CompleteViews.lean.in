@@ -1,0 +1,20 @@
+namespace CompleteViews
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+
+-- Check both directions even when the directory order differs from the
+-- proof dependency order. The checker also binds every index and arity.
+def covered : List WasmDecode.Bytes := [@NAMES@]
+theorem exhaustive : (ExportSlice.directory metadata wasm).any (fun d =>
+    let names := d.exports.map Prod.fst
+    names.length == covered.length && names.all covered.contains &&
+      covered.all names.contains) = true := by decide +kernel
+
+#eval show Lean.CoreM Unit from do
+  for claim in [``exhaustive, ``AdminView.interfaceBound, @CLAIMS@] do
+    let .thmInfo _ ← Lean.getConstInfo claim | throwError "not a theorem: {claim}"
+    for ax in ← Lean.collectAxioms claim do
+      unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+        throwError "unexpected axiom {ax} in {claim}"
+end CompleteViews

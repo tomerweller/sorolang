@@ -1,0 +1,95 @@
+namespace PeriodWriteView
+open Soro @MODEL@ PeriodWrite ManagerGateView WasmExecution
+open AdminView (wasm metadata)
+open RevokeView (calls Readers)
+open WasmExpr (U pack)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+set_option synthInstance.maxSize 512
+def entry : Entry := @PERIOD_WRITE@
+def g := entry.setter.auth.1
+theorem table : entry = reviewed g := by decide +kernel
+def image := decode g wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a : Address) (n : U) (x : Address) : SoroM Unit := modify fun s => {s with
+  entry := "set_lockup_period", scope := [.text "Address" a,.number "u32" n.val,.text "Address" x],
+  pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def source (a : Address) (n : U) (x : Address) : ListedWrite.Source SoroM := {manager x with
+  change := do
+    storageWrite (.mk 1 "LockupPeriod" [.text "Address" a]) (some (.number "u32" n.val))
+    modify fun s => {s with s_periods := fun k => if k == a then some n.val else s.s_periods k}
+  emit := modifyLog [.text "Symbol" "lockup_period_set",.text "Address" a]
+    (.dict [(.text "Symbol" "period",.number "u32" n.val)])}
+def action (a : Address) (n : U) (x : Address) : SoroM Unit := do
+  enter a n x
+  if entry = reviewed g then
+    ListedWrite.authorize (manager x)
+    (source a n x).change
+    (source a n x).emit
+  else throw .decode
+theorem agrees (a : Address) (n : U) (x : Address) (pre : State) (bounds : Bounds (enter a n x) x pre) :
+    (ExceptT.run (action a n x)).run pre = (ExceptT.run (entry_set_lockup_period a n.val x)).run pre := by
+  have fit : inRange 32 false n.val = true := by
+    have h : (0 : Int) ≤ n.val ∧ (n.val : Int) < 2^32 := by have := n.isLt; omega
+    exact decide_eq_true h
+  simp only [action,table,↓reduceIte]
+  rw [manager_eq _ _ _ bounds]
+  simp [enter,source,entry_set_lockup_period,f_set_lockup_period,fit,R_LockupPeriodSet.toVal]
+def run (h : RemovalRuntime.Host SoroM) (d : Readers)
+    (a : Address) (n : U) (x : Address) (u z : Nat) : SoroM Nat := do
+  enter a n x
+  match image with
+  | none => h.invalid
+  | some i =>
+    play (RemovalRuntime.layer h (PresetMark.outer i h (calls d)))
+      (RemovalImage.frame i.shared i.main 44 [u,pack n.val,z]) .ready
+theorem tag (n : U) : pack n.val % 2^32 = 4 := by unfold pack; omega
+theorem result_eq (a b : SoroM Unit) (pre : State)
+    (eq : (ExceptT.run a).run pre = (ExceptT.run b).run pre) :
+    (ExceptT.run (do a; pure (2 : Nat))).run pre =
+      (ExceptT.run (do b; pure (2 : Nat))).run pre := by
+  rw [ExceptT.run_bind,StateT.run_bind,ExceptT.run_bind,StateT.run_bind,eq]
+theorem action_eq (a : Address) (n : U) (x : Address) :
+    (do action a n x; pure (2 : Nat)) = (do
+      enter a n x
+      ListedWrite.authorize (source a n x)
+      (source a n x).change
+      (source a n x).emit
+      pure 2) := by
+  simp only [action,table,↓reduceIte,bind_assoc]
+  rfl
+theorem composed (h : RemovalRuntime.Host SoroM) (d : Readers) (o : CheckedRank.Objects)
+    (a : Address) (n : U) (x : Address) (pre : State)
+    (bounds : Bounds (enter a n x) x pre) (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank)
+    (obj : ListedWrite.Objects) (name emptyMap : Nat)
+    (imports : ∀ i, image = some i → Laws (source a n x) h (calls d) obj i name emptyMap
+      (o.addr a) (pack n.val) (o.addr x)) :
+    (ExceptT.run (run h d a n x (o.addr a) (o.addr x))).run pre =
+      (ExceptT.run (do entry_set_lockup_period a n.val x; pure (2 : Nat))).run pre := by
+  refine Eq.trans ?_ (result_eq _ _ _ (agrees a n x pre bounds))
+  rw [action_eq,run]
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have c := imports i dec
+    have eq := agreement c (sound ok c.token (tag n) law.address.1)
+      (nested d o x symbol law) (fun _ _ => rfl)
+    simp only [eq]
+theorem finishes (a x : Nat) (n : U) (ha : a &&& 255 = 77) (hx : x &&& 255 = 77) :
+    ∃ i, image = some i ∧ CheckedRole.Valid i.shared.pair ∧
+      (RankFrames.Ends (RemovalImage.frame i.shared i.main 44 [a,pack n.val,x]) ∧
+       RankFrames.Ends (RemovalImage.frame i.shared i.auth 22 [x])) ∧
+      ∃ r, RankImage.decode wasm metadata = some r ∧ CheckedRank.Valid r.links.build r.helper ∧
+        RankFrames.Ends (RankImage.trace r x ManagerUpgrade.role) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have proof := sound ok ha (tag n) hx
+    exact ⟨i,rfl,proof.valid,ends proof,RankView.finishes x ManagerUpgrade.role hx
+      (by unfold IndexedFrames.symbol; decide +kernel)⟩
+end PeriodWriteView

@@ -1,0 +1,160 @@
+namespace AssetInitView
+open Soro @MODEL@
+open AdminView (wasm metadata)
+open RemovalRuntime (Host Objects)
+open RevokeView (After Readers ReadLaws calls localized siblings)
+open ManagerSeeds (Words Laws Source eval seed Grants)
+open ManagerUpgrade (role)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+set_option synthInstance.maxSize 512
+def entry : AssetInit.Entry := @ASSET_INIT@
+def idx := entry.manager.index
+def first := entry.manager.account.1
+def second := entry.manager.seed.1
+theorem table : entry = AssetInit.reviewed idx first second := by decide +kernel
+theorem code : errorCode .err_AdminAlreadySet = 2006 ∧ errorCode .err_AdminNotSet = 2001 :=
+  ⟨rfl,rfl⟩
+def image := AssetInit.decode idx first second wasm metadata
+theorem verified : image.any AssetInit.accepts = true := by decide +kernel
+def enter (a m x : Address) : SoroM Unit := modify fun s => {s with
+  entry := "__constructor", scope := [.text "Address" a,.text "Address" m,.text "Address" x],
+  pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def save (a : Address) : SoroM Unit := do
+  storageWrite (.mk 2 "#Admin" []) (some (.text "Address" a))
+  modify fun s => {s with s_ₘroles_chief := some a}
+def install (x : Address) : SoroM Unit := do
+  storageWrite (.mk 2 "#Sac" []) (some (.text "Address" x))
+  modify fun s => {s with s_asset := some x}
+def source (o : Objects) (a m : Address) : Source SoroM where
+  present := RevokeView.source.present
+  reject := throw (.contract .err_AdminAlreadySet)
+  save := save a
+  read := RevokeView.source.admin
+  missing := throw (.contract .err_AdminNotSet)
+  grant := CheckedGrant.grant (localized o) (GrantView.localEffects o) m "manager"
+def action (o : Objects) (a m x : Address) : SoroM Unit := do
+  enter a m x
+  if entry = AssetInit.reviewed idx first second then
+    eval (source o a m)
+    install x
+  else throw .decode
+structure Bounds (o : Objects) (a m x : Address) (pre : State) : Prop where
+  account : o.account m = m
+  manager : o.role "manager" = "manager"
+  reached : After (enter a m x) pre fun _ t => After RevokeView.source.present t fun hit u =>
+    hit = false → After (save a) u fun _ v => After RevokeView.source.admin v fun result w =>
+      ∀ who, result = some who → o.account who = who ∧ GrantView.GrantBounds m "manager" w
+def seedRoles (a m : Address) : SoroM Unit := do
+  if ← RevokeView.source.present then throw (.contract .err_AdminAlreadySet) else
+    save a
+    let some who ← RevokeView.source.admin | throw (.contract .err_AdminNotSet)
+    f_ₘroles_grant m "manager" who
+theorem original (a m x : Address) :
+    (do enter a m x; seedRoles a m; install x) = entry___constructor a m x := by
+  have eq : seedRoles a m = f_ₘroles___constructor a [m] ["manager"] [] := by
+    simp [seedRoles,save,RevokeView.source,f_ₘroles___constructor,foldM,
+      f_ₘroles_seed_account,f_ₘroles_seed_role]
+    apply congrArg (Bind.bind _)
+    funext hit
+    cases hit <;> simp
+    apply congrArg (Bind.bind _)
+    funext _
+    apply congrArg (Bind.bind _)
+    funext _
+    apply congrArg (Bind.bind _)
+    funext v
+    cases v <;> rfl
+  simp [eq,entry___constructor,f___constructor,enter,install]
+theorem agrees (o : Objects) (a m x : Address) (pre : State) (ok : Bounds o a m x pre) :
+    (ExceptT.run (action o a m x)).run pre = (ExceptT.run (entry___constructor a m x)).run pre := by
+  rw [← original]
+  simp only [action,table,↓reduceIte]
+  apply RenounceView.bindEq
+  intro u t ht
+  have init : (ExceptT.run (eval (source o a m))).run t = (ExceptT.run (seedRoles a m)).run t := by
+    simp only [eval,seed,source,seedRoles]
+    apply RenounceView.bindEq
+    intro hit v hv
+    cases hit with
+    | true => rfl
+    | false =>
+      simp only [Bool.false_eq_true,↓reduceIte]
+      apply RenounceView.bindEq
+      intro b w hw
+      apply RenounceView.bindEq
+      intro value z hz
+      cases value with
+      | none => rfl
+      | some who =>
+        obtain ⟨rep,bounds⟩ := ok.reached u t ht false v hv rfl b w hw _ z hz who rfl
+        dsimp only
+        rw [GrantView.localGrant o m "manager" who ok.account ok.manager rep]
+        exact GrantView.grant_eq m "manager" who z bounds
+  rw [ExceptT.run_bind,StateT.run_bind,init]
+  rfl
+def run (h r gh : Host SoroM) (d : Readers) (w : Words) (a m x : Address) (z : Nat) : SoroM Nat := do
+  enter a m x
+  match image with
+  | none => h.invalid
+  | some i => AssetInit.execute i h r (GrantRuntime.outer i.shared gh (calls d) (throw .arithmetic)) w z
+theorem composed (h r gh : Host SoroM) (d : Readers) (o : Objects) (w : Words)
+    (a m x : Address) (pre : State) (ok : Bounds o a m x pre)
+    (admin : w.admin = o.addr a) (manager : w.manager = o.addr m) (sym : o.sym "manager" = role)
+    (laws : Laws (source o a m) h r w o.addr)
+    (k : Nat) (tag : o.addr x &&& 255 = 77) (store : AssetInit.Save h w (o.addr x) k (install x))
+    (imports : ∀ i, image = some i →
+      GrantRuntime.Laws (localized o) (GrantView.localEffects o) gh (calls d) o i.shared)
+    (reads : ReadLaws d o) :
+    (ExceptT.run (run h r gh d {w with admin := o.addr a, manager := o.addr m} a m x (o.addr x))).run pre =
+      (ExceptT.run (do entry___constructor a m x; pure (2 : Nat))).run pre := by
+  rw [← admin,← manager]
+  have accepted := verified
+  cases dec : image with
+  | none => simp [dec] at accepted
+  | some i =>
+    rw [dec,Option.any_some] at accepted
+    have inner := (AssetInit.sound accepted laws.admin laws.manager tag).1
+    have stop : GrantRuntime.Stops (localized o) (GrantView.localEffects o) := by
+      constructor
+      · intro n _ k t
+        simp only [localized,RevokeView.source]
+        repeat' first | split | rfl
+      · intro k t; rfl
+      · intro k t; rfl
+    have g : Grants (source o a m)
+        (GrantRuntime.outer i.shared gh (calls d) (throw .arithmetic)) w o.addr := by
+      intro who
+      rw [manager,← sym]
+      exact GrantRuntime.granted (imports i dec) (GrantImage.sound inner.grant)
+        (siblings d o reads) stop m "manager" who ok.manager
+    have eq := AssetInit.agreement accepted laws g (fun _ _ => ⟨rfl,rfl⟩) tag store
+    have same : run h r gh d w a m x (o.addr x) = (do action o a m x; pure (2 : Nat)) := by
+      simp only [run,dec,eq,action,table,↓reduceIte,bind_assoc]
+    rw [same,ExceptT.run_bind,StateT.run_bind,agrees o a m x pre ok]
+    rfl
+theorem finishes (w : Words) (x : Nat) (ha : w.admin &&& 255 = 77) (hm : w.manager &&& 255 = 77)
+    (hx : x &&& 255 = 77) :
+    ∃ i, image = some i ∧ (RankFrames.Ends (AssetInit.main i w x) ∧ ManagerSeeds.InnerFinished i w) ∧
+      GrantImage.Runs i.shared ∧
+      ∀ c, RankFrames.Ends (RemovalImage.frame i.shared.shared i.shared.grantBody 14 [w.manager,role,c]) ∧
+        RankFrames.Ends (RemovalImage.frame i.shared.shared i.shared.appendBody
+          (GrantAppend.fuel i.shared.shared.p) [w.manager,role,c]) ∧
+        RankFrames.Ends (RemovalImage.frame i.shared.shared i.shared.groupBody 20 [role]) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have proof := GrantImage.sound (AssetInit.sound ok ha hm hx).1.grant
+    refine ⟨i,rfl,AssetInit.ends ok ha hm hx,proof,?_⟩
+    intro c
+    rw [proof.grant,proof.append,proof.group]
+    refine ⟨?_,GrantAppend.done _ _ _ _ _ _,GrantFrames.group_done _ _⟩
+    unfold GrantFrames.grantTrace
+    apply WasmExecution.Terminates.request
+    intro _ _
+    split
+    · exact .request fun _ _ => .result
+    · exact .result
+end AssetInitView

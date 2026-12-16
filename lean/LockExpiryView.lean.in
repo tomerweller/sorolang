@@ -1,0 +1,82 @@
+namespace LockExpiryView
+open Soro @MODEL@ LockExpiry WasmExecution
+open AdminView (wasm metadata)
+open WasmExpr (pack U)
+open SupplyRead (Amount)
+open LockFoldView (Item value)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+def entry : Entry := @EXPIRY@
+def j := entry.callback.1
+theorem table : entry = reviewed j := by decide +kernel
+def image := decode j wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def step (n : Amount) (x : Item) (idx : Nat) : SoroM Amount := do
+  if x.val.f_release_ledger ≤ (← get).sequence then LockFoldView.add n x idx else pure n
+theorem agrees (n : Amount) (x : Item) (idx : Nat) :
+    (do return (← step n x idx).val) = f_expired n.val x.val idx := by
+  have sum := LockSumView.agrees n (value x) x.val idx rfl
+  simp only [LockSumView.action,LockSumView.table,↓reduceIte] at sum
+  simp only [step,f_expired,bind_assoc]
+  apply congrArg (Bind.bind _)
+  funext s
+  by_cases expired : x.val.f_release_ledger ≤ s.sequence
+  · simpa [expired,chooseM,LockFoldView.add] using sum
+  · simp [expired,chooseM]
+def machine (h : SupplyHook.Host SoroM) := LockFoldView.machine h
+def run (h : SupplyHook.Host SoroM) (n w idx : Nat) : SoroM Nat :=
+  match image with
+  | none => h.invalid
+  | some b => play (machine h) (trace b n w idx) ()
+structure Laws (h : SupplyHook.Host SoroM) (o : SupplyHook.Numbers) (x : Item) (w key : Nat) : Prop where
+  release : 0 ≤ x.val.f_release_ledger ∧ x.val.f_release_ledger < 2^32
+  symbol : h.call CountFrames.fromBytes [pack 127,pack 14] () = pure (key,())
+  field : h.call LockSum.field [w,key] () = pure (pack x.val.f_release_ledger.toNat,())
+  now : h.call RenounceFrames.ledger [] () = (do return (((← get).sequence * 2^32 + 4).toNat,()))
+  sum : LockSum.Laws LockSumView.source h o w (value x)
+theorem finishes (n w idx : Nat) :
+    ∃ b, image = some b ∧ RankFrames.Ends (trace b n w idx) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some b =>
+    rw [dec,Option.any_some] at ok
+    refine ⟨b,rfl,?_⟩
+    rw [sound ok,requests]
+    refine .request fun _ _ => .request fun _ _ => ?_
+    split
+    · refine .request fun _ _ => ?_
+      split
+      · exact .request fun _ _ => .result
+      · exact .result
+    · exact .trap
+theorem composed (h : SupplyHook.Host SoroM) (o : SupplyHook.Numbers) (n : Amount)
+    (x : Item) (w key : Nat) (idx : U) (c : Laws h o x w key) :
+    run h (o.num n.val) w (pack idx.val) = (do return o.num (← step n x idx.val).val) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some b =>
+    rw [dec,Option.any_some] at ok
+    have sym : (machine h).call CountFrames.fromBytes [pack 127,pack 14] () = pure (key,()) := c.symbol
+    have fld : (machine h).call LockSum.field [w,key] () = pure (pack x.val.f_release_ledger.toNat,()) := c.field
+    have now : (machine h).call RenounceFrames.ledger [] () =
+        (do return (((← get).sequence * 2^32 + 4).toNat,())) := c.now
+    have tag : pack x.val.f_release_ledger.toNat % 2^32 = 4 := by unfold pack; omega
+    simp only [run,dec,sound ok,requests,play,sym,fld,pure_bind,tag,↓reduceIte,choose,now,step,bind_assoc]
+    apply congrArg (Bind.bind _)
+    funext s
+    have le : pack x.val.f_release_ledger.toNat ≤ (s.sequence * 2^32 + 4).toNat ↔
+        x.val.f_release_ledger ≤ s.sequence := by
+      have range := c.release
+      unfold pack
+      omega
+    by_cases done : x.val.f_release_ledger ≤ s.sequence
+    · simp only [done,le.mpr done,↓reduceIte,play]
+      change (do let (z,_) ← (do return (← LockSumView.run h (o.num n.val) w (pack idx.val),()))
+                 pure z) = _
+      rw [LockSumView.composed h o n (value x) x.val w idx rfl c.sum,
+        ← LockSumView.agrees n (value x) x.val _ rfl]
+      simp only [LockSumView.action,LockSumView.table,↓reduceIte,LockFoldView.add,bind_assoc,pure_bind]
+    · simp only [le,done,↓reduceIte,play,pure_bind]
+end LockExpiryView

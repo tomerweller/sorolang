@@ -1,0 +1,100 @@
+namespace IdPresetView
+open Soro @MODEL@ IdPreset ManagerGateView WasmExecution
+open AdminView (wasm metadata)
+open RevokeView (calls Readers)
+open PresetView (nestedRead read_eq)
+open MaxWriteView (bad)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+set_option synthInstance.maxSize 512
+def entry : SupplyPreset.Entry := @ID_PRESET@
+def g := entry.main.auth.1
+def u := entry.helper.1
+theorem table : entry = reviewed g u := by decide +kernel
+theorem code : errorCode .err_PresetAlreadyCompleted = 395 := rfl
+def image := decode g u wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a b : Address) (n : Int) (x : Address) : SoroM Unit := modify fun s => {s with
+  entry := "preset_id_balance", scope := [.text "Address" a,.text "Address" b,.number "i128" n,.text "Address" x],
+  pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def completed : SoroM Unit := throw (.contract .err_PresetAlreadyCompleted)
+def source (a b : Address) (n : Int) (x : Address) : ListedWrite.Source SoroM := {manager x with
+  change := do
+    storageWrite (.mk 1 "IdBalance" [.text "Address" a,.text "Address" b]) (some (.number "i128" n))
+    modify fun s => {s with s_holdings := fun k j => if k == a && j == b then some n else s.s_holdings k j}
+  emit := modifyLog [.text "Symbol" "id_balance_preset",.text "Address" a,.text "Address" b]
+    (.dict [(.text "Symbol" "balance",.number "i128" n)])}
+def update (a b : Address) (n : Int) (x : Address) :=
+  SupplyPreset.applyChange (source a b n x) bad completed (PresetView.body a) n
+theorem local_eq (a b : Address) (n : Int) (x : Address) :
+    update a b n x = f_preset a b n := by
+  rw [update,SupplyPreset.applyChange,PresetView.local_eq]
+  by_cases pos : n ≥ 0 <;>
+    simp [source,f_preset,pos,bad,completed,R_IdBalancePreset.toVal]
+def action (a b : Address) (n : Int) (x : Address) : SoroM Unit := do
+  enter a b n x
+  if entry = reviewed g u then
+    ListedWrite.authorize (manager x)
+    update a b n x
+  else throw .decode
+theorem agrees (a b : Address) (n : Int) (x : Address) (pre : State)
+    (valid : inRange 128 true n = true) (bounds : Bounds (enter a b n x) x pre) :
+    (ExceptT.run (action a b n x)).run pre = (ExceptT.run (entry_preset_id_balance a b n x)).run pre := by
+  simp only [action,table,↓reduceIte]
+  rw [manager_eq _ _ _ bounds,local_eq]
+  simp [enter,entry_preset_id_balance,f_preset_id_balance,valid]
+def run (h : RemovalRuntime.Host SoroM) (d : Readers) (reader : CheckedRole.Host SoroM)
+    (a b : Address) (n : Int) (x : Address) (v y w z : Nat) : SoroM Nat := do
+  enter a b n x
+  match image with
+  | none => h.invalid
+  | some i =>
+    play (RemovalRuntime.layer h (outer i h (calls d) (nestedRead reader)))
+      (RemovalImage.frame i.setter.shared i.setter.main 39 [v,y,w,z]) .ready
+theorem composed (h : RemovalRuntime.Host SoroM) (d : Readers) (o : CheckedRank.Objects)
+    (a b : Address) (n : Int) (x : Address) (pre : State) (valid : inRange 128 true n = true)
+    (bounds : Bounds (enter a b n x) x pre) (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank)
+    (reader : CheckedRole.Host SoroM) (key vec : Nat)
+    (readLaw : PresetRead.Laws (PresetView.source a) reader (o.addr a) key vec)
+    (obj : ListedWrite.Objects) (mid emptyMap w : Nat)
+    (gate : SupplyWrite.GateLaws (source a b n x) bad h n (o.addr a) w (o.addr x))
+    (already : h.call MemberFrames.fail [MemberFrames.errorWord 395] .ready =
+      (do completed; pure (2,.ready)))
+    (imports : ∀ i, image = some i → Effect (source a b n x).change
+      (source a b n x).emit h (calls d) i obj mid emptyMap (o.addr a) (o.addr b) w) :
+    (ExceptT.run (run h d reader a b n x (o.addr a) (o.addr b) w (o.addr x))).run pre =
+      (ExceptT.run (do entry_preset_id_balance a b n x; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have eq := agreement (links ok) gate (imports i dec) law.address.1
+      (read_eq reader a _ _ _ readLaw) already (nested d o x symbol law)
+      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    have same : run h d reader a b n x (o.addr a) (o.addr b) w (o.addr x) =
+        (do action a b n x; pure (2 : Nat)) := by
+      simp only [run,dec,eq,action,table,↓reduceIte,bind_assoc]
+      rfl
+    rw [same,ExceptT.run_bind,StateT.run_bind,agrees a b n x pre valid bounds]
+    rfl
+theorem finishes (a b w x : Nat) (ha : a &&& 255 = 77) (hb : b &&& 255 = 77)
+    (hw : EmptyHook.tagged w) (hx : x &&& 255 = 77) :
+    ∃ i, image = some i ∧ Links i ∧
+      (RankFrames.Ends (RemovalImage.frame i.setter.shared i.setter.main 39 [a,b,w,x]) ∧
+       RankFrames.Ends (RemovalImage.frame i.setter.shared i.setter.auth 22 [x]) ∧
+       RankFrames.Ends (RemovalImage.frame i.setter.shared i.helper 43 [a,b,w])) ∧
+      (∃ j, PresetRead.decode wasm metadata = some j ∧
+        CheckedCount.KeyReady 15 PresetRead.text j.helper j.ptr (CountImage.initial j) ∧
+        RankFrames.Ends (PresetRead.trace j a)) ∧
+      ∃ r, RankImage.decode wasm metadata = some r ∧ CheckedRank.Valid r.links.build r.helper ∧
+        RankFrames.Ends (RankImage.trace r x ManagerUpgrade.role) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨i,rfl,links ok,IdPreset.finishes (links ok) a b w x ha hb hw hx,PresetView.finishes a ha,
+      RankView.finishes x ManagerUpgrade.role hx (by unfold IndexedFrames.symbol; decide +kernel)⟩
+end IdPresetView

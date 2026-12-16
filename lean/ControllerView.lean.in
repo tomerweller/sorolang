@@ -1,0 +1,59 @@
+namespace ControllerView
+open Soro @MODEL@ RenewRequired
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : Entry := @CONTROLLER@
+def slot := "@SLOT@"
+theorem table : entry = reviewed slot := by decide +kernel
+theorem code : errorCode .err_ComplianceNotSet = 398 := rfl
+theorem image : (decode wasm metadata).any accepts = true := by decide +kernel
+def enter (a : Address) : SoroM Unit := modify fun s => {s with
+  entry := "get_compliance_address", scope := [.text "Address" a], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def source (a : Address) : Source SoroM where
+  get := storageRead (Location.mk 1 "Compliance" [.text "Address" a])
+    (fun s => s.s_@FIELD@ a) false
+    (some fun raw => match raw with | .text "Address" x => some x | _ => none)
+  reject := throw (.contract .err_ComplianceNotSet)
+  extend := @MODEL@.renew (Location.mk 1 "Compliance" [.text "Address" a]) 501120 518400
+def action (a : Address) : SoroM Address := do
+  enter a
+  if entry = reviewed slot then eval (source a) else throw .decode
+theorem agrees (a : Address) : action a = entry_get_compliance_address a := by
+  simp [action,enter,table,eval,source,entry_get_compliance_address,f_get_compliance_address]
+  apply congrArg (Bind.bind _)
+  funext _
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> rfl
+theorem finishes (a : Nat) (ha : a &&& 255 = 77) :
+    ∃ i, decode wasm metadata = some i ∧
+      CheckedCount.KeyReady 10 text i.helper i.ptr (CountImage.initial i) ∧
+      RankFrames.Ends (trace i a) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok a ha
+    exact ⟨i,rfl,ready,eq.symm ▸ ends _ _⟩
+def run (h : CheckedRole.Host SoroM) (a : Address) (w : Nat) : SoroM Nat := do
+  enter a
+  match decode wasm metadata with
+  | none => h.invalid
+  | some i =>
+    WasmExecution.play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
+      (trace i w) (.probe,CountImage.initial i)
+theorem composed (h : CheckedRole.Host SoroM) (a : Address) (w name vec : Nat)
+    (addr : Address → Nat) (c : Laws (source a) h w name vec addr) :
+    run h a w = (do return addr (← entry_get_compliance_address a)) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok w c.tag
+    simp only [run,dec,eq,agreement c (fun _ _ => rfl) ready,← agrees,
+      action,table,↓reduceIte,bind_assoc]
+end ControllerView

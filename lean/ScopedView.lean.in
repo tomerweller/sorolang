@@ -1,0 +1,57 @@
+namespace ScopedView
+open Soro @MODEL@ ScopedRead
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : ListedRead.Entry := @SCOPED@
+def index := entry.index
+theorem table : entry = reviewed index := by decide +kernel
+def image := decode index wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def source (a b : Address) : ListedRead.Source SoroM where
+  present := do
+    let hit ← storageRead (.mk 1 "AllowedUser" [.text "Address" a,.text "Address" b])
+      (fun s => (s.s_allowed a b).map fun _ => ()) true (some fun _ => some ())
+    return hit.isSome
+  renew := @MODEL@.renew (.mk 1 "AllowedUser" [.text "Address" a,.text "Address" b]) 501120 518400
+def enter (name : String) (scope : List Val) : SoroM Unit := modify fun s => {s with
+  entry := name, scope := scope, pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def body (a b : Address) : SoroM Bool :=
+  if entry = reviewed index then ListedRead.eval (source a b) else throw .decode
+theorem local_eq (a b : Address) : body a b = f_is_user_allowed a b := by
+  simp [body,table,ListedRead.eval,source,f_is_user_allowed,f_renew]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> rfl
+def action (a b : Address) : SoroM Bool := do
+  enter "is_user_allowed" [.text "Address" a,.text "Address" b]
+  body a b
+theorem agrees (a b : Address) : action a b = entry_is_user_allowed a b := by
+  rw [action,local_eq]
+  rfl
+theorem finishes (a b : Nat) (ha : a &&& 255 = 77) (hb : b &&& 255 = 77) :
+    ∃ i, image = some i ∧ RankFrames.Ends (RemovalImage.frame i.shared i.main 30 [a,b]) ∧
+      RankFrames.Ends (RemovalImage.frame i.shared i.aux 16 [a,b]) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨i,rfl,ends (sound ok ha hb)⟩
+def run (h : RemovalRuntime.Host SoroM) (a b : Address) (x y : Nat) : SoroM Nat := do
+  enter "is_user_allowed" [.text "Address" a,.text "Address" b]
+  match image with
+  | none => h.invalid
+  | some i => reader i h x y
+theorem composed (h : RemovalRuntime.Host SoroM) (a b : Address) (x y : Nat) (o : Objects)
+    (laws : ∀ i, image = some i → Laws (source a b) h o i.ptr x y) :
+    run h a b x y = (do return (← entry_is_user_allowed a b).toNat) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have c := laws i dec
+    simp only [run,dec,agreement c (sound ok c.tokenTag c.userTag),← agrees,action,body,table,
+      ↓reduceIte,bind_assoc]
+end ScopedView

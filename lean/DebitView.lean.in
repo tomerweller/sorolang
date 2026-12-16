@@ -1,0 +1,98 @@
+namespace DebitView
+open Soro @MODEL@ BalanceMath WasmExecution
+open AdminView (wasm metadata)
+open SupplyRead (Amount validate)
+open SupplyHook (Numbers)
+open RevokeView (After)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+def image := debitImage BalanceRegistryView.destroyed.effect.1 wasm metadata
+theorem verified : image.any validDebit = true := by decide +kernel
+def reject (n : Nat) : SoroM Unit := throw (.contract (match n with
+  | 391 => .err_MathOverflow
+  | 392 => .err_MathUnderflow
+  | _ => .err_MaxBalanceExceeded))
+def source (a b : Address) : Source SoroM where
+  read := IdBalanceView.body a b >>= validate (throw .decode)
+  save := fun x => (IdPresetView.source a b x.val a).change
+  overflow := throw .arithmetic
+  fail := reject
+def Bounds (a b : Address) (pre : State) :=
+  After (f_get_id_balance a b) pre fun n _ => SignedLimbs.fits n
+theorem agrees (a b : Address) (x : Amount) (pre : State) (bound : Bounds a b pre) :
+    (ExceptT.run (withdraw (source a b) x)).run pre =
+    (ExceptT.run (f_debit a b x.val)).run pre := by
+  simp only [withdraw,source,IdBalanceView.local_eq,bind_assoc,f_debit]
+  apply RenounceView.bindEq
+  intro n u eq
+  have fits : -(2^127) ≤ n ∧ n < 2^127 := bound n u eq
+  rw [validate,dite_eq_left fits,pure_bind]
+  by_cases le : x.val ≤ n
+  · simp only [le,↓reduceIte,decide_true,Bool.not_true,Bool.false_eq_true]
+    by_cases h : -(2^127) ≤ n-x.val ∧ n-x.val < 2^127
+    · have good : inRange 128 true (n-x.val) = true := decide_eq_true h
+      rw [validate,dite_eq_left h,pure_bind]
+      simp [checked,good,IdPresetView.source]
+    · have bad : inRange 128 true (n-x.val) = false := decide_eq_false h
+      rw [validate,dite_eq_right h]
+      simp [checked,bad]
+  · simp [le,reject]
+structure Runtime where
+  h : SupplyHook.Host SoroM
+  reader : SupplyRead.Host SoroM
+  limit : SupplyRead.Host SoroM
+  key : List Nat → SoroM Nat
+  memory : WasmKeyMemory.Memory
+def readLimit (d : Runtime) (v : Nat) : SoroM Nat :=
+  match SupplyRead.decode "get_max_balance" wasm metadata with
+  | none => d.limit.invalid
+  | some i => play (CheckedRole.dispatch IndexedFrames.pair d.limit i.helper)
+      (SupplyRead.trace i v) (.probe,CountImage.initial i)
+def nested (d : Runtime) : Nested SoroM :=
+  ⟨fun a b => IdBalanceView.read d.reader a b d.memory,readLimit d,d.key,d.memory⟩
+def run (d : Runtime) (a b w : Nat) : SoroM Nat :=
+  match image with
+  | none => d.h.invalid
+  | some i => play (machine d.h i.math (nested d)) (debit i a b w) ()
+structure Imports (d : Runtime) (o : Numbers) (a b : Address) (v y k : Nat) : Prop where
+  numeric : SupplyHook.Numeric d.h o (throw .arithmetic)
+  reader : IdBalance.Laws (IdBalanceView.source a b) d.reader v y k o.num (throw .decode)
+  key : d.key [IdBalance.key,v,y] = pure k
+  save : ∀ n : Amount, d.h.call SetterFrames.write [k,o.num n.val,1] () =
+    (do (source a b).save n; pure (2,()))
+  fail : ∀ n, n ∈ [391,392,393] →
+    d.h.call MemberFrames.fail [MemberFrames.errorWord n] () = (do reject n; pure (2,()))
+theorem laws {d : Runtime} {o : Numbers} {a b : Address} {v y k : Nat} (c : Imports d o a b v y k) :
+    Laws d.h (nested d) (source a b) o v y k := by
+  refine ⟨c.numeric,c.reader.token.2,c.reader.identity.2,c.key,?_,c.save,c.fail,fun _ _ _ _ => rfl⟩
+  simp only [nested,IdBalanceView.nested d.reader a b v y k o.num c.reader,source,
+    SupplyRead.result,bind_assoc]
+theorem composed (d : Runtime) (o : Numbers) (a b : Address) (v y k : Nat)
+    (c : Imports d o a b v y k) (x : Amount) (pre : State) (bound : Bounds a b pre) :
+    (ExceptT.run (run d v y (o.num x.val))).run pre =
+      (ExceptT.run (do f_debit a b x.val; pure (2 : Nat))).run pre := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,debit_eq ok (laws c)]
+    rw [ExceptT.run_bind,StateT.run_bind,agrees a b x pre bound]
+    rfl
+theorem finishes (v y w : Nat) (hv : v &&& 255 = 77) (hy : y &&& 255 = 77) :
+    ∃ i, image = some i ∧ RankFrames.Ends (debit i v y w) ∧
+      WasmKeyMemory.check i.math.key.imports 3 i.math.key.body = some i.math.key.ptr ∧
+      (∀ n, RankFrames.Ends (helper i.math.up n) ∧ RankFrames.Ends (helper i.math.down n)) ∧
+      ∃ j, IdBalanceView.image = some j ∧ IdBalance.Ready j.helper ∧
+        RankFrames.Ends (IdBalance.trace j v y) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨key,up,down⟩ := helpers (i := i.math) (Bool.and_eq_true _ _ |>.mp ok).1
+    refine ⟨i,rfl,debit_ends ok v y w,key,?_,IdBalanceView.finishes v y hv hy⟩
+    intro n
+    rw [up,down]
+    exact SupplyHook.helpersEnd n
+end DebitView

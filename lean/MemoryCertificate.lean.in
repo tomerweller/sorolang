@@ -1,0 +1,52 @@
+open Soro Soro_@CONTRACT@ WasmMemory
+namespace MemoryCertificate
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+def wasm : WasmExpr.Bytes := @BYTES@
+def name : WasmExpr.Bytes := @EXPORT@
+def metadata := WasmExpr.entryMetadata name [(@PARAM@,@PARAM_TYPE@)] @RESULT_TYPE@
+def logging : Bool := @LOGGING@
+def literal : Soro.Bytes := @LITERAL@
+def image := if logging then diagnostic literal else stringPair literal
+
+def invoke (x : @TYPE@) : SoroM @RESULT@ := do
+  modify fun s => {s with
+    entry := "@FUNCTION@", scope := [@SCOPE@], pending := [],
+    active := if s.ancestors.isEmpty then [] else s.active}
+  let some (@VALUE@,@LOGS@) := WasmMemory.execute image logging (@ARG@) | throw .decode
+  @RETURN@
+
+theorem evaluated (x : @TYPE@) :
+    WasmMemory.execute image logging (@ARG@) = some (@EXPECTED@) := by rfl
+
+theorem agrees (x : @TYPE@) : entry_@FUNCTION@ x = invoke x := by
+  have text : (String.toUTF8 @TEXT@).toList = literal := by decide +kernel
+  simp only [invoke,evaluated,entry_@FUNCTION@,f_@FUNCTION@,text]
+  <;> rfl
+
+theorem transfer :
+    WasmMemory.read name metadata wasm = some image ∧
+    (∀ l, WasmDecode.block (image.code.take (tagGuard logging).length) [] l =
+      if accepts logging (l 0) then
+        .ok [] (if logging then WasmDecode.update l 1 (l 0 % 256) else l)
+      else .trap) ∧
+    ∀ (s : State) (x : @TYPE@),
+      step (entry_@FUNCTION@ x) s = step (invoke x) s ∧
+      SoroM.attempted (entry_@FUNCTION@ x) s = SoroM.attempted (invoke x) s ∧
+      (∀ reason, (invoke x).run s = .error reason →
+        step (entry_@FUNCTION@ x) s = (.error reason,s)) := by
+  refine ⟨by decide +kernel,?_,?_⟩
+  · rw [show image.code.take (tagGuard logging).length = tagGuard logging by decide +kernel]
+    exact guard_correct logging
+  intro s x
+  rw [agrees]
+  refine ⟨rfl,rfl,?_⟩
+  intro reason h
+  rw [step,h]
+
+#eval show Lean.CoreM Unit from do
+  for ax in ← Lean.collectAxioms ``transfer do
+    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
+      throwError "unexpected axiom {ax} in transfer"
+end MemoryCertificate

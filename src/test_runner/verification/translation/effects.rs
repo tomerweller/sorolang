@@ -1,6 +1,7 @@
 //! Witnesses for effectful entries. Only serialize typed
 //! operands here: the import table and all instruction bytes come from Lean.
 use super::{Contract, Expr, Func, Kind};
+use crate::ir::{Op, byte_length};
 use crate::syntax::{Stmt, valid_symbol};
 use std::fmt::Write;
 
@@ -9,6 +10,7 @@ fn small(s: &str) -> bool {
 }
 
 struct Entry<'a> {
+    words: std::collections::BTreeMap<String, usize>,
     contract: &'a Contract,
     f: &'a Func,
     locals: std::collections::BTreeMap<String, usize>,
@@ -40,7 +42,7 @@ impl Entry<'_> {
             return Some(".who".into());
         }
         if e.kind() == Kind::Value
-            && self.f.params.get(1).is_some_and(|p| e.op == p.0)
+            && self.f.params.iter().any(|p| e.op == p.0)
             && e.ty().as_str() == "Bytes32"
         {
             return Some(".hash".into());
@@ -65,18 +67,58 @@ impl Entry<'_> {
             return None;
         }
         Some(format!(
-            "(Cell.mk \"{}\" {} {})",
-            st.key,
+            "(Cell.mk \"{}\" {} {} {})",
+            st.key.trim_start_matches('#'),
             st.class,
-            !indices.is_empty()
+            !indices.is_empty(),
+            st.key.starts_with('#')
         ))
     }
 
     fn term(&self, e: &Expr, next: &mut usize) -> Option<String> {
+        // A byte expression is straight-line. Ledger reads, branches and
+        // private calls may feed it through an earlier saved binding.
+        fn shape(e: &Expr) -> (bool, bool) {
+            let Some(info) = &e.info else {
+                return (false, false);
+            };
+            let bytes = matches!(
+                info.kind,
+                Kind::Builtin(crate::ir::Op::ByteAt | crate::ir::Op::Len)
+            );
+            let straight = bytes || matches!(info.kind, Kind::Value | Kind::Checked);
+            e.args
+                .iter()
+                .map(shape)
+                .fold((bytes, straight), |(a, b), (c, d)| (a || c, b && d))
+        }
+        if self.f.params.first().is_some_and(|(_, ty)| ty == "Bytes") && shape(e) == (true, false) {
+            return None;
+        }
+        self.term_inner(e, next)
+    }
+
+    fn term_inner(&self, e: &Expr, next: &mut usize) -> Option<String> {
         if e.ty().as_str() != "u32" {
             return None;
         }
         match (e.kind(), e.args.as_slice()) {
+            (Kind::Builtin(op), [data, rest @ ..])
+                if data.kind() == Kind::Value
+                    && self
+                        .f
+                        .params
+                        .first()
+                        .is_some_and(|(name, ty)| ty == "Bytes" && *name == data.op) =>
+            {
+                match (op, rest) {
+                    (crate::ir::Op::Len, []) => Some(".byteLength".into()),
+                    (crate::ir::Op::ByteAt, [index]) => {
+                        Some(format!("(.byteAt {})", self.term_inner(index, next)?))
+                    }
+                    _ => None,
+                }
+            }
             (Kind::Value, []) => Some(format!("(.num {})", self.number(e)?)),
             (Kind::LocalCall, [arg]) => {
                 let (i, f) = self
@@ -93,6 +135,7 @@ impl Entry<'_> {
                     return None;
                 }
                 let mut reader = Entry {
+                    words: Default::default(),
                     contract: self.contract,
                     f,
                     locals: Default::default(),
@@ -139,8 +182,8 @@ impl Entry<'_> {
                 Some(format!("(.branch {cmp} {a} {b} {yes} {no})"))
             }
             (Kind::Checked, [a, b]) => {
-                let l = self.term(a, next)?;
-                let r = self.term(b, next)?;
+                let l = self.term_inner(a, next)?;
+                let r = self.term_inner(b, next)?;
                 let op = super::arithmetic(e)?;
                 *next += usize::from(!self.helpers.contains(&op));
                 Some(format!("(.bin {op} {l} {r})"))
@@ -179,6 +222,16 @@ impl Entry<'_> {
                     args.is_empty().then(|| ".auth".into())
                 }
             }
+            ("write", [v]) if self.principal(v) => {
+                Some(format!(".writeAddress {}", self.cell(name, &[])?))
+            }
+            ("write", [v]) if v.kind() == Kind::Value && v.ty().as_str() == "i32" => {
+                let bits = v.op.trim_end_matches("i32").parse::<i32>().ok()? as u32;
+                Some(format!(
+                    ".writeI32 {} ⟨{bits}, by decide⟩",
+                    self.cell(name, &[])?
+                ))
+            }
             ("write", [idx @ .., v]) => Some(format!(
                 ".write {} {}",
                 self.cell(name, idx)?,
@@ -208,6 +261,205 @@ impl Entry<'_> {
         }
     }
 
+    fn forward(&self) -> Option<(String, String, bool)> {
+        let [auth, invoke, tail @ ..] = self.f.body.as_slice() else {
+            return None;
+        };
+        let [owner] = auth.args.as_slice() else {
+            return None;
+        };
+        let [cell] = owner.args.as_slice() else {
+            return None;
+        };
+        let [call] = invoke.args.as_slice() else {
+            return None;
+        };
+        let [to, hash, operator] = call.args.as_slice() else {
+            return None;
+        };
+        if auth.op != "auth"
+            || auth.name == "scoped"
+            || owner.kind() != Kind::Require
+            || invoke.op != "do"
+            || call.kind() != Kind::Call
+            || self.contract.interfaces.get(&call.op)?.output != "void"
+            || self.f.output != "void"
+            || !self
+                .f
+                .params
+                .iter()
+                .take(3)
+                .map(|p| p.1.as_str())
+                .eq(["Address", "Address", "Bytes32"])
+            || [to, operator, hash]
+                .iter()
+                .zip(&self.f.params)
+                .any(|(e, p)| e.op != p.0)
+        {
+            return None;
+        }
+        let (interface, method) = call.op.split_once('.')?;
+        if !valid_symbol(interface) || !small(method) {
+            return None;
+        }
+        let k = self.cell(cell.op.trim_start_matches('#'), &cell.args)?;
+        let err = self.failure(&owner.op)?;
+        let migration = match tail {
+            [] if self.f.params.len() == 3 => "none".into(),
+            [bind, check] if self.f.params.len() == 4 && self.f.params[3].1 == "Vec<Val>" => {
+                let [dynamic] = bind.args.as_slice() else {
+                    return None;
+                };
+                let [target, symbol, data] = dynamic.args.as_slice() else {
+                    return None;
+                };
+                let [eq] = check.args.as_slice() else {
+                    return None;
+                };
+                let [result, unit] = eq.args.as_slice() else {
+                    return None;
+                };
+                let name = symbol.op.strip_prefix('\'')?.strip_suffix('\'')?;
+                if bind.op != "let"
+                    || dynamic.kind() != Kind::Builtin(Op::Invoke)
+                    || target.op != to.op
+                    || !small(name)
+                    || data.op != self.f.params[3].0
+                    || check.op != "check"
+                    || check.name != "trap"
+                    || eq.op != "=="
+                    || result.op != bind.name
+                    || unit.kind() != Kind::Builtin(Op::VoidVal)
+                {
+                    return None;
+                }
+                format!("(some \"{name}\")")
+            }
+            _ => return None,
+        };
+        let hook = call.op.replace('_', "ₘ").replace('.', "_");
+        let dispatch = format!(
+            r#"ordinary (← dispatch ("call:{interface}." ++ method)
+      [.text "Address" p.who,.bytes "Bytes" p.hash,.text "Address" p.operator]
+      (fun st => st.hooks.call_{hook} st.toHostState p.who p.hash p.operator))"#
+        );
+        Some((
+            format!(".forward {k} {err} \"{method}\" {migration}"),
+            dispatch,
+            !tail.is_empty(),
+        ))
+    }
+
+    fn key_write(&self) -> Option<String> {
+        let [(arg, ty)] = self.f.params.as_slice() else {
+            return None;
+        };
+        byte_length(ty)?;
+        let (write, checks) = self.f.body.split_last()?;
+        let [value] = write.args.as_slice() else {
+            return None;
+        };
+        if write.op != "write" || value.op != *arg || value.kind() != Kind::Value {
+            return None;
+        }
+        let fresh = match checks {
+            [] => false,
+            [check] if check.op == "check" && check.name == "trap" => {
+                let [not] = check.args.as_slice() else {
+                    return None;
+                };
+                let [present] = not.args.as_slice() else {
+                    return None;
+                };
+                let [target] = present.args.as_slice() else {
+                    return None;
+                };
+                if not.op != "!"
+                    || present.kind() != Kind::Builtin(Op::Present)
+                    || target.op.trim_start_matches('#') != write.name
+                {
+                    return None;
+                }
+                true
+            }
+            _ => return None,
+        };
+        Some(format!(
+            "(.storeBytes {} {fresh} .done)",
+            self.cell(&write.name, &[])?
+        ))
+    }
+
+    fn verification(&self) -> Option<(&'static str, String)> {
+        let [(payload, t), (signature, s), (_, v)] = self.f.params.as_slice() else {
+            return None;
+        };
+        let [stmt] = self.f.body.as_slice() else {
+            return None;
+        };
+        let [call] = stmt.args.as_slice() else {
+            return None;
+        };
+        if !matches!(stmt.op.as_str(), "do" | "discard")
+            || t != "Bytes32"
+            || v != "Vec<Val>"
+            || self.f.output != "void"
+        {
+            return None;
+        }
+        let [key, msg, sig, context @ ..] = call.args.as_slice() else {
+            return None;
+        };
+        let [target] = key.args.as_slice() else {
+            return None;
+        };
+        if key.kind() != Kind::Require
+            || key.op != "trap"
+            || msg.op != *payload
+            || sig.op != *signature
+        {
+            return None;
+        }
+        let scheme = match (call.kind(), s.as_str(), context) {
+            (Kind::Builtin(Op::VerifyEd25519), "Bytes64", []) => "ed25519",
+            (Kind::Builtin(Op::VerifyMlDsa65), "Bytes3309", [e])
+                if e.kind() == Kind::Builtin(Op::EmptyBytes) =>
+            {
+                "mlDsa65"
+            }
+            _ => return None,
+        };
+        Some((
+            scheme,
+            self.cell(target.op.trim_start_matches('#'), &target.args)?,
+        ))
+    }
+
+    fn negative_call(stmt: &Stmt) -> Option<&Expr> {
+        let [not] = stmt.args.as_slice() else {
+            return None;
+        };
+        let [call] = not.args.as_slice() else {
+            return None;
+        };
+        (stmt.op == "check" && not.op == "!" && call.kind() == Kind::Call).then_some(call)
+    }
+
+    fn slice(&self, e: &Expr) -> Option<(u32, u32)> {
+        let [input, lo, hi] = e.args.as_slice() else {
+            return None;
+        };
+        let (name, ty) = self.f.params.first()?;
+        if e.kind() != Kind::Builtin(Op::Slice)
+            || input.kind() != Kind::Value
+            || &input.op != name
+            || ty != "Bytes"
+        {
+            return None;
+        }
+        Some((lo.op.parse().ok()?, hi.op.parse().ok()?))
+    }
+
     fn flow(&mut self, body: &mut &[Stmt], next: &mut usize) -> Option<String> {
         let mut parts = vec![];
         let mut effects = vec![];
@@ -217,7 +469,54 @@ impl Entry<'_> {
                 break;
             }
             *body = rest;
-            if !matches!(s.op.as_str(), "let" | "$if" | "return") {
+            if let Some(call) = Self::negative_call(s) {
+                let [dest] = call.args.as_slice() else {
+                    return None;
+                };
+                let [cell] = dest.args.as_slice() else {
+                    return None;
+                };
+                if dest.kind() != Kind::Require || dest.op != "trap" {
+                    return None;
+                }
+                let (_, method) = call.op.split_once('.')?;
+                let k = self.cell(cell.op.trim_start_matches('#'), &cell.args)?;
+                if !effects.is_empty() {
+                    parts.push(format!(".actions [{}]", effects.join(", ")));
+                    effects.clear();
+                }
+                parts.push(format!(
+                    ".rejectChild {k} \"{method}\" {}",
+                    self.failure(&s.name)?
+                ));
+                *next += 3;
+                continue;
+            }
+            if s.op == "write" && self.contract.storage.get(&s.name)?.ty == "bool" {
+                let [v] = s.args.as_slice() else { return None };
+                if v.kind() != Kind::Value
+                    || !self
+                        .f
+                        .params
+                        .first()
+                        .is_some_and(|(n, t)| *n == v.op && t == "bool")
+                {
+                    return None;
+                }
+                if !effects.is_empty() {
+                    parts.push(format!(".actions [{}]", effects.join(", ")));
+                    effects.clear();
+                }
+                parts.push(format!(".boolWrite {}", self.cell(&s.name, &[])?));
+                continue;
+            }
+            let computed = s.op == "check"
+                && s.args
+                    .first()?
+                    .args
+                    .iter()
+                    .any(|e| self.number(e).is_none());
+            if !computed && !matches!(s.op.as_str(), "let" | "$if" | "return") {
                 effects.push(self.effect(s)?);
                 continue;
             }
@@ -227,6 +526,59 @@ impl Entry<'_> {
             }
             let [e] = s.args.as_slice() else { return None };
             match s.op.as_str() {
+                "check" => {
+                    let [a, b] = e.args.as_slice() else {
+                        return None;
+                    };
+                    let cmp = super::comparison(e)?;
+                    let err = self.failure(&s.name)?;
+                    let a = self.term(a, next)?;
+                    let b = self.term(b, next)?;
+                    parts.push(format!(".check {cmp} {err} {a} {b}"));
+                }
+                "let" if e.kind() == Kind::Builtin(Op::FromBe) => {
+                    let [slice] = e.args.as_slice() else {
+                        return None;
+                    };
+                    let (lo, hi) = self.slice(slice)?;
+                    parts.push(format!(".word {next} {lo} {hi}"));
+                    self.words.insert(s.name.clone(), *next);
+                    *next += 1;
+                }
+                "let" if e.kind() == Kind::Require && e.ty().as_str() == "Address" => {
+                    let [target] = e.args.as_slice() else {
+                        return None;
+                    };
+                    let (auth, rest) = body.split_first()?;
+                    let [who] = auth.args.as_slice() else {
+                        return None;
+                    };
+                    if auth.op != "auth"
+                        || auth.name == "scoped"
+                        || who.kind() != Kind::Value
+                        || who.op != s.name
+                    {
+                        return None;
+                    }
+                    let k = self.cell(target.op.trim_start_matches('#'), &target.args)?;
+                    *next += 3;
+                    *body = rest;
+                    let mut dest = "none".to_owned();
+                    if let Some((write, remaining)) = rest.split_first()
+                        && write.op == "write"
+                        && let [rhs] = write.args.as_slice()
+                        && rhs.kind() == Kind::Default
+                        && let [cell, fallback] = rhs.args.as_slice()
+                        && cell.op.trim_start_matches('#') == write.name
+                        && fallback.kind() == Kind::Value
+                        && fallback.op == s.name
+                    {
+                        dest = format!("(some {})", self.cell(&write.name, &cell.args)?);
+                        *next += 2;
+                        *body = remaining;
+                    }
+                    parts.push(format!(".authStored {k} {} {dest}", self.failure(&e.op)?));
+                }
                 "let" => {
                     let t = self.term(e, next)?;
                     parts.push(format!(".save {next} {t}"));
@@ -241,8 +593,10 @@ impl Entry<'_> {
                     let a = self.term(a, next)?;
                     let b = self.term(b, next)?;
                     let outer = self.locals.clone();
+                    let outer_words = self.words.clone();
                     let yes = self.flow(body, next)?;
                     self.locals.clone_from(&outer);
+                    self.words.clone_from(&outer_words);
                     let has_else = body.first()?.op == "$else";
                     let no = if has_else {
                         *body = &body[1..];
@@ -251,6 +605,7 @@ impl Entry<'_> {
                         ".done".into()
                     };
                     self.locals = outer;
+                    self.words = outer_words;
                     if body.first()?.op != "$end" {
                         return None;
                     }
@@ -279,6 +634,31 @@ impl Entry<'_> {
 
     fn exit(&self, ret: &Expr, child: &mut String) -> Option<String> {
         let (ret, mode) = match (ret.kind(), ret.args.as_slice()) {
+            (Kind::Builtin(Op::Concat), [head, tail]) if self.f.output == "Bytes" => {
+                let (lo, hi) = self.slice(head)?;
+                let [sum] = tail.args.as_slice() else {
+                    return None;
+                };
+                let [x, y] = sum.args.as_slice() else {
+                    return None;
+                };
+                if tail.kind() != Kind::Builtin(Op::ToBe)
+                    || sum.kind() != Kind::Builtin(Op::WrappingAdd)
+                    || x.kind() != Kind::Value
+                    || y.kind() != Kind::Value
+                {
+                    return None;
+                }
+                return Some(format!(
+                    ".concatSum {lo} {hi} {} {}",
+                    self.words.get(&x.op)?,
+                    self.words.get(&y.op)?
+                ));
+            }
+            (Kind::Default, [target, d]) if self.f.output == "bool" && d.kind() == Kind::Value => {
+                let cell = self.cell(target.op.trim_start_matches('#'), &target.args)?;
+                return Some(format!(".boolRead {cell} {}", d.op.parse::<bool>().ok()?));
+            }
             (Kind::Builtin(crate::ir::Op::IsSome), [call]) if call.kind() == Kind::TryCall => {
                 (call, "childSucceeded")
             }
@@ -322,15 +702,47 @@ impl Entry<'_> {
 pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     if c.functions.is_empty()
         || !valid_symbol(&c.name)
-        || !c.docs.is_empty()
-        || !c.events.is_empty()
+        || c.docs
+            .keys()
+            .any(|k| !(k.starts_with("event ") || k.starts_with("fn ") && !k.contains('.')))
         || !c.modules.is_empty()
     {
         return None;
     }
     let mut lookup = String::new();
     let mut mirror = String::new();
+    let mut flag_lookup = String::new();
+    let mut flag_mirror = String::new();
+    let mut address_lookup = String::new();
+    let mut address_mirror = String::new();
+    let mut key_lookup = String::new();
+    let mut key_mirror = String::new();
     let mut errors = Vec::new();
+    let mut events = Vec::new();
+    for (name, event) in &c.events {
+        let [(field, ty)] = event.fields.as_slice() else {
+            return None;
+        };
+        if event.format != crate::syntax::EventFormat::Single
+            || event.topics != 0
+            || ty != "u32"
+            || !event.prefix.iter().all(|p| small(p))
+        {
+            return None;
+        }
+        let prefixes = event
+            .prefix
+            .iter()
+            .map(|p| p.as_bytes())
+            .collect::<Vec<_>>();
+        events.push(format!(
+            "⟨{:?}, {prefixes:?}, {:?}, {:?}, {:?}⟩",
+            name.as_bytes(),
+            field.as_bytes(),
+            c.doc(&format!("event {name}")).to_vec(),
+            c.doc(&format!("event {name}.{field}")).to_vec()
+        ));
+    }
     let mut failure = String::new();
     for name in c.errors.keys() {
         if !valid_symbol(name) {
@@ -345,17 +757,36 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
     }
     for (name, st) in &c.storage {
         if !valid_symbol(name)
-            || !small(&st.key)
-            || st.ty != "u32"
+            || !(small(&st.key)
+                || st.key.strip_prefix('#').is_some_and(small)
+                    && st.indices.is_empty()
+                    && st.ty != "bool")
+            || !(st.ty == "u32"
+                || (matches!(st.ty.as_str(), "bool" | "i32" | "Address")
+                    || byte_length(&st.ty).is_some())
+                    && st.indices.is_empty())
             || !(st.indices.is_empty() || st.indices == ["Address"])
         {
             return None;
         }
         let cond = format!(
-            "if k.key = \"{}\" ∧ k.durability = {} then ",
+            "if k.name = \"{}\" ∧ k.durability = {} then ",
             st.key, st.class
         );
-        if st.indices.is_empty() {
+        if byte_length(&st.ty).is_some() {
+            write!(key_lookup, "{cond}s.s_{name} else ").ok()?;
+            write!(key_mirror, "{cond}{{s with s_{name} := some p.data}} else ").ok()?;
+        } else if st.ty == "Address" {
+            write!(address_lookup, "{cond}s.s_{name} else ").ok()?;
+            write!(address_mirror, "{cond}{{s with s_{name} := some v}} else ").ok()?;
+        } else if st.ty == "bool" {
+            write!(flag_lookup, "{cond}s.s_{name} else ").ok()?;
+            write!(
+                flag_mirror,
+                "{cond}{{s with s_{name} := some p.flag}} else "
+            )
+            .ok()?;
+        } else if st.indices.is_empty() {
             write!(lookup, "{cond}s.s_{name} else ").ok()?;
             write!(mirror, "{cond}{{s with s_{name} := v}} else ").ok()?;
         } else {
@@ -380,14 +811,32 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
         }
     }
     let mut ops = Vec::new();
+    let mut bool_methods = std::collections::BTreeMap::new();
     for s in c.functions.iter().flat_map(|f| &f.body) {
-        if matches!(s.op.as_str(), "let" | "return" | "$if") {
+        if let Some(call) = Entry::negative_call(s) {
+            let (interface, method) = call.op.split_once('.')?;
+            if !valid_symbol(interface)
+                || !small(method)
+                || c.interfaces.get(&call.op)?.output != "bool"
+                || bool_methods
+                    .insert(method, call.op.as_str())
+                    .is_some_and(|other| other != call.op)
+            {
+                return None;
+            }
+        }
+        if matches!(s.op.as_str(), "let" | "return" | "$if" | "check") {
             for e in &s.args {
                 collect(e, &mut ops);
             }
         }
     }
     let helpers = super::shared_ops(&ops);
+    let mut bool_child = String::new();
+    for (method, name) in bool_methods {
+        let hook = name.replace('_', "ₘ").replace('.', "_");
+        write!(bool_child,r#"if method = "{method}" then dispatch "call:{name}" [.text "Address" target] (fun s => s.hooks.call_{hook} s.toHostState target) else "#).ok()?;
+    }
     let (header, rest) =
         include_str!("../../../../lean/HostCertificate.lean.in").split_once("@BEGIN_ENTRY@")?;
     let (template, footer) = rest.split_once("@END_ENTRY@")?;
@@ -430,8 +879,16 @@ pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
             )
             .replace("@LOOKUP@", &lookup)
             .replace("@MIRROR@", &mirror)
+            .replace("@FLAG_LOOKUP@", &flag_lookup)
+            .replace("@FLAG_MIRROR@", &flag_mirror)
+            .replace("@ADDRESS_LOOKUP@", &address_lookup)
+            .replace("@ADDRESS_MIRROR@", &address_mirror)
+            .replace("@KEY_LOOKUP@", &key_lookup)
+            .replace("@KEY_MIRROR@", &key_mirror)
+            .replace("@BOOL_CHILD@", &bool_child)
             .replace("@FAILURE@", &failure)
             .replace("@ERRORS@", &format!("[{}]", errors.join(", ")))
+            .replace("@EVENTS@", &format!("[{}]", events.join(", ")))
             .replace("@BYTES@", &format!("{wasm:?}"))
             .replace("@HELPERS@", &format!("[{}]", helpers.join(", ")))
             .replace("@COUNT@", &entries.len().to_string())
@@ -445,6 +902,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
         return None;
     }
     let mut entry = Entry {
+        words: Default::default(),
         contract: c,
         f,
         locals: Default::default(),
@@ -457,30 +915,85 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let mut locals = String::new();
     let mut who = "\"\"";
     let mut hash = "[]";
+    let mut data = "[]";
+    let mut flag = "false";
+    let mut params = Vec::new();
+    let verification = entry.verification();
+    let forward = entry.forward();
+    let key_write = entry.key_write();
+    let deploy = f.output == "Address"
+        && f.params
+            .iter()
+            .map(|p| p.1.as_str())
+            .eq(["Bytes32", "Bytes32", "Vec<Val>"]);
     for (i, (name, ty)) in f.params.iter().enumerate() {
         let x = format!("x{i}");
-        let t = match (i, ty.as_str()) {
+        let fixed;
+        let (t, abi) = match (i, ty.as_str()) {
+            (0, "bool") => {
+                flag = "x0";
+                scope.push(format!(".boolean {x}"));
+                ("Bool", ".boolean")
+            }
+            (0, "Bytes") => {
+                data = "x0";
+                scope.push(format!(".bytes \"Bytes\" {x}"));
+                ("Soro.Bytes", ".bytes")
+            }
             (0, "Address") => {
                 who = "x0";
                 scope.push(format!(".text \"Address\" {x}"));
-                "Address"
+                ("Address", ".address")
             }
-            (1, "Bytes32") => {
-                hash = "x1";
+            (1, "Address") if forward.is_some() => {
+                scope.push(format!(".text \"Address\" {x}"));
+                ("Address", ".address")
+            }
+            (2, "Bytes32") if forward.is_some() => {
+                hash = "x2";
                 guards.push(format!("if {x}.length != 32 then throw .decode"));
                 scope.push(format!(".bytes \"Bytes\" {x}"));
-                "Soro.Bytes"
+                ("Soro.Bytes", ".fixed 32")
+            }
+            (3, "Vec<Val>") if forward.is_some() => {
+                scope.push(format!(".vector ({x}.map (fun item => item))"));
+                ("List Val", ".values")
+            }
+            (0 | 1, _)
+                if (verification.is_some() || key_write.is_some()) && byte_length(ty).is_some() =>
+            {
+                let size = byte_length(ty)?;
+                if key_write.is_some() {
+                    data = "x0"
+                } else {
+                    hash = "x0"
+                }
+                guards.push(format!("if {x}.length != {size} then throw .decode"));
+                scope.push(format!(".bytes \"Bytes\" {x}"));
+                fixed = format!(".fixed {size}");
+                ("Soro.Bytes", fixed.as_str())
+            }
+            (0 | 1, "Bytes32") if i == 1 || f.params.len() == 1 || deploy => {
+                hash = if i == 0 || deploy { "x0" } else { "x1" };
+                guards.push(format!("if {x}.length != 32 then throw .decode"));
+                scope.push(format!(".bytes \"Bytes\" {x}"));
+                ("Soro.Bytes", ".fixed 32")
+            }
+            (2, "Vec<Val>") if deploy || verification.is_some() => {
+                scope.push(format!(".vector ({x}.map (fun item => item))"));
+                ("List Val", ".values")
             }
             (_, "u32") => {
                 guards.push(format!("if !(inRange 32 false {x}) then throw .decode"));
                 scope.push(format!(".number \"u32\" {x}"));
                 write!(locals, "if i = {i} then {x} else ").ok()?;
                 entry.locals.insert(name.clone(), i);
-                "Int"
+                ("Int", ".u32")
             }
             _ => return None,
         };
         binders.push(format!("({x} : {t})"));
+        params.push(format!("({:?},{abi})", name.as_bytes()));
         args.push(x);
     }
     let mut next = f.params.len();
@@ -489,7 +1002,7 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
     let (ret, result, early) = match f.output.as_str() {
         "void" => (None, "Unit", "(fun _ => throw .decode)"),
         "u32" if body.last()?.op == "$end" => (None, "Int", "pure"),
-        "u32" | "Option<u32>" | "bool" => {
+        "u32" | "Option<u32>" | "bool" | "Address" | "Bytes" => {
             let (last, stmts) = body.split_last()?;
             let [ret] = last.args.as_slice() else {
                 return None;
@@ -500,23 +1013,79 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             body = stmts;
             match f.output.as_str() {
                 "u32" => (Some(ret), "Int", "pure"),
+                "Bytes" if ret.kind() == Kind::Builtin(Op::Concat) => {
+                    (Some(ret), "Soro.Bytes", "(fun _ => throw .decode)")
+                }
+                "Bytes" => return None,
+                "Address" if deploy => (Some(ret), "Address", "(fun _ => throw .decode)"),
+                "Address" => return None,
                 "Option<u32>" => (Some(ret), "(Option Int)", "(fun _ => throw .decode)"),
                 _ => (Some(ret), "Bool", "(fun _ => throw .decode)"),
             }
         }
         _ => return None,
     };
-    let flow = entry.flow(&mut body, &mut next)?;
+    let flow = if let Some(write) = key_write {
+        body = &[];
+        write
+    } else if verification.is_some() || forward.is_some() {
+        body = &[];
+        ".done".into()
+    } else {
+        entry.flow(&mut body, &mut next)?
+    };
     if !body.is_empty() {
         return None;
     }
     let exit = match ret {
+        Some(e) if deploy => {
+            let [h, s, v] = e.args.as_slice() else {
+                return None;
+            };
+            if e.kind() != Kind::Builtin(crate::ir::Op::Deploy)
+                || v.kind() != Kind::Value
+                || v.op != f.params[2].0
+            {
+                return None;
+            }
+            let slot = |a: &Expr| {
+                (a.kind() == Kind::Value)
+                    .then(|| f.params[..2].iter().position(|p| a.op == p.0))
+                    .flatten()
+            };
+            format!(".deploy {} {}", slot(h)?, slot(s)?)
+        }
         Some(e) => entry.exit(e, &mut child)?,
+        None if let Some((exit, _, _)) = &forward => exit.clone(),
+        None if let Some((scheme, k)) = &verification => format!(".verify .{scheme} {k}"),
         None if f.output == "void" => ".unit".into(),
         None => ".unreachableTail".into(),
     };
-    let params = f.params.iter().map(|p| p.0.as_bytes()).collect::<Vec<_>>();
-    let inputs = format!("{{who := {who}, hash := {hash}, locals := fun i => {locals}0}}");
+    let extra = if let Some((_, _, migrate)) = &forward {
+        if *migrate {
+            "operator := x1, constructorArgs := x3, "
+        } else {
+            "operator := x1, "
+        }
+    } else if deploy {
+        "salt := x1, constructorArgs := x2, "
+    } else if verification.is_some() {
+        "signatureBytes := x1, "
+    } else {
+        ""
+    };
+    let deployment = if deploy {
+        r#"do
+    let fixed := fun i : Nat => if i == 0 then p.hash else p.salt
+    let args := p.constructorArgs
+    ordinary (← dispatch "@host::deploy" [.bytes "Bytes" (fixed h),.bytes "Bytes" (fixed s),.vector (args.map (fun item => item))]
+      (fun t => t.hooks.host_host__deploy_Bytes32_Bytes32_Vec_Val_ t.toHostState (fixed h) (fixed s) args))"#
+    } else {
+        "throw .decode"
+    };
+    let inputs = format!(
+        "{{{extra}flag := {flag}, data := {data}, who := {who}, hash := {hash}, locals := fun i => {locals}0}}"
+    );
     let (before, rest) = template.split_once("@BEGIN_PUBLIC@")?;
     let (header, after) = rest.split_once("@END_PUBLIC@")?;
     let (header, prefix) = if f.public {
@@ -534,11 +1103,22 @@ fn function(c: &Contract, f: &Func, helpers: &[&'static str], template: &str) ->
             .replace("@EXIT@", &exit)
             .replace("@CHILD@", &child)
             .replace("@EXPORT@", &format!("{:?}", f.name.as_bytes()))
-            .replace("@PARAMS@", &format!("{params:?}"))
+            .replace(
+                "@DOC@",
+                &format!("{:?}", c.doc(&format!("fn {}", f.name)).to_vec()),
+            )
+            .replace("@PARAMS@", &format!("[{}]", params.join(", ")))
+            .replace("@DEPLOY@", deployment)
+            .replace("@FORWARD@",forward.as_ref().map_or("throw .decode",|(_,call,_)|call.as_str()))
+            .replace("@MIGRATE@",if matches!(forward,Some((_,_,true))) {r#"ordinary (← dispatch "@invoke"
+        [.text "Address" p.who,.text "Symbol" name,.vector (p.constructorArgs.map (fun item => item))]
+        (fun st => st.hooks.host_invoke_Address_Symbol_Vec_Val_ st.toHostState p.who name p.constructorArgs))"#}else{"throw .decode"})
+            .replace("@ED_VERIFY@", if matches!(verification,Some(("ed25519",_))) {r#"ordinary (← dispatch "@verify_ed25519" args
+        (fun t => t.hooks.host_verify_ed25519_Bytes32_Bytes32_Bytes64 t.toHostState key payload sig))"#} else {"throw .decode"})
+            .replace("@ML_VERIFY@", if matches!(verification,Some(("mlDsa65",_))) {r#"ordinary (← dispatch "@verify_ml_dsa_65" (args ++ [.bytes "Bytes" []])
+        (fun t => t.hooks.host_verify_ml_dsa_65_Bytes1952_Bytes32_Bytes3309_Bytes t.toHostState key payload sig []))"#} else {"throw .decode"})
             .replace("@BINDERS@", &binders.join(" "))
             .replace("@ARGS@", &args.join(" "))
-            .replace("@ADDRESS@", if who == "x0" { "true" } else { "false" })
-            .replace("@HASH@", if hash == "x1" { "true" } else { "false" })
             .replace("@RESULT@", result)
             .replace("@GUARD@", &guards.join("\n  "))
             .replace("@SCOPE@", &format!("[{}]", scope.join(", ")))

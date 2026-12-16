@@ -456,6 +456,14 @@ Choose the environment **per address**:
   location, not the standalone `s_` fields. `history` includes committed child
   observations. Recursive calls to an active contract are rejected. Exhausting
   the model's call depth (default 32) reports `.unmodeled`.
+- When a `let` binds a required record and an `if` expression selects a
+  field from it, the model retains the map from the original read. It
+  decodes the selected field on use. The `lazy_v2` upgrade can therefore
+  read `points` from a V1 score before writing the new `level` field.
+  A branch using the whole record still requires all current fields.
+  The model reports `.decode` for missing or ill-typed projected fields.
+  Other record reads can still decode eagerly; this is not a general
+  guarantee of compatibility between storage schemas.
 - Set `assets := fun t => if t == "x" then some {sac := true} else none`
   and seed `funds` to assume the standard token model. This takes precedence
   over registered code. SEP-41 operations include transfer, allowance, approval,

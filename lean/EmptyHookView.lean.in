@@ -1,0 +1,29 @@
+namespace @VIEW@
+open Soro @MODEL@ EmptyHook WasmExecution
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : Entry := @HOOK@
+def name := entry.name.toUTF8.toList
+theorem table : entry = reviewed "@FN@" := by decide +kernel
+theorem image : (ExportSlice.read name metadata wasm).any accepts = true := by decide +kernel
+def enter (r : R_AccountSnapshot) (amount : Int) (token : Address) : SoroM Unit := do
+  modify fun s => {s with
+    entry := entry.name, scope := [r.toVal,.number "i128" amount,.text "Address" token],
+    pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+theorem agrees (r : R_AccountSnapshot) (amount : Int) (token : Address)
+    (valid : inRange 128 true amount = true) :
+    (do enter r amount token; pure ()) = entry_@FN@ r amount token := by
+  simp [enter,entry_@FN@,f_@FN@,table,reviewed,valid]
+theorem finishes (x n a : Nat) (map : x &&& 255 = 76) (num : tagged n) (addr : a &&& 255 = 77) :
+    RankFrames.Ends (ExportSlice.execute wasm name metadata [x,n,a]) := by
+  rw [decoded image x n a map num addr]
+  exact .result
+theorem composed (r : R_AccountSnapshot) (amount : Int) (token : Address)
+    (x n a : Nat) (map : x &&& 255 = 76) (num : tagged n) (addr : a &&& 255 = 77)
+    (valid : inRange 128 true amount = true) (h : Runtime SoroM Unit) :
+    (do enter r amount token; play h (ExportSlice.execute wasm name metadata [x,n,a]) ()) =
+      (do entry_@FN@ r amount token; pure (2 : Nat)) := by
+  rw [decoded image x n a map num addr,← agrees r amount token valid]
+  simp [play]
+end @VIEW@

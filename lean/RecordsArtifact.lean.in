@@ -1,0 +1,41 @@
+namespace RecordsArtifact
+open Soro_Records RecordsSource RecordsAgreement WasmExecution
+open WasmExpr (U pack)
+set_option maxRecDepth 16384
+set_option maxHeartbeats 12000000
+
+def wasm : WasmDecode.Bytes := @ARTIFACT@
+def program : CheckedIndexedRecord.Program := @PROJECTION@
+theorem table : program = reviewed := by decide +kernel
+theorem decoded : WasmDecode.parseExact wasm spec = some WasmRecords.image := by decide +kernel
+def code := (WasmDecode.parseExact wasm spec).getD ⟨[],[],[],[]⟩
+theorem linked : code = WasmRecords.image := by rw [code,decoded]; rfl
+
+theorem terminates (i x : U) :
+    Terminates (fun _ _ _ => True) (invoke code WasmRecords.save [pack i.val,pack x.val]) ∧
+    Terminates (fun _ _ _ => True) (invoke code WasmRecords.amount [pack i.val]) ∧
+    Terminates (fun _ _ _ => True) (invoke code WasmRecords.remove [pack i.val]) := by
+  rw [linked]
+  exact WasmRecords.finishes _ _
+
+theorem save (c : Laws h o typed) (i x : U) :
+    (do enter "save" [i.val,x.val]
+        play h (invoke code WasmRecords.save [pack i.val,pack x.val]) none) =
+      source program "save" [i.val,x.val] := by
+  rw [linked,save_ok c,RecordsSource.save table]
+  simp [entry_save,enter,valid]
+
+theorem amount (c : Laws h o typed) (i : U) :
+    (do enter "amount" [i.val]
+        play h (invoke code WasmRecords.amount [pack i.val]) none) =
+      source program "amount" [i.val] := by
+  rw [linked,amount_ok c,RecordsSource.amount table]
+  simp [entry_amount,enter,valid]
+
+theorem remove (c : Laws h o typed) (i : U) :
+    (do enter "remove" [i.val]
+        play h (invoke code WasmRecords.remove [pack i.val]) none) =
+      source program "remove" [i.val] := by
+  rw [linked,remove_ok c,RecordsSource.remove table]
+  simp [entry_remove,enter,valid]
+end RecordsArtifact

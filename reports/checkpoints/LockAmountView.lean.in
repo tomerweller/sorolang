@@ -1,0 +1,105 @@
+namespace LockAmountView
+open Soro @MODEL@ LockAmount WasmExecution
+open AdminView (wasm metadata)
+open LockFoldView (Item zero)
+open LockExpiryView (step)
+open SupplyRead (Amount validate)
+open WasmExpr (pack)
+open EmptySeeds (itemFn lengthFn)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+def image := decode wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def enter (a b : Address) : SoroM Unit := modify fun s => {s with
+  entry := "get_locked_amount", scope := [.text "Address" a,.text "Address" b],
+  pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def read (a b : Address) : SoroM R_LockedDetails := do
+  enter a b
+  LockDetailsView.body a b
+def remaining (d : R_LockedDetails) : SoroM Int := do
+  let z ← foldM d.f_locks 0 f_expired
+  return (← validate (throw .arithmetic) (d.f_total_locked-z)).val
+def action (a b : Address) : SoroM Int := do
+  if LockExpiryView.entry = LockExpiry.reviewed LockExpiryView.j then remaining (← read a b)
+  else throw .decode
+theorem agrees (a b : Address) : action a b = entry_get_locked_amount a b := by
+  simp only [action,LockExpiryView.table,↓reduceIte,read,LockDetailsView.local_eq,
+    remaining,entry_get_locked_amount,f_get_locked_amount,bind_assoc,enter]
+  apply congrArg (Bind.bind _)
+  funext _
+  apply congrArg (Bind.bind _)
+  funext d
+  apply congrArg (Bind.bind _)
+  funext z
+  exact LockSumView.checked_eq _ pure
+theorem fold_eq (xs : List Item) :
+    (do return (← LockFold.fold step xs 0 zero).val) =
+      foldM (xs.map Subtype.val) 0 f_expired := by
+  rw [LockFold.fold_eq step (fun a x j => f_expired a x.val j) Subtype.val
+    LockExpiryView.agrees,foldM,List.zipIdx_map,List.foldlM_map]
+  rfl
+structure Host where
+  read : LockDetails.Host SoroM R_LockedDetails
+  math : SupplyHook.Host SoroM
+def machine (h : Host) (i : Image) : SupplyHook.Host SoroM := {h.math with
+  call := fun fn args st => match fn,args with
+    | ([],[92],2),[a,b] => do return (← LockDetailsView.read h.read a b,st)
+    | ([],[93],3),[n,w,j] => do return (← LockExpiryView.run h.math n w j,st)
+    | _,_ => (LockMath.machine h.math i.math).call fn args st}
+structure Laws (h : Host) (o : SupplyHook.Numbers) (d : R_LockedDetails) (w n : Nat) : Prop where
+  numeric : SupplyHook.Numeric h.math o (throw .arithmetic)
+  canonical : ∀ z, SignedLimbs.small z → o.num z = SignedLimbs.immediate z 11
+  total : SignedLimbs.fits d.f_total_locked
+  record : ∃ key v (xs : List Item) (word : Item → Nat),
+    d.f_locks = xs.map Subtype.val ∧ xs.length = n ∧ n < 2^32 ∧ v &&& 255 = 75 ∧
+    h.math.call CountFrames.fromBytes [pack 35,pack 12] () = pure (key,()) ∧
+    h.math.call LockSum.field [w,key] () = pure (o.num d.f_total_locked,()) ∧
+    h.math.call LockSum.field [w,LockDetails.locks] () = pure (v,()) ∧
+    h.math.call lengthFn [v] () = pure (pack n,()) ∧
+    ∀ j y, xs[j]? = some y → h.math.call itemFn [v,pack j] () = pure (word y,()) ∧
+      word y &&& 255 = 76 ∧ ∃ label, LockExpiryView.Laws h.math o y (word y) label
+variable {h : Host} {o : SupplyHook.Numbers} {d : R_LockedDetails} {w n : Nat} {i : Image}
+theorem subtract (ok : LockMath.accepts i.math = true) (c : Laws h o d w n) (z : Amount) :
+    play (machine h i) (minus (o.num d.f_total_locked) (o.num z.val)) () =
+      (do return o.num (← validate (throw .arithmetic) (d.f_total_locked-z.val)).val) := by
+  let t : Amount := ⟨d.f_total_locked,c.total⟩
+  change (do let (u,_) ← (do return (← play (LockMath.limbs h.math i.math)
+    (LockMath.subtract i.math (o.num t.val) (o.num z.val)) (),()))
+             pure u) = _
+  rw [LockMath.subtract_eq ok c.numeric c.canonical t z]
+  simp [t]
+def fields (n w : Nat) (l : WasmDecode.Locals) :=
+  Trace.request CountFrames.fromBytes [pack 35,pack 12] fun key =>
+    .request LockSum.field [w,key] fun t => readTotal n t (WasmDecode.update l 2 w)
+theorem fields_eq (ok : LockMath.accepts i.math = true) (c : Laws h o d w n)
+    (l : WasmDecode.Locals) :
+    play (machine h i) (fields n w l) () = (do return o.num (← remaining d)) := by
+  obtain ⟨key,v,xs,word,locks,len,bound,tag,name,total,vec,size,item⟩ := c.record
+  subst n
+  let t := o.num d.f_total_locked
+  have ht := (c.numeric.rep ⟨d.f_total_locked,c.total⟩).tag
+  have field : (machine h i).call LockSum.field = h.math.call LockSum.field := rfl
+  have sym : (machine h i).call CountFrames.fromBytes = h.math.call CountFrames.fromBytes := rfl
+  have length : (machine h i).call lengthFn = h.math.call lengthFn := rfl
+  let u := WasmDecode.update (WasmDecode.update (WasmDecode.update l 2 w) 3 t) 4 (t &&& 255)
+  obtain ⟨k,init,loop⟩ := vec_run xs.length t v u tag bound
+  simp only [fields,play,sym,name,pure_bind,field,total,total_run _ _ _ ht]
+  change (do let (y,_) ← h.math.call LockSum.field [w,LockDetails.locks] ()
+             play (machine h i) (readVec xs.length t y u) ()) = _
+  simp only [vec,pure_bind,init,play,length,size,loop]
+  have eq := LockFold.walk_eq (fn := expired) (machine h i) () v word
+    (fun a : Amount => o.num a.val) step (minus t) xs 0 zero
+    (fun j y hy => by rw [Nat.zero_add]; exact (item j y hy).1)
+    (fun j y hy => by
+      obtain ⟨_,good,label,law⟩ := item j y hy
+      refine ⟨good,fun a => ?_⟩
+      rw [Nat.zero_add]
+      have hj := Nat.lt_trans (List.getElem?_eq_some_iff.mp hy).choose bound
+      change (do return (← LockExpiryView.run h.math (o.num a.val) (word y) (pack j),())) = _
+      rw [LockExpiryView.composed h.math o a y _ _ ⟨j,hj⟩ law]
+      simp only [bind_assoc,pure_bind])
+  have seed : o.num zero.val = 11 := (c.canonical 0 (by unfold SignedLimbs.small; decide)).trans rfl
+  rw [seed] at eq
+  rw [eq,remaining,locks,← fold_eq]
+  simp only [t,subtract ok c,bind_assoc,pure_bind]
+end LockAmountView

@@ -1,0 +1,145 @@
+namespace @VIEW@
+open Soro @MODEL@ KeyUpdate WasmExecution
+open AdminView (wasm metadata)
+open RevokeView (After Fits rankRead rank_eq calls Readers)
+open WasmExpr (U pack)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 20000000
+set_option synthInstance.maxSize 512
+def entry := PointView.@ENTRY@
+theorem table : entry = PointSource.reviewed @ROT@ PointView.idx := by decide +kernel
+theorem codes : errorCode .err_UnauthorizedRole = 2000 ∧
+    errorCode .err_AuditorAlreadyRegistered = 3300 ∧ errorCode .err_AuditorNotRegistered = 3301 :=
+  ⟨rfl,rfl,rfl⟩
+def image := decode @ROT@ entry.gate.1 PointView.idx wasm metadata
+theorem verified : image.any (accepts @ROT@) = true := by decide +kernel
+def enter (a : U) (bs : Bytes) (x : Address) : SoroM Unit := modify fun s => {s with
+  entry := "@FN@", scope := [.number "u32" a.val,.bytes "Bytes" bs,.text "Address" x],
+  pending := [], active := if s.ancestors.isEmpty then [] else s.active}
+def source (a : U) (bs : Bytes) (x : Address) : Source SoroM where
+  rank := RevokeView.source.rank x "manager"
+  auth := RevokeView.source.auth x
+  fail n := throw (.contract (if n = 2000 then .err_UnauthorizedRole else
+    if n = 3300 then .err_AuditorAlreadyRegistered else .err_AuditorNotRegistered))
+  get := if @ROT@ then (FixedView.source a).get else do
+    let v ← storageRead (.mk 1 "Key" [.number "u32" a.val])
+      (fun s => (s.s_entries a.val).map (fun _ => ())) true (some fun _ => some ())
+    pure (v.map fun _ => [])
+  check := PointView.action bs
+  write := do
+    storageWrite (.mk 1 "Key" [.number "u32" a.val]) (some (.bytes "Bytes" bs))
+    modify fun s => {s with s_entries := fun k => if k == a.val then some bs else s.s_entries k}
+  emit old := modifyLog [.text "Symbol" (topic @ROT@),.number "u32" a.val]
+    (.dict (if @ROT@ then [(.text "Symbol" "new_point",.bytes "Bytes" bs),
+                            (.text "Symbol" "old_point",.bytes "Bytes" old)]
+      else [(.text "Symbol" "point",.bytes "Bytes" bs)]))
+  malformed := throw .decode
+def action (a : U) (bs : Bytes) (x : Address) : SoroM Nat := do
+  enter a bs x
+  if entry = PointSource.reviewed @ROT@ PointView.idx then eval (source a bs x) @ROT@ else throw .decode
+def Bounds (a : U) (bs : Bytes) (x : Address) (pre : State) :=
+  After (enter a bs x) pre fun _ t => After (rankRead x "manager") t fun v z =>
+    Fits v ∧ (v.isSome = true → @ROT@ = true → After (source a bs x).auth z fun _ u =>
+      After (FixedView.source a).get u fun hit _ => ∀ old, hit = some old → old.length = 64)
+
+attribute [local simp] readM R_Registered.toVal R_Rotated.toVal
+theorem agrees (a : U) (bs : Bytes) (x : Address) (pre : State)
+    (size : bs.length = 64) (bound : Bounds a bs x pre) :
+    (ExceptT.run (action a bs x)).run pre =
+      (ExceptT.run (do entry_@FN@ a.val bs x; pure (2 : Nat))).run pre := by
+  have range : inRange 32 false a.val = true := by
+    have fit := a.isLt
+    simp [inRange]
+    omega
+  simp only [action,table,↓reduceIte,entry_@FN@,range,size,bne_self_eq_false,Bool.not_true,
+    Bool.false_eq_true,bind_assoc]
+  apply RenounceView.bindEq
+  intro u t ht
+  have read : (source a bs x).rank =
+      rankRead x "manager" >>= CheckedRank.checked RankView.badRank := rfl
+  rw [eval,KeyUpdate.authorize,read,f_@FN@,f_authorize,← rank_eq]
+  simp only [bind_assoc]
+  apply RenounceView.bindEq
+  intro v z hz
+  cases v with
+  | none => rfl
+  | some n =>
+    have constraints := bound u t ht _ z hz
+    rw [CheckedRank.typed _ _ (constraints.1 n rfl)]
+    simp only [pure_bind,Option.isSome_some,Bool.not_true,Bool.false_eq_true,↓reduceIte]
+    simp +decide only [source,RevokeView.source,bind_assoc,pure_bind,↓reduceIte]
+    apply RenounceView.bindEq
+    intro state st hs
+    apply RenounceView.bindEq
+    intro done after ha
+    apply RenounceView.bindEq
+    intro hit last hr
+    cases hit <;> simp [afterRead,commit,PointView.agrees bs size,topic]
+    all_goals
+      rename_i old
+      have success : (ExceptT.run (source a bs x).auth).run z = (.ok done,after) := by
+        change (ExceptT.run (do @MODEL@.authorize x false (← get).scope)).run z = _
+        rw [ExceptT.run_bind,StateT.run_bind,hs]
+        exact ha
+      have len := constraints.2 rfl rfl _ _ success _ _ hr old rfl
+      rw [ite_eq_left len]
+
+def nestedSource : CheckedRank.Source SoroM :=
+  {RankView.source with enter := fun _ _ => pure ()}
+theorem nested (d : Readers) (o : CheckedRank.Objects) (a : U) (bs : Bytes) (x : Address)
+    (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank) :
+    (calls d).rank (o.addr x) ManagerUpgrade.role =
+      (do return CheckedRank.encode (← (source a bs x).rank)) := by
+  have eq := RankImage.composed RankView.entry RankView.table wasm metadata RankView.image
+    nestedSource d.rank o x "manager" RankView.badRank law (fun _ => 0)
+  rw [symbol] at eq
+  simp only [nestedSource,pure_bind] at eq
+  have read : (source a bs x).rank =
+      rankRead x "manager" >>= CheckedRank.checked RankView.badRank := rfl
+  rw [read,bind_assoc]
+  exact eq
+def run (h : RemovalRuntime.Host SoroM) (d : Readers) (a : U) (bs : Bytes) (x : Address)
+    (w z : Nat) : SoroM Nat := do
+  enter a bs x
+  match image,PointView.image with
+  | some i,some leaf =>
+    play (RemovalRuntime.layer h (outer i h (calls d) leaf))
+      (RemovalImage.frame i.shared i.main 70 [pack a.val,w,z]) .ready
+  | _,_ => h.invalid
+theorem composed (h : RemovalRuntime.Host SoroM) (d : Readers) (o : CheckedRank.Objects)
+    (a : U) (bs : Bytes) (x : Address) (pre : State) (w : Nat) (obj : Objects)
+    (size : bs.length = 64) (bound : Bounds a bs x pre)
+    (symbol : o.sym "manager" = ManagerUpgrade.role)
+    (law : CheckedRank.Laws nestedSource d.rank o x "manager" RankView.badRank)
+    (point : PointRuntime.Laws h .ready PointView.failWith w bs)
+    (imports : ∀ i, image = some i → Laws (source a bs x) h (calls d) obj @ROT@ a.val w (o.addr x) i.ptr) :
+    (ExceptT.run (run h d a bs x w (o.addr x))).run pre =
+      (ExceptT.run (do entry_@FN@ a.val bs x; pure (2 : Nat))).run pre := by
+  obtain ⟨leaf,decoded,validate⟩ := PointView.composed h .ready bs w size point
+  rw [← PointView.agrees bs size] at validate
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have eq := agreement (imports i dec) (sound ok a.val w _ law.address.1) a.isLt
+      validate (nested d o a bs x symbol law) (fun _ _ _ _ => rfl)
+    rw [← agrees a bs x pre size bound]
+    simp only [run,dec,decoded,eq,action,table,↓reduceIte]
+theorem finishes (a : U) (w x : Nat) (hx : x &&& 255 = 77) :
+    ∃ i, image = some i ∧ CheckedRole.Valid i.shared.pair ∧
+      (RankFrames.Ends (RemovalImage.frame i.shared i.main 70 [pack a.val,w,x]) ∧
+       RankFrames.Ends (RemovalImage.frame i.shared i.auth 22 [x])) ∧
+      (∃ leaf, PointView.image = some leaf ∧ PointRuntime.Ends (PointSource.trace leaf w)) ∧
+      ∃ j, RankImage.decode wasm metadata = some j ∧ CheckedRank.Valid j.links.build j.helper ∧
+        RankFrames.Ends (RankImage.trace j x ManagerUpgrade.role) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    have r := sound ok a.val w x hx
+    exact ⟨i,rfl,r.valid,ends r,PointView.finishes w,RankView.finishes x ManagerUpgrade.role hx
+      (by unfold IndexedFrames.symbol; decide +kernel)⟩
+end @VIEW@

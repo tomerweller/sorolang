@@ -180,6 +180,8 @@ jobs:
         run: |
           export PATH="$PWD/lean-4.36.0-linux/bin:$PATH"
           python3 lean/check.py
+          python3 -B -m unittest lean.test_evidence
+          python3 lean/translation.py
           cargo test --locked --test lean -- --ignored
       - uses: actions/upload-artifact@v4
         if: always()

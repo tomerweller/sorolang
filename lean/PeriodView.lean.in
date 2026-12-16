@@ -1,0 +1,67 @@
+namespace PeriodView
+open Soro @MODEL@ PeriodRead
+open AdminView (wasm metadata)
+open SupplyRead (Source eval trace)
+open CheckedCount (Host result)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 15000000
+def entry : SupplyRead.Entry := @PERIOD@
+theorem table : entry = reviewed := by decide +kernel
+theorem image : (decode wasm metadata).any accepts = true := by decide +kernel
+def enter (a : Address) : SoroM Unit := modify fun s => {s with
+  entry := "get_lockup_period", scope := [.text "Address" a], pending := [],
+  active := if s.ancestors.isEmpty then [] else s.active}
+def source (a : Address) : Source SoroM where
+  present := do
+    let v ← storageRead (.mk 1 "LockupPeriod" [.text "Address" a])
+      (fun s => (s.s_periods a).map fun _ => ()) true (some fun _ => some ())
+    return v.isSome
+  renew := @MODEL@.renew (.mk 1 "LockupPeriod" [.text "Address" a]) 501120 518400
+  read := storageRead (.mk 1 "LockupPeriod" [.text "Address" a]) (fun s => s.s_periods a)
+    false (some fun raw => match raw with
+      | .number "u32" n => if inRange 32 false n then some n else none
+      | _ => none)
+def body (a : Address) : SoroM Int :=
+  if entry = reviewed then eval (source a) else throw .decode
+theorem local_eq (a : Address) : body a = f_get_lockup_period a := by
+  have fallback (v : Option Int) : readM v (pure 0) = pure (v.getD 0) := by
+    cases v <;> rfl
+  simp [body,table,eval,source,f_get_lockup_period,fallback]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> simp [chooseM]
+def action (a : Address) : SoroM Int := do enter a; body a
+theorem agrees (a : Address) : action a = entry_get_lockup_period a := by
+  rw [action,local_eq]
+  rfl
+theorem finishes (a : Nat) (ha : a &&& 255 = 77) :
+    ∃ i, decode wasm metadata = some i ∧
+      CheckedCount.KeyReady 12 text i.helper i.ptr (CountImage.initial i) ∧
+      RankFrames.Ends (trace i a) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok a ha
+    exact ⟨i,rfl,ready,eq.symm ▸ ends _ _⟩
+def read (h : Host SoroM) (w : Nat) : SoroM Nat :=
+  match decode wasm metadata with
+  | none => h.invalid
+  | some i => WasmExecution.play (CheckedRole.dispatch IndexedFrames.pair h i.helper)
+      (trace i w) (.probe,CountImage.initial i)
+theorem nested (h : Host SoroM) (a : Address) (w name vec : Nat)
+    (c : Laws (source a) h w name vec (throw .decode)) :
+    read h w = (do result (throw .decode) (← body a)) := by
+  have ok := image
+  cases dec : decode wasm metadata with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨ready,eq⟩ := sound ok w c.tag
+    simp only [read,dec,eq,agreement c ready,body,table,↓reduceIte]
+theorem composed (h : Host SoroM) (a : Address) (w name vec : Nat)
+    (c : Laws (source a) h w name vec (throw .decode)) :
+    (do enter a; read h w) = (do result (throw .decode) (← entry_get_lockup_period a)) := by
+  rw [nested h a w name vec c,← agrees,action,bind_assoc]
+end PeriodView

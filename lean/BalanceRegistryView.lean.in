@@ -1,0 +1,84 @@
+namespace BalanceRegistryView
+open Soro @MODEL@ BalanceRegistry WasmExecution
+open AdminView (wasm metadata)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+set_option synthInstance.maxSize 512
+def created : BalanceHook.Entry := @CREATED@
+def destroyed : BalanceHook.Entry := @DESTROYED@
+def idx := created.registry.1
+theorem table : created = BalanceHook.reviewed true idx created.effect.1 ∧
+    destroyed = BalanceHook.reviewed false idx destroyed.effect.1 := by decide +kernel
+theorem codes : errorCode .err_InvalidAmount = 390 ∧ errorCode .err_IdentityRegistryNotSet = 396 ∧
+    errorCode .err_MathOverflow = 391 ∧ errorCode .err_MathUnderflow = 392 ∧
+    errorCode .err_MaxBalanceExceeded = 393 := ⟨rfl,rfl,rfl,rfl,rfl⟩
+def image := decode idx wasm metadata
+theorem verified : image.any accepts = true := by decide +kernel
+def location (a : Address) := Location.mk 1 "Registry" [.text "Address" a]
+def source (a : Address) : Source SoroM where
+  control := RenewRequired.eval (ControllerView.source a)
+  auth := fun x => do authorize x false (← get).scope
+  invalid := throw (.contract .err_InvalidAmount)
+  registry := storageRead (location a) (fun s => s.s_registries a)
+    false (some fun raw => match raw with | .text "Address" x => some x | _ => none)
+  missing := throw (.contract .err_IdentityRegistryNotSet)
+  extend := renew (location a) 501120 518400
+theorem control_eq (a : Address) : (source a).control = f_get_compliance_address a := by
+  simp [source,RenewRequired.eval,ControllerView.source,f_get_compliance_address]
+  apply congrArg (Bind.bind _)
+  funext v
+  cases v <;> rfl
+theorem agrees (a : Address) (n : Int) : eval (source a) n = f_registry a n := by
+  rw [eval,control_eq]
+  by_cases ok : n ≥ 0 <;> simp [source,lookup,location,f_registry,ok,readM]
+  iterate 4
+    apply congrArg (Bind.bind _)
+    funext v
+  cases v <;> rfl
+structure Runtime where
+  h : RemovalRuntime.Host SoroM
+  g : RemovalRuntime.Calls SoroM
+  reader : CheckedRole.Host SoroM
+def ctl (d : Runtime) (a : Nat) : SoroM Nat :=
+  match RenewRequired.decode wasm metadata with
+  | none => d.reader.invalid
+  | some i => play (CheckedRole.dispatch IndexedFrames.pair d.reader i.helper)
+      (RenewRequired.trace i a) (.probe,CountImage.initial i)
+def run (d : Runtime) (a w : Nat) : SoroM Nat :=
+  match image with
+  | none => d.h.invalid
+  | some i => play (RemovalRuntime.layer d.h (BalanceRegistry.dispatch i d.h d.g (ctl d)))
+      (trace i a w) .ready
+theorem composed (d : Runtime) (addr : Address → Nat) (a : Address) (name vec k : Nat)
+    (reader : RenewRequired.Laws (ControllerView.source a) d.reader (addr a) name vec addr)
+    (law : Laws (source a) d.h d.g addr (addr a) k) (n : Int) (w : Nat)
+    (rep : Nonnegative.Represents n w)
+    (cmp : w &&& 64 ≠ 0 → ∃ r, d.h.call WideCompare.cmp [w,11] .ready = pure (r,.ready) ∧
+      (WasmDecode.signed64 r ≥ 0 ↔ n ≥ 0)) :
+    run d (addr a) w = (do return addr (← f_registry a n)) := by
+  have control : ctl d (addr a) = (do return addr (← (source a).control)) := by
+    have ok := ControllerView.image
+    cases dec : RenewRequired.decode wasm metadata with
+    | none => simp [dec] at ok
+    | some j =>
+      rw [dec,Option.any_some] at ok
+      obtain ⟨ready,eq⟩ := RenewRequired.sound ok _ reader.tag
+      simp only [ctl,dec,eq,RenewRequired.agreement reader (fun _ _ => rfl) ready,source]
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    simp only [run,dec,agreement ok law control n w rep cmp (fun _ _ => rfl) (fun _ _ => rfl),agrees]
+theorem finishes (a w : Nat) (ha : a &&& 255 = 77) :
+    ∃ i, image = some i ∧ CheckedRole.Valid i.shared.pair ∧ RankFrames.Ends (trace i a w) ∧
+      ∃ j, RenewRequired.decode wasm metadata = some j ∧
+        CheckedCount.KeyReady 10 RenewRequired.text j.helper j.ptr (CountImage.initial j) ∧
+        RankFrames.Ends (RenewRequired.trace j a) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    exact ⟨i,rfl,(sound ok a w).2,ends ok a w,ControllerView.finishes a ha⟩
+end BalanceRegistryView

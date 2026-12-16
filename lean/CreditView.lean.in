@@ -1,0 +1,125 @@
+namespace CreditView
+open Soro @MODEL@ BalanceMath WasmExecution
+open AdminView (wasm metadata)
+open SupplyRead (Amount validate)
+open SupplyHook (Numbers maxValue)
+open RevokeView (After)
+open DebitView (source nested reject)
+set_option maxRecDepth 65536
+set_option maxHeartbeats 30000000
+abbrev Runtime := DebitView.Runtime
+def image := creditImage BalanceRegistryView.created.effect.1 wasm metadata
+theorem verified : image.any validCredit = true := by decide +kernel
+def read (a : Address) := MaxBalanceView.body a >>= validate (throw .decode)
+def Bounds (a b : Address) (x : Amount) (ex : Bool) (pre : State) :=
+  After (f_get_id_balance a b) pre fun n u => SignedLimbs.fits n ∧
+    (ex = false → After (checked 128 true (maxValue.val-n)) u fun r v =>
+      x.val ≤ r → After (checked 128 true (n+x.val)) v fun _ t =>
+        After (f_get_max_balance a) t fun cap _ => SignedLimbs.fits cap)
+def final (a b : Address) (ex : Bool) (z : Int) : SoroM Unit := do
+  let ok ← chooseM ex (pure true) (do return decide (z ≤ (← f_get_max_balance a)))
+  if !ok then throw (.contract .err_MaxBalanceExceeded)
+  (IdPresetView.source a b z a).change
+theorem final_eq (a b : Address) (ex : Bool) (z : Amount) (t : State)
+    (bound : ex = false → After (f_get_max_balance a) t fun cap _ => SignedLimbs.fits cap) :
+    (ExceptT.run (enforce (source a b) (read a) ex z)).run t =
+      (ExceptT.run (final a b ex z.val)).run t := by
+  cases ex
+  · simp only [enforce,source,read,MaxBalanceView.local_eq,final,chooseM,
+      Bool.false_eq_true,↓reduceIte,bind_assoc,pure_bind]
+    apply RenounceView.bindEq
+    intro cap u eq
+    have fit : -(2^127) ≤ cap ∧ cap < 2^127 := bound rfl cap u eq
+    rw [validate,dite_eq_left fit,pure_bind]
+    by_cases le : z.val ≤ cap <;> simp [le,reject]
+  · simp [enforce,final,chooseM,source]
+theorem checked_eq (n : Int) (k : Amount → SoroM Unit) (t : Int → SoroM Unit) (s : State)
+    (same : ∀ v : Amount, (ExceptT.run (checked 128 true n)).run s = (.ok v.val,s) →
+      (ExceptT.run (k v)).run s = (ExceptT.run (t v.val)).run s) :
+    (ExceptT.run (validate (throw .arithmetic) n >>= k)).run s =
+    (ExceptT.run (checked 128 true n >>= t)).run s := by
+  by_cases h : -(2^127) ≤ n ∧ n < 2^127
+  · have good : inRange 128 true n = true := decide_eq_true h
+    rw [validate,dite_eq_left h,pure_bind]
+    have eq : checked 128 true n = pure n := by simp [checked,good]
+    rw [eq,pure_bind]
+    exact same ⟨n,h⟩ (by rw [eq]; rfl)
+  · have bad : inRange 128 true n = false := decide_eq_false h
+    rw [validate,dite_eq_right h]
+    simp [checked,bad]
+def body (a b : Address) (x : Amount) (ex : Bool) : SoroM Unit := do
+  let n ← f_get_id_balance a b
+  let r ← checked 128 true (maxValue.val-n)
+  if !(decide (x.val ≤ r)) then throw (.contract .err_MathOverflow)
+  final a b ex (← checked 128 true (n+x.val))
+theorem agrees (a b : Address) (x : Amount) (ex : Bool) (pre : State) (bound : Bounds a b x ex pre) :
+    (ExceptT.run (deposit (source a b) (read a) x ex)).run pre =
+      (ExceptT.run (f_credit a b x.val ex)).run pre := by
+  have same : body a b x ex = f_credit a b x.val ex := by
+    simp [body,final,f_credit,maxValue,IdPresetView.source]
+  rw [← same]
+  simp only [deposit,source,IdBalanceView.local_eq,body,bind_assoc]
+  apply RenounceView.bindEq
+  intro n u eq
+  obtain ⟨fit,rest⟩ := bound n u eq
+  unfold SignedLimbs.fits at fit
+  rw [validate,dite_eq_left fit,pure_bind]
+  apply checked_eq
+  intro r hr
+  by_cases le : x.val ≤ r.val
+  · simp only [le,decide_true,Bool.not_true,Bool.false_eq_true,↓reduceIte]
+    apply checked_eq
+    intro z hz
+    exact final_eq a b ex z u (fun he => rest he _ _ hr le _ _ hz)
+  · simp [le,reject]
+def invoke (d : Runtime) (a b w : Nat) (ex : Bool) : SoroM Nat :=
+  match image with
+  | none => d.h.invalid
+  | some i => play (machine d.h i.math (nested d)) (credit i a b w ex) ()
+def run (d : Runtime) (a b w : Nat) := invoke d a b w false
+structure Imports (d : Runtime) (o : Numbers) (a b : Address) (v y k : Nat) : Prop where
+  base : DebitView.Imports d o a b v y k
+  limit : ∃ name vec, SupplyRead.Laws (MaxBalanceView.source a) d.limit MaxBalanceView.text
+    v name vec o.num (throw .decode)
+theorem local_eq (d : Runtime) (o : Numbers) (a b : Address) (v y k : Nat)
+    (c : Imports d o a b v y k) (x : Amount) (ex : Bool) (pre : State) (bound : Bounds a b x ex pre) :
+    (ExceptT.run (invoke d v y (o.num x.val) ex)).run pre =
+      (ExceptT.run (do f_credit a b x.val ex; pure (2 : Nat))).run pre := by
+  have get : (nested d).limit v = (do return o.num (← read a).val) := by
+    obtain ⟨name,vec,law⟩ := c.limit
+    have ok := MaxBalanceView.image
+    cases dec : SupplyRead.decode "get_max_balance" wasm metadata with
+    | none => simp [dec] at ok
+    | some j =>
+      rw [dec,Option.any_some] at ok
+      obtain ⟨ready,eq⟩ := SupplyRead.sound ok _ law.tag
+      simp only [nested,DebitView.readLimit,dec,eq,SupplyRead.agreement law ready,read,MaxBalanceView.body,
+        MaxBalanceView.table,↓reduceIte,SupplyRead.result,bind_assoc]
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    simp only [invoke,dec,credit_eq ok (DebitView.laws c.base) get]
+    rw [ExceptT.run_bind,StateT.run_bind,agrees a b x ex pre bound]
+    rfl
+theorem composed (d : Runtime) (o : Numbers) (a b : Address) (v y k : Nat)
+    (c : Imports d o a b v y k) (x : Amount) (pre : State) (bound : Bounds a b x false pre) :
+    (ExceptT.run (run d v y (o.num x.val))).run pre =
+      (ExceptT.run (do f_credit a b x.val false; pure (2 : Nat))).run pre :=
+  local_eq d o a b v y k c x false pre bound
+theorem finishes (v y w : Nat) (ex : Bool) :
+    ∃ i, image = some i ∧ RankFrames.Ends (credit i v y w ex) ∧
+      WasmKeyMemory.check i.math.key.imports 3 i.math.key.body = some i.math.key.ptr ∧
+      (∀ n, RankFrames.Ends (helper i.math.up n) ∧ RankFrames.Ends (helper i.math.down n)) := by
+  have ok := verified
+  cases dec : image with
+  | none => simp [dec] at ok
+  | some i =>
+    rw [dec,Option.any_some] at ok
+    obtain ⟨key,up,down⟩ := helpers (i := i.math) (Bool.and_eq_true _ _ |>.mp ok).1
+    refine ⟨i,rfl,credit_ends ok v y w ex,key,?_⟩
+    intro n
+    rw [up,down]
+    exact SupplyHook.helpersEnd n
+end CreditView

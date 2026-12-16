@@ -1,0 +1,378 @@
+diff --git a/correctness/translation.md b/correctness/translation.md
+index 9b18c99..83c08a0 100644
+--- a/correctness/translation.md
++++ b/correctness/translation.md
+@@ -265,0 +266,11 @@ Malformed vector elements are outside the typed entry theorem.
++### Governor subcalls
++
++The `governor/subcall` checker covers the four exported functions of
++the execution fixture. It checks the one-time initialization guard,
++address slots and instance renewal, the local transfer route, stored
++parent authorization, and both branches of the external call. One
++method is an immediate symbol and the other comes from the active
++memory segment. The transfer theorem includes the unit receipt check.
++It assumes faithful child replies and the modeled token transfer.
++The governor that deploys this fixture requires its own certificate.
++
+diff --git a/lean/SubcallCertificate.lean.in b/lean/SubcallCertificate.lean.in
+new file mode 100644
+index 0000000..446c2e1
+--- /dev/null
++++ b/lean/SubcallCertificate.lean.in
+@@ -0,0 +1,121 @@
++open Soro Soro_@CONTRACT@ WasmSubcall
++namespace SubcallCertificate
++set_option maxRecDepth 8192
++set_option maxHeartbeats 12000000
++
++def wasm : WasmExpr.Bytes := @BYTES@
++def schema : Schema := ⟨"@START_KEY@","@ASSET_KEY@","@PARENT_KEY@","@TOKEN_METHOD@",
++  "@YES_METHOD@","@NO_METHOD@",[@EXPORTS@],(@ERROR_NAME@,@ERROR_CODE@)⟩
++def plan : Plan := ⟨@ERROR_CODE@,@THRESHOLD@,@RENEWAL@,schema.yes.toUTF8.toList,schema.no.toUTF8.toList⟩
++def decoded := WasmSubcall.read schema wasm
++theorem recovered : decoded = some plan := by decide +kernel
++
++def enter (name : String) (args : List Val) : SoroM Unit :=
++  modify fun st => {st with
++    entry := name,scope := args,pending := [],
++    active := if st.ancestors.isEmpty then [] else st.active}
++
++def loc (key : String) : Location := ⟨2,key,[]⟩
++
++def initCall (asset parent : Address) : SoroM Unit := do
++  let some p := decoded | throw .decode
++  enter "@INIT@" [.text "Address" asset,.text "Address" parent]
++  let found ← storageRead (loc schema.started) (fun st => st.s_@START@.map fun _ => ())
++    true (some (fun _ => some ()))
++  if !(!found.isSome) then
++    throw (if p.error == errorCode .err_@ERROR@ then .contract .err_@ERROR@ else .decode)
++  storageWrite (loc schema.asset) (some (.text "Address" asset))
++  modify fun st => {st with s_@ASSET@ := some asset}
++  storageWrite (loc schema.parent) (some (.text "Address" parent))
++  modify fun st => {st with s_@PARENT@ := some parent}
++  storageWrite (loc schema.started) (some (.boolean true))
++  modify fun st => {st with s_@START@ := some true}
++  renewInstance p.threshold p.renewal
++  pure ()
++
++def requiredAddress (key : String) (mirror : State → Option Address) : SoroM Address := do
++  let raw ← storageRead (loc key) mirror false (some (fun
++    | .text "Address" a => some a
++    | _ => none))
++  readM raw (throw .trap)
++
++def parent := requiredAddress schema.parent (fun st => st.s_@PARENT@)
++
++def send (n : Int) : SoroM Unit := do
++  let token ← requiredAddress schema.asset (fun st => st.s_@ASSET@)
++  let fromAddr ← parent
++  let dest := (← get).self
++  let _ ← ordinary (← dispatch "call:@TOKEN@"
++    [.text "Address" token,.text "Address" fromAddr,.text "Address" dest,.number "i128" n]
++    (fun st => st.hooks.call_@TOKEN_HOOK@ st.toHostState token fromAddr dest n))
++  pure ()
++
++def localCall (n : Int) (auth : Bool) : SoroM Unit := do
++  let some _ := decoded | throw .decode
++  if !(inRange 128 true n) then throw .decode
++  enter (if auth then "@LOCAL@" else "@SEND@") [.number "i128" n]
++  if auth then
++    authorize (← parent) false (← get).scope
++    let _ ← send n
++    pure ()
++  else send n
++
++def route (target : Address) (n : Int) (auth : Bool) : SoroM Unit := do
++  let some p := decoded | throw .decode
++  if !(inRange 128 true n) then throw .decode
++  enter "@ROUTE@" [.text "Address" target,.number "i128" n,.boolean auth]
++  authorize (← parent) false (← get).scope
++  let args := [Val.text "Address" target,.number "i128" n]
++  chooseM auth (do
++    if p.yes != schema.yes.toUTF8.toList then throw .decode
++    let _ ← ordinary (← dispatch "call:@YES@" args
++      (fun st => st.hooks.call_@YES_HOOK@ st.toHostState target n))
++    pure ()) (do
++    if p.no != schema.no.toUTF8.toList then throw .decode
++    let _ ← ordinary (← dispatch "call:@NO@" args
++      (fun st => st.hooks.call_@NO_HOOK@ st.toHostState target n))
++    pure ())
++  pure ()
++
++def Agrees (a b : SoroM Unit) : Prop :=
++  ∀ st, step a st = step b st ∧ SoroM.attempted a st = SoroM.attempted b st ∧
++    ∀ e, b.run st = .error e → step a st = (.error e,st)
++
++theorem agrees {a b : SoroM Unit} (h : a = b) : Agrees a b := by
++  subst a
++  intro st
++  refine ⟨rfl,rfl,?_⟩
++  intro e run
++  rw [step,run]
++
++theorem transfer :
++    decoded = some plan ∧
++    (∀ i l w, WasmDecode.block (WasmMemory.receiptAt i) [w] l =
++      if w = 2 then .ok [w] (WasmDecode.update l i w) else .trap) ∧
++    (∀ a b, Agrees (entry_@INIT@ a b) (initCall a b)) ∧
++    (∀ n, Agrees (entry_@SEND@ n) (localCall n false)) ∧
++    (∀ n, Agrees (entry_@LOCAL@ n) (localCall n true)) ∧
++    ∀ a n b, Agrees (entry_@ROUTE@ a n b) (route a n b) := by
++  refine ⟨recovered,WasmMemory.receipt_guard,?_,?_,?_,?_⟩
++  · intro a b
++    apply agrees
++    rw [initCall,recovered]
++    rfl
++  · intro n
++    apply agrees
++    rw [localCall,recovered]
++    rfl
++  · intro n
++    apply agrees
++    rw [localCall,recovered]
++    rfl
++  · intro a n b
++    apply agrees
++    rw [route,recovered]
++    rfl
++
++#eval show Lean.CoreM Unit from do
++  for ax in ← Lean.collectAxioms ``transfer do
++    unless #[``propext, ``Quot.sound, ``Classical.choice].contains ax do
++      throwError "unexpected axiom {ax} in transfer"
++end SubcallCertificate
+diff --git a/lean/WasmSubcall.lean b/lean/WasmSubcall.lean
+new file mode 100644
+index 0000000..854e7cb
+--- /dev/null
++++ b/lean/WasmSubcall.lean
+@@ -0,0 +1,70 @@
++import WasmHost
++import WasmMemoryCall
++
++namespace WasmSubcall
++open WasmExpr WasmHost WasmMemory
++
++structure Schema where
++  started : String
++  asset : String
++  parent : String
++  tokenMethod : String
++  yes : String
++  no : String
++  exports : List (Bytes × List Bytes)
++  error : Bytes × Nat
++
++def spec (s : Schema) : Bytes :=
++  let fn := fun ((name,params),types) =>
++    be32 0 ++ be32 0 ++ xdrName name ++ be32 params.length ++
++    (params.zip types).flatMap (fun (p,t) => be32 0 ++ xdrName p ++ be32 t) ++ be32 0
++  WasmHost.metadata (errors [s.error] ++
++    (s.exports.zip [[19,19],[11],[11],[19,11,1]]).flatMap fn)
++
++def signedGuard (i scratch : Nat) : Ops :=
++  [(32,i),(66,255),(131,0),(34,scratch),(66,11),(82,0),(32,scratch),
++    (66,69),(82,0),(113,0),(4,64),(0,0),(11,0)]
++
++def required (key : String) (i : Nat) : Ops :=
++  [(66,shortSymbol key),(34,i),(66,2),(16,0),(167,0),(4,126),(32,i),(66,2),
++   (16,4),(34,i+1),(66,255),(131,0),(66,77),(82,0),(4,64),(0,0),(11,0),
++   (32,i+1),(5,0),(0,0),(11,0)]
++
++def authorize (key : String) (i : Nat) : Ops :=
++  required key i ++ [(34,i+2),(16,9),(26,0)]
++
++structure Plan where
++  error : Nat
++  threshold : Nat
++  renewal : Nat
++  yes : Bytes
++  no : Bytes
++  deriving DecidableEq
++
++def read (s : Schema) (bs : Bytes) : Option Plan := do
++  let exports := s.exports.zipIdx.map fun ((name,_),i) => (name,i)
++  let (hs,[(1,init),(6,send),(4,localBody),(6,routeBody)],data) ←
++    readModule [2,1,1,3] exports (spec s) bs | none
++  guard (hs == [([108],[48],2),([120],[53],1),([108],[95],3),([108],[56],2),([108],[49],2),
++    ([118],[95],0),([118],[54],2),([120],[55],0),([100],[95],3),([97],[48],1),([98],[106],2)])
++  let done : Ops := [(26,0),(66,2),(11,0)]
++  let (66,e)::(16,1)::(0,0)::(11,0)::rest ← consume (prefixOps ++
++    [(66,shortSymbol s.started),(34,2),(66,2),(16,0),(80,0),(69,0),(4,64)]) init | none
++  let (66,t)::(66,r)::(16,3)::rest ← consume
++    [(66,shortSymbol s.asset),(32,0),(66,2),(16,2),(26,0),
++     (66,shortSymbol s.parent),(32,1),(66,2),(16,2),(26,0),
++     (66,shortSymbol s.started),(66,1),(66,2),(16,2),(26,0)] rest | none
++  guard (rest == done && e % 2^32 == 3 && t % 2^32 == 4 && r % 2^32 == 4)
++  guard (send == signedGuard 0 1 ++ required s.asset 2 ++ [(66,shortSymbol s.tokenMethod),(16,5)] ++
++    required s.parent 4 ++ [(16,6),(16,7),(16,6),(32,0),(16,6),(16,8)] ++ receiptAt 6 ++ done)
++  guard (localBody == signedGuard 0 1 ++ authorize s.parent 2 ++ [(32,0),(16,12)] ++ done)
++  let (66,w)::rest ← consume (addressGuard 0 ++ signedGuard 1 3 ++
++    [(32,2),(66,1),(86,0),(4,64),(0,0),(11,0)] ++ authorize s.parent 4 ++
++    [(32,2),(167,0),(4,64),(32,0)]) routeBody | none
++  let dispatch := fun i => [(16,5),(32,1),(16,6),(16,8)] ++ receiptAt i ++ [(26,0)]
++  let (66,pos)::(66,n)::(16,10)::rest ← consume (dispatch 7 ++ [(5,0),(32,0)]) rest | none
++  let name ← slice data pos n
++  guard (rest == dispatch 8 ++ [(11,0),(66,2),(11,0)] && w == shortSymbol s.yes)
++  return ⟨e / 2^32,t / 2^32,r / 2^32,s.yes.toUTF8.toList,name⟩
++
++end WasmSubcall
+diff --git a/src/test_runner/verification/translation.rs b/src/test_runner/verification/translation.rs
+index d1970d2..f4db194 100644
+--- a/src/test_runner/verification/translation.rs
++++ b/src/test_runner/verification/translation.rs
+@@ -20,0 +21 @@ mod settlement;
++mod subcall;
+@@ -472,0 +474,14 @@ pub(super) fn certificate(
++    } else if protocol == 30
++        && let Some(bridge) = subcall::witness(&ir.contract, wasm)
++    {
++        combined = format!(
++            "{}\n{}\n{}\n{}\n{}",
++            include_str!("../../../lean/WasmExpr.lean"),
++            include_str!("../../../lean/WasmHost.lean").trim_start_matches("import WasmExpr\n"),
++            include_str!("../../../lean/WasmMemory.lean").trim_start_matches("import WasmExpr\n"),
++            include_str!("../../../lean/WasmMemoryCall.lean")
++                .trim_start_matches("import WasmMemory\n"),
++            include_str!("../../../lean/WasmSubcall.lean")
++                .trim_start_matches("import WasmHost\nimport WasmMemoryCall\n")
++        );
++        (combined.as_str(), bridge)
+diff --git a/src/test_runner/verification/translation/subcall.rs b/src/test_runner/verification/translation/subcall.rs
+new file mode 100644
+index 0000000..199a6be
+--- /dev/null
++++ b/src/test_runner/verification/translation/subcall.rs
+@@ -0,0 +1,109 @@
++use super::{Contract, Kind};
++use crate::syntax::valid_symbol;
++
++pub(super) fn witness(c: &Contract, wasm: &[u8]) -> Option<String> {
++    let [init, send, local, route] = c.functions.as_slice() else {
++        return None;
++    };
++    if !valid_symbol(&c.name)
++        || !c.docs.is_empty()
++        || !c.events.is_empty()
++        || c.functions
++            .iter()
++            .any(|f| !f.public || f.imported || f.output != "void" || !valid_symbol(&f.name))
++        || c.errors.len() != 1
++        || c.storage.len() != 3
++    {
++        return None;
++    }
++    let (error, code) = c.errors.first_key_value()?;
++    let [check, asset, parent, start, ttl] = init.body.as_slice() else {
++        return None;
++    };
++    let [threshold, renewal] = ttl.args.as_slice() else {
++        return None;
++    };
++    if !valid_symbol(error)
++        || check.op != "check"
++        || check.name != *error
++        || ttl.op != "extend"
++        || ttl.name != "instance"
++    {
++        return None;
++    }
++    let mut proof = include_str!("../../../../lean/SubcallCertificate.lean.in")
++        .replace("@CONTRACT@", &c.name)
++        .replace("@INIT@", &init.name)
++        .replace("@SEND@", &send.name)
++        .replace("@LOCAL@", &local.name)
++        .replace("@ROUTE@", &route.name)
++        .replace("@ERROR@", error)
++        .replace("@ERROR_NAME@", &format!("{:?}", error.as_bytes()))
++        .replace("@ERROR_CODE@", &code.to_string())
++        .replace(
++            "@THRESHOLD@",
++            &threshold.op.parse::<u32>().ok()?.to_string(),
++        )
++        .replace("@RENEWAL@", &renewal.op.parse::<u32>().ok()?.to_string());
++    for (tag, stmt, ty) in [
++        ("ASSET", asset, "Address"),
++        ("PARENT", parent, "Address"),
++        ("START", start, "bool"),
++    ] {
++        let cell = c.storage.get(&stmt.name)?;
++        if stmt.op != "write"
++            || cell.class != 2
++            || cell.ty != ty
++            || !cell.indices.is_empty()
++            || !valid_symbol(&stmt.name)
++            || !valid_symbol(&cell.key)
++            || cell.key.len() > 9
++        {
++            return None;
++        }
++        proof = proof
++            .replace(&format!("@{tag}@"), &stmt.name)
++            .replace(&format!("@{tag}_KEY@"), &cell.key);
++    }
++    let calls = |f: &super::Func| {
++        f.body
++            .iter()
++            .filter_map(|stmt| stmt.args.first())
++            .filter(|e| e.kind() == Kind::Call)
++            .map(|e| e.op.clone())
++            .collect::<Vec<_>>()
++    };
++    let [token]: [String; 1] = calls(send).try_into().ok()?;
++    let [yes, no]: [String; 2] = calls(route).try_into().ok()?;
++    for (tag, name) in [("TOKEN", token), ("YES", yes), ("NO", no)] {
++        let (interface, method) = name.split_once('.')?;
++        if !valid_symbol(interface)
++            || !valid_symbol(method)
++            || (tag == "NO") != (method.len() > 9)
++            || c.interfaces.get(&name)?.output != "void"
++        {
++            return None;
++        }
++        proof = proof
++            .replace(&format!("@{tag}@"), &name)
++            .replace(&format!("@{tag}_METHOD@"), method)
++            .replace(
++                &format!("@{tag}_HOOK@"),
++                &name.replace('_', "ₘ").replace('.', "_"),
++            );
++    }
++    let exports = c
++        .functions
++        .iter()
++        .map(|f| {
++            let args = f.params.iter().map(|p| p.0.as_bytes()).collect::<Vec<_>>();
++            format!("({:?},{args:?})", f.name.as_bytes())
++        })
++        .collect::<Vec<_>>()
++        .join(",");
++    Some(
++        proof
++            .replace("@EXPORTS@", &exports)
++            .replace("@BYTES@", &format!("{wasm:?}")),
++    )
++}
+diff --git a/tests/lean.rs b/tests/lean.rs
+index 8a123ff..89689da 100644
+--- a/tests/lean.rs
++++ b/tests/lean.rs
+@@ -908,0 +909,18 @@ fn deployment_distinguishes_hash_and_salt() {
++#[test]
++#[ignore = "requires Lean 4"]
++fn subcall_certificate_checks_both_routes_and_parent_auth() {
++    let src = include_str!("../examples/governor/subcall.soro");
++    let source = soro::Source::new(src, std::path::Path::new("."));
++    let (wasm, proof) = soro::verification::compile_certified(&source, 30).unwrap();
++    assert_eq!(wasm, source.compile(30).unwrap());
++    let literal = format!("def wasm : WasmExpr.Bytes := {wasm:?}");
++    for other in [
++        src.replace("require parent else trap", "require asset else trap"),
++        src.replace("if auth {", "if !auth {"),
++        src.replace("no_auth_sc", "no_auth_xy"),
++        src.replace("535680", "535681"),
++    ] {
++        reject_modified_module(&proof, &literal, &soro::compile(&other).unwrap());
++    }
++}
++
