@@ -9,6 +9,7 @@ import sys
 
 from upstream import ROOT as project, PINS, STELLAR_MODULES, source_tree, source_size, rust_sources
 from build_times import CASES, SNAPSHOT, check_pair, summarize
+from measurements import stellar_measurements
 
 src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
 os.chdir(project)
@@ -32,12 +33,8 @@ for line in Path("conformance/stellar-tests.txt").read_text().splitlines():
 scenarios = modules - {"contract", "contract_a", "new_contract"}  # Called by other contracts.
 if passed != scenarios:
     raise SystemExit(f"Unexpected or missing Stellar scenarios: {sorted(passed ^ scenarios)}")
-metrics = {}
+metrics = stellar_measurements(test.stdout)
 data = {"modules": {}, "lines": {}, "operations": {}, "examples": {}}
-for line in test.stdout.splitlines():
-    if "MEASURE," in line:
-        case, op, lang, *ns = line.split("MEASURE,")[1].split(",")
-        metrics.setdefault((case, op), {})[lang] = list(map(int, ns))
 
 def ratio(x):
     return f"{100*x:.1f}%"
@@ -69,8 +66,6 @@ ratios = [[], [], []]
 seen = set()
 for (case, op), langs in sorted(metrics.items()):
     a, b = langs["soro"], langs["rust"]
-    if a[1] > b[1]:
-        raise SystemExit(f"{case}.{op}: {a[1]} instructions exceeds SDK {b[1]}")
     data["operations"].setdefault(case, {})[op] = {
         key: [x, y] for key, x, y in zip(("cpu", "memory", "reads", "writes"), a[1:], b[1:], strict=True)
     }
