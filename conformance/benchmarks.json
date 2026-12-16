@@ -1,7 +1,7 @@
 {
   "modules": {
     "account": [
-      2878,
+      5416,
       6957
     ],
     "atomic_multiswap": [
@@ -79,7 +79,7 @@
   },
   "core": {
     "account": [
-      2324,
+      2582,
       3925
     ],
     "atomic_multiswap": [
@@ -158,24 +158,24 @@
   "artifacts": {
     "account": {
       "full": [
-        2878,
+        5416,
         6957
       ],
       "core": [
-        2324,
+        2582,
         3925
       ],
       "custom": [
-        554,
+        2834,
         3032
       ],
       "contractspecv0": [
-        522,
+        2802,
         2802
       ],
       "sha256": [
         [
-          "9abe796cafb25de90f247eb61c612308d41dd5f3853eb1de994fffbbd4ecdc3d"
+          "5635f6003e0f9460a88498e79da081487f9613875c940ef797557f818d5a6c4a"
         ],
         "c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f"
       ]
@@ -615,7 +615,7 @@
   },
   "lines": {
     "account": [
-      55,
+      62,
       167
     ],
     "atomic_multiswap": [
@@ -1100,7 +1100,7 @@
   },
   "revision": "53536cff84f45f2a436f00afd3a9e7eb208cc783",
   "summary": {
-    "modules": "47.5%",
+    "modules": "44.1%",
     "core": "45.3%",
     "cpu": "31.4%",
     "lines": "58.2%"

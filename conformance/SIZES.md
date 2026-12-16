@@ -1,13 +1,13 @@
 # WASM sizes across Stellar, OpenZeppelin and Blend
 
-Across the same 99 cases, the median reduction relative to Rust is **25.6% deployable** and **40.8% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
+Across the same 99 cases, the median reduction relative to Rust is **25.2% deployable** and **40.3% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
 
 Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original encoded standard sections. It excludes every custom section including framing and is not a deployment artifact. Deployable = core + custom. Spec is the `contractspecv0` subset of custom. Changes are relative to Rust; positive means larger in Soro.
 
 | Artifact | Deployable | Change | Core | Change | Custom | Spec |
 |---|---:|---:|---:|---:|---:|---:|
-| `account` | 2,878 / 6,957 | -58.6% | 2,324 / 3,925 | -40.8% | 554 / 3,032 | 522 / 2,802 |
-| `alloc` | 317 / 2,197 | -85.6% | 220 / 1,809 | -87.8% | 97 / 388 | 65 / 158 |
+| `account` | 5,416 / 6,957 | -22.2% | 2,582 / 3,925 | -34.2% | 2,834 / 3,032 | 2,802 / 2,802 |
+| `alloc` | 598 / 2,197 | -72.8% | 408 / 1,809 | -77.4% | 190 / 388 | 158 / 158 |
 | `atomic_multiswap` | 1,600 / 1,801 | -11.2% | 1,290 / 1,293 | -0.2% | 310 / 508 | 278 / 278 |
 | `atomic_swap` | 1,048 / 1,634 | -35.9% | 814 / 1,202 | -32.3% | 234 / 432 | 202 / 202 |
 | `auth` | 454 / 932 | -51.3% | 264 / 544 | -51.5% | 190 / 388 | 158 / 158 |

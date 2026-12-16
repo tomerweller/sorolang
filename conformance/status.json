@@ -1,11 +1,11 @@
 {
   "modules": {
     "account": [
-      2878,
+      5416,
       6957
     ],
     "alloc": [
-      317,
+      598,
       2197
     ],
     "atomic_multiswap": [
@@ -399,11 +399,11 @@
   },
   "core": {
     "account": [
-      2324,
+      2582,
       3925
     ],
     "alloc": [
-      220,
+      408,
       1809
     ],
     "atomic_multiswap": [
@@ -798,48 +798,48 @@
   "artifacts": {
     "account": {
       "full": [
-        2878,
+        5416,
         6957
       ],
       "core": [
-        2324,
+        2582,
         3925
       ],
       "custom": [
-        554,
+        2834,
         3032
       ],
       "contractspecv0": [
-        522,
+        2802,
         2802
       ],
       "sha256": [
         [
-          "9abe796cafb25de90f247eb61c612308d41dd5f3853eb1de994fffbbd4ecdc3d"
+          "5635f6003e0f9460a88498e79da081487f9613875c940ef797557f818d5a6c4a"
         ],
         "c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f"
       ]
     },
     "alloc": {
       "full": [
-        317,
+        598,
         2197
       ],
       "core": [
-        220,
+        408,
         1809
       ],
       "custom": [
-        97,
+        190,
         388
       ],
       "contractspecv0": [
-        65,
+        158,
         158
       ],
       "sha256": [
         [
-          "212d0cc18f72d6b019a55b801c33b6981c181910ebba7da54921f59ddbb6274a"
+          "a63a1a9f540a39a9cd671ef051e049d22a84228faae8ac4dd2d5d5ca5ed105b4"
         ],
         "cb3d5d3b00812a8712465baf756b3ffc476cb57e6d36a7c8f02a3052be5e54bf"
       ]
@@ -3175,11 +3175,11 @@
   },
   "lines": {
     "account": [
-      55,
+      62,
       167
     ],
     "alloc": [
-      8,
+      6,
       17
     ],
     "atomic_multiswap": [
@@ -6117,15 +6117,15 @@
       1239704
     ],
     "account \u00b7 __check_auth": [
-      1792689,
+      1793002,
       1960279
     ],
     "account \u00b7 add_limit": [
-      256421,
+      256734,
       406367
     ],
     "alloc \u00b7 sum": [
-      57590,
+      68687,
       222486
     ],
     "atomic_multiswap \u00b7 multi_swap": [
@@ -6407,9 +6407,9 @@
   },
   "nativeCount": 3605,
   "summary": {
-    "modules": "25.6%",
-    "lines": "62.5%",
+    "modules": "25.2%",
+    "lines": "62.9%",
     "cpu": "19.8%",
-    "core": "40.8%"
+    "core": "40.3%"
   }
 }

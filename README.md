@@ -11,7 +11,7 @@ Soro is a small, statically typed language for writing smart contracts on Stella
 <!-- benchmarks -->
 | Faster rebuilds | Smaller deployable WASM | Smaller core WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: | ---: | ---: |
-| **196×** | **25.6%** | **40.8%** | **19.8%** | **62.5%** |
+| **196×** | **25.2%** | **40.3%** | **19.8%** | **62.9%** |
 
 Medians vs. the Soroban Rust SDK: [warm CLI rebuilds after an export rename](conformance/README.md#contract-build-times) on 5 Stellar examples, WASM and source sizes for 99 cases with matching export names, and modeled CPU for 3,782 paired calls.
 Core counts the header and all standard sections, excluding custom sections. Only the complete WASM is for deployment. Soro has a larger core in [0 of 99 cases](conformance/SIZES.md).
