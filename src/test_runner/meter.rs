@@ -778,6 +778,8 @@ fn protocol_invocations() {
 
 #[cfg(test)]
 mod abi;
+#[cfg(test)]
+mod factory;
 
 #[cfg(test)]
 fn wasm_protocol(wasm: &[u8]) -> Result<u32> {
@@ -968,12 +970,30 @@ fn compare_trace(
 
 #[cfg(test)]
 fn compare(inventories: &[&str], enforce_cost: bool) {
+    let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
+    let strict = std::env::var_os("SORO_STRICT_PARITY").is_some();
+    if strict && inventories == ["amm"] && filter == "soroswap_" {
+        for profile in ["reference", "first", "second"] {
+            println!("SOROSWAP_INVENTORY {profile}");
+            compare_inventory(inventories, enforce_cost, &filter, strict, profile);
+        }
+    } else {
+        compare_inventory(inventories, enforce_cost, &filter, strict, "reference");
+    }
+}
+
+#[cfg(test)]
+fn compare_inventory(
+    inventories: &[&str],
+    enforce_cost: bool,
+    filter: &str,
+    strict: bool,
+    profile: &str,
+) {
     use std::sync::{
         Mutex,
         atomic::{AtomicUsize, Ordering},
     };
-    let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
-    let strict = std::env::var_os("SORO_STRICT_PARITY").is_some();
     let extra = std::env::var("SORO_METER_LOCAL").ok();
     if let Some(label) = &extra {
         assert!(
@@ -992,14 +1012,14 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
             let [case, file, count] = fields.as_slice() else {
                 continue;
             };
-            if *count == "dependency" || !case.contains(&filter) {
+            if *count == "dependency" || !case.contains(filter) {
                 continue;
             }
             let path = Path::new("examples").join(file);
             let (src, fallback_protocol) = suite_source(&path).unwrap();
             let (mut contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
             let tests = std::mem::take(&mut contract.tests);
-            let rust = std::fs::read(format!("target/reference/matched/{case}/reference.wasm"))
+            let rust = std::fs::read(format!("target/reference/matched/{case}/{profile}.wasm"))
                 .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let reference_protocol = wasm_protocol(&rust)
                 .unwrap_or_else(|e| panic!("{case}: invalid reference protocol: {e}"));
@@ -1020,13 +1040,22 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
             let case_idx = prepared.len();
             let hash = abi::sha256(&rust);
             println!("REFERENCE {case} sha256={hash}");
+            if strict && case.starts_with("soroswap_") {
+                println!("SORO_HASH {case} {protocol} {}", abi::sha256(&soro.wasm));
+            }
             if strict {
                 if protocol == reference_protocol && wasm_protocol(&soro.wasm) != Ok(protocol) {
                     gaps.push(format!("{case}: protocol mismatch"));
                 }
-                if let Err(message) =
-                    abi::check(case, &soro, &rust, &hash, path.parent().unwrap(), protocol)
-                {
+                if let Err(message) = abi::check_inventory(
+                    case,
+                    &soro,
+                    &rust,
+                    &hash,
+                    path.parent().unwrap(),
+                    protocol,
+                    profile,
+                ) {
                     gaps.push(format!("{case}: {message}"));
                 }
             }
@@ -1131,7 +1160,13 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                     if let Some(p) = package {
                         p.check(&a, &b);
                     }
-                    if upgrade.is_some() || package.is_some() {
+                    if strict && case == "soroswap_factory" {
+                        factory::check(root, *protocol, name, &a, &b);
+                    }
+                    if upgrade.is_some()
+                        || package.is_some()
+                        || strict && case.starts_with("soroswap_")
+                    {
                         for (i, (x, y)) in a.iter().zip(&b).enumerate() {
                             println!(
                                 "IMPLEMENTATION {case} {name} #{i} {} {}",
@@ -1163,19 +1198,27 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
         regressions.extend(bad);
     }
     println!("Measured {total} calls, {} regressions", regressions.len());
-    if strict && inventories == ["amm"] && filter == "aquarius_" {
+    let coverage = match filter {
+        "aquarius_" => Some((10, 34, 260)),
+        "soroswap_" => Some((5, 18, 158)),
+        _ => None,
+    };
+    if strict
+        && inventories == ["amm"]
+        && let Some((count, deployments, methods)) = coverage
+    {
         let cases = prepared
             .iter()
             .map(|p| &p.0)
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             (prepared.len(), cases.len()),
-            (10, 10),
-            "Aquarius probe coverage"
+            (count, count),
+            "{filter} probe coverage"
         );
         assert!(
-            constructors >= 34 && total - constructors >= 260,
-            "Aquarius call coverage"
+            constructors >= deployments && total - constructors >= methods,
+            "{filter} call coverage"
         );
     }
     assert!(total > constructors, "no matching method calls");

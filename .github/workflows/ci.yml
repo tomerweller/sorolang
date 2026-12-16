@@ -306,6 +306,27 @@ jobs:
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
         id: correctness
+      - name: Compare all three pinned Soroswap inventories
+        shell: bash
+        env:
+          SORO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SORO_STRICT_PARITY: "1"
+          SORO_METER_CASE: soroswap_
+        run: |
+          python3 -m unittest discover -s conformance -p test_soroswap.py
+          cargo test --locked --release --lib test_runner::meter::amm_invocations -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap.log
+          cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap-trades.log
+          python3 conformance/check_soroswap.py
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('target/soroswap.log') != ''
+        with:
+          name: soroswap-costs
+          path: |
+            target/soroswap*.log
+            target/soroswap-costs.json
+            target/reference/matched/soroswap_*/*.revision
+            conformance/soroswap-markers.txt
+            conformance/soroswap-limits.json
       - run: cargo test --locked --release --lib amm_invocations -- --ignored
       - name: Compare pinned Aquarius deployments, calls and linker probes
         run: cargo test --locked --release --lib amm_invocations -- --ignored --nocapture

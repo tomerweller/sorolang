@@ -1,26 +1,50 @@
 // SPDX-License-Identifier: Apache-2.0
-contract SoroswapPair {
+contract SoroswapPair sdk_linker {
+    errors SoroswapPairError {
+        /// SoroswapPair: already initialized
+        InitializeAlreadyInitialized = 101,
+        /// SoroswapPair: not yet initialized
+        NotInitialized = 102,
+        /// SoroswapPair: token_0 must be less than token_1 while initializing
+        InitializeTokenOrderInvalid = 103,
+        /// SoroswapPair: insufficient amount of token 0 sent while doing deposit
+        DepositInsufficientAmountToken0 = 104,
+        /// SoroswapPair: insufficient amount of token 1 sent while doing deposit
+        DepositInsufficientAmountToken1 = 105,
+        /// SoroswapPair: insufficient first liquidity minted while doing deposit
+        DepositInsufficientFirstLiquidity = 106,
+        /// SoroswapPair: insufficient liquidity minted while doing deposit
+        DepositInsufficientLiquidityMinted = 107,
+        /// SoroswapPair: insufficient output amount while doing deposDepositit
+        SwapInsufficientOutputAmount = 108,
+        /// SoroswapPair: negatives amounts out dont supported while doing swap
+        SwapNegativesOutNotSupported = 109,
+        /// SoroswapPair: insufficient liquidity to do the swap
+        SwapInsufficientLiquidity = 110,
+        /// SoroswapPair: invalid to to do the swap
+        SwapInvalidTo = 111,
+        /// SoroswapPair: insufficient input amount while doing swap
+        SwapInsufficientInputAmount = 112,
+        /// SoroswapPair: negatives amounts in dont supported while doing swap
+        SwapNegativesInNotSupported = 113,
+        /// SoroswapPair: K constant is not met while doing swap
+        SwapKConstantNotMet = 114,
+        /// SoroswapPair: liquidity was not initialized yet while doing withdraw
+        WithdrawLiquidityNotInitialized = 115,
+        /// SoroswapPair: insufficient sent shares while doing withdraw
+        WithdrawInsufficientSentShares = 116,
+        /// SoroswapPair: insufficient liquidity burned while doing withdraw
+        WithdrawInsufficientLiquidityBurned = 117,
+        /// SoroswapPair: OVERFLOW while updating
+        UpdateOverflow = 118
+    }
+    use "soroswap/factory_errors"
+    pub union DataKey { Allowance(AllowanceDataKey), Balance(Address), TotalSupply }
     use "stellar/token"
     use "soroswap/balances"
     fn bump() { renew() }
     fn keep(id: Address) { extend balances[id](threshold: 2056320, to: 2073600) }
     interface Factory { fn fees_enabled() -> bool; fn fee_to() -> Address }
-    error AlreadyInitialized = 101
-    error NotInitialized = 102
-    error TokenOrderInvalid = 103
-    error InsufficientToken0 = 104
-    error InsufficientToken1 = 105
-    error FirstLiquidity = 106
-    error InsufficientMinted = 107
-    error InsufficientOutput = 108
-    error NegativeOutput = 109
-    error InsufficientLiquidity = 110
-    error InvalidTo = 111
-    error InsufficientInput = 112
-    error ConstantNotMet = 114
-    error NoLiquidity = 115
-    error InsufficientShares = 116
-    error InsufficientBurned = 117
     instance left: Address key 0
     instance right: Address key 1
     instance parent: Address key 4
@@ -28,18 +52,26 @@ contract SoroswapPair {
     instance rb: i128 key 3
     instance last: i128 key 5
     instance supply: i128 key ['TotalSupply']
-    struct Liquidity { to: Address, amount_0: i128, amount_1: i128, liquidity: i128, new_reserve_0: i128, new_reserve_1: i128 }
-    struct SwapEvent { to: Address, amount_0_in: i128, amount_1_in: i128, amount_0_out: i128, amount_1_out: i128 }
-    struct SyncEvent { new_reserve_0: i128, new_reserve_1: i128 }
-    struct SkimEvent { skimmed_0: i128, skimmed_1: i128 }
+    pub struct DepositEvent { to: Address, amount_0: i128, amount_1: i128, liquidity: i128, new_reserve_0: i128, new_reserve_1: i128 }
+    pub struct WithdrawEvent { to: Address, amount_0: i128, amount_1: i128, liquidity: i128, new_reserve_0: i128, new_reserve_1: i128 }
+    pub struct SwapEvent { to: Address, amount_0_in: i128, amount_1_in: i128, amount_0_out: i128, amount_1_out: i128 }
+    pub struct SyncEvent { new_reserve_0: i128, new_reserve_1: i128 }
+    pub struct SkimEvent { skimmed_0: i128, skimmed_1: i128 }
     fn short(token: Address) -> Bytes {
         let text = bytes(call Token(token).symbol())
         return slice(text, 0, if len(text) > 6 { 6 } else { len(text) })
     }
-    pub fn initialize(factory: Address, token_0: Address, token_1: Address) {
+    /// Initializes a new Soroswap pair by setting token addresses, factory, and initial reserves.
+    ///
+    /// # Arguments
+    /// * `e` - The runtime environment.
+    /// * `factory` - The address of the Soroswap factory contract.
+    /// * `token_0` - The address of the first token in the pair.
+    /// * `token_1` - The address of the second token in the pair.
+    pub fn initialize(factory: Address, token_0: Address, token_1: Address) throws SoroswapPairError {
         renew()
-        check !present(left) else AlreadyInitialized
-        check token_0 < token_1 else TokenOrderInvalid
+        check !present(left) else SoroswapPairError.InitializeAlreadyInitialized
+        check token_0 < token_1 else SoroswapPairError.InitializeTokenOrderInvalid
         write parent = factory
         write left = token_0
         write right = token_1
@@ -49,10 +81,27 @@ contract SoroswapPair {
         write metadata = TokenMetadata(decimal: 7, name: utf8(concat(prefix, bytes(" Soroswap LP Token"))), symbol: utf8(concat(prefix, bytes("-SOROSWAP-LP"))))
     }
     fn renew() { extend instance(threshold: 501120, to: 518400) }
+    /// Returns the address of the first token in the Soroswap pair.
     pub fn token_0() -> Address { renew(); return require left else trap }
+    /// Returns the address of the second token in the Soroswap pair.
     pub fn token_1() -> Address { renew(); return require right else trap }
+    /// Returns the address of the Soroswap factory contract.
     pub fn factory() -> Address { renew(); return require parent else trap }
+    /// Returns the value of the last product of reserves (`K`) stored in the contract.
+    ///
+    /// # Arguments
+    /// * `e` - The runtime environment.
+    ///
+    /// # Returns
+    /// The value of the last product of reserves (`K`).
     pub fn k_last() -> i128 { renew(); return read_or(last, 0i128) }
+    /// Returns the current reserves and the last block timestamp.
+    ///
+    /// # Arguments
+    /// * `e` - The runtime environment.
+    ///
+    /// # Returns
+    /// A tuple containing the reserves of token 0 and token 1.
     pub fn get_reserves() -> Tuple<i128,i128> {
         renew()
         return tuple(require ra else trap, require rb else trap)
@@ -86,9 +135,18 @@ contract SoroswapPair {
         write rb = b
         emit(topics: ["SoroswapPair", 'sync'], data: SyncEvent(new_reserve_0: a, new_reserve_1: b))
     }
+    /// Forces reserves to match current balances.
+    ///
+    /// # Arguments
+    /// * `e` - The runtime environment.
     pub fn sync() {
         update(call Token(token_0()).balance(self), call Token(token_1()).balance(self))
     }
+    /// Skims excess tokens from reserves and sends them to the specified address.
+    ///
+    /// # Arguments
+    /// * `e` - The runtime environment.
+    /// * `to` - The address where the excess tokens will be sent.
     pub fn skim(to: Address) {
         let a = token_0()
         let b = token_1()
@@ -100,26 +158,41 @@ contract SoroswapPair {
     }
     fn initial(x: i128, y: i128) -> i128 {
         let n = sqrt(x * y)
-        check n > 1000i128 else FirstLiquidity
+        check n > 1000i128 else SoroswapPairError.DepositInsufficientFirstLiquidity
         issue(self, 1000i128)
         return n - 1000i128
     }
     view fn min(x: i128, y: i128) -> i128 { return if x < y { x } else { y } }
-    pub fn deposit(to: Address) -> i128 {
-        let a = require ra else NotInitialized
-        let b = require rb else NotInitialized
+    /// Deposits tokens into the Soroswap pair and mints LP tokens in return.
+    ///
+    /// # Arguments
+    /// * `e` - The runtime environment.
+    /// * `to` - The address where the minted LP tokens will be sent.
+    ///
+    /// # Returns
+    /// The amount of minted LP tokens.
+    /// Possible errors:
+    /// - `SoroswapPairError::NotInitialized`: The Soroswap pair has not been initialized.
+    /// - `SoroswapPairError::DepositInsufficientAmountToken0`: Insufficient amount of token 0 sent.
+    /// - `SoroswapPairError::DepositInsufficientAmountToken1`: Insufficient amount of token 1 sent.
+    /// - `SoroswapPairError::DepositInsufficientFirstLiquidity`: Insufficient first liquidity minted.
+    /// - `SoroswapPairError::DepositInsufficientLiquidityMinted`: Insufficient liquidity minted.
+    /// - `SoroswapPairError::UpdateOverflow`: Overflow occurred during update.
+    pub fn deposit(to: Address) -> i128 throws SoroswapPairError {
+        let a = require ra else SoroswapPairError.NotInitialized
+        let b = require rb else SoroswapPairError.NotInitialized
         let x = call Token(token_0()).balance(self)
         let y = call Token(token_1()).balance(self)
-        check x > a else InsufficientToken0
-        check y > b else InsufficientToken1
+        check x > a else SoroswapPairError.DepositInsufficientAmountToken0
+        check y > b else SoroswapPairError.DepositInsufficientAmountToken1
         let on = fees(a,b)
         let s = total_supply()
         let minted = if s == 0i128 { initial(x,y) } else { min((x-a)*s/a, (y-b)*s/b) }
-        check minted > 0i128 else InsufficientMinted
+        check minted > 0i128 else SoroswapPairError.DepositInsufficientLiquidityMinted
         issue(to, minted)
         update(x,y)
         if on { write last = x*y }
-        emit(topics: ["SoroswapPair", 'deposit'], data: Liquidity(to: to, amount_0: x-a, amount_1: y-b, liquidity: minted, new_reserve_0: x, new_reserve_1: y))
+        emit(topics: ["SoroswapPair", 'deposit'], data: DepositEvent(to: to, amount_0: x-a, amount_1: y-b, liquidity: minted, new_reserve_0: x, new_reserve_1: y))
         return minted
     }
     view fn charge(n: i128) -> i128 {
@@ -127,38 +200,62 @@ contract SoroswapPair {
         let q = p / 1000i128
         return if q * 1000i128 == p { q } else { q + 1i128 }
     }
-    pub fn swap(amount_0_out: i128, amount_1_out: i128, to: Address) {
-        let a = require ra else NotInitialized
-        let b = require rb else NotInitialized
-        check amount_0_out != 0i128 || amount_1_out != 0i128 else InsufficientOutput
-        check amount_0_out >= 0i128 && amount_1_out >= 0i128 else NegativeOutput
-        check amount_0_out < a && amount_1_out < b else InsufficientLiquidity
+    /// Executes a token swap within the Soroswap pair.
+    ///
+    /// # Arguments
+    /// * `e` - The runtime environment.
+    /// * `amount_0_out` - The desired amount of the first token to receive.
+    /// * `amount_1_out` - The desired amount of the second token to receive.
+    /// * `to` - The address where the swapped tokens will be sent.
+    /// Returns an error if the swap cannot be executed. Possible errors include:
+    /// - `SoroswapPairError::NotInitialized`
+    /// - `SoroswapPairError::SwapInsufficientOutputAmount`
+    /// - `SoroswapPairError::SwapNegativesOutNotSupported`
+    /// - `SoroswapPairError::SwapInsufficientLiquidity`
+    /// - `SoroswapPairError::SwapInvalidTo`
+    /// - `SoroswapPairError::SwapInsufficientInputAmount`
+    /// - `SoroswapPairError::SwapNegativesInNotSupported`
+    /// - `SoroswapPairError::SwapKConstantNotMet`: If the K constant condition is not met after the swap.
+    pub fn swap(amount_0_out: i128, amount_1_out: i128, to: Address) throws SoroswapPairError {
+        let a = require ra else SoroswapPairError.NotInitialized
+        let b = require rb else SoroswapPairError.NotInitialized
+        check amount_0_out != 0i128 || amount_1_out != 0i128 else SoroswapPairError.SwapInsufficientOutputAmount
+        check amount_0_out >= 0i128 && amount_1_out >= 0i128 else SoroswapPairError.SwapNegativesOutNotSupported
+        check amount_0_out < a && amount_1_out < b else SoroswapPairError.SwapInsufficientLiquidity
         let l = token_0()
         let r = token_1()
-        check to != l && to != r else InvalidTo
+        check to != l && to != r else SoroswapPairError.SwapInvalidTo
         if amount_0_out > 0i128 { call Token(l).transfer(self, to, amount_0_out) }
         if amount_1_out > 0i128 { call Token(r).transfer(self, to, amount_1_out) }
         let x = call Token(l).balance(self)
         let y = call Token(r).balance(self)
         let dx = x - min(x, a - amount_0_out)
         let dy = y - min(y, b - amount_1_out)
-        check dx != 0i128 || dy != 0i128 else InsufficientInput
-        check (x - charge(dx)) * (y - charge(dy)) >= a*b else ConstantNotMet
+        check dx != 0i128 || dy != 0i128 else SoroswapPairError.SwapInsufficientInputAmount
+        check (x - charge(dx)) * (y - charge(dy)) >= a*b else SoroswapPairError.SwapKConstantNotMet
         update(x,y)
         emit(topics: ["SoroswapPair", 'swap'], data: SwapEvent(to: to, amount_0_in: dx, amount_1_in: dy, amount_0_out: amount_0_out, amount_1_out: amount_1_out))
     }
-    pub fn withdraw(to: Address) -> Tuple<i128,i128> {
-        let a = require ra else NotInitialized
-        let b = require rb else NotInitialized
+    /// Withdraws liquidity from the Soroswap pair, burning LP tokens and returning the corresponding tokens to the user.
+    ///
+    /// # Arguments
+    /// * `e` - The runtime environment.
+    /// * `to` - The address where the withdrawn tokens will be sent.
+    ///
+    /// # Returns
+    /// A tuple containing the amounts of token 0 and token 1 withdrawn from the pair.
+    pub fn withdraw(to: Address) -> Tuple<i128,i128> throws SoroswapPairError {
+        let a = require ra else SoroswapPairError.NotInitialized
+        let b = require rb else SoroswapPairError.NotInitialized
         let held = balance(self)
-        check held != 0i128 else NoLiquidity
+        check held != 0i128 else SoroswapPairError.WithdrawLiquidityNotInitialized
         let n = held - 1000i128
-        check n > 0i128 else InsufficientShares
+        check n > 0i128 else SoroswapPairError.WithdrawInsufficientSentShares
         let on = fees(a,b)
         let s = total_supply()
         let x = call Token(token_0()).balance(self) * n / s
         let y = call Token(token_1()).balance(self) * n / s
-        check x > 0i128 && y > 0i128 else InsufficientBurned
+        check x > 0i128 && y > 0i128 else SoroswapPairError.WithdrawInsufficientLiquidityBurned
         destroy(self, n)
         call Token(token_0()).transfer(self, to, x)
         call Token(token_1()).transfer(self, to, y)
@@ -166,7 +263,7 @@ contract SoroswapPair {
         let u = require ra else trap
         let v = require rb else trap
         if on { write last = u*v }
-        emit(topics: ["SoroswapPair", 'withdraw'], data: Liquidity(to: to, amount_0: x, amount_1: y, liquidity: n, new_reserve_0: u, new_reserve_1: v))
+        emit(topics: ["SoroswapPair", 'withdraw'], data: WithdrawEvent(to: to, amount_0: x, amount_1: y, liquidity: n, new_reserve_0: u, new_reserve_1: v))
         return tuple(x,y)
     }
 }

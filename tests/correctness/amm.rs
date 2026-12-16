@@ -1,11 +1,11 @@
 use super::*;
 
-fn soroswap(rust: bool) -> Vec<Trace> {
+fn soroswap(rust: bool, inventory: &str) -> Vec<Trace> {
     let e = env();
     e.mock_all_auths();
     let code = |name| {
         if rust {
-            reference(&format!("soroswap_{name}"))
+            inventory_wasm(&format!("soroswap_{name}"), inventory)
         } else {
             example(&format!("soroswap/{name}.soro"))
         }
@@ -30,6 +30,7 @@ fn soroswap(rust: bool) -> Vec<Trace> {
     });
     let factory = e.register(code("factory").as_slice(), ());
     let pair = e.deployer().upload_contract_wasm(code("pair").as_slice());
+    let expected = xdr::Hash(pair.to_array());
     e.invoke_contract::<()>(
         &factory,
         &Symbol::new(&e, "initialize"),
@@ -100,13 +101,76 @@ fn soroswap(rust: bool) -> Vec<Trace> {
         );
         run(&router, "get_reserves", (&factory, x, y).into_val(&e), true);
     }
+    // Resolve the factory's two children after recording the trade, so these
+    // reads cannot affect any measured invocation or its expiry.
+    let pairs = [(&a, &b), (&b, &c)].map(|(x, y)| {
+        let id: Address =
+            e.invoke_contract(&factory, &Symbol::new(&e, "get_pair"), (x, y).into_val(&e));
+        xdr::ScAddress::from(&id)
+    });
+    assert_ne!(pairs[0], pairs[1]);
+    for (step, trace) in log.iter().enumerate() {
+        for (index, id) in pairs.iter().enumerate() {
+            // The first two add_liquidity calls each install one pair.
+            assert_eq!(trade_pair(trace, id, &expected).unwrap(), step > index);
+        }
+    }
+    println!("TRADE_CHILD {inventory} rust={rust} pair={expected} count=2");
     log
+}
+
+// Check physical hashes and both expiry records before normalize_trade
+// replaces known dependency hashes with their corresponding SDK identities.
+fn trade_pair(
+    trace: &Trace,
+    id: &xdr::ScAddress,
+    expected: &xdr::Hash,
+) -> Result<bool, &'static str> {
+    let mut found = false;
+    let mut uploaded = false;
+    for (key, entry, ttl) in &trace.ledger {
+        match (key, &entry.data) {
+            (xdr::LedgerKey::ContractCode(k), LedgerEntryData::ContractCode(c))
+                if &k.hash == expected =>
+            {
+                if &c.hash != expected || ttl.is_none() {
+                    return Err("incorrect pair code or missing code expiry");
+                }
+                uploaded = true;
+            }
+            (xdr::LedgerKey::ContractData(k), LedgerEntryData::ContractData(d))
+                if &k.contract == id && k.key == ScVal::LedgerKeyContractInstance =>
+            {
+                let ScVal::ContractInstance(i) = &d.val else {
+                    return Err("invalid pair instance");
+                };
+                if &d.contract != id
+                    || i.executable != xdr::ContractExecutable::Wasm(expected.clone())
+                    || ttl.is_none()
+                {
+                    return Err("incorrect pair executable or missing instance expiry");
+                }
+                found = true;
+            }
+            _ => {}
+        }
+    }
+    if !uploaded {
+        return Err("missing pair code");
+    }
+    Ok(found)
 }
 
 #[test]
 #[ignore = "requires conformance/amm.py"]
 fn soroswap_round_trip() {
-    compare_trades("soroswap", [false, true].map(soroswap));
+    for inventory in ["reference", "first", "second"] {
+        compare_trades(
+            "soroswap",
+            inventory,
+            [false, true].map(|rust| soroswap(rust, inventory)),
+        );
+    }
 }
 
 type CodeHashes = std::collections::BTreeMap<[u8; 32], [u8; 32]>;
@@ -196,7 +260,7 @@ fn trade_comparison_preserves_dependency_expiry_and_unrelated_bytes() {
     assert_eq!(value, bytes);
 }
 
-fn compare_trades(suite: &str, [mut s, mut r]: [Vec<Trace>; 2]) {
+fn compare_trades(suite: &str, inventory: &str, [mut s, mut r]: [Vec<Trace>; 2]) {
     let e = env();
     let hash = |wasm: Vec<u8>| {
         e.crypto()
@@ -211,7 +275,10 @@ fn compare_trades(suite: &str, [mut s, mut r]: [Vec<Trace>; 2]) {
             .map(|row| {
                 let mut fields = row.split('\t');
                 let case = fields.next().unwrap();
-                (hash(example(fields.next().unwrap())), hash(reference(case)))
+                (
+                    hash(example(fields.next().unwrap())),
+                    hash(inventory_wasm(case, inventory)),
+                )
             })
             .collect();
     let sdk = hashes.values().map(|&h| (h, h)).collect();
@@ -379,7 +446,7 @@ fn aquarius(rust: bool) -> Vec<Trace> {
 #[test]
 #[ignore = "requires conformance/amm.py"]
 fn aquarius_round_trip() {
-    compare_trades("aquarius", [false, true].map(aquarius));
+    compare_trades("aquarius", "reference", [false, true].map(aquarius));
 }
 
 fn example(file: &str) -> Vec<u8> {
@@ -391,7 +458,11 @@ fn example(file: &str) -> Vec<u8> {
 }
 
 fn reference(case: &str) -> Vec<u8> {
-    std::fs::read(format!("target/reference/matched/{case}/reference.wasm")).unwrap()
+    inventory_wasm(case, "reference")
+}
+
+fn inventory_wasm(case: &str, inventory: &str) -> Vec<u8> {
+    std::fs::read(format!("target/reference/matched/{case}/{inventory}.wasm")).unwrap()
 }
 
 #[test]
@@ -423,6 +494,11 @@ pub(super) fn check_interfaces(path: &str, count: usize) {
             };
             if f.inputs != g.inputs {
                 differences.push(format!("{case}.{name}: {:?} vs {:?}", f.inputs, g.inputs));
+            }
+            if case.starts_with("soroswap_") {
+                // Soroswap publishes both arms of SDK Result, including void success.
+                assert_eq!(f.outputs, g.outputs, "{case}.{name}");
+                continue;
             }
             // SDK Result errors cross the host boundary as contract failures.
             let mut outputs = f.outputs.to_vec();

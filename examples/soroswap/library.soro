@@ -1,37 +1,143 @@
 // SPDX-License-Identifier: Apache-2.0
-contract SoroswapLibrary {
+contract SoroswapLibrary sdk_linker {
+    use "soroswap/library_errors"
+    // The linked library and router expose the same checks under distinct error codes.
+    view fn check_amount(ok: bool) { check ok else SoroswapLibraryError.InsufficientAmount }
+    view fn check_liquidity(ok: bool) { check ok else SoroswapLibraryError.InsufficientLiquidity }
+    view fn check_input(ok: bool) { check ok else SoroswapLibraryError.InsufficientInputAmount }
+    view fn check_output(ok: bool) { check ok else SoroswapLibraryError.InsufficientOutputAmount }
+    view fn check_path(ok: bool) { check ok else SoroswapLibraryError.InvalidPath }
+    view fn check_tokens(ok: bool) { check ok else SoroswapLibraryError.SortIdenticalTokens }
     use "soroswap/quotes"
-    error InsufficientAmount = 301
-    error InsufficientLiquidity = 302
-    error InsufficientInputAmount = 303
-    error InsufficientOutputAmount = 304
-    error InvalidPath = 305
-    error SortIdenticalTokens = 306
-    pub view fn sort_tokens(token_a: Address, token_b: Address) -> Tuple<Address,Address> {
+    /// Sorts two token addresses in a consistent order.
+    ///
+    /// # Arguments
+    ///
+    /// * `token_a` - The address of the first token.
+    /// * `token_b` - The address of the second token.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Result<(Address, Address), SoroswapLibraryError>` where `Ok` contains a tuple with the sorted token addresses, and `Err` indicates an error such as identical tokens.
+    pub view fn sort_tokens(token_a: Address, token_b: Address) -> Tuple<Address,Address> throws SoroswapLibraryError {
         return sorted_pair(token_a, token_b)
     }
-    pub view fn pair_for(factory: Address, token_a: Address, token_b: Address) -> Address {
+    /// Calculates the deterministic address for a pair without making any external calls.
+    /// check <https://github.com/paltalabs/deterministic-address-soroban>
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The environment.
+    /// * `factory` - The factory address.
+    /// * `token_a` - The address of the first token.
+    /// * `token_b` - The address of the second token.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Result<Address, SoroswapLibraryError>` where `Ok` contains the deterministic address for the pair, and `Err` indicates an error such as identical tokens or an issue with sorting.
+    pub view fn pair_for(factory: Address, token_a: Address, token_b: Address) -> Address throws SoroswapLibraryError {
         return predict(factory, token_a, token_b)
     }
-    pub fn get_reserves_with_pair(pair: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> {
+    /// Fetches and sorts the reserves for a pair of tokens using the pair address.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The environment.
+    /// * `pair` - The pair address.
+    /// * `token_a` - The address of the first token.
+    /// * `token_b` - The address of the second token.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Result<(i128, i128), SoroswapLibraryError>` where `Ok` contains a tuple of sorted reserves, and `Err` indicates an error such as identical tokens or an issue with sorting.
+    pub fn get_reserves_with_pair(pair: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> throws SoroswapLibraryError {
         return reserves(pair, token_a, token_b)
     }
-    pub fn get_reserves_with_factory(factory: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> {
+    /// Fetches and sorts the reserves for a pair of tokens using the factory address.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The environment.
+    /// * `factory` - The factory address.
+    /// * `token_a` - The address of the first token.
+    /// * `token_b` - The address of the second token.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Result<(i128, i128), SoroswapLibraryError>` where `Ok` contains a tuple of sorted reserves, and `Err` indicates an error such as identical tokens or an issue with sorting.
+    pub fn get_reserves_with_factory(factory: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> throws SoroswapLibraryError {
         return fetch(factory, token_a, token_b)
     }
-    pub view fn quote(amount_a: i128, reserve_a: i128, reserve_b: i128) -> i128 {
+    /// Given some amount of an asset and pair reserves, returns an equivalent amount of the other asset.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount_a` - The amount of the first asset.
+    /// * `reserve_a` - Reserves of the first asset in the pair.
+    /// * `reserve_b` - Reserves of the second asset in the pair.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Result<i128, SoroswapLibraryError>` where `Ok` contains the calculated equivalent amount, and `Err` indicates an error such as insufficient amount or liquidity
+    pub view fn quote(amount_a: i128, reserve_a: i128, reserve_b: i128) -> i128 throws SoroswapLibraryError {
         return proportional(amount_a, reserve_a, reserve_b)
     }
-    pub view fn get_amount_out(amount_in: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+    /// Given an input amount of an asset and pair reserves, returns the maximum output amount of the other asset.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount_in` - The input amount of the asset.
+    /// * `reserve_in` - Reserves of the input asset in the pair.
+    /// * `reserve_out` - Reserves of the output asset in the pair.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Result<i128, SoroswapLibraryError>` where `Ok` contains the calculated maximum output amount, and `Err` indicates an error such as insufficient input amount or liquidity.
+    pub view fn get_amount_out(amount_in: i128, reserve_in: i128, reserve_out: i128) -> i128 throws SoroswapLibraryError {
         return output(amount_in, reserve_in, reserve_out)
     }
-    pub view fn get_amount_in(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 {
+    /// Given an output amount of an asset and pair reserves, returns a required input amount of the other asset.
+    ///
+    /// # Arguments
+    ///
+    /// * `amount_out` - The output amount of the asset.
+    /// * `reserve_in` - Reserves of the input asset in the pair.
+    /// * `reserve_out` - Reserves of the output asset in the pair.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Result<i128, SoroswapLibraryError>` where `Ok` contains the required input amount, and `Err` indicates an error such as insufficient output amount or liquidity.
+    pub view fn get_amount_in(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 throws SoroswapLibraryError {
         return input(amount_out, reserve_in, reserve_out)
     }
-    pub fn get_amounts_out(factory: Address, amount_in: i128, path: Vec<Address>) -> Vec<i128> {
+    /// Performs chained get_amount_out calculations on any number of pairs.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The environment.
+    /// * `factory` - The factory address.
+    /// * `amount_in` - The input amount.
+    /// * `path` - Vector of token addresses representing the path.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Result<Vec<i128>, SoroswapLibraryError>` where `Ok` contains a vector of calculated amounts, and `Err` indicates an error such as an invalid path.
+    pub fn get_amounts_out(factory: Address, amount_in: i128, path: Vec<Address>) -> Vec<i128> throws SoroswapLibraryError {
         return outputs(factory, amount_in, path)
     }
-    pub fn get_amounts_in(factory: Address, amount_out: i128, path: Vec<Address>) -> Vec<i128> {
+    /// Performs chained get_amount_in calculations on any number of pairs.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The environment.
+    /// * `factory` - The factory address.
+    /// * `amount_out` - The output amount.
+    /// * `path` - Vector of token addresses representing the path.
+    ///
+    /// # Returns
+    ///
+    /// Returns `Result<Vec<i128>, SoroswapLibraryError>` where `Ok` contains a vector of calculated amounts, and `Err` indicates an error such as an invalid path.
+    pub fn get_amounts_in(factory: Address, amount_out: i128, path: Vec<Address>) -> Vec<i128> throws SoroswapLibraryError {
         return inputs(factory, amount_out, path)
     }
 }
