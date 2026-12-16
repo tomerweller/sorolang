@@ -32,7 +32,7 @@ instance history: Bytes key "history"
 instance recent: Vec<Tuple<u64,PriceUpdate>> key "cache"
 temporary rows[u64]: PriceUpdate key raw
 pub view fn version() -> u32 { return 7 }
-pub view fn admin() -> Option<Address> { return if present(owner) { some(require owner else Unauthorized) } else { none::<Address>() } }
+pub view fn admin() -> Option<Address> { return optional(owner) }
 pub view fn base() -> Asset { return require denom else trap }
 pub view fn decimals() -> u32 { return require digits else trap }
 pub view fn assets() -> Vec<Asset> { return read_or(feeds,empty_vec::<Asset>()) }
@@ -106,39 +106,66 @@ view fn observation(asset: Asset, price: i128) -> Vec<Val> {
     return match asset { Stellar(a) => values(a,price), Other(s) => values(s,price) }
 }
 view fn blank() -> Bytes { return bytes(hex("0000000000000000000000000000000000000000000000000000000000000000")) }
-local struct Shifted { original: Bytes, positive: bool, result: Bytes }
-local struct Update {
-    prices: Vec<i128>, mask: Bytes, offset: u32, old: Bytes, delta: u32,
-    bits: Bytes, block: Bytes, chunk: Bytes, data: Vec<Vec<Val>>,
-    zero: Bytes, previous: Shifted, other: Shifted, old_len: u32
+local struct Shifted {
+    original: Bytes, flags: u32, result: Bytes, delta: u32, zero: Bytes,
+    last_mask: Bytes, last_positive: bool, last_shift: Bytes
 }
-view fn matches_shift(entry: Shifted, original: Bytes, positive: bool) -> bool {
-    return positive == entry.positive && original == entry.original
+local struct Update {
+    prices: Vec<i128>, mask: Bytes, offset: u32, old: Bytes, old_len: u32,
+    bits: Bytes, block: Bytes, flags: u32, data: Vec<Vec<Val>>, batch: Vec<Vec<Val>>,
+    previous: Shifted, empty: Bytes, no_events: Vec<Vec<Val>>
+}
+view fn shift_feed(s: Shifted, i: u32) -> Shifted {
+    let pos = i*32
+    let orig = if pos >= len(s.original) { s.zero } else { slice(s.original,pos,pos+32) }
+    let positive = bit_and(shift_right(s.flags,i),1) == 1
+    let next = if positive == s.last_positive && orig == s.last_mask { s.last_shift } else {
+        advance(orig,s.delta,positive)
+    }
+    return Shifted(result: if i == 0 { next } else { concat(s.result,next) },
+        last_mask: orig,last_positive: positive,last_shift: next, ..s)
+}
+view fn advance(orig: Bytes, delta: u32, positive: bool) -> Bytes {
+    let shifted = to_be(shl256(from_be(orig),delta))
+    return if positive { set_byte(shifted,31,bit_or(byte_at(shifted,31),1)) } else { shifted }
+}
+view fn shift_chunk(u: Update, start: u32, count: u32, flags: u32) -> Shifted {
+    // Each feed contributes 32 bytes of history. Adjacent groups often
+    // have the same history and presence bits. The last group may be short.
+    let end = start+count*32
+    let old = if start >= u.old_len { u.empty } else { slice(u.old,start,if end > u.old_len { u.old_len } else { end }) }
+    let prev = u.previous
+    let same = bit_and(prev.flags,shift_left(1,count)-1) == flags && len(prev.result) >= count*32
+    let prefix = same && (old == prev.original || (len(old) == count*32 && len(prev.original) >= count*32 && old == slice(prev.original,0,count*32)))
+    return if prefix {
+        if count == 8 { prev } else { Shifted(result: slice(prev.result,0,count*32), ..prev) }
+    } else {
+        assemble(Shifted(original: old,flags: flags,result: u.empty, ..prev),count)
+    }
+}
+view fn assemble(init: Shifted, count: u32) -> Shifted {
+    // A repeated four-feed history can be shifted once and copied twice
+    // only when both halves also have identical incoming presence bits.
+    let old = init.original
+    let repeated = count == 8 && bit_and(init.flags,15) == shift_right(init.flags,4) && (len(old) == 0 || (len(old) == 256 && slice(old,0,128) == slice(old,128,256)))
+    let half = repeat(if repeated { 4 } else { count },init,shift_feed)
+    return if repeated { Shifted(result: concat(half.result,half.result), ..half) } else { half }
 }
 view fn update(u: Update, asset: Asset, i: u32) -> Update {
     let active = marked(u.mask,i)
     let price = if active { get(u.prices,u.offset) } else { 0i128 }
-    let start = i*32
-    let prev = if start >= u.old_len { u.zero } else { slice(u.old,start,start+32) }
-    let positive = price > 0i128
-    // Feeds often share their update cadence. Reuse the two most recent
-    // shifts, including the presence bit, within this single price update.
-    let hit = matches_shift(u.previous,prev,positive)
-    let entry = if hit { u.previous } else { if matches_shift(u.other,prev,positive) { u.other } else {
-        Shifted(original: prev,positive: positive,result: advance(prev,u.delta,positive))
-    } }
-    let next = entry.result
-    let data = if price == 0i128 { u.data } else { push(u.data,observation(asset,price)) }
+    let flags = if price > 0i128 { bit_or(u.flags,shift_left(1,i%8)) } else { u.flags }
+    let batch = if price == 0i128 { u.batch } else { push(u.batch,observation(asset,price)) }
+    let full = len(batch) == 8
+    let data = if !full { u.data } else { if len(u.data) == 0 { batch } else { concat(u.data,batch) } }
     // Assemble eight masks per chunk and eight chunks per block. Bytes
     // are immutable, so appending every mask to one buffer copies O(n²).
-    let chunk = if i%8 == 0 { next } else { concat(u.chunk,next) }
-    let block = if i%8 != 7 { u.block } else { if i%64 == 7 { chunk } else { concat(u.block,chunk) } }
+    let chunk = if i%8 == 7 { shift_chunk(u,i/8*256,8,flags) } else { u.previous }
+    let block = if i%8 != 7 { u.block } else { if i%64 == 7 { chunk.result } else { concat(u.block,chunk.result) } }
     let bits = if i%64 != 63 { u.bits } else { if i == 63 { block } else { concat(u.bits,block) } }
-    return Update(offset: u.offset+if active { 1 } else { 0 },bits: bits,block: block,chunk: chunk,data: data,previous: entry,other: if hit { u.other } else { u.previous }, ..u)
-}
-view fn advance(prev: Bytes, delta: u32, positive: bool) -> Bytes {
-    let shifted = to_be(shl256(from_be(prev),delta))
-    return if positive { set_byte(shifted,31,bit_or(byte_at(shifted,31),1)) } else { shifted }
+    return Update(offset: u.offset+if active { 1 } else { 0 },bits: bits,block: block,
+        flags: if i%8 == 7 { 0 } else { flags },data: data,
+        batch: if full { u.no_events } else { batch },previous: chunk, ..u)
 }
 struct UpdateEvent { update_data: Vec<Vec<Val>> }
 // During a v1 upgrade, publish both formats for one day. The first
@@ -184,13 +211,19 @@ pub fn set_price(updates: PriceUpdate, timestamp: u64) {
     let empty = empty_bytes()
     let zero = blank()
     let masks = if gap >= 256i128 { empty } else { read_or(history,empty) }
-    let initial = Shifted(original: zero,positive: false,result: zero)
-    let start = Update(prices: updates.prices,mask: updates.mask,offset: 0,old: masks,delta: delta,bits: empty,block: empty,chunk: empty,data: empty_vec::<Vec<Val>>(),zero: zero,previous: initial,other: initial,old_len: len(masks))
+    let initial = Shifted(original: empty,flags: 0,result: empty,delta: delta,
+        zero: zero,last_mask: zero,last_positive: false,last_shift: zero)
+    let events = empty_vec::<Vec<Val>>()
+    let start = Update(prices: updates.prices,mask: updates.mask,offset: 0,old: masks,
+        old_len: len(masks),bits: empty,block: empty,flags: 0,data: events,batch: events,
+        previous: initial,empty: empty,no_events: events)
     let u = fold(all,start,update)
     let n = len(all)
     let blocks = if n%64 < 8 { u.bits } else { if n < 64 { u.block } else { concat(u.bits,u.block) } }
-    write history = if n%8 == 0 { blocks } else { if n < 8 { u.chunk } else { concat(blocks,u.chunk) } }
-    emit(topics: ['REFLECTOR','update',timestamp],data: UpdateEvent(update_data: u.data))
+    let tail = if n%8 == 0 { empty } else { shift_chunk(u,n/8*256,n%8,u.flags).result }
+    write history = if n%8 == 0 { blocks } else { if n < 8 { tail } else { concat(blocks,tail) } }
+    let data = if len(u.data) == 0 { u.batch } else { if len(u.batch) == 0 { u.data } else { concat(u.data,u.batch) } }
+    emit(topics: ['REFLECTOR','update',timestamp],data: UpdateEvent(update_data: data))
     write last = timestamp
     write rows[timestamp] = updates
     if cache_size() > 0 {
@@ -209,6 +242,7 @@ view fn find(s: Search, row: Tuple<u64,PriceUpdate>, i: u32) -> Search {
 }
 local struct Rank { mask: Bytes, count: u32 }
 view fn population(n: u32) -> u32 {
+    // Sum set bits in pairs, then nibbles, then the full byte.
     let pairs = n-bit_and(shift_right(n,1),85)
     let halves = bit_and(pairs,51)+bit_and(shift_right(pairs,2),51)
     return bit_and(halves+shift_right(halves,4),15)

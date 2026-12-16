@@ -77,3 +77,22 @@ test "independent consumers only increase shared feed expirations" {
     assert expires(y) == 9u64
     assert tracked_until(b,env::vec(x,y,z)) == env::vec(1u64,9u64,0u64)
 }
+
+test "partial chunks at byte, query and history boundaries" {
+    let sizes = env::vec(7,8,9,31,32,33,63,64,65,73,127,128,129,255)
+    let a = env::address(1)
+    let t = env::address(2)
+    for k in 14 {
+        env::reset()
+        env::mock_auth()
+        env::ledger(100,10000u64)
+        let n = env::get(sizes,k)
+        let all = env::collect(n,i,env::vec('Stellar',env::address(i+10)))
+        assert config(env::map('admin',a,'assets',all,'base_asset',env::vec('Other','USD'),'cache_size',2,'decimals',8,'fee_config',env::vec('Some',env::vec(t,86400i128)),'history_retention_period',86400000u64,'resolution',1000)) == unit
+        let amount = env::get(env::vec(7i128,8i128,9i128,31i128,32i128,33i128,63i128,64i128,65i128,73i128,127i128,128i128,129i128,255i128),k)
+        env::mock(t,'burn',env::vec(a,amount),unit)
+        let result = env::collect(n,i,10001u64)
+        assert track(a,a,all,amount) == result
+        assert tracked_until(a,all) == result
+    }
+}

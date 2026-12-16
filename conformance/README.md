@@ -254,7 +254,7 @@ establish export, behavior or cost parity.
 
 | Suite | Paired calls | Higher CPU in Soro | Median CPU change vs Rust |
 | --- | ---: | ---: | ---: |
-| Reflector | 84 | 0 | −13.6% |
+| Reflector | 238 | 0 | −20.4% |
 | Governor and Votes, including subcall | 63 | 4 | −19.6% |
 
 Reflector also runs in strict mode against the optimized Pulse and Beam
@@ -265,8 +265,8 @@ SORO_STRICT_PARITY=1 SORO_METER_CASE=reflector cargo test --locked --release \
   --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture
 ```
 
-The `reflector-costs` CI artifact includes the seven constructors and
-84 method calls. Each row compares Soro and Rust in this order: CPU,
+The `reflector-costs` CI artifact includes 49 constructors and
+238 method calls. Each row compares Soro and Rust in this order: CPU,
 memory, disk reads, memory reads, writes, disk bytes, write bytes, event
 bytes, persistent ledger bytes and bumps, temporary ledger bytes and bumps,
 fee, persistent rent, temporary rent and rent floor. A higher value in any
@@ -274,7 +274,10 @@ field fails the check. The 256-asset scenarios exercise full and sparse
 updates, a 255-period gap, rejection of a 257th asset, subscription renewals
 and pruning. Requesting the last feed 1,024 times must exhaust the default
 CPU budget on both implementations. A subsequent read checks the surviving
-subscription.
+subscription. The chunk-boundary tests start with fresh hosts at 7, 8, 9,
+31, 32, 33, 63, 64, 65, 73, 127, 128, 129 and 255 assets. Pulse runs the
+entire sequence twice: first with full masks, then with sparse masks that
+select the first and last bits in each byte.
 
 The SDK replay is a separate check. It runs all 98 Pulse and Beam tests
 and 84 Governor workspace integration tests against Soro WASM, including
