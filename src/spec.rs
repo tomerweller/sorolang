@@ -71,6 +71,23 @@ struct Context<'a> {
 }
 
 impl Context<'_> {
+    fn rule_argument(&self, arg: &Expr, ty: &str) -> Result<RuleValue> {
+        // A direct Address binding is already a valid MuxedAddress Val
+        // (tag 77). Keep storage keys and local initializers exact-typed.
+        if ty == "MuxedAddress"
+            && arg.args.is_empty()
+            && self
+                .method
+                .unwrap()
+                .params
+                .iter()
+                .any(|(name, actual)| *name == arg.op && actual == "Address")
+        {
+            return self.rule_value(arg, "Address");
+        }
+        self.rule_value(arg, ty)
+    }
+
     fn rule_value(&self, e: &Expr, ty: &str) -> Result<RuleValue> {
         let mismatch = || (e.at, format!("rule value must have type {ty}"));
         let scope = self.method.unwrap();
@@ -601,7 +618,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
             let args = args
                 .iter()
                 .zip(&f.params)
-                .map(|(arg, (_, ty))| ctx.rule_value(arg, ty))
+                .map(|(arg, (_, ty))| ctx.rule_argument(arg, ty))
                 .collect::<Result<_>>()?;
             steps.push(RuleStep::Call {
                 binding: binding.clone(),

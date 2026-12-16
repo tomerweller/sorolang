@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sys
 
-from verify_ci import EXPECTED_COVERAGE
+from verify_ci import EXPECTED_COVERAGE, MUTANT_REPORT, expected_mutant_rules, unique
 
 
 def reports():
@@ -20,11 +20,12 @@ def reports():
 def aggregate(outputs):
     # Each whole bundle has already passed prove_bundle's exact rule, witness
     # and process checks. Require the exact partition, not just a total count.
-    expected = {"pausable": {}, "other": {}, "controls": "passed"}
+    expected = {"pausable": {}, "other": {}, "controls": "passed",
+                "mutations": expected_mutant_rules()}
     for contract, _, rules, _ in EXPECTED_COVERAGE.values():
         suite = "pausable" if contract == "PausableToken" else "other"
         expected[suite][contract] = rules
-    actual = {suite: json.loads(value) for suite, value in outputs.items()}
+    actual = {suite: json.loads(value, object_pairs_hook=unique) for suite, value in outputs.items()}
     if actual != expected:
         raise ValueError(f"incomplete verification: expected {expected}, got {actual}")
     locks = sorted(str(Path(source).with_suffix(".spec.lock")) for source in EXPECTED_COVERAGE)
@@ -36,9 +37,11 @@ if __name__ == "__main__":
     key = sys.argv[1]
     if key == "aggregate":
         key = "models"
-        value = aggregate(json.loads(os.environ["SUITES"]))
+        value = aggregate(json.loads(os.environ["SUITES"], object_pairs_hook=unique))
     elif key == "controls":
         value = "passed"
+    elif key == "mutations":
+        value = json.loads(MUTANT_REPORT.read_text(), object_pairs_hook=unique)
     elif key in ("pausable", "other"):
         value = reports()
     else:

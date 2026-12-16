@@ -17,11 +17,13 @@ Soro verifies compiled Soroban WebAssembly directly with Certora Prover 8.22.0 (
 
 The [CI workflow](https://github.com/tomerweller/sorolang/blob/main/.github/workflows/ci.yml) runs the proofs job for compiler, library, contract or `.spec.lock` changes. Its [unified verification suite](https://github.com/tomerweller/sorolang/blob/main/tests/verify_ci.py) verifies every locked contract (`Tallies` with `--deep --cases 12`, the others with default settings) and checks that missing Certora tools, failed specs and changed locks produce distinct diagnostics while preserving completed host results.
 
-PausableToken, the other locked contracts, and the controls run in parallel. The required `proofs` check waits for all three and checks the contract and rule counts before publishing totals. Download `contract-verification-pausable` and `contract-verification-other` from the workflow run for the individual reports.
+Four jobs run in parallel: PausableToken, its mutation controls, the other locked contracts and the general controls. The required `proofs` check verifies the contract and rule counts and the full mutant verdict map. Only the original contracts contribute to published totals. Download `contract-verification-pausable` and `contract-verification-other` from the workflow run for the individual reports.
 
 The exchange proofs have partial coverage. Swap checks both price bounds and the arithmetic of each refund. A separate rule finds a modeled return with two positive minima and positive differences. SingleOffer checks that withdrawal and price updates require permission for the seller stored before the call. The proofs do not establish scoped authorization, nonnegative withdrawal amounts or actual token settlement.
 
-The pausable token lock checks mint balance and supply increases, burn supply decreases and unchanged supply on transfer. These claims do not establish sender and recipient balance changes on every transfer, the balance decrease on every burn, or conservation across all accounts.
+PausableToken checks balance changes at an arbitrary account on successful mint, burn and transfer, including delegated burns and transfers. Distinct senders lose exactly what recipients gain. Self-transfers and unrelated accounts keep their balances. Separate checks cover the supply increase on mint, decrease on burn and unchanged supply on transfer.
+
+These are bounded, single-call checks. The direct transfer balance rules use plain `Address` recipients; a host test covers a muxed recipient separately. The proofs do not sum balances across the ledger or establish that a live allowance was spent correctly.
 
 `unmodeled` describes proof coverage. Check the separate host observation count in `report.json` or `report.html`: some claims have no automatic host check. Use dedicated tests for behavior such as cross-contract settlement. See [host assumptions](/verification/host/).
 
