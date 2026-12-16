@@ -275,13 +275,59 @@ fn client_import_has_no_wasm_overhead() {
 
 #[test]
 fn stellar_auth_context_is_independent_of_account_policies() {
+    use sha2::{Digest, Sha256};
+    use soroban_env_host::xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
+    use wasmparser::{Parser, Payload};
+
     let src = r#"contract Custom {
         use "stellar/auth"
         pub fn __check_auth(p: Bytes32, s: Bytes64, c: Vec<Context>) {
             check len(c) > 0 else trap
         }
     }"#;
-    soro::compile(src).unwrap();
+    let wasm = soro::compile(src).unwrap();
+    let mut types = std::collections::BTreeMap::new();
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::CustomSection(s) = payload.unwrap()
+            && s.name() == "contractspecv0"
+        {
+            let mut data = s.data();
+            while !data.is_empty() {
+                let start = data;
+                let entry =
+                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap();
+                let name = match entry {
+                    ScSpecEntry::UdtStructV0(t) => t.name,
+                    ScSpecEntry::UdtUnionV0(t) => t.name,
+                    ScSpecEntry::FunctionV0(_) => continue,
+                    other => panic!("unexpected auth entry {other:?}"),
+                };
+                assert!(
+                    types
+                        .insert(name.to_string(), &start[..start.len() - data.len()])
+                        .is_none()
+                );
+            }
+        }
+    }
+    // Raw SDK 30 simple_account reference.wasm contractspecv0 after its
+    // two function entries, including all docs, line breaks and case order.
+    let mut digest = Sha256::new();
+    for name in [
+        "ContractExecutable",
+        "ContractExecutableRef",
+        "Context",
+        "ContractContext",
+        "CreateContractHostFnContext",
+        "CreateContractWithConstructorHostFnContext",
+    ] {
+        digest.update(types.remove(name).unwrap());
+    }
+    assert!(types.is_empty());
+    assert_eq!(
+        format!("{:x}", digest.finalize()),
+        "515ec042026e612ffe2859b99da7e8e308685e08e60556469ea33da49edfc3a8"
+    );
     assert!(soro::compile(&src.replace("stellar/auth", "stellar/missing")).is_err());
 }
 

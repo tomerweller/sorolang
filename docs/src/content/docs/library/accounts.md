@@ -6,6 +6,8 @@ title: Accounts and compliance
 
 `use "stellar/auth"` supplies the host's typed `Vec<Context>` for `__check_auth`. It can be used independently of OpenZeppelin. `OzAccountTypes` already imports these schemas.
 
+The `CreateContractWithCtorHostFn` variant carries a `CreateContractWithConstructorHostFnContext`. Its `constructor_args` field contains the arguments supplied when the contract was created.
+
 ```soro api=stellar/auth
 ```
 
