@@ -58,6 +58,13 @@ names and expected verdicts as well as totals. When a specification changes,
 review the affected postconditions, invariant steps and witnesses against
 the source and lock before changing the expected inventory.
 
+`python3 tests/verify_ci.py TokenMutations` runs a separate protocol 28
+PausableToken bundle. The five balance assertions and the existing mint
+postcondition must fail, as must the impossible payment witness. Native
+`satisfy` witnesses normally report `SUCCESS`; deliberate `assert(false)`
+reachability checks normally report `FAIL`. CI checks the entire mutated
+verdict map separately from the unmodified contract's lock and proof totals.
+
 ```sh
 cargo test --locked --test tools -- --nocapture
 cargo test --locked --test upstream stellar

@@ -143,12 +143,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [pausable, other, controls]
+        suite: [pausable, mutations, other, controls]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Both full 72-rule bundles hit the 3600s process watchdog in run 49779929995.
+    # Allow 15 minutes beyond the token JVM for setup and failure artifacts.
+    timeout-minutes: ${{ (matrix.suite == 'pausable' || matrix.suite == 'mutations') && 195 || 25 }}
     # Matrix outputs are combined by key, regardless of completion order.
     outputs:
       pausable: ${{ steps.check.outputs.pausable }}
+      mutations: ${{ steps.check.outputs.mutations }}
       other: ${{ steps.check.outputs.other }}
       controls: ${{ steps.check.outputs.controls }}
     steps:
@@ -198,16 +201,39 @@ jobs:
           export PATH="$PWD/certora-tools/bin:$PATH"
           export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0.jar"
           cargo build --locked
+          if [[ '${{ matrix.suite }}' == pausable || '${{ matrix.suite }}' == mutations ]]; then
+            export JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=2
+            export SORO_CERTORA_WALL_SECS=10800 SORO_KEEP_CERTORA=1
+            export TMPDIR="$PWD/target/token-${{ matrix.suite }}"
+            mkdir -p "$TMPDIR"
+            java -version
+            z3 -version
+            cvc5 --version
+            echo "Certora 8.22.0 P28: -smt_useBV -multiAssertCheck -t 45; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
+            sha256sum target/debug/soro tests/verify_ci.py
+          fi
           if [[ '${{ matrix.suite }}' == controls ]]; then
             python3 tests/verify_ci.py VerificationFailures
             cargo test --locked --test certora -- --ignored
+          elif [[ '${{ matrix.suite }}' == mutations ]]; then
+            python3 tests/verify_ci.py TokenMutations
           else
             python3 tests/verify_ci.py LockedContracts.test_${{ matrix.suite }}
           fi
       - id: check
         run: python3 tests/proof_ci.py ${{ matrix.suite }}
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite != 'controls'
+        if: failure() && (matrix.suite == 'pausable' || matrix.suite == 'mutations')
+        with:
+          name: token-${{ matrix.suite }}-failure
+          path: |
+            target/token-mutant-*/stderr.log
+            target/token-*/soro-certora-prove-*/prover.log
+            target/token-*/soro-certora-prove-*/check.wasm
+            target/token-*/soro-certora-prove-*/*/Reports/output.json
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: always() && (matrix.suite == 'pausable' || matrix.suite == 'other')
         with:
           name: contract-verification-${{ matrix.suite }}
           path: target/verification/

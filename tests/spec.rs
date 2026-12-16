@@ -46,6 +46,40 @@ fn specifications_are_erased() {
 }
 
 #[test]
+fn plain_address_rule_arguments_do_not_narrow_muxed_inputs() {
+    let src = r#"contract Pay {
+        pub fn pay(to: MuxedAddress) {}
+        spec { rule plain(to: Address) { call pay(to); assert true } }
+    }"#;
+    soro::emit_certora(src).unwrap();
+    for bad in [
+        src.replace("pay(to: MuxedAddress)", "pay(to: Address)")
+            .replace("plain(to: Address)", "plain(to: MuxedAddress)"),
+        src.replace("plain(to: Address)", "plain(to: Bytes)"),
+    ] {
+        assert!(
+            soro::compile(&bad)
+                .unwrap_err()
+                .contains("rule value must have type")
+        );
+    }
+    let wrong_key = src
+        .replace(
+            "pub fn pay",
+            "persistent n[MuxedAddress]: u32 key 'N'\n pub fn pay",
+        )
+        .replace(
+            "call pay(to)",
+            "let seen: bool = present(n[to]); call pay(to)",
+        );
+    assert!(
+        soro::compile(&wrong_key)
+            .unwrap_err()
+            .contains("rule value must have type MuxedAddress")
+    );
+}
+
+#[test]
 fn mint_obligations_follow_the_public_api_not_the_credited_amount() {
     let token = include_str!("../examples/openzeppelin/fungible_pausable/fungible_pausable.soro");
     let plain = format!("{}}}", token.split_once("    spec {").unwrap().0);

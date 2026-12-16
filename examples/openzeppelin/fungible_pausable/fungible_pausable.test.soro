@@ -94,3 +94,31 @@ test "examples/fungible-pausable::test::transfer_works" {
     assert balance(env::address(1)) == 900i128
     assert balance(env::address(2)) == 100i128
 }
+
+test "local::balances_with_aliases" {
+    env::mock_auth()
+    assert env::init("My Token", "TKN", env::address(1), 1000i128) == unit
+    assert transfer(env::address(1), env::address(1), 100i128) == unit
+    assert balance(env::address(1)) == 1000i128
+    assert approve(env::address(1), env::address(2), 300i128, 100) == unit
+    assert transfer_from(env::address(2), env::address(1), env::address(1), 100i128) == unit
+    assert balance(env::address(1)) == 1000i128
+    assert transfer_from(env::address(2), env::address(1), env::address(2), 100i128) == unit
+    assert burn_from(env::address(2), env::address(1), 100i128) == unit
+    assert balance(env::address(1)) == 800i128
+    assert balance(env::address(2)) == 100i128
+    assert total_supply() == 900i128
+}
+
+test "local::muxed_balance_on_host" {
+    env::mock_auth()
+    assert env::init("My Token", "TKN", env::address(1), 1000i128) == unit
+    // Muxed account ID 42 and its underlying Ed25519 account.
+    let dest = env::xdr("0000001200000002000000000000002a0000000000000000000000000000000000000000000000000000000000000004")
+    let account = env::xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")
+    assert transfer(env::address(1), dest, 100i128) == unit
+    assert balance(env::address(1)) == 900i128
+    assert balance(account) == 100i128
+    assert transfer(account, dest, 50i128) == unit
+    assert balance(account) == 100i128
+}
