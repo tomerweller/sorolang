@@ -467,6 +467,46 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
             )
     }));
 
+    // The rejected symbol has no frame. It must neither inherit the previous
+    // signer nor suppress fresh authorization on the following call.
+    for signer in [2, 3] {
+        let caller = contract([signer; 32]);
+        recorded
+            .invoke(&id, Some("touch"), &[address(&caller)], CallMode::Normal)
+            .unwrap();
+        let [(who, invocation)] = recorded.auth.as_slice() else {
+            panic!("expected exactly one signer");
+        };
+        assert_eq!(*who, ScAddress::Contract(caller));
+        assert!(matches!(
+            &invocation.function,
+            SorobanAuthorizedFunction::ContractFn(f) if f.function_name.to_utf8_string_lossy() == "touch"
+        ));
+        if signer == 2 {
+            recorded
+                .invoke(&id, Some("__constructor"), &[], CallMode::ExpectFail)
+                .unwrap();
+            assert!(recorded.auth.is_empty());
+        }
+    }
+    let duplicate = recorded
+        .invoke(
+            &id,
+            None,
+            std::slice::from_ref(&admin),
+            CallMode::ExpectFail,
+        )
+        .unwrap();
+    assert_eq!(
+        duplicate,
+        ScVal::Error(ScError::Storage(ScErrorCode::ExistingValue))
+    );
+    let failed = recorded.calls.last().unwrap();
+    assert!(failed.deployment && !failed.success && failed.cpu > 0);
+    assert_eq!(failed.before, failed.storage);
+    assert_eq!(failed.before_code, failed.code);
+    assert!(failed.auth.is_empty());
+
     // Enforcing mode must remain active for subsequent method calls after deployment.
     let no_auth_ctor = "contract OpenInit {
         pub fn touch(caller: Address) { auth caller }
