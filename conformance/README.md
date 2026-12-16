@@ -147,7 +147,9 @@ It supplies legacy import filenames, caps lints for old SDK macros and makes
 the Aquarius upgrade `DataKey` private to avoid a duplicate spec export.
 
 The first test command compares function names, arguments and successful
-return types. It also checks Aquarius permissions and trades through both
+return types. It requires both specs to define every named type reachable
+from these signatures, including nested records and union payloads. It
+also checks Aquarius permissions and trades through both
 routers on separate deployments, comparing results, authorization, contract
 events and ledger entries including instance and code expiry. For known
 dependency binaries, the trade tests pair executable hashes and stored

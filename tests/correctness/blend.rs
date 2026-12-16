@@ -2,6 +2,72 @@ use super::*;
 use soroban_sdk::{String as Text, contracttype};
 use std::collections::BTreeMap;
 
+// Matching UDT names in signatures are not sufficient: clients must also
+// be able to resolve their definitions, including nested payload types.
+fn check_callable_types(
+    functions: &BTreeMap<String, xdr::ScSpecFunctionV0>,
+    declarations: &BTreeMap<String, xdr::ScSpecEntry>,
+) -> Result<(), String> {
+    use xdr::{ScSpecEntry as Entry, ScSpecTypeDef as Ty, ScSpecUdtUnionCaseV0 as Case};
+    let mut pending = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for f in functions.values() {
+        pending.extend(f.inputs.iter().map(|p| &p.type_));
+        pending.extend(f.outputs.iter());
+    }
+    while let Some(ty) = pending.pop() {
+        match ty {
+            Ty::Option(t) => pending.push(&t.value_type),
+            Ty::Vec(t) => pending.push(&t.element_type),
+            Ty::Tuple(t) => pending.extend(t.value_types.iter()),
+            Ty::Map(t) => {
+                pending.push(&t.key_type);
+                pending.push(&t.value_type);
+            }
+            // The callable comparison checks successful outputs. Contract
+            // errors have a separate wire representation and strict gate.
+            Ty::Result(t) => pending.push(&t.ok_type),
+            Ty::Udt(t) if seen.insert(&t.name) => {
+                let name = t.name.to_string();
+                match declarations.get(&name) {
+                    Some(Entry::UdtStructV0(s)) => {
+                        pending.extend(s.fields.iter().map(|f| &f.type_))
+                    }
+                    Some(Entry::UdtUnionV0(u)) => {
+                        for case in &u.cases {
+                            if let Case::TupleV0(c) = case {
+                                pending.extend(c.type_.iter());
+                            }
+                        }
+                    }
+                    Some(Entry::UdtEnumV0(_)) => {}
+                    _ => return Err(format!("missing callable type `{name}`")),
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn callable_types_require_transitive_definitions() {
+    let wasm = soro::compile(
+        "contract C {
+            struct Item { amount: i128 }
+            union Page { Empty, Entries(Vec<Item>) }
+            pub fn echo(page: Page) -> Page { return page }
+        }",
+    )
+    .unwrap();
+    let (functions, mut declarations) = api(&wasm);
+    declarations.remove("Item").unwrap();
+    assert_eq!(
+        check_callable_types(&functions, &declarations),
+        Err("missing callable type `Item`".into())
+    );
+}
+
 // Compare every callable signature, including argument names used by
 // Stellar CLI. Ignore documentation and Rust-only internal structs.
 pub(super) fn api(
@@ -72,6 +138,7 @@ pub(super) fn api(
         }
     }
     assert!(!functions.is_empty());
+    check_callable_types(&functions, &declarations).unwrap();
     (functions, declarations)
 }
 fn check_pair(rust: &[u8], soro: &[u8]) {
