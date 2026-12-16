@@ -7,6 +7,7 @@ import hashlib
 import tempfile
 import tomllib
 
+import soroswap
 from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, ensure_source, extract_archive, tool_stamp
 
 SUITES = ("soroswap", "aquarius")
@@ -43,6 +44,8 @@ def build(suite):
             if line.startswith(suite + "_")]
     if not rows:
         raise SystemExit(f"{suite}: missing contract inventory")
+    if suite == "soroswap":
+        return soroswap.build(rows)
     stamp_value = tool_stamp(PINS[suite][1], hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), rows)
 
     def cached(case):
@@ -56,24 +59,22 @@ def build(suite):
         with tempfile.TemporaryDirectory(dir=REFERENCE) as tmp:
             source = Path(tmp)
             extract_archive(suite, source)
-            build_contracts(suite, source, rows, stamp_value)
-    if suite == "aquarius":
-        verify_aquarius(rows)
+            build_contracts(source, rows, stamp_value)
+    verify_aquarius(rows)
 
 
-def build_contracts(suite, source, rows, stamp_value):
-    if suite == "aquarius":
-        # The audit fork exports two unrelated DataKey types in the same
-        # spec. Keep the upgrade storage enum private for contractimport!.
-        storage = source / "upgrade/src/storage.rs"
-        text = storage.read_text()
-        if text.count("pub enum DataKey") != 1:
-            raise SystemExit("Expected one public Aquarius upgrade DataKey")
-        storage.write_text(text.replace("pub enum DataKey", "enum DataKey"))
+def build_contracts(source, rows, stamp_value):
+    # The audit fork exports two unrelated DataKey types in the same
+    # spec. Keep the upgrade storage enum private for contractimport!.
+    storage = source / "upgrade/src/storage.rs"
+    text = storage.read_text()
+    if text.count("pub enum DataKey") != 1:
+        raise SystemExit("Expected one public Aquarius upgrade DataKey")
+    storage.write_text(text.replace("pub enum DataKey", "enum DataKey"))
     for case, path, artifact in rows:
         output = REFERENCE / "matched" / case / "reference.wasm"
         stamp = output.with_suffix(".revision")
-        crate = source / ("contracts" if suite == "soroswap" else "") / Path(path).stem
+        crate = source / Path(path).stem
         if case == "aquarius_plane":
             crate = source / "liquidity_pool_plane"
         target = source / "target"
@@ -83,17 +84,10 @@ def build_contracts(suite, source, rows, stamp_value):
                        env={**os.environ, "RUSTFLAGS": "--cap-lints=warn"})
         wasm = target / "wasm32v1-none/release" / f"{artifact}.wasm"
         subprocess.run(["wasm-tools", "validate", wasm], check=True)
-        if suite == "soroswap":
-            # contractimport! uses fixed paths from the pre-wasm32v1 build.
-            imports = crate / "target/wasm32-unknown-unknown/release"
-            imports.mkdir(parents=True, exist_ok=True)
-            name = "soroswap_factory.optimized.wasm" if case == "soroswap_factory" else wasm.name
-            shutil.copyfile(wasm, imports / name)
-        else:
-            imports = target / "wasm32-unknown-unknown/release"
-            imports.mkdir(parents=True, exist_ok=True)
-            name = "soroban_locker_feed_contract.wasm" if artifact == "locker_feed" else wasm.name
-            shutil.copyfile(wasm, imports / name)
+        imports = target / "wasm32-unknown-unknown/release"
+        imports.mkdir(parents=True, exist_ok=True)
+        name = "soroban_locker_feed_contract.wasm" if artifact == "locker_feed" else wasm.name
+        shutil.copyfile(wasm, imports / name)
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wasm, output)
         stamp.write_text(artifact_stamp(stamp_value + case + "\n", [output]))

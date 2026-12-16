@@ -292,7 +292,7 @@ jobs:
           path: |
             target/reference/matched/soroswap_*
             target/reference/matched/aquarius_*
-          key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/amm.py', 'conformance/amm-tests.txt') }}
+          key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/amm.py', 'conformance/amm-tests.txt', 'conformance/soroswap*.py', 'conformance/*-markers.txt') }}
       - run: python3 conformance/amm.py
         env:
           RUSTUP_TOOLCHAIN: 1.95.0
