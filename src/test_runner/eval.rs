@@ -593,7 +593,9 @@ impl Test<'_> {
                     return Ok(result);
                 }
                 match self.install(id, &wasm, rest)? {
-                    Err(e) if catch => ScVal::try_from_val(h, &Val::from(e.error)).map_err(err),
+                    Err(e) if catch => {
+                        ScVal::try_from_val(&self.h, &Val::from(e.error)).map_err(err)
+                    }
                     Err(e) => self.failed(err(e)),
                     Ok(()) if catch => self.failed("deploy succeeded, expected failure"),
                     Ok(()) => {

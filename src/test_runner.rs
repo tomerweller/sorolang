@@ -241,7 +241,7 @@ impl<'a> Test<'a> {
             .is_some())
     }
     fn install(
-        &self,
+        &mut self,
         id: &ContractId,
         wasm: &[u8],
         args: &[ScVal],
@@ -279,7 +279,16 @@ impl<'a> Test<'a> {
             .map_err(err)?;
         h.add_ledger_entry(&key, &Rc::new(entry), Some(ttl))
             .map_err(err)?;
+        // Pre-22 modules skip call_n_internal. Do not charge the preceding
+        // upload to a constructor when the host never started its meter.
+        let upload = h.get_detailed_last_invocation_resources();
         let result = h.call_constructor_for_stored_contract_unsafe(id, args);
+        self.resources = match (upload, h.get_detailed_last_invocation_resources()) {
+            (Some(previous), Some(last)) if previous.invocation != last.invocation => {
+                h.get_last_invocation_resources()
+            }
+            _ => None,
+        };
         if result.is_err() {
             h.setup_storage_entry(key, old, soroban_env_host::storage::AccessType::ReadWrite)
                 .map_err(err)?;
@@ -298,17 +307,17 @@ impl<'a> Test<'a> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<ScVal> {
-        let h = &self.h;
         // Paired SDK benchmarks measure the selected target only. Verification
         // tracks every explicit call and filters by the installed code hash.
         let before = if !self.paired_meter || id == &self.current {
-            Some(meter::snapshot(h, id)?)
+            Some(meter::snapshot(&self.h, id)?)
         } else {
             None
         };
         let result = if name == "__constructor" {
             self.install(id, self.wasm, args)?.map(|_| Val::VOID.into())
         } else {
+            let h = &self.h;
             let target = object(h, id)?;
             let args = values(h, args)?;
             if name == "__check_auth" {
@@ -317,11 +326,10 @@ impl<'a> Test<'a> {
                 h.call(target, Symbol::try_from_val(h, &name).map_err(err)?, args)
             }
         };
-        self.resources = if name == "__constructor" {
-            None
-        } else {
-            h.get_last_invocation_resources()
-        };
+        let h = &self.h;
+        if name != "__constructor" {
+            self.resources = h.get_last_invocation_resources();
+        }
         self.events.clear();
         for e in h.get_contract_events().map_err(err)?.0 {
             if e.failed_call || e.event.type_ != ContractEventType::Contract {
@@ -337,7 +345,7 @@ impl<'a> Test<'a> {
         }
         if let Some(prior) = before {
             let cpu = if name == "__constructor" {
-                0
+                self.resources.as_ref().map_or(0, |r| r.instructions)
             } else {
                 self.resources.as_ref().ok_or("missing meter")?.instructions
             };

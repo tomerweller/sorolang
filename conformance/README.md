@@ -84,6 +84,23 @@ ratio. To see individual calls after replay, run:
 cargo test --locked --lib paired_invocations -- --ignored --nocapture
 ```
 
+For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
+for any inventory. It checks exports and full contract specs, then reports
+per-call costs even if metadata differs. Strict mode also measures constructor
+execution (excluding WASM upload and manual instance setup). It fails on
+missing meters, including pre-protocol-22 constructor bypasses, shared
+implementations, metadata gaps or any higher cost. The historical CPU tables
+use the default mode. Passing those tables does not establish strict parity.
+For example, legacy AMM artifacts such as `soroswap_library` export an
+additional `_` function absent from the published spec. This fails the
+strict export check even if the tested trades agree.
+
+Strict `PAIRED` (method) and `CONSTRUCTOR` lines append Soro and reference vectors: instructions, memory
+bytes, disk reads, memory reads, writes, disk read bytes, write bytes, event
+bytes, persistent rent ledger-bytes and bumps, temporary rent ledger-bytes
+and bumps, estimated total fee, persistent rent, temporary rent and persistent
+rent divided by twelve. Set `RUST_TEST_THREADS` to bound the comparison pool.
+
 ## Contract build times
 
 <!-- build-times -->
