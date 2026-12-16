@@ -687,6 +687,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         if let Some(info) = &e.info {
             let key = match info.kind {
                 Kind::Construct => Some(e.op.clone()),
+                Kind::Call | Kind::TryCall if e.args.len() <= 2 => Some("call:short".into()),
                 Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
                 Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
                 Kind::Checked if info.ty == "u128" => Some(format!("u128{}", e.op)),

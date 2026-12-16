@@ -5,7 +5,9 @@ impl Lower<'_> {
     // Nested calls may reuse the same buffer. A single host vector avoids
     // allocating and copying every intermediate prefix of the arguments.
     pub(super) fn call_args(&mut self, args: &[Expr]) -> Result<()> {
-        if (2..=32).contains(&args.len()) {
+        // Short calls still need the incremental vector imports. Keep sharing
+        // them rather than adding a memory helper and its instantiation cost.
+        if (3..=32).contains(&args.len()) && !self.arithmetic.contains_key("call:short") {
             for arg in args {
                 self.expr(arg)?;
             }
