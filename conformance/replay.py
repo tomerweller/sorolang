@@ -18,11 +18,12 @@ from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
 from sizes import protocol_for
-from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, EXTRA_EXPORTS, artifact_stamp,
+from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, artifact_stamp,
                       cache_matches, exports, extract_archive, tool_stamp)
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
+ATOMIC_SWAP = "swap/sdk_swap"
 CASES = {
     "stellar": [
         ("other_custom_types", "other_custom_types/other_custom_types", "CustomTypesContract"),
@@ -45,20 +46,20 @@ CASES = {
         ("increment_with_pause", "increment_with_pause/increment_with_pause", "IncrementContract"),
         ("increment_with_fuzz", "counter/counter", "IncrementContract"),
         ("increment", "counter/counter", "IncrementContract"),
-        ("auth", "tallies/tallies", "IncrementContract"),
+        ("auth", "auth/auth", "IncrementContract"),
         ("hello_world", "hello_world/hello_world", "HelloContract"),
         ("custom_types", "custom_types/custom_types", "IncrementContract"),
         ("events", "events/events", "IncrementContract"),
         ("errors", "errors/errors", "IncrementContract"),
         ("ttl", "ttl/ttl", "TtlContract"),
         ("merkle_distribution", "merkle_distribution/merkle_distribution", "MerkleDistributionContract"),
-        ("atomic_swap", "swap/swap", "AtomicSwapContract"),
+        ("atomic_swap", ATOMIC_SWAP, "AtomicSwapContract"),
         ("atomic_multiswap", "atomic_multiswap/atomic_multiswap", "AtomicMultiSwapContract"),
         ("liquidity_pool", "liquidity_pool/liquidity_pool", "LiquidityPool"),
         ("account", "account/account", "AccountContract"),
         ("simple_account", "simple_account/simple_account", "SimpleAccount"),
         ("multisig_1_of_n_account/contract", "multisig_1_of_n_account/multisig_1_of_n_account", "Contract"),
-        ("deep_contract_auth", "deep_contract_auth/a", "ContractA"),
+        ("deep_contract_auth", "deep_contract_auth/deep_contract_auth", "ContractA"),
         ("cross_contract/contract_a", "cross_contract/contract_a", ""),
         ("cross_contract/contract_b", "cross_contract/contract_b", "ContractB"),
         ("workspace/contract_a", "cross_contract/contract_a", ""),
@@ -294,10 +295,7 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env):
     if case == "workspace/contract_b":
         bindings["ContractA"] = src.with_name("contract_a.wasm")
     if case == "deep_contract_auth":
-        for letter in "bc":
-            child = src.with_name(f"{letter}.soro")
-            run(ROOT / "target/debug/soro", "build", child)
-            bindings["Contract"+letter.upper()] = child.with_suffix(".wasm")
+        bindings.update(ContractB=binary, ContractC=binary)
     reference = tree / "soro/reference" / artifact
     reference.parent.mkdir(exist_ok=True)
     retained = OUT / "matched" / case / "reference.wasm"
@@ -311,16 +309,15 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env):
     run("wasm-tools", "validate", reference)
     for wasm in {binary, *bindings.values()}:
         run("wasm-tools", "validate", wasm)
-    production = list(bindings.values()) if case == "deep_contract_auth" else [binary]
-    actual = set().union(*(exports(path) for path in production))
+    actual = exports(binary)
     expected = exports(reference)
-    if not expected or not expected <= actual or (actual != expected) != (case in EXTRA_EXPORTS):
+    if not expected or actual != expected:
         raise SystemExit(f"{case}: review mismatched exports: {actual ^ expected}")
-    a = sum(p.stat().st_size for p in production)
+    a = binary.stat().st_size
     b = reference.stat().st_size
     if a > b:
         raise SystemExit(f"{case}: Soro {a} > Rust {b}")
-    digests = [sha256(p.read_bytes()).hexdigest() for p in [*production, reference]]
+    digests = [sha256(p.read_bytes()).hexdigest() for p in (binary, reference)]
     print(f"SIZE {case} {a} {b}", *digests, flush=True)
     return src, bindings, reference
 
@@ -380,13 +377,17 @@ def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
             else:
                 source = {"import_ark_bn254": "import_ark_bn254/import_ark_bn254",
                           "privacy-pools/contract": "groth16/bls12_381",
-                          "atomic_multiswap": "swap/swap", "increment_with_pause": "pause/pause",
+                          "atomic_multiswap": ATOMIC_SWAP, "increment_with_pause": "pause/pause",
                           "cross_contract/contract_b": "cross_contract/contract_a", "deployer/deployer": "deployer/contract",
                           "upgradeable_contract/old_contract": "upgrade/new_contract"}[case]
             if dependency not in imports:
                 imports[dependency] = dependency.read_bytes() if dependency.exists() else None
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(tree / f"soro/examples/{source}.wasm", dependency)
+    if case == "atomic_multiswap":
+        child = tree / f"soro/examples/{ATOMIC_SWAP}.wasm"
+        if len(imports) != 1 or next(iter(imports)).read_bytes() != child.read_bytes():
+            raise SystemExit("atomic_multiswap: missing or mismatched atomic_swap import")
     test_args = ["--tests"]
     if case == "examples/multisig-smart-account/webauthn-verifier":
         webauthn_tests(tree, crate, src)

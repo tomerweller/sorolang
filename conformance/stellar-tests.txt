@@ -5,9 +5,9 @@ alloc	alloc/alloc.soro	1
 atomic_multiswap	atomic_multiswap/atomic_multiswap.soro	2
   test::test_atomic_multi_swap
   test::test_multi_swap_with_duplicate_account
-atomic_swap	swap/swap.soro	1
+atomic_swap	swap/sdk_swap.soro	1
   test::test_atomic_swap
-auth	tallies/tallies.soro	1
+auth	auth/auth.soro	1
   test::test
 bls_signature	bls_signature/bls_signature.soro	1
   test::test
@@ -16,7 +16,7 @@ cross_contract/contract_b	cross_contract/contract_b.soro	1
   test::test
 custom_types	custom_types/custom_types.soro	1
   test::test
-deep_contract_auth	deep_contract_auth/a.soro	1
+deep_contract_auth	deep_contract_auth/deep_contract_auth.soro	1
   test::test
 deployer/contract	deployer/contract.soro	dependency
 deployer/deployer	deployer/deployer.soro	1

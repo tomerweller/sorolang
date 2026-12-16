@@ -77,6 +77,7 @@ jobs:
                   "conformance/RESULTS.md",
                   "conformance/SIZES.md",
                   "conformance/benchmarks.json",
+                  "conformance/blend-costs.jsonl",
                   "conformance/build_times.json",
                   "conformance/status.json",
                   "docs/public/soroban-examples-LICENSE.txt",
@@ -128,6 +129,7 @@ jobs:
                   return p.suffix == ".soro" or path.endswith(".spec.lock")
               return False
 
+          assert needs_differential("conformance/blend-costs.jsonl")
           assert needs_proofs("examples/nested/contract.spec.lock")
           assert needs_proofs("packages/nested/contract.spec.lock")
           write(
@@ -535,7 +537,10 @@ jobs:
           python3 conformance/status.py target/replay.log
           python3 -m unittest discover -s conformance -p test_sizes.py
       - name: Check benchmark snapshots
-        run: git diff --exit-code -- README.md conformance/README.md conformance/status.json conformance/SIZES.md
+        run: |
+          # Regeneration after deletion creates an untracked file, invisible to git diff.
+          git ls-files --error-unmatch -- conformance/blend-costs.jsonl
+          git diff --exit-code -- README.md conformance/README.md conformance/status.json conformance/SIZES.md conformance/blend-costs.jsonl
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |

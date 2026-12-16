@@ -29,7 +29,7 @@ Review and commit the generated files together:
 
 - `report.py` updates [Stellar traces](RESULTS.md), [site data](benchmarks.json)
   and `docs/public/soroban-examples-LICENSE.txt`.
-- `status.py` checks the matched contracts and calls, writes [combined results](status.json) and [paired sizes](SIZES.md)
+- `status.py` checks the matched contracts and calls, writes [combined results](status.json), [Blend invocation costs](blend-costs.jsonl) and [paired sizes](SIZES.md)
   and updates the [README headlines](../README.md#soro-vs-rust).
 
 ## Current measurements
@@ -64,11 +64,13 @@ See the [published comparison](https://tomerweller.com/sorolang/compare/)
 for current measurements. For size, source and CPU, take the median of
 `(Rust − Soro) / Rust` across pairs. [Rebuilds](#contract-build-times) use a separate sample and ratio.
 These are upstream cases, not unique binaries: some workspaces reuse the
-same contract. Deep authorization counts three Soro modules together.
+same contract. Deep authorization deploys one module at three addresses.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
 no matched pair. Sizes include embedded specs; documentation and event
-metadata are not identical across all pairs. The size and source headlines
-exclude Stellar `auth`, which exposes additional functions. The OpenZeppelin
+metadata are not identical across all pairs. Size and source include the
+[Stellar auth port](../examples/auth/auth.soro). The separate
+[Tallies example](../examples/tallies/tallies.soro) adds `total` and retains
+its own tests and proof lock. The OpenZeppelin
 identity registry comparison uses the manager-only SDK interface. The separate
 `IdentityRegistryExtended` example adds role management. Replay checks exported
 function names before adding test helpers. Equal names alone do not prove
@@ -79,17 +81,21 @@ crate's Rust `src` files, excluding separate tests, comments, blank lines
 and imported libraries on both sides. Swap's private settlement implementation
 in `packages/exchange/settle.soro` counts once alongside its entry file.
 The comparison page displays both files. The timed and measured `atomic_swap`
-entry remains `examples/swap/swap.soro`. OpenZeppelin contracts use
+entry is `examples/swap/sdk_swap.soro`. OpenZeppelin contracts use
 [source extensions](../packages/openzeppelin/) for shared implementations.
 
 **CPU:** Each invocation, including expected failures, counts once.
 Repeated spending-history calls therefore have a
 large influence on the median. The result applies to these inputs.
 
-`report.py` rejects higher CPU, memory, combined read entries or write
-entries for any measured Stellar operation. `status.py` checks CPU and
-memory per Blend call, including rejections. These checks cover the
-reported counters only. Run `python3 -m unittest discover -s conformance`
+`report.py` compares all 16 counters for each measured Stellar operation.
+The [raw vectors](benchmarks.json) are in `resources`, Soro first, in
+`resourceFields` order. The summary combines memory and disk reads only
+after checking each separately. Blend tests gate the same 16
+[resource fields](../src/test_runner/meter/resources.rs) per invocation,
+including rejected calls and four deployments. `status.py` checks the
+ordered records against the CPU and memory traces for the 158 calls
+after deployment. Run `python3 -m unittest discover -s conformance`
 for negative controls.
 
 The [native comparison](../src/test_runner/meter.rs) runs the same test
@@ -164,7 +170,10 @@ This checks the imported Swap success and three price traps, then explicitly
 binds `sdk_swap.soro` to the imported deployment path for both multiswap
 workloads. `sdk_swap` identifies this implementation in the trace. Each
 workload must execute two fills against the expected child on both hosts.
-The ordinary graph, benchmark and proof still use numbered `swap.soro`.
+The ordinary graph, SDK replay and benchmark use the same `sdk_swap.soro`.
+The [numbered Swap example](../examples/swap/README.md) retains its own
+proof lock, success comparison and costs. Its numbered errors differ from
+the SDK's price traps.
 
 The split B/C contracts in `deep_contract_auth` have no independent upstream
 artifacts. The shared probe and approving-account fixtures likewise provide
@@ -210,15 +219,15 @@ rent divided by twelve. Set `RUST_TEST_THREADS` to bound the comparison pool.
 
 <!-- build-times -->
 Median Rust/Soro rebuild time: **196×** across 5 Stellar examples.
-Measured [Soro `1a7c462`](https://github.com/tomerweller/sorolang/tree/1a7c462888f02ebb4d66af385898ab7c79bbf62d) on Linux (AMD Ryzen 9 9950X 16-Core Processor), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
+Measured [Soro `ef830e3`](https://github.com/tomerweller/sorolang/tree/ef830e3f98f3e4b9dc22bd417917650acab4ede3) on Linux (AMD Ryzen 9 9950X 16-Core Processor), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
 
 | Contract | Renamed export | Soro (ms) | Rust SDK (ms) | Rust / Soro |
 | --- | --- | ---: | ---: | ---: |
-| increment | `increment` | 0.837 | 149.944 | 179× |
-| atomic_swap | `swap` | 0.991 | 169.431 | 171× |
-| token | `mint` | 1.317 | 278.483 | 211× |
-| liquidity_pool | `deposit` | 1.308 | 256.120 | 196× |
-| timelock | `claim` | 0.970 | 227.913 | 235× |
+| increment | `increment` | 0.851 | 160.963 | 189× |
+| atomic_swap | `swap` | 0.955 | 176.542 | 185× |
+| token | `mint` | 1.331 | 287.148 | 216× |
+| liquidity_pool | `deposit` | 1.351 | 264.241 | 196× |
+| timelock | `claim` | 0.954 | 235.941 | 247× |
 <!-- /build-times -->
 
 Each row compares the median wall time of **12 identical export renames per
@@ -519,7 +528,7 @@ the original Rust clients and tests with Soro WASM registrations and imports.
 The [package adapters](adapters/) and the replay driver work in a disposable
 tree with fresh copies of the Soro sources. Existing WASMs beside examples
 are neither used nor overwritten.
-`deep_contract_auth` compares the sum of three modules with one SDK artifact.
+`deep_contract_auth` compares one module per side and registers each three times.
 For TTL restoration, a real WASM adds one code entry to the native test's
 write count. The runner checks that expectation against both WASMs.
 The pinned `other_custom_types` crate omits `mod test;`; the runner includes

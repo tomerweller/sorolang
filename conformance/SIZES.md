@@ -1,6 +1,6 @@
 # WASM sizes across Stellar, OpenZeppelin and Blend
 
-Across the same 98 cases, the median reduction relative to Rust is **25.4% deployable** and **40.5% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
+Across the same 99 cases, the median reduction relative to Rust is **25.6% deployable** and **40.8% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
 
 Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original encoded standard sections. It excludes every custom section including framing and is not a deployment artifact. Deployable = core + custom. Spec is the `contractspecv0` subset of custom. Changes are relative to Rust; positive means larger in Soro.
 
@@ -9,12 +9,13 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `account` | 2,878 / 6,957 | -58.6% | 2,324 / 3,925 | -40.8% | 554 / 3,032 | 522 / 2,802 |
 | `alloc` | 317 / 2,197 | -85.6% | 220 / 1,809 | -87.8% | 97 / 388 | 65 / 158 |
 | `atomic_multiswap` | 1,600 / 1,801 | -11.2% | 1,290 / 1,293 | -0.2% | 310 / 508 | 278 / 278 |
-| `atomic_swap` | 1,146 / 1,634 | -29.9% | 836 / 1,202 | -30.4% | 310 / 432 | 278 / 202 |
+| `atomic_swap` | 1,048 / 1,634 | -35.9% | 814 / 1,202 | -32.3% | 234 / 432 | 202 / 202 |
+| `auth` | 454 / 932 | -51.3% | 264 / 544 | -51.5% | 190 / 388 | 158 / 158 |
 | `bls_signature` | 3,381 / 4,406 | -23.3% | 779 / 1,606 | -51.5% | 2,602 / 2,800 | 2,570 / 2,570 |
 | `cross_contract/contract_a` | 202 / 477 | -57.7% | 93 / 170 | -45.3% | 109 / 307 | 77 / 77 |
 | `cross_contract/contract_b` | 273 / 688 | -60.3% | 140 / 357 | -60.8% | 133 / 331 | 101 / 101 |
 | `custom_types` | 611 / 1,164 | -47.5% | 297 / 652 | -54.4% | 314 / 512 | 282 / 282 |
-| `deep_contract_auth` | 1,032 / 1,740 | -40.7% | 641 / 1,248 | -48.6% | 391 / 492 | 295 / 262 |
+| `deep_contract_auth` | 795 / 1,740 | -54.3% | 501 / 1,248 | -59.9% | 294 / 492 | 262 / 262 |
 | `deployer/contract` | 301 / 593 | -49.2% | 164 / 258 | -36.4% | 137 / 335 | 105 / 105 |
 | `deployer/deployer` | 661 / 1,043 | -36.6% | 267 / 451 | -40.8% | 394 / 592 | 362 / 362 |
 | `errors` | 488 / 748 | -34.8% | 206 / 268 | -23.1% | 282 / 480 | 250 / 250 |
@@ -101,14 +102,6 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `examples/upgradeable/upgrader` | 1,079 / 1,819 | -40.7% | 605 / 1,110 | -45.5% | 474 / 709 | 442 / 442 |
 | `examples/upgradeable/v1` | 20,315 / 23,425 | -13.3% | 8,125 / 11,000 | -26.1% | 12,190 / 12,425 | 12,158 / 12,158 |
 | `examples/upgradeable/v2` | 24,918 / 28,429 | -12.4% | 7,823 / 11,099 | -29.5% | 17,095 / 17,330 | 17,063 / 17,063 |
-| `blend/backstop` | 18,166 / 30,772 | -41.0% | 16,040 / 26,652 | -39.8% | 2,126 / 4,120 | 2,094 / 3,894 |
-| `blend/factory` | 1,725 / 3,230 | -46.6% | 1,119 / 2,074 | -46.0% | 606 / 1,156 | 574 / 930 |
-| `blend/pool` | 46,974 / 57,328 | -18.1% | 42,312 / 49,600 | -14.7% | 4,662 / 7,728 | 4,630 / 7,502 |
-
-## Additional exports (outside both medians)
-
-Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original encoded standard sections. It excludes every custom section including framing and is not a deployment artifact. Deployable = core + custom. Spec is the `contractspecv0` subset of custom. Changes are relative to Rust; positive means larger in Soro.
-
-| Artifact | Deployable | Change | Core | Change | Custom | Spec |
-|---|---:|---:|---:|---:|---:|---:|
-| `auth` | 465 / 932 | -50.1% | 295 / 544 | -45.8% | 170 / 388 | 138 / 158 |
+| `blend/backstop` | 19,991 / 30,772 | -35.0% | 16,065 / 26,652 | -39.7% | 3,926 / 4,120 | 3,894 / 3,894 |
+| `blend/factory` | 2,092 / 3,230 | -35.2% | 1,130 / 2,074 | -45.5% | 962 / 1,156 | 930 / 930 |
+| `blend/pool` | 51,126 / 57,328 | -10.8% | 43,592 / 49,600 | -12.1% | 7,534 / 7,728 | 7,502 / 7,502 |

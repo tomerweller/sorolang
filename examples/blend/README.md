@@ -13,7 +13,7 @@ cargo test --locked --test correctness blend:: -- --ignored
 
 The downloader checks each release digest. Tests compare function signatures and the records emitted by Soro, and require each Soro file to be no larger than its Rust counterpart. The protocol 30 host runs both implementations. Tests compare outcomes, authorizations, events, storage and expiry after each traced operation, normalizing the implementation hash.
 
-To inspect modeled CPU instructions and memory bytes for each call, run:
+To inspect the resources for every deployment and call, run:
 
 ```sh
 SORO_TRACE_METER=1 cargo test --locked --test correctness blend:: -- --ignored --nocapture --test-threads=1
@@ -24,8 +24,17 @@ hash, method, success flag, instructions and memory bytes. Within each test,
 group rows by hash (Rust first, then Soro) and pair calls in invocation order.
 Repeated invocations exercise different inputs and ledger states.
 
+`BLEND_COST` pairs the Soro and SDK vectors directly, in
+[meter order](../../src/test_runner/meter/resources.rs). The
+[recorded invocations](../../conformance/blend-costs.jsonl) include the
+module hashes (Soro first), XDR input and successful result digests, or the
+actual error. Each scenario starts with deployment at ordinal 0, following
+WASM upload. The CPU comparison numbers subsequent calls from zero and
+lists the two Backstop scenarios consecutively. A higher cost in any
+field fails the test, including a write footprint on an aborted call.
+
 * Factory deploys the upstream Pool on both sides to isolate address derivation and constructor behavior.
-* Pool exercises administration, reserve configuration, lending, interest, allowance netting, flash loans, emissions, liquidations, bad debt and interest auctions. It uses Stellar assets and test doubles for price feeds, the receiver and backstop.
+* Pool exercises administration, reserve configuration, lending, interest, allowance netting, flash loans, emissions, liquidations, bad debt and interest auctions. A two-asset batch revisits the first reserve. Other batches fill an interest or liquidation auction between two supplies. Each checks rollback on a rejected final request and recovery, including the auction and reserve balances. The tests use Stellar assets and test doubles for price feeds, the receiver and backstop.
 * Backstop exercises the withdrawal queue, donations and draws against the upstream Factory and Pool. A separate rewards trace uses a mock emitter and Comet LP with a Stellar asset for BLND.
 
 These traces do not prove equivalence for every input. In particular the tests isolate one implementation at a time, do not reproduce every upstream test, and use mocked authorization for Blend. Error metadata and documentation are not compared.

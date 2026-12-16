@@ -13,8 +13,12 @@
       1801
     ],
     "atomic_swap": [
-      1146,
+      1048,
       1634
+    ],
+    "auth": [
+      454,
+      932
     ],
     "bls_signature": [
       3381,
@@ -33,7 +37,7 @@
       1164
     ],
     "deep_contract_auth": [
-      1032,
+      795,
       1740
     ],
     "deployer/contract": [
@@ -381,15 +385,15 @@
       28429
     ],
     "blend/backstop": [
-      18166,
+      19991,
       30772
     ],
     "blend/factory": [
-      1725,
+      2092,
       3230
     ],
     "blend/pool": [
-      46974,
+      51126,
       57328
     ]
   },
@@ -407,8 +411,12 @@
       1293
     ],
     "atomic_swap": [
-      836,
+      814,
       1202
+    ],
+    "auth": [
+      264,
+      544
     ],
     "bls_signature": [
       779,
@@ -427,7 +435,7 @@
       652
     ],
     "deep_contract_auth": [
-      641,
+      501,
       1248
     ],
     "deployer/contract": [
@@ -775,15 +783,15 @@
       11099
     ],
     "blend/backstop": [
-      16040,
+      16065,
       26652
     ],
     "blend/factory": [
-      1119,
+      1130,
       2074
     ],
     "blend/pool": [
-      42312,
+      43592,
       49600
     ]
   },
@@ -862,48 +870,48 @@
     },
     "atomic_swap": {
       "full": [
-        1146,
+        1048,
         1634
       ],
       "core": [
-        836,
+        814,
         1202
       ],
       "custom": [
-        310,
+        234,
         432
       ],
       "contractspecv0": [
-        278,
+        202,
         202
       ],
       "sha256": [
         [
-          "ed8df1312997086cbf42c738d517d674cd79144a05f12694e5aa6c108d298121"
+          "7c425d1b2c074fe2a94740efd2cb5b113d7fa5d7b3e1fd554e09e8417abe4785"
         ],
         "dea2e2d6a16be3ab4f4b096ac49baa02175ee93856ab424c4e2f0c1ebd4a24f1"
       ]
     },
     "auth": {
       "full": [
-        465,
+        454,
         932
       ],
       "core": [
-        295,
+        264,
         544
       ],
       "custom": [
-        170,
+        190,
         388
       ],
       "contractspecv0": [
-        138,
+        158,
         158
       ],
       "sha256": [
         [
-          "21f5e4955067a0109ef3fba15272d84f601bf7a63daaef5e10ee4f367454d1a3"
+          "48d05a2dbeea8b1b244207673e704368723b85b0bd2ee0d45a7b7618817bef75"
         ],
         "55ead0aef5aae7f453322be2c8d91a096663bcff332dc379bf77892c4072fe3f"
       ]
@@ -1006,26 +1014,24 @@
     },
     "deep_contract_auth": {
       "full": [
-        1032,
+        795,
         1740
       ],
       "core": [
-        641,
+        501,
         1248
       ],
       "custom": [
-        391,
+        294,
         492
       ],
       "contractspecv0": [
-        295,
+        262,
         262
       ],
       "sha256": [
         [
-          "733293b93fbfa31683cd4adc7dcb4100e994939da2c2689d3245fc3a52f9f33a",
-          "9bfeb2315d4ecf9b10cc8e22f16dae80e1fd78b79b94a709f1bc8c42452befd5",
-          "e58453afd951a5df59c35e43716732ac2b87477c4e8b4b3715c9727696c48b8b"
+          "95dca1848349c95289c8d963a8133eaa8c685c9337834fb16f59248ef31e9b67"
         ],
         "45943c7a494e041a66b6c6eacc02eb6ed5606a5b3c1b8321758317cbf0084c31"
       ]
@@ -3096,72 +3102,72 @@
     },
     "blend/backstop": {
       "full": [
-        18166,
+        19991,
         30772
       ],
       "core": [
-        16040,
+        16065,
         26652
       ],
       "custom": [
-        2126,
+        3926,
         4120
       ],
       "contractspecv0": [
-        2094,
+        3894,
         3894
       ],
       "sha256": [
         [
-          "43bd897079a5920eec49baca68d6d6077e5d2c88549777ce793bba7768f1f922"
+          "d101c169e699e3f7304ce8befa7c932b2a227ce39264d731419d95eb419e5b0a"
         ],
         "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2"
       ]
     },
     "blend/factory": {
       "full": [
-        1725,
+        2092,
         3230
       ],
       "core": [
-        1119,
+        1130,
         2074
       ],
       "custom": [
-        606,
+        962,
         1156
       ],
       "contractspecv0": [
-        574,
+        930,
         930
       ],
       "sha256": [
         [
-          "ffbe62fde2590aa758d81008573d422b543fef84e3de1d272c044e453d90565f"
+          "08066f6a746849afbf186ee08b72423208a578e80e2694a0ce74f9feddbfd145"
         ],
         "31328050548831f63d2b72e37bcfd0bb7371b7907135755dbe09ed434d755ca9"
       ]
     },
     "blend/pool": {
       "full": [
-        46974,
+        51126,
         57328
       ],
       "core": [
-        42312,
+        43592,
         49600
       ],
       "custom": [
-        4662,
+        7534,
         7728
       ],
       "contractspecv0": [
-        4630,
+        7502,
         7502
       ],
       "sha256": [
         [
-          "e38f5e21d5ef9d637980927e77e9d516e2da3592d52e5541391872aff06efbf6"
+          "2b842f4dc03ea08f33e902b7958f27081bc7e3c21a23bb504a1363e114839b6d"
         ],
         "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e"
       ]
@@ -3181,8 +3187,12 @@
       53
     ],
     "atomic_swap": [
-      33,
+      18,
       51
+    ],
+    "auth": [
+      9,
+      19
     ],
     "bls_signature": [
       24,
@@ -3201,7 +3211,7 @@
       27
     ],
     "deep_contract_auth": [
-      19,
+      15,
       53
     ],
     "deployer/contract": [
@@ -3549,1092 +3559,1284 @@
       46
     ],
     "blend/backstop": [
-      436,
+      485,
       1410
     ],
     "blend/factory": [
-      37,
+      42,
       168
     ],
     "blend/pool": [
-      895,
+      991,
       3269
     ]
   },
   "blendCpu": {
-    "blend/backstop #0 backstop_token": [
-      403844,
-      530155
-    ],
-    "blend/backstop #1 reward_zone": [
-      406088,
-      530635
-    ],
-    "blend/backstop #2 user_balance": [
-      427067,
-      551380
-    ],
-    "blend/backstop #3 deposit (rejected)": [
-      869367,
-      987932
-    ],
-    "blend/backstop #4 deposit (rejected)": [
-      442142,
-      561041
-    ],
-    "blend/backstop #5 deposit": [
-      1213581,
-      1351974
-    ],
-    "blend/backstop #6 deposit": [
-      843680,
-      998209
-    ],
-    "blend/backstop #7 queue_withdrawal (rejected)": [
-      538507,
-      677520
-    ],
-    "blend/backstop #8 queue_withdrawal": [
-      676552,
-      835164
-    ],
-    "blend/backstop #9 queue_withdrawal": [
-      680650,
-      839886
-    ],
-    "blend/backstop #10 dequeue_withdrawal": [
-      726945,
-      841936
-    ],
-    "blend/backstop #11 user_balance": [
-      453969,
-      585709
-    ],
-    "blend/backstop #12 withdraw (rejected)": [
-      1207245,
-      1330489
-    ],
-    "blend/backstop #13 withdraw": [
-      1539985,
-      1656819
-    ],
-    "blend/backstop #14 withdraw": [
-      1525886,
-      1646444
-    ],
-    "blend/backstop #15 user_balance": [
-      453362,
-      584952
-    ],
-    "blend/backstop #16 donate": [
-      835261,
-      969437
-    ],
-    "blend/backstop #17 draw (rejected)": [
-      489347,
-      617230
-    ],
-    "blend/backstop #18 draw": [
-      727090,
-      859522
-    ],
-    "blend/backstop #19 add_reward (rejected)": [
-      529277,
-      643158
-    ],
-    "blend/backstop #20 claim (rejected)": [
-      500365,
-      626335
-    ],
-    "blend/backstop #21 deposit": [
-      646081,
-      784858
-    ],
-    "blend/backstop #22 pool_data": [
-      565896,
-      662913
-    ],
-    "blend/backstop #23 add_reward": [
-      651825,
-      715281
-    ],
-    "blend/backstop #24 add_reward (rejected)": [
-      429255,
-      547821
-    ],
-    "blend/backstop #25 remove_reward (rejected)": [
-      630773,
-      691998
-    ],
-    "blend/backstop #26 reward_zone": [
-      413897,
-      536007
-    ],
-    "blend/backstop #27 distribute": [
-      480355,
-      627864
-    ],
-    "blend/backstop #28 distribute (rejected)": [
-      473443,
-      589023
-    ],
-    "blend/backstop #29 distribute": [
-      744049,
-      829196
-    ],
-    "blend/backstop #30 drop": [
-      455111,
-      576777
-    ],
-    "blend/backstop #31 gulp_emissions": [
-      834787,
-      941124
-    ],
-    "blend/backstop #32 gulp_emissions (rejected)": [
-      492961,
-      639942
-    ],
-    "blend/backstop #33 distribute": [
-      490125,
-      640614
-    ],
-    "blend/backstop #34 queue_withdrawal": [
-      878800,
-      1017211
-    ],
-    "blend/backstop #35 distribute": [
-      765268,
-      836318
-    ],
-    "blend/backstop #36 gulp_emissions": [
-      977782,
-      1053228
-    ],
-    "blend/backstop #37 claim": [
-      1172545,
-      1292065
-    ],
-    "blend/backstop #38 claim": [
-      696097,
-      866446
-    ],
-    "blend/backstop #39 user_balance": [
-      453127,
-      584897
-    ],
     "blend/factory #0 is_pool": [
-      238581,
+      241384,
       388446
     ],
     "blend/factory #1 deploy (rejected)": [
-      231147,
+      233710,
       372044
     ],
     "blend/factory #2 deploy (rejected)": [
-      258047,
+      260418,
       405766
     ],
     "blend/factory #3 deploy (rejected)": [
-      257918,
+      260001,
       405337
     ],
     "blend/factory #4 deploy (rejected)": [
-      258292,
+      260375,
       405699
     ],
     "blend/factory #5 deploy (rejected)": [
-      258582,
+      261049,
       406349
     ],
     "blend/factory #6 deploy": [
-      1608754,
+      1610837,
       1754215
     ],
     "blend/factory #7 is_pool": [
-      254242,
+      256997,
       402732
     ],
     "blend/factory #8 deploy (rejected)": [
-      322595,
+      324966,
       459549
     ],
     "blend/factory #9 deploy": [
-      1617802,
+      1620077,
       1764988
     ],
     "blend/factory #10 is_pool": [
-      254916,
+      256999,
       402707
     ],
     "blend/factory #11 deploy (rejected)": [
-      326240,
+      328323,
       464439
     ],
     "blend/pool #0 get_config": [
-      433489,
+      436360,
       631721
     ],
     "blend/pool #1 get_admin": [
-      433043,
+      435914,
       618619
     ],
     "blend/pool #2 accept_admin (rejected)": [
-      448009,
+      450880,
       633641
     ],
     "blend/pool #3 propose_admin": [
-      481202,
+      484073,
       673626
     ],
     "blend/pool #4 accept_admin": [
-      500557,
+      503428,
       693416
     ],
     "blend/pool #5 get_admin": [
-      433261,
+      436132,
       618837
     ],
     "blend/pool #6 update_pool (rejected)": [
-      483828,
+      486699,
       676965
     ],
     "blend/pool #7 update_pool": [
-      525869,
+      528740,
       715143
     ],
     "blend/pool #8 get_config": [
-      433757,
+      436628,
       631989
     ],
     "blend/pool #9 get_positions": [
-      452450,
+      455321,
       636608
     ],
     "blend/pool #10 get_reserve_list": [
-      428366,
+      431237,
       613734
     ],
     "blend/pool #11 queue_set_reserve (rejected)": [
-      483792,
+      486663,
       682768
     ],
     "blend/pool #12 queue_set_reserve": [
-      562479,
+      565350,
       786529
     ],
     "blend/pool #13 queue_set_reserve (rejected)": [
-      481771,
+      484642,
       680352
     ],
     "blend/pool #14 cancel_set_reserve": [
-      487152,
+      490023,
       678731
     ],
     "blend/pool #15 queue_set_reserve": [
-      561848,
+      564719,
       785898
     ],
     "blend/pool #16 set_reserve": [
-      654450,
+      657321,
       863127
     ],
     "blend/pool #17 get_reserve": [
-      485122,
+      487993,
       769866
     ],
     "blend/pool #18 get_reserve_list": [
-      440044,
+      442915,
       622809
     ],
     "blend/pool #19 queue_set_reserve": [
-      592391,
+      595262,
       838022
     ],
     "blend/pool #20 set_reserve": [
-      741888,
+      744759,
       1027310
     ],
     "blend/pool #21 get_reserve": [
-      482928,
+      485799,
       767672
     ],
     "blend/pool #22 get_reserve_list": [
-      437538,
+      440409,
       620885
     ],
     "blend/pool #23 submit (rejected)": [
-      525154,
+      529585,
       713574
     ],
     "blend/pool #24 update_status (rejected)": [
-      469553,
+      472424,
       687554
     ],
     "blend/pool #25 set_status": [
-      579816,
+      582687,
       755104
     ],
     "blend/pool #26 update_status": [
-      556924,
+      559795,
       727375
     ],
     "blend/pool #27 submit (rejected)": [
-      514373,
+      518804,
       713338
     ],
     "blend/pool #28 submit (rejected)": [
-      626715,
+      611888,
       873637
     ],
     "blend/pool #29 submit (rejected)": [
-      652910,
+      659276,
       921354
     ],
     "blend/pool #30 submit": [
-      1255394,
+      1236826,
       1516970
     ],
     "blend/pool #31 submit (rejected)": [
-      871563,
+      840317,
       1127196
     ],
     "blend/pool #32 submit (rejected)": [
-      1062980,
+      1047165,
       1316818
     ],
     "blend/pool #33 submit": [
-      1349499,
+      1378522,
       1690116
     ],
     "blend/pool #34 get_positions": [
-      463282,
+      466153,
       665455
     ],
     "blend/pool #35 submit (rejected)": [
-      1016276,
+      997011,
       1229384
     ],
     "blend/pool #36 get_reserve": [
-      650301,
+      653172,
       869680
     ],
     "blend/pool #37 submit": [
-      1431672,
+      1446470,
       1678156
     ],
     "blend/pool #38 submit": [
-      1269539,
+      1252990,
       1583194
     ],
     "blend/pool #39 get_positions": [
-      463305,
+      466176,
       665478
     ],
     "blend/pool #40 submit_with_allowance": [
-      1351201,
+      1334387,
       1654218
     ],
     "blend/pool #41 gulp": [
-      643749,
+      646620,
       899536
     ],
     "blend/pool #42 bad_debt (rejected)": [
-      509322,
+      512725,
       729647
     ],
     "blend/pool #43 del_auction (rejected)": [
-      455719,
+      458590,
       644304
     ],
     "blend/pool #44 submit (rejected)": [
-      563639,
+      568370,
       800072
     ],
     "blend/pool #45 flash_loan": [
-      1772297,
+      1755894,
       2066997
     ],
     "blend/pool #46 get_reserve_emissions": [
-      441106,
+      443977,
       623791
     ],
     "blend/pool #47 get_user_emissions": [
-      460590,
+      463461,
       637844
     ],
     "blend/pool #48 claim (rejected)": [
-      542709,
+      545580,
       726333
     ],
     "blend/pool #49 claim": [
-      641344,
+      644215,
       878864
     ],
     "blend/pool #50 set_emissions_config (rejected)": [
-      512101,
+      514972,
       691040
     ],
     "blend/pool #51 set_emissions_config": [
-      561728,
+      564599,
       738444
     ],
     "blend/pool #52 gulp_emissions": [
-      814493,
+      817364,
       959975
     ],
     "blend/pool #53 get_reserve_emissions": [
-      456151,
+      459022,
       660369
     ],
     "blend/pool #54 submit": [
-      1300811,
+      1318966,
       1636686
     ],
     "blend/pool #55 get_user_emissions": [
-      475096,
+      477967,
       673706
     ],
     "blend/pool #56 gulp_emissions": [
-      844756,
+      847627,
       1000121
     ],
     "blend/pool #57 claim": [
-      1234304,
+      1237255,
       1450817
     ],
     "blend/pool #58 claim": [
-      807873,
+      810824,
       1067302
     ],
     "blend/pool #59 get_user_emissions": [
-      475700,
+      478571,
       677047
     ],
     "blend/pool #60 new_auction (rejected)": [
-      622602,
+      630288,
       824641
     ],
     "blend/pool #61 new_auction (rejected)": [
-      672162,
+      675033,
       923700
     ],
     "blend/pool #62 gulp": [
-      674741,
+      677612,
       929677
     ],
     "blend/pool #63 new_auction": [
-      799169,
+      802040,
       1072620
     ],
     "blend/pool #64 new_auction (rejected)": [
-      498372,
+      501243,
       697795
     ],
     "blend/pool #65 get_auction": [
-      455633,
+      458504,
       650866
     ],
     "blend/pool #66 del_auction (rejected)": [
-      471657,
+      474528,
       685329
     ],
     "blend/pool #67 submit (rejected)": [
-      618287,
+      622718,
       831684
     ],
     "blend/pool #68 submit": [
-      1325436,
+      1364989,
       1630828
     ],
     "blend/pool #69 get_auction": [
-      455667,
+      458538,
       650900
     ],
     "blend/pool #70 submit": [
-      1279827,
+      1319380,
       1578458
     ],
     "blend/pool #71 get_reserve": [
-      490454,
+      493325,
       775198
     ],
     "blend/pool #72 submit": [
-      1941060,
+      1890239,
       2188934
     ],
     "blend/pool #73 queue_set_reserve": [
-      632576,
+      635447,
       876152
     ],
     "blend/pool #74 set_reserve (rejected)": [
-      478462,
+      481333,
       665935
     ],
     "blend/pool #75 set_reserve": [
-      948734,
+      951605,
       1166263
     ],
     "blend/pool #76 new_auction": [
-      1784304,
+      1787955,
       1969353
     ],
     "blend/pool #77 submit (rejected)": [
-      567627,
+      572058,
       777472
     ],
     "blend/pool #78 submit": [
-      1958990,
+      1913991,
       2135569
     ],
     "blend/pool #79 get_positions": [
-      457947,
+      460818,
       661539
     ],
     "blend/pool #80 new_auction": [
-      843080,
+      845951,
       1125240
     ],
     "blend/pool #81 submit": [
-      1118868,
+      1139190,
       1270151
+    ],
+    "blend/pool #82 queue_set_reserve": [
+      639591,
+      858715
+    ],
+    "blend/pool #83 set_reserve": [
+      745216,
+      948868
+    ],
+    "blend/pool #84 submit (rejected)": [
+      1338123,
+      1606429
+    ],
+    "blend/pool #85 submit": [
+      2117270,
+      2454195
+    ],
+    "blend/pool #86 get_reserve": [
+      495681,
+      777554
+    ],
+    "blend/pool #87 get_reserve": [
+      494091,
+      775964
+    ],
+    "blend/pool #88 get_positions": [
+      464725,
+      664636
+    ],
+    "blend/pool #89 gulp": [
+      675996,
+      932292
+    ],
+    "blend/pool #90 new_auction": [
+      808418,
+      1078998
+    ],
+    "blend/pool #91 submit (rejected)": [
+      1623304,
+      1863413
+    ],
+    "blend/pool #92 get_auction": [
+      460980,
+      653342
+    ],
+    "blend/pool #93 submit": [
+      2092656,
+      2343553
+    ],
+    "blend/pool #94 get_reserve": [
+      495733,
+      777606
+    ],
+    "blend/pool #95 queue_set_reserve": [
+      653350,
+      894055
+    ],
+    "blend/pool #96 set_reserve": [
+      963915,
+      1179101
+    ],
+    "blend/pool #97 submit": [
+      1958383,
+      2249373
+    ],
+    "blend/pool #98 queue_set_reserve": [
+      654764,
+      895469
+    ],
+    "blend/pool #99 set_reserve": [
+      964690,
+      1181556
+    ],
+    "blend/pool #100 new_auction": [
+      1833518,
+      2000729
+    ],
+    "blend/pool #101 submit (rejected)": [
+      2118215,
+      2375341
+    ],
+    "blend/pool #102 get_auction": [
+      458406,
+      650768
+    ],
+    "blend/pool #103 submit": [
+      2627878,
+      2892175
+    ],
+    "blend/pool #104 get_reserve": [
+      492071,
+      773944
+    ],
+    "blend/pool #105 get_positions": [
+      465549,
+      665307
+    ],
+    "blend/backstop #0 backstop_token": [
+      406883,
+      530473
+    ],
+    "blend/backstop #1 reward_zone": [
+      409537,
+      531363
+    ],
+    "blend/backstop #2 user_balance": [
+      430379,
+      551971
+    ],
+    "blend/backstop #3 deposit (rejected)": [
+      874974,
+      990578
+    ],
+    "blend/backstop #4 deposit (rejected)": [
+      445255,
+      561961
+    ],
+    "blend/backstop #5 deposit": [
+      1221202,
+      1357402
+    ],
+    "blend/backstop #6 deposit": [
+      853476,
+      1004981
+    ],
+    "blend/backstop #7 queue_withdrawal (rejected)": [
+      541784,
+      678256
+    ],
+    "blend/backstop #8 queue_withdrawal": [
+      671493,
+      828782
+    ],
+    "blend/backstop #9 queue_withdrawal": [
+      676147,
+      833436
+    ],
+    "blend/backstop #10 dequeue_withdrawal": [
+      724099,
+      836993
+    ],
+    "blend/backstop #11 user_balance": [
+      457208,
+      586077
+    ],
+    "blend/backstop #12 withdraw (rejected)": [
+      1211291,
+      1331768
+    ],
+    "blend/backstop #13 withdraw": [
+      1543518,
+      1657735
+    ],
+    "blend/backstop #14 withdraw": [
+      1534889,
+      1652164
+    ],
+    "blend/backstop #15 user_balance": [
+      455751,
+      584770
+    ],
+    "blend/backstop #16 donate": [
+      848226,
+      978869
+    ],
+    "blend/backstop #17 draw (rejected)": [
+      488890,
+      614872
+    ],
+    "blend/backstop #18 draw": [
+      721520,
+      852147
+    ],
+    "blend/backstop #19 add_reward (rejected)": [
+      531854,
+      643158
+    ],
+    "blend/backstop #20 claim (rejected)": [
+      502942,
+      626335
+    ],
+    "blend/backstop #21 deposit": [
+      648658,
+      784858
+    ],
+    "blend/backstop #22 pool_data": [
+      568473,
+      662913
+    ],
+    "blend/backstop #23 add_reward": [
+      654402,
+      715281
+    ],
+    "blend/backstop #24 add_reward (rejected)": [
+      431832,
+      547821
+    ],
+    "blend/backstop #25 remove_reward (rejected)": [
+      633350,
+      691998
+    ],
+    "blend/backstop #26 reward_zone": [
+      416474,
+      536007
+    ],
+    "blend/backstop #27 distribute": [
+      480538,
+      627864
+    ],
+    "blend/backstop #28 distribute (rejected)": [
+      464261,
+      589023
+    ],
+    "blend/backstop #29 distribute": [
+      734867,
+      829196
+    ],
+    "blend/backstop #30 drop": [
+      457688,
+      576777
+    ],
+    "blend/backstop #31 gulp_emissions": [
+      837364,
+      941124
+    ],
+    "blend/backstop #32 gulp_emissions (rejected)": [
+      495538,
+      639942
+    ],
+    "blend/backstop #33 distribute": [
+      492762,
+      640614
+    ],
+    "blend/backstop #34 queue_withdrawal": [
+      881377,
+      1017211
+    ],
+    "blend/backstop #35 distribute": [
+      755243,
+      836318
+    ],
+    "blend/backstop #36 gulp_emissions": [
+      980359,
+      1053228
+    ],
+    "blend/backstop #37 claim": [
+      1175122,
+      1292065
+    ],
+    "blend/backstop #38 claim": [
+      698674,
+      866446
+    ],
+    "blend/backstop #39 user_balance": [
+      455704,
+      584897
     ]
   },
   "blendMemory": {
-    "blend/backstop #0 backstop_token": [
-      190478,
-      1247742
-    ],
-    "blend/backstop #1 reward_zone": [
-      191441,
-      1248705
-    ],
-    "blend/backstop #2 user_balance": [
-      193423,
-      1250319
-    ],
-    "blend/backstop #3 deposit (rejected)": [
-      1420626,
-      2477178
-    ],
-    "blend/backstop #4 deposit (rejected)": [
-      199379,
-      1256643
-    ],
-    "blend/backstop #5 deposit": [
-      1422382,
-      2478934
-    ],
-    "blend/backstop #6 deposit": [
-      247798,
-      1302002
-    ],
-    "blend/backstop #7 queue_withdrawal (rejected)": [
-      205751,
-      1261419
-    ],
-    "blend/backstop #8 queue_withdrawal": [
-      221590,
-      1276138
-    ],
-    "blend/backstop #9 queue_withdrawal": [
-      223123,
-      1277671
-    ],
-    "blend/backstop #10 dequeue_withdrawal": [
-      225442,
-      1278134
-    ],
-    "blend/backstop #11 user_balance": [
-      195974,
-      1252504
-    ],
-    "blend/backstop #12 withdraw (rejected)": [
-      1474156,
-      2531316
-    ],
-    "blend/backstop #13 withdraw": [
-      1472304,
-      2529464
-    ],
-    "blend/backstop #14 withdraw": [
-      1472576,
-      2529736
-    ],
-    "blend/backstop #15 user_balance": [
-      196094,
-      1252624
-    ],
-    "blend/backstop #16 donate": [
-      261502,
-      1316920
-    ],
-    "blend/backstop #17 draw (rejected)": [
-      205182,
-      1261816
-    ],
-    "blend/backstop #18 draw": [
-      243092,
-      1298558
-    ],
-    "blend/backstop #19 add_reward (rejected)": [
-      204097,
-      1259081
-    ],
-    "blend/backstop #20 claim (rejected)": [
-      203505,
-      1259225
-    ],
-    "blend/backstop #21 deposit": [
-      221762,
-      1276250
-    ],
-    "blend/backstop #22 pool_data": [
-      203080,
-      1257526
-    ],
-    "blend/backstop #23 add_reward": [
-      210007,
-      1262895
-    ],
-    "blend/backstop #24 add_reward (rejected)": [
-      192324,
-      1249420
-    ],
-    "blend/backstop #25 remove_reward (rejected)": [
-      206246,
-      1259302
-    ],
-    "blend/backstop #26 reward_zone": [
-      190809,
-      1247905
-    ],
-    "blend/backstop #27 distribute": [
-      205144,
-      1262100
-    ],
-    "blend/backstop #28 distribute (rejected)": [
-      198560,
-      1253248
-    ],
-    "blend/backstop #29 distribute": [
-      223484,
-      1273239
-    ],
-    "blend/backstop #30 drop": [
-      195922,
-      1252390
-    ],
-    "blend/backstop #31 gulp_emissions": [
-      246592,
-      1299580
-    ],
-    "blend/backstop #32 gulp_emissions (rejected)": [
-      200903,
-      1257465
-    ],
-    "blend/backstop #33 distribute": [
-      202740,
-      1259628
-    ],
-    "blend/backstop #34 queue_withdrawal": [
-      240328,
-      1292531
-    ],
-    "blend/backstop #35 distribute": [
-      219032,
-      1267907
-    ],
-    "blend/backstop #36 gulp_emissions": [
-      254150,
-      1305531
-    ],
-    "blend/backstop #37 claim": [
-      273925,
-      1321409
-    ],
-    "blend/backstop #38 claim": [
-      219800,
-      1273818
-    ],
-    "blend/backstop #39 user_balance": [
-      195838,
-      1252368
-    ],
     "blend/factory #0 is_pool": [
-      163109,
+      163647,
       1217305
     ],
     "blend/factory #1 deploy (rejected)": [
-      160494,
+      161032,
       1214690
     ],
     "blend/factory #2 deploy (rejected)": [
-      164904,
+      165442,
       1219212
     ],
     "blend/factory #3 deploy (rejected)": [
-      164752,
+      165290,
       1219060
     ],
     "blend/factory #4 deploy (rejected)": [
-      164956,
+      165494,
       1219264
     ],
     "blend/factory #5 deploy (rejected)": [
-      165160,
+      165698,
       1219468
     ],
     "blend/factory #6 deploy": [
-      2715952,
+      2716490,
       3768860
     ],
     "blend/factory #7 is_pool": [
-      163833,
+      164371,
       1217653
     ],
     "blend/factory #8 deploy (rejected)": [
-      173437,
+      173975,
       1226345
     ],
     "blend/factory #9 deploy": [
-      2718088,
+      2718626,
       3771100
     ],
     "blend/factory #10 is_pool": [
-      164105,
+      164643,
       1217925
     ],
     "blend/factory #11 deploy (rejected)": [
-      174277,
+      174815,
       1227289
     ],
     "blend/pool #0 get_config": [
-      202627,
+      205984,
       1272481
     ],
     "blend/pool #1 get_admin": [
-      202627,
+      205984,
       1271724
     ],
     "blend/pool #2 accept_admin (rejected)": [
-      208020,
+      211377,
       1277117
     ],
     "blend/pool #3 propose_admin": [
-      215453,
+      218810,
       1284550
     ],
     "blend/pool #4 accept_admin": [
-      218443,
+      221800,
       1287308
     ],
     "blend/pool #5 get_admin": [
-      202899,
+      206256,
       1271996
     ],
     "blend/pool #6 update_pool (rejected)": [
-      212023,
+      215380,
       1281070
     ],
     "blend/pool #7 update_pool": [
-      219444,
+      222801,
       1287867
     ],
     "blend/pool #8 get_config": [
-      203103,
+      206460,
       1272957
     ],
     "blend/pool #9 get_positions": [
-      205526,
+      208883,
       1274239
     ],
     "blend/pool #10 get_reserve_list": [
-      202333,
+      205690,
       1271430
     ],
     "blend/pool #11 queue_set_reserve (rejected)": [
-      213205,
+      216562,
       1282422
     ],
     "blend/pool #12 queue_set_reserve": [
-      225178,
+      228535,
       1295417
     ],
     "blend/pool #13 queue_set_reserve (rejected)": [
-      212101,
+      215458,
       1281318
     ],
     "blend/pool #14 cancel_set_reserve": [
-      215132,
+      218489,
       1283997
     ],
     "blend/pool #15 queue_set_reserve": [
-      224346,
+      227703,
       1294585
     ],
     "blend/pool #16 set_reserve": [
-      241903,
+      245260,
       1307071
     ],
     "blend/pool #17 get_reserve": [
-      206932,
+      210289,
       1278929
     ],
     "blend/pool #18 get_reserve_list": [
-      203485,
+      206842,
       1272414
     ],
     "blend/pool #19 queue_set_reserve": [
-      227070,
+      230427,
       1297429
     ],
     "blend/pool #20 set_reserve": [
-      240021,
+      243378,
       1306599
     ],
     "blend/pool #21 get_reserve": [
-      207000,
+      210357,
       1278997
     ],
     "blend/pool #22 get_reserve_list": [
-      203553,
+      206910,
       1272482
     ],
     "blend/pool #23 submit (rejected)": [
-      215642,
+      219103,
       1283762
     ],
     "blend/pool #24 update_status (rejected)": [
-      210601,
+      213958,
       1279738
     ],
     "blend/pool #25 set_status": [
-      227032,
+      230389,
       1294798
     ],
     "blend/pool #26 update_status": [
-      220679,
+      224036,
       1288549
     ],
     "blend/pool #27 submit (rejected)": [
-      214849,
+      218310,
       1284170
     ],
     "blend/pool #28 submit (rejected)": [
-      224374,
+      224323,
       1288894
     ],
     "blend/pool #29 submit (rejected)": [
-      223046,
+      229083,
       1292918
     ],
     "blend/pool #30 submit": [
-      299601,
+      296387,
       1354769
     ],
     "blend/pool #31 submit (rejected)": [
-      242131,
+      237897,
       1299936
     ],
     "blend/pool #32 submit (rejected)": [
-      254932,
+      251302,
       1309704
     ],
     "blend/pool #33 submit": [
-      296764,
+      301439,
       1358314
     ],
     "blend/pool #34 get_positions": [
-      206290,
+      209647,
       1275472
     ],
     "blend/pool #35 submit (rejected)": [
-      255045,
+      251231,
       1310035
     ],
     "blend/pool #36 get_reserve": [
-      210799,
+      214156,
       1279949
     ],
     "blend/pool #37 submit": [
-      313161,
+      317066,
       1376126
     ],
     "blend/pool #38 submit": [
-      294128,
+      290141,
       1349563
     ],
     "blend/pool #39 get_positions": [
-      206422,
+      209779,
       1275604
     ],
     "blend/pool #40 submit_with_allowance": [
-      309007,
+      304841,
       1364592
     ],
     "blend/pool #41 gulp": [
-      233631,
+      236988,
       1302370
     ],
     "blend/pool #42 bad_debt (rejected)": [
-      211997,
+      215354,
       1280771
     ],
     "blend/pool #43 del_auction (rejected)": [
-      207928,
+      211285,
       1276841
     ],
     "blend/pool #44 submit (rejected)": [
-      221972,
+      225433,
       1290353
     ],
     "blend/pool #45 flash_loan": [
-      386289,
+      382178,
       1441060
     ],
     "blend/pool #46 get_reserve_emissions": [
-      205225,
+      208582,
       1273810
     ],
     "blend/pool #47 get_user_emissions": [
-      210639,
+      213996,
       1278590
     ],
     "blend/pool #48 claim (rejected)": [
-      220687,
+      224044,
       1288368
     ],
     "blend/pool #49 claim": [
-      228031,
+      231388,
       1294256
     ],
     "blend/pool #50 set_emissions_config (rejected)": [
-      219069,
+      222426,
       1287646
     ],
     "blend/pool #51 set_emissions_config": [
-      234032,
+      237389,
       1302225
     ],
     "blend/pool #52 gulp_emissions": [
-      242966,
+      246323,
       1304144
     ],
     "blend/pool #53 get_reserve_emissions": [
-      206843,
+      210200,
       1275894
     ],
     "blend/pool #54 submit": [
-      314640,
+      318545,
       1377987
     ],
     "blend/pool #55 get_user_emissions": [
-      209063,
+      212420,
       1277616
     ],
     "blend/pool #56 gulp_emissions": [
-      241203,
+      244560,
       1302205
     ],
     "blend/pool #57 claim": [
-      314909,
+      318266,
       1378491
     ],
     "blend/pool #58 claim": [
-      245801,
+      249158,
       1311633
     ],
     "blend/pool #59 get_user_emissions": [
-      209619,
+      212976,
       1278300
     ],
     "blend/pool #60 new_auction (rejected)": [
-      223419,
+      227192,
       1290742
     ],
     "blend/pool #61 new_auction (rejected)": [
-      235301,
+      238658,
       1301811
     ],
     "blend/pool #62 gulp": [
-      238389,
+      241746,
       1306450
     ],
     "blend/pool #63 new_auction": [
-      266267,
+      269624,
       1332720
     ],
     "blend/pool #64 new_auction (rejected)": [
-      211269,
+      214626,
       1280158
     ],
     "blend/pool #65 get_auction": [
-      208177,
+      211534,
       1277450
     ],
     "blend/pool #66 del_auction (rejected)": [
-      210724,
+      214081,
       1280869
     ],
     "blend/pool #67 submit (rejected)": [
-      228054,
+      231515,
       1296093
     ],
     "blend/pool #68 submit": [
-      326188,
+      331373,
       1388627
     ],
     "blend/pool #69 get_auction": [
-      208313,
+      211670,
       1277586
     ],
     "blend/pool #70 submit": [
-      322025,
+      327210,
       1384568
     ],
     "blend/pool #71 get_reserve": [
-      209924,
+      213281,
       1281921
     ],
     "blend/pool #72 submit": [
-      386031,
+      372103,
       1424896
     ],
     "blend/pool #73 queue_set_reserve": [
-      242474,
+      245831,
       1312729
     ],
     "blend/pool #74 set_reserve (rejected)": [
-      210356,
+      213713,
       1279498
     ],
     "blend/pool #75 set_reserve": [
-      255108,
+      258465,
       1318839
     ],
     "blend/pool #76 new_auction": [
-      306031,
+      302598,
       1341816
     ],
     "blend/pool #77 submit (rejected)": [
-      226609,
+      230070,
       1295617
     ],
     "blend/pool #78 submit": [
-      386886,
+      372094,
       1419171
     ],
     "blend/pool #79 get_positions": [
-      208758,
+      212115,
       1277940
     ],
     "blend/pool #80 new_auction": [
-      268813,
+      272170,
       1334902
     ],
     "blend/pool #81 submit": [
-      295353,
+      299150,
       1353188
+    ],
+    "blend/pool #82 queue_set_reserve": [
+      260887,
+      1327665
+    ],
+    "blend/pool #83 set_reserve": [
+      277031,
+      1338674
+    ],
+    "blend/pool #84 submit (rejected)": [
+      269831,
+      1326828
+    ],
+    "blend/pool #85 submit": [
+      404176,
+      1458292
+    ],
+    "blend/pool #86 get_reserve": [
+      214709,
+      1283349
+    ],
+    "blend/pool #87 get_reserve": [
+      214709,
+      1283349
+    ],
+    "blend/pool #88 get_positions": [
+      213091,
+      1278916
+    ],
+    "blend/pool #89 gulp": [
+      246372,
+      1311754
+    ],
+    "blend/pool #90 new_auction": [
+      276476,
+      1339572
+    ],
+    "blend/pool #91 submit (rejected)": [
+      338984,
+      1391858
+    ],
+    "blend/pool #92 get_auction": [
+      213302,
+      1279218
+    ],
+    "blend/pool #93 submit": [
+      412231,
+      1461849
+    ],
+    "blend/pool #94 get_reserve": [
+      214913,
+      1283553
+    ],
+    "blend/pool #95 queue_set_reserve": [
+      253651,
+      1320549
+    ],
+    "blend/pool #96 set_reserve": [
+      264721,
+      1325095
+    ],
+    "blend/pool #97 submit": [
+      395056,
+      1447492
+    ],
+    "blend/pool #98 queue_set_reserve": [
+      254331,
+      1321229
+    ],
+    "blend/pool #99 set_reserve": [
+      265265,
+      1325639
+    ],
+    "blend/pool #100 new_auction": [
+      312364,
+      1350692
+    ],
+    "blend/pool #101 submit (rejected)": [
+      339540,
+      1383302
+    ],
+    "blend/pool #102 get_auction": [
+      213778,
+      1279694
+    ],
+    "blend/pool #103 submit": [
+      417456,
+      1457807
+    ],
+    "blend/pool #104 get_reserve": [
+      215389,
+      1284029
+    ],
+    "blend/pool #105 get_positions": [
+      213747,
+      1279572
+    ],
+    "blend/backstop #0 backstop_token": [
+      192504,
+      1247810
+    ],
+    "blend/backstop #1 reward_zone": [
+      193535,
+      1248841
+    ],
+    "blend/backstop #2 user_balance": [
+      195517,
+      1250455
+    ],
+    "blend/backstop #3 deposit (rejected)": [
+      1423128,
+      2477722
+    ],
+    "blend/backstop #4 deposit (rejected)": [
+      201677,
+      1256983
+    ],
+    "blend/backstop #5 deposit": [
+      1424816,
+      2479410
+    ],
+    "blend/backstop #6 deposit": [
+      250300,
+      1302546
+    ],
+    "blend/backstop #7 queue_withdrawal (rejected)": [
+      207913,
+      1261623
+    ],
+    "blend/backstop #8 queue_withdrawal": [
+      223888,
+      1276478
+    ],
+    "blend/backstop #9 queue_withdrawal": [
+      225421,
+      1278011
+    ],
+    "blend/backstop #10 dequeue_withdrawal": [
+      227740,
+      1278474
+    ],
+    "blend/backstop #11 user_balance": [
+      198000,
+      1252572
+    ],
+    "blend/backstop #12 withdraw (rejected)": [
+      1476454,
+      2531656
+    ],
+    "blend/backstop #13 withdraw": [
+      1474534,
+      2529736
+    ],
+    "blend/backstop #14 withdraw": [
+      1474806,
+      2530008
+    ],
+    "blend/backstop #15 user_balance": [
+      198120,
+      1252692
+    ],
+    "blend/backstop #16 donate": [
+      264140,
+      1317600
+    ],
+    "blend/backstop #17 draw (rejected)": [
+      207344,
+      1262020
+    ],
+    "blend/backstop #18 draw": [
+      245526,
+      1299034
+    ],
+    "blend/backstop #19 add_reward (rejected)": [
+      206055,
+      1259081
+    ],
+    "blend/backstop #20 claim (rejected)": [
+      205463,
+      1259225
+    ],
+    "blend/backstop #21 deposit": [
+      223720,
+      1276250
+    ],
+    "blend/backstop #22 pool_data": [
+      205038,
+      1257526
+    ],
+    "blend/backstop #23 add_reward": [
+      211965,
+      1262895
+    ],
+    "blend/backstop #24 add_reward (rejected)": [
+      194282,
+      1249420
+    ],
+    "blend/backstop #25 remove_reward (rejected)": [
+      208204,
+      1259302
+    ],
+    "blend/backstop #26 reward_zone": [
+      192767,
+      1247905
+    ],
+    "blend/backstop #27 distribute": [
+      206934,
+      1262100
+    ],
+    "blend/backstop #28 distribute (rejected)": [
+      198382,
+      1253248
+    ],
+    "blend/backstop #29 distribute": [
+      223306,
+      1273239
+    ],
+    "blend/backstop #30 drop": [
+      197880,
+      1252390
+    ],
+    "blend/backstop #31 gulp_emissions": [
+      248550,
+      1299580
+    ],
+    "blend/backstop #32 gulp_emissions (rejected)": [
+      202861,
+      1257465
+    ],
+    "blend/backstop #33 distribute": [
+      204698,
+      1259628
+    ],
+    "blend/backstop #34 queue_withdrawal": [
+      242286,
+      1292531
+    ],
+    "blend/backstop #35 distribute": [
+      218478,
+      1267907
+    ],
+    "blend/backstop #36 gulp_emissions": [
+      256108,
+      1305531
+    ],
+    "blend/backstop #37 claim": [
+      275883,
+      1321409
+    ],
+    "blend/backstop #38 claim": [
+      221758,
+      1273818
+    ],
+    "blend/backstop #39 user_balance": [
+      197796,
+      1252368
     ]
   },
   "nativeCpu": {
@@ -5927,15 +6129,15 @@
       222486
     ],
     "atomic_multiswap \u00b7 multi_swap": [
-      2723490,
-      2899936
+      2710498,
+      2886944
     ],
     "atomic_swap \u00b7 swap": [
-      1146218,
+      1139722,
       1274752
     ],
     "auth \u00b7 increment": [
-      146038,
+      143357,
       293202
     ],
     "bls_signature \u00b7 __check_auth": [
@@ -5955,8 +6157,8 @@
       253424
     ],
     "deep_contract_auth \u00b7 call_b": [
-      351983,
-      484158
+      461082,
+      847176
     ],
     "deployer/deployer \u00b7 deploy": [
       312072,
@@ -6205,9 +6407,9 @@
   },
   "nativeCount": 3605,
   "summary": {
-    "modules": "25.4%",
-    "lines": "62.3%",
+    "modules": "25.6%",
+    "lines": "62.5%",
     "cpu": "19.8%",
-    "core": "40.5%"
+    "core": "40.8%"
   }
 }

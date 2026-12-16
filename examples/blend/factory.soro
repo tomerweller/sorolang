@@ -1,14 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Upstream: https://github.com/blend-capital/blend-contracts-v2/tree/c19abee5b9be4f49e0cda9057e87d343e5dcc095/pool-factory
 // Port of blend-capital/blend-contracts-v2 v2.0.0, pool-factory/src.
-contract PoolFactory {
+contract PoolFactory sdk_linker {
+    pub union PoolFactoryDataKey {
+        Contracts(Address)
+    }
+    /// Error codes for the pool factory contract. Common errors are codes that match up with the built-in
+    /// contracts error reporting. Pool factory specific errors start at 1300.
+    errors PoolFactoryError {
+        InternalError = 1,
+        AlreadyInitializedError = 3,
+        InvalidPoolInitArgs = 1300
+    }
+
     struct PoolInitMeta { pool_hash: Bytes32, backstop: Address, blnd_id: Address }
-    error InternalError = 1
-    error AlreadyInitializedError = 3
-    error InvalidPoolInitArgs = 1300
     instance metadata: PoolInitMeta key 'PoolMeta'
     persistent deployed[Address]: bool key 'Contracts'
 
+    /// Construct the pool factory contract
+    ///
+    /// ### Arguments
+    /// * `pool_init_meta` - The pool initialization metadata
     init(pool_init_meta: PoolInitMeta) {
         write metadata = PoolInitMeta(pool_hash: pool_init_meta.pool_hash, backstop: pool_init_meta.backstop, blnd_id: pool_init_meta.blnd_id)
     }

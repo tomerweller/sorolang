@@ -46,9 +46,18 @@ fn swap_fixture(wasm: &[u8]) -> (Env, Address, soroban_sdk::Vec<Val>) {
 #[test]
 #[ignore = "requires pinned atomic_swap.wasm"]
 fn signed_swaps() {
+    for source in [
+        include_str!("../examples/swap/sdk_swap.soro"),
+        include_str!("../examples/swap/swap.soro"),
+    ] {
+        signed_swap_cases(source);
+    }
+}
+
+fn signed_swap_cases(source: &str) {
     use xdr::{SorobanCredentials::Address as Credential, WriteXdr};
     let modules = [
-        soro::compile(include_str!("../examples/swap/swap.soro")).unwrap(),
+        soro::compile(source).unwrap(),
         std::fs::read("target/reference/atomic_swap.wasm").unwrap(),
     ];
     let recorded = modules.each_ref().map(|m| {
@@ -331,6 +340,9 @@ struct Trace {
 #[path = "correctness/blend.rs"]
 mod blend;
 
+#[path = "../src/test_runner/meter/resources.rs"]
+mod resources;
+
 #[path = "correctness/amm.rs"]
 mod amm;
 
@@ -374,6 +386,15 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
             resources.mem_bytes
         );
     }
+    capture(e, implementation, before, result)
+}
+
+fn capture(
+    e: &Env,
+    implementation: &xdr::Hash,
+    before: usize,
+    result: Result<ScVal, xdr::ScError>,
+) -> Trace {
     let snapshot = e.to_snapshot();
     let mut ledger: Vec<_> = snapshot
         .ledger
@@ -389,6 +410,8 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
             }
             match &mut v.data {
                 LedgerEntryData::ContractCode(c) if &c.hash == implementation => {
+                    use sha2::{Digest, Sha256};
+                    assert_eq!(Sha256::digest(c.code.as_slice())[..], implementation.0);
                     c.hash = [0; 32].into();
                     c.code = Default::default();
                     c.ext = xdr::ContractCodeEntryExt::V0;
@@ -425,17 +448,19 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
 #[test]
 #[ignore = "requires pinned reference contracts"]
 fn trace_examples() {
-    for case in ["errors", "events", "ttl", "swap"] {
-        let reference = if case == "swap" { "atomic_swap" } else { case };
+    for case in ["errors", "events", "ttl", "swap", "sdk_swap"] {
+        let swap = matches!(case, "swap" | "sdk_swap");
+        let reference = if swap { "atomic_swap" } else { case };
+        let folder = if swap { "swap" } else { case };
         let modules = [
             soro::compile(
-                &std::fs::read_to_string(format!("examples/{case}/{case}.soro")).unwrap(),
+                &std::fs::read_to_string(format!("examples/{folder}/{case}.soro")).unwrap(),
             )
             .unwrap(),
             std::fs::read(format!("target/reference/{reference}.wasm")).unwrap(),
         ];
         let [s, r] = modules.map(|m| {
-            if case == "swap" {
+            if swap {
                 let (e, id, args) = swap_fixture(&m);
                 e.host().enable_debug().unwrap();
                 return vec![trace(&e, &id, "swap", args)];
@@ -566,11 +591,12 @@ fn token_model() {
 #[ignore = "requires pinned auth.wasm"]
 fn stateful() {
     let modules = [
+        soro::compile(include_str!("../examples/auth/auth.soro")).unwrap(),
         soro::compile(include_str!("../examples/tallies/tallies.soro")).unwrap(),
         std::fs::read("target/reference/auth.wasm").unwrap(),
     ];
     parallel(100_000, |seed| {
-        let pair = modules.each_ref().map(|m| {
+        let hosts = modules.each_ref().map(|m| {
             let e = env();
             e.host().enable_debug().unwrap();
             e.mock_all_auths();
@@ -589,10 +615,11 @@ fn stateful() {
         .into_iter()
         .enumerate()
         {
-            let [s, r] = pair
+            let [s, tallies, r] = hosts
                 .each_ref()
                 .map(|(e, id, users)| trace(e, id, "increment", (&users[index], n).into_val(e)));
-            assert_eq!(s, r, "seed {seed} step {step}");
+            assert_eq!(s, r, "auth seed {seed} step {step}");
+            assert_eq!(tallies, r, "Tallies seed {seed} step {step}");
             assert!(!s.events.is_empty() && !s.auth.is_empty());
             if let Some(next) = model[index].checked_add(n) {
                 assert_eq!(s.result, Ok(ScVal::U32(next)));

@@ -9,8 +9,6 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "target/reference"
-# These examples add Soro entry points beyond the pinned SDK contract.
-EXTRA_EXPORTS = {"auth"}
 
 
 def exports(path):

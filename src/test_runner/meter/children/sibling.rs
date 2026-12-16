@@ -1,8 +1,8 @@
-//! An explicit alternative graph. The inventory and imported deployment
-//! literal still select numbered Swap in the ordinary comparison.
+//! Check the matched graph's physical deployments and retain the numbered
+//! implementation as an independent control and cost comparison.
 use super::*;
 
-const CHILD: &str = "../swap/swap.soro";
+const CHILD: &str = "../swap/sdk_swap.soro";
 const MULTI: &str = "examples/atomic_multiswap/atomic_multiswap.soro";
 const SDK_SWAP: &str = "examples/swap/sdk_swap.soro";
 const MULTI_CASE: &str = "atomic_multiswap::test::test_atomic_multi_swap";
@@ -73,17 +73,38 @@ fn paired_sdk_sibling() {
         abi::sha256(&sibling.program.wasm)
     );
     println!("CONTROL numbered_swap {}", abi::sha256(&control.wasm));
+    let success = workload(&numbered, "atomic_swap::test::test_atomic_swap");
+    let run = |wasm: &[u8]| {
+        measure(
+            wasm,
+            root,
+            sibling.protocol,
+            "numbered_swap",
+            &control.schema,
+            &success.checks,
+        )
+        .unwrap()
+    };
+    let (rows, regressions, missing) = compare_trace(
+        "numbered_swap",
+        &success.name,
+        &run(&control.wasm),
+        &run(&sibling.sdk),
+        true,
+    );
+    assert!(rows.iter().any(|(_, row)| row.contains(" swap ")));
+    for (_, row) in rows {
+        println!("NUMBERED {row}");
+    }
+    gaps.extend(regressions);
+    gaps.extend(missing);
     let direct = Graph {
         root: sibling,
         dependencies: BTreeMap::new(),
     };
     let mut total = 0;
     for (source, label, success) in [
-        (
-            numbered.as_path(),
-            "atomic_swap::test::test_atomic_swap",
-            true,
-        ),
+        (path, "atomic_swap::test::test_atomic_swap", true),
         (path, "local::sdk_swap_low_a", false),
         (path, "local::sdk_swap_low_b", false),
         (path, "local::sdk_swap_both_low", false),
@@ -151,7 +172,7 @@ fn numbered_swap_cannot_supply_sibling_fills() {
     let path = Path::new(MULTI);
     let root = path.parent().unwrap();
     let parent = compile(path, 30);
-    let numbered = compile(&root.join(CHILD), 30);
+    let numbered = compile(&root.join("../swap/swap.soro"), 30);
     let sibling = compile(Path::new(SDK_SWAP), 30);
     let bindings = BTreeMap::from([(CHILD, numbered.wasm.as_slice())]);
     let mut t = Test::new(&parent.wasm, &parent.schema, root, 30).unwrap();

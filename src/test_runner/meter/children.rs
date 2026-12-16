@@ -129,7 +129,7 @@ fn edges(case: &str) -> &'static [Edge] {
     match case {
         "cross_contract/contract_b" => &[("contract_a.soro", "cross_contract/contract_a")],
         "workspace/contract_b" => &[("contract_a.soro", "workspace/contract_a")],
-        "atomic_multiswap" => &[("../swap/swap.soro", "atomic_swap")],
+        "atomic_multiswap" => &[("../swap/sdk_swap.soro", "atomic_swap")],
         "deployer/deployer" => &[("contract.soro", "deployer/contract")],
         "increment_with_pause" => &[("../pause/pause.soro", "pause")],
         "privacy-pools/contract" => &[
@@ -238,6 +238,44 @@ struct Graph {
 struct Trace {
     calls: Vec<Call>,
     mocks: BTreeMap<ContractId, Hash>,
+}
+
+// All three addresses must run the exact same module on a given side.
+// Use the graph's checked executable roles for ordinary paired traces too.
+pub(super) fn deep_auth(
+    root: &Path,
+    checks: &[Expr],
+    soro: &[u8],
+    sdk: &[u8],
+) -> Result<(Vec<Call>, Vec<Call>)> {
+    let mut gaps = vec![];
+    let graph = Graph {
+        root: Pair::load(
+            "deep_contract_auth",
+            &root.join("deep_contract_auth.soro"),
+            &mut gaps,
+        )?,
+        dependencies: BTreeMap::new(),
+    };
+    if graph.root.bytes(false) != soro || graph.root.bytes(true) != sdk {
+        return Err("deep authorization graph differs from paired modules".into());
+    }
+    if !gaps.is_empty() {
+        return Err(gaps.join("\n"));
+    }
+    let run = |reference| -> Result<Vec<Call>> {
+        let mut trace = graph.run(root, checks, reference)?;
+        if !trace.mocks.is_empty() {
+            return Err("unexpected mock in deep authorization".into());
+        }
+        for call in &mut trace.calls {
+            if graph.normalize(call, reference, &trace.mocks)? != graph.root.case {
+                return Err("unexpected executable in deep authorization".into());
+            }
+        }
+        Ok(trace.calls)
+    };
+    Ok((run(false)?, run(true)?))
 }
 
 impl Graph {
@@ -662,7 +700,8 @@ fn paired_child_roles() {
         for line in inventory.lines() {
             let mut fields = line.split('\t');
             let case = fields.next().unwrap_or_default();
-            if edges(case).is_empty() || !case.contains(&filter) {
+            // Deep authorization deploys two additional instances of the root WASM.
+            if (edges(case).is_empty() && case != "deep_contract_auth") || !case.contains(&filter) {
                 continue;
             }
             let path = Path::new("examples").join(fields.next().unwrap());

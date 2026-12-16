@@ -1,16 +1,90 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Upstream: https://github.com/blend-capital/blend-contracts-v2/tree/c19abee5b9be4f49e0cda9057e87d343e5dcc095/backstop
 // Blend v2.0.0 backstop, reward zone and emissions.
-contract Backstop {
-    struct PoolBalance { shares: i128, tokens: i128, q4w: i128 }
-    struct PoolUserKey { pool: Address, user: Address }
-    struct Q4W { amount: i128, exp: u64 }
-    struct UserBalance { shares: i128, q4w: Vec<Q4W> }
-    struct Cursor { remaining: i128, queue: Vec<Q4W>, done: bool }
-    struct Positions { liabilities: Map<u32,i128>, collateral: Map<u32,i128>, supply: Map<u32,i128> }
-    struct PoolBackstopData {
-        tokens: i128, shares: i128, q4w_pct: i128, blnd: i128, usdc: i128, token_spot_price: i128
+contract Backstop sdk_linker {
+    pub struct PoolUserKey {
+        pool: Address,
+        user: Address
     }
+    pub struct Positions {
+        liabilities: Map<u32, i128>,
+        collateral: Map<u32, i128>,
+        supply: Map<u32, i128>
+    }
+    /// A deposit that is queued for withdrawal
+    pub struct Q4W {
+        amount: i128,
+        exp: u64
+    }
+    /// A deposit that is queued for withdrawal
+    pub struct UserBalance {
+        shares: i128,
+        q4w: Vec<Q4W>
+    }
+    /// The accrued emissions for pool's in the reward zone
+    pub struct RzEmissions {
+        accrued: i128,
+        last_time: u64
+    }
+    /// The emission data for a pool's backstop
+    pub struct BackstopEmissionData {
+        expiration: u64,
+        eps: u64,
+        index: i128,
+        last_time: u64
+    }
+    /// The pool's backstop balances
+    pub struct PoolBalance {
+        shares: i128,
+        tokens: i128,
+        q4w: i128
+    }
+    /// The pool's backstop data
+    pub struct PoolBackstopData {
+        tokens: i128,
+        shares: i128,
+        q4w_pct: i128,
+        blnd: i128,
+        usdc: i128,
+        token_spot_price: i128
+    }
+    /// The user emission data pool's backstop tokens
+    pub struct UserEmissionData {
+        index: i128,
+        accrued: i128
+    }
+    pub union BackstopDataKey {
+        UserBalance(PoolUserKey),
+        PoolBalance(Address),
+        PoolUSDC(Address),
+        RzEmis(Address),
+        BEmisData(Address),
+        UEmisData(PoolUserKey)
+    }
+    /// Error codes for the backstop contract. Common errors are codes that match up with the built-in
+    /// contracts error reporting. Backstop specific errors start at 1000.
+    errors BackstopError {
+        InternalError = 1,
+        AlreadyInitializedError = 3,
+        UnauthorizedError = 4,
+        NegativeAmountError = 8,
+        BalanceError = 10,
+        OverflowError = 12,
+        BadRequest = 1000,
+        NotExpired = 1001,
+        InvalidRewardZoneEntry = 1002,
+        InsufficientFunds = 1003,
+        NotPool = 1004,
+        InvalidShareMintAmount = 1005,
+        InvalidTokenWithdrawAmount = 1006,
+        TooManyQ4WEntries = 1007,
+        NotInRewardZone = 1008,
+        RewardZoneFull = 1009,
+        MaxBackfillEmissions = 1010,
+        BadDebtExists = 1011
+    }
+
+    struct Cursor { remaining: i128, queue: Vec<Q4W>, done: bool }
     interface Factory { fn is_pool(pool_address: Address) -> bool }
     interface Pool { fn get_positions(address: Address) -> Positions }
     interface Comet {
@@ -25,19 +99,6 @@ contract Backstop {
         fn drop(list: Vec<Tuple<Address,i128>>)
     }
     use "stellar/token"
-    error InvalidRewardZoneEntry = 1002
-    error RewardZoneFull = 1009
-    error MaxBackfillEmissions = 1010
-    error NegativeAmountError = 8
-    error BalanceError = 10
-    error BadRequest = 1000
-    error NotExpired = 1001
-    error InsufficientFunds = 1003
-    error NotPool = 1004
-    error InvalidShareMintAmount = 1005
-    error InvalidTokenWithdrawAmount = 1006
-    error TooManyQ4WEntries = 1007
-    error BadDebtExists = 1011
     instance lp: Address key 'BToken'
     instance source: Address key 'Emitter'
     instance blnd: Address key 'BLNDTkn'
@@ -47,15 +108,21 @@ contract Backstop {
     persistent zone: Vec<Address> key 'RZ'
     persistent users[PoolUserKey]: UserBalance key 'UserBalance'
     persistent pools[Address]: PoolBalance key 'PoolBalance'
-    struct RzEmissions { accrued: i128, last_time: u64 }
-    struct BackstopEmissionData { expiration: u64, eps: u64, index: i128, last_time: u64 }
-    struct UserEmissionData { index: i128, accrued: i128 }
     persistent last: u64 key 'LastDist'
     persistent backfill: bool key 'Backfill'
     persistent backfilled: i128 key 'BackfillEmis'
     persistent accrued[Address]: RzEmissions key 'RzEmis'
     persistent stream[Address]: BackstopEmissionData key 'BEmisData'
     persistent earned[PoolUserKey]: UserEmissionData key 'UEmisData'
+    /// Construct the backstop contract
+    ///
+    /// ### Arguments
+    /// * `backstop_token` - The backstop token ID - an LP token with the pair BLND:USDC
+    /// * `emitter` - The Emitter contract ID
+    /// * `blnd_token` - The BLND token ID
+    /// * `usdc_token` - The USDC token ID
+    /// * `pool_factory` - The pool factory ID
+    /// * `drop_list` - The list of addresses to distribute initial BLND to and the percent of the distribution they should receive
     init(backstop_token: Address, emitter: Address, blnd_token: Address, usdc_token: Address,
          pool_factory: Address, drop_list: Vec<Tuple<Address,i128>>) {
         write lp = backstop_token
@@ -187,9 +254,10 @@ contract Backstop {
         renew()
         let response = try call Emitter(require source else trap).get_last_distro(self)
         let fallback = !is_some(response)
-        let prior = present(backfill) && (require backfill else trap)
-        check !fallback || !present(backfill) || prior else BadRequest
-        write backfill = fallback
+        let known = present(backfill)
+        let prior = known && (require backfill else trap)
+        check !fallback || !known || prior else BadRequest
+        if !known || prior != fallback { write backfill = fallback }
         extend backfill(threshold: 777600, to: 794880)
         let now = if fallback { ledger_timestamp } else { unwrap(response) }
         let old = if present(last) { wide(last_time()) } else { 0i128 }

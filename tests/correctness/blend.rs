@@ -172,7 +172,72 @@ struct PoolInitMeta {
     blnd_id: Address,
 }
 
-fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Trace> {
+struct Step {
+    method: &'static str,
+    args: ScVal,
+    trace: Trace,
+    costs: [i64; 16],
+}
+
+fn measured_costs(e: &Env) -> [i64; 16] {
+    let costs = resources::costs(&e.cost_estimate().resources());
+    // Recording auth and metering can exhaust the observer independently
+    // of the contract. Never accept a partial trace or a default counter.
+    let budget = e.host().budget_cloned();
+    assert!(!budget.shadow_cpu_limit_exceeded().unwrap());
+    assert!(!budget.shadow_mem_limit_exceeded().unwrap());
+    costs
+}
+
+fn deployed(e: &Env, wasm: &[u8], id: &Address, before: usize) -> Step {
+    use sha2::{Digest, Sha256};
+    let hash = xdr::Hash(Sha256::digest(wasm).into());
+    let mut trace = capture(e, &hash, before, Ok(ScVal::Address(id.into())));
+    let costs = measured_costs(e);
+    // Only the executable in the root create authorization varies. Preserve
+    // the deployer, preimage, constructor arguments and all sub-invocations.
+    let mut creates = trace
+        .auth
+        .iter_mut()
+        .flatten()
+        .filter_map(|(_, invocation)| match &mut invocation.function {
+            xdr::SorobanAuthorizedFunction::CreateContractV2HostFn(create) => Some(create),
+            _ => None,
+        });
+    let create = creates.next().expect("missing deployment authorization");
+    assert!(creates.next().is_none());
+    assert_eq!(create.executable, xdr::ContractExecutable::Wasm(hash));
+    create.executable = xdr::ContractExecutable::Wasm([0; 32].into());
+    let args = ScVal::Vec(Some(create.constructor_args.clone().into()));
+    Step {
+        method: "__constructor",
+        args,
+        trace,
+        costs,
+    }
+}
+
+fn invoke_step(e: &Env, id: &Address, method: &'static str, args: soroban_sdk::Vec<Val>) -> Step {
+    let before = e.to_ledger_snapshot();
+    let input = ScVal::try_from_val(e, &args.to_val()).unwrap();
+    let trace = trace(e, id, method, args);
+    let costs = measured_costs(e);
+    if trace.result.is_err() {
+        assert_eq!(
+            before.ledger_entries,
+            e.to_ledger_snapshot().ledger_entries,
+            "{method} rollback"
+        );
+    }
+    Step {
+        method,
+        args: input,
+        trace,
+        costs,
+    }
+}
+
+fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
     let e = env();
     e.host().enable_debug().unwrap();
     let meta = PoolInitMeta {
@@ -180,12 +245,13 @@ fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Trace> {
         backstop: Address::generate(&e),
         blnd_id: Address::generate(&e),
     };
+    let before = e.to_snapshot().auth.0.len();
     let id = e.register(wasm, (meta,));
+    let mut log = vec![deployed(&e, wasm, &id, before)];
     let admin = Address::generate(&e);
     let oracle = Address::generate(&e);
-    let mut log = vec![];
     let deploy = |rate: u32, positions: u32, min: i128, salt: u8| {
-        trace(
+        invoke_step(
             &e,
             &id,
             "deploy",
@@ -201,28 +267,28 @@ fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Trace> {
                 .into_val(&e),
         )
     };
-    let unknown = trace(&e, &id, "is_pool", (&oracle,).into_val(&e));
-    assert_eq!(unknown.result, Ok(ScVal::Bool(false)));
+    let unknown = invoke_step(&e, &id, "is_pool", (&oracle,).into_val(&e));
+    assert_eq!(unknown.trace.result, Ok(ScVal::Bool(false)));
     log.push(unknown);
     e.set_auths(&[]);
     let denied = deploy(0, 2, 0, 0);
-    assert!(denied.result.is_err());
+    assert!(denied.trace.result.is_err());
     log.push(denied);
     e.mock_all_auths();
     for (r, n, m) in [(10_000_000, 2, 0), (0, 1, 0), (0, 61, 0), (0, 2, -1)] {
         let t = deploy(r, n, m, 0);
-        assert_eq!(t.result, Err(xdr::ScError::Contract(1300)));
+        assert_eq!(t.trace.result, Err(xdr::ScError::Contract(1300)));
         log.push(t);
     }
     for (r, n, m, s) in [(0, 2, 0, 0), (9_999_999, 60, i128::MAX, 1)] {
         let t = deploy(r, n, m, s);
-        let child = Address::try_from_val(&e, t.result.as_ref().unwrap()).unwrap();
+        let child = Address::try_from_val(&e, t.trace.result.as_ref().unwrap()).unwrap();
         log.push(t);
-        let found = trace(&e, &id, "is_pool", (&child,).into_val(&e));
-        assert_eq!(found.result, Ok(ScVal::Bool(true)));
+        let found = invoke_step(&e, &id, "is_pool", (&child,).into_val(&e));
+        assert_eq!(found.trace.result, Ok(ScVal::Bool(true)));
         log.push(found);
         let duplicate = deploy(r, n, m, s);
-        assert!(duplicate.result.is_err());
+        assert!(duplicate.trace.result.is_err());
         log.push(duplicate);
     }
     log
@@ -236,16 +302,43 @@ fn factory_parity() {
     check_pair(&rust, &soro);
     let a = factory(&rust, &pool);
     let b = factory(&soro, &pool);
-    compare(a, b);
+    compare("factory", 13, a, b);
 }
-fn compare(a: Vec<Trace>, b: Vec<Trace>) {
-    assert_eq!(a.len(), b.len());
-    for (i, (a, b)) in a.iter().zip(&b).enumerate() {
-        assert_eq!(a.result, b.result, "outcome {i}");
-        assert_eq!(a.auth, b.auth, "auth {i}");
-        assert_eq!(a.events, b.events, "events {i}");
-        assert_eq!(a.ledger, b.ledger, "ledger {i}");
+fn compare(case: &str, expected: usize, rust: Vec<Step>, soro: Vec<Step>) {
+    assert_eq!([rust.len(), soro.len()], [expected; 2]);
+    let mut overruns = vec![];
+    for (i, (r, s)) in rust.iter().zip(&soro).enumerate() {
+        let label = format!("{case} #{i} {}", r.method);
+        assert_eq!((r.method, &r.args), (s.method, &s.args), "{label}");
+        assert_eq!(r.trace, s.trace, "{label}");
+        if std::env::var_os("SORO_TRACE_METER").is_some() {
+            use sha2::{Digest, Sha256};
+            use xdr::{Limits, WriteXdr};
+            let digest =
+                |val: &ScVal| format!("{:x}", Sha256::digest(val.to_xdr(Limits::none()).unwrap()));
+            let outcome = match &s.trace.result {
+                Ok(val) => format!("ok:{}", digest(val)),
+                Err(err) => format!("error:{err:?}"),
+            };
+            println!(
+                "BLEND_COST {}",
+                serde_json::json!({
+                    "scenario":case, "ordinal":i, "method":s.method, "input":digest(&s.args),
+                    "outcome":outcome, "soro":s.costs, "sdk":r.costs,
+                })
+            );
+        }
+        for costs in [s.costs, r.costs] {
+            assert!(costs[0] > 0 && costs[1] > 0 && costs[12] > 0, "{label}");
+        }
+        for (j, (a, b)) in s.costs.into_iter().zip(r.costs).enumerate() {
+            assert!(a >= 0 && b >= 0);
+            if a > b {
+                overruns.push(format!("{label} cost[{j}]: {a} > {b}"));
+            }
+        }
     }
+    assert!(overruns.is_empty(), "{}", overruns.join("\n"));
 }
 #[contracttype]
 #[derive(Clone)]
@@ -388,7 +481,7 @@ impl Market {
         })
     }
 }
-fn pool(wasm: &[u8]) -> Vec<Trace> {
+fn pool(wasm: &[u8]) -> Vec<Step> {
     let e = env();
     e.mock_all_auths_allowing_non_root_auth();
     e.host().enable_debug().unwrap();
@@ -402,6 +495,7 @@ fn pool(wasm: &[u8]) -> Vec<Trace> {
         .register_stellar_asset_contract_v2(admin.clone())
         .address();
     StellarAssetClient::new(&e, &asset).mint(&admin, &2_000_000_000);
+    let before = e.to_snapshot().auth.0.len();
     let id = e.register(
         wasm,
         (
@@ -415,11 +509,11 @@ fn pool(wasm: &[u8]) -> Vec<Trace> {
             &blnd,
         ),
     );
-    let mut log = vec![];
-    let mut call = |name: &str, args, err: Option<u32>| {
-        let t = trace(&e, &id, name, args);
+    let mut log = vec![deployed(&e, wasm, &id, before)];
+    let mut call = |name, args, err: Option<u32>| {
+        let t = invoke_step(&e, &id, name, args);
         assert_eq!(
-            t.result.as_ref().err(),
+            t.trace.result.as_ref().err(),
             err.map(xdr::ScError::Contract).as_ref(),
             "{name}"
         );
@@ -642,16 +736,97 @@ fn pool(wasm: &[u8]) -> Vec<Trace> {
     );
     e.ledger().set_sequence_number(block + 1102);
     call("submit", take(7, &bstop), None);
+    // Revisit a pending reserve after touching a second one. A failed final
+    // request must not persist either balance or acquire reserve writes.
+    let other = e
+        .register_stellar_asset_contract_v2(admin.clone())
+        .address();
+    StellarAssetClient::new(&e, &other).mint(&admin, &100_000_000);
+    call("queue_set_reserve", (&other, &m).into_val(&e), None);
+    e.ledger().set_timestamp(2_009_600);
+    call("set_reserve", (&other,).into_val(&e), None);
+    let batch = |last| {
+        let mut list = soroban_sdk::Vec::new(&e);
+        for (address, amount) in [(&other, 10_000_000), (&asset, 1_000_000), (&other, last)] {
+            list.push_back(Request {
+                address: address.clone(),
+                request_type: 0,
+                amount,
+            });
+        }
+        (&admin, &admin, &admin, list).into_val(&e)
+    };
+    call("submit", batch(1_000_000_000), Some(1220));
+    call("submit", batch(20_000_000), None);
+    call("get_reserve", (&asset,).into_val(&e), None);
+    call("get_reserve", (&other,).into_val(&e), None);
+    call("get_positions", (&admin,).into_val(&e), None);
+    // Fill between two supplies. The over-cap final request must roll
+    // back the auction, token transfer and pending reserve updates.
+    StellarAssetClient::new(&e, &asset).mint(&id, &3_000_000_000);
+    call("gulp", (&asset,).into_val(&e), None);
+    call("new_auction", interest(), None);
+    e.ledger().set_sequence_number(block + 1303);
+    let mixed = |buyer: &Address, kind, seller: &Address, last| {
+        let mut list = soroban_sdk::Vec::new(&e);
+        for (request_type, address, amount) in [
+            (0, &asset, 1_000_000),
+            (kind, seller, 100),
+            (0, &asset, last),
+        ] {
+            list.push_back(Request {
+                request_type,
+                address: address.clone(),
+                amount,
+            });
+        }
+        (buyer, buyer, buyer, list).into_val(&e)
+    };
+    call(
+        "submit",
+        mixed(&admin, 8, &bstop, 1_000_000_000),
+        Some(1220),
+    );
+    call("get_auction", key(), None);
+    call("submit", mixed(&admin, 8, &bstop, 1_000_000), None);
+    call("get_reserve", (&asset,).into_val(&e), None);
+    // Repeat with liquidation and a transfer of residual debt.
+    m.c_factor = 8_000_000;
+    call("queue_set_reserve", (&asset, &m).into_val(&e), None);
+    e.ledger().set_timestamp(2_614_400);
+    call("set_reserve", (&asset,).into_val(&e), None);
+    call(
+        "submit",
+        requests(&[(2, 200_000_000), (4, 120_000_000)]),
+        None,
+    );
+    m.c_factor = 1_000_000;
+    call("queue_set_reserve", (&asset, &m).into_val(&e), None);
+    e.ledger().set_timestamp(3_219_200);
+    call("set_reserve", (&asset,).into_val(&e), None);
+    call(
+        "new_auction",
+        (0u32, &admin, &lot, &lot, 100u32).into_val(&e),
+        None,
+    );
+    StellarAssetClient::new(&e, &asset).mint(&next, &10_000_000);
+    e.ledger().set_sequence_number(block + 1704);
+    call("submit", mixed(&next, 6, &admin, 1_000_000_000), Some(1220));
+    call("get_auction", (0u32, &admin).into_val(&e), None);
+    call("submit", mixed(&next, 6, &admin, 1_000_000), None);
+    call("get_reserve", (&asset,).into_val(&e), None);
+    call("get_positions", (&bstop,).into_val(&e), None);
     log
 }
 
-fn rewards(wasm: &[u8]) -> Vec<Trace> {
+fn rewards(wasm: &[u8]) -> Vec<Step> {
     let e = env();
     e.mock_all_auths();
     e.host().enable_debug().unwrap();
     let [user, pool, usdc] = std::array::from_fn(|_| Address::generate(&e));
     let token = e.register(Market, ());
     let blnd = e.register_stellar_asset_contract_v2(user.clone()).address();
+    let before = e.to_snapshot().auth.0.len();
     let id = e.register(
         wasm,
         (
@@ -663,11 +838,11 @@ fn rewards(wasm: &[u8]) -> Vec<Trace> {
             soroban_sdk::Vec::<(Address, i128)>::new(&e),
         ),
     );
-    let mut log = vec![];
-    let mut call = |name: &str, args, err: Option<u32>| {
-        let t = trace(&e, &id, name, args);
+    let mut log = vec![deployed(&e, wasm, &id, before)];
+    let mut call = |name, args, err: Option<u32>| {
+        let t = invoke_step(&e, &id, name, args);
         assert_eq!(
-            t.result.as_ref().err(),
+            t.trace.result.as_ref().err(),
             err.map(xdr::ScError::Contract).as_ref(),
             "{name}"
         );
@@ -711,7 +886,7 @@ fn rewards(wasm: &[u8]) -> Vec<Trace> {
     call("user_balance", (&pool, &user).into_val(&e), None);
     log
 }
-fn backstop(wasm: &[u8]) -> Vec<Trace> {
+fn backstop(wasm: &[u8]) -> Vec<Step> {
     let e = env();
     e.mock_all_auths();
     e.host().enable_debug().unwrap();
@@ -722,7 +897,10 @@ fn backstop(wasm: &[u8]) -> Vec<Trace> {
     StellarAssetClient::new(&e, &token).mint(&user, &10000);
     let pool_wasm = std::fs::read("target/reference/blend_pool.wasm").unwrap();
     let factory_wasm = std::fs::read("target/reference/blend_factory.wasm").unwrap();
-    let id = Address::generate(&e);
+    let deployer = e
+        .deployer()
+        .with_address(admin.clone(), BytesN::from_array(&e, &[1; 32]));
+    let id = deployer.deployed_address();
     let factory = e.register(
         factory_wasm.as_slice(),
         (PoolInitMeta {
@@ -732,7 +910,16 @@ fn backstop(wasm: &[u8]) -> Vec<Trace> {
         },),
     );
     let list = soroban_sdk::vec![&e, (user.clone(), 55i128)];
-    e.register_at(&id, wasm, (&token, &emitter, &blnd, &usdc, &factory, list));
+    let hash = e.deployer().upload_contract_wasm(wasm);
+    let before = e.to_snapshot().auth.0.len();
+    assert_eq!(
+        id,
+        deployer.deploy_contract(
+            soroban_sdk::ContractExecutable::Wasm(hash),
+            (&token, &emitter, &blnd, &usdc, &factory, list)
+        )
+    );
+    let mut log = vec![deployed(&e, wasm, &id, before)];
     let child: Address = e.invoke_contract(
         &factory,
         &Symbol::new(&e, "deploy"),
@@ -747,11 +934,10 @@ fn backstop(wasm: &[u8]) -> Vec<Trace> {
         )
             .into_val(&e),
     );
-    let mut log = vec![];
-    let mut call = |name: &str, args, err: Option<u32>| {
-        let t = trace(&e, &id, name, args);
+    let mut call = |name, args, err: Option<u32>| {
+        let t = invoke_step(&e, &id, name, args);
         assert_eq!(
-            t.result.as_ref().err(),
+            t.trace.result.as_ref().err(),
             err.map(xdr::ScError::Contract).as_ref(),
             "{name}"
         );
@@ -787,7 +973,7 @@ fn pool_setup() {
     let rust = std::fs::read("target/reference/blend_pool.wasm").unwrap();
     let soro = soro::compile(include_str!("../../examples/blend/pool.soro")).unwrap();
     check_pair(&rust, &soro);
-    compare(pool(&rust), pool(&soro));
+    compare("pool", 107, pool(&rust), pool(&soro));
 }
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]
@@ -795,6 +981,6 @@ fn backstop_lifecycle() {
     let rust = std::fs::read("target/reference/blend_backstop.wasm").unwrap();
     let soro = soro::compile(include_str!("../../examples/blend/backstop.soro")).unwrap();
     check_pair(&rust, &soro);
-    compare(backstop(&rust), backstop(&soro));
-    compare(rewards(&rust), rewards(&soro));
+    compare("backstop", 20, backstop(&rust), backstop(&soro));
+    compare("rewards", 22, rewards(&rust), rewards(&soro));
 }
