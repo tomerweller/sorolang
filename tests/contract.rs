@@ -134,6 +134,129 @@ fn required_read_uses_diagnostic_only_on_absence() {
 }
 
 #[test]
+fn throws_exports_sdk_results_but_returns_raw_values_and_host_errors() {
+    use soroban_env_host::{Error, Val, xdr::Limited};
+    let src = r#"contract Limits {
+        errors LimitError { TooHigh = 17 }
+        struct Row { value: u32 }
+        struct Private { unused: bool }
+        fn guard(n: u32) { check n < 10 else TooHigh }
+        pub fn accept(n: u32) throws LimitError { guard(n) }
+        pub fn read(n: u32) -> u32 throws LimitError { guard(n); return n }
+        pub fn rows() -> Vec<Row> throws LimitError { return vec(Row(value: 1)) }
+        pub fn plain() {}
+    }"#;
+    let wasm = soro::compile(src).unwrap();
+    let mut entries = vec![];
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::CustomSection(s) = payload.unwrap()
+            && s.name() == "contractspecv0"
+        {
+            let mut data = s.data();
+            while !data.is_empty() {
+                entries.push(
+                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap(),
+                );
+            }
+        }
+    }
+    assert_eq!(entries.len(), 6);
+    assert!(
+        entries
+            .iter()
+            .any(|e| matches!(e, ScSpecEntry::UdtStructV0(t) if t.name.as_slice() == b"Row"))
+    );
+    assert!(entries.iter().any(|e| matches!(e, ScSpecEntry::UdtErrorEnumV0(t) if t.name.as_slice() == b"LimitError" && t.cases[0].value == 17)));
+    for name in ["accept", "read", "rows", "plain"] {
+        let outputs = entries
+            .iter()
+            .find_map(|e| match e {
+                ScSpecEntry::FunctionV0(f) if f.name.0.as_slice() == name.as_bytes() => {
+                    Some(f.outputs.as_slice())
+                }
+                _ => None,
+            })
+            .unwrap();
+        if name == "plain" {
+            assert!(outputs.is_empty());
+            continue;
+        }
+        let [ScSpecTypeDef::Result(result)] = outputs else {
+            panic!("{outputs:?}")
+        };
+        assert!(
+            matches!(&*result.error_type, ScSpecTypeDef::Udt(t) if t.name.as_slice() == b"LimitError")
+        );
+        match (name, &*result.ok_type) {
+            ("accept", ScSpecTypeDef::Tuple(t)) => assert!(t.value_types.is_empty()),
+            ("read", ScSpecTypeDef::U32) => (),
+            ("rows", ScSpecTypeDef::Vec(v)) => assert!(
+                matches!(&*v.element_type, ScSpecTypeDef::Udt(t) if t.name.as_slice() == b"Row")
+            ),
+            _ => panic!("unexpected result for {name}: {result:?}"),
+        }
+    }
+    for bytes in [
+        wasm,
+        soro::compile(&src.replace(" throws LimitError", "")).unwrap(),
+    ] {
+        let host = Host::test_host_with_recording_footprint();
+        let address = host.register_test_contract_wasm(&bytes);
+        let invoke = |name: &str, n: u32| {
+            let args = host
+                .vec_push_back(host.vec_new().unwrap(), Val::from_u32(n).into())
+                .unwrap();
+            host.call(address, Symbol::try_from_val(&host, &name).unwrap(), args)
+        };
+        assert!(invoke("accept", 9).unwrap().is_void());
+        assert_eq!(
+            u32::try_from_val(&host, &invoke("read", 9).unwrap()).unwrap(),
+            9
+        );
+        for name in ["accept", "read"] {
+            assert_eq!(
+                invoke(name, 10).unwrap_err().error,
+                Error::from_contract_error(17)
+            );
+        }
+    }
+}
+
+#[test]
+fn throws_rejects_invalid_groups_and_undeclared_transitive_errors() {
+    for method in [
+        "pub fn f() throws Unknown {}",
+        "pub fn f() throws Error {}",
+        "pub fn f() throws Record {}",
+        "fn f() throws A {}",
+        "init() throws A {}",
+        "pub fn f() throws A { check false else Other }",
+        "pub fn f() throws A { helper() }",
+    ] {
+        let src = format!(
+            "contract C {{ errors A {{ Denied = 1 }} errors B {{ Other = 2 }} struct Record {{ value: u32 }} fn helper() {{ check false else Other }} {method} pub fn ok() {{}} }}"
+        );
+        assert!(soro::compile(&src).is_err(), "{method}");
+    }
+    soro::compile(
+        "contract C { pub fn f() throws Error { check false else Denied } error Denied = 1 }",
+    )
+    .unwrap();
+    let shared = "contract C {
+        errors A { Denied = 301 }
+        errors B { Denied = 301 }
+        fn helper() { check false else B.Denied }
+        pub fn f() throws A { helper() }
+    }";
+    soro::compile(shared).unwrap();
+    assert!(
+        soro::compile(&shared.replace("B { Denied = 301", "B { Denied = 404"))
+            .unwrap_err()
+            .contains("error `B.Denied` is not in `A`")
+    );
+}
+
+#[test]
 fn local_records_survive_nested_calls_and_memory_growth() {
     let source = r#"
     contract C {

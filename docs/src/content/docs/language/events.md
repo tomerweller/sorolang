@@ -63,6 +63,31 @@ test "missing pool" {
 }
 ```
 
+### Publishing fallible methods
+
+Use `throws` after the return type to publish an SDK `Result` signature.
+For a method with no return value, put `throws` after the parameters.
+
+```soro
+contract Limits {
+    errors LimitError { TooHigh = 17 }
+    pub view fn double(n: u32) -> u32 throws LimitError {
+        check n < 10 else TooHigh
+        return n * 2
+    }
+    pub fn accept(n: u32) throws LimitError {
+        check n < 10 else TooHigh
+    }
+}
+```
+
+Clients see `Result<u32, LimitError>` and `Result<(), LimitError>`. Success
+returns the value directly (or `Void` for `accept`). A rejected call raises
+contract error 17 and rolls back. The annotation does not wrap values or
+convert traps into contract errors. The compiler checks that named failures
+in the method and its local callees belong to the declared group. Use
+`throws Error` for the default error group.
+
 ```soro example=errors/errors.soro
 ```
 

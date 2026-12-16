@@ -528,6 +528,25 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         effects.insert(name, all);
     }
     for (f, body) in c.functions.iter_mut().zip(bodies) {
+        if let Some(group) = &f.throws {
+            let known = c.error_groups.contains_key(group)
+                || group == "Error" && c.errors.standalone().next().is_some();
+            if !known {
+                return Err((f.at, format!("unknown error group `{group}`")));
+            }
+            for case in effects[&f.name]
+                .iter()
+                .filter_map(|s| s.strip_prefix("fail:"))
+            {
+                // Two SDK enums can share a case, but matching names alone
+                // do not guarantee the same contract error on the wire.
+                let short = case.rsplit('.').next().unwrap();
+                let declared = c.errors.get(&format!("{group}.{short}"));
+                if declared.is_none() || declared != c.errors.get(case) {
+                    return Err((f.at, format!("error `{case}` is not in `{group}`")));
+                }
+            }
+        }
         if f.view
             && effects[&f.name]
                 .iter()

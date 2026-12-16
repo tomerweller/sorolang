@@ -224,6 +224,38 @@ fn qualified_policy_errors_bind_host_and_lock_in_the_defining_scope() {
 }
 
 #[test]
+fn throws_checks_defining_scope_and_reexported_policy() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("soro-throws-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let child = root.join("child.soro");
+    let inner = "contract Child {
+        errors Inner { Denied = 301 }
+        pub fn checked() throws Inner { check false else Denied }
+    }";
+    fs::write(&child, inner).unwrap();
+    let parent = r#"contract Parent {
+        module child = "./child"()
+        errors Outer { Denied = 404 }
+        view fn allowed() -> bool { return false }
+        policy child { always: checked }
+        export checked from child
+        pub fn call_child() throws Inner { child.checked() }
+    }"#;
+    let compile = |src: &str| soro::Source::new(src, &root).compile(30);
+    compile(parent).unwrap();
+    let guarded = parent.replace("always:", "when allowed() else Outer.Denied:");
+    assert!(compile(&guarded).unwrap_err().contains("not in `Inner`"));
+    fs::write(&child, inner.replace("throws Inner", "throws Outer")).unwrap();
+    assert!(
+        compile(parent)
+            .unwrap_err()
+            .contains("unknown error group `Outer`")
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn reject_specialization() {
     assert!(soro::compile("contract C { fn f<T: Ordered>(a: T) -> T { return a } }").is_err());
 }
