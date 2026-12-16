@@ -1300,3 +1300,130 @@ fn unused_permission_is_not_an_auth_request() {
             .any(|s| s.required && s.reason.contains("permission"))
     );
 }
+
+#[test]
+fn constructor_computed_storage_reads_fail_closed() {
+    let computed = r#"contract ComputedInit {
+        persistent gates[u32]: u32 key 'G'
+        instance n: u32 key 'N'
+        init(k: u32) { let v = require gates[k + 1] else trap; write n = v }
+        pub view fn value() -> u32 { return read_or(n, 0) }
+        spec { invariant read_or(n, 0) >= 0 }
+    }"#;
+    let b = soro::emit_certora(computed).unwrap();
+    assert!(!b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
+    assert!(b.skipped().iter().any(|s| s.required));
+    assert!(prove_bundle(&b, &ProveOptions::default()).is_err());
+
+    let resolvable = r#"contract ResolvableInit {
+        persistent gates[Address]: u32 key 'G'
+        instance n: u32 key 'N'
+        init(a: Address) { check read_or(gates[a], 0) > 0 else trap; write n = 1 }
+        pub view fn value() -> u32 { return read_or(n, 0) }
+        spec { invariant read_or(n, 0) >= 0 }
+    }"#;
+    let b = soro::emit_certora(resolvable).unwrap();
+    assert!(b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
+    assert!(
+        b.rules()
+            .iter()
+            .any(|r| r.name == "__certora_inv_0_init_reach")
+    );
+    assert!(
+        b.rules()
+            .iter()
+            .any(|r| r.name == "__certora_method___constructor")
+    );
+    assert!(
+        b.rules()
+            .iter()
+            .any(|r| r.name == "__certora_reach___constructor")
+    );
+
+    let via_helper = r#"contract HelperInit {
+        persistent gates[u32]: u32 key 'G'
+        instance n: u32 key 'N'
+        view fn load(slot: u32) -> u32 { return require gates[slot] else trap }
+        init(k: u32) { let alias = k; write n = load(alias) }
+        pub view fn value() -> u32 { return read_or(n, 0) }
+        spec { invariant read_or(n, 0) >= 0 }
+    }"#;
+    let b = soro::emit_certora(via_helper).unwrap();
+    assert!(b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
+    assert!(
+        b.rules()
+            .iter()
+            .any(|r| r.name == "__certora_inv_0_init_reach")
+    );
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
+    let invariant_only = r#"contract Impossible {
+        persistent gates[u32]: u32 key 'G'
+        instance n: u32 key 'N'
+        init(k: u32) { let v = require gates[k] else trap; write n = v }
+        pub view fn value() -> u32 { return read_or(n, 0) }
+        spec { invariant read_or(n, 0) >= 0 }
+    }"#;
+    let err = prove_bundle(
+        &soro::emit_certora(invariant_only).unwrap(),
+        &ProveOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("__certora_inv_0_init_reach") && err.contains("vacuous/unreachable"),
+        "{err}"
+    );
+
+    let with_method_claim = r#"contract ImpossibleMethod {
+        persistent gates[Address]: u32 key 'G'
+        instance n: u32 key 'N'
+        init(a: Address) { check read_or(gates[a], 0) > 0 else trap; write n = 1 }
+        pub view fn value() -> u32 { return read_or(n, 0) }
+        spec { invariant read_or(n, 0) >= 0 }
+    }"#;
+    let err = prove_bundle(
+        &soro::emit_certora(with_method_claim).unwrap(),
+        &ProveOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("__certora_reach___constructor")
+            && err.contains("__certora_inv_0_init_reach")
+            && err.contains("vacuous/unreachable"),
+        "{err}"
+    );
+
+    let literal_helper = r#"contract ImpossibleLiteral {
+        persistent gates[u32]: u32 key 'G'
+        instance n: u32 key 'N'
+        view fn load(slot: u32) -> u32 { return require gates[slot] else trap }
+        init() { let slot = 0; write n = load(slot) }
+        pub view fn value() -> u32 { return read_or(n, 0) }
+        spec { invariant read_or(n, 0) >= 0 }
+    }"#;
+    let err = prove_bundle(
+        &soro::emit_certora(literal_helper).unwrap(),
+        &ProveOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("__certora_inv_0_init_reach") && err.contains("vacuous/unreachable"),
+        "{err}"
+    );
+
+    let write_then_read = r#"contract FreshWrite {
+        persistent gates[u32]: u32 key 'G'
+        instance n: u32 key 'N'
+        init(k: u32, v: u32) { write gates[k] = v; write n = require gates[k] else trap }
+        pub view fn value() -> u32 { return read_or(n, 0) }
+        spec { invariant read_or(n, 0) >= 0 }
+    }"#;
+    prove_bundle(
+        &soro::emit_certora(write_then_read).unwrap(),
+        &ProveOptions::default(),
+    )
+    .unwrap();
+}
