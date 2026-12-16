@@ -3,7 +3,9 @@ contract Limited {
     error LimitReached = 1
     instance count: u32 key 'COUNTER'
 
-    pub fn increment() -> u32 {
+    /// Increment increments an internal counter, and returns the value. Errors
+    /// if the value is attempted to be incremented past 5.
+    pub fn increment() -> u32 throws Error {
         let next = (read_or(count, 0)) + 1
         check next <= 5 else LimitReached
         write count = next

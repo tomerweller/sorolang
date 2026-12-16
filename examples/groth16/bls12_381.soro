@@ -1,6 +1,6 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/groth16_verifier/contracts/bls12_381_verifier
 contract Groth16Verifier {
-    error MalformedVerifyingKey = 0
+    errors Groth16Error { MalformedVerifyingKey = 0 }
     struct VerificationKey { alpha: Bytes96, beta: Bytes192, gamma: Bytes192, delta: Bytes192, ic: Vec<Bytes96> }
     struct Proof { a: Bytes96, b: Bytes192, c: Bytes96 }
     struct Acc { points: Vec<Bytes96>, sum: Bytes96 }
@@ -8,7 +8,7 @@ contract Groth16Verifier {
         let point = get(acc.points, i + 1)
         return Acc(points: acc.points, sum: g1_add(acc.sum, g1_mul(point, signal)))
     }
-    pub view fn verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: Vec<u256>) -> bool {
+    pub view fn verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: Vec<u256>) -> bool throws Groth16Error {
         let vk = verification_key
         check len(public_inputs) + 1 == len(vk.ic) else MalformedVerifyingKey
         let x = fold(public_inputs, Acc(points: vk.ic, sum: get(vk.ic, 0)), term)

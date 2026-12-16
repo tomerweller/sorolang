@@ -14,8 +14,8 @@ Each cell is **Soro / optimized Rust**. Bytes are module size, CPU is modeled in
 | atomic_swap | swap | 1,092 / 1,634 | 1,255,704 / 1,291,906 | 252,566 / 1,293,070 | 16 / 16 | 8 / 8 |
 | auth | last | 465 / 932 | 142,649 / 289,813 | 150,098 / 1,202,973 | 5 / 5 | 2 / 2 |
 | contract_b | last | 273 / 688 | 141,013 / 414,368 | 152,668 / 2,254,194 | 4 / 4 | 0 / 0 |
-| custom_types | last | 519 / 1,164 | 104,025 / 253,512 | 80,531 / 1,198,194 | 2 / 2 | 0 / 0 |
-| errors | last | 343 / 748 | 86,558 / 220,935 | 78,045 / 1,128,638 | 2 / 2 | 0 / 0 |
+| custom_types | last | 611 / 1,164 | 104,035 / 253,512 | 80,622 / 1,198,194 | 2 / 2 | 0 / 0 |
+| errors | last | 488 / 748 | 86,574 / 220,935 | 78,187 / 1,128,638 | 2 / 2 | 0 / 0 |
 | events | last | 469 / 916 | 115,180 / 255,420 | 81,671 / 1,198,522 | 2 / 2 | 1 / 1 |
 | hello_world | last | 229 / 626 | 95,657 / 224,763 | 144,111 / 1,194,294 | 2 / 2 | 0 / 0 |
 | increment | last | 282 / 613 | 100,063 / 241,472 | 79,914 / 1,131,231 | 2 / 2 | 1 / 1 |
@@ -28,9 +28,9 @@ Each cell is **Soro / optimized Rust**. Bytes are module size, CPU is modeled in
 | token | burn | 4,867 / 6,788 | 389,470 / 494,321 | 184,208 / 1,229,249 | 5 / 5 | 2 / 2 |
 | token | mint | 4,867 / 6,788 | 384,718 / 487,557 | 186,819 / 1,231,860 | 5 / 5 | 2 / 2 |
 | token | transfer | 4,867 / 6,788 | 438,126 / 557,823 | 191,618 / 1,236,003 | 6 / 6 | 3 / 3 |
-| ttl | extend_temporary | 527 / 1,355 | 112,131 / 259,792 | 145,505 / 1,199,126 | 3 / 3 | 0 / 0 |
+| ttl | extend_temporary | 887 / 1,355 | 112,170 / 259,792 | 145,859 / 1,199,126 | 3 / 3 | 0 / 0 |
 
-Median Soro/Rust: bytes per module **49.9%**, CPU per operation **77.8%**, memory per operation **15.0%**.
+Median Soro/Rust: bytes per module **55.9%**, CPU per operation **77.8%**, memory per operation **15.0%**.
 
 ## Source
 
@@ -45,7 +45,7 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 | contract_b | 9 / 26 | 79 / 155 |
 | custom_types | 12 / 27 | 84 / 189 |
 | deployer | 14 / 42 | 102 / 300 |
-| errors | 10 / 26 | 48 / 195 |
+| errors | 10 / 26 | 50 / 195 |
 | events | 10 / 19 | 56 / 149 |
 | hello_world | 5 / 10 | 27 / 75 |
 | increment | 9 / 16 | 49 / 141 |
@@ -70,9 +70,9 @@ One row per deployable module, including both members of caller/callee, deployer
 | contract | 301 | 593 | -49.2% |
 | contract_a | 202 | 477 | -57.7% |
 | contract_b | 273 | 688 | -60.3% |
-| custom_types | 519 | 1,164 | -55.4% |
+| custom_types | 611 | 1,164 | -47.5% |
 | deployer | 485 | 1,043 | -53.5% |
-| errors | 343 | 748 | -54.1% |
+| errors | 488 | 748 | -34.8% |
 | events | 469 | 916 | -48.8% |
 | hello_world | 229 | 626 | -63.4% |
 | increment | 282 | 613 | -54.0% |
@@ -81,6 +81,6 @@ One row per deployable module, including both members of caller/callee, deployer
 | old_contract | 484 | 980 | -50.6% |
 | timelock | 1,701 | 3,005 | -43.4% |
 | token | 4,867 | 6,788 | -28.3% |
-| ttl | 527 | 1,355 | -61.1% |
+| ttl | 887 | 1,355 | -34.5% |
 
-Soro is smaller in **19 of 19** pairs. Median reduction **50.6%**. Summing files: **22,546 vs 40,628 bytes** (44.5% smaller).
+Soro is smaller in **19 of 19** pairs. Median reduction **48.8%**. Summing files: **23,143 vs 40,628 bytes** (43.0% smaller).

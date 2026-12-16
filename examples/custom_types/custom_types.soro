@@ -3,10 +3,12 @@ contract Custom {
     struct State { count: u32, last_incr: u32 }
     instance state: State key 'STATE'
 
+    /// Return the current state.
     pub view fn get_state() -> State {
         return read_or(state, State(count: 0, last_incr: 0))
     }
 
+    /// Increment increments an internal counter, and returns the value.
     pub fn increment(incr: u32) -> u32 {
         let next = get_state().count + incr
         write state = State(count: next, last_incr: incr)

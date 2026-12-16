@@ -4,3 +4,19 @@ test "other_custom_types::test::test" {
     assert env::init() == unit
     assert u32_fail_on_even(1) == 1
 }
+
+test "local::odd_number_boundaries" {
+    assert env::init() == unit
+    assert env::fails(u32_fail_on_even(0)) == env::error(1)
+    assert env::fails(u32_fail_on_even(4294967294)) == env::error(1)
+    assert u32_fail_on_even(4294967295) == 4294967295
+}
+
+test "local::documented_custom_type_methods" {
+    assert env::init() == unit
+    assert strukt_hel(env::map('a', 0, 'b', false, 'c', 'World')) == env::vec('Hello', 'World')
+    assert not(false)
+    assert !not(true)
+    assert option(unit) == unit
+    assert option(4294967295) == 4294967295
+}
