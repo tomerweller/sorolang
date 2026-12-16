@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -126,6 +127,15 @@ def check_bodies(wat, path):
             raise ValueError("instrumentation changed an original function body")
 
 
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate prover report field: {key}")
+        result[key] = value
+    return result
+
+
 def prove(jar, out, name, wat, rule_name, rule, expected, check_unmodified=False):
     work = out / name
     work.mkdir()
@@ -143,6 +153,8 @@ def prove(jar, out, name, wat, rule_name, rule, expected, check_unmodified=False
     result = subprocess.run(
         ["java", "-jar", jar, path, "-rule", rule_name],
         cwd=work,
+        # Match the native runner: the JVM reporter misparses IPv6 loopback.
+        env={k: v for k, v in os.environ.items() if k.lower() != "no_proxy"},
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -154,7 +166,8 @@ def prove(jar, out, name, wat, rule_name, rule, expected, check_unmodified=False
     if (
         result.returncode != (0 if expected == "SUCCESS" else 100)
         or len(reports) != 1
-        or json.loads(reports[0].read_text())["rules"] != {rule_name: expected}
+        or json.loads(reports[0].read_text(), object_pairs_hook=unique_fields)["rules"]
+        != {rule_name: expected}
         or f"{verdict}: {rule_name}-Assertions" not in result.stdout
     ):
         raise RuntimeError(f"{name}: expected {expected}\n{result.stdout}")
@@ -419,6 +432,9 @@ def main():
     )
     args = parser.parse_args()
     jar = args.jar.resolve(strict=True)
+    digest = hashlib.sha256(jar.read_bytes()).hexdigest()
+    if digest != "8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c":
+        raise ValueError(f"expected Certora Prover 8.22.0, got SHA-256 {digest}")
     root = Path("target/sunbeam").resolve()
     root.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(dir=root))

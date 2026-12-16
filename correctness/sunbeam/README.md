@@ -95,6 +95,8 @@ python3 correctness/sunbeam/check.py target/certora-prover-8.22.0.jar
 Pass `--suite counter`, `--suite tallies` or `--suite token` to run a single
 contract suite. The [release JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0)
 tested had SHA-256 `8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c`.
+The probe checks this digest before running Java and rejects duplicate JSON
+fields, including conflicting verdicts for the same rule.
 If the Java proxy parser fails on `::1`, prefix the Python command with
 `env -u NO_PROXY -u no_proxy`. Each run writes fresh artifacts and reports
 under `target/sunbeam/`. The script requires both the expected rule verdict
