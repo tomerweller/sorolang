@@ -408,6 +408,7 @@ impl Parser<'_> {
                         name,
                         params,
                         output,
+                        throws: None,
                         view: false,
                         public: false,
                         imported: false,
@@ -697,6 +698,14 @@ impl Parser<'_> {
             } else {
                 "void".into()
             };
+            let throws = if self.eat("throws") {
+                if !public || init || name == "__check_auth" {
+                    return Err((at, "throws requires a public contract method".into()));
+                }
+                Some(self.ident()?)
+            } else {
+                None
+            };
             let mut body = vec![];
             self.block(&mut body, 0)?;
             let f = Func {
@@ -706,6 +715,7 @@ impl Parser<'_> {
                 imported: false,
                 params,
                 output,
+                throws,
                 body,
                 at,
             };

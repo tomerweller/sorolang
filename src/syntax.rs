@@ -65,6 +65,7 @@ pub struct Func {
     pub imported: bool,
     pub params: Vec<(String, String)>,
     pub output: String,
+    pub throws: Option<String>,
     pub body: Vec<Stmt>,
     pub at: usize,
 }
