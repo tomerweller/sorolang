@@ -18,6 +18,54 @@ fn bundle_for(path: &str, protocol: u32) -> Bundle {
 }
 
 #[test]
+fn unsupported_indices_do_not_discard_independent_postconditions() {
+    for (index, reason) in [
+        ("x + 1", "computed storage index"),
+        ("4294967296", "storage index literal"),
+    ] {
+        let src = format!(
+            r#"contract Key {{
+            persistent n[u32]: u32 key 'N'
+            pub fn id(x: u32) -> u32 {{ return x }}
+            spec {{ id(x) {{
+                ensures result == x
+                ensures read_or(n[{index}], 0) == 0
+            }} }}
+        }}"#
+        );
+        let b = soro::emit_certora(&src).unwrap();
+        assert!(
+            b.skipped
+                .iter()
+                .any(|s| s.required && s.reason.contains(reason))
+        );
+        assert!(b.rules.iter().any(|r| r.name == "__certora_method_id"));
+        assert!(
+            prove_bundle(&b, &ProveOptions::default())
+                .unwrap_err()
+                .contains(reason)
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn literal_indices_detect_mutations_at_the_declared_tag() {
+    let src = r#"contract Key {
+        persistent n[u32]: u32 key 'N'
+        pub fn put() { write n[0] = 1 }
+        spec { put() { ensures read_or(n[0], 0) == old(read_or(n[0], 0)) } }
+    }"#;
+    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
+    prove(&src.replace("write n[0]", "write n[1]")).unwrap();
+    let err = prove(src).unwrap_err();
+    assert!(
+        err.contains("__certora_method_put (put) failed: expected SUCCESS, got FAIL"),
+        "{err}"
+    );
+}
+
+#[test]
 fn audit_unsupported_paths_and_storage_identity() {
     let blind = soro::emit_certora(
         r#"contract Blind {

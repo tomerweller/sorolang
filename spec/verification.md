@@ -70,6 +70,9 @@ and Certora Prover (`soro verify`) both check these ordinary specifications:
 - `<method>(params...) { ensures <expr> ... }` checks postconditions using
   parameters, `result`, `old(...)` pre-state reads, `read_or(...)`, `authorized(...)`,
   storage getters, arithmetic (`+`, `-`, `*`) and Boolean logic (`!`, `&&`, `||`).
+  Storage index literals use the field's declared Soroban tag. Computed
+  indices and literals outside the supported encoding fail required proof
+  checks without suppressing unrelated method postconditions.
 - Temporary storage reads are rejected in `spec` blocks because expiry depends on
   ledger sequence advancement.
 
