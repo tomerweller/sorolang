@@ -526,11 +526,7 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::wasm_hash, [String(path)]) => {
-                let wasm = self.dependency(&path.to_utf8_string_lossy())?;
-                let hash = h
-                    .upload_wasm(h.bytes_new_from_slice(&wasm).map_err(err)?)
-                    .map_err(err)?;
-                ScVal::try_from_val(h, &hash.to_val()).map_err(err)
+                self.upload_dependency(&path.to_utf8_string_lossy())
             }
             (
                 helper::mock,
@@ -622,7 +618,10 @@ impl Test<'_> {
                     return Ok(result);
                 }
                 let code = self.upload(&wasm)?;
-                match self.install(id, code, rest)? {
+                let result = self.install(id, code, rest)?;
+                #[cfg(test)]
+                self.check_observation_budget("deploy", result.as_ref().err())?;
+                match result {
                     Err(e) if catch => {
                         ScVal::try_from_val(&self.h, &Val::from(e.error)).map_err(err)
                     }

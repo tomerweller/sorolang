@@ -633,6 +633,59 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
 }
 
 #[test]
+fn paired_observations_reject_shadow_exhaustion_but_keep_real_budget_errors() {
+    let root = Path::new(".");
+    let src = "contract Budget {
+        view fn inc(n: u32, i: u32) -> u32 { return n + 1 }
+        pub fn run(n: u32) -> u32 { return repeat(n, 0, inc) }
+    }";
+    let (contract, _) = syntax::parse_suite(src, root).unwrap();
+    let p = compile_contract(contract, 30).unwrap();
+    let deployed = || {
+        let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+        t.paired_meter = true;
+        t.invoke(&t.current.clone(), None, &[], CallMode::Normal)
+            .unwrap();
+        t
+    };
+    for (cpu, mem, flag) in [
+        (1, 40 * 1024 * 1024, "shadow_cpu=true"),
+        (100_000_000, 1, "shadow_memory=true"),
+    ] {
+        for mode in [CallMode::Normal, CallMode::Try, CallMode::ExpectFail] {
+            let mut t = deployed();
+            t.h.set_shadow_budget_limits(cpu, mem).unwrap();
+            let failure = t
+                .invoke(&t.current.clone(), Some("run"), &[ScVal::U32(1)], mode)
+                .unwrap_err();
+            assert!(failure.contains(flag), "{failure}");
+            assert!(failure.contains("cpu=false memory=false"), "{failure}");
+            assert_eq!(t.calls.len(), 1);
+        }
+    }
+    let mut t = deployed();
+    let id = t.current.clone();
+    for mode in [CallMode::Try, CallMode::ExpectFail] {
+        let error = t
+            .invoke(&id, Some("run"), &[ScVal::U32(10_000_000)], mode)
+            .unwrap();
+        assert_eq!(
+            error,
+            ScVal::Error(ScError::Budget(ScErrorCode::ExceededLimit))
+        );
+        let call = t.calls.last().unwrap();
+        assert!(call.cpu > 99_000_000 && !call.success);
+        assert_eq!(call.before, call.storage);
+        assert_eq!(call.before_code, call.code);
+        assert_eq!(
+            t.invoke(&id, Some("run"), &[ScVal::U32(1)], CallMode::Normal)
+                .unwrap(),
+            ScVal::U32(1)
+        );
+    }
+}
+
+#[test]
 fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() {
     let root = Path::new(".");
     let light_src = "contract Reserved {

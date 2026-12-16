@@ -261,6 +261,7 @@ fn probe(
     setup: fn(&str, &mut Test) -> Result<ProbeSetup>,
 ) -> Result<Call> {
     let mut t = Test::new(wasm, schema, root, protocol)?;
+    t.paired_meter = true;
     let cfg = setup(case, &mut t)?;
     if cfg.mock_auth {
         t.h.switch_to_recording_auth(false).map_err(err)?;
@@ -653,6 +654,20 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
         cases: &[],
         setup,
     };
+
+    // A dependency upload can lose observations before the next invocation
+    // clears the counters. The marker gate must already be active in setup.
+    let failure = probe(&light.wasm, &light.schema, &dir, 22, "sample", |case, t| {
+        t.h.set_shadow_budget_limits(1, 40 * 1024 * 1024)
+            .map_err(err)?;
+        no_auth_setup(case, t)
+    })
+    .err()
+    .expect("shadow-exhausted marker setup passed");
+    assert!(
+        failure.contains("dep.soro: incomplete host observations"),
+        "{failure}"
+    );
 
     // Lighter Soro vs heavier Reference with typed constructor args + dependencies passes.
     probe_pair(
