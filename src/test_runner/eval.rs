@@ -597,6 +597,23 @@ impl Test<'_> {
             }
             (helper::deploy, [Address(ScAddress::Contract(id)), String(path), rest @ ..]) => {
                 #[cfg(test)]
+                if let Some(children) = self.paired_children {
+                    let source = path.to_utf8_string_lossy();
+                    let primary = self.wasm;
+                    if source != "self" {
+                        self.wasm = children
+                            .get(source.as_str())
+                            .copied()
+                            .ok_or_else(|| format!("unbound deployment {source}"))?;
+                    }
+                    let result = self.invoke(id, None, rest, mode);
+                    self.wasm = primary;
+                    if id == &self.current {
+                        self.deployed = self.has_instance(id)?;
+                    }
+                    return result;
+                }
+                #[cfg(test)]
                 if self.paired_deployment == Some(path.to_utf8_string_lossy().as_str()) {
                     if id != &self.current {
                         return Err("package deployment is not the selected target".into());

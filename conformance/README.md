@@ -107,6 +107,31 @@ The host's detailed invocation tree must show exactly one direct callback
 at the account address. The approving delegate's `contexts` getter is an
 assertion helper, not an account operation.
 
+After preparing both inventories, run the production dependency comparisons
+in addition to the fixed-child root checks:
+
+```sh
+cargo test --locked -j2 --lib paired_child_roles -- --ignored --nocapture --test-threads=1
+```
+
+`SORO_METER_CASE` filters by parent case. `ROLE` records the protocol and both
+WASM hashes. `CHILD` covers top-level calls in the switched graph, including
+the parent. `HOST` marks native asset calls. `NESTED` reports overlapping
+subcalls in invocation order, with the digest of the diagnostic argument XDR
+after pairing verified upgrade hashes. Native assets, mocks and rolled-back
+constructors are checked separately from live WASM roles. Nested memory is
+the increase in the host's invocation-wide peak: an earlier sibling can
+mask allocations. The `sibling_peak_control` test demonstrates this; every
+reported increase is still gated. Do not sum nested and enclosing costs.
+
+The split B/C contracts in `deep_contract_auth` have no independent upstream
+artifacts. The shared probe and approving-account fixtures likewise provide
+no independent implementation comparison.
+
+For an additional local production test, set `SORO_METER_LOCAL` to the full
+`local::` test label and `SORO_METER_CASE` to the exact inventory case on
+the strict `paired_invocations` command. This runs the imported tests too.
+
 For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
 for any inventory. It compiles Soro for the reference artifact's
 `contractenvmetav0` protocol (recording a gap if compilation at that protocol
