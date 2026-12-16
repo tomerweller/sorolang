@@ -148,7 +148,10 @@ the Aquarius upgrade `DataKey` private to avoid a duplicate spec export.
 
 The first test command compares function names, arguments and successful
 return types. It also checks Aquarius permissions and trades through both
-routers on separate deployments, comparing results, authorization and events.
+routers on separate deployments, comparing results, authorization, contract
+events and ledger entries including instance and code expiry. For known
+dependency binaries, the trade tests pair executable hashes and stored
+deployment hashes by contract, excluding the code bytes and derived cost inputs.
 The Aquarius multi-pool trade uses relaxed host resource limits on both sides.
 The second command runs adjacent test cases with the same native comparison
 described above. Deployed fixtures in these cases use the

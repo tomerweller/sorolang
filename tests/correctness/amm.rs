@@ -109,10 +109,94 @@ fn soroswap_round_trip() {
     compare_trades("soroswap", [false, true].map(soroswap));
 }
 
-fn compare_trades(suite: &str, [s, r]: [Vec<Trace>; 2]) {
-    // These traces involve multiple implementations and stored deployment
-    // hashes. Translate only known Soro code hashes to their SDK equivalents.
-    use xdr::{Limits, WriteXdr};
+type CodeHashes = std::collections::BTreeMap<[u8; 32], [u8; 32]>;
+
+fn deployment_hash(key: &ScVal, value: &mut ScVal, hashes: &CodeHashes) {
+    if let ScVal::Vec(Some(parts)) = key
+        && let [ScVal::Symbol(field)] = parts.as_slice()
+        && matches!(
+            field.to_string().as_str(),
+            "PairWasmHash" | "TokenHash" | "ConstantPoolHash" | "StableSwapPoolHash"
+        )
+        && let ScVal::Bytes(bytes) = value
+        && let Some(hash) = hashes.get(bytes.as_slice())
+    {
+        *bytes = hash.to_vec().try_into().unwrap();
+    }
+}
+
+// The root was normalized by trace(). For dependencies, discard only the
+// known implementation bytes and their derived cost inputs, never the TTL.
+fn normalize_trade(t: &mut Trace, hashes: &CodeHashes) {
+    for (key, entry, _) in &mut t.ledger {
+        match (&mut *key, &mut entry.data) {
+            (xdr::LedgerKey::ContractCode(k), LedgerEntryData::ContractCode(code)) => {
+                assert_eq!(k.hash, code.hash);
+                if let Some(hash) = hashes.get(&code.hash.0) {
+                    k.hash = (*hash).into();
+                    code.hash = k.hash.clone();
+                    code.code = Default::default();
+                    code.ext = xdr::ContractCodeEntryExt::V0;
+                }
+            }
+            (_, LedgerEntryData::ContractData(d)) => {
+                if let ScVal::ContractInstance(instance) = &mut d.val {
+                    if let xdr::ContractExecutable::Wasm(h) = &mut instance.executable
+                        && let Some(hash) = hashes.get(&h.0)
+                    {
+                        h.0 = *hash;
+                    }
+                    if let Some(storage) = &mut instance.storage {
+                        for field in storage.0.iter_mut() {
+                            deployment_hash(&field.key, &mut field.val, hashes);
+                        }
+                    }
+                } else {
+                    deployment_hash(&d.key, &mut d.val, hashes);
+                }
+            }
+            _ => {}
+        }
+    }
+    t.ledger.sort_by(|a, b| a.0.cmp(&b.0));
+}
+
+#[test]
+fn trade_comparison_preserves_dependency_expiry_and_unrelated_bytes() {
+    let fixture = |byte, ttl| {
+        let hash = xdr::Hash([byte; 32]);
+        let key = xdr::LedgerKey::ContractCode(xdr::LedgerKeyContractCode { hash: hash.clone() });
+        let entry = xdr::LedgerEntry {
+            data: LedgerEntryData::ContractCode(xdr::ContractCodeEntry {
+                hash,
+                code: vec![byte].try_into().unwrap(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut t = Trace {
+            result: Ok(ScVal::Void),
+            ledger: vec![(key, entry, Some(ttl))],
+            auth: vec![],
+            events: vec![],
+        };
+        normalize_trade(&mut t, &CodeHashes::from([([byte; 32], [2; 32])]));
+        t.ledger
+    };
+    assert_eq!(fixture(1, 100), fixture(2, 100));
+    assert_ne!(fixture(1, 100), fixture(2, 101));
+
+    let bytes = ScVal::Bytes(vec![1; 32].try_into().unwrap());
+    let mut value = bytes.clone();
+    deployment_hash(
+        &ScVal::U32(0),
+        &mut value,
+        &CodeHashes::from([([1; 32], [2; 32])]),
+    );
+    assert_eq!(value, bytes);
+}
+
+fn compare_trades(suite: &str, [mut s, mut r]: [Vec<Trace>; 2]) {
     let e = env();
     let hash = |wasm: Vec<u8>| {
         e.crypto()
@@ -130,27 +214,13 @@ fn compare_trades(suite: &str, [s, r]: [Vec<Trace>; 2]) {
                 (hash(example(fields.next().unwrap())), hash(reference(case)))
             })
             .collect();
-    let storage = |t: &Trace| {
-        t.ledger
-            .iter()
-            .filter_map(|(k, v, ttl)| {
-                if matches!(k, xdr::LedgerKey::ContractCode(_)) {
-                    return None;
-                }
-                let mut bytes = v.to_xdr(Limits::none()).unwrap();
-                for offset in (0..bytes.len().saturating_sub(31)).step_by(4) {
-                    if let Some(other) = hashes.get(&bytes[offset..offset + 32]) {
-                        bytes[offset..offset + 32].copy_from_slice(other);
-                    }
-                }
-                Some((k.clone(), bytes, *ttl))
-            })
-            .collect::<Vec<_>>()
-    };
+    let sdk = hashes.values().map(|&h| (h, h)).collect();
     assert_eq!(s.len(), r.len());
-    for (n, (a, b)) in s.iter().zip(&r).enumerate() {
+    for (n, (a, b)) in s.iter_mut().zip(&mut r).enumerate() {
+        normalize_trade(a, &hashes);
+        normalize_trade(b, &sdk);
         assert_eq!(a.result, b.result, "result #{n}");
-        assert_eq!(storage(a), storage(b), "{suite} storage #{n}");
+        assert_eq!(a.ledger, b.ledger, "{suite} storage #{n}");
         assert_eq!(a.auth, b.auth, "auth #{n}");
         let events = |t: &Trace| {
             t.events
