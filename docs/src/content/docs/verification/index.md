@@ -37,6 +37,8 @@ The second command prints the generated `spec Tallies` block exactly as it appea
 
 `standard Core_v1` records rollback at contract scope (verified by the host runner on every failed call; traps abort Certora TAC execution). The `.spec.lock` records reviewed guarantees and highlights coverage gaps. Static observations live in `soro audit`, and `soro audit FILE --lock` saves a separate `.audit.lock`.
 
+The audit baseline includes each storage field's class, index types, value type and encoded key. Changing a key can redirect reads and writes even when the field name stays the same. Review these fields before regenerating a baseline that predates the key and index information.
+
 Run `soro audit examples/tallies/tallies.soro` to see security questions alongside static observations. The audit never assigns a safety verdict.
 
 ## 3. Lock behavior you want to keep

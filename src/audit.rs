@@ -547,7 +547,15 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
             1 => "persistent",
             _ => "instance",
         };
-        writeln!(baseline, "    {class} {}: {}", st.path, st.ty).unwrap();
+        writeln!(
+            baseline,
+            "    {class} {}[{}]: {} key {:?}",
+            st.path,
+            st.indices.join(", "),
+            st.ty,
+            st.key
+        )
+        .unwrap();
         writeln!(
             out,
             "{class} {}: possible mutations [{}], renewal site {renewed}",
