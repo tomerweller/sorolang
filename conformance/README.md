@@ -79,7 +79,7 @@ crate's Rust `src` files, excluding separate tests, comments, blank lines
 and imported libraries on both sides. Swap's private settlement implementation
 in `packages/exchange/settle.soro` counts once alongside its entry file.
 The comparison page displays both files. The timed and measured `atomic_swap`
-entry remains `examples/swap/swap.soro`. OpenZeppelin contracts use
+entry is `examples/swap/sdk_swap.soro`. OpenZeppelin contracts use
 [source extensions](../packages/openzeppelin/) for shared implementations.
 
 **CPU:** Each invocation, including expected failures, counts once.
@@ -164,7 +164,10 @@ This checks the imported Swap success and three price traps, then explicitly
 binds `sdk_swap.soro` to the imported deployment path for both multiswap
 workloads. `sdk_swap` identifies this implementation in the trace. Each
 workload must execute two fills against the expected child on both hosts.
-The ordinary graph, benchmark and proof still use numbered `swap.soro`.
+The ordinary graph, SDK replay and benchmark use the same `sdk_swap.soro`.
+The [numbered Swap example](../examples/swap/README.md) retains its own
+proof lock, success comparison and costs. Its numbered errors differ from
+the SDK's price traps.
 
 The split B/C contracts in `deep_contract_auth` have no independent upstream
 artifacts. The shared probe and approving-account fixtures likewise provide

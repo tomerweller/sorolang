@@ -129,7 +129,7 @@ fn edges(case: &str) -> &'static [Edge] {
     match case {
         "cross_contract/contract_b" => &[("contract_a.soro", "cross_contract/contract_a")],
         "workspace/contract_b" => &[("contract_a.soro", "workspace/contract_a")],
-        "atomic_multiswap" => &[("../swap/swap.soro", "atomic_swap")],
+        "atomic_multiswap" => &[("../swap/sdk_swap.soro", "atomic_swap")],
         "deployer/deployer" => &[("contract.soro", "deployer/contract")],
         "increment_with_pause" => &[("../pause/pause.soro", "pause")],
         "privacy-pools/contract" => &[

@@ -23,6 +23,7 @@ from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, EXTRA_EXPORTS, artifa
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
+ATOMIC_SWAP = "swap/sdk_swap"
 CASES = {
     "stellar": [
         ("other_custom_types", "other_custom_types/other_custom_types", "CustomTypesContract"),
@@ -52,7 +53,7 @@ CASES = {
         ("errors", "errors/errors", "IncrementContract"),
         ("ttl", "ttl/ttl", "TtlContract"),
         ("merkle_distribution", "merkle_distribution/merkle_distribution", "MerkleDistributionContract"),
-        ("atomic_swap", "swap/swap", "AtomicSwapContract"),
+        ("atomic_swap", ATOMIC_SWAP, "AtomicSwapContract"),
         ("atomic_multiswap", "atomic_multiswap/atomic_multiswap", "AtomicMultiSwapContract"),
         ("liquidity_pool", "liquidity_pool/liquidity_pool", "LiquidityPool"),
         ("account", "account/account", "AccountContract"),
@@ -380,13 +381,17 @@ def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
             else:
                 source = {"import_ark_bn254": "import_ark_bn254/import_ark_bn254",
                           "privacy-pools/contract": "groth16/bls12_381",
-                          "atomic_multiswap": "swap/swap", "increment_with_pause": "pause/pause",
+                          "atomic_multiswap": ATOMIC_SWAP, "increment_with_pause": "pause/pause",
                           "cross_contract/contract_b": "cross_contract/contract_a", "deployer/deployer": "deployer/contract",
                           "upgradeable_contract/old_contract": "upgrade/new_contract"}[case]
             if dependency not in imports:
                 imports[dependency] = dependency.read_bytes() if dependency.exists() else None
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(tree / f"soro/examples/{source}.wasm", dependency)
+    if case == "atomic_multiswap":
+        child = tree / f"soro/examples/{ATOMIC_SWAP}.wasm"
+        if len(imports) != 1 or next(iter(imports)).read_bytes() != child.read_bytes():
+            raise SystemExit("atomic_multiswap: missing or mismatched atomic_swap import")
     test_args = ["--tests"]
     if case == "examples/multisig-smart-account/webauthn-verifier":
         webauthn_tests(tree, crate, src)

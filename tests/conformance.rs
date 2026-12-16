@@ -38,11 +38,12 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
     let name = match case {
         "increment" => "counter",
         "auth" => "tallies",
-        "atomic_swap" => "swap",
+        "atomic_swap" => "sdk_swap",
         "token" => "reference_token",
         _ => case,
     };
     let folder = match name {
+        "sdk_swap" => "swap",
         "contract_a" | "contract_b" => "cross_contract",
         "contract" => "deployer",
         "old_contract" | "new_contract" => "upgrade",

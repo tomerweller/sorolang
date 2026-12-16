@@ -46,9 +46,18 @@ fn swap_fixture(wasm: &[u8]) -> (Env, Address, soroban_sdk::Vec<Val>) {
 #[test]
 #[ignore = "requires pinned atomic_swap.wasm"]
 fn signed_swaps() {
+    for source in [
+        include_str!("../examples/swap/sdk_swap.soro"),
+        include_str!("../examples/swap/swap.soro"),
+    ] {
+        signed_swap_cases(source);
+    }
+}
+
+fn signed_swap_cases(source: &str) {
     use xdr::{SorobanCredentials::Address as Credential, WriteXdr};
     let modules = [
-        soro::compile(include_str!("../examples/swap/swap.soro")).unwrap(),
+        soro::compile(source).unwrap(),
         std::fs::read("target/reference/atomic_swap.wasm").unwrap(),
     ];
     let recorded = modules.each_ref().map(|m| {
@@ -425,17 +434,19 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
 #[test]
 #[ignore = "requires pinned reference contracts"]
 fn trace_examples() {
-    for case in ["errors", "events", "ttl", "swap"] {
-        let reference = if case == "swap" { "atomic_swap" } else { case };
+    for case in ["errors", "events", "ttl", "swap", "sdk_swap"] {
+        let swap = matches!(case, "swap" | "sdk_swap");
+        let reference = if swap { "atomic_swap" } else { case };
+        let folder = if swap { "swap" } else { case };
         let modules = [
             soro::compile(
-                &std::fs::read_to_string(format!("examples/{case}/{case}.soro")).unwrap(),
+                &std::fs::read_to_string(format!("examples/{folder}/{case}.soro")).unwrap(),
             )
             .unwrap(),
             std::fs::read(format!("target/reference/{reference}.wasm")).unwrap(),
         ];
         let [s, r] = modules.map(|m| {
-            if case == "swap" {
+            if swap {
                 let (e, id, args) = swap_fixture(&m);
                 e.host().enable_debug().unwrap();
                 return vec![trace(&e, &id, "swap", args)];

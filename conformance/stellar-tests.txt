@@ -5,7 +5,7 @@ alloc	alloc/alloc.soro	1
 atomic_multiswap	atomic_multiswap/atomic_multiswap.soro	2
   test::test_atomic_multi_swap
   test::test_multi_swap_with_duplicate_account
-atomic_swap	swap/swap.soro	1
+atomic_swap	swap/sdk_swap.soro	1
   test::test_atomic_swap
 auth	tallies/tallies.soro	1
   test::test
