@@ -426,6 +426,18 @@ fn typed_maps_preserve_vector_values_and_key_order() {
 }
 
 #[test]
+fn unsigned_arithmetic_chains_return_immediate_words_when_possible() {
+    let c =
+        Contract::new("contract Words { pub fn sub(a: u64, b: u64) -> u64 { return a-b-0u64 } }");
+    for difference in [0, (1 << 56) - 1, 1 << 56, u64::MAX] {
+        let args = [u64::MAX, u64::MAX - difference].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+        let result = c.call("sub", &args).unwrap();
+        assert_eq!(u64::try_from_val(&c.0, &result).unwrap(), difference);
+        assert_eq!(result.is_object(), difference >= 1 << 56);
+    }
+}
+
+#[test]
 fn checked_word_and_wide_arithmetic_matches_rust() {
     use soroban_env_common::{I256, U256};
     macro_rules! compare {

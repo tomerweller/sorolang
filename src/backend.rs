@@ -627,6 +627,14 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                     records.insert(info.ty.to_string(), 0);
                     None
                 }
+                // An immediate result saves a second host call when the
+                // next arithmetic operation unboxes it. Avoid growing
+                // helpers in contracts with only isolated word operations.
+                Kind::Checked
+                    if info.ty == "u64" && e.args.iter().any(|arg| arg.kind() == Kind::Checked) =>
+                {
+                    Some("u64:chain".into())
+                }
                 _ => None,
             };
             if let Some(key) = key {
