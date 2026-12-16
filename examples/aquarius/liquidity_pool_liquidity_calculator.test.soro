@@ -72,6 +72,17 @@ test "stable pool with balanced reserves" {
     env::mock(plane,'get',env::vec(pools),env::vec(row))
     assert get_liquidity(pools) == env::vec(env::xdr("0000000b00000000000000000000000000000000000000000000000000000000a70734e4"))
 }
+test "three balanced coins include all six directions" {
+    env::mock_auth()
+    let admin = env::address(1)
+    let plane = env::address(2)
+    let pools = env::vec(env::address(3))
+    assert init_admin(admin) == unit
+    assert set_pools_plane(admin,plane) == unit
+    let row = env::vec('stable',env::vec(30u128,85u128,0u128,85u128,0u128),env::vec(10000000000u128,10000000000u128,10000000000u128))
+    env::mock(plane,'get',env::vec(pools),env::vec(row))
+    assert get_liquidity(pools) == env::vec(env::xdr("0000000b00000000000000000000000000000000000000000000000000000001f5159eac"))
+}
 test "test_liquidity_overflow" {
     env::mock_auth()
     let admin = env::address(1)
