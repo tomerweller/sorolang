@@ -40,7 +40,7 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 |---|---:|---:|
 | account | 55 / 167 | 593 / 1,016 |
 | atomic_multiswap | 36 / 53 | 412 / 255 |
-| atomic_swap | 19 / 51 | 181 / 304 |
+| atomic_swap | 32 / 51 | 311 / 304 |
 | auth | 12 / 19 | 72 / 141 |
 | contract_b | 9 / 26 | 79 / 155 |
 | custom_types | 12 / 27 | 84 / 189 |
@@ -55,7 +55,7 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 | token | 118 / 302 | 1,033 / 2,094 |
 | ttl | 13 / 29 | 101 / 209 |
 
-Median reduction: **58.2%** lines and **54.1%** tokens.
+Median reduction: **55.4%** lines and **54.1%** tokens.
 
 ## All WASM artifacts
 

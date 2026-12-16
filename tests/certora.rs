@@ -616,7 +616,7 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
 fn certora_prover_discharges_generated_rules() {
     let opts = ProveOptions::default();
 
-    // The six locked contracts are proven once, by `tests/verify_ci.py`, which
+    // The locked contracts are proven once, by `tests/verify_ci.py`, which
     // pins their rule counts, proof status and per-claim coverage from the
     // authoritative `soro verify` reports. This test keeps only checks that run
     // exercises nowhere else.
@@ -721,6 +721,101 @@ fn certora_prover_discharges_generated_rules() {
         .unwrap();
     let err = prove_bundle(&missing_auth_bundle, &opts).unwrap_err();
     assert!(err.contains("__certora_method_set_owner"), "{err}");
+}
+
+#[test]
+fn exchange_specs_preserve_release_bytes() {
+    for src in [
+        include_str!("../examples/single_offer/single_offer.soro"),
+        include_str!("../examples/swap/swap.soro"),
+    ] {
+        let (body, _) = src.split_once("    spec {").unwrap();
+        assert_eq!(
+            soro::compile(src).unwrap(),
+            soro::compile(&format!("{body}}}")).unwrap()
+        );
+    }
+}
+
+#[test]
+fn stored_principal_requires_an_address_in_pre_state() {
+    let src = include_str!("../examples/single_offer/single_offer.soro");
+    for bad in [
+        "current.seller",
+        "old(current.sell_price)",
+        "old(current.unknown)",
+    ] {
+        assert!(
+            soro::compile(&src.replace("old(current.seller)", bad)).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn stored_permission_cannot_be_supplied_by_the_new_seller() {
+    // The replacement has permission at return. A post-state projection
+    // substituted for old(current.seller) would let this mutation pass.
+    let source = include_str!("../examples/single_offer/single_offer.soro").replace(
+        "auth offer.seller\n        write current = Offer(seller: offer.seller,",
+        "auth offer.buy_token\n        write current = Offer(seller: offer.buy_token,",
+    );
+    let bundle = soro::emit_certora(&source).unwrap();
+    let err = prove_bundle(&bundle, &ProveOptions::default()).unwrap_err();
+    assert!(
+        err.contains("__certora_method_updt_price (updt_price) failed: expected SUCCESS, got FAIL")
+            && !err.contains("__certora_reach_updt_price"),
+        "{err}"
+    );
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn exchange_negative_controls() {
+    let offer = include_str!("../examples/single_offer/single_offer.soro");
+    let swap = include_str!("../examples/swap/swap.soro");
+    for (source, method) in [
+        (
+            offer.replacen("auth offer.seller", "auth offer.buy_token", 1),
+            "withdraw",
+        ),
+        (
+            offer.replacen(
+                "ensures authorized(old(current.seller))",
+                "ensures amount >= 0",
+                1,
+            ),
+            "withdraw",
+        ),
+        (
+            swap.replace("check amount_a >= min_a_for_b else TooLittleA", ""),
+            "swap",
+        ),
+        (
+            swap.replace(
+                "ensures amount_a - min_a_for_b >= 0",
+                "ensures authorized(a)",
+            ),
+            "swap",
+        ),
+        (
+            swap.replace(
+                "ensures amount_b - min_b_for_a >= 0",
+                "ensures min_b_for_a >= 0",
+            ),
+            "swap",
+        ),
+    ] {
+        let bundle = soro::emit_certora(&source).unwrap();
+        let err = prove_bundle(&bundle, &ProveOptions::default()).unwrap_err();
+        assert!(
+            err.contains(&format!(
+                "__certora_method_{method} ({method}) failed: expected SUCCESS, got FAIL"
+            )),
+            "{err}"
+        );
+    }
 }
 
 /// Prove Soro's Soroban value tagging and checked 32-bit arithmetic bitvector

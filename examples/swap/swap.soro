@@ -19,4 +19,19 @@ contract Swap {
         call Token(asset).transfer(self, buyer, due)
         call Token(asset).transfer(self, seller, offered - due)
     }
+
+    spec {
+        swap(a, b, token_a, token_b, amount_a, min_b_for_a, amount_b, min_a_for_b) {
+            ensures amount_a - min_a_for_b >= 0
+            ensures amount_b - min_b_for_a >= 0
+            ensures min_a_for_b + (amount_a - min_a_for_b) == amount_a
+            ensures min_b_for_a + (amount_b - min_b_for_a) == amount_b
+        }
+
+        rule positive_refunds(a: Address, b: Address, x: Address, y: Address,
+                              offer_a: i128, min_b: i128, offer_b: i128, min_a: i128) {
+            call swap(a, b, x, y, offer_a, min_b, offer_b, min_a)
+            satisfy min_a > 0 && min_b > 0 && offer_a > min_a && offer_b > min_b
+        }
+    }
 }

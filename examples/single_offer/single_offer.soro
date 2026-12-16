@@ -30,4 +30,21 @@ contract SingleOffer {
         auth offer.seller
         write current = Offer(seller: offer.seller, sell_token: offer.sell_token, buy_token: offer.buy_token, sell_price: sell_price, buy_price: buy_price)
     }
+
+    spec {
+        create(seller, sell_token, buy_token, sell_price, buy_price) {
+            ensures authorized(seller)
+            ensures sell_price > 0 && buy_price > 0
+        }
+        trade(buyer, buy_token_amount, min_sell_token_amount) {
+            ensures authorized(buyer)
+        }
+        withdraw(token, amount) {
+            ensures authorized(old(current.seller))
+        }
+        updt_price(sell_price, buy_price) {
+            ensures authorized(old(current.seller))
+            ensures sell_price > 0 && buy_price > 0
+        }
+    }
 }

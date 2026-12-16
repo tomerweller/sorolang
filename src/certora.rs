@@ -617,6 +617,7 @@ struct Imports {
     assert_fn: u32,
     assume_fn: u32,
     is_auth_fn: u32,
+    map_get_fn: Option<u32>,
     has_data_fn: u32,
     get_data_fn: u32,
     obj_cmp_fn: u32,
@@ -680,6 +681,7 @@ struct RuleBuilder<'a> {
     call_results: BTreeSet<u32>,
     /// Pre-state cached `old(...)` reads keyed by `(field, keys, default)`.
     old_reads: BTreeMap<OldReadKey, OldReadSlot>,
+    old_addresses: BTreeMap<(String, String), (u32, u32)>,
     /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
     old_unchanged: Vec<(String, Option<u32>, u32, u32)>,
     result_local: Option<(u32, String)>,
@@ -710,6 +712,7 @@ impl<'a> RuleBuilder<'a> {
             param_vals: BTreeMap::new(),
             call_results: BTreeSet::new(),
             old_reads: BTreeMap::new(),
+            old_addresses: BTreeMap::new(),
             old_unchanged: vec![],
             result_local: None,
             checks_ok: None,
@@ -1327,6 +1330,33 @@ impl<'a> RuleBuilder<'a> {
     /// the contract call executes.
     fn capture_old_reads(&mut self, term: &Term) -> Option<()> {
         match term {
+            Term::OldAddressField { storage, field } => {
+                let key = (storage.clone(), field.clone());
+                if self.old_addresses.contains_key(&key) {
+                    return Some(());
+                }
+                // Like scalar snapshots, assume typed data only when present.
+                // Do not assume the slot exists or the principal has permission.
+                let (has, map) = self.emit_read_storage(storage, &[], None, false)?;
+                let address = self.local(ValType::I64);
+                self.seq(&[
+                    I::LocalGet(has),
+                    I::If(BlockType::Empty),
+                    I::LocalGet(map),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(76),
+                    I::I64Eq,
+                ]);
+                self.assume_i32();
+                self.emit(I::LocalGet(map));
+                self.emit_symbol(field)?;
+                self.seq(&[I::Call(self.imp.map_get_fn?), I::LocalSet(address)]);
+                self.emit_assume_stored_valid("Address", address);
+                self.emit(I::End);
+                self.old_addresses.insert(key, (has, address));
+                Some(())
+            }
             Term::Read {
                 old: true,
                 name,
@@ -1378,6 +1408,7 @@ impl<'a> RuleBuilder<'a> {
     /// - `Address`: tagged `i64` Val
     fn eval_term(&mut self, term: &Term) -> Option<ValSort> {
         match term {
+            Term::OldAddressField { .. } => None, // Only valid inside authorized.
             Term::Literal(lit) => match lit.as_str() {
                 "true" => {
                     self.emit(I::I32Const(1));
@@ -1465,21 +1496,26 @@ impl<'a> RuleBuilder<'a> {
                 }
             }
             Term::Authorized(who, optional) => {
-                if *optional
-                    && let Term::Read {
+                let snapshot = match who.as_ref() {
+                    Term::Read {
                         old: true,
                         name,
                         keys,
                         default: None,
                         ..
-                    } = who.as_ref()
-                {
-                    let ck = read_cache_key(name, keys, None);
-                    let &(val, has_opt, sort) = self.old_reads.get(&ck)?;
-                    if sort != ValSort::Address {
-                        return None;
+                    } if *optional => {
+                        let ck = read_cache_key(name, keys, None);
+                        let &(val, has, ValSort::Address) = self.old_reads.get(&ck)? else {
+                            return None;
+                        };
+                        Some((has?, val))
                     }
-                    let has = has_opt?;
+                    Term::OldAddressField { storage, field } => {
+                        Some(*self.old_addresses.get(&(storage.clone(), field.clone()))?)
+                    }
+                    _ => None,
+                };
+                if let Some((has, val)) = snapshot {
                     let out = self.local(ValType::I32);
                     self.seq(&[
                         I::LocalGet(has),
@@ -1875,6 +1911,7 @@ fn term_support_inner(
             Ok(())
         }
         Term::Literal(_) | Term::Param(_) | Term::Result => Ok(()),
+        Term::OldAddressField { storage, .. } => storage_key_support(c, storage, &[]),
         Term::Read {
             name,
             keys,
@@ -1991,7 +2028,10 @@ pub(crate) fn build_bundle(
 
     let (u64_m, u64_n, _) = crate::abi::import("obj_to_u64");
     let (i64_m, i64_n, _) = crate::abi::import("obj_to_i64");
+    let (map_m, map_n, _) = crate::abi::import("map_get");
     let imp = Imports {
+        map_get_fn: (!c.records.is_empty())
+            .then(|| ensure_import(map_m, map_n, vec![ValType::I64; 2], vec![ValType::I64])),
         satisfy_fn: (!guarantees.rules.is_empty())
             .then(|| ensure_import("env", "CERTORA_satisfy_c", vec![ValType::I32], vec![])),
         assert_fn: ensure_import("env", "CERTORA_assert_c", vec![ValType::I32], vec![]),
@@ -3774,6 +3814,7 @@ fn build_invariant_sat_rule(
 
 fn collect_reads(term: &Term, out: &mut Vec<(String, Vec<Term>)>) {
     match term {
+        Term::OldAddressField { storage, .. } => out.push((storage.clone(), vec![])),
         Term::Read { name, keys, .. } => {
             out.push((name.clone(), keys.clone()));
             for k in keys {

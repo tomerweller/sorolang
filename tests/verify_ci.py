@@ -13,16 +13,18 @@ EXPECTED_COVERAGE = {
     "examples/counter/counter.soro": ("Counter", "partial", 5, 6),
     "examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 7),
     "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 50, 69),
-    "examples/swap/swap.soro": ("Swap", "partial", 2, 2),
+    "examples/single_offer/single_offer.soro": ("SingleOffer", "partial", 8, 6),
+    "examples/swap/swap.soro": ("Swap", "partial", 4, 7),
     "examples/tallies/tallies.soro": ("Tallies", "partial", 8, 11),
     "examples/upgrade/old_contract.soro": ("Old", "partial", 6, 4),
 }
-# Contract: (safety rules reported SUCCESS, reachability witnesses reported FAIL).
+# Contract: (SUCCESS including native satisfy, FAIL for deliberate reachability violations).
 EXPECTED_OUTCOMES = {
     "Counter": (3, 2),
     "MintLock": (3, 3),
     "PausableToken": (36, 14),
-    "Swap": (1, 1),
+    "SingleOffer": (4, 4),
+    "Swap": (3, 1),
     "Tallies": (5, 3),
     "Old": (3, 3),
 }
@@ -36,6 +38,7 @@ POSTCONDITIONS = {
         "approve", "balance", "burn", "burn_from", "mint", "pause", "paused",
         "total_supply", "transfer", "transfer_from", "unpause",
     ],
+    "SingleOffer": ["create", "trade", "updt_price", "withdraw"],
     "Swap": ["swap"],
     "Tallies": ["increment", "total"],
     "Old": ["__constructor", "upgrade", "version"],
@@ -56,6 +59,9 @@ def expected_rules(contract):
     for method in POSTCONDITIONS[contract]:
         rules[f"__certora_method_{method}"] = "SUCCESS"
         rules[f"__certora_reach_{method}"] = "FAIL"
+    if contract == "Swap":
+        rules["__certora_rule_positive_refunds"] = "SUCCESS"
+        rules["__certora_witness_positive_refunds"] = "SUCCESS"
     if contract in INVARIANT_STEPS:
         rules["__certora_inv_0_init"] = "SUCCESS"
         rules["__certora_inv_0_sat"] = "FAIL"
@@ -122,8 +128,7 @@ class LockedContracts(unittest.TestCase):
                         self.assertTrue(any(s["method"] == name for s in report["certora"]["skipped"]))
                 proven = sum(1 for row in report["claims"] if row["proof"] == "checked")
                 self.assertEqual(proven, want_proven)
-                # Exact result set: safety rules verify and reachability
-                # witnesses are violated (non-vacuous); nothing else is allowed.
+                # Native satisfy succeeds; deliberate false assertions must fail.
                 outcomes = list(report["certora"]["rules"].values())
                 self.assertEqual(
                     (outcomes.count("SUCCESS"), outcomes.count("FAIL")),
@@ -139,9 +144,30 @@ class LockedContracts(unittest.TestCase):
                             "checked" if row["claim"].endswith(" else trap") else "unmodeled",
                             row,
                         )
+                if contract == "SingleOffer":
+                    self.assertEqual(
+                        sorted((row["method"], row["claim"], row["proof"], row["host"])
+                               for row in report["claims"] if "authorized(" in row["claim"]),
+                        [
+                            ("create", "ensures authorized(seller)", "checked", "tested"),
+                            ("trade", "ensures authorized(buyer)", "checked", "tested"),
+                            ("updt_price", "ensures authorized(old(current.seller))", "checked", "tested"),
+                            ("withdraw", "ensures authorized(old(current.seller))", "checked", "tested"),
+                        ],
+                    )
                 if contract == "Swap":
-                    self.assertTrue(any("authorized(a) for" in c for c in skipped))
-                    self.assertTrue(any("event_count() == 0" in c for c in skipped))
+                    unmodeled = [
+                        "ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a)",
+                        "ensures authorized(b) for (token_b, token_a, amount_b, min_a_for_b)",
+                        "ensures auth_count() == 2",
+                        "ensures event_count() == 0",
+                    ]
+                    self.assertCountEqual(skipped, unmodeled)
+                    self.assertCountEqual(
+                        [row["claim"] for row in report["claims"]
+                         if row["method"] == "swap" and row["proof"] == "unmodeled"],
+                        unmodeled,
+                    )
                 if contract == "PausableToken":
                     invariant, = [r for r in report["claims"] if r["scope"] == "invariant"]
                     self.assertEqual(invariant["proof"], "partial")
