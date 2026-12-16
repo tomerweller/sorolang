@@ -7,8 +7,8 @@ use crate::{
         PolicyGuarantee,
     },
     ir::{Kind, Typed, integer},
-    spec::Term,
-    syntax::{Contract, Expr, ProofRule, RuleGoal, Storage},
+    spec::{RuleValue, Scenario, Term},
+    syntax::{Contract, Expr, RuleGoal, RuleStep, Storage},
 };
 use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
@@ -2993,9 +2993,140 @@ fn sanitize_id(name: &str) -> String {
 
 /// Emit separate assertion and satisfiability exports, as required by Sunbeam.
 /// A failed representation check must never count as a witness.
+impl RuleBuilder<'_> {
+    fn prepare_value(&mut self, value: &RuleValue) -> Option<()> {
+        let t = match value {
+            RuleValue::Expr(t) => t,
+            RuleValue::If(t, a, b) => {
+                self.prepare_value(a)?;
+                self.prepare_value(b)?;
+                t
+            }
+            RuleValue::Storage { keys, fallback, .. } => {
+                for k in keys.iter().chain(fallback.as_deref()) {
+                    self.prepare_value(k)?;
+                }
+                return Some(());
+            }
+        };
+        if contains_auth(t) {
+            return None;
+        }
+        term_support(self.contract, t).ok()?;
+        self.capture_old_reads(t)
+    }
+
+    // Produce a tagged Val. Checks stay inside the selected branch and must
+    // succeed before the next release call can trap or constrain execution.
+    fn scenario_value(&mut self, value: &RuleValue, ty: &str) -> Option<u32> {
+        let out = self.local(ValType::I64);
+        match value {
+            RuleValue::If(cond, a, b) => {
+                self.eval_term(cond)?;
+                self.emit(I::If(BlockType::Empty));
+                let yes = self.scenario_value(a, ty)?;
+                self.seq(&[I::LocalGet(yes), I::LocalSet(out), I::Else]);
+                let no = self.scenario_value(b, ty)?;
+                self.seq(&[I::LocalGet(no), I::LocalSet(out), I::End]);
+            }
+            RuleValue::Storage {
+                name,
+                keys,
+                fallback,
+            } => {
+                let st = self.contract.storage.get(name)?;
+                let indices = keys
+                    .iter()
+                    .zip(&st.indices)
+                    .map(|(k, t)| self.scenario_value(k, t))
+                    .collect::<Option<Vec<_>>>()?;
+                if let Some(default) = fallback {
+                    let pre = self.result_local.is_none();
+                    let (has, val) = self.emit_read_storage(name, &indices, None, pre)?;
+                    self.seq(&[I::LocalGet(has), I::If(BlockType::Empty)]);
+                    if !pre {
+                        self.decode_val_local(val, val_sort(ty)?, false);
+                        if integer(ty) {
+                            self.integer_fits(ty)?;
+                            self.record_check();
+                        } else {
+                            self.emit(I::Drop);
+                        }
+                    }
+                    self.seq(&[I::LocalGet(val), I::LocalSet(out), I::Else]);
+                    let d = self.scenario_value(default, ty)?;
+                    self.seq(&[I::LocalGet(d), I::LocalSet(out), I::End]);
+                } else {
+                    let key = self.emit_storage_key(st, &indices)?;
+                    self.seq(&[
+                        I::LocalGet(key),
+                        I::I64Const(st.class),
+                        I::Call(self.imp.has_data_fn),
+                        I::LocalSet(out),
+                    ]);
+                }
+            }
+            RuleValue::Expr(Term::Param(n)) => return Some(self.param_vals.get(n)?.0),
+            RuleValue::Expr(Term::Result) => return Some(self.result_local.as_ref()?.0),
+            RuleValue::Expr(t) => {
+                self.eval_term(t)?;
+                match ty {
+                    "bool" => self.emit(I::I64ExtendI32U),
+                    "Address" => (),
+                    _ => {
+                        let (min, max, shift, tag) = match ty {
+                            "u32" => (0, u32::MAX as i64, 32, 4),
+                            "i32" => (i32::MIN as i64, i32::MAX as i64, 32, 5),
+                            "u64" => (0, (1 << 56) - 1, 8, 6),
+                            "i64" => (-(1 << 55), (1 << 55) - 1, 8, 7),
+                            "i128" => (-SMALL_I128_BOUND, SMALL_I128_BOUND, 8, 11),
+                            _ => return None,
+                        };
+                        // Check the full mathematical value before packing its low bits.
+                        let words = self.pop_integer();
+                        for (limit, op) in [(min, ">="), (max, "<=")] {
+                            self.load_integer(words);
+                            self.push_integer(limit < 0, limit.unsigned_abs().into());
+                            self.integer_binary(op)?;
+                            self.record_check();
+                        }
+                        self.seq(&[
+                            I::LocalGet(words[0]),
+                            I::LocalGet(words[1]),
+                            I::I64Const(32),
+                            I::I64Shl,
+                            I::I64Or,
+                            I::I64Const(shift),
+                            I::I64Shl,
+                            I::I64Const(tag),
+                            I::I64Or,
+                        ]);
+                    }
+                }
+                self.emit(I::LocalSet(out));
+            }
+        }
+        Some(out)
+    }
+
+    fn checked_value(&mut self, value: &RuleValue, ty: &str, witness: bool) -> Option<u32> {
+        self.begin_checks();
+        let val = self.scenario_value(value, ty)?;
+        if self.checks_dirty {
+            self.emit(I::LocalGet(self.checks_ok?));
+            if witness {
+                self.assume_i32();
+            } else {
+                self.assert_i32();
+            }
+        }
+        Some(val)
+    }
+}
+
 fn build_scenario(
     rb: &mut RuleBuilder<'_>,
-    rule: &ProofRule<Term>,
+    rule: &Scenario,
     indices: &BTreeMap<String, u32>,
     witness: bool,
 ) -> Option<()> {
@@ -3007,7 +3138,11 @@ fn build_scenario(
     for ((name, ty), arg) in rule.params.iter().zip(raw) {
         rb.bind_param(name, ty, arg)?;
     }
-    if rule.calls[0].method == "init" {
+    let mut calls = rule.steps.iter().filter_map(|step| match step {
+        RuleStep::Call { method, .. } => Some(method),
+        _ => None,
+    });
+    if calls.next()? == "init" {
         // A fresh deployment has empty storage. Only accept layouts for which
         // the entire key set is enumerable, including the constructor's reads.
         for st in rb.contract.storage.values() {
@@ -3034,37 +3169,59 @@ fn build_scenario(
         }
         rb.assume_with_checks_i32();
     }
+    for step in &rule.steps {
+        match step {
+            RuleStep::Let { value, .. } => rb.prepare_value(value)?,
+            RuleStep::Call { args, .. } => {
+                for v in args {
+                    rb.prepare_value(v)?;
+                }
+            }
+        }
+    }
     if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
-        if contains_auth(t) && (rule.calls.len() != 1 || matches!(rule.goal, RuleGoal::Satisfy(_)))
+        if contains_auth(t) && (calls.next().is_some() || matches!(rule.goal, RuleGoal::Satisfy(_)))
         {
             return None;
         }
         rb.capture_old_reads(t)?;
     }
-    for (idx, call) in rule.calls.iter().enumerate() {
-        let method = if call.method == "init" {
+    for (idx, step) in rule.steps.iter().enumerate() {
+        let (method, args, binding) = match step {
+            RuleStep::Let { name, ty, value } => {
+                let local = rb.checked_value(value, ty, witness)?;
+                rb.call_results.insert(local);
+                rb.param_vals.insert(name.clone(), (local, ty.clone()));
+                continue;
+            }
+            RuleStep::Call {
+                method,
+                args,
+                binding,
+            } => (method, args, binding),
+        };
+        let method = if method == "init" {
             "__constructor"
         } else {
-            &call.method
+            method
         };
-        let args = &call.args;
+        let f = rb.contract.functions.iter().find(|f| f.name == method)?;
+        let inputs = args
+            .iter()
+            .zip(&f.params)
+            .map(|(arg, (_, ty))| rb.checked_value(arg, ty, witness))
+            .collect::<Option<Vec<_>>>()?;
         // For rejection, prove the prefix succeeds and reaches the attempted call.
-        if witness && matches!(rule.goal, RuleGoal::Reject) && idx + 1 == rule.calls.len() {
+        if witness && matches!(rule.goal, RuleGoal::Reject) && idx + 1 == rule.steps.len() {
             break;
         }
-        for arg in args {
-            rb.emit(I::LocalGet(rb.param_vals.get(arg)?.0));
+        for arg in inputs {
+            rb.emit(I::LocalGet(arg));
         }
-        let output = rb
-            .contract
-            .functions
-            .iter()
-            .find(|f| f.name == method)?
-            .output
-            .clone();
+        let output = f.output.clone();
         let result = rb.local(ValType::I64);
         rb.seq(&[I::Call(*indices.get(method)?), I::LocalSet(result)]);
-        if let Some(name) = &call.binding {
+        if let Some(name) = binding {
             rb.call_results.insert(result);
             rb.param_vals.insert(name.clone(), (result, output.clone()));
         }

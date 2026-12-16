@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Checked {
     pub fungible: bool,
-    pub rules: BTreeMap<String, ProofRule<Term>>,
+    pub rules: BTreeMap<String, Scenario>,
     pub invariants: Vec<Term>,
     pub methods: BTreeMap<String, Vec<Term>>,
 }
@@ -28,7 +28,21 @@ fn sort(t: &str, at: usize) -> Result<Sort> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+pub type Scenario = ProofRule<Term, RuleValue>;
+
+/// Values evaluated at a particular point in a rule, never in host specs.
+#[derive(Clone, Debug, serde::Serialize)]
+pub enum RuleValue {
+    Expr(Term),
+    If(Term, Box<RuleValue>, Box<RuleValue>),
+    Storage {
+        name: String,
+        keys: Vec<RuleValue>,
+        fallback: Option<Box<RuleValue>>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum Term {
     Literal(String),
     Param(String),
@@ -53,6 +67,82 @@ struct Context<'a> {
 }
 
 impl Context<'_> {
+    fn rule_value(&self, e: &Expr, ty: &str) -> Result<RuleValue> {
+        let mismatch = || (e.at, format!("rule value must have type {ty}"));
+        let scope = self.method.unwrap();
+        if let ("if:", [cond, yes, no]) = (e.op.as_str(), e.args.as_slice()) {
+            return Ok(RuleValue::If(
+                self.expect(cond, false, Sort::Bool)?,
+                Box::new(self.rule_value(yes, ty)?),
+                Box::new(self.rule_value(no, ty)?),
+            ));
+        }
+        if let ("@present", [key]) | ("@read_or", [key, _]) = (e.op.as_str(), e.args.as_slice()) {
+            let name = key.op.trim_start_matches('#');
+            let field = self
+                .contract
+                .storage
+                .get(name)
+                .ok_or_else(|| (key.at, format!("unknown storage {name}")))?;
+            if field.class == 0 || key.args.len() != field.indices.len() {
+                return Err((
+                    key.at,
+                    "expected non-temporary storage with matching indices".into(),
+                ));
+            }
+            let fallback = e.args.get(1);
+            if ty != fallback.map_or("bool", |_| field.ty.as_str()) {
+                return Err(mismatch());
+            }
+            let keys = key
+                .args
+                .iter()
+                .zip(&field.indices)
+                .map(|(k, t)| self.rule_value(k, t))
+                .collect::<Result<_>>()?;
+            return Ok(RuleValue::Storage {
+                name: name.into(),
+                keys,
+                fallback: fallback
+                    .map(|v| self.rule_value(v, ty).map(Box::new))
+                    .transpose()?,
+            });
+        }
+        // Preserve opaque ABI values when forwarding parameters verbatim.
+        if e.args.is_empty()
+            && let Some((name, actual)) = scope.params.iter().find(|(n, _)| *n == e.op)
+        {
+            if actual != ty {
+                return Err(mismatch());
+            }
+            return Ok(RuleValue::Expr(Term::Param(name.clone())));
+        }
+        let term = self.expect(e, false, sort(ty, e.at)?)?;
+        let exact = match &term {
+            Term::Result => scope.output == ty,
+            Term::Read { name, .. } => self.contract.storage[name].ty == ty,
+            Term::Literal(n) if integer(ty) => {
+                let suffix = e.op.strip_prefix(n).unwrap_or("");
+                (suffix.is_empty() || suffix == ty)
+                    && match ty {
+                        "u32" => n.parse::<u32>().is_ok(),
+                        "i32" => n.parse::<i32>().is_ok(),
+                        "u64" => n.parse::<u64>().is_ok(),
+                        "i64" => n.parse::<i64>().is_ok(),
+                        "i128" => n.parse::<i128>().is_ok(),
+                        _ => false,
+                    }
+            }
+            Term::Param(n) => scope.params.iter().any(|(p, t)| p == n && t == ty),
+            Term::Authorized(..) => false,
+            _ => true,
+        };
+        if !exact {
+            return Err(mismatch());
+        }
+        Ok(RuleValue::Expr(term))
+    }
+
     fn expect(&self, e: &Expr, old: bool, expected: Sort) -> Result<Term> {
         let (ty, term) = self.expr(e, old)?;
         if ty != expected {
@@ -398,14 +488,62 @@ pub fn check(c: &Contract) -> Result<Checked> {
                 sort(ty, at)?;
             }
         }
-        let mut last = None;
-        let mut bindings = rule.params.clone();
-        for RuleCall {
-            method: name,
-            args,
-            binding,
-        } in &rule.calls
-        {
+        let before = Func {
+            name: id.clone(),
+            public: false,
+            view: false,
+            imported: false,
+            params: rule.params.clone(),
+            output: "void".into(),
+            throws: None,
+            body: vec![],
+            at,
+        };
+        let ctx = Context {
+            contract: c,
+            method: Some(&before),
+            pre_state: None,
+        };
+        let assumptions = rule
+            .assumptions
+            .iter()
+            .map(|e| ctx.expect(e, true, Sort::Bool))
+            .collect::<Result<_>>()?;
+        let mut scope = before.clone();
+        let mut called = false;
+        let mut steps = vec![];
+        for step in &rule.steps {
+            let ctx = Context {
+                contract: c,
+                method: Some(&scope),
+                pre_state: Some(&before),
+            };
+            let variable = match step {
+                RuleStep::Let { name, .. } => Some(name),
+                RuleStep::Call { binding, .. } => binding.as_ref(),
+            };
+            if let Some(variable) = variable
+                && (conflicts(variable) || scope.params.iter().any(|(p, _)| p == variable))
+            {
+                return Err((at, format!("duplicate or reserved rule binding {variable}")));
+            }
+            let (name, args, binding) = match step {
+                RuleStep::Let { name, ty, value } => {
+                    let value = ctx.rule_value(value, ty)?;
+                    steps.push(RuleStep::Let {
+                        name: name.clone(),
+                        ty: ty.clone(),
+                        value,
+                    });
+                    scope.params.push((name.clone(), ty.clone()));
+                    continue;
+                }
+                RuleStep::Call {
+                    method,
+                    args,
+                    binding,
+                } => (method, args, binding),
+            };
             if name == "init" && c.functions.iter().any(|f| f.public && f.name == "init") {
                 return Err((
                     at,
@@ -415,48 +553,36 @@ pub fn check(c: &Contract) -> Result<Checked> {
             let Some(f) = c.functions.iter().find(|f| {
                 f.public
                     && if name == "init" {
-                        f.name == "__constructor" && last.is_none()
+                        f.name == "__constructor" && !called
                     } else {
                         f.name == *name && name != "__constructor"
                     }
             }) else {
                 return Err((at, format!("expected a public method for rule call {name}")));
             };
-            if f.params.len() != args.len()
-                || args
-                    .iter()
-                    .zip(&f.params)
-                    .any(|(arg, (_, ty))| !bindings.iter().any(|(p, t)| p == arg && t == ty))
-            {
+            if f.params.len() != args.len() {
                 return Err((
                     at,
                     format!("rule arguments must match {name} parameter types"),
                 ));
             }
+            let args = args
+                .iter()
+                .zip(&f.params)
+                .map(|(arg, (_, ty))| ctx.rule_value(arg, ty))
+                .collect::<Result<_>>()?;
+            steps.push(RuleStep::Call {
+                binding: binding.clone(),
+                method: name.clone(),
+                args,
+            });
             if let Some(variable) = binding {
-                if conflicts(variable) || bindings.iter().any(|(p, _)| p == variable) {
-                    return Err((at, format!("duplicate or reserved rule binding {variable}")));
-                }
                 sort(&f.output, at)?;
-                bindings.push((variable.clone(), f.output.clone()));
+                scope.params.push((variable.clone(), f.output.clone()));
             }
-            last = Some(f);
+            scope.output.clone_from(&f.output);
+            called = true;
         }
-        let mut scope = last.unwrap().clone();
-        scope.params.clone_from(&rule.params);
-        let ctx = Context {
-            contract: c,
-            method: Some(&scope),
-            pre_state: None,
-        };
-        // Pre-state context excludes result, nested old and post-call auth.
-        let assumptions = rule
-            .assumptions
-            .iter()
-            .map(|e| ctx.expect(e, true, Sort::Bool))
-            .collect::<Result<_>>()?;
-        let before = scope.clone();
-        scope.params = bindings;
         let ctx = Context {
             contract: c,
             method: Some(&scope),
@@ -473,7 +599,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
                 at,
                 params: rule.params.clone(),
                 assumptions,
-                calls: rule.calls.clone(),
+                steps,
                 goal,
             },
         );
