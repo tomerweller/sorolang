@@ -157,6 +157,11 @@ while preserving completed host test and exploration results in
 
 ## Domain bounds and unmodeled host calls
 
+When rules need linear memory, Soro reserves bytes `[64512, 65536)` of the
+first page. Release loads, stores and host buffers must stay outside this
+range. Unknown offsets, dynamic lengths and indirect buffers such as arrays
+of map key pointers prevent certification of this isolation.
+
 Every verification report (`report.json`, `report.html`) and `soro emit-certora`
 output lists active assumptions and unmodeled claims explicitly:
 
