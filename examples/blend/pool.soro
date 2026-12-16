@@ -1,30 +1,172 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Upstream: https://github.com/blend-capital/blend-contracts-v2/tree/c19abee5b9be4f49e0cda9057e87d343e5dcc095/pool
 // Blend v2.0.0 lending market. See README for coverage.
-contract Pool {
-    struct PoolConfig { oracle: Address, min_collateral: i128, bstop_rate: u32, status: u32, max_positions: u32 }
-    struct Positions { liabilities: Map<u32,i128>, collateral: Map<u32,i128>, supply: Map<u32,i128> }
-    struct ReserveConfig {
-        index: u32, decimals: u32, c_factor: u32, l_factor: u32, util: u32, max_util: u32,
-        r_base: u32, r_one: u32, r_two: u32, r_three: u32, reactivity: u32, supply_cap: i128, enabled: bool
+contract Pool sdk_linker {
+    pub struct AuctionData {
+        /// A map of the assets being bid on and the amount being bid. These are tokens spent
+        /// by the filler of the auction.
+        ///
+        /// The bid is different based on each auction type:
+        /// - UserLiquidation: dTokens
+        /// - BadDebtAuction: dTokens
+        /// - InterestAuction: Underlying assets (backstop token)
+        bid: Map<Address, i128>,
+        /// A map of the assets being auctioned off and the amount being auctioned. These are tokens
+        /// received by the filler of the auction.
+        ///
+        /// The lot is different based on each auction type:
+        /// - UserLiquidation: bTokens
+        /// - BadDebtAuction: Underlying assets (backstop token)
+        /// - InterestAuction: Underlying assets
+        lot: Map<Address, i128>,
+        /// The block the auction begins on. This is used to determine how the auction
+        /// should be scaled based on the number of blocks that have passed since the auction began.
+        block: u32
     }
-    struct QueuedReserveInit { new_config: ReserveConfig, unlock_time: u64 }
-    struct ReserveData {
-        d_rate: i128, b_rate: i128, ir_mod: i128, b_supply: i128, d_supply: i128, backstop_credit: i128, last_time: u64
+    pub struct AuctionKey {
+        user: Address,
+        auct_type: u32
     }
+    pub struct QueuedReserveInit {
+        new_config: ReserveConfig,
+        unlock_time: u64
+    }
+    pub struct UserReserveKey {
+        user: Address,
+        reserve_id: u32
+    }
+    /// A request a user makes against the pool
+    pub struct Request {
+        request_type: u32,
+        address: Address,
+        amount: i128
+    }
+    /// A user / contracts position's with the pool, stored in the Reserve's decimals
+    pub struct Positions {
+        liabilities: Map<u32, i128>,
+        collateral: Map<u32, i128>,
+        supply: Map<u32, i128>
+    }
+    /// Metadata for a pool's reserve emission configuration
+    pub struct ReserveEmissionMetadata {
+        res_index: u32,
+        res_type: u32,
+        share: u64
+    }
+    /// Price data for an asset at a specific timestamp
+    pub struct PriceData {
+        price: i128,
+        timestamp: u64
+    }
+    /// The configuration information about a reserve asset
+    pub struct ReserveConfig {
+        index: u32,
+        decimals: u32,
+        c_factor: u32,
+        l_factor: u32,
+        util: u32,
+        max_util: u32,
+        r_base: u32,
+        r_one: u32,
+        r_two: u32,
+        r_three: u32,
+        reactivity: u32,
+        supply_cap: i128,
+        enabled: bool
+    }
+    /// The data for a reserve asset
+    pub struct ReserveData {
+        d_rate: i128,
+        b_rate: i128,
+        ir_mod: i128,
+        b_supply: i128,
+        d_supply: i128,
+        backstop_credit: i128,
+        last_time: u64
+    }
+    /// The emission data for the reserve b or d token
+    pub struct ReserveEmissionData {
+        expiration: u64,
+        eps: u64,
+        index: i128,
+        last_time: u64
+    }
+    /// The pool's config
+    pub struct PoolConfig {
+        oracle: Address,
+        min_collateral: i128,
+        bstop_rate: u32,
+        status: u32,
+        max_positions: u32
+    }
+    /// The pool's emission config
+    pub struct PoolEmissionConfig {
+        config: u128,
+        last_time: u64
+    }
+    /// The user emission data for the reserve b or d token
+    pub struct UserEmissionData {
+        index: i128,
+        accrued: i128
+    }
+    pub union PoolDataKey {
+        ResConfig(Address),
+        ResInit(Address),
+        ResData(Address),
+        EmisData(u32),
+        Positions(Address),
+        UserEmis(UserReserveKey),
+        Auction(AuctionKey)
+    }
+    /// Asset type
+    pub union Asset {
+        Stellar(Address),
+        Other(Symbol)
+    }
+    /// Error codes for the pool contract. Common errors are codes that match up with the built-in
+    /// contracts error reporting. Pool specific errors start at 1200.
+    errors PoolError {
+        InternalError = 1,
+        AlreadyInitializedError = 3,
+        UnauthorizedError = 4,
+        NegativeAmountError = 8,
+        BalanceError = 10,
+        OverflowError = 12,
+        BadRequest = 1200,
+        InvalidPoolConfigArgs = 1201,
+        InvalidReserveMetadata = 1202,
+        InitNotUnlocked = 1203,
+        StatusNotAllowed = 1204,
+        InvalidHf = 1205,
+        InvalidPoolStatus = 1206,
+        InvalidUtilRate = 1207,
+        MaxPositionsExceeded = 1208,
+        InternalReserveNotFound = 1209,
+        InvalidPrice = 1210,
+        InvalidLiquidation = 1211,
+        AuctionInProgress = 1212,
+        InvalidLiqTooLarge = 1213,
+        InvalidLiqTooSmall = 1214,
+        InterestTooSmall = 1215,
+        InvalidBTokenMintAmount = 1216,
+        InvalidBTokenBurnAmount = 1217,
+        InvalidDTokenMintAmount = 1218,
+        InvalidDTokenBurnAmount = 1219,
+        ExceededSupplyCap = 1220,
+        InvalidBid = 1221,
+        InvalidLot = 1222,
+        ReserveDisabled = 1223,
+        MinCollateralNotMet = 1224
+    }
+
     struct Reserve { asset: Address, config: ReserveConfig, data: ReserveData, scalar: i128 }
     struct PoolBackstopData { tokens: i128, shares: i128, q4w_pct: i128, blnd: i128, usdc: i128, token_spot_price: i128 }
-    struct Request { request_type: u32, address: Address, amount: i128 }
     struct FlashLoan { contract: Address, asset: Address, amount: i128 }
     interface Receiver { fn exec_op(caller: Address, token: Address, amount: i128, fee: i128) }
-    struct AuctionData { bid: Map<Address,i128>, lot: Map<Address,i128>, block: u32 }
-    struct AuctionKey { user: Address, auct_type: u32 }
     temporary auctions[AuctionKey]: AuctionData key 'Auction'
-    error AuctionInProgress = 1212
     struct Actions { user: Address, pos: Positions, incoming: Map<Address,i128>, outgoing: Map<Address,i128>, health: bool, borrowed: Vec<Address>, last: Option<Reserve> }
     struct Payment { spender: Address, to: Address, amounts: Map<Address,i128>, allowance: bool, incoming: bool }
     struct Health { pos: Positions, collateral: i128, debt: i128, raw_c: i128, raw_d: i128, prices: Map<Address,i128>, last: Option<Reserve> }
-    struct PriceData { price: i128, timestamp: u64 }
     interface Backstop {
         fn pool_data(pool: Address) -> PoolBackstopData
         fn gulp_emissions(pool: Address) -> i128
@@ -37,30 +179,6 @@ contract Pool {
         fn lastprice(asset: Vec<Val>) -> PriceData
     }
     use "stellar/token"
-    error NegativeAmountError = 8
-    error BadRequest = 1200
-    error InvalidPoolConfigArgs = 1201
-    error InvalidReserveMetadata = 1202
-    error InitNotUnlocked = 1203
-    error StatusNotAllowed = 1204
-    error InvalidHf = 1205
-    error InvalidPoolStatus = 1206
-    error InvalidUtilRate = 1207
-    error MaxPositionsExceeded = 1208
-    error InvalidPrice = 1210
-    error InvalidLiquidation = 1211
-    error InvalidLiqTooLarge = 1213
-    error InvalidLiqTooSmall = 1214
-    error InterestTooSmall = 1215
-    error InvalidBid = 1221
-    error InvalidLot = 1222
-    error InvalidBTokenMintAmount = 1216
-    error InvalidBTokenBurnAmount = 1217
-    error InvalidDTokenMintAmount = 1218
-    error InvalidDTokenBurnAmount = 1219
-    error ExceededSupplyCap = 1220
-    error ReserveDisabled = 1223
-    error MinCollateralNotMet = 1224
     instance owner: Address key 'Admin'
     temporary proposed: Address key 'PropAdmin'
     instance label: String key 'Name'
@@ -72,10 +190,6 @@ contract Pool {
     temporary queue[Address]: QueuedReserveInit key 'ResInit'
     persistent settings[Address]: ReserveConfig key 'ResConfig'
     persistent state[Address]: ReserveData key 'ResData'
-    struct ReserveEmissionMetadata { res_index: u32, res_type: u32, share: u64 }
-    struct ReserveEmissionData { expiration: u64, eps: u64, index: i128, last_time: u64 }
-    struct UserEmissionData { index: i128, accrued: i128 }
-    struct UserReserveKey { user: Address, reserve_id: u32 }
     persistent weights: Map<u32,u64> key 'PoolEmis'
     persistent emissions[u32]: ReserveEmissionData key 'EmisData'
     persistent earnings[UserReserveKey]: UserEmissionData key 'UserEmis'
@@ -208,6 +322,20 @@ contract Pool {
         return amount
     }
 
+    /// Initialize the pool
+    ///
+    /// ### Arguments
+    /// Creator supplied:
+    /// * `admin` - The Address for the admin
+    /// * `name` - The name of the pool
+    /// * `oracle` - The contract address of the oracle
+    /// * `backstop_take_rate` - The take rate for the backstop (7 decimals)
+    /// * `max_positions` - The maximum number of positions a user is permitted to have
+    /// * `min_collateral` - The minimum collateral required to open a borrow position in the oracles base asset
+    ///
+    /// Pool Factory supplied:
+    /// * `backstop_id` - The contract address of the pool's backstop module
+    /// * `blnd_id` - The contract ID of the BLND token
     init(admin: Address, name: String, oracle: Address, bstop_rate: u32, max_positions: u32,
          min_collateral: i128, backstop_id: Address, blnd_id: Address) {
         auth admin
