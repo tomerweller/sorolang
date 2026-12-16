@@ -1,8 +1,8 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/modular_account
 contract ModularAccount {
+    use "stellar/auth"
     persistent members[Address]: Unit key 'Signer'
-    error UnknownDelegate = 1
-    error InsufficientDelegates = 2
+    errors { UnknownDelegate = 1, InsufficientDelegates = 2 }
     init(signers: Vec<Address>) {
         _ = fold(signers, unit, register)
     }
@@ -18,11 +18,12 @@ contract ModularAccount {
         delegate_auth(signer)
         return unit
     }
-    pub fn __check_auth(_signature_payload: Bytes32, _signatures: Unit, _auth_contexts: Vec<Val>) {
+    pub fn __check_auth(signature_payload: Bytes32, signatures: Unit, auth_contexts: Vec<Context>) -> Unit throws Error {
         let signers = delegated_signers()
         check len(signers) > 0 else InsufficientDelegates
         // Validate the entire list before delegating the first authorization.
         let verified = fold(signers, unit, verify)
         _ = fold(signers, verified, delegate)
+        return unit
     }
 }

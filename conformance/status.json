@@ -17,7 +17,7 @@
       1634
     ],
     "bls_signature": [
-      1105,
+      3381,
       4406
     ],
     "cross_contract/contract_a": [
@@ -41,7 +41,7 @@
       593
     ],
     "deployer/deployer": [
-      485,
+      661,
       1043
     ],
     "errors": [
@@ -85,7 +85,7 @@
       613
     ],
     "increment_with_pause": [
-      544,
+      628,
       921
     ],
     "liquidity_pool": [
@@ -97,23 +97,23 @@
       432
     ],
     "merkle_distribution": [
-      1279,
+      2023,
       3668
     ],
     "mint-lock": [
-      2566,
+      2966,
       4565
     ],
     "ml_dsa_account": [
-      557,
+      2821,
       3455
     ],
     "modular_account": [
-      898,
+      3174,
       3812
     ],
     "multisig_1_of_n_account/contract": [
-      876,
+      3148,
       3798
     ],
     "other_custom_types": [
@@ -125,11 +125,11 @@
       593
     ],
     "privacy-pools/contract": [
-      13584,
+      16996,
       30217
     ],
     "simple_account": [
-      557,
+      2805,
       3428
     ],
     "single_offer": [
@@ -411,7 +411,7 @@
       51
     ],
     "bls_signature": [
-      22,
+      24,
       67
     ],
     "cross_contract/contract_a": [
@@ -491,23 +491,23 @@
       10
     ],
     "merkle_distribution": [
-      25,
+      26,
       91
     ],
     "mint-lock": [
-      44,
+      43,
       133
     ],
     "ml_dsa_account": [
-      7,
+      9,
       42
     ],
     "modular_account": [
-      26,
+      27,
       59
     ],
     "multisig_1_of_n_account/contract": [
-      16,
+      18,
       60
     ],
     "other_custom_types": [
@@ -519,11 +519,11 @@
       14
     ],
     "privacy-pools/contract": [
-      138,
+      136,
       233
     ],
     "simple_account": [
-      10,
+      11,
       33
     ],
     "single_offer": [
@@ -3165,7 +3165,7 @@
       293202
     ],
     "bls_signature \u00b7 __check_auth": [
-      30587979,
+      30588228,
       30706649
     ],
     "cross_contract/contract_b \u00b7 add_with": [
@@ -3185,7 +3185,7 @@
       484158
     ],
     "deployer/deployer \u00b7 deploy": [
-      311237,
+      312072,
       454476
     ],
     "errors \u00b7 increment": [
@@ -3233,7 +3233,7 @@
       241062
     ],
     "increment_with_pause \u00b7 increment": [
-      210724,
+      210733,
       347222
     ],
     "liquidity_pool \u00b7 deposit": [
@@ -3257,27 +3257,27 @@
       198626
     ],
     "merkle_distribution \u00b7 claim": [
-      438086,
+      438168,
       610556
     ],
     "mint-lock \u00b7 mint": [
-      427243,
+      427287,
       547003
     ],
     "mint-lock \u00b7 set_minter": [
-      249129,
+      249173,
       381039
     ],
     "mint-lock \u00b7 minter": [
-      258155,
+      258199,
       380226
     ],
     "ml_dsa_account \u00b7 __check_auth": [
-      2671268,
+      2671516,
       2819739
     ],
     "multisig_1_of_n_account/contract \u00b7 __check_auth": [
-      911150,
+      911399,
       1044167
     ],
     "other_custom_types \u00b7 u32_fail_on_even": [
@@ -3293,51 +3293,51 @@
       227319
     ],
     "privacy-pools/contract \u00b7 get_merkle_root": [
-      287770,
+      288143,
       465776
     ],
     "privacy-pools/contract \u00b7 get_merkle_depth": [
-      286598,
+      286971,
       461068
     ],
     "privacy-pools/contract \u00b7 get_commitment_count": [
-      288056,
+      288429,
       463990
     ],
     "privacy-pools/contract \u00b7 get_commitments": [
-      289060,
+      289433,
       465562
     ],
     "privacy-pools/contract \u00b7 get_nullifiers": [
-      294803,
+      295176,
       471305
     ],
     "privacy-pools/contract \u00b7 get_balance": [
-      568275,
+      568648,
       743404
     ],
     "privacy-pools/contract \u00b7 deposit": [
-      42828166,
+      42828539,
       45099059
     ],
     "privacy-pools/contract \u00b7 set_association_root": [
-      332503,
+      332876,
       507028
     ],
     "privacy-pools/contract \u00b7 withdraw": [
-      55314717,
+      55315090,
       55622149
     ],
     "privacy-pools/contract \u00b7 get_association_root": [
-      288017,
+      288390,
       462795
     ],
     "privacy-pools/contract \u00b7 has_association_set": [
-      293499,
+      293872,
       468889
     ],
     "simple_account \u00b7 __check_auth": [
-      876312,
+      876558,
       1025005
     ],
     "single_offer \u00b7 create": [
@@ -3431,7 +3431,7 @@
   },
   "nativeCount": 3605,
   "summary": {
-    "modules": "29.9%",
+    "modules": "25.4%",
     "lines": "62.3%",
     "cpu": "19.8%"
   }

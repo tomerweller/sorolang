@@ -71,7 +71,7 @@ One row per deployable module, including both members of caller/callee, deployer
 | contract_a | 202 | 477 | -57.7% |
 | contract_b | 273 | 688 | -60.3% |
 | custom_types | 611 | 1,164 | -47.5% |
-| deployer | 485 | 1,043 | -53.5% |
+| deployer | 661 | 1,043 | -36.6% |
 | errors | 488 | 748 | -34.8% |
 | events | 469 | 916 | -48.8% |
 | hello_world | 229 | 626 | -63.4% |
@@ -83,4 +83,4 @@ One row per deployable module, including both members of caller/callee, deployer
 | token | 4,903 | 6,788 | -27.8% |
 | ttl | 887 | 1,355 | -34.5% |
 
-Soro is smaller in **19 of 19** pairs. Median reduction **48.8%**. Summing files: **23,193 vs 40,628 bytes** (42.9% smaller).
+Soro is smaller in **19 of 19** pairs. Median reduction **48.4%**. Summing files: **23,369 vs 40,628 bytes** (42.5% smaller).

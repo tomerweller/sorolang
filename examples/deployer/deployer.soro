@@ -1,7 +1,11 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/deployer/deployer
 contract Deployer {
     instance owner: Address key 'admin'
+    /// Construct the deployer with a provided administrator.
     init(admin: Address) { write owner = admin }
+    /// Deploys the contract on behalf of the `Deployer` contract.
+    ///
+    /// This has to be authorized by the `Deployer`s administrator.
     pub fn deploy(wasm_hash: Bytes32, salt: Bytes32, constructor_args: Vec<Val>) -> Address {
         let admin = require owner else trap
         auth admin

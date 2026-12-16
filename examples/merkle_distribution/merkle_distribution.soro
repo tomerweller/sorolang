@@ -8,6 +8,15 @@ contract MerkleDistribution {
     instance asset: Address key ['TokenAddress']
     instance claimed[u32]: Unit key 'Claimed'
 
+    /// Constructor to initialize the Merkle distribution contract.
+    ///
+    /// # Arguments
+    ///
+    /// * `env` - The Soroban environment.
+    /// * `root_hash` - The root hash of the Merkle tree.
+    /// * `token` - The address of the token to be distributed.
+    /// * `funding_amount` - The total amount of tokens to fund the contract with.
+    /// * `funding_source` - The address that funds the contract.
     init(root_hash: Bytes32, token: Address, funding_amount: i128, funding_source: Address) {
         write root = root_hash
         write asset = token
@@ -19,11 +28,20 @@ contract MerkleDistribution {
         return sha256(if hash < sibling { concat(bytes(hash), bytes(sibling)) }
             else { concat(bytes(sibling), bytes(hash)) })
     }
-    pub fn claim(index: u32, receiver: Address, amount: i128, proof: Vec<Bytes32>) {
+    /// Claim tokens if the receiver is part of the Merkle tree defined by the root hash.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `index` - The index of the receiver in the original list.
+    /// * `receiver` - The address of the receiver claiming the tokens.
+    /// * `amount` - The amount of tokens the receiver is claiming.
+    /// * `proof` - The Merkle proof (a list of sibling hashes)
+    pub fn claim(index: u32, receiver: Address, amount: i128, proof: Vec<Bytes32>) -> Unit throws Error {
         check !present(claimed[index]) else AlreadyClaimed
         let leaf = sha256(to_xdr(Receiver(index: index, address: receiver, amount: amount)))
         check fold(proof, leaf, branch) == (require root else trap) else InvalidProof
         call Token(require asset else trap).transfer(self, receiver, amount)
         write claimed[index] = unit
+        return unit
     }
 }

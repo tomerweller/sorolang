@@ -6,12 +6,10 @@ contract PrivacyPools {
     }
     struct VerificationKey { alpha: Bytes96, beta: Bytes192, gamma: Bytes192, delta: Bytes192, ic: Vec<Bytes96> }
     struct Proof { a: Bytes96, b: Bytes192, c: Bytes96 }
-    error NullifierUsed = 1
-    error InsufficientBalance = 2
-    error CoinOwnershipProofFailed = 3
-    error OnlyAdmin = 4
-    error TreeAtCapacity = 5
-    error AssociationRootMismatch = 6
+    errors {
+        NullifierUsed = 1, InsufficientBalance = 2, CoinOwnershipProofFailed = 3,
+        OnlyAdmin = 4, TreeAtCapacity = 5, AssociationRootMismatch = 6
+    }
     instance owner: Address key 'admin'
     instance key_bytes: Bytes key 'vk'
     instance asset: Address key 'token'
@@ -31,20 +29,62 @@ contract PrivacyPools {
         write depth = 20
         write root = tree(get_commitments())
     }
+    /// Gets the admin address (the contract deployer)
+    ///
+    /// # Returns
+    ///
+    /// * The address of the admin (contract deployer)
     pub view fn get_admin() -> Address { return require owner else trap }
+    /// Gets the current merkle root of the commitment tree
     pub view fn get_merkle_root() -> Bytes32 { return require root else trap }
+    /// Gets the current depth of the merkle tree
     pub view fn get_merkle_depth() -> u32 { return read_or(depth, 0) }
+    /// Gets all commitments (leaves) in the merkle tree
     pub view fn get_commitments() -> Vec<Bytes32> { return read_or(leaves, empty_vec::<Bytes32>()) }
+    /// Gets the number of commitments (leaves) in the merkle tree
     pub view fn get_commitment_count() -> u32 { return len(get_commitments()) }
     pub view fn get_nullifiers() -> Vec<Bytes32> { return read_or(spent, empty_vec::<Bytes32>()) }
+    /// Gets the balance of the configured token held by the contract
     pub fn get_balance() -> i128 { return call Token(require asset else trap).balance(self) }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
+    /// Gets the current association set root
+    ///
+    /// # Returns
+    ///
+    /// * The current association set root, or zero bytes if not set
     pub view fn get_association_root() -> Bytes32 { return read_or(association, zero()) }
+    /// Checks if an association set is currently configured
+    ///
+    /// # Returns
+    ///
+    /// * `true` if an association set root is configured, `false` otherwise
     pub view fn has_association_set() -> bool { return get_association_root() != zero() }
     fn set(value: Bytes32) -> Vec<String> {
         write association = value
         return vec("Association root set successfully")
     }
+    /// Sets the association set root for compliance verification
+    ///
+    /// This function allows the admin to update the association set root,
+    /// which is used to verify that withdrawals are associated with approved
+    /// subsets of deposits for compliance purposes.
+    ///
+    /// # Arguments
+    ///
+    /// * `env` - The Soroban environment
+    /// * `caller` - The address of the caller (must be authenticated and be the admin)
+    /// * `association_root` - The new association set root (32-byte hash)
+    ///
+    /// # Returns
+    ///
+    /// Returns a vector containing status messages:
+    /// * `["Association root set successfully"]` on successful update
+    /// * `["Only the admin can set association root"]` if the caller is not the admin
+    ///
+    /// # Security
+    ///
+    /// * Requires authentication from the caller
+    /// * Only the contract deployer (admin) can update association sets
     pub fn set_association_root(caller: Address, association_root: Bytes32) -> Vec<String> {
         auth caller
         return if caller == get_admin() { set(association_root) } else { vec("Only the admin can set association root") }
@@ -79,7 +119,36 @@ contract PrivacyPools {
         let last = repeat(20, Level(nodes: nodes, pad: zero(), params: params), reduce)
         return if len(nodes) == 0 { last.pad } else { get(last.nodes, 0) }
     }
-    pub fn deposit(from: Address, commitment: Bytes32) -> u32 {
+    // SDK interface text below is verbatim. Both implementations transfer
+    // 1,000,000,000 base units, not the "1 XLM" stated in the SDK docs.
+    /// Deposits funds into the privacy pool and stores a commitment in the merkle tree.
+    ///
+    /// This function allows a user to deposit a fixed amount (1 XLM) of the configured token into the privacy pool
+    /// while providing a cryptographic commitment that will be used for zero-knowledge proof
+    /// verification during withdrawal.
+    ///
+    /// # Arguments
+    ///
+    /// * `env` - The Soroban environment
+    /// * `from` - The address of the depositor (must be authenticated)
+    /// * `commitment` - A 32-byte cryptographic commitment that will be used to prove
+    /// ownership during withdrawal without revealing the actual coin details
+    ///
+    /// # Returns
+    ///
+    /// * The leaf index where the commitment was stored in the merkle tree
+    ///
+    /// # Security
+    ///
+    /// * Requires authentication from the `from` address
+    /// * The commitment is stored in a merkle tree for efficient inclusion proofs
+    /// * Transfers exactly `FIXED_AMOUNT` of the configured token from the depositor to the contract
+    ///
+    /// # Storage
+    ///
+    /// * Updates the merkle tree with the new commitment
+    /// * Transfers the asset from the depositor to the contract
+    pub fn deposit(from: Address, commitment: Bytes32) -> u32 throws host::Error {
         auth from
         call Token(require asset else trap).transfer(from, self, 1000000000i128)
         let index = get_commitment_count()
@@ -136,6 +205,28 @@ contract PrivacyPools {
             }
         }
     }
+    // The published SDK description ends at the 1,024-byte XDR limit.
+    /// Withdraws funds from the privacy pool using a zero-knowledge proof.
+    ///
+    /// This function allows a user to withdraw a fixed amount (1 XLM) of the configured token from the privacy pool
+    /// by providing a cryptographic proof that demonstrates ownership of a previously deposited
+    /// commitment without revealing which specific commitment it corresponds to.
+    ///
+    /// # Arguments
+    ///
+    /// * `env` - The Soroban environment
+    /// * `to` - The address of the recipient (must be authenticated)
+    /// * `proof_bytes` - The serialized zero-knowledge proof demonstrating ownership of a
+    /// commitment without revealing the commitment itself
+    /// * `pub_signals_bytes` - The serialized public signals associated with the proof
+    ///
+    /// # Returns
+    ///
+    /// Returns a vector containing status messages:
+    /// * Empty vector `[]` on successful withdrawal (success is logged as a diagnostic event)
+    /// * `["Nullifier already used"]` if the nullifier has been used before
+    /// * `["Couldn't verify coin ownership proof"]` if the zero-knowledge proof verification fails
+    /// * `["Insufficient balance"]` if the contract doesn't h
     pub fn withdraw(to: Address, proof_bytes: Bytes, pub_signals_bytes: Bytes) -> Vec<String> {
         auth to
         check has_association_set() else "Association root must be set before withdrawal"

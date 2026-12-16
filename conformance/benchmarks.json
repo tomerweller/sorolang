@@ -33,7 +33,7 @@
       1164
     ],
     "deployer": [
-      485,
+      661,
       1043
     ],
     "errors": [
@@ -564,7 +564,7 @@
   },
   "revision": "53536cff84f45f2a436f00afd3a9e7eb208cc783",
   "summary": {
-    "modules": "48.8%",
+    "modules": "48.4%",
     "cpu": "31.4%",
     "lines": "55.4%"
   }

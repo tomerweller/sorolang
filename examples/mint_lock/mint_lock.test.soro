@@ -1,4 +1,20 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/mint-lock
+test "local::rejected_mint_preserves_quota" {
+    env::mock_auth()
+    assert env::init(env::address(1)) == unit
+    let token = env::address(2)
+    let signer = env::address(3)
+    let recipient = env::address(4)
+    let quota = env::map('epoch_length', 10000, 'limit', 100i128)
+    assert env::fails(minter(token, signer)) == env::error(1)
+    assert set_minter(token, signer, quota) == unit
+    assert env::fails(mint(token, signer, recipient, 101i128)) == env::error(2)
+    // The quota is charged before the call to the missing token.
+    assert env::fails(mint(token, signer, recipient, 100i128)) != unit
+    assert minter(token, signer) == env::vec(quota, 0, env::map('consumed_limit', 0i128))
+    assert !env::has('Temporary', env::vec('MinterStats', token, signer, 10000, 0))
+}
+
 test "mint-lock::test::test" {
     env::mock_auth()
     env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
