@@ -1,0 +1,164 @@
+use crate::Source;
+use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val, xdr::ScVal};
+use std::path::Path;
+use wasmparser::{Parser, Payload};
+
+// Replay targets are internal; don't expand the public set of build protocols.
+fn compile(src: &str, protocol: u32) -> Result<Vec<u8>, String> {
+    Source::new(src, Path::new(".")).process(|ir| super::emit(ir, protocol))
+}
+
+fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
+    wasmparser::validate(wasm).unwrap();
+    let mut names = vec![];
+    let mut version = None;
+    for payload in Parser::new(0).parse_all(wasm) {
+        match payload.unwrap() {
+            Payload::ImportSection(s) => {
+                for entry in s.into_imports() {
+                    let i = entry.unwrap();
+                    names.push(crate::abi::host_name(i.module, i.name).unwrap());
+                }
+            }
+            Payload::CustomSection(s) if s.name() == "contractenvmetav0" => {
+                version = Some(s.data());
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        version.unwrap(),
+        [0u32, protocol, 0].map(u32::to_be_bytes).concat()
+    );
+    names
+}
+
+#[test]
+fn soroswap_replay_uses_the_pinned_host_interface() {
+    for (file, legacy, modern, boundary) in [
+        (
+            "pair",
+            "string_copy_to_linear_memory",
+            "string_to_bytes",
+            23,
+        ),
+        (
+            "factory",
+            "create_contract",
+            "create_contract_with_constructor",
+            22,
+        ),
+    ] {
+        let dir = Path::new("examples/soroswap");
+        let text = std::fs::read_to_string(dir.join(format!("{file}.soro"))).unwrap();
+        for protocol in [20, boundary - 1, boundary, 30] {
+            let wasm = Source::new(&text, dir)
+                .process(|ir| super::emit(ir, protocol))
+                .unwrap();
+            let names = imports(&wasm, protocol);
+            assert_eq!(names.contains(&legacy), protocol < boundary);
+            assert_eq!(names.contains(&modern), protocol >= boundary);
+            if file == "pair" {
+                assert_eq!(names.contains(&"bytes_to_string"), protocol >= boundary);
+            }
+        }
+    }
+}
+
+#[test]
+fn dynamic_conversion_needs_no_other_memory_users() {
+    let src = "contract C { pub fn decode(input: Bytes) -> String { return utf8(input) } }";
+    let h = Host::test_host_with_recording_footprint();
+    let id = h.register_test_contract_wasm(&compile(src, 20).unwrap());
+    let method = Symbol::try_from_val(&h, &"decode").unwrap();
+    let data = vec![0xff; 65537];
+    let bytes = h.bytes_new_from_slice(&data).unwrap();
+    let result = h
+        .call(id, method, h.vec_new_from_slice(&[bytes.into()]).unwrap())
+        .unwrap();
+    assert_eq!(
+        ScVal::try_from_val(&h, &result).unwrap(),
+        ScVal::String(data.try_into().unwrap())
+    );
+}
+
+#[test]
+fn dynamic_metadata_preserves_octets_and_live_records() {
+    let src = r#"contract C {
+        local struct Saved { data: Bytes }
+        pub fn convert(input: Bytes) -> Bytes {
+            let saved = Saved(data: bytes("!"))
+            let data = bytes(utf8(input))
+            return concat(data, saved.data)
+        }
+    }"#;
+    for protocol in [20, 22, 23] {
+        let h = Host::test_host_with_recording_footprint();
+        let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
+        let method = Symbol::try_from_val(&h, &"convert").unwrap();
+        for mut data in [vec![], vec![0, 255, 0xc3, 0xa9], vec![0x81; 131073]] {
+            let input = h.bytes_new_from_slice(&data).unwrap();
+            let result = h
+                .call(id, method, h.vec_new_from_slice(&[input.into()]).unwrap())
+                .unwrap();
+            data.push(b'!');
+            assert_eq!(
+                ScVal::try_from_val(&h, &result).unwrap(),
+                ScVal::Bytes(data.try_into().unwrap())
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_deploy_requires_provably_empty_arguments() {
+    let src = "contract Factory {
+        pub fn deploy(hash: Bytes32, salt: Bytes32) -> Address {
+            return host::deploy(hash, salt, empty_vec::<Val>())
+        }
+    }";
+    for args in ["tuple(1)", "params"] {
+        let dynamic = src
+            .replace("empty_vec::<Val>()", args)
+            .replace("salt: Bytes32", "salt: Bytes32, params: Vec<Val>");
+        assert!(
+            compile(&dynamic, 20)
+                .unwrap_err()
+                .contains("create_contract_with_constructor unavailable")
+        );
+        compile(&dynamic, 22).unwrap();
+    }
+    let failures = |protocol| {
+        let h = Host::test_host_with_recording_footprint();
+        let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
+        let child = compile(
+            "contract Child { pub fn answer() -> u32 { return 42 } }",
+            20,
+        )
+        .unwrap();
+        let hash = h
+            .upload_wasm(h.bytes_new_from_slice(&child).unwrap())
+            .unwrap();
+        let salt = h.bytes_new_from_slice(&[7; 32]).unwrap();
+        let deploy = |hash: Val| {
+            h.call(
+                id,
+                Symbol::try_from_val(&h, &"deploy").unwrap(),
+                h.vec_new_from_slice(&[hash, salt.into()]).unwrap(),
+            )
+        };
+        let missing = deploy(salt.into()).unwrap_err().error;
+        let address = deploy(hash.into()).unwrap();
+        let duplicate = deploy(hash.into()).unwrap_err().error;
+        let value = h
+            .call(
+                address.try_into().unwrap(),
+                Symbol::try_from_val(&h, &"answer").unwrap(),
+                h.vec_new().unwrap(),
+            )
+            .unwrap();
+        assert_eq!(u32::try_from_val(&h, &value).unwrap(), 42);
+        (missing, duplicate)
+    };
+    assert_eq!(failures(20), failures(22));
+}

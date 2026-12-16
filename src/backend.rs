@@ -10,6 +10,8 @@ mod data;
 mod fixed;
 mod integers;
 mod native;
+#[cfg(test)]
+mod protocol_tests;
 mod spec;
 pub use constant::constant_contract;
 
@@ -33,6 +35,8 @@ enum Conversion {
     Word64(char, bool),
     Signed(char),
     NativeSigned,
+    StringToBytes,
+    BytesToString,
     SymbolCmp,
     Product,
     Record(usize),
@@ -40,6 +44,7 @@ enum Conversion {
 }
 
 struct Lower<'a> {
+    protocol: u32,
     contract: &'a Contract,
     func: &'a Func,
     locals: BTreeMap<String, u32>,
@@ -717,6 +722,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             specs.extend(spec::function(c, f)?);
         }
         let (slots, ops) = Lower {
+            protocol,
             records: &records,
             fields: BTreeMap::new(),
             depth: 0,
@@ -759,6 +765,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             _ => 1,
         };
         let mut lower = Lower {
+            protocol,
             records: &records,
             fields: BTreeMap::new(),
             depth: 0,
@@ -778,6 +785,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.finish_arithmetic(&op.to_string())?;
         } else if kind == Conversion::NativeSigned {
             lower.native_signed();
+        } else if matches!(kind, Conversion::StringToBytes | Conversion::BytesToString) {
+            lower.copy_buffer(kind);
         } else if let Conversion::Word64(op, signed) = kind {
             lower.word64(op, signed);
         } else if kind == Conversion::SymbolCmp {

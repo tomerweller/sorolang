@@ -434,11 +434,30 @@ impl Lower<'_> {
                 self.trap_if();
                 self.box_u64(sum);
             }
-            B::Bytes => {
+            B::Bytes | B::Utf8 => {
                 self.expr(&a[0])?;
-                if a[0].ty().as_str() == "String" {
-                    self.host("string_to_bytes")
+                let (host, fallback) = if op == B::Utf8 {
+                    ("bytes_to_string", Conversion::BytesToString)
+                } else if a[0].ty().as_str() == "String" {
+                    ("string_to_bytes", Conversion::StringToBytes)
+                } else {
+                    return Ok(());
+                };
+                if crate::abi::available(host, self.protocol) {
+                    self.host(host);
+                } else {
+                    self.ops.push(Op::Convert(fallback));
                 }
+            }
+            B::Deploy
+                if !crate::abi::available("create_contract_with_constructor", self.protocol)
+                    && a[2].kind() == crate::ir::Kind::Builtin(B::EmptyVec) =>
+            {
+                // Only this constructor argument is known empty and effect-free.
+                self.host("get_current_contract_address");
+                self.expr(&a[0])?;
+                self.expr(&a[1])?;
+                self.host("create_contract");
             }
             B::Put => {
                 for arg in a {
@@ -660,7 +679,6 @@ impl Lower<'_> {
                     B::G1Add => "bls12_381_g1_add",
                     B::Len if a[0].ty().as_str() == "Bytes" => "bytes_len",
                     B::EmptyBytes => "bytes_new",
-                    B::Utf8 => "bytes_to_string",
                     B::DelegatedSigners => "get_delegated_signers_for_current_auth_check",
                     B::DelegateAuth => "delegate_account_auth",
                     B::VerifyMlDsa65 => "verify_sig_ml_dsa_65",
@@ -700,6 +718,77 @@ impl Lower<'_> {
             }
         }
         Ok(())
+    }
+
+    // Before protocol 23 the host can only copy between String and Bytes
+    // through guest memory. Both types carry arbitrary octets, not C strings.
+    pub(super) fn copy_buffer(&mut self, kind: Conversion) {
+        let (len, copy, new) = match kind {
+            Conversion::StringToBytes => (
+                "string_len",
+                "string_copy_to_linear_memory",
+                "bytes_new_from_linear_memory",
+            ),
+            Conversion::BytesToString => (
+                "bytes_len",
+                "bytes_copy_to_linear_memory",
+                "string_new_from_linear_memory",
+            ),
+            _ => unreachable!(),
+        };
+        let (size, ptr, pages) = (self.slot(), self.slot(), self.slot());
+        self.push(I::LocalGet(0));
+        self.host(len);
+        self.push(I::LocalSet(size));
+        // The argument has already been evaluated. No other guest code runs
+        // before the host copies the result, so the buffer can be reused.
+        if self.contract.local_records.is_empty() {
+            *self.scratch = (*self.scratch).max(1);
+            self.ops.push(Op::Scratch(0));
+        } else {
+            self.push(I::GlobalGet(0));
+        }
+        // Compute ceil((ptr + length) / 65536) without wrapping at 4 GiB.
+        self.seq([
+            I::I64ExtendI32U,
+            I::LocalTee(ptr),
+            I::LocalGet(size),
+            I::I64Const(32),
+            I::I64ShrU,
+            I::I64Add,
+            I::I64Const(65535),
+            I::I64Add,
+            I::I64Const(16),
+            I::I64ShrU,
+            I::LocalTee(pages),
+            I::I32WrapI64,
+            I::MemorySize(0),
+            I::I32GtU,
+            I::If(BlockType::Empty),
+            I::LocalGet(pages),
+            I::I32WrapI64,
+            I::MemorySize(0),
+            I::I32Sub,
+            I::MemoryGrow(0),
+            I::I32Const(-1),
+            I::I32Eq,
+        ]);
+        self.trap_if();
+        self.seq([
+            I::End,
+            I::LocalGet(0),
+            val(0),
+            I::LocalGet(ptr),
+            I::I64Const(32),
+            I::I64Shl,
+            val(0),
+            I::I64Or,
+            I::LocalTee(ptr),
+            I::LocalGet(size),
+        ]);
+        self.host(copy);
+        self.seq([I::Drop, I::LocalGet(ptr), I::LocalGet(size)]);
+        self.host(new);
     }
 
     // Read a two-byte big-endian window for every sextet. The sentinel
