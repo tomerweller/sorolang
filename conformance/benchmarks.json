@@ -9,11 +9,11 @@
       1801
     ],
     "atomic_swap": [
-      1146,
+      1048,
       1634
     ],
     "auth": [
-      465,
+      454,
       932
     ],
     "contract": [
@@ -87,11 +87,11 @@
       1293
     ],
     "atomic_swap": [
-      836,
+      814,
       1202
     ],
     "auth": [
-      295,
+      264,
       544
     ],
     "contract": [
@@ -206,48 +206,48 @@
     },
     "atomic_swap": {
       "full": [
-        1146,
+        1048,
         1634
       ],
       "core": [
-        836,
+        814,
         1202
       ],
       "custom": [
-        310,
+        234,
         432
       ],
       "contractspecv0": [
-        278,
+        202,
         202
       ],
       "sha256": [
         [
-          "ed8df1312997086cbf42c738d517d674cd79144a05f12694e5aa6c108d298121"
+          "7c425d1b2c074fe2a94740efd2cb5b113d7fa5d7b3e1fd554e09e8417abe4785"
         ],
         "dea2e2d6a16be3ab4f4b096ac49baa02175ee93856ab424c4e2f0c1ebd4a24f1"
       ]
     },
     "auth": {
       "full": [
-        465,
+        454,
         932
       ],
       "core": [
-        295,
+        264,
         544
       ],
       "custom": [
-        170,
+        190,
         388
       ],
       "contractspecv0": [
-        138,
+        158,
         158
       ],
       "sha256": [
         [
-          "21f5e4955067a0109ef3fba15272d84f601bf7a63daaef5e10ee4f367454d1a3"
+          "48d05a2dbeea8b1b244207673e704368723b85b0bd2ee0d45a7b7618817bef75"
         ],
         "55ead0aef5aae7f453322be2c8d91a096663bcff332dc379bf77892c4072fe3f"
       ]
@@ -623,11 +623,11 @@
       53
     ],
     "atomic_swap": [
-      33,
+      18,
       51
     ],
     "auth": [
-      12,
+      9,
       19
     ],
     "contract_b": [
@@ -683,11 +683,11 @@
     "atomic_multiswap": {
       "multi_swap": {
         "cpu": [
-          2047593,
+          2034601,
           2467535
         ],
         "memory": [
-          645330,
+          643574,
           2682328
         ],
         "reads": [
@@ -703,11 +703,11 @@
     "atomic_swap": {
       "swap": {
         "cpu": [
-          1163372,
+          1156876,
           1291906
         ],
         "memory": [
-          309255,
+          308377,
           1293070
         ],
         "reads": [
@@ -723,11 +723,11 @@
     "auth": {
       "last": {
         "cpu": [
-          142649,
+          139968,
           289813
         ],
         "memory": [
-          150098,
+          149932,
           1202973
         ],
         "reads": [
@@ -1052,7 +1052,7 @@
   "examples": {
     "atomic_swap": {
       "soro": [
-        "examples/swap/swap.soro",
+        "examples/swap/sdk_swap.soro",
         "packages/exchange/settle.soro"
       ],
       "rust": {
@@ -1103,6 +1103,6 @@
     "modules": "47.5%",
     "core": "45.3%",
     "cpu": "31.4%",
-    "lines": "55.4%"
+    "lines": "58.2%"
   }
 }
