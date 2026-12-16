@@ -41,6 +41,50 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn failed_compilation_cannot_leave_a_previous_success_for_the_same_contract() {
+    let project = Project::new("report-owner", ID);
+    let first = project.check(&[], true);
+    fs::write(
+        project.0.join("main.test.soro"),
+        "test \"one\" { assert value(1) == 1 }",
+    )
+    .unwrap();
+    let second = project.check(&[], true);
+    assert_eq!(first["compiled_sha256"], second["compiled_sha256"]);
+    assert_ne!(first["suite_sha256"], second["suite_sha256"]);
+    let dir = project.0.join("target/verification/Example");
+    let owner = fs::File::options()
+        .write(true)
+        .open(dir.join(".writer"))
+        .unwrap();
+    owner.try_lock().unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&project.0)
+            .args(["verify", "--quick"])
+            .output()
+            .unwrap()
+    };
+    let busy = run();
+    assert!(!busy.status.success());
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("cannot lock verification output"));
+    assert!(dir.join("report.json").exists());
+    drop(owner);
+    fs::write(dir.join("counterexample.test.soro"), "old replay").unwrap();
+    fs::write(
+        project.0.join("main.soro"),
+        ID.replace("return n", "return unknown"),
+    )
+    .unwrap();
+    let broken = run();
+    assert!(!broken.status.success());
+    assert!(String::from_utf8_lossy(&broken.stderr).contains("unknown value"));
+    for name in ["report.json", "report.html", "counterexample.test.soro"] {
+        assert!(!dir.join(name).exists());
+    }
+}
+
+#[test]
 fn reads_use_the_state_after_the_index_is_evaluated() {
     let src = r#"contract Example {
         persistent x[Address]: u32

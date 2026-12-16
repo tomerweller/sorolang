@@ -95,7 +95,9 @@ For contracts with interfaces, longer profiles also put alternative contracts at
 
 ## Read the report and retain failures
 
-Open `target/verification/CONTRACT/report.html` from the working directory. `report.json` contains the same evidence for CI. A new run for the same contract name replaces these files.
+Open `target/verification/CONTRACT/report.html` from the working directory. `report.json` contains the same evidence for CI. After parsing the suite, verification locks the destination for that contract name and clears earlier reports and replays before compilation. A concurrent writer fails. Check the command status first: errors before parsing can leave older files in place.
+
+`suite_sha256` identifies the combined source and test companion text after removing the companion's protocol directive. It does not include imported files. Check `protocol` and `compiled_sha256` separately for the target and compiled WASM.
 
 Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Certora Prover. If Certora Prover, Java 21 or solvers are missing, completed host results remain in the report, but a run that requires proofs still fails. Configure `SORO_CERTORA_JAR` (Certora Prover 8.22.0) with Java 21 and `z3`/`cvc5` on `PATH` and rerun, or use `--quick` for host feedback.
 

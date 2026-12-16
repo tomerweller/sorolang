@@ -363,6 +363,26 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let root = path.parent().unwrap_or(Path::new("."));
     let (mut c, fixtures) =
         syntax::parse_suite(&src, root).map_err(|(at, msg)| crate::format_error(&src, at, msg))?;
+    // Reports are keyed by contract name, even for different source paths.
+    // Own that destination through publication, including compilation failures.
+    let out = Path::new("target/verification").join(&c.name);
+    fs::create_dir_all(&out).map_err(err)?;
+    let writer = fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(out.join(".writer"))
+        .map_err(err)?;
+    writer
+        .try_lock()
+        .map_err(|e| format!("cannot lock verification output {}: {e}", out.display()))?;
+    for name in ["report.json", "report.html", "counterexample.test.soro"] {
+        match fs::remove_file(out.join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+    }
+    let suite_hash = hex_hash(&digest(src.as_bytes()));
     let tests = std::mem::take(&mut c.tests);
     let suite = Suite {
         program: compile_contract(c, protocol)?,
@@ -395,10 +415,9 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         ..Default::default()
     };
     let compiled_hex = hex_hash(&e.hash);
-    let out = Path::new("target/verification").join(&p.schema.name);
-    fs::create_dir_all(&out).map_err(err)?;
     let mut errors = vec![];
     let mut data = json!({"contract":p.schema.name,"source":path,"protocol":protocol,"seed":o.seed,"cases":cases,
+        "suite_sha256":suite_hash,
         "compiled_sha256":compiled_hex,"host":"not run","reference":"not supplied",
         "mode":if o.quick{"quick"}else if o.deep{"deep"}else{"default"},
         "audit":audit,"assumptions":if o.quick{"Certora Prover skipped (--quick)"}else{"pending"},
