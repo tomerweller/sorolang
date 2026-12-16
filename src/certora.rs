@@ -1402,6 +1402,44 @@ impl<'a> RuleBuilder<'a> {
         }
     }
 
+    fn immediate_i128_param(&self, name: &str) -> Option<u32> {
+        let (local, ty) = self.param_vals.get(name)?;
+        (ty == "i128" && !self.call_results.contains(local)).then_some(*local)
+    }
+
+    // Each immediate i128 has a signed 56-bit payload. With at most 128
+    // leaves, every +/- subtree has magnitude <= 2^62, even before applying
+    // the tighter input bound. Do not include optional reads (presence
+    // check), post-state values or call results (may be full-width objects).
+    fn small_sum(&self, t: &Term, ops: &mut Vec<I<'static>>, budget: &mut usize) -> Option<()> {
+        let local = match t {
+            Term::Binary(op, a, b) if matches!(op.as_str(), "+" | "-") => {
+                self.small_sum(a, ops, budget)?;
+                self.small_sum(b, ops, budget)?;
+                ops.push(if op == "+" { I::I64Add } else { I::I64Sub });
+                return Some(());
+            }
+            Term::Read {
+                old: true,
+                name,
+                keys,
+                default,
+                ..
+            } => {
+                let key = read_cache_key(name, keys, default.as_deref());
+                let &(val, None, ValSort::I128) = self.old_reads.get(&key)? else {
+                    return None;
+                };
+                val
+            }
+            Term::Param(name) => self.immediate_i128_param(name)?,
+            _ => return None,
+        };
+        *budget = budget.checked_sub(1)?;
+        ops.extend([I::LocalGet(local), I::I64Const(8), I::I64ShrS]);
+        Some(())
+    }
+
     /// Evaluate a `Term` into a decoded value on the WASM stack:
     /// - `Bool`: `i32` (0 or 1)
     /// - integers: four base-2^32 digits and a sign word (see arithmetic)
@@ -1554,6 +1592,15 @@ impl<'a> RuleBuilder<'a> {
                 }
             }
             Term::Binary(op, lhs, rhs) => {
+                if matches!(op.as_str(), "+" | "-") {
+                    let mut sum = Vec::new();
+                    let mut budget = 128;
+                    if self.small_sum(term, &mut sum, &mut budget).is_some() {
+                        self.ops.extend(sum);
+                        self.extend_integer(ValSort::I128, None);
+                        return Some(ValSort::I128);
+                    }
+                }
                 let ls = self.eval_term(lhs)?;
                 let rs = self.eval_term(rhs)?;
                 match op.as_str() {
@@ -3034,6 +3081,20 @@ fn sanitize_id(name: &str) -> String {
 /// Emit separate assertion and satisfiability exports, as required by Sunbeam.
 /// A failed representation check must never count as a witness.
 impl RuleBuilder<'_> {
+    // Keep the representation fact through a let only if every alternative
+    // forwards an immediate or packs an in-range literal. checked_value still
+    // emits the checks on the condition and the selected branch.
+    fn immediate_i128(&self, value: &RuleValue) -> bool {
+        match value {
+            RuleValue::If(_, a, b) => self.immediate_i128(a) && self.immediate_i128(b),
+            RuleValue::Expr(Term::Param(name)) => self.immediate_i128_param(name).is_some(),
+            RuleValue::Expr(Term::Literal(n)) => {
+                Self::encode_literal_val(n, ValSort::I128).is_some()
+            }
+            _ => false,
+        }
+    }
+
     fn prepare_value(&mut self, value: &RuleValue) -> Option<()> {
         let t = match value {
             RuleValue::Expr(t) => t,
@@ -3230,7 +3291,9 @@ fn build_scenario(
         let (method, args, binding) = match step {
             RuleStep::Let { name, ty, value } => {
                 let local = rb.checked_value(value, ty, witness)?;
-                rb.call_results.insert(local);
+                if ty != "i128" || !rb.immediate_i128(value) {
+                    rb.call_results.insert(local);
+                }
                 rb.param_vals.insert(name.clone(), (local, ty.clone()));
                 continue;
             }

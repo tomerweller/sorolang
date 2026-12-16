@@ -243,9 +243,13 @@ output lists active assumptions and unmodeled claims explicitly:
   bound above still applies. Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`)
   use mathematical order across signed and unsigned operands. Literal magnitudes
   and every intermediate of unary `-`, `+`, `-` and `*` must be at most
-  `2^128 - 1`. This includes every product of two 64-bit integers. The rule
-  uses four 32-bit digits and a sign word; it checks carries, borrows and
-  discarded product digits even inside disjunctions and rule premises.
+  `2^128 - 1`. This includes every product of two 64-bit integers. Rules
+  normally use four 32-bit digits and a sign word, checking carries, borrows
+  and discarded product digits even inside disjunctions and rule premises.
+  Sums and differences of up to 128 known immediate `i128` values use signed
+  `i64` arithmetic before sign extension. Each payload has magnitude at most
+  `2^55`, so every intermediate has magnitude at most `2^62`. A conditional
+  binding qualifies only if both branches are known immediates.
   A failed check prevents proof even if a later operation would cancel the
   overflow. Host observations use unbounded integers. Contract arithmetic
   and inferred `fits` claims retain their declared widths. `u128`, `u256`
