@@ -2,11 +2,58 @@
 // OpenZeppelin Stellar Contracts v0.8.0 smart account and SDK auth contexts.
 // License: examples/openzeppelin/LICENSE.
 contract OzAccountTypes {
-    union Signer { Delegated(Address), External(Address, Bytes) }
-    union ContextRuleType { Default, CallContract(Address), CreateContract(Bytes32), CreateContractExternalRef(Address, String) }
+    /// Represents different types of signers in the smart account system.
+    union Signer {
+        /// A delegated signer, any contract or account address, authenticated
+        /// through `require_auth_for_args((preimage,))`. Transaction simulation
+        /// does not return this nested authorization entry, because the call
+        /// happens inside `__check_auth`. Clients add it manually: an entry for
+        /// the delegated address whose root invocation is `__check_auth` on the
+        /// smart account with the [`AuthDigestPreimage`] as its single argument.
+        /// See `src/smart_account/test/auth_entries.rs` for a reference
+        /// construction.
+        ///
+        /// The address must not be an account that delegates its authentication
+        /// back to this smart account, unless it is an account that authenticates
+        /// through [`do_check_auth`]; this signer can otherwise be authorized
+        /// without any signature. See [`validate_no_delegated_context_contract`].
+        Delegated(Address),
+        /// An external signer with custom verification logic.
+        /// Contains the verifier contract address and the public key data.
+        External(Address, Bytes)
+    }
+    /// Types of contexts that can be authorized by smart account rules.
+    union ContextRuleType {
+        /// Default rules that can authorize any context.
+        Default,
+        /// Rules specific to calling a particular contract.
+        CallContract(Address),
+        /// Rules specific to creating a contract with a particular WASM hash.
+        CreateContract(Bytes32),
+        /// Rules specific to creating a contract from the executable reference that
+        /// `owner` stores under `tag`.
+        CreateContractExternalRef(Address, String)
+    }
+    /// A complete context rule defining authorization requirements.
     struct ContextRule {
-        id: u32, context_type: ContextRuleType, name: String, signers: Vec<Signer>,
-        signer_ids: Vec<u32>, policies: Vec<Address>, policy_ids: Vec<u32>, valid_until: Option<u32>
+        /// Unique identifier for the context rule.
+        id: u32,
+        /// The type of context this rule applies to.
+        context_type: ContextRuleType,
+        /// Human-readable name for the context rule.
+        name: String,
+        /// List of signers authorized by this rule.
+        signers: Vec<Signer>,
+        /// Global registry IDs for each signer, positionally aligned with
+        /// `signers`.
+        signer_ids: Vec<u32>,
+        /// List of policy contracts that must be satisfied.
+        policies: Vec<Address>,
+        /// Global registry IDs for each policy, positionally aligned with
+        /// `policies`.
+        policy_ids: Vec<u32>,
+        /// Optional expiration ledger sequence for the rule.
+        valid_until: Option<u32>
     }
     use "stellar/auth"
 }

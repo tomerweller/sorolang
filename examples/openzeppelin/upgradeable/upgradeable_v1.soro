@@ -1,20 +1,32 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/upgradeable/v1
 contract TokenV1 {
+    use "openzeppelin/fungible_mint"
+    use "openzeppelin/fungible_burn"
     use "openzeppelin/access_control"
     module token = "openzeppelin/fungible"()
     policy token {
         always: issue_shares, redeem_shares, move_authorized
         always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
     }
+    ///
     export balance from token
+    ///
     export allowance from token
+    ///
     export approve from token
+    ///
     export transfer from token
+    ///
     export transfer_from from token
+    ///
     export decimals from token
+    ///
     export name from token
+    ///
     export symbol from token
+    /// Indicates overflow when adding two values
+    export error FungibleTokenError.MathOverflow from token
     instance legacy: i128 key ['TotalSupply']
     init(admin: Address, initial_supply: i128) {
         roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
@@ -31,7 +43,7 @@ contract TokenV1 {
         token.issue_untracked(to, amount)
     }
     pub fn mint(to: Address, amount: i128, caller: Address) {
-        check is_some(has_role(caller, 'minter')) else UnauthorizedRole
+        check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
         auth caller
         issue_legacy(to, amount)
     }
@@ -44,7 +56,7 @@ contract TokenV1 {
         write legacy = total_supply() - amount
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
         host::upgrade(new_wasm_hash)
     }

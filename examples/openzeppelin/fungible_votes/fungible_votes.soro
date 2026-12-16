@@ -4,7 +4,6 @@ contract FungibleVotes {
     use "openzeppelin/voting_token"
     init(owner: Address) {
         token.init()
-        votes.init()
         token.set_metadata(7, "My Token", "MTK")
         owner_role.init(owner)
     }

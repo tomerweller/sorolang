@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/compliance-country-allow
 contract CountryAllow {
+    /// Emitted when a country is added to the allowlist.
+    event CountryAllowed('country_allowed') { topic token: Address, country: u32 }
+    /// Emitted when a country is removed from the allowlist.
+    event CountryUnallowed('country_unallowed') { topic token: Address, country: u32 }
     use "openzeppelin/access_control"
     module countries = "openzeppelin/countries"()
     policy countries {
@@ -15,10 +19,10 @@ contract CountryAllow {
     }
     pub view fn name() -> String { return "CountryAllowModule" }
     fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
-    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
+    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
@@ -44,11 +48,11 @@ contract CountryAllow {
         authorize(operator)
         countries.disallow(token, countries)
     }
-    pub fn on_transfer(_from: AccountSnapshot, to: AccountSnapshot, _amount: i128, kind: TransferKind, token: Address) {
+    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         countries.transfer(token, to.address, kind, false)
     }
-    pub fn on_created(to: AccountSnapshot, _amount: i128, token: Address) {
+    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
         countries.receive(token, to.address, false)
     }
-    pub fn on_destroyed(_from: AccountSnapshot, _amount: i128, _token: Address) {}
+    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
 }

@@ -1,14 +1,36 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/ed25519-verifier
 contract Ed25519Verifier {
+    /// Verify an Ed25519 signature against a message and public key.
+    ///
+    /// # Arguments
+    ///
+    /// * `signature_payload` - The message hash that was signed
+    /// * `key_data` - The 32-byte Ed25519 public key
+    /// * `sig_data` - The 64-byte Ed25519 signature
+    ///
+    /// # Returns
+    ///
+    /// * `true` if the signature is valid
+    /// * `false` otherwise
     pub view fn verify(signature_payload: Bytes, key_data: Bytes32, sig_data: Bytes64) -> bool {
         verify_ed25519(key_data, signature_payload, sig_data)
         return true
     }
+    /// Returns the canonical byte representation of an Ed25519 public key.
+    ///
+    /// # Arguments
+    ///
+    /// * `key_data` - The 32-byte Ed25519 public key
     pub view fn canonicalize_key(key_data: Bytes32) -> Bytes { return bytes(key_data) }
     view fn append(keys: Vec<Bytes>, key: Bytes32, i: u32) -> Vec<Bytes> {
         return push(keys, canonicalize_key(key))
     }
+    /// Canonicalizes a batch of Ed25519 public keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `keys_data` - A vector with 32-byte Ed25519 public keys.
     pub view fn batch_canonicalize_key(keys_data: Vec<Bytes32>) -> Vec<Bytes> {
         return fold(keys_data, empty_vec::<Bytes>(), append)
     }

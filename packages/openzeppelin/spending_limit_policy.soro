@@ -1,30 +1,70 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    struct SpendingLimitAccountParams { spending_limit: i128, period_ledgers: u32 }
-    struct SpendingEntry { amount: i128, ledger_sequence: u32 }
-    struct SpendingLimitData {
-        spending_limit: i128, period_ledgers: u32,
-        spending_history: Vec<SpendingEntry>, cached_total_spent: i128
+    /// Error codes for spending limit policy operations.
+    errors SpendingLimitError {
+        /// The smart account does not have a spending limit policy installed.
+        SmartAccountNotInstalled = 3220,
+        /// The spending limit has been exceeded.
+        SpendingLimitExceeded = 3221,
+        /// The spending limit or period is invalid.
+        InvalidLimitOrPeriod = 3222,
+        /// The transaction is not allowed by this policy.
+        NotAllowed = 3223,
+        /// The spending history has reached maximum capacity.
+        HistoryCapacityExceeded = 3224,
+        /// The context rule for the smart account has been already installed.
+        AlreadyInstalled = 3225,
+        /// The transfer amount is negative.
+        LessThanZero = 3226,
+        /// Only the `CallContract` context rule type is allowed.
+        OnlyCallContractAllowed = 3227
     }
-    struct Installation { context_rule_id: u32, spending_limit: i128, period_ledgers: u32 }
-    struct Change { context_rule_id: u32, spending_limit: i128 }
+    /// Event emitted when the spending limit value is changed.
+    event SpendingLimitChanged('spending_limit_changed') { topic smart_account: Address, context_rule_id: u32, spending_limit: i128 }
+    /// Event emitted when a spending limit policy is enforced.
+    event SpendingLimitEnforced('spending_limit_enforced') { topic smart_account: Address, context: Context, context_rule_id: u32, amount: i128, total_spent_in_period: i128 }
+    /// Event emitted when a spending limit policy is installed.
+    event SpendingLimitInstalled('spending_limit_installed') { topic smart_account: Address, context_rule_id: u32, spending_limit: i128, period_ledgers: u32 }
+    /// Event emitted when a spending limit policy is uninstalled.
+    event SpendingLimitUninstalled('spending_limit_uninstalled') { topic smart_account: Address, context_rule_id: u32 }
+    /// Installation parameters for the spending limit policy.
+    struct SpendingLimitAccountParams {
+        /// The maximum amount that can be spent within the specified period (in
+        /// stroops).
+        spending_limit: i128,
+        /// The period in ledgers over which the spending limit applies.
+        period_ledgers: u32
+    }
+    /// Individual spending entry for tracking purposes.
+    struct SpendingEntry {
+        /// The amount spent in this transaction.
+        amount: i128,
+        /// The ledger sequence when this transaction occurred.
+        ledger_sequence: u32
+    }
+    /// Internal storage structure for spending limit tracking.
+    struct SpendingLimitData {
+        /// The spending limit for the period.
+        spending_limit: i128,
+        /// The period in ledgers over which the spending limit applies.
+        period_ledgers: u32,
+        /// History of spending transactions with their ledger sequences.
+        spending_history: Vec<SpendingEntry>,
+        /// Cached total of all amounts in spending_history.
+        cached_total_spent: i128
+    }
     struct Removal { context_rule_id: u32 }
-    struct Enforcement { context: Context, context_rule_id: u32, amount: i128, total_spent_in_period: i128 }
     struct Window { cutoff: u32, first: u32, total: i128 }
-    error SmartAccountNotInstalled = 3220
-    error SpendingLimitExceeded = 3221
-    error InvalidLimitOrPeriod = 3222
-    error NotAllowed = 3223
-    error HistoryCapacityExceeded = 3224
-    error AlreadyInstalled = 3225
-    error LessThanZero = 3226
-    error OnlyCallContractAllowed = 3227
     persistent limits[Address, u32]: SpendingLimitData key 'AccountContext'
+    /// Get the current spending limit data for a smart account
     pub fn get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
         let data = require limits[smart_account, context_rule_id] else SmartAccountNotInstalled
         extend limits[smart_account, context_rule_id](threshold: 501120, to: 518400)
         return data
     }
+    /// Install the spending limit policy for a smart account.
+    ///
+    /// Stores the spending limit configuration for the given context rule.
     pub fn install(install_params: SpendingLimitAccountParams, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         let allowed = match context_rule.context_type {
@@ -36,14 +76,15 @@
         check limit > 0i128 && period > 0 else InvalidLimitOrPeriod
         check !present(limits[smart_account, context_rule.id]) else AlreadyInstalled
         write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: limit, period_ledgers: period, spending_history: empty_vec::<SpendingEntry>(), cached_total_spent: 0i128)
-        emit(topics: ['spending_limit_installed', smart_account], data: Installation(context_rule_id: context_rule.id, spending_limit: limit, period_ledgers: period))
+        emit SpendingLimitInstalled(smart_account, context_rule.id, limit, period)
     }
+    /// Set a new spending limit for a smart account
     pub fn set_spending_limit(spending_limit: i128, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check spending_limit > 0i128 else InvalidLimitOrPeriod
         let old = get_spending_limit_data(context_rule.id, smart_account)
         write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: spending_limit, period_ledgers: old.period_ledgers, spending_history: old.spending_history, cached_total_spent: old.cached_total_spent)
-        emit(topics: ['spending_limit_changed', smart_account], data: Change(context_rule_id: context_rule.id, spending_limit: spending_limit))
+        emit SpendingLimitChanged(smart_account, context_rule.id, spending_limit)
     }
     view fn amount_of(ctx: ContractContext) -> i128 {
         check ctx.fn_name == 'transfer' && len(ctx.args) > 2 else NotAllowed
@@ -74,7 +115,7 @@
         let kept = if w.first == 0 { history } else { slice(history, w.first, len(history)) }
         let next = push(kept, SpendingEntry(amount: amount, ledger_sequence: now))
         write limits[account, id] = SpendingLimitData(spending_limit: data.spending_limit, period_ledgers: data.period_ledgers, spending_history: next, cached_total_spent: total)
-        emit(topics: ['spending_limit_enforced', account], data: Enforcement(context: context, context_rule_id: id, amount: amount, total_spent_in_period: total))
+        emit SpendingLimitEnforced(account, context, id, amount, total)
     }
     view fn expire_prefix(history: Vec<SpendingEntry>, start: Window) -> Window {
         let first = expire(start, get(history, 0), 0)

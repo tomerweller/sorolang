@@ -1,39 +1,69 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
-    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
-    struct SupplyCountUpdated { supply: i128 }
-    struct SupplyLimitSet { limit: i128 }
-    error InvalidAmount = 390
-    error MathOverflow = 391
-    error MathUnderflow = 392
-    error SupplyLimitExceeded = 394
-    error PresetAlreadyCompleted = 395
-    error ComplianceNotSet = 398
+    use "openzeppelin/compliance_module"
+    /// Emitted when the preset phase for a token is finalized.
+    event PresetCompleted('preset_completed') { topic token: Address }
+    /// Emitted when the per-token supply cap is configured.
+    event SupplyLimitSet('supply_limit_set') { topic token: Address, limit: i128 }
+    /// Emitted whenever the tracked supply counter for a token changes.
+    event SupplyCountUpdated('supply_count_updated') { topic token: Address, supply: i128 }
     persistent controllers[Address]: Address key 'Compliance'
     persistent limits[Address]: i128 key 'SupplyLimit'
     persistent counts[Address]: i128 key 'SupplyCount'
     persistent finalized[Address]: Unit key 'PresetCompleted'
     pub view fn name() -> String { return "SupplyLimitModule" }
-    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
+    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
         write controllers[token] = compliance
     }
+    /// Returns the dispatcher address authorized to drive hooks for `token`.
+    ///
+    /// State-mutating modules should call this and `require_auth()` on the
+    /// result at the top of each `on_*` hook — see the trait-level
+    /// `# Security Note` for the recommended pattern and an example.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose authorized dispatcher is being queried.
+    ///
+    /// # Errors
+    ///
+    /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
+    /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
+    /// Returns the configured supply cap for `token`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token address.
     pub fn get_supply_limit(token: Address) -> i128 {
         if present(limits[token]) { extend limits[token](threshold: 501120, to: 518400) }
         return read_or(limits[token], 0i128)
     }
+    /// Returns the running supply counter tracked by this module for `token`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token address.
     pub fn get_supply_count(token: Address) -> i128 {
         if present(counts[token]) { extend counts[token](threshold: 501120, to: 518400) }
         return read_or(counts[token], 0i128)
     }
+    /// Returns `true` when the preset phase for `token` has been finalized.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token address.
     pub fn is_preset_completed(token: Address) -> bool {
         let done = present(finalized[token])
         if done { extend finalized[token](threshold: 501120, to: 518400) }
@@ -43,11 +73,11 @@
         authorize(operator)
         check limit >= 0i128 else InvalidAmount
         write limits[token] = limit
-        emit(topics: ['supply_limit_set', token], data: SupplyLimitSet(limit: limit))
+        emit SupplyLimitSet(token, limit)
     }
     fn update(token: Address, supply: i128) {
         write counts[token] = supply
-        emit(topics: ['supply_count_updated', token], data: SupplyCountUpdated(supply: supply))
+        emit SupplyCountUpdated(token, supply)
     }
     pub fn preset_supply_count(token: Address, supply: i128, operator: Address) {
         authorize(operator)
@@ -58,10 +88,10 @@
     pub fn mark_preset_completed(token: Address, operator: Address) {
         authorize(operator)
         write finalized[token] = unit
-        emit(topics: ['preset_completed', token])
+        emit PresetCompleted(token)
     }
     // Transfers conserve supply. Only the configured controller can change it.
-    pub fn on_transfer(_from: AccountSnapshot, _to: AccountSnapshot, _amount: i128, _kind: TransferKind, _token: Address) {}
+    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {}
     pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
         auth get_compliance_address(token)
         check amount >= 0i128 else InvalidAmount

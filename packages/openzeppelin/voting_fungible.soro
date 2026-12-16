@@ -5,7 +5,6 @@ contract VotingFungible {
 
     init(owner: Address, name: String, symbol: String) {
         token.init()
-        votes.init()
         token.set_metadata(7, name, symbol)
         owner_role.init(owner)
     }

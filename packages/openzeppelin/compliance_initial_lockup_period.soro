@@ -1,43 +1,83 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
-    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
+    use "openzeppelin/compliance_module"
+    /// Emitted when the preset phase for a token is finalized.
+    event PresetCompleted('preset_completed') { topic token: Address }
+    /// Emitted when the lockup period for a token is configured.
+    event LockupPeriodSet('lockup_period_set') { topic token: Address, period: u32 }
+    /// Emitted when a wallet's locks are pre-seeded during the migration preset
+    /// phase.
+    event LockupStatePreset('lockup_state_preset') { topic token: Address, topic wallet: Address, total_locked: i128 }
+    /// A single mint-created lock: `amount` tokens that release once the
+    /// ledger sequence reaches `release_ledger`.
     struct LockedTokens { amount: i128, release_ledger: u32 }
+    /// The lock entries tracked for one `(token, wallet)` pair, together with
+    /// their running aggregate. `total_locked` always equals the sum of the
+    /// `locks` amounts, including entries whose release time has already
+    /// passed: expired entries are consumed lazily by transfers and burns and
+    /// pruned by subsequent mints, not by the passage of time.
     struct LockedDetails { total_locked: i128, locks: Vec<LockedTokens> }
     struct Debit { needed: i128, forced: bool, kept: Vec<LockedTokens>, moved: Vec<LockedTokens> }
-    struct LockupPeriodSet { period: u32 }
-    struct LockupStatePreset { total_locked: i128 }
-    error LockBoundExceeded = 389
-    error InvalidAmount = 390
-    error MathOverflow = 391
-    error PresetAlreadyCompleted = 395
-    error ComplianceNotSet = 398
-    error InsufficientUnlockedBalance = 399
     persistent controllers[Address]: Address key 'Compliance'
     persistent periods[Address]: u32 key 'LockupPeriod'
     persistent schedules[Address, Address]: LockedDetails key 'LockedDetails'
     persistent finalized[Address]: Unit key 'PresetCompleted'
     pub view fn name() -> String { return "InitialLockupPeriodModule" }
-    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
+    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
         write controllers[token] = compliance
     }
+    /// Returns the dispatcher address authorized to drive hooks for `token`.
+    ///
+    /// State-mutating modules should call this and `require_auth()` on the
+    /// result at the top of each `on_*` hook — see the trait-level
+    /// `# Security Note` for the recommended pattern and an example.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose authorized dispatcher is being queried.
+    ///
+    /// # Errors
+    ///
+    /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
+    /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
+    /// Returns the configured lockup period for `token`, in ledgers.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token address.
     pub fn get_lockup_period(token: Address) -> u32 {
         if present(periods[token]) { extend periods[token](threshold: 501120, to: 518400) }
         return read_or(periods[token], 0)
     }
     view fn empty_details() -> LockedDetails { return LockedDetails(total_locked: 0i128, locks: empty_vec::<LockedTokens>()) }
+    /// Returns the lock entries and their aggregate tracked for `wallet`
+    /// under `token`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token address.
+    /// * `wallet` - The wallet address.
     pub fn get_locked_details(token: Address, wallet: Address) -> LockedDetails {
         if present(schedules[token, wallet]) { extend schedules[token, wallet](threshold: 501120, to: 518400) }
         return read_or(schedules[token, wallet], empty_details())
     }
+    /// Returns `true` when the preset phase for `token` has been finalized.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token address.
     pub fn is_preset_completed(token: Address) -> bool {
         let done = present(finalized[token])
         if done { extend finalized[token](threshold: 501120, to: 518400) }
@@ -46,7 +86,7 @@
     pub fn set_lockup_period(token: Address, period: u32, operator: Address) {
         authorize(operator)
         write periods[token] = period
-        emit(topics: ['lockup_period_set', token], data: LockupPeriodSet(period: period))
+        emit LockupPeriodSet(token, period)
     }
     view fn sum(total: i128, lock: LockedTokens, i: u32) -> i128 {
         check lock.amount >= 0i128 else InvalidAmount
@@ -59,12 +99,12 @@
         check len(locks) <= 512 else LockBoundExceeded
         let total = fold(locks, 0i128, sum)
         write schedules[token, wallet] = LockedDetails(total_locked: total, locks: locks)
-        emit(topics: ['lockup_state_preset', token, wallet], data: LockupStatePreset(total_locked: total))
+        emit LockupStatePreset(token, wallet, total)
     }
     pub fn mark_preset_completed(token: Address, operator: Address) {
         authorize(operator)
         write finalized[token] = unit
-        emit(topics: ['preset_completed', token])
+        emit PresetCompleted(token)
     }
     view fn append(details: LockedDetails, lock: LockedTokens, i: u32) -> LockedDetails {
         return LockedDetails(total_locked: sum(details.total_locked, lock, i), locks: push(details.locks, lock))
@@ -75,6 +115,22 @@
     view fn expired(total: i128, lock: LockedTokens, i: u32) -> i128 {
         return if lock.release_ledger <= ledger_sequence { sum(total, lock, i) } else { total }
     }
+    /// Returns the amount still locked for `wallet` under `token`: the
+    /// aggregate of lock entries whose release time has not yet passed.
+    ///
+    /// This module tracks locks, not balances. Subtract this from the wallet's
+    /// token balance for the spendable amount: `unlocked = balance -
+    /// locked_amount`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token address.
+    /// * `wallet` - The wallet address.
+    ///
+    /// # Errors
+    ///
+    /// * refer to [`storage::get_locked_amount`] errors.
     pub fn get_locked_amount(token: Address, wallet: Address) -> i128 {
         let details = get_locked_details(token, wallet)
         return details.total_locked - fold(details.locks, 0i128, expired)

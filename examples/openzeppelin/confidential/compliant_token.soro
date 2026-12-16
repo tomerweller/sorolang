@@ -3,6 +3,20 @@
 contract CompliantToken {
     use "openzeppelin/compliant_token"
     use "openzeppelin/access_control"
+    /// Binds the token to its underlying asset and registries, sets the
+    /// access-control admin, and writes the initial compliance configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `admin` - The access-control admin, which grants the `freezer`,
+    /// `config_manager`, and `clawback` roles.
+    /// * `underlying_asset` - The SEP-41 token backing confidential balances.
+    /// * `verifier` - The confidential verifier registry.
+    /// * `auditor` - The confidential auditor registry.
+    /// * `compliance` - The initial configuration. With `sac_passthrough` set,
+    /// every gated operation calls `authorized` on `underlying_asset`, which
+    /// traps unless it is a Stellar Asset Contract.
     init(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig) {
         set_underlying_asset(underlying_asset)
         set_verifier(verifier)
@@ -12,7 +26,7 @@ contract CompliantToken {
         configure(compliance)
     }
     fn authorize(operator: Address, role: Symbol) {
-        check is_some(has_role(operator, role)) else UnauthorizedRole
+        check is_some(has_role(operator, role)) else AccessControlError.Unauthorized
         auth operator
     }
 }

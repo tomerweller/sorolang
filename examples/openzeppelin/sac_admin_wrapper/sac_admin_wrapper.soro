@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/sac-admin-wrapper
 contract SacAdminWrapper {
+    use "openzeppelin/fungible_errors"
     use "stellar/sac_admin"
     use "openzeppelin/access_control"
-    error SACNotSet = 109
     instance asset: Address key ['Sac']
     init(default_admin: Address, manager: Address, sac: Address) {
         roles.init(default_admin, vec(manager), vec('manager'), empty_vec::<Address>())
         write asset = sac
     }
     fn manager_auth(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
-    pub fn set_admin(new_admin: Address, _operator: Address) {
+    pub fn set_admin(new_admin: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)

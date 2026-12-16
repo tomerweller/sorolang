@@ -1,17 +1,40 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
     struct WebAuthnSigData { signature: Bytes64, authenticator_data: Bytes, client_data: Bytes }
-    error SignaturePayloadInvalid = 3110
-    error ClientDataTooLong = 3111
-    error JsonParseError = 3112
-    error TypeFieldInvalid = 3113
-    error ChallengeInvalid = 3114
-    error AuthDataFormatInvalid = 3115
-    error PresentBitNotSet = 3116
-    error VerifiedBitNotSet = 3117
-    error BackupEligibilityAndStateNotSet = 3118
-    error KeyDataInvalid = 3119
+    /// Error types for WebAuthn verification operations.
+    errors WebAuthnError {
+        /// The signature payload is invalid or has incorrect format.
+        SignaturePayloadInvalid = 3110,
+        /// The client data exceeds the maximum allowed length.
+        ClientDataTooLong = 3111,
+        /// Failed to parse JSON from client data.
+        JsonParseError = 3112,
+        /// The type field in client data is not "webauthn.get".
+        TypeFieldInvalid = 3113,
+        /// The challenge in client data does not match expected value.
+        ChallengeInvalid = 3114,
+        /// The authenticator data format is invalid or too short.
+        AuthDataFormatInvalid = 3115,
+        /// The User Present (UP) bit is not set in authenticator flags.
+        PresentBitNotSet = 3116,
+        /// The User Verified (UV) bit is not set in authenticator flags.
+        VerifiedBitNotSet = 3117,
+        /// Invalid relationship between Backup Eligibility and State bits.
+        BackupEligibilityAndStateNotSet = 3118,
+        /// The provided key data does not contain a valid 65-byte public key.
+        KeyDataInvalid = 3119
+    }
 
+    /// Returns the canonical byte representation of a WebAuthn public key.
+    ///
+    /// The canonical identity is the 65-byte uncompressed secp256r1 public
+    /// key, stripping the variable-length credential ID suffix which is not
+    /// part of the cryptographic identity.
+    ///
+    /// # Arguments
+    ///
+    /// * `key_data` - Bytes containing the 65-byte public key followed by an
+    /// optional credential ID.
     pub view fn canonicalize_key(key_data: Bytes) -> Bytes {
         check len(key_data) >= 65 else KeyDataInvalid
         return slice(key_data, 0, 65)
@@ -19,6 +42,12 @@
     view fn append(keys: Vec<Bytes>, key: Bytes, i: u32) -> Vec<Bytes> {
         return push(keys, canonicalize_key(key))
     }
+    /// Canonicalizes a batch of WebAuthn keys.
+    ///
+    /// # Arguments
+    ///
+    /// * `keys_data` - A vector with bytes containing the 65-byte public key
+    /// followed by an optional credential ID.
     pub view fn batch_canonicalize_key(keys_data: Vec<Bytes>) -> Vec<Bytes> {
         return fold(keys_data, empty_vec::<Bytes>(), append)
     }

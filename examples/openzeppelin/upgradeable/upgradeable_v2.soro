@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/upgradeable/v2
 contract TokenV2 {
+    use "openzeppelin/fungible_mint"
+    use "openzeppelin/fungible_burn"
     module roles = "openzeppelin/access"(existing)
     policy roles { always: RoleOperations }
     export AccessControl from roles
@@ -14,7 +16,7 @@ contract TokenV2 {
     instance legacy: i128 key ['TotalSupply']
     instance version: u32 key ['SchemaVersion']
     pub fn mint(to: Address, amount: i128, caller: Address) {
-        check is_some(has_role(caller, 'minter')) else UnauthorizedRole
+        check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
         auth caller
         token.issue(to, amount)
     }
@@ -23,15 +25,22 @@ contract TokenV2 {
         token.increase_supply(require legacy else trap)
         delete legacy
     }
+    /// Moves the total supply from its v0.7.x `instance` entry to the
+    /// `persistent` entry read by the `TotalSupply` contract type. A schema
+    /// version prevents this from running twice.
+    ///
+    /// Tokens minted between the upgrade and this call stay accounted for,
+    /// but burns in that window panic, so upgrading and migrating in the same
+    /// transaction (see the "upgrader" example) is preferable.
     pub fn migrate(operator: Address) {
-        check is_some(has_role(operator, 'migrator')) else UnauthorizedRole
+        check is_some(has_role(operator, 'migrator')) else AccessControlError.Unauthorized
         auth operator
         check (read_or(version, 0)) < 2 else "already migrated"
         if present(legacy) { move_supply() }
         write version = 2
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
         host::upgrade(new_wasm_hash)
     }

@@ -1,5 +1,39 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    /// Error codes for the Identity Registry Storage system.
+    errors IRSError {
+        /// An identity already exists for the given account.
+        IdentityOverwrite = 320,
+        /// No identity found for the given account.
+        IdentityNotFound = 321,
+        /// Country data not found at the specified index.
+        CountryDataNotFound = 322,
+        /// Identity can't be with empty country data list.
+        EmptyCountryList = 323,
+        /// The maximum number of country entries has been reached.
+        MaxCountryEntriesReached = 324,
+        /// Account has been recovered and cannot be used.
+        AccountRecovered = 325,
+        /// Metadata has too many entries (exceeds MAX_METADATA_ENTRIES).
+        MetadataTooManyEntries = 326,
+        /// Metadata string value is too long (exceeds MAX_METADATA_STRING_LEN).
+        MetadataStringTooLong = 327,
+        /// The account still holds a balance in a linked token, or it got its
+        /// identity from a recovery and the old account still holds one.
+        AccountHasBalance = 328,
+        /// The parallel arrays of a batch call have different lengths.
+        BatchSizeMismatch = 329
+    }
+    /// Event emitted when an identity is stored for an account.
+    event IdentityStored('identity_stored') { topic account: Address, topic identity: Address }
+    /// Event emitted for country data operations.
+    event CountryDataAdded('country_data_added') { topic account: Address, country_data: Val }
+    /// Event emitted when an identity is removed from an account.
+    event IdentityUnstored('identity_unstored') { topic account: Address, topic identity: Address }
+    /// Event emitted when an identity is recovered for a new account.
+    event IdentityRecovered('identity_recovered') { topic old_account: Address, topic new_account: Address }
+    event CountryDataRemoved('country_data_removed') { topic account: Address, country_data: Val }
+    event CountryDataModified('country_data_modified') { topic account: Address, country_data: Val }
     use "stellar/token"
     enum IdentityType { Individual, Organization }
     union IndividualCountryRelation {
@@ -11,18 +45,7 @@
     union CountryRelation { Individual(IndividualCountryRelation), Organization(OrganizationCountryRelation) }
     struct CountryData { country: CountryRelation, metadata: Option<Map<Symbol,String>> }
     struct IdentityProfile { identity_type: IdentityType, countries: Vec<Val> }
-    struct CountryChange { country_data: Val }
     struct Batch { identities: Vec<Address>, profiles: Vec<Vec<Val>> }
-    error IdentityOverwrite = 320
-    error IdentityNotFound = 321
-    error CountryDataNotFound = 322
-    error EmptyCountryList = 323
-    error MaxCountryEntriesReached = 324
-    error AccountRecovered = 325
-    error MetadataTooManyEntries = 326
-    error MetadataStringTooLong = 327
-    error AccountHasBalance = 328
-    error BatchSizeMismatch = 329
     persistent owners[Address]: Address key 'Identity'
     persistent records[Address]: IdentityProfile key 'IdentityProfile'
     persistent targets[Address]: Address key 'RecoveredTo'
@@ -53,9 +76,22 @@
         if present(targets[old]) { extend targets[old](threshold: 501120, to: 518400) }
         return optional(targets[old])
     }
+    /// Retrieves all country data entries for a given account.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The Soroban environment.
+    /// * `account` - The account address to query.
     pub fn get_country_data_entries(account: Address) -> Vec<Val> {
         return if present(records[account]) { profile_for(account).countries } else { empty_vec::<Val>() }
     }
+    /// Retrieves a specific country data entry by its index.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The Soroban environment.
+    /// * `account` - The account address to query.
+    /// * `index` - The index of the country data to retrieve.
     pub fn get_country_data(account: Address, index: u32) -> Val {
         let entries = profile_for(account).countries
         check index < len(entries) else CountryDataNotFound
@@ -90,11 +126,11 @@
         return !is_some(metadata) || validate_map(unwrap(metadata))
     }
     fn added(account: Address, raw: Val, i: u32) -> Address {
-        emit(topics: ['country_data_added', account], data: CountryChange(country_data: raw))
+        emit CountryDataAdded(account, raw)
         return account
     }
     fn removed(account: Address, raw: Val, i: u32) -> Address {
-        emit(topics: ['country_data_removed', account], data: CountryChange(country_data: raw))
+        emit CountryDataRemoved(account, raw)
         return account
     }
     fn insert(account: Address, identity: Address, entries: Vec<Val>) {
@@ -104,7 +140,7 @@
         _ = fold(entries, true, validate)
         check !present(owners[account]) else IdentityOverwrite
         write owners[account] = identity
-        emit(topics: ['identity_stored', account, identity])
+        emit IdentityStored(account, identity)
         write records[account] = IdentityProfile(identity_type: IdentityType.Individual, countries: entries)
         _ = fold(entries, account, added)
     }
@@ -136,7 +172,7 @@
         _ = fold(linked_tokens(), account, check_balance)
         if present(sources[account]) { clear_source(account) }
         delete owners[account]
-        emit(topics: ['identity_unstored', account, id])
+        emit IdentityUnstored(account, id)
         let old = require records[account] else trap
         delete records[account]
         _ = fold(old.countries, account, removed)
@@ -155,7 +191,7 @@
         delete records[old_account]
         write targets[old_account] = new_account
         write sources[new_account] = old_account
-        emit(topics: ['identity_recovered', old_account, new_account])
+        emit IdentityRecovered(old_account, new_account)
     }
     view fn append(entries: Vec<Val>, raw: Val, i: u32) -> Vec<Val> { return push(entries, raw) }
     pub fn add_country_data_entries(account: Address, profiles: Vec<Val>, operator: Address) {
@@ -173,7 +209,7 @@
         let old = profile_for(account)
         check index < len(old.countries) else CountryDataNotFound
         write records[account] = IdentityProfile(identity_type: old.identity_type, countries: vec_set(old.countries, index, profile))
-        emit(topics: ['country_data_modified', account], data: CountryChange(country_data: profile))
+        emit CountryDataModified(account, profile)
     }
     pub fn delete_country_data(account: Address, index: u32, operator: Address) {
         authorize(operator)

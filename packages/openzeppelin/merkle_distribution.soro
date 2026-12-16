@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0. License: examples/openzeppelin/LICENSE.
+    errors MerkleDistributorError {
+        /// The merkle root is not set.
+        RootNotSet = 1300,
+        /// The provided index was already claimed.
+        IndexAlreadyClaimed = 1301,
+        /// The proof is invalid.
+        InvalidProof = 1302
+    }
+    errors CryptoError {
+        /// The merkle proof length is out of bounds.
+        MerkleProofOutOfBounds = 1400,
+        /// The index of the leaf is out of bounds.
+        MerkleIndexOutOfBounds = 1401,
+        /// No data in hasher state.
+        HasherEmptyState = 1402,
+        /// The point is neither the canonical identity encoding nor a canonical
+        /// on-curve point.
+        InvalidPoint = 1403
+    }
+    /// Event emitted when the merkle root is set.
+    event SetRoot('set_root') { root: Bytes }
+    /// Event emitted when an index is claimed.
+    event SetClaimed('set_claimed') { index: u32 }

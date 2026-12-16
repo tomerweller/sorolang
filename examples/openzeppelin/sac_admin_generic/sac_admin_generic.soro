@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/sac-admin-generic
 contract SacAdminGeneric {
+    errors SACAdminGenericError {
+        Unauthorized = 1,
+        InvalidContext = 2,
+        MintingLimitExceeded = 3
+    }
+    use "openzeppelin/fungible_errors"
     module types = "openzeppelin/account_types"()
     struct Signature { public_key: Bytes32, signature: Bytes64 }
     struct Limit(i128, i128)
-    error Unauthorized = 1
-    error InvalidContext = 2
-    error MintingLimitExceeded = 3
-    error SACNotSet = 109
-    error SACAddressMismatch = 110
-    error SACMissingFnParam = 111
-    error SACInvalidFnParam = 112
     instance asset: Address key ['Sac']
     instance controller: Bytes32 key ['Chief']
     instance operators[Bytes32]: bool key 'Operator'
@@ -71,8 +70,11 @@ contract SacAdminGeneric {
             CreateContractHostFn(..) => fail InvalidContext, CreateContractWithCtorHostFn(..) => fail InvalidContext
         }
     }
-    pub fn __check_auth(payload: Bytes32, signature: Signature, auth_context: Vec<Context>) {
+    pub fn __check_auth(payload: Bytes32, signature: Signature, auth_context: Vec<Context>) -> Unit throws SACAdminGenericError
+        panics(FungibleTokenError.SACNotSet, FungibleTokenError.SACAddressMismatch,
+            FungibleTokenError.SACMissingFnParam, FungibleTokenError.SACInvalidFnParam) {
         verify_ed25519(signature.public_key, payload, signature.signature)
         _ = fold(auth_context, signature.public_key, verify_context)
+        return unit
     }
 }

@@ -7,7 +7,7 @@ contract FeeForwarder {
         roles.init(admin, vec(manager), vec('manager'), executors)
     }
     fn authorize(operator: Address, role: Symbol) {
-        check is_some(has_role(operator, role)) else UnauthorizedRole
+        check is_some(has_role(operator, role)) else AccessControlError.Unauthorized
         auth operator
     }
 }

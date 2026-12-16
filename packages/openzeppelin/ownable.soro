@@ -3,21 +3,35 @@
 // License: examples/openzeppelin/LICENSE.
 contract OzOwnable {
     struct PendingTransfer { address: Address, live_until_ledger: u32 }
-    struct OwnershipTransfer { old_owner: Address, new_owner: Address, live_until_ledger: u32 }
-    struct OwnershipTransferCompleted { new_owner: Address }
-    struct OwnershipRenounced { old_owner: Address }
     instance admin: Address key ['Owner']
     temporary pending: PendingTransfer key ['PendingOwner']
-    error OwnerNotSet = 2100
-    error TransferInProgress = 2101
-    error NoPendingTransfer = 2200
-    error InvalidOwnershipDeadline = 2201
-    error InvalidPendingAccount = 2202
-    error TransferExpired = 2203
+    errors OwnableError {
+        OwnerNotSet = 2100,
+        TransferInProgress = 2101,
+        OwnerAlreadySet = 2102
+    }
+    errors RoleTransferError {
+        NoPendingTransfer = 2200,
+        InvalidLiveUntilLedger = 2201,
+        InvalidPendingAccount = 2202,
+        TransferExpired = 2203
+    }
+    /// Event emitted when an ownership transfer is initiated.
+    event OwnershipTransfer('ownership_transfer') { old_owner: Address, new_owner: Address, live_until_ledger: u32 }
+    /// Event emitted when an ownership transfer is completed.
+    event OwnershipTransferCompleted('ownership_transfer_completed') { new_owner: Address }
+    /// Event emitted when ownership is renounced.
+    event OwnershipRenounced('ownership_renounced') { old_owner: Address }
 
     init(owner: Address) {
         write admin = owner
     }
+    /// Returns `Some(Address)` if ownership is set, or `None` if ownership has
+    /// been renounced.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub view fn get_owner() -> Option<Address> { return optional(admin) }
     fn authorize() -> Address {
         let current = require admin else OwnerNotSet
@@ -33,29 +47,88 @@ contract OzOwnable {
         delete pending
     }
     fn nominate(new: Address, deadline: u32) {
-        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else InvalidOwnershipDeadline
+        check deadline <= max_live_until_ledger && deadline >= ledger_sequence else RoleTransferError.InvalidLiveUntilLedger
         let ttl = deadline - ledger_sequence
         write pending = PendingTransfer(address: new, live_until_ledger: deadline)
         extend pending(threshold: ttl, to: ttl)
     }
+    /// Initiates a 2-step ownership transfer to a new address.
+    ///
+    /// Requires authorization from the current owner. The new owner must later
+    /// call `accept_ownership()` to complete the transfer.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `new_owner` - The proposed new owner.
+    /// * `live_until_ledger` - Ledger number until which the new owner can
+    /// accept. A value of `0` cancels any pending transfer.
+    ///
+    /// # Errors
+    ///
+    /// * [`OwnableError::OwnerNotSet`] - If the owner is not set.
+    /// * [`crate::role_transfer::RoleTransferError::NoPendingTransfer`] - If
+    /// trying to cancel a transfer that doesn't exist.
+    /// * [`crate::role_transfer::RoleTransferError::InvalidLiveUntilLedger`] -
+    /// If the specified ledger is in the past.
+    /// * [`crate::role_transfer::RoleTransferError::InvalidPendingAccount`] -
+    /// If the specified pending account is not the same as the provided `new`
+    /// address.
+    ///
+    /// # Notes
+    ///
+    /// * Authorization for the current owner is required.
     pub fn transfer_ownership(new_owner: Address, live_until_ledger: u32) {
         let old = authorize()
         _ = if live_until_ledger == 0 { cancel(new_owner) } else { nominate(new_owner, live_until_ledger) }
-        emit(topics: ['ownership_transfer'], data: OwnershipTransfer(old_owner: old, new_owner: new_owner, live_until_ledger: live_until_ledger))
+        emit OwnershipTransfer(old, new_owner, live_until_ledger)
     }
+    /// Accepts a pending ownership transfer.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::role_transfer::RoleTransferError::NoPendingTransfer`] - If
+    /// there is no pending transfer to accept.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["ownership_transfer_completed"]`
+    /// * data - `[new_owner: Address]`
     pub fn accept_ownership() {
         let p = require pending else NoPendingTransfer
         check ledger_sequence <= p.live_until_ledger else TransferExpired
         auth p.address
         delete pending
         write admin = p.address
-        emit(topics: ['ownership_transfer_completed'], data: OwnershipTransferCompleted(new_owner: p.address))
+        emit OwnershipTransferCompleted(p.address)
     }
+    /// Renounces ownership of the contract.
+    ///
+    /// Permanently removes the owner, disabling all functions gated by
+    /// `#[only_owner]`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    ///
+    /// # Errors
+    ///
+    /// * [`OwnableError::TransferInProgress`] - If there is a pending ownership
+    /// transfer.
+    /// * [`OwnableError::OwnerNotSet`] - If the owner is not set.
+    ///
+    /// # Notes
+    ///
+    /// * Authorization for the current owner is required.
     pub fn renounce_ownership() {
         let old = authorize()
         check !present(pending) || ledger_sequence > (require pending else trap).live_until_ledger else TransferInProgress
         delete pending
         delete admin
-        emit(topics: ['ownership_renounced'], data: OwnershipRenounced(old_owner: old))
+        emit OwnershipRenounced(old)
     }
 }

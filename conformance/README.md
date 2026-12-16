@@ -42,8 +42,9 @@ same contract. Deep authorization counts three Soro modules together.
 The pending OpenZeppelin confidential verifier and Soro-only examples have
 no matched pair. Sizes include embedded specs; documentation and event
 metadata are not identical across all pairs. The size and source headlines
-exclude Stellar `auth` and OpenZeppelin `examples/rwa/identity-registry`:
-both Soro contracts expose additional functions. Replay checks exported
+exclude Stellar `auth`, which exposes additional functions. The OpenZeppelin
+identity registry comparison uses the manager-only SDK interface. The separate
+`IdentityRegistryExtended` example adds role management. Replay checks exported
 function names before adding test helpers. Equal names alone do not prove
 equivalent semantics. We retain calls to shared methods in the CPU comparison.
 
@@ -489,9 +490,9 @@ tests. The replay checks test names, including ignored tests, and fails on
 inventory drift. Use `--update` to regenerate after adding ports and review
 the diff. The Ed25519 verifier and three multisig policies replay tests from
 `packages/accounts` through WASM clients. Policy tests retain the original
-mock frame and allow mocked authorization in the nested WASM call. Five
-weighted-policy tests use a test-only export of `calculate_weight`; the
-size comparison uses the production ABI. The spending-history entry size
+mock frame and allow mocked authorization in the nested WASM call. Four
+weighted-policy tests call the test-only `calculate_weight` export. The
+overflow test fails earlier, in the public `install` method. The spending-history entry size
 test writes directly to storage, as upstream does. The fungible votes row
 also includes the governance package's votes tests, run against a separate
 deployment of `OzVotes` so internal methods stay private on the tokens.
@@ -512,12 +513,25 @@ library's muxed-transfer behavior, cap configuration and internal accessors.
 `tests/identity.rs` exercises the production token with the Soro identity
 and compliance contracts, including partial locks and key revocation.
 The WebAuthn row combines the example's verifier tests with the accounts
-package's validator tests. The latter export the private flag, type and
-challenge checks from a disposable build.
-Other package-level
-tests, standalone fuzz targets and doctests are outside these inventories.
-Passing the replay does not establish ABI or
-behavioral equivalence for untested inputs.
+package's validator tests. Eight package scenarios use only `verify`,
+`canonicalize_key` or `batch_canonicalize_key` and run on the production
+pair. Thirteen others call private flag, type or challenge validators.
+
+After replay, run `python3 conformance/oz_fixtures.py` to list the SDK
+source, setup, Soro profile and method surface for each of these package
+scenarios. The report distinguishes helper calls from calls to published
+methods under different initial conditions. An empty multisig account,
+direct storage writes, package-specific authorization, and an RWA host
+without its production constructor are not equivalent to deploying the
+published contracts. Signed probe callbacks and direct `__check_auth`
+calls are listed separately. Storage seeds, explicit cross-contract calls
+and ordered mock expectations identify additional setup needed for replay.
+Only rows marked `production` in this report run without a fixture in the
+paired inventory.
+
+Other package-level tests, standalone fuzz targets and doctests are outside
+these inventories. Passing the replay does not establish ABI or behavioral
+equivalence for untested inputs.
 
 The default compiler target is protocol 30. Use `soro build FILE.soro --protocol 28`
 for the older SDK hosts used by OpenZeppelin v0.8.0, Privacy Pools and Groth16. The compiler
@@ -532,6 +546,34 @@ The build verifies the [pinned Stellar sources](upstream.py) and builds the list
 modules with the CLI optimizer and upstream lockfiles. The differential tests
 invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side
 without downloading reference contracts.
+
+### Supplemental governor token histories
+
+After the OpenZeppelin replay, run the strict comparisons separately:
+
+```sh
+python3 conformance/oz_checkpoints.py minted
+python3 conformance/oz_checkpoints.py sparse
+python3 conformance/oz_checkpoints.py boundaries
+```
+
+`minted` creates 1,025 checkpoints by minting on distinct ledgers. It
+queries both sides of the history, gaps and exact matches. `sparse`
+constructs the live storage footprint of a 32-step search at the test
+host's last ledger compatible with its maximum TTL. It seeds only the
+accessed keys, not billions of mints or an archive restoration. Both
+check account and supply histories, same-ledger replacement, expiration
+ledgers and rejection of current-ledger queries.
+
+`minted` measures 1,051 local operations, including 1,026 mints. Of the
+52 exploratory operations on constructed histories, `sparse` retains the
+10-operation update and lookup scenario. `boundaries` reproduces the
+other 42 operations: independent account and supply queries at 1,025,
+4,095, 518,400, 6,311,999 and 4,288,655,295 checkpoints. Each invocation
+of the paired runner selects one `local::` test in a disposable copy of
+the production suite. The script verifies the exact ordered operation
+inventory for that label, including deployment. These diagnostics do
+not enter the benchmark summaries.
 
 ## What the vectors compare
 

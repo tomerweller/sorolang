@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    use "openzeppelin/fungible_mint"
     module owner_role = "./ownable"()
     policy owner_role { always: only_owner, transfer_ownership, accept_ownership, renounce_ownership }
     export get_owner, transfer_ownership, accept_ownership, renounce_ownership from owner_role
@@ -14,16 +15,157 @@
         always: get_delegate, get_voting_units, num_checkpoints, get_checkpoint, get_votes, get_total_supply,
             get_votes_at_checkpoint, get_total_supply_at_checkpoint, delegate, transfer_voting_units
     }
-    export get_delegate, get_votes, get_total_supply, get_votes_at_checkpoint, get_total_supply_at_checkpoint, delegate from votes
+    /// Returns the current delegate for an account.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address to query the delegate for.
+    ///
+    /// # Returns
+    ///
+    /// * `Some(Address)` - The delegate address (may be the account itself if
+    /// self-delegated).
+    /// * `None` - If the account has never delegated. An account whose delegate
+    /// is `None` has **no active voting power**; it must call
+    /// [`Votes::delegate`] (even to itself) before its votes are counted.
+    export get_delegate from votes
+    /// Returns the current voting power (delegated votes) of an account.
+    ///
+    /// Returns `0` if the account has no delegated voting power or does not
+    /// exist in the contract.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address to query voting power for.
+    export get_votes from votes
+    /// Returns the current total supply of voting units.
+    ///
+    /// This tracks all voting units in circulation (regardless of delegation
+    /// status), not just delegated votes.
+    ///
+    /// Returns `0` if no voting units exist.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    export get_total_supply from votes
+    /// Returns the voting power (delegated votes) of an account at a specific
+    /// past ledger sequence number.
+    ///
+    /// Returns `0` if the account had no delegated voting power at the given
+    /// ledger or does not exist in the contract.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address to query voting power for.
+    /// * `ledger` - The ledger sequence number to query (must be in the past).
+    ///
+    /// # Errors
+    ///
+    /// * [`VotesError::FutureLookup`] - If `ledger` >= current ledger sequence
+    /// number.
+    export get_votes_at_checkpoint from votes
+    /// Returns the total supply of voting units at a specific past ledger
+    /// sequence number.
+    ///
+    /// This tracks all voting units in circulation (regardless of delegation
+    /// status), not just delegated votes.
+    ///
+    /// Returns `0` if there were no voting units at the given ledger.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `ledger` - The ledger sequence number to query (must be in the past).
+    ///
+    /// # Errors
+    ///
+    /// * [`VotesError::FutureLookup`] - If `ledger` >= current ledger sequence
+    /// number.
+    export get_total_supply_at_checkpoint from votes
+    /// Delegates voting power from `account` to `delegatee`.
+    ///
+    /// To reclaim voting power (i.e. "undelegate"), call this with
+    /// `delegatee` set to `account` (self-delegation). There is no
+    /// separate undelegate operation.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The account delegating its voting power.
+    /// * `delegatee` - The account receiving the delegated voting power.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["delegate_changed", delegator: Address]`
+    /// * data - `[from_delegate: Option<Address>, to_delegate: Address]`
+    /// (`from_delegate` is left out of the data when it is `None`)
+    ///
+    /// * topics - `["delegate_votes_changed", delegate: Address]`
+    /// * data - `[previous_votes: u128, new_votes: u128]`
+    ///
+    /// # Notes
+    ///
+    /// Authorization for `account` is required.
+    export delegate from votes
     pub fn mint(to: Address, amount: i128) {
         owner_role.only_owner()
         token.issue_untracked(to, amount)
         votes.transfer_voting_units(none::<Address>(), some(to), as_u128(amount))
     }
+    /// Transfers `amount` of tokens from `from` to `to`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `from` - The address holding the tokens.
+    /// * `to` - The address receiving the transferred tokens.
+    /// * `amount` - The amount of tokens to be transferred.
+    ///
+    /// # Errors
+    ///
+    /// * [`FungibleTokenError::InsufficientBalance`] - When attempting to
+    /// transfer more tokens than `from` current balance.
+    /// * [`FungibleTokenError::LessThanZero`] - When `amount < 0`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `amount: i128` (when `to` has no muxed ID)
+    /// * data - `{to_muxed_id: Option<u64>, amount: i128}` (when `to` has a
+    /// muxed ID)
     pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
         token.transfer(from, to, amount)
         votes.transfer_voting_units(some(from), some(address(to)), as_u128(amount))
     }
+    /// Transfers `amount` of tokens from `from` to `to` using the
+    /// allowance mechanism. `amount` is then deducted from `spender`
+    /// allowance.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `spender` - The address authorizing the transfer, and having its
+    /// allowance consumed during the transfer.
+    /// * `from` - The address holding the tokens which will be transferred.
+    /// * `to` - The address receiving the transferred tokens.
+    /// * `amount` - The amount of tokens to be transferred.
+    ///
+    /// # Errors
+    ///
+    /// * [`FungibleTokenError::InsufficientBalance`] - When attempting to
+    /// transfer more tokens than `from` current balance.
+    /// * [`FungibleTokenError::LessThanZero`] - When `amount < 0`.
+    /// * [`FungibleTokenError::InsufficientAllowance`] - When attempting to
+    /// transfer more tokens than `spender` current allowance.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `[amount: i128]`
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         token.transfer_from(spender, from, to, amount)
         votes.transfer_voting_units(some(from), some(to), as_u128(amount))

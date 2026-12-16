@@ -2,12 +2,28 @@
 // OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/rwa/utils/token_binder.
 // License: examples/openzeppelin/LICENSE. Callers authorize the manager.
 contract OzTokenBinder {
-    error TokenNotFound = 330
-    error TokenAlreadyBound = 331
-    error MaxTokensReached = 332
-    error BindBatchDuplicates = 334
+    /// Error codes for the Token Binder system.
+    errors TokenBinderError {
+        /// The specified token was not found in the bound tokens list.
+        TokenNotFound = 330,
+        /// Attempted to bind a token that is already bound.
+        TokenAlreadyBound = 331,
+        /// Total token capacity (MAX_TOKENS) has been reached.
+        MaxTokensReached = 332,
+        /// The batch contains duplicates.
+        BindBatchDuplicates = 334
+    }
+    /// Event emitted when a token is bound to the contract.
+    event TokenBound('token_bound') { topic token: Address }
+    /// Event emitted when a token is unbound from the contract.
+    event TokenUnbound('token_unbound') { topic token: Address }
     persistent bound: Vec<Address> key ['Tokens']
     init() {}
+    /// Returns all currently bound token addresses.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - The Soroban environment
     pub fn linked_tokens() -> Vec<Address> {
         if present(bound) { extend bound(threshold: 501120, to: 518400) }
         return read_or(bound, empty_vec::<Address>())
@@ -17,7 +33,7 @@ contract OzTokenBinder {
         check !contains(old, token) else TokenAlreadyBound
         check len(old) < 75 else MaxTokensReached
         write bound = push(old, token)
-        emit(topics: ['token_bound', token])
+        emit TokenBound(token)
     }
     view fn unique(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
         check !contains(seen, token) else BindBatchDuplicates
@@ -25,12 +41,12 @@ contract OzTokenBinder {
     }
     fn bind(old: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
         check !contains(old, token) else TokenAlreadyBound
-        emit(topics: ['token_bound', token])
+        emit TokenBound(token)
         return push(old, token)
     }
     fn first_batch(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
         let next = unique(seen, token, i)
-        emit(topics: ['token_bound', token])
+        emit TokenBound(token)
         return next
     }
     pub fn bind_tokens(tokens: Vec<Address>) {
@@ -46,6 +62,6 @@ contract OzTokenBinder {
         let last = len(old) - 1
         let swapped = if unwrap(index) == last { old } else { vec_set(old, unwrap(index), get(old, last)) }
         write bound = remove(swapped, last)
-        emit(topics: ['token_unbound', token])
+        emit TokenUnbound(token)
     }
 }

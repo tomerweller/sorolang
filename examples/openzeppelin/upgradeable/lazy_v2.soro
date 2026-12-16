@@ -4,6 +4,7 @@ contract Leaderboard {
     module roles = "openzeppelin/access"(existing)
     policy roles { always: RoleOperations }
     export AccessControl from roles
+    /// The new score type with an additional `level` field.
     struct Score { points: u32, level: u32 }
     persistent scores[Address]: Score key 'Score'
     persistent versions[Address]: u32 key 'ScoreVersion'
@@ -15,13 +16,16 @@ contract Leaderboard {
         set_score(user, points, 0)
         return Score(points: points, level: 0)
     }
+    /// Returns the score for `user`. If the entry was written by v1 (no
+    /// version marker), it is converted to v2 format and written back before
+    /// being returned — this happens exactly once per entry.
     pub fn get_score(user: Address) -> Score {
         // Only the points field exists before the first read after upgrade.
         let score = require scores[user] else trap
         return if (read_or(versions[user], 1)) == 1 { migrate(user, score.points) } else { score }
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
         host::upgrade(new_wasm_hash)
     }

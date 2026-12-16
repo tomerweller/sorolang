@@ -2,6 +2,7 @@
 // OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/rwa/compliance/modules.
 // License: examples/openzeppelin/LICENSE.
 contract OzCountries {
+    use "openzeppelin/compliance_module"
     union IndividualCountryRelation {
         Residence(u32), Citizenship(u32), SourceOfFunds(u32), TaxResidency(u32), Custom(Symbol, u32)
     }
@@ -12,31 +13,54 @@ contract OzCountries {
     // The registry exposes Vec<Val>. Only the country relation is used here.
     struct CountryData { country: CountryRelation, metadata: Val }
     interface CountryRegistry { fn get_country_data_entries(account: Address) -> Vec<CountryData> }
-    struct AccountSnapshot { address: Address, balance: i128, frozen: i128 }
-    union TransferKind { Standard, Delegated(Address), Forced, Recovery }
     struct Lookup { token: Address, restrict: bool, found: bool }
     struct CountryChange { country: u32 }
-    error CountryNotAllowed = 386
-    error CountryRestricted = 387
-    error IdentityRegistryNotSet = 396
-    error ComplianceNotSet = 398
     persistent controllers[Address]: Address key 'Compliance'
     persistent registries[Address]: Address key 'Registry'
     persistent allowed[Address, u32]: Unit key 'AllowedCountry'
     persistent restricted[Address, u32]: Unit key 'RestrictedCountry'
     init() {}
     pub fn set_controller(token: Address, compliance: Address) { write controllers[token] = compliance }
+    /// Returns the dispatcher address authorized to drive hooks for `token`.
+    ///
+    /// State-mutating modules should call this and `require_auth()` on the
+    /// result at the top of each `on_*` hook — see the trait-level
+    /// `# Security Note` for the recommended pattern and an example.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose authorized dispatcher is being queried.
+    ///
+    /// # Errors
+    ///
+    /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
+    /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
     pub fn set_registry(token: Address, irs: Address) { write registries[token] = irs }
+    /// Returns `true` if `country` is allowed for `token`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose allowlist is queried.
+    /// * `country` - The ISO 3166-1 numeric country code to check.
     pub fn is_country_allowed(token: Address, country: u32) -> bool {
         let found = present(allowed[token, country])
         if found { extend allowed[token, country](threshold: 501120, to: 518400) }
         return found
     }
+    /// Returns `true` if `country` is restricted for `token`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token` - The token whose restriction list is queried.
+    /// * `country` - The ISO 3166-1 numeric country code to check.
     pub fn is_country_restricted(token: Address, country: u32) -> bool {
         let found = present(restricted[token, country])
         if found { extend restricted[token, country](threshold: 501120, to: 518400) }

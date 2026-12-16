@@ -1,0 +1,38 @@
+protocol 28
+
+test "local::registry_role_administration" {
+    env::mock_auth()
+    let admin = env::address(1)
+    let manager = env::address(2)
+    let next = env::address(3)
+    let token = env::address(4)
+    assert env::init(admin, manager) == unit
+    assert get_admin() == admin
+    assert get_existing_roles() == env::vec('manager')
+    assert get_role_member_count('manager') == 1
+    assert get_role_member('manager', 0) == manager
+    assert has_role(manager, 'manager') == 0
+    assert env::fails(bind_token(token, next)) == env::error(AccessControlError.Unauthorized)
+    assert linked_tokens() == env::vec()
+    assert env::fails(grant_role(next, 'manager', manager)) == env::error(AccessControlError.Unauthorized)
+    assert grant_role(next, 'manager', admin) == unit
+    assert bind_token(token, next) == unit
+    assert linked_tokens() == env::vec(token)
+    assert revoke_role(manager, 'manager', admin) == unit
+    assert env::fails(unbind_token(token, manager)) == env::error(AccessControlError.Unauthorized)
+    assert unbind_token(token, next) == unit
+    assert renounce_role('manager', next) == unit
+    assert get_role_member_count('manager') == 0
+    assert set_role_admin('manager', 'supervisor') == unit
+    assert get_role_admin('manager') == 'supervisor'
+}
+
+test "local::registry_admin_transfer" {
+    env::mock_auth()
+    assert env::init(env::address(1), env::address(2)) == unit
+    assert transfer_admin_role(env::address(3), 1000) == unit
+    assert accept_admin_transfer() == unit
+    assert get_admin() == env::address(3)
+    assert renounce_admin() == unit
+    assert get_admin() == unit
+}

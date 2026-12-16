@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    use "openzeppelin/nft_interface"
     struct Metadata { base_uri: String, name: String, symbol: String }
     struct ApprovalData { approved: Address, live_until_ledger: u32 }
     struct OperatorData { operator: Address, live_until_ledger: u32 }
@@ -7,18 +8,6 @@
     struct MintRange { from_token_id: u32, to_token_id: u32 }
     use "./nft_uri"
     struct Search { first: u32, end: u32 }
-    error NonExistentToken = 200
-    error IncorrectOwner = 201
-    error InsufficientApproval = 202
-    error InvalidApprover = 203
-    error InvalidLiveUntilLedger = 204
-    error MathOverflow = 205
-    error TokenIDsAreDepleted = 206
-    error InvalidAmount = 207
-    error UnsetMetadata = 210
-    error BaseUriMaxLenExceeded = 211
-    error NameMaxLenExceeded = 213
-    error SymbolMaxLenExceeded = 214
     instance issuer: Address key ['Owner']
     instance metadata: Metadata key ['Metadata']
     instance next: u32 key ['TokenIdCounter']
@@ -184,10 +173,53 @@
         write burned[id] = true
         emit(topics: ['burn', from], data: TokenData(token_id: id))
     }
+    /// Destroys the token with `token_id` from `from`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The account whose token is destroyed.
+    /// * `token_id` - The identifier of the token to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::non_fungible::NonFungibleTokenError::NonExistentToken`] -
+    /// When attempting to burn a token that does not exist.
+    /// * [`crate::non_fungible::NonFungibleTokenError::IncorrectOwner`] - If
+    /// the current owner (before calling this function) is not `from`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[token_id: u32]`
     pub fn burn(from: Address, token_id: u32) {
         auth from
         destroy(from, token_id)
     }
+    /// Destroys the token with `token_id` from `from`, by using `spender`s
+    /// approval.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `spender` - The account that is allowed to burn the token on behalf of
+    /// the owner.
+    /// * `from` - The account whose token is destroyed.
+    /// * `token_id` - The identifier of the token to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::non_fungible::NonFungibleTokenError::NonExistentToken`] -
+    /// When attempting to burn a token that does not exist.
+    /// * [`crate::non_fungible::NonFungibleTokenError::IncorrectOwner`] - If
+    /// the current owner (before calling this function) is not `from`.
+    /// * [`crate::non_fungible::NonFungibleTokenError::InsufficientApproval`] -
+    /// If the spender does not have a valid approval.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[token_id: u32]`
     pub fn burn_from(spender: Address, from: Address, token_id: u32) {
         authorize(spender, from, token_id)
         destroy(from, token_id)

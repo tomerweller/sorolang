@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/compliance-country-restrict
 contract CountryRestrict {
+    /// Emitted when a country is added to the restriction list.
+    event CountryRestricted('country_restricted') { topic token: Address, country: u32 }
+    /// Emitted when a country is removed from the restriction list.
+    event CountryUnrestricted('country_unrestricted') { topic token: Address, country: u32 }
     use "openzeppelin/access_control"
     module countries = "openzeppelin/countries"()
     policy countries {
@@ -15,10 +19,10 @@ contract CountryRestrict {
     }
     pub view fn name() -> String { return "CountryRestrictModule" }
     fn authorize(operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
-    pub fn set_compliance_address(token: Address, compliance: Address, _operator: Address) {
+    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
@@ -44,11 +48,11 @@ contract CountryRestrict {
         authorize(operator)
         countries.unrestrict(token, countries)
     }
-    pub fn on_transfer(_from: AccountSnapshot, to: AccountSnapshot, _amount: i128, kind: TransferKind, token: Address) {
+    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         countries.transfer(token, to.address, kind, true)
     }
-    pub fn on_created(to: AccountSnapshot, _amount: i128, token: Address) {
+    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
         countries.receive(token, to.address, true)
     }
-    pub fn on_destroyed(_from: AccountSnapshot, _amount: i128, _token: Address) {}
+    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
 }

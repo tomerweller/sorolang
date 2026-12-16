@@ -1,17 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-pausable
 contract PausableToken {
+    use "openzeppelin/fungible_mint"
+    use "openzeppelin/fungible_burn"
     module token = "openzeppelin/fungible"()
     policy token {
         when !paused() else EnforcedPause: issue_shares, redeem_shares, move_authorized
         always: set_metadata, total_supply, balance, approve
         when !paused() else EnforcedPause: issue, issue_untracked, increase_supply, transfer, transfer_from, burn, burn_from, burn_untracked, burn_from_untracked
     }
+    ///
     export SEP41 from token
     export total_supply from token
-    error Unauthorized = 1
-    error EnforcedPause = 1000
-    error ExpectedPause = 1001
+    errors ExampleContractError { Unauthorized = 1 }
+    errors PausableError {
+        /// The operation failed because the contract is paused.
+        EnforcedPause = 1000,
+        /// The operation failed because the contract is not paused.
+        ExpectedPause = 1001
+    }
+    /// Event emitted when the contract is paused.
+    event Paused('paused') {}
+    /// Event emitted when the contract is unpaused.
+    event Unpaused('unpaused') {}
     instance admin: Address key 'OWNER'
     instance stopped: bool key ['Paused']
     init(name: String, symbol: String, owner: Address, initial_supply: i128) {

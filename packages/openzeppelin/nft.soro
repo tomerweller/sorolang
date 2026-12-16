@@ -2,23 +2,15 @@
 // OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/non_fungible.
 // License: examples/openzeppelin/LICENSE. The caller chooses the mint policy.
 contract OzNft {
+    use "openzeppelin/nft_interface"
+    /// Event emitted when a token is minted.
+    event Mint('mint') { topic to: Address, token_id: u32 }
     group NonFungibleToken { balance, owner_of, transfer, transfer_from, approve, approve_for_all, get_approved, is_approved_for_all, name, symbol, token_uri }
     struct Metadata { base_uri: String, name: String, symbol: String }
     struct ApprovalData { approved: Address, live_until_ledger: u32 }
     struct OperatorData { operator: Address, live_until_ledger: u32 }
     struct TokenData { token_id: u32 }
     use "./nft_uri"
-    error NonExistentToken = 200
-    error IncorrectOwner = 201
-    error InsufficientApproval = 202
-    error InvalidApprover = 203
-    error InvalidLiveUntilLedger = 204
-    error MathOverflow = 205
-    error TokenIDsAreDepleted = 206
-    error UnsetMetadata = 210
-    error BaseUriMaxLenExceeded = 211
-    error NameMaxLenExceeded = 213
-    error SymbolMaxLenExceeded = 214
     instance metadata: Metadata key ['Metadata']
     persistent owners[u32]: Address key 'Owner'
     persistent balances[Address]: u32 key 'Balance'
@@ -30,17 +22,55 @@ contract OzNft {
         check len(bytes(symbol)) <= 10 else SymbolMaxLenExceeded
         write metadata = Metadata(base_uri: uri, name: name, symbol: symbol)
     }
+    /// Returns the number of tokens owned by `account`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `account` - The address for which the balance is being queried.
     pub fn balance(account: Address) -> u32 {
         if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
         return read_or(balances[account], 0)
     }
+    /// Returns the owner of the token with `token_id`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token_id` - Token ID as a number.
+    ///
+    /// # Errors
+    ///
+    /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
+    /// exist.
     pub fn owner_of(token_id: u32) -> Address {
         let owner = require owners[token_id] else NonExistentToken
         extend owners[token_id](threshold: 501120, to: 518400)
         return owner
     }
+    /// Returns the token collection name.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
+    /// Returns the token collection symbol.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
+    /// Returns the Uniform Resource Identifier (URI) for the token with
+    /// `token_id`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token_id` - Token ID as a number.
+    ///
+    /// # Notes
+    ///
+    /// If the token does not exist, this function is expected to panic.
     pub fn token_uri(token_id: u32) -> String {
         let owner = owner_of(token_id)
         let prefix = bytes((require metadata else UnsetMetadata).base_uri)
@@ -49,10 +79,29 @@ contract OzNft {
     view fn active(entry: ApprovalData) -> Option<Address> {
         return if entry.live_until_ledger >= ledger_sequence { some(entry.approved) } else { none::<Address>() }
     }
+    /// Returns the account approved for the token with `token_id`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token_id` - Token ID as a number.
+    ///
+    /// # Errors
+    ///
+    /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
+    /// exist.
     pub fn get_approved(token_id: u32) -> Option<Address> {
         let owner = owner_of(token_id)
         return if present(approvals[token_id]) { active(require approvals[token_id] else trap) } else { none::<Address>() }
     }
+    /// Returns whether the `operator` is allowed to manage all the assets of
+    /// `owner`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `owner` - Account of the token's owner.
+    /// * `operator` - Account to be checked.
     pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
         return present(operators[owner, operator]) && (require operators[owner, operator] else trap) >= ledger_sequence
     }
@@ -66,6 +115,32 @@ contract OzNft {
         extend approvals[id](threshold: ttl, to: ttl)
     }
     fn clear(id: u32) { delete approvals[id] }
+    /// Gives permission to `approved` to transfer the token with `token_id` to
+    /// another account. The approval is cleared when the token is
+    /// transferred.
+    ///
+    /// Only a single account can be approved at a time for a `token_id`.
+    /// To remove an approval, the approver can approve their own address,
+    /// effectively removing the previous approved address. Alternatively,
+    /// setting the `live_until_ledger` to `0` will also revoke the approval.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `approver` - The address of the approver (should be `owner` or
+    /// `operator`).
+    /// * `approved` - The address receiving the approval.
+    /// * `token_id` - Token ID as a number.
+    /// * `live_until_ledger` - The ledger number at which the allowance
+    /// expires. If `live_until_ledger` is `0`, the approval is revoked.
+    ///
+    /// # Errors
+    ///
+    /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
+    /// exist.
+    /// * [`NonFungibleTokenError::InvalidApprover`] - If the owner address is
+    /// not the actual owner of the token.
+    /// * [`NonFungibleTokenError::InvalidLiveUntilLedger`] - If the ledge
     pub fn approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
         auth approver
         let owner = owner_of(token_id)
@@ -80,6 +155,28 @@ contract OzNft {
         extend operators[owner, operator](threshold: ttl, to: ttl)
     }
     fn clear_all(owner: Address, operator: Address) { delete operators[owner, operator] }
+    /// Approve or remove `operator` as an operator for the owner.
+    ///
+    /// Operators can call `transfer_from()` for any token held by `owner`,
+    /// and call `approve()` on behalf of `owner`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to Soroban environment.
+    /// * `owner` - The address holding the tokens.
+    /// * `operator` - Account to add to the set of authorized operators.
+    /// * `live_until_ledger` - The ledger number at which the allowance
+    /// expires. If `live_until_ledger` is `0`, the approval is revoked.
+    ///
+    /// # Errors
+    ///
+    /// * [`NonFungibleTokenError::InvalidLiveUntilLedger`] - If the ledger
+    /// number is less than the current ledger number.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["approve_for_all", owner: Address]`
+    /// * data - `[operator: Address, live_until_ledger: u32]`
     pub fn approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
         auth owner
         _ = if live_until_ledger == 0 { clear_all(owner, operator) } else { grant_all(owner, operator, live_until_ledger) }
@@ -107,17 +204,71 @@ contract OzNft {
     // As in Base::mint_with_id, callers must guarantee token ID uniqueness.
     pub fn mint_with_id(to: Address, token_id: u32) {
         credit(to, token_id)
-        emit(topics: ['mint', to], data: TokenData(token_id: token_id))
+        emit Mint(to, token_id)
     }
     fn move_token(from: Address, to: Address, id: u32) {
         debit(from, id)
         credit(to, id)
         emit(topics: ['transfer', from, to], data: TokenData(token_id: id))
     }
+    /// Transfers the token with `token_id` from `from` to `to`.
+    ///
+    /// WARNING: Confirmation that the recipient is capable of receiving the
+    /// `Non-Fungible` is the caller's responsibility; otherwise the NFT may be
+    /// permanently lost.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - Account of the sender.
+    /// * `to` - Account of the recipient.
+    /// * `token_id` - Token ID as a number.
+    ///
+    /// # Errors
+    ///
+    /// * [`NonFungibleTokenError::IncorrectOwner`] - If the current owner
+    /// (before calling this function) is not `from`.
+    /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
+    /// exist.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `[token_id: u32]`
     pub fn transfer(from: Address, to: Address, token_id: u32) {
         auth from
         move_token(from, to, token_id)
     }
+    /// Transfers the token with `token_id` from `from` to `to` by using
+    /// `spender`s approval.
+    ///
+    /// Unlike `transfer()`, which is used when the token owner initiates the
+    /// transfer, `transfer_from()` allows an approved third party
+    /// (`spender`) to transfer the token on behalf of the owner. This
+    /// function verifies that `spender` has the necessary approval.
+    ///
+    /// WARNING: Confirmation that the recipient is capable of receiving the
+    /// `Non-Fungible` is the caller's responsibility; otherwise the NFT may be
+    /// permanently lost.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `spender` - The address authorizing the transfer.
+    /// * `from` - Account of the sender.
+    /// * `to` - Account of the recipient.
+    /// * `token_id` - Token ID as a number.
+    ///
+    /// # Errors
+    ///
+    /// * [`NonFungibleTokenError::IncorrectOwner`] - If the current owner
+    /// (before calling this function) is not `from`.
+    /// * [`NonFungibleTokenError::InsufficientApproval`] - If the spender does
+    /// not have a valid approval.
+    /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
+    /// exist.
+    ///
+    /// # Events
     pub fn transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
         authorize(spender, from, token_id)
         move_token(from, to, token_id)
@@ -127,10 +278,53 @@ contract OzNft {
         delete owners[id]
         emit(topics: ['burn', from], data: TokenData(token_id: id))
     }
+    /// Destroys the token with `token_id` from `from`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The account whose token is destroyed.
+    /// * `token_id` - The identifier of the token to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::non_fungible::NonFungibleTokenError::NonExistentToken`] -
+    /// When attempting to burn a token that does not exist.
+    /// * [`crate::non_fungible::NonFungibleTokenError::IncorrectOwner`] - If
+    /// the current owner (before calling this function) is not `from`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[token_id: u32]`
     pub fn burn(from: Address, token_id: u32) {
         auth from
         destroy(from, token_id)
     }
+    /// Destroys the token with `token_id` from `from`, by using `spender`s
+    /// approval.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `spender` - The account that is allowed to burn the token on behalf of
+    /// the owner.
+    /// * `from` - The account whose token is destroyed.
+    /// * `token_id` - The identifier of the token to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::non_fungible::NonFungibleTokenError::NonExistentToken`] -
+    /// When attempting to burn a token that does not exist.
+    /// * [`crate::non_fungible::NonFungibleTokenError::IncorrectOwner`] - If
+    /// the current owner (before calling this function) is not `from`.
+    /// * [`crate::non_fungible::NonFungibleTokenError::InsufficientApproval`] -
+    /// If the spender does not have a valid approval.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[token_id: u32]`
     pub fn burn_from(spender: Address, from: Address, token_id: u32) {
         authorize(spender, from, token_id)
         destroy(from, token_id)

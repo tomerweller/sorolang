@@ -1,5 +1,37 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    errors RWAError {
+        /// Indicates an error related to insufficient balance for the operation.
+        InsufficientBalance = 300,
+        /// Indicates an error when an input must be >= 0.
+        LessThanZero = 301,
+        /// Indicates the address is frozen and cannot perform operations.
+        AddressFrozen = 302,
+        /// Indicates insufficient free tokens (due to partial freezing).
+        InsufficientFreeTokens = 303,
+        /// Indicates an identity cannot be verified.
+        IdentityVerificationFailed = 304,
+        /// Indicates the compliance contract is not set.
+        ComplianceNotSet = 307,
+        /// Indicates the onchain ID is not set.
+        OnchainIdNotSet = 308,
+        /// Indicates the version is not set.
+        VersionNotSet = 309,
+        /// Indicates the claim topics and issuers contract is not set.
+        ClaimTopicsAndIssuersNotSet = 310,
+        /// Indicates the identity registry storage contract is not set.
+        IdentityRegistryStorageNotSet = 311,
+        /// Indicates the identity verifier contract is not set.
+        IdentityVerifierNotSet = 312,
+        /// Indicates the old account and new account have different identities.
+        IdentityMismatch = 313,
+        /// Indicates the parallel arrays of a batch call have different lengths.
+        BatchSizeMismatch = 314
+    }
+    /// Event emitted when claim topics and issuers contract is set.
+    event ClaimTopicsAndIssuersSet('claim_topics_and_issuers_set') { topic claim_topics_and_issuers: Address }
+    /// Event emitted when identity registry storage contract is set.
+    event IdentityRegistryStorageSet('identity_registry_storage_set') { topic identity_registry_storage: Address }
     struct Claim { topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String }
     struct Requirements { identity: Address, issuers: Map<u32,Vec<Address>> }
     struct Candidates { identity: Address, topic: u32, ids: Vec<Bytes32>, valid: bool }
@@ -15,28 +47,31 @@
     interface Issuer {
         fn is_claim_valid(identity: Address, claim_topic: u32, scheme: u32, sig_data: Bytes, claim_data: Bytes)
     }
-    error IdentityVerificationFailed = 304
-    error ClaimTopicsAndIssuersNotSet = 310
-    error IdentityRegistryStorageNotSet = 311
     instance registry: Address key ['IdentityRegistryStorage']
     instance topics: Address key ['ClaimTopicsAndIssuers']
     fn set_registry(addr: Address) {
         write registry = addr
-        emit(topics: ['identity_registry_storage_set', addr])
+        emit IdentityRegistryStorageSet(addr)
     }
     fn set_topics(addr: Address) {
         write topics = addr
-        emit(topics: ['claim_topics_and_issuers_set', addr])
+        emit ClaimTopicsAndIssuersSet(addr)
     }
-    pub fn set_identity_registry_storage(identity_registry_storage: Address, _operator: Address) {
+    pub fn set_identity_registry_storage(identity_registry_storage: Address, operator: Address) {
         authorize()
         set_registry(identity_registry_storage)
     }
-    pub fn set_claim_topics_and_issuers(claim_topics_and_issuers: Address, _operator: Address) {
+    pub fn set_claim_topics_and_issuers(claim_topics_and_issuers: Address, operator: Address) {
         authorize()
         set_topics(claim_topics_and_issuers)
     }
     pub view fn identity_registry_storage() -> Address { return require registry else IdentityRegistryStorageNotSet }
+    /// Returns the Claim Topics and Issuers contract linked to the token.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::rwa::RWAError::ClaimTopicsAndIssuersNotSet`] - When the claim
+    /// topics and issuers contract is not set.
     pub view fn claim_topics_and_issuers() -> Address { return require topics else ClaimTopicsAndIssuersNotSet }
     pub fn recovery_target(old_account: Address) -> Option<Address> {
         return call Registry(identity_registry_storage()).get_recovered_to(old_account)

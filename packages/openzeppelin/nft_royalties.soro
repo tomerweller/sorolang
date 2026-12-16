@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    /// Event emitted when default royalty is set.
+    event SetDefaultRoyalty('set_default_royalty') { topic receiver: Address, basis_points: u32 }
+    /// Event emitted when token royalty is set.
+    event SetTokenRoyalty('set_token_royalty') { topic receiver: Address, topic token_id: u32, basis_points: u32 }
+    /// Event emitted when token royalty is removed.
+    event RemoveTokenRoyalty('remove_token_royalty') { topic token_id: u32 }
     struct RoyaltyInfo { receiver: Address, basis_points: u32 }
-    struct Rate { basis_points: u32 }
-    error InvalidRoyaltyAmount = 212
     instance standard: RoyaltyInfo key ['DefaultRoyalty']
     persistent specific[u32]: RoyaltyInfo key 'TokenRoyalty'
     fn set_default(receiver: Address, rate: u32) {
         check rate <= 10000 else InvalidRoyaltyAmount
         write standard = RoyaltyInfo(receiver: receiver, basis_points: rate)
-        emit(topics: ['set_default_royalty', receiver], data: Rate(basis_points: rate))
+        emit SetDefaultRoyalty(receiver, rate)
     }
     fn set_specific(id: u32, receiver: Address, rate: u32) {
         let owner = owner_of(id)
         check rate <= 10000 else InvalidRoyaltyAmount
         write specific[id] = RoyaltyInfo(receiver: receiver, basis_points: rate)
-        emit(topics: ['set_token_royalty', receiver, id], data: Rate(basis_points: rate))
+        emit SetTokenRoyalty(receiver, id, rate)
     }
     pub fn set_default_royalty(receiver: Address, basis_points: u32, operator: Address) {
         authorize(operator)
@@ -28,12 +32,26 @@
         authorize(operator)
         let owner = owner_of(token_id)
         delete specific[token_id]
-        emit(topics: ['remove_token_royalty', token_id])
+        emit RemoveTokenRoyalty(token_id)
     }
     fn override_for(id: u32) -> RoyaltyInfo {
         extend specific[id](threshold: 501120, to: 518400)
         return require specific[id] else trap
     }
+    /// Returns `(Address, i128)` - A tuple containing the receiver address and
+    /// the royalty amount.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `token_id` - The identifier of the token.
+    /// * `sale_price` - The sale price for which royalties are being
+    /// calculated.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::non_fungible::NonFungibleTokenError::NonExistentToken`] - If
+    /// the token does not exist.
     pub fn royalty_info(token_id: u32, sale_price: i128) -> Tuple<Address,i128> {
         let owner = owner_of(token_id)
         let rate = if present(specific[token_id]) { override_for(token_id) } else { read_or(standard, RoyaltyInfo(receiver: self, basis_points: 0)) }

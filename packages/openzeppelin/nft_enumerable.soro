@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    error TokenNotFoundInOwnerList = 208
-    error TokenNotFoundInGlobalList = 209
     struct OwnerTokensKey { owner: Address, index: u32 }
     instance issuer: Address key ['Owner']
     instance next: u32 key ['TokenIdCounter']
@@ -10,13 +8,52 @@
     persistent positions[u32]: u32 key 'OwnerTokensIndex'
     persistent tokens[u32]: u32 key 'GlobalTokens'
     persistent indices[u32]: u32 key 'GlobalTokensIndex'
+    /// Returns the total amount of tokens stored by the contract.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
     pub view fn total_supply() -> u32 { return read_or(supply, 0) }
+    /// Returns the `token_id` owned by `owner` at a given `index` in the
+    /// owner's local list. Use along with
+    /// [`crate::non_fungible::NonFungibleToken::balance`] to enumerate all of
+    /// `owner`'s tokens.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `owner` - Account of the token's owner.
+    /// * `index` - Index of the token in the owner's local list.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::non_fungible::NonFungibleTokenError::TokenNotFoundInOwnerList`] - When the token
+    /// ID is not found in the owner's enumeration.
     pub fn get_owner_token_id(owner: Address, index: u32) -> u32 {
         let key = OwnerTokensKey(owner: owner, index: index)
         let id = require owned[key] else TokenNotFoundInOwnerList
         extend owned[key](threshold: 501120, to: 518400)
         return id
     }
+    /// Returns the `token_id` at a given `index` in the global token list.
+    /// Use along with [`NonFungibleEnumerable::total_supply`] to enumerate
+    /// all the tokens in the contract.
+    ///
+    /// A function to get all tokens of a contract is not provided because that
+    /// would be unbounded. To enumerate all tokens of a contract, use
+    /// [`NonFungibleEnumerable::total_supply`] to get the total number of
+    /// tokens and then use [`NonFungibleEnumerable::get_token_id`] to retrieve
+    /// each token one by one.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `index` - Index of the token in the global list.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::non_fungible::NonFungibleTokenError::TokenNotFoundInGlobalList`] - When the token
+    /// ID is not found in the global enumeration.
     pub fn get_token_id(index: u32) -> u32 {
         let id = require tokens[index] else TokenNotFoundInGlobalList
         extend tokens[index](threshold: 501120, to: 518400)
@@ -45,10 +82,64 @@
         detach(from, id)
         append(to, id)
     }
+    /// Transfers the token with `token_id` from `from` to `to`.
+    ///
+    /// WARNING: Confirmation that the recipient is capable of receiving the
+    /// `Non-Fungible` is the caller's responsibility; otherwise the NFT may be
+    /// permanently lost.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - Account of the sender.
+    /// * `to` - Account of the recipient.
+    /// * `token_id` - Token ID as a number.
+    ///
+    /// # Errors
+    ///
+    /// * [`NonFungibleTokenError::IncorrectOwner`] - If the current owner
+    /// (before calling this function) is not `from`.
+    /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
+    /// exist.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["transfer", from: Address, to: Address]`
+    /// * data - `[token_id: u32]`
     pub fn transfer(from: Address, to: Address, token_id: u32) {
         nft.transfer(from, to, token_id)
         if from != to { move_index(from, to, token_id) }
     }
+    /// Transfers the token with `token_id` from `from` to `to` by using
+    /// `spender`s approval.
+    ///
+    /// Unlike `transfer()`, which is used when the token owner initiates the
+    /// transfer, `transfer_from()` allows an approved third party
+    /// (`spender`) to transfer the token on behalf of the owner. This
+    /// function verifies that `spender` has the necessary approval.
+    ///
+    /// WARNING: Confirmation that the recipient is capable of receiving the
+    /// `Non-Fungible` is the caller's responsibility; otherwise the NFT may be
+    /// permanently lost.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `spender` - The address authorizing the transfer.
+    /// * `from` - Account of the sender.
+    /// * `to` - Account of the recipient.
+    /// * `token_id` - Token ID as a number.
+    ///
+    /// # Errors
+    ///
+    /// * [`NonFungibleTokenError::IncorrectOwner`] - If the current owner
+    /// (before calling this function) is not `from`.
+    /// * [`NonFungibleTokenError::InsufficientApproval`] - If the spender does
+    /// not have a valid approval.
+    /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
+    /// exist.
+    ///
+    /// # Events
     pub fn transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
         nft.transfer_from(spender, from, to, token_id)
         if from != to { move_index(from, to, token_id) }
@@ -67,10 +158,53 @@
         delete tokens[last]
         delete indices[id]
     }
+    /// Destroys the token with `token_id` from `from`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `from` - The account whose token is destroyed.
+    /// * `token_id` - The identifier of the token to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::non_fungible::NonFungibleTokenError::NonExistentToken`] -
+    /// When attempting to burn a token that does not exist.
+    /// * [`crate::non_fungible::NonFungibleTokenError::IncorrectOwner`] - If
+    /// the current owner (before calling this function) is not `from`.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[token_id: u32]`
     pub fn burn(from: Address, token_id: u32) {
         nft.burn(from, token_id)
         erase_index(from, token_id)
     }
+    /// Destroys the token with `token_id` from `from`, by using `spender`s
+    /// approval.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `spender` - The account that is allowed to burn the token on behalf of
+    /// the owner.
+    /// * `from` - The account whose token is destroyed.
+    /// * `token_id` - The identifier of the token to burn.
+    ///
+    /// # Errors
+    ///
+    /// * [`crate::non_fungible::NonFungibleTokenError::NonExistentToken`] -
+    /// When attempting to burn a token that does not exist.
+    /// * [`crate::non_fungible::NonFungibleTokenError::IncorrectOwner`] - If
+    /// the current owner (before calling this function) is not `from`.
+    /// * [`crate::non_fungible::NonFungibleTokenError::InsufficientApproval`] -
+    /// If the spender does not have a valid approval.
+    ///
+    /// # Events
+    ///
+    /// * topics - `["burn", from: Address]`
+    /// * data - `[token_id: u32]`
     pub fn burn_from(spender: Address, from: Address, token_id: u32) {
         nft.burn_from(spender, from, token_id)
         erase_index(from, token_id)

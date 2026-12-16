@@ -26,6 +26,13 @@ the policies, postconditions and invariants verified directly on the compiled WA
 | Accounts | [Factory](multisig_smart_account/account_factory.soro), [multisig](multisig_smart_account/multisig_account.soro), [WebAuthn](multisig_smart_account/webauthn_verifier.soro) |
 | Identity and compliance | [Registry](rwa/identity_registry.soro), [country restrictions](rwa/compliance_country_restrict.soro), [real-world assets](rwa/rwa_token.soro), [confidential token](confidential/compliant_token.soro) |
 
+[IdentityRegistry](rwa/identity_registry.soro) grants the manager role at
+construction. Only the manager can change identities, country data and bound
+tokens. The pinned SDK example has no public role-management methods.
+[IdentityRegistryExtended](rwa/identity_registry_extended.soro) uses the same
+registry and initial grants, and exposes the 13 AccessControl methods so an
+administrator can change roles. Its tests run locally, outside the SDK inventory.
+
 Run `cargo test --locked --test upstream openzeppelin` to compare executed
 test names with the [inventory](../../conformance/oz-tests.txt). Some suites
 install mock dependencies or use test-only exports to exercise internal

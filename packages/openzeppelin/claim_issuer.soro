@@ -1,16 +1,35 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    errors ClaimIssuerError {
+        /// Signature data length does not match the expected scheme.
+        SigDataMismatch = 350,
+        /// The provided key is empty.
+        KeyIsEmpty = 351,
+        /// The key is already allowed for the specified topic.
+        KeyAlreadyAllowed = 352,
+        /// The specified key was not found in the allowed keys.
+        KeyNotFound = 353,
+        /// The claim issuer is not allowed to sign claims about the specified
+        /// claim topic.
+        NotAllowed = 354,
+        /// Maximum limit exceeded (keys per topic or registries per key).
+        LimitExceeded = 355,
+        /// No signing keys found for the specified claim topic.
+        NoKeysForTopic = 356,
+        /// Invalid claim data encoding.
+        InvalidClaimDataExpiration = 357,
+        /// Recovery of the Secp256k1 public key failed.
+        Secp256k1RecoveryFailed = 358,
+        /// Indicates overflow when adding two values.
+        MathOverflow = 359
+    }
+    /// Event emitted when a key is allowed for a scheme and claim topic.
+    event KeyAllowed('key_allowed') { topic public_key: Bytes, registry: Address, scheme: u32, claim_topic: u32 }
+    /// Event emitted when a key is removed from a scheme and claim topic.
+    event KeyRemoved('key_removed') { topic public_key: Bytes, registry: Address, scheme: u32, claim_topic: u32 }
     interface Registry { fn has_claim_topic(issuer: Address, claim_topic: u32) -> bool }
-    error SigDataMismatch = 350
-    error KeyIsEmpty = 351
-    error KeyAlreadyAllowed = 352
-    error KeyNotFound = 353
-    error NotAllowed = 354
-    error LimitExceeded = 355
-    error InvalidClaimDataExpiration = 357
     struct SigningKey { public_key: Bytes, scheme: u32 }
     struct Registration(u32, Address)
-    struct KeyChange { registry: Address, scheme: u32, claim_topic: u32 }
     struct RegistrySearch { registry: Address, found: bool }
     struct TopicSearch { topic: u32, found: bool }
     persistent topics[u32]: Vec<SigningKey> key 'Topics'
@@ -52,7 +71,7 @@
         check !contains(old, entry) else KeyAlreadyAllowed
         check len(old) < 20 else LimitExceeded
         write pairs[key] = push(old, entry)
-        emit(topics: ['key_allowed', public_key], data: KeyChange(registry: registry, scheme: 101, claim_topic: claim_topic))
+        emit KeyAllowed(public_key, registry, 101, claim_topic)
     }
     fn drop_topic(topic: u32) { delete topics[topic] }
     fn store_topic(topic: u32, keys: Vec<SigningKey>) { write topics[topic] = keys }
@@ -73,7 +92,7 @@
         _ = if len(updated) == 0 { drop_pairs(key) } else { store_pairs(key, updated) }
         let linked = fold(updated, TopicSearch(topic: claim_topic, found: false), by_topic)
         if !(linked.found) { remove_topic(key, claim_topic) }
-        emit(topics: ['key_removed', public_key], data: KeyChange(registry: registry, scheme: 101, claim_topic: claim_topic))
+        emit KeyRemoved(public_key, registry, 101, claim_topic)
     }
     // Strip the four-byte XDR discriminant to obtain a big-endian integer.
     view fn word(n: u32) -> Bytes { return slice(to_xdr(n), 4, 8) }

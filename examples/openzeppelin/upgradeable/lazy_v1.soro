@@ -10,7 +10,7 @@ contract Leaderboard {
     pub fn set_score(user: Address, points: u32) { write scores[user] = Score(points: points) }
     pub view fn get_score(user: Address) -> u32 { return (read_or(scores[user], Score(points: 0))).points }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
-        check is_some(has_role(operator, 'manager')) else UnauthorizedRole
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
         host::upgrade(new_wasm_hash)
     }

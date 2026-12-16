@@ -7,6 +7,50 @@ contract Governor {
             proposal_proposer, propose, cast_vote, queue, execute, cancel
     }
     export Governor from gov
+    /// Returns whether proposals need to be queued before execution.
+    ///
+    /// When this returns `false` (the default), [`Governor::execute`] expects
+    /// proposals in the `Succeeded` state and [`Governor::queue`] will revert
+    /// with [`GovernorError::QueueNotEnabled`].
+    ///
+    /// When overridden to return `true`, [`Governor::execute`] expects
+    /// proposals in the `Queued` state, meaning [`Governor::queue`] must be
+    /// called first to transition from `Succeeded` to `Queued`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    export proposals_need_queuing from gov
+    /// Queues a succeeded proposal for execution and returns its unique
+    /// identifier.
+    ///
+    /// This function is only relevant when queuing is enabled, i.e., when
+    /// [`Governor::proposals_need_queuing`] is overridden to return `true`. If
+    /// queuing is not enabled, calling this function will revert with
+    /// [`GovernorError::QueueNotEnabled`].
+    ///
+    /// When queuing is enabled, this function transitions a proposal from
+    /// the `Succeeded` state to the `Queued` state. The `execute` function
+    /// will then require the proposal to be in the `Queued` state before
+    /// allowing execution. Note that `eta` enforcement is **not** handled
+    /// by the governor itself — it must be enforced by the integration
+    /// layer (e.g., a timelock contract that gates execution until the
+    /// delay has elapsed).
+    ///
+    /// # Enabling Queueing
+    ///
+    /// The default implementation uses **open queueing**: any account can
+    /// queue a succeeded proposal without authentication. To enable it,
+    /// override [`Governor::proposals_need_queuing`] to return `true`:
+    ///
+    /// ```ignore
+    /// #[contractimpl(contracttrait)]
+    /// impl Governor for MyGovernor\x20
+    export queue from gov
+    ///
+    export execute from gov
+    ///
+    export cancel from gov
     init(token_contract: Address, voting_delay: u32, voting_period: u32, proposal_threshold: u128, quorum: u128) {
         gov.init("ExampleGovernor", token_contract, none::<Address>(), voting_delay, voting_period, proposal_threshold, quorum)
     }

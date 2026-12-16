@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/fungible.
+// License: examples/openzeppelin/LICENSE.
+    errors FungibleTokenError {
+        /// Indicates an error related to the current balance of account from which
+        /// tokens are expected to be transferred.
+        InsufficientBalance = 100,
+        /// Indicates a failure with the allowance mechanism when a given spender
+        /// doesn't have enough allowance.
+        InsufficientAllowance = 101,
+        /// Indicates an invalid value for `live_until_ledger` when setting an
+        /// allowance.
+        InvalidLiveUntilLedger = 102,
+        /// Indicates an error when an input that must be >= 0
+        LessThanZero = 103,
+        /// Indicates an overflow or underflow in an arithmetic operation
+        MathOverflow = 104,
+        /// Indicates access to uninitialized metadata
+        UnsetMetadata = 105,
+        /// Indicates that the operation would have caused `total_supply` to exceed
+        /// the `cap`.
+        ExceededCap = 106,
+        /// Indicates the supplied `cap` is not a valid cap value.
+        InvalidCap = 107,
+        /// Indicates the Cap was not set.
+        CapNotSet = 108,
+        /// Indicates the SAC address was not set.
+        SACNotSet = 109,
+        /// Indicates a SAC address different than expected.
+        SACAddressMismatch = 110,
+        /// Indicates a missing function parameter in the SAC contract context.
+        SACMissingFnParam = 111,
+        /// Indicates an invalid function parameter in the SAC contract context.
+        SACInvalidFnParam = 112,
+        /// The user is not allowed to perform this operation
+        UserNotAllowed = 113,
+        /// The user is blocked and cannot perform this operation
+        UserBlocked = 114
+    }

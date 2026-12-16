@@ -3,6 +3,23 @@
 // OpenZeppelin Stellar Contracts v0.8.0, multisig-smart-account/webauthn-verifier.
 contract WebauthnVerifier {
     use "openzeppelin/webauthn_verifier"
+    /// Verify a WebAuthn signature against a message and public key.
+    ///
+    /// # Arguments
+    ///
+    /// * `signature_payload` - The message hash that was signed
+    /// * `key_data` - Bytes containing:
+    /// - 65-byte secp256r1 public key (uncompressed format)
+    /// - Variable length credential ID (used on the client side)
+    /// * `sig_data` - XDR-encoded `WebAuthnSigData` structure containing:
+    /// - Authenticator data
+    /// - Client data JSON
+    /// - Signature components
+    ///
+    /// # Returns
+    ///
+    /// * `true` if the signature is valid
+    /// * `false` otherwise
     pub view fn verify(signature_payload: Bytes, key_data: Bytes, sig_data: Bytes) -> bool {
         let raw = from_xdr(sig_data)
         check is_map(raw) && len(decode::<Map<Symbol,Val>>(raw)) == 3 else "WebAuthnSigData with correct format"

@@ -2,6 +2,21 @@ protocol 28
 
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/identity-registry
 
+test "local::registry_manager_only" {
+    env::mock_auth()
+    let admin = env::address(1)
+    let manager = env::address(2)
+    let token = env::address(3)
+    assert env::init(admin, manager) == unit
+    assert env::fails(bind_token(token, admin)) == env::error(AccessControlError.Unauthorized)
+    assert linked_tokens() == env::vec()
+    assert bind_token(token, manager) == unit
+    assert env::auths() == env::vec(env::vec(manager, env::vec(self, 'bind_token', env::vec(token, manager), env::vec())))
+    assert linked_tokens() == env::vec(token)
+    assert env::fails(unbind_token(token, env::address(4))) == env::error(AccessControlError.Unauthorized)
+    assert linked_tokens() == env::vec(token)
+}
+
 test "examples/rwa/identity-registry::test::bind_max" {
     env::mock_auth()
     assert env::init(env::address(1), env::address(2)) == unit
