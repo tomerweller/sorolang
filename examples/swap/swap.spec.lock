@@ -18,4 +18,4 @@ spec Swap {
         ensures event_count() == 0 // unmodeled
     }
 }
-// obligations: sha256:9e1d8f7832511341150f4adceade04625474bf5011128aededa7d5e94071efc4
+// obligations: sha256:d953de9b9b503c730c109d2dbb9324417ecc1b2281a176249b9a0e07437290ea
