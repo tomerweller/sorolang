@@ -379,6 +379,34 @@ jobs:
         run: |
           find target/debug/deps target/release/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
 
+      - name: Compare UltraKeccak with the pinned Nethermind release
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          python3 conformance/ultrahonk.py
+          gate=(cargo test --locked -j2 --release --lib test_runner::meter::ultrahonk::nethermind_ -- --ignored)
+          "${gate[@]}" --list > target/ultrahonk-suites.txt
+          printf 'test_runner::meter::ultrahonk::nethermind_%s: test\n' \
+            key_controls proof_controls round_limits vectors > target/ultrahonk-expected.txt
+          grep ': test$' target/ultrahonk-suites.txt | sort | diff -u target/ultrahonk-expected.txt -
+          # Check coverage even when a comparison fails, preserving its exit status.
+          status=0
+          "${gate[@]}" --nocapture --test-threads=1 2>&1 | tee target/ultrahonk.log || status=$?
+          grep -Fq 'WASM_BYTES ultrahonk full=' target/ultrahonk.log
+          grep -Fq 'HONK log=27/public=0/offset=1 verify_proof ' target/ultrahonk.log
+          grep -Fq 'HONK log=28/public=0/offset=1 verify_proof ' target/ultrahonk.log
+          grep -Fq 'HONK log=28/public=0/offset=268435456 verify_proof ' target/ultrahonk.log
+          grep -Fq 'HONK log=28/public=128/offset=1 verify_proof ' target/ultrahonk.log
+          grep -Fq 'HONK recursive verify_proof ' target/ultrahonk.log
+          if (( status != 0 )); then exit "$status"; fi
+          grep -Fq 'test result: ok. 4 passed; 0 failed; 0 ignored;' target/ultrahonk.log
+          python3 conformance/ultrahonk_evidence.py target/ultrahonk.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('target/ultrahonk.log') != '' }}
+        with:
+          name: ultrahonk-costs
+          path: target/ultrahonk.log
+
   protocol-replay:
     needs: [changes]
     if: needs.changes.outputs.differential == 'true'

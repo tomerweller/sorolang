@@ -748,7 +748,7 @@ impl Parser<'_> {
                 "void".into()
             };
             let throws = if self.eat("throws") {
-                if !public || init {
+                if !public {
                     return Err((at, "throws requires a public contract method".into()));
                 }
                 let group = self.ident()?;

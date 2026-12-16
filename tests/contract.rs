@@ -360,7 +360,7 @@ fn account_results_distinguish_host_errors_from_named_contract_errors() {
                 while !data.is_empty() {
                     if let ScSpecEntry::FunctionV0(f) =
                         ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap()
-                        && f.name.0.as_slice() == b"__check_auth"
+                        && matches!(f.name.0.as_slice(), b"__check_auth" | b"__constructor")
                     {
                         let [ScSpecTypeDef::Result(r)] = f.outputs.as_slice() else {
                             panic!("expected one Result output")
@@ -370,7 +370,7 @@ fn account_results_distinguish_host_errors_from_named_contract_errors() {
                 }
             }
         }
-        panic!("missing account function")
+        panic!("missing fallible entry point")
     };
     // SDK 30 ml_dsa_account: the two XDR arms are Void and Error.
     assert_eq!(
@@ -378,6 +378,11 @@ fn account_results_distinguish_host_errors_from_named_contract_errors() {
         [0, 0, 0, 2, 0, 0, 0, 3]
     );
     let named = result(&src.replace("host::Error", "Error"));
+    let init =
+        "contract C { error Denied = 17 init() throws host::Error { check false else Denied } }";
+    assert_eq!(result(init), result(src));
+    assert_eq!(result(&init.replace("host::Error", "Error")), named);
+    assert!(soro::compile("contract C { init() -> u32 throws host::Error { return 0 } }").is_err());
     assert_eq!(*named.ok_type, ScSpecTypeDef::Void);
     assert!(matches!(*named.error_type, ScSpecTypeDef::Udt(t) if t.name.as_slice() == b"Error"));
     assert!(soro::compile(&src.replace("host::Error", "host::Unknown")).is_err());
@@ -434,7 +439,7 @@ fn throws_rejects_invalid_groups_and_undeclared_transitive_errors() {
         "pub fn f() throws Error {}",
         "pub fn f() throws Record {}",
         "fn f() throws A {}",
-        "init() throws A {}",
+        "init() throws A { helper() }",
         "pub fn f() throws A { check false else Other }",
         "pub fn f() throws A { helper() }",
     ] {
