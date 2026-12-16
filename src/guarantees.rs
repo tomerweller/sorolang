@@ -3,7 +3,7 @@
 use crate::{
     ir::{Kind, Op as B, Typed, integer},
     spec::Term,
-    syntax::{Contract, Expr, Func},
+    syntax::{Contract, Expr, Func, ProofRule, RuleGoal},
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -202,6 +202,7 @@ pub struct Guarantees {
     pub contract: String,
     /// True when the contract includes explicit `spec` clauses or Fungible standard checks.
     pub checked: bool,
+    pub(crate) rules: BTreeMap<String, ProofRule<Term>>,
     /// True when the contract implements the Fungible/SEP-41 profile.
     pub fungible: bool,
     // Include the physical ledger schema even when the displayed term uses a getter.
@@ -212,6 +213,33 @@ pub struct Guarantees {
     pub invariants: Vec<Invariant>,
     /// Per-method guarantees keyed by entry-point name.
     pub methods: BTreeMap<String, MethodGuarantees>,
+}
+
+impl ProofRule<Term> {
+    pub(crate) fn statement(&self, name: &str) -> String {
+        let params = self
+            .params
+            .iter()
+            .map(|(p, t)| format!("{p}: {t}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut out = format!("rule {name}({params}) {{ ");
+        for t in &self.assumptions {
+            write!(out, "assume {}; ", requirement(t, false)).unwrap();
+        }
+        for call in &self.calls {
+            if let Some(name) = &call.binding {
+                write!(out, "let {name} = ").unwrap();
+            }
+            write!(out, "call {}({}); ", call.method, call.args.join(", ")).unwrap();
+        }
+        let goal = match &self.goal {
+            RuleGoal::Assert(t) => format!("assert {}", requirement(t, false)),
+            RuleGoal::Satisfy(t) => format!("satisfy {}", requirement(t, false)),
+            RuleGoal::Reject => "rejects".to_string(),
+        };
+        format!("{out}{goal} }}")
+    }
 }
 
 impl Guarantees {
@@ -279,7 +307,8 @@ impl Guarantees {
         let mut out = String::new();
         let header = if let Some((checked, _)) = coverage {
             // A named-error policy counts as two claims (non-return and error identity).
-            let mut total = self.invariants.len()
+            let mut total = self.rules.len()
+                + self.invariants.len()
                 + self
                     .policies
                     .iter()
@@ -335,6 +364,11 @@ impl Guarantees {
         }
         if self.fungible {
             out.push_str("    standard Fungible\n");
+        }
+        for (name, rule) in &self.rules {
+            let text = rule.statement(name);
+            let note = annotate("*", &text, Some("explicit"));
+            writeln!(out, "    {text}{note}").unwrap();
         }
         for inv in &self.invariants {
             let text = format!("invariant {}", inv.display);
@@ -402,6 +436,14 @@ impl Guarantees {
             h.update([u8::from(p.negated)]);
             h.update(p.error_label.as_bytes());
             h.update(p.index.to_le_bytes());
+        }
+        for rule in self.rules.values() {
+            for term in &rule.assumptions {
+                hash_term(&mut h, term);
+            }
+            if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
+                hash_term(&mut h, t);
+            }
         }
         for inv in &self.invariants {
             h.update(b"I:");
@@ -828,6 +870,7 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
     Guarantees {
         contract: c.name.clone(),
         checked,
+        rules: ir.spec.rules.clone(),
         fungible: ir.spec.fungible,
         storage_schema: c
             .storage

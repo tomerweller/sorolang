@@ -20,7 +20,7 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 - **Module `policy` guards:** assumes the guard predicate fails, invokes the guarded function and asserts `0` (proving the call traps or returns an error). When the policy names an error, such as `else EnforcedPause`, Certora proves only that the call does not return. It models `fail_with_error` as an untyped trap, so which error is returned is a separate claim, reported as `unmodeled` and never counted as proven. Locks mark these lines `// non-return proven; error identity unmodeled`. Error identity rests on static policy lowering and host tests.
 - **Method postconditions:** explicit `spec` clauses, standard profile postconditions and inferred storage/arithmetic/authorization guarantees.
 - **Invariants:** checks initialization and preservation. Bounded steps without a proof that the next state stays inside the assumed domain count only as partial evidence.
-- **Non-vacuity:** every method rule is paired with a reachability witness (`assert(0)` after the call returns) that must report `FAIL`, ensuring the method can succeed under the rule assumptions.
+- **Non-vacuity:** every generated method postcondition is paired with a reachability witness (`assert(0)` after the call returns) that must report `FAIL`, ensuring the method can succeed under the rule assumptions. Named rules use native `satisfy` witnesses, which must succeed.
 
 ## Domain bounds and unmodeled host functions
 
@@ -33,10 +33,10 @@ Every verification report (`report.json`, `report.html`) and `soro emit-certora`
 | `i64` and `u64` | Inputs can be immediates or objects. Arithmetic in specifications must fit a signed 64-bit intermediate. |
 | `require_auth` | Modeled via `CERTORA_SOROBAN_is_auth`; single-principal authorization checks are proven. Invocation scope, ordering and `auth_count()` are not tracked. |
 | `require_auth_for_args` | Not modeled in Certora 8.22.0 (`AddressModuleImpl.kt`); scoped authorization claims are marked `unmodeled` and checked by the local host runner. |
-| `contract_event` | Not modeled in Certora 8.22.0 (`ContextModuleImpl.kt`); event count, topic and payload claims are marked `unmodeled` and checked by the host runner. |
-| `call` / `try_call` | Not modeled in Certora 8.22.0 (`CallModuleImpl.kt`); cross-contract calls and `external_calls() == 0` remain host-tested. |
+| `contract_event` | Not modeled in Certora 8.22.0 (`ContextModuleImpl.kt`); only selected counts and token payloads have host observers. Check the actual observation counts. |
+| `call` / `try_call` | Not modeled in Certora 8.22.0 (`CallModuleImpl.kt`); cross-contract settlement requires dedicated host tests; `external_calls() == 0` has no general host observer. |
 | `update_current_contract_wasm` | Not modeled in Certora 8.22.0 (`LedgerModuleImpl.kt`); `upgraded_to(hash)` is host-tested while `authorized(old(owner))` is proven by Certora and auth-before-upgrade ordering is checked by `soro audit`. |
 | `map_put` storage keys | `map_put` omits object digests in Certora 8.22.0 (`MapType.kt`); struct-keyed allowance storage claims are marked `unmodeled` and checked by the host runner. |
-| `on_failure rollback` | Traps abort Certora TAC execution; full storage and code rollback is checked on every failed call by Soro's local Soroban host runner. |
+| `on_failure rollback` | Traps abort Certora TAC execution; contract data, TTL and target code rollback are checked on observed failed calls by Soro's local Soroban host runner. |
 
 See [verification status](/verification/status/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) for details.

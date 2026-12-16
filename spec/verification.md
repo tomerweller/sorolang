@@ -54,15 +54,15 @@ unmodeled claims without invoking Certora Prover.
 3. **Prover execution and lock comparison (`src/certora.rs`, `src/test_runner/verification.rs`):**
    runs `java -jar certora-prover-8.22.0.jar <bundle.wasm> -smt_useBV -multiAssertCheck -t 45 -rule <rules>`
    in an isolated temporary directory, parses `Reports/output.json` and checks
-   that every safety rule returns `SUCCESS` and every reachability witness returns
-   `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
+   that every safety rule and native `satisfy` witness returns `SUCCESS`. Legacy
+   deliberate `assert(0)` witnesses must return `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
    guarantees against an adjacent `.spec.lock` file.
 
 ## Native specifications
 
 `spec { ... }` blocks inside `.soro` contracts are erased from production WASM
-and checked by both the local Soroban host runner (`soro test`, `soro verify`)
-and Certora Prover (`soro verify`):
+and have two kinds of clauses. The local host runner (`soro test`, `soro verify`)
+and Certora Prover (`soro verify`) both check these ordinary specifications:
 
 - `invariant <expr>` must hold after initialization and every successful public
   entry point.
@@ -71,6 +71,66 @@ and Certora Prover (`soro verify`):
   storage getters, arithmetic (`+`, `-`, `*`) and Boolean logic (`!`, `&&`, `||`).
 - Temporary storage reads are rejected in `spec` blocks because expiry depends on
   ledger sequence advancement.
+
+## Named Sunbeam rules
+
+A `rule` inside `spec` describes a separate symbolic execution. Ordinary builds
+check types and erase it. Only formal verification runs it; `test` and `--quick`
+do not count it as host evidence. For a method `add(n: u32) -> u32` returning
+the updated `total`:
+
+```soro
+rule twice(x: u32) {
+    assume x > 0
+    let first = call add(x)
+    call add(x)
+    assert result == first + x && first == old(read_or(total, 0)) + x
+}
+rule possible(x: u32) {
+    call add(x)
+    satisfy result == 42
+}
+rule overflow(x: u32) {
+    assume read_or(total, 0) == 4294967295
+    assume x > 0
+    call add(x)
+    rejects
+}
+```
+
+- Parameters are independent symbolic values. Include unused call arguments as
+  observer keys to quantify over unrelated addresses. An `assume` restricts
+  only its own rule, never an ordinary postcondition or another rule.
+- Calls take exact-typed parameters or previous bindings, share one module and
+  symbolic ledger, and use the release exports. This is a bounded sequence in
+  one harness, not a sequence of network transactions. `old` reads before the
+  first call; `result` is the last return. `call init(...)` may appear first
+  for a constructor with an enumerable, unindexed storage layout. Otherwise
+  the initial ledger is symbolic, not necessarily reachable from deployment.
+- Finish with exactly one goal. `assert` holds on all returning paths and
+  requires a successful witness. `satisfy` requires one returning execution
+  meeting the condition, plus a check that evaluation is defined. `rejects`
+  requires the prefix to reach the last call and that call never to return;
+  it cannot identify a specific error. A witness shows possibility in the
+  model, not a transaction replay. Permissions are not authorization traces.
+- Each goal produces `__certora_rule_NAME` and `__certora_witness_NAME`.
+  Sunbeam forbids mixing assertions and satisfiability in one export. Both
+  must succeed. Missing results, contradictory assumptions, unsupported ABI
+  shapes and timeouts prevent promotion of the lock.
+
+### Low-level Sunbeam access
+
+For WASM-level specifications outside the typed fragment, Rust callers can use
+`certora::instrument_sunbeam(release, imports, build)`. Supply function import
+signatures and build `wasm_encoder::Function` bodies with the relocated public
+entry indices and import IDs. This allows custom branching, local shadow state,
+CVT nondeterministic data, map/byte helpers and calltrace imports supported by
+the pinned JAR. `tests/certora.rs` demonstrates a real nondeterministic input,
+a release call and both passing and failing assertions. The API validates the
+module and checks structural preservation; it cannot establish that arbitrary
+user-written harness code, memory use or assumptions are sound. Run these
+exports with Sunbeam directly. They never count toward a Soro lock. Neither
+interface adds missing host semantics or proves linked-contract settlement.
 
 ## Inferred guarantees and `.spec.lock` baselines
 

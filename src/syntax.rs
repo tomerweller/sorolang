@@ -85,8 +85,32 @@ pub fn valid_storage_key(key: &str) -> bool {
     valid_symbol(raw)
 }
 
+#[derive(Clone, Debug)]
+pub struct RuleCall {
+    pub binding: Option<String>,
+    pub method: String,
+    pub args: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ProofRule<T> {
+    pub at: usize,
+    pub params: Vec<(String, String)>,
+    pub assumptions: Vec<T>,
+    pub calls: Vec<RuleCall>,
+    pub goal: RuleGoal<T>,
+}
+
+#[derive(Clone, Debug)]
+pub enum RuleGoal<T> {
+    Assert(T),
+    Satisfy(T),
+    Reject,
+}
+
 #[derive(Default, Clone)]
 pub struct Spec {
+    pub rules: BTreeMap<String, ProofRule<Expr>>,
     pub invariants: Vec<Expr>,
     pub methods: BTreeMap<String, (usize, Vec<String>, Vec<Expr>)>,
 }
