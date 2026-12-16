@@ -307,6 +307,28 @@ jobs:
       - run: python3 correctness/report.py
         id: correctness
       - run: cargo test --locked --release --lib amm_invocations -- --ignored
+      - name: Check Reflector specs, behavior and every resource field
+        env:
+          SORO_STRICT_PARITY: '1'
+          SORO_METER_CASE: reflector
+        shell: bash
+        run: |
+          cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture | tee target/reflector-costs.log
+          grep -q '^PAIRED reflector_pulse "full 256-asset updates and history boundary"' target/reflector-costs.log
+          grep -q '^PAIRED reflector_beam "full 256-asset subscription" #6 tracked_until ' target/reflector-costs.log
+          grep -q '^PAIRED reflector_beam "full 256-asset subscription" #7 tracked_until ' target/reflector-costs.log
+          grep -q '^PAIRED reflector_beam "independent consumers only increase shared feed expirations" #6 track ' target/reflector-costs.log
+          test "$(grep -c '^PAIRED reflector_pulse "partial chunks' target/reflector-costs.log)" -ge 112
+          test "$(grep -c '^PAIRED reflector_beam "partial chunks' target/reflector-costs.log)" -ge 42
+          test "$(grep -c 'CONSTRUCTOR reflector_' target/reflector-costs.log)" -ge 49
+          test "$(grep -c '^PAIRED reflector_' target/reflector-costs.log)" -ge 238
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('target/reflector-costs.log') != ''
+        with:
+          name: reflector-costs
+          path: |
+            target/reflector-costs.log
+            target/reference/matched/reflector_*/reference.revision
       - run: cargo test --locked --release --lib protocol_invocations -- --ignored --nocapture
       - name: Check Stellar benchmark snapshots
         run: git diff --exit-code -- conformance/RESULTS.md conformance/benchmarks.json docs/public/soroban-examples-LICENSE.txt

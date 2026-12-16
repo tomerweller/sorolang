@@ -1,44 +1,55 @@
 // SPDX-License-Identifier: MIT
 contract Beam {
     use "reflector/oracle"
-    error AccessDenied = 102
-    error InvalidRequest = 103
+    errors AccessError { AccessDenied = 102, InvalidRequest = 103 }
     persistent access[Address]: Map<u32,u64> key raw
     view fn initial_expiration() -> u64 { return 0u64 }
     pub fn set_fee_config(config: FeeConfig) { set_fees(config) }
     view fn subscriptions(user: Address) -> Map<u32,u64> { return read_or(access[user],empty_map::<u32,u64>()) }
-    struct Query { entries: Map<u32,u64>, result: Vec<u64> }
+    local struct Query { entries: Map<u32,u64>, result: Vec<u64>, feeds: Vec<Asset>, denom: Asset, chunk: Vec<u64> }
     view fn until(q: Query, asset: Asset, i: u32) -> Query {
-        let pos = index_of(assets(),asset)
+        let pos = index_of(q.feeds,asset)
         let t = if is_some(pos) { seconds(lookup(q.entries,unwrap(pos),0u64)) } else { 0u64 }
-        return Query(result: push(q.result,if asset == base() { 32503680000u64 } else { t }), ..q)
+        let value = if asset == q.denom { 32503680000u64 } else { t }
+        // Batch appends so long queries don't copy the whole result per feed.
+        let chunk = push(q.chunk,value)
+        return if i%32 == 31 {
+            Query(result: concat(q.result,chunk),chunk: empty_vec::<u64>(), ..q)
+        } else { Query(chunk: chunk, ..q) }
     }
     pub view fn tracked_until(consumer: Address, assets: Vec<Asset>) -> Vec<u64> {
-        return fold(assets,Query(entries: subscriptions(consumer),result: empty_vec::<u64>()),until).result
+        let empty = empty_vec::<u64>()
+        let q = fold(assets,Query(entries: subscriptions(consumer),result: empty,feeds: assets(),denom: base(),chunk: empty),until)
+        return if len(assets) < 32 { q.chunk } else { if len(q.chunk) == 0 { q.result } else { concat(q.result,q.chunk) } }
     }
-    view fn validate(seen: Vec<Asset>, asset: Asset, i: u32) -> Vec<Asset> {
-        check !contains(seen,asset) && (asset == base() || contains(assets(),asset)) else InvalidRequest
-        return push(seen,asset)
+    local struct Request { feeds: Vec<Asset>, denom: Asset, seen: Map<u32,bool>, ids: Vec<u32> }
+    view fn validate(r: Request, asset: Asset, i: u32) -> Request {
+        let pos = index_of(r.feeds,asset)
+        let id = if asset == r.denom { 256 } else { if is_some(pos) { unwrap(pos) } else { fail InvalidRequest } }
+        check !lookup(r.seen,id,false) else InvalidRequest
+        return Request(seen: put(r.seen,id,true),ids: push(r.ids,id), ..r)
     }
-    struct Access { entries: Map<u32,u64>, horizon: u64 }
+    local struct Access { entries: Map<u32,u64>, horizon: u64, original: Map<u32,u64>, time: i128 }
     view fn prune(a: Access, id: u32, i: u32) -> Access {
-        let t = lookup(a.entries,id,0u64)
-        return if wide(t) < now() { Access(entries: erase(a.entries,id), ..a) } else {
-            Access(horizon: if t > a.horizon { t } else { a.horizon }, ..a)
+        let t = lookup(a.original,id,0u64)
+        return if wide(t) < a.time { a } else {
+            Access(entries: put(a.entries,id,t),horizon: if t > a.horizon { t } else { a.horizon }, ..a)
         }
     }
-    struct Purchase { state: Access, duration: i128, expiry: Vec<u64>, tracked: Map<Asset,u64>, result: Vec<u64> }
-    view fn buy(p: Purchase, asset: Asset) -> Purchase {
-        let id = index(asset)
+    local struct Purchase { state: Access, duration: i128, expiry: Vec<u64>, tracked: Map<Asset,u64>, result: Vec<u64>, ids: Vec<u32> }
+    view fn buy(p: Purchase, asset: Asset, id: u32) -> Purchase {
         let current = wide(lookup(p.state.entries,id,0u64))
-        let end = as_u64((if current > now() { current } else { now() })+p.duration)
+        let end = as_u64((if current > p.state.time { current } else { p.state.time })+p.duration)
         let horizon = if end > p.state.horizon { end } else { p.state.horizon }
-        let a = Access(entries: put(p.state.entries,id,end),horizon: horizon)
+        let state = p.state
+        let a = Access(entries: put(state.entries,id,end),horizon: horizon, ..state)
         let expiry = if get(p.expiry,id) < end { vec_set(p.expiry,id,end) } else { p.expiry }
-        return Purchase(state: a,expiry: expiry,tracked: put(p.tracked,asset,seconds(end)),result: push(p.result,seconds(end)), ..p)
+        let until = seconds(end)
+        return Purchase(state: a,expiry: expiry,tracked: put(p.tracked,asset,until),result: push(p.result,until), ..p)
     }
     view fn extend_one(p: Purchase, asset: Asset, i: u32) -> Purchase {
-        return if asset == base() { Purchase(result: push(p.result,32503680000u64), ..p) } else { buy(p,asset) }
+        let id = get(p.ids,i)
+        return if id == 256 { Purchase(result: push(p.result,32503680000u64), ..p) } else { buy(p,asset,id) }
     }
     struct TrackEvent { sponsor: Address, amount: i128, assets: Map<Asset,u64> }
     pub fn track(sponsor: Address, consumer: Address, assets: Vec<Asset>, amount: i128) -> Vec<u64> {
@@ -48,14 +59,14 @@ contract Beam {
         let f = cost()
         let duration = amount/wide(len(assets))*86400000i128/get(f,1)/1000i128*1000i128
         check duration > 0i128 && duration <= 18446744073709551615i128 else InvalidAmount
-        _ = fold(assets,empty_vec::<Asset>(),validate)
+        let request = fold(assets,Request(feeds: assets(),denom: base(),seen: empty_map::<u32,bool>(),ids: empty_vec::<u32>()),validate)
         call Token(get(f,0)).burn(sponsor,amount)
         let entries = subscriptions(consumer)
-        let state = fold(keys(entries),Access(entries: entries,horizon: 0u64),prune)
-        let start = Purchase(state: state,duration: duration,expiry: require ends else trap,tracked: empty_map::<Asset,u64>(),result: empty_vec::<u64>())
+        let state = fold(keys(entries),Access(entries: empty_map::<u32,u64>(),horizon: 0u64,original: entries,time: now()),prune)
+        let start = Purchase(state: state,duration: duration,expiry: require ends else trap,tracked: empty_map::<Asset,u64>(),result: empty_vec::<u64>(),ids: request.ids)
         let p = fold(assets,start,extend_one)
         if len(keys(p.tracked)) > 0 {
-            write ends = p.expiry
+            if p.expiry != start.expiry { write ends = p.expiry }
             write access[consumer] = p.state.entries
             let target = (wide(p.state.horizon)-now())/5000i128
             let minimum = if target > 518400i128 { target } else { 518400i128 }

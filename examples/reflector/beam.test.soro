@@ -1,3 +1,26 @@
+test "full 256-asset subscription" {
+    env::mock_auth()
+    env::ledger(100,10000u64)
+    let a = env::address(1)
+    let t = env::address(2)
+    let all = env::collect(256,i,env::vec('Stellar',env::address(i+10)))
+    assert config(env::map('admin',a,'assets',all,'base_asset',env::vec('Other','USD'),'cache_size',2,'decimals',8,'fee_config',env::vec('Some',env::vec(t,86400i128)),'history_retention_period',86400000u64,'resolution',1000)) == unit
+    env::mock(t,'burn',env::vec(a,256i128),unit)
+    let result = env::collect(256,i,10001u64)
+    assert track(a,a,all,256i128) == result
+    assert tracked_until(a,all) == result
+    env::mock(t,'burn',env::vec(a,256i128),unit)
+    assert track(a,a,all,256i128) == env::collect(256,i,10002u64)
+    env::ledger(101,10003u64)
+    env::mock(t,'burn',env::vec(a,1i128),unit)
+    assert track(a,a,env::vec(env::get(all,255)),1i128) == env::vec(10004u64)
+    // The default 100M instruction ceiling is exhausted resolving the last
+    // feed repeatedly. Check Budget(ExceededLimit), not a contract error.
+    let requests = env::collect(1024,i,env::get(all,255))
+    assert env::fails(tracked_until(a,requests)) == env::xdr("000000020000000700000005")
+    assert tracked_until(a,env::vec(env::get(all,255))) == env::vec(10004u64)
+}
+
 test "paid access, base asset and expiration" {
     env::mock_auth()
     env::ledger(30,900u64)
@@ -42,6 +65,8 @@ test "independent consumers only increase shared feed expirations" {
     assert track(a,a,env::vec(x),5i128) == env::vec(5u64)
     env::mock(t,'burn',env::vec(a,1i128),unit)
     assert track(a,b,env::vec(x),1i128) == env::vec(1u64)
+    assert env::resources('write_entries') == 2
+    assert env::resources('write_bytes') == 200
     env::mock(t,'burn',env::vec(a,9i128),unit)
     assert track(a,b,env::vec(y),9i128) == env::vec(9u64)
     assert expires(x) == 5u64
@@ -51,4 +76,23 @@ test "independent consumers only increase shared feed expirations" {
     assert track(a,b,env::vec(usd),9i128) == env::vec(32503680000u64)
     assert expires(y) == 9u64
     assert tracked_until(b,env::vec(x,y,z)) == env::vec(1u64,9u64,0u64)
+}
+
+test "partial chunks at byte, query and history boundaries" {
+    let sizes = env::vec(7,8,9,31,32,33,63,64,65,73,127,128,129,255)
+    let a = env::address(1)
+    let t = env::address(2)
+    for k in 14 {
+        env::reset()
+        env::mock_auth()
+        env::ledger(100,10000u64)
+        let n = env::get(sizes,k)
+        let all = env::collect(n,i,env::vec('Stellar',env::address(i+10)))
+        assert config(env::map('admin',a,'assets',all,'base_asset',env::vec('Other','USD'),'cache_size',2,'decimals',8,'fee_config',env::vec('Some',env::vec(t,86400i128)),'history_retention_period',86400000u64,'resolution',1000)) == unit
+        let amount = env::get(env::vec(7i128,8i128,9i128,31i128,32i128,33i128,63i128,64i128,65i128,73i128,127i128,128i128,129i128,255i128),k)
+        env::mock(t,'burn',env::vec(a,amount),unit)
+        let result = env::collect(n,i,10001u64)
+        assert track(a,a,all,amount) == result
+        assert tracked_until(a,all) == result
+    }
 }

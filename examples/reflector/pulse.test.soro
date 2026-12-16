@@ -1,3 +1,24 @@
+test "full 256-asset updates and history boundary" {
+    env::mock_auth()
+    env::ledger(100,10000u64)
+    let a = env::address(1)
+    let all = env::collect(256,i,env::vec('Stellar',env::address(i+10)))
+    let x = env::get(all,255)
+    assert config(env::map('admin',a,'assets',all,'base_asset',env::vec('Other','USD'),'cache_size',2,'decimals',8,'fee_config',env::vec('None'),'history_retention_period',86400000u64,'resolution',1000)) == unit
+    assert env::fails(add_assets(env::vec(env::vec('Other','BTC')))) == env::error(6)
+    let row = env::map('mask',env::hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),'prices',env::collect(256,i,123i128))
+    assert set_price(row,600000u64) == unit
+    let first = env::map('price',123i128,'timestamp',600u64)
+    assert lastprice(x) == first
+    assert set_price(row,855000u64) == unit
+    let second = env::map('price',123i128,'timestamp',855u64)
+    assert prices(x,20) == env::vec(second,first)
+    let sparse = env::map('mask',env::hex("5555555555555555555555555555555555555555555555555555555555555555"),'prices',env::collect(128,i,123i128))
+    assert set_price(sparse,856000u64) == unit
+    assert set_price(row,857000u64) == unit
+    assert lastprice(x) == env::map('price',123i128,'timestamp',857u64)
+}
+
 test "sparse price masks, cache eviction and skipped periods" {
     env::mock_auth()
     env::ledger(100,3600u64)
@@ -225,4 +246,59 @@ test "util::fixed_div_floor" with internals {
     assert fixed_div_floor(smaller,231731687303715884105728i128,14) == 734216306110962248249052545i128
     assert fixed_div_floor(231731687303715884105728i128,smaller,14) == 13i128
     assert fixed_div_floor(max,max,14) == 100000000000000i128
+}
+
+test "partial chunks at byte, query and history boundaries" {
+    let sizes = env::vec(7,8,9,31,32,33,63,64,65,73,127,128,129,255)
+    // Two updates per size on a fresh host for each mask. Sparse rows
+    // include the assets on both sides of every complete byte boundary.
+    let full = env::vec(
+        env::hex("7f"),
+        env::hex("ff"),
+        env::hex("ff01"),
+        env::hex("ffffff7f"),
+        env::hex("ffffffff"),
+        env::hex("ffffffff01"),
+        env::hex("ffffffffffffff7f"),
+        env::hex("ffffffffffffffff"),
+        env::hex("ffffffffffffffff01"),
+        env::hex("ffffffffffffffffff01"),
+        env::hex("ffffffffffffffffffffffffffffff7f"),
+        env::hex("ffffffffffffffffffffffffffffffff"),
+        env::hex("ffffffffffffffffffffffffffffffff01"),
+        env::hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+    )
+    let sparse = env::vec(
+        env::hex("01"),
+        env::hex("81"),
+        env::hex("8101"),
+        env::hex("81818101"),
+        env::hex("81818181"),
+        env::hex("8181818101"),
+        env::hex("8181818181818101"),
+        env::hex("8181818181818181"),
+        env::hex("818181818181818101"),
+        env::hex("81818181818181818101"),
+        env::hex("81818181818181818181818181818101"),
+        env::hex("81818181818181818181818181818181"),
+        env::hex("8181818181818181818181818181818101"),
+        env::hex("8181818181818181818181818181818181818181818181818181818181818101")
+    )
+    let a = env::address(1)
+    let t = env::address(2)
+    for k in 28 {
+        env::reset()
+        env::mock_auth()
+        env::ledger(100,10000u64)
+        let n = env::get(sizes,k%14)
+        let all = env::collect(n,i,env::vec('Stellar',env::address(i+10)))
+        assert config(env::map('admin',a,'assets',all,'base_asset',env::vec('Other','USD'),'cache_size',2,'decimals',8,'fee_config',env::vec('Some',env::vec(t,86400i128)),'history_retention_period',86400000u64,'resolution',1000)) == unit
+        let mask = env::get(env::get(env::vec(full,sparse),k/14),k%14)
+        let count = env::get(env::vec(n,n/8+(n+7)/8),k/14)
+        let row = env::map('mask',mask,'prices',env::collect(count,i,123i128))
+        assert set_price(row,600000u64) == unit
+        assert set_price(row,601000u64) == unit
+        let last = env::get(env::vec(n-1,(n-1)/8*8),k/14)
+        assert lastprice(env::get(all,last)) == env::map('price',123i128,'timestamp',601u64)
+    }
 }
