@@ -229,13 +229,13 @@ fn run() -> Result<(), String> {
             .emit_certora(protocol.unwrap_or(30))
             .map_err(|msg| format!("{}:{msg}", path.display()))?;
         let out = output.unwrap_or_else(|| path.with_extension("certora.wasm"));
-        fs::write(&out, &bundle.wasm).map_err(|e| e.to_string())?;
+        fs::write(&out, bundle.wasm()).map_err(|e| e.to_string())?;
         println!(
             "{} ({} bytes, {} rules, {} skipped)",
             out.display(),
-            bundle.wasm.len(),
-            bundle.rules.len(),
-            bundle.skipped.len()
+            bundle.wasm().len(),
+            bundle.rules().len(),
+            bundle.skipped().len()
         );
         print!("{}", soro::certora::assumptions(&bundle));
         return Ok(());
