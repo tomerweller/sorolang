@@ -62,16 +62,16 @@ contract PausableToken {
             ensures !old(paused())
         }
         rule plain_transfer_balance(from: Address, to: Address, amount: i128, who: Address) {
+            let debit: i128 = if who == from { amount } else { 0 }
+            let credit: i128 = if who == to { amount } else { 0 }
             call transfer(from, to, amount)
-            assert (from != to && who == from && balance(who) == old(balance(who)) - amount) ||
-            (from != to && who == to && balance(who) == old(balance(who)) + amount) ||
-            ((from == to || (who != from && who != to)) && balance(who) == old(balance(who)))
+            assert balance(who) == old(balance(who)) - debit + credit
         }
         rule delegated_transfer_balance(spender: Address, from: Address, to: Address, amount: i128, who: Address) {
+            let debit: i128 = if who == from { amount } else { 0 }
+            let credit: i128 = if who == to { amount } else { 0 }
             call transfer_from(spender, from, to, amount)
-            assert (from != to && who == from && balance(who) == old(balance(who)) - amount) ||
-            (from != to && who == to && balance(who) == old(balance(who)) + amount) ||
-            ((from == to || (who != from && who != to)) && balance(who) == old(balance(who)))
+            assert balance(who) == old(balance(who)) - debit + credit
         }
         rule burn_balance(from: Address, amount: i128, who: Address) {
             call burn(from, amount)

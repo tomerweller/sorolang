@@ -17,11 +17,11 @@ spec PausableToken {
     rule delegated_burn_balance(spender: Address, from: Address, amount: i128, who: Address) { call burn_from(spender, from, amount); assert ((who == from) && (balance(who) == (old(balance(who)) - amount))) || ((who != from) && (balance(who) == old(balance(who)))) } // explicit
     rule delegated_payment(spender: Address, from: Address, to: Address, amount: i128) { call transfer_from(spender, from, to, amount); satisfy (((amount > 0) && (from != to)) && (spender != from)) && (spender != to) } // explicit
     rule delegated_self_payment(spender: Address, from: Address, amount: i128) { call transfer_from(spender, from, from, amount); satisfy (amount > 0) && (spender != from) } // explicit
-    rule delegated_transfer_balance(spender: Address, from: Address, to: Address, amount: i128, who: Address) { call transfer_from(spender, from, to, amount); assert ((((from != to) && (who == from)) && (balance(who) == (old(balance(who)) - amount))) || (((from != to) && (who == to)) && (balance(who) == (old(balance(who)) + amount)))) || (((from == to) || ((who != from) && (who != to))) && (balance(who) == old(balance(who)))) } // explicit
+    rule delegated_transfer_balance(spender: Address, from: Address, to: Address, amount: i128, who: Address) { let debit: i128 = if who == from { amount } else { 0 }; let credit: i128 = if who == to { amount } else { 0 }; call transfer_from(spender, from, to, amount); assert balance(who) == ((old(balance(who)) - debit) + credit) } // explicit
     rule mint_balance(to: Address, amount: i128, who: Address) { call mint(to, amount); assert ((who == to) && (balance(who) == (old(balance(who)) + amount))) || ((who != to) && (balance(who) == old(balance(who)))) } // explicit
     rule plain_payment(from: Address, to: Address, amount: i128) { call transfer(from, to, amount); satisfy (amount > 0) && (from != to) } // explicit
     rule plain_self_payment(from: Address, amount: i128) { call transfer(from, from, amount); satisfy amount > 0 } // explicit
-    rule plain_transfer_balance(from: Address, to: Address, amount: i128, who: Address) { call transfer(from, to, amount); assert ((((from != to) && (who == from)) && (balance(who) == (old(balance(who)) - amount))) || (((from != to) && (who == to)) && (balance(who) == (old(balance(who)) + amount)))) || (((from == to) || ((who != from) && (who != to))) && (balance(who) == old(balance(who)))) } // explicit
+    rule plain_transfer_balance(from: Address, to: Address, amount: i128, who: Address) { let debit: i128 = if who == from { amount } else { 0 }; let credit: i128 = if who == to { amount } else { 0 }; call transfer(from, to, amount); assert balance(who) == ((old(balance(who)) - debit) + credit) } // explicit
     rule positive_burn(from: Address, amount: i128) { call burn(from, amount); satisfy amount > 0 } // explicit
     rule positive_delegated_burn(spender: Address, from: Address, amount: i128) { call burn_from(spender, from, amount); satisfy (amount > 0) && (spender != from) } // explicit
     invariant total_supply() >= 0 // Fungible; partial
@@ -177,4 +177,4 @@ spec PausableToken {
         ensures authorized(caller)
     }
 }
-// obligations: sha256:a2dcaf657ea3a04616ec5547f32c582165bd6f3527eaca6941f297be4bf9302b
+// obligations: sha256:239485d3cfedb2867f89b22ef01eca9746721a923cca6d018691c80425f7f062
