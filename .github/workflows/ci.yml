@@ -141,12 +141,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [pausable, other, controls]
+        suite: [pausable, mutations, other, controls]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Both token jobs run a full bundle. Keep the per-query and JVM limits.
+    timeout-minutes: ${{ (matrix.suite == 'pausable' || matrix.suite == 'mutations') && 90 || 25 }}
     # Matrix outputs are combined by key, regardless of completion order.
     outputs:
       pausable: ${{ steps.check.outputs.pausable }}
+      mutations: ${{ steps.check.outputs.mutations }}
       other: ${{ steps.check.outputs.other }}
       controls: ${{ steps.check.outputs.controls }}
     steps:
@@ -199,13 +201,24 @@ jobs:
           if [[ '${{ matrix.suite }}' == controls ]]; then
             python3 tests/verify_ci.py VerificationFailures
             cargo test --locked --test certora -- --ignored
+          elif [[ '${{ matrix.suite }}' == mutations ]]; then
+            python3 tests/verify_ci.py TokenMutations
           else
             python3 tests/verify_ci.py LockedContracts.test_${{ matrix.suite }}
           fi
       - id: check
         run: python3 tests/proof_ci.py ${{ matrix.suite }}
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite != 'controls'
+        if: failure() && matrix.suite == 'mutations'
+        with:
+          name: token-mutation-failure
+          path: |
+            target/token-mutant-*/stderr.log
+            target/token-mutant-*/**/check.wasm
+            target/token-mutant-*/**/Reports/output.json
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: always() && (matrix.suite == 'pausable' || matrix.suite == 'other')
         with:
           name: contract-verification-${{ matrix.suite }}
           path: target/verification/

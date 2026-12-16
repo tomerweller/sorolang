@@ -62,5 +62,56 @@ contract PausableToken {
         transfer(from, to, amount) {
             ensures !old(paused())
         }
+        rule plain_transfer_balance(from: Address, to: Address, amount: i128, who: Address) {
+            call transfer(from, to, amount)
+            assert (from != to && who == from && balance(who) == old(balance(who)) - amount) ||
+            (from != to && who == to && balance(who) == old(balance(who)) + amount) ||
+            ((from == to || (who != from && who != to)) && balance(who) == old(balance(who)))
+        }
+        rule delegated_transfer_balance(spender: Address, from: Address, to: Address, amount: i128, who: Address) {
+            call transfer_from(spender, from, to, amount)
+            assert (from != to && who == from && balance(who) == old(balance(who)) - amount) ||
+            (from != to && who == to && balance(who) == old(balance(who)) + amount) ||
+            ((from == to || (who != from && who != to)) && balance(who) == old(balance(who)))
+        }
+        rule burn_balance(from: Address, amount: i128, who: Address) {
+            call burn(from, amount)
+            assert (who == from && balance(who) == old(balance(who)) - amount) ||
+            (who != from && balance(who) == old(balance(who)))
+        }
+        rule delegated_burn_balance(spender: Address, from: Address, amount: i128, who: Address) {
+            call burn_from(spender, from, amount)
+            assert (who == from && balance(who) == old(balance(who)) - amount) ||
+            (who != from && balance(who) == old(balance(who)))
+        }
+        rule mint_balance(to: Address, amount: i128, who: Address) {
+            call mint(to, amount)
+            assert (who == to && balance(who) == old(balance(who)) + amount) ||
+            (who != to && balance(who) == old(balance(who)))
+        }
+        rule plain_payment(from: Address, to: Address, amount: i128) {
+            call transfer(from, to, amount)
+            satisfy amount > 0 && from != to
+        }
+        rule plain_self_payment(from: Address, amount: i128) {
+            call transfer(from, from, amount)
+            satisfy amount > 0
+        }
+        rule delegated_payment(spender: Address, from: Address, to: Address, amount: i128) {
+            call transfer_from(spender, from, to, amount)
+            satisfy amount > 0 && from != to && spender != from && spender != to
+        }
+        rule delegated_self_payment(spender: Address, from: Address, amount: i128) {
+            call transfer_from(spender, from, from, amount)
+            satisfy amount > 0 && spender != from
+        }
+        rule positive_burn(from: Address, amount: i128) {
+            call burn(from, amount)
+            satisfy amount > 0
+        }
+        rule positive_delegated_burn(spender: Address, from: Address, amount: i128) {
+            call burn_from(spender, from, amount)
+            satisfy amount > 0 && spender != from
+        }
     }
 }

@@ -1,7 +1,9 @@
 """Exercise unified verification with the proofs job's Certora Prover toolchain."""
+import hashlib
 import json
 from pathlib import Path
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -12,7 +14,7 @@ import unittest
 EXPECTED_COVERAGE = {
     "examples/counter/counter.soro": ("Counter", "partial", 5, 6),
     "examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 7),
-    "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 50, 69),
+    "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 72, 80),
     "examples/single_offer/single_offer.soro": ("SingleOffer", "partial", 8, 6),
     "examples/swap/swap.soro": ("Swap", "partial", 4, 7),
     "examples/tallies/tallies.soro": ("Tallies", "partial", 8, 11),
@@ -22,7 +24,7 @@ EXPECTED_COVERAGE = {
 EXPECTED_OUTCOMES = {
     "Counter": (3, 2),
     "MintLock": (3, 3),
-    "PausableToken": (36, 14),
+    "PausableToken": (58, 14),
     "SingleOffer": (4, 4),
     "Swap": (3, 1),
     "Tallies": (5, 3),
@@ -54,6 +56,13 @@ INVARIANT_STEPS = {
 }
 
 
+TOKEN_RULES = {
+    "plain_transfer_balance", "delegated_transfer_balance", "burn_balance",
+    "delegated_burn_balance", "mint_balance", "plain_payment", "plain_self_payment",
+    "delegated_payment", "delegated_self_payment", "positive_burn", "positive_delegated_burn",
+}
+
+
 def expected_rules(contract):
     rules = {}
     for method in POSTCONDITIONS[contract]:
@@ -68,6 +77,9 @@ def expected_rules(contract):
         for method in INVARIANT_STEPS[contract]:
             rules[f"__certora_inv_0_{method}"] = "SUCCESS"
     if contract == "PausableToken":
+        for name in TOKEN_RULES:
+            rules[f"__certora_rule_{name}"] = "SUCCESS"
+            rules[f"__certora_witness_{name}"] = "SUCCESS"
         rules["__certora_inv_0_init_reach"] = "FAIL"
         rules["__certora_policy_sat_paused_neg"] = "FAIL"
         for method in [
@@ -169,6 +181,10 @@ class LockedContracts(unittest.TestCase):
                         unmodeled,
                     )
                 if contract == "PausableToken":
+                    self.assertEqual({
+                        r["claim"][5:].split("(")[0] for r in report["claims"]
+                        if r["claim"].startswith("rule ") and r["proof"] == "checked"
+                    }, TOKEN_RULES)
                     invariant, = [r for r in report["claims"] if r["scope"] == "invariant"]
                     self.assertEqual(invariant["proof"], "partial")
                     self.assertIn("closure", invariant["proof_note"])
@@ -177,6 +193,29 @@ class LockedContracts(unittest.TestCase):
                         sorted(r["proof"] for r in policies),
                         ["checked"] * 9 + ["unmodeled"] * 9,
                     )
+
+
+MUTANT_REPORT = Path("target/token-mutants.json")
+MUTANT_FAILURES = {
+    "rule_plain_transfer_balance", "rule_delegated_transfer_balance",
+    "rule_burn_balance", "rule_delegated_burn_balance", "rule_mint_balance",
+    "witness_plain_payment", "method_mint",
+}
+
+
+def unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate proof output")
+    return result
+
+
+def expected_mutant_rules():
+    # Double minting also refutes the pre-existing mint balance postcondition.
+    rules = expected_rules("PausableToken")
+    for name in MUTANT_FAILURES:
+        rules[f"__certora_{name}"] = "FAIL"
+    return rules
 
 
 class VerificationFailures(unittest.TestCase):
@@ -253,6 +292,99 @@ class VerificationFailures(unittest.TestCase):
         self.assertEqual(data["proof"], "incomplete")
         self.assertEqual(data["spec_lock"], "not checked")
         self.assertIn("verification incomplete", error)
+
+
+class TokenMutations(unittest.TestCase):
+    def write_mutant(self, root):
+        parent = Path("examples/openzeppelin/fungible_pausable/fungible_pausable.soro").read_text()
+        package = Path("packages/openzeppelin")
+        module = (package / "fungible.soro").read_text()
+        for dependency in re.findall(r'^\s*use "\./(\w+)"', module, re.MULTILINE):
+            shutil.copy(package / f"{dependency}.soro", root)
+        # Independent defects in disjoint entry points, retaining the supply updates.
+        for method, before, after in [
+            ("transfer", "credit(dest, amount)", "if dest != from { credit(dest, amount) }"),
+            ("transfer_from", "plain(from, to, amount)",
+             "if spender != from && spender != to { credit(spender, amount) }\n"
+             "        plain(from, to, amount)"),
+            ("burn_untracked", "debit(from, amount)",
+             "debit(from, amount)\n        credit(from, amount)"),
+            ("burn_from_untracked", "spend(spender, from, amount)",
+             "spend(spender, from, amount)\n        credit(from, amount)"),
+        ]:
+            start = module.index(f"pub fn {method}(")
+            end = module.index("\n    }", start)
+            body = module[start:end]
+            self.assertEqual(body.count(before), 1)
+            module = module[:start] + body.replace(before, after) + module[end:]
+        (root / "fungible.soro").write_text(module)
+        source = root / "token.soro"
+        for before, after in [
+            ('"openzeppelin/fungible"', '"./fungible"'),
+            ("token.issue(to, amount)", "token.issue(to, amount)\n        token.issue_untracked(to, amount)"),
+            ("satisfy amount > 0 && from != to\n", "satisfy amount > 0 && from == to && from != to\n"),
+        ]:
+            self.assertEqual(parent.count(before), 1)
+            parent = parent.replace(before, after)
+        source.write_text(parent)
+        return source
+
+    def test_token_balance_mutations(self):
+        MUTANT_REPORT.unlink(missing_ok=True)
+        # Leave the exact sources, check.wasm, stderr and raw report on failure.
+        root = Path(tempfile.mkdtemp(prefix="token-mutant-", dir=MUTANT_REPORT.parent.resolve()))
+        print("Mutant evidence:", root, flush=True)
+        source = self.write_mutant(root)
+        # Pin the actual mutation input and compare the independently emitted
+        # bundle to the one the JVM received, even on a negative proof.
+        cli = Path("target/debug/soro")
+        release, bundle = root / "token.wasm", root / "token.certora.wasm"
+        for command, output in [("build", release), ("emit-certora", bundle)]:
+            subprocess.run([cli, command, source, "--protocol", "28", "--out", output],
+                           check=True, stdout=subprocess.DEVNULL)
+        inputs = [cli, Path(__file__), *sorted(root.glob("*.soro")), release, bundle]
+        print("PausableToken mutants, protocol 28:", {
+            path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs
+        }, flush=True)
+        start = time.monotonic()
+        # The temporary copy has no companion file to select protocol 28.
+        result = subprocess.run(
+            [cli, "verify", source, "--infer", "--protocol", "28"],
+            env={**os.environ, "SORO_KEEP_CERTORA": "1", "TMPDIR": str(root)},
+            capture_output=True, text=True,
+        )
+        print(f"PausableToken mutants: {time.monotonic() - start:.1f}s", flush=True)
+        (root / "stderr.log").write_text(result.stderr)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.check_diagnostics(result.stderr)
+        report, = root.glob("soro-certora-prove-*/*/Reports/output.json")
+        rules = json.loads(report.read_text(), object_pairs_hook=unique)["rules"]
+        self.assertDictEqual(rules, expected_mutant_rules())
+        wasm = report.parents[2] / "check.wasm"
+        self.assertEqual(wasm.read_bytes(), bundle.read_bytes())
+        MUTANT_REPORT.write_text(json.dumps(rules, sort_keys=True))
+        if os.environ.get("SORO_KEEP_CERTORA") != "1":
+            shutil.rmtree(root)
+
+    def check_diagnostics(self, stderr):
+        lines = stderr.splitlines()
+        self.assertEqual(len(lines), len(MUTANT_FAILURES) + 3, stderr)
+        self.assertTrue(lines[0].startswith("Retained Certora run: "), stderr)
+        self.assertEqual(lines[1], "verification incomplete: Certora Prover reported rule failures:",
+                         stderr)
+        self.assertEqual(
+            lines[-1],
+            "Arithmetic failures include definedness checks: check each intermediate magnitude "
+            "against 2^128 - 1, even in premises and disjunctions. Replay with a host test for "
+            "unbounded specification arithmetic.",
+            stderr,
+        )
+        failures = []
+        for line in lines[2:-1]:
+            match = re.fullmatch(r"  __certora_(\w+) \([^)]+\) failed: expected SUCCESS, got FAIL \[.*\]", line)
+            self.assertIsNotNone(match, stderr)
+            failures.append(match[1])
+        self.assertCountEqual(failures, MUTANT_FAILURES, stderr)
 
 
 if __name__ == "__main__":

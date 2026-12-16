@@ -17,6 +17,13 @@ Read the [parent contract](fungible_pausable/fungible_pausable.soro) alongside i
 Inspect the [specification baseline](fungible_pausable/fungible_pausable.spec.lock) for
 the policies, postconditions and invariants verified directly on the compiled WASM.
 
+The balance rules compare one arbitrary account before and after a successful
+call. They check the sender, recipient, self-transfers and unrelated accounts,
+including delegated operations. The `plain_` transfer rules pass an `Address`
+(tag 77) to the `MuxedAddress` parameter. The host test `local::muxed_balance_on_host`
+exercises a muxed account (tag 78) separately. The bounded rules do not prove a
+sum over the ledger or that a live allowance was spent correctly.
+
 | Area | Examples |
 | --- | --- |
 | Ownership and roles | [Ownable](ownable/ownable.soro), [role-based minting](nft_access_control/nft_access_control.soro) |
