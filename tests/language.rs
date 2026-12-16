@@ -369,6 +369,32 @@ fn conditional_statements_scope_bindings_and_check_both_branches() {
 }
 
 #[test]
+fn inferred_collections_cannot_bypass_type_limits_across_bindings() {
+    let infer = |levels: usize, width: usize| {
+        let mut src = String::from("contract C { pub fn f() { let x0 = 1;");
+        for i in 0..levels {
+            let args = vec![format!("x{i}"); width].join(",");
+            src.push_str(&format!("let x{} = tuple({args});", i + 1));
+        }
+        soro::compile(&format!("{src} }} }}"))
+    };
+    infer(7, 2).unwrap();
+    assert!(infer(17, 2).unwrap_err().contains("nested too deeply"));
+    assert!(infer(4, 12).unwrap_err().contains("expanded type exceeds"));
+
+    let mut ty = "u32".to_string();
+    for _ in 0..3 {
+        ty = format!("Tuple<{}>", vec![ty; 12].join(","));
+    }
+    let src = format!("contract C {{ pub fn f(x:{ty}) {{}} }}");
+    assert!(
+        soro::compile(&src)
+            .unwrap_err()
+            .contains("expanded type exceeds")
+    );
+}
+
+#[test]
 fn nested_maps_check_inner_types() {
     let src = "contract C {
         pub view fn names(m: Option<Map<Symbol,String>>) -> Option<Map<Symbol,String>> { return m }
