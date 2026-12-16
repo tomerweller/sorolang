@@ -503,6 +503,71 @@ fn client_can_read_the_exported_signature() {
 }
 
 #[test]
+fn sdk_linker_is_a_local_no_result_anchor_outside_the_spec() {
+    use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
+    let source = "contract C sdk_linker { pub fn answer() -> u32 { return 42 } }";
+    let wasm = soro::compile(source).unwrap();
+    let plain = soro::compile(&source.replace("sdk_linker", "")).unwrap();
+    let mut types = vec![];
+    let mut functions = vec![];
+    let mut bodies = vec![];
+    let mut exports = vec![];
+    for section in Parser::new(0).parse_all(&wasm) {
+        match section.unwrap() {
+            Payload::ImportSection(s) => assert_eq!(s.count(), 0),
+            Payload::TypeSection(s) => {
+                types.extend(s.into_iter_err_on_gc_types().map(Result::unwrap))
+            }
+            Payload::FunctionSection(s) => functions.extend(s.into_iter().map(Result::unwrap)),
+            Payload::CodeSectionEntry(body) => bodies.push(body.as_bytes()),
+            Payload::ExportSection(s) => {
+                for e in s {
+                    let e = e.unwrap();
+                    assert_eq!(e.kind, wasmparser::ExternalKind::Func);
+                    exports.push((e.name, e.index));
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(exports, [("answer", 0), ("_", 1)]);
+    let ty = &types[functions[1] as usize];
+    assert!(ty.params().is_empty() && ty.results().is_empty());
+    assert_eq!(bodies[1], [0, 0x0b]);
+    fn metadata(wasm: &[u8]) -> Vec<(&str, &[u8])> {
+        Parser::new(0)
+            .parse_all(wasm)
+            .filter_map(|p| match p.unwrap() {
+                Payload::CustomSection(s) => Some((s.name(), s.data())),
+                _ => None,
+            })
+            .collect()
+    }
+    assert_eq!(metadata(&wasm), metadata(&plain));
+    let host = Host::test_host_with_recording_footprint();
+    let name = Symbol::try_from_val(&host, &"_").unwrap();
+    let call = |module: &[u8]| {
+        let id = host.register_test_contract_wasm(module);
+        host.call(id, name, host.vec_new().unwrap())
+    };
+    let error = call(&wasm).unwrap_err().error;
+    assert!(error.is_type(ScErrorType::WasmVm) && error.is_code(ScErrorCode::UnexpectedSize));
+    assert!(
+        call(&plain)
+            .unwrap_err()
+            .error
+            .is_code(ScErrorCode::MissingValue)
+    );
+    let real = source.replace("answer", "_");
+    assert!(soro::compile(&real).unwrap_err().contains("conflicts"));
+    let callable = soro::compile(&real.replace("sdk_linker", "")).unwrap();
+    assert_eq!(
+        u32::try_from_val(&host, &call(&callable).unwrap()).unwrap(),
+        42
+    );
+}
+
+#[test]
 fn emits_local_if_joins_and_bulk_vector_keys() {
     let nested = r#"
     contract Nested {

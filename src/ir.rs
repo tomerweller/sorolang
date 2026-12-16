@@ -402,6 +402,9 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     let mut bodies = vec![];
     for f in &c.functions {
+        if c.sdk_linker && f.public && f.name == "_" {
+            return Err((f.at, "sdk_linker conflicts with public function `_`".into()));
+        }
         if f.params.len() > 32
             || f.name == "memory"
             || c.records.contains_key(&f.name)

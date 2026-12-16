@@ -828,6 +828,14 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         }
         code.function(&body);
     }
+    if c.sdk_linker {
+        // soroban-sdk 20.5.0 __link_sections: a local () -> () linker
+        // anchor, not a Soroban entry point (which would return i64).
+        exports.export("_", ExportKind::Func, base + functions.len());
+        functions.function(types.len());
+        types.ty().function([], []);
+        code.function(Function::new([]).instruction(&I::End));
+    }
     module.section(&types).section(&imports).section(&functions);
     let arena = !c.local_records.is_empty();
     if arena || memory_bytes > 0 {

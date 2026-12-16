@@ -16,6 +16,17 @@ contract Limits {
 }
 ```
 
+## SDK linker export
+
+When porting a contract built with Soroban SDK 20.5.0, use
+`contract Example sdk_linker { ... }` only if the original WASM exports
+the SDK's `__link_sections` marker. This adds a local function named `_`
+with no parameters, locals, instructions other than `end`, or result.
+It has no contract-spec entry and does not change the target protocol.
+Calling it through Soroban produces `WasmVm/UnexpectedSize` because
+Soroban expects a return value. A public function named `_` is a real
+entry point and cannot coexist with this marker.
+
 ## Native specifications
 
 Put one optional `spec` block inside the root contract. It describes successful calls. `check` and `build` validate its syntax and types, then omit it from the WASM. Use executable `check` statements to reject inputs.
