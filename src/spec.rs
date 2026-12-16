@@ -48,6 +48,8 @@ pub enum Term {
 struct Context<'a> {
     contract: &'a Contract,
     method: Option<&'a Func>,
+    // Only these parameters exist before the first call of a named rule.
+    pre_state: Option<&'a Func>,
 }
 
 impl Context<'_> {
@@ -180,7 +182,12 @@ impl Context<'_> {
         let op = e.op.as_str();
         let invalid = || (at, format!("invalid specification expression: {op}"));
         match (op, e.args.as_slice()) {
-            ("@old", [x]) if !old && self.method.is_some() => self.expr(x, true),
+            ("@old", [x]) if !old && self.method.is_some() => Context {
+                contract: self.contract,
+                method: self.pre_state.or(self.method),
+                pre_state: None,
+            }
+            .expr(x, true),
             ("result", []) if !old && self.method.is_some() => {
                 Ok((sort(&self.method.unwrap().output, at)?, Term::Result))
             }
@@ -279,6 +286,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
     let ctx = Context {
         contract: c,
         method: Some(transfer),
+        pre_state: None,
     };
     let getter = Expr {
         op: "@total_supply".into(),
@@ -331,6 +339,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
     let ctx = Context {
         contract: c,
         method: Some(mint),
+        pre_state: None,
     };
     let balance = Expr {
         op: "@balance".into(),
@@ -367,15 +376,19 @@ pub fn check(c: &Contract) -> Result<Checked> {
     let context = Context {
         contract: c,
         method: None,
+        pre_state: None,
+    };
+    let reserved = |name: &str| name == "result" || crate::ir::reserved(name);
+    let conflicts = |name: &str| {
+        reserved(name) || c.constants.contains_key(name) || c.storage.contains_key(name)
     };
     for (id, rule) in &spec.rules {
         let at = rule.at;
-        if rule
-            .params
-            .iter()
-            .any(|(name, _)| name == "result" || c.storage.contains_key(name))
-        {
-            return Err((at, "rule parameters cannot shadow result or storage".into()));
+        if rule.params.iter().any(|(name, _)| conflicts(name)) {
+            return Err((
+                at,
+                "rule parameters cannot shadow reserved names, constants or storage".into(),
+            ));
         }
         for (_, ty) in &rule.params {
             if !matches!(
@@ -393,6 +406,12 @@ pub fn check(c: &Contract) -> Result<Checked> {
             binding,
         } in &rule.calls
         {
+            if name == "init" && c.functions.iter().any(|f| f.public && f.name == "init") {
+                return Err((
+                    at,
+                    "call init is reserved for deployment; rename the public init method".into(),
+                ));
+            }
             let Some(f) = c.functions.iter().find(|f| {
                 f.public
                     && if name == "init" {
@@ -415,10 +434,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
                 ));
             }
             if let Some(variable) = binding {
-                if variable == "result"
-                    || c.storage.contains_key(variable)
-                    || bindings.iter().any(|(p, _)| p == variable)
-                {
+                if conflicts(variable) || bindings.iter().any(|(p, _)| p == variable) {
                     return Err((at, format!("duplicate or reserved rule binding {variable}")));
                 }
                 sort(&f.output, at)?;
@@ -431,6 +447,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
         let ctx = Context {
             contract: c,
             method: Some(&scope),
+            pre_state: None,
         };
         // Pre-state context excludes result, nested old and post-call auth.
         let assumptions = rule
@@ -438,10 +455,12 @@ pub fn check(c: &Contract) -> Result<Checked> {
             .iter()
             .map(|e| ctx.expect(e, true, Sort::Bool))
             .collect::<Result<_>>()?;
+        let before = scope.clone();
         scope.params = bindings;
         let ctx = Context {
             contract: c,
             method: Some(&scope),
+            pre_state: Some(&before),
         };
         let goal = match &rule.goal {
             RuleGoal::Assert(e) => RuleGoal::Assert(ctx.expect(e, false, Sort::Bool)?),
@@ -472,17 +491,19 @@ pub fn check(c: &Contract) -> Result<Checked> {
         else {
             return Err((*at, format!("expected a public method for spec {name}")));
         };
-        if !params.iter().eq(f.params.iter().map(|(n, _)| n))
-            || params.iter().any(|n| n == "result")
+        if !params.iter().eq(f.params.iter().map(|(n, _)| n)) || params.iter().any(|n| reserved(n))
         {
             return Err((
                 *at,
-                format!("spec parameters must match {name} in order; result is reserved"),
+                format!(
+                    "spec parameters must match {name} in order; result is reserved, as are true and false"
+                ),
             ));
         }
         let context = Context {
             contract: c,
             method: Some(f),
+            pre_state: None,
         };
         checked.methods.entry(name.clone()).or_default().extend(
             clauses

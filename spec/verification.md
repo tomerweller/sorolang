@@ -105,7 +105,11 @@ rule overflow(x: u32) {
 - Calls take exact-typed parameters or previous bindings, share one module and
   symbolic ledger, and use the release exports. This is a bounded sequence in
   one harness, not a sequence of network transactions. `old` reads before the
-  first call; `result` is the last return. `call init(...)` may appear first
+  first call, so it cannot reference call results. `result` is the last return.
+  Parameters and bindings cannot shadow reserved names (including `true`,
+  `false` and `result`), constants or storage. A public method named `init`
+  makes `call init` ambiguous and must be renamed to use a deployment rule.
+  `call init(...)` may appear first
   for a constructor with an enumerable, unindexed storage layout. Otherwise
   the initial ledger is symbolic, not necessarily reachable from deployment.
 - Finish with exactly one goal. `assert` holds on all returning paths and
