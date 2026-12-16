@@ -1,5 +1,16 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/increment
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/increment_with_fuzz
+test "local::overflow_preserves_counter_and_lifetime" {
+    env::ttl_limits(51, 10, 15000)
+    assert env::init() == unit
+    env::store('Instance', 'COUNTER', 4294967294)
+    assert increment() == 4294967295
+    assert env::ttl() == 100
+    assert env::fails(increment()) != unit
+    assert env::read('Instance', 'COUNTER') == 4294967295
+    assert env::ttl() == 100
+}
+
 test "increment::test::test" {
     env::mock_auth()
     assert env::init() == unit

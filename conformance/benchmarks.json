@@ -49,7 +49,7 @@
       626
     ],
     "increment": [
-      282,
+      346,
       613
     ],
     "liquidity_pool": [
@@ -307,11 +307,11 @@
     "increment": {
       "last": {
         "cpu": [
-          100063,
+          100070,
           241472
         ],
         "memory": [
-          79914,
+          79977,
           1131231
         ],
         "reads": [
@@ -564,7 +564,7 @@
   },
   "revision": "53536cff84f45f2a436f00afd3a9e7eb208cc783",
   "summary": {
-    "modules": "48.4%",
+    "modules": "47.5%",
     "cpu": "31.4%",
     "lines": "55.4%"
   }
