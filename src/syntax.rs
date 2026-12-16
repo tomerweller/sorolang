@@ -128,6 +128,7 @@ pub struct TestCase {
 
 #[derive(Default, Clone)]
 pub struct Contract {
+    pub sdk_linker: bool,
     pub boundaries: BTreeMap<String, Vec<(String, Option<Stmt>)>>,
     pub spec: Option<Spec>,
     pub exports_sep41: bool,

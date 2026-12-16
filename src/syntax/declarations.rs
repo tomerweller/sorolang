@@ -96,6 +96,7 @@ impl Parser<'_> {
         let mut c = Contract::default();
         self.need("contract")?;
         c.name = self.ident()?;
+        c.sdk_linker = self.eat("sdk_linker");
         self.need("{")?;
         self.members(&mut c, imports, dir, None)?;
         self.need("}")?;
