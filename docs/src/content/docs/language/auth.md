@@ -9,7 +9,7 @@ title: Authorization
 
 ## Scoped authorization
 
-`auth user for (a, b)` selects the ordered arguments covered by that authorization. Use function parameters or supported numeric literals, not local bindings or computed expressions. Include every term the signer needs to constrain.
+`auth user for (a, b)` selects the ordered arguments covered by that authorization. Use parameters or numeric, Boolean, symbol or string literals, as in `auth who for (n, -1i32, true, 'ok', "hi")`. Local bindings and computed expressions are invalid. Include every term the signer needs to constrain.
 
 ```soro example=swap/swap.soro
 ```
@@ -18,7 +18,7 @@ Each trader commits to the assets, their offer and their own minimum receipt. Th
 
 ## Custom accounts
 
-The host calls `pub fn __check_auth(payload: Bytes32, signatures: T, contexts: Vec<Val>)` with no result. The contract chooses the signature type. Import [Stellar authentication contexts](/library/accounts/#stellar-authentication-contexts) to use `Vec<Context>` instead. A successful return accepts authorization; reject invalid inputs before returning.
+The host calls `pub fn __check_auth(payload: Bytes32, signatures: T, contexts: Vec<Val>)` with no result or a [fallible signature](/language/events/#reject-an-invocation) such as `-> Unit throws Error`. The contract chooses the signature type. Import [Stellar authentication contexts](/library/accounts/#stellar-authentication-contexts) to use `Vec<Context>` instead. A successful return accepts authorization; reject invalid inputs before returning.
 
 ```soro example=modular_account/modular_account.soro
 ```

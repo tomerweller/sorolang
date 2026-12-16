@@ -63,7 +63,7 @@ test "lookup" {
 | `is_some(Option<T>) → bool` | Presence test |
 | `unwrap(Option<T>) → T` | Value, trapping on absence |
 | `present(location) → bool` | Existence of a ledger entry |
-| `optional(location) → Option<T>` | Optional storage read |
+| `optional(location) → Option<T>` | Optional storage read. For `Unit` or option values, use `present` to check membership instead. |
 | `read_or(location, fallback) → T` | Read a stored value, evaluating the fallback only on absence |
 
 `some(value)` and `none::<T>()` accept any valid value type `T` except `Unit`, `Val` and another `Option`. Absence uses the host's void value. For example, `none::<Vec<Bytes32>>()` represents an absent vector, distinct from `some(empty_vec::<Bytes32>())`.

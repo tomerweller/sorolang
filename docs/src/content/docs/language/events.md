@@ -117,7 +117,7 @@ error on the host; callers cannot distinguish their origin from the code alone.
 ```soro example=errors/errors.soro
 ```
 
-`error LimitReached = 1` assigns a contract error a `u32` code. Within one scope, declare each name and code only once. Modules can share the same name and code, but reusing just the name or just the code is a collision. `trap` is reserved. The sixth increment fails before the write. Failed invocations do not commit their ledger changes.
+`error LimitReached = 1` assigns a contract error a `u32` code. Modules can share the same name and code. If named groups declare `Inner.Denied = 301` and `Outer.Denied = 404`, qualify each use: `Denied` alone is ambiguous. `trap` is reserved. The sixth increment fails before the write. Failed invocations do not commit their ledger changes.
 
 | Form | Failure condition |
 | --- | --- |

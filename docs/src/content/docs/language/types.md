@@ -27,7 +27,7 @@ test "two items" { assert fee(2) == 50i128 }
 | `String` | `"Soro Dollar"` | Text |
 | `Bytes`, `BytesN` | `empty_bytes()`, `hex("CAFE")` | Variable length or exactly N bytes; here `Bytes2` |
 | `Address` | `self` or a parameter | Account or contract address |
-| `MuxedAddress`, `Option<u64>` | `address(to)`, `muxed_id(to)` | Destination with optional `u64` ID; test presence with `is_some(muxed_id(to))` |
+| `MuxedAddress` | `to: MuxedAddress` | `address(to)` returns an `Address`; `muxed_id(to)` returns an `Option<u64>` |
 | `Unit` | `unit` | Explicit void value, useful as an accumulator or membership marker |
 | `Val` | `void_val()` or a raw argument | Untyped Soroban host value |
 

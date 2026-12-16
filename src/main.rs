@@ -23,7 +23,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("modules", "List built-in standard imports."),
     (
         "fmt [FILE.soro]",
-        "Reindent in place after verifying identical compiled bytes.",
+        "Reindent in place; compare WASM for buildable contracts, tokens otherwise.",
     ),
     (
         "analyze [FILE.soro]",

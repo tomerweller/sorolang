@@ -18,20 +18,7 @@ import Overview from '../../components/Overview.astro'
 
 <mark>Experimental</mark> Targets protocol 30 by default. Not audited for production.
 
-## Why Soro?
-
-<Highlights />
-
-Medians vs. the Soroban Rust SDK. Rebuilds measure time from CLI launch to WASM after an export rename with warm caches. CPU measures modeled execution work. [Explore the benchmarks →](/compare/)
-
-## A counter per account
-
-```soro example=tallies/tallies.soro
-```
-
-`total` reads a count without changing it. `increment` requires the user's authorization, adds the requested value and saves the result. Each address has its own entry.
-
-**[Build your first contract →](/start/)** · [Verify who can increment this counter with Certora →](/verification/)
+[Test per-address storage](/tallies/) · [Browse contracts](https://github.com/tomerweller/sorolang/tree/main/examples#choose-a-starting-point) · [CLI](/cli/) · [Agent index](/llms.txt)
 
 ## Find a feature
 
@@ -41,9 +28,13 @@ Medians vs. the Soroban Rust SDK. Rebuilds measure time from CLI launch to WASM 
 | Compute a value | [Expressions](/language/expressions/), [pattern matching](/language/data/), [collections](/language/collections/) |
 | Change ledger state | [Storage and TTL](/language/storage/), [authorization](/language/auth/), [events and errors](/language/events/) |
 | Reuse a contract | [Cross-contract calls](/language/calls/), [modules](/language/modules/) |
-| Test a contract locally | [Test files, authorization, fixtures and assertions](/testing/) |
+| Test a contract locally | [Testing guide](/testing/), [test helpers and fixtures](/test-reference/) |
 | Look up a signature | [Built-ins](/library/builtins/), [collection APIs](/library/collections/), [cryptography](/library/crypto/) |
 | Add a token or administrator | [Tokens](/library/tokens/), [access control](/library/access/), [accounts and compliance](/library/accounts/) |
 | Verify a contract property | [Formal verification with Certora](/verification/), [host assumptions and scope](/verification/host/) |
 
-This edition describes the compiler in this checkout. The design proposal also discusses future syntax.
+## Soro vs. Rust
+
+<Highlights />
+
+Medians vs. the Soroban Rust SDK. Rebuilds measure time from CLI launch to WASM after an export rename with warm caches. CPU measures modeled execution work. [Explore the benchmarks →](/compare/)

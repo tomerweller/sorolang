@@ -19,7 +19,25 @@ checks rendered links, assets, anchors and Soro highlighting. Restart after
 changing external `.soro` files or compiler metadata. Set `SORO` to use a
 different CLI binary.
 
+`npm run build` also writes `dist/llms.txt` and an `index.md` beside each
+rendered article. Use `npm run preview` to inspect `/sorolang/llms.txt`.
+The index links to published URLs; local copies have the same paths below
+`dist/`. The exporter reads the rendered articles, including generated tables
+and source examples. It labels them with the checkout's HEAD revision.
+Keep `astro build --force`: Astro's content cache can otherwise reuse stale
+inclusions after an external `.soro` file changes.
+
 ## Authoring
+
+Write for Soroban developers. Start with the contract or the rule. Name the
+actor (compiler, host, caller or prover) and use direct instructions. Skip
+platform primers. Put defaults, exceptions and protocol limits together.
+
+For a guide, give the working directory, command, expected result and one
+useful failure or change. Reuse a checked contract and its companion test.
+For a reference, give the signature, behavior and limits first. Introduce
+proofs after host tests. Distinguish recorded requests from credentials,
+observed behavior from proofs, and modeled claims from unmodeled ones.
 
 Edit Markdown in `src/content/docs/` and register pages in `astro.config.mjs`.
 Write site links as `/language/storage/`; the remark plugin adds the project

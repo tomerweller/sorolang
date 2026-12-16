@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build && node scripts/verify-site.mjs",
+    "build": "astro build --force && node scripts/verify-site.mjs",
     "preview": "astro preview",
     "check": "node scripts/check.mjs"
   },
@@ -18,7 +18,11 @@
     "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
-    "hast-util-from-html": "^2.1.0"
+    "hast-util-from-html": "^2.1.0",
+    "hast-util-to-mdast": "^10.1.4",
+    "hast-util-to-string": "^3.0.1",
+    "mdast-util-gfm-table": "^2.0.1",
+    "mdast-util-to-markdown": "^2.2.6"
   },
   "overrides": {
     "svgo": {
