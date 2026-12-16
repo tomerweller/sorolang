@@ -116,6 +116,7 @@ jobs:
                   ".github/workflows/ci.yml",
                   "tests/certora.rs",
                   "tests/verify_ci.py",
+                  "tests/proof_ci.py",
               }:
                   return True
               if p.suffix == ".md":
@@ -133,13 +134,20 @@ jobs:
               any(needs_proofs(f) for f in files),
           )
 
-  proofs:
+  certora:
     needs: [changes]
     if: needs.changes.outputs.proofs == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [pausable, other, controls]
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # Matrix outputs are combined by key, regardless of completion order.
     outputs:
-      models: ${{ steps.check.outputs.models }}
+      pausable: ${{ steps.check.outputs.pausable }}
+      other: ${{ steps.check.outputs.other }}
+      controls: ${{ steps.check.outputs.controls }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -181,45 +189,47 @@ jobs:
             target/debug/build
             target/debug/.fingerprint
           key: cargo-proofs-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
-      - name: Verify locked contracts and check failure reports
+      - name: Run Certora suite
         run: |
           export PATH="$PWD/certora-tools/bin:$PATH"
           export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0.jar"
           cargo build --locked
-          python3 tests/verify_ci.py
-      - name: Run Certora rule, primitive and CLI verification tests
-        id: check
-        run: |
-          export PATH="$PWD/certora-tools/bin:$PATH"
-          export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0.jar"
-          cargo test --locked --test certora -- --ignored
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          locks = sorted(
-              str(p) for root in ("examples", "packages")
-              for p in Path(root).rglob("*.spec.lock")
-          )
-          rules = 0
-          for report in Path("target/verification").glob("*/report.json"):
-              data = json.loads(report.read_text())
-              rules += len(data.get("certora", {}).get("rules", {}))
-          payload = {"count": len(locks), "rules": rules, "specs": locks}
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"models={json.dumps(payload)}\n")
-          PY
+          if [[ '${{ matrix.suite }}' == controls ]]; then
+            python3 tests/verify_ci.py VerificationFailures
+            cargo test --locked --test certora -- --ignored
+          else
+            python3 tests/verify_ci.py LockedContracts.test_${{ matrix.suite }}
+          fi
+      - id: check
+        run: python3 tests/proof_ci.py ${{ matrix.suite }}
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.suite != 'controls'
         with:
-          name: contract-verification
+          name: contract-verification-${{ matrix.suite }}
           path: target/verification/
-          if-no-files-found: ignore
+          if-no-files-found: error
+          overwrite: true
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |
           if [ -d target/debug/deps ]; then
             find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
           fi
+
+  proofs:
+    needs: [changes, certora]
+    # A failed dependency must fail the required check, not skip it.
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.proofs != 'false')
+    runs-on: ubuntu-latest
+    outputs:
+      models: ${{ steps.check.outputs.models }}
+    steps:
+      - run: test '${{ needs.changes.result }}' = success && test '${{ needs.certora.result }}' = success
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          SUITES: ${{ toJSON(needs.certora.outputs) }}
+        run: python3 tests/proof_ci.py aggregate
 
   differential:
     needs: [changes]
