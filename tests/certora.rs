@@ -1,6 +1,6 @@
 use soro::{
     Source,
-    certora::{Bundle, ProofStatus, ProveOptions, Rule, RuleKind, prove_bundle},
+    certora::{Bundle, ProofStatus, ProveOptions, RuleKind, prove_bundle, prove_harness},
 };
 use std::path::Path;
 use std::process::Command;
@@ -29,7 +29,7 @@ fn audit_unsupported_paths_and_storage_identity() {
     .unwrap();
     assert!(
         blind
-            .skipped
+            .skipped()
             .iter()
             .any(|c| c.method == "g" && c.claim == "method coverage")
     );
@@ -71,13 +71,13 @@ fn audit_unsupported_paths_and_storage_identity() {
     let bundle = soro::emit_certora(late).unwrap();
     assert!(
         bundle
-            .skipped
+            .skipped()
             .iter()
             .any(|c| c.claim.contains("before upgrade"))
     );
     assert!(
         bundle
-            .rules
+            .rules()
             .iter()
             .flat_map(|r| &r.claims)
             .any(|c| c == "ensures authorized(old(owner))")
@@ -163,17 +163,17 @@ fn emits_validated_certora_bundles_for_locked_contracts() {
     for (path, proto, min_policies, min_methods, min_invs) in cases {
         let b = bundle_for(path, proto);
         let policies = b
-            .rules
+            .rules()
             .iter()
             .filter(|r| r.kind == RuleKind::Policy)
             .count();
         let methods = b
-            .rules
+            .rules()
             .iter()
             .filter(|r| r.kind == RuleKind::Method)
             .count();
         let invs = b
-            .rules
+            .rules()
             .iter()
             .filter(|r| r.kind == RuleKind::Invariant)
             .count();
@@ -191,11 +191,11 @@ fn emits_validated_certora_bundles_for_locked_contracts() {
         );
         if min_invs > 0 {
             assert!(
-                b.rules.iter().any(|r| r.name == "__certora_inv_0_init"),
+                b.rules().iter().any(|r| r.name == "__certora_inv_0_init"),
                 "{path}: missing base/init rule __certora_inv_0_init"
             );
             assert!(
-                b.rules
+                b.rules()
                     .iter()
                     .any(|r| r.name == "__certora_inv_0_sat" && r.expect_violation),
                 "{path}: missing non-vacuity witness __certora_inv_0_sat"
@@ -203,7 +203,7 @@ fn emits_validated_certora_bundles_for_locked_contracts() {
         }
         if min_policies > 0 {
             assert!(
-                b.rules
+                b.rules()
                     .iter()
                     .any(|r| r.name.starts_with("__certora_policy_sat_") && r.expect_violation),
                 "{path}: missing policy precondition satisfiability witness"
@@ -232,19 +232,19 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
     let bundle = Source::new(src, Path::new(".")).emit_certora(30).unwrap();
     assert!(
         bundle
-            .skipped
+            .skipped()
             .iter()
             .any(|s| s.method == "batch" && s.claim.contains("invariant") && s.required),
         "expected skipped required entry for batch: {:?}",
-        bundle.skipped
+        bundle.skipped()
     );
     assert!(
         bundle
-            .skipped
+            .skipped()
             .iter()
             .any(|s| s.method == "*" && s.reason.contains("partial invariant") && s.required),
         "expected partial invariant summary: {:?}",
-        bundle.skipped
+        bundle.skipped()
     );
     // Even with a dummy JAR path that exists (Cargo.toml), prove_bundle must fail
     // closed before invoking Java because a required explicit invariant is uncovered.
@@ -264,12 +264,8 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
 
 #[test]
 fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
-    let zero_bundle = Bundle {
-        wasm: vec![],
-        release_sha256: "empty".into(),
-        rules: vec![],
-        skipped: vec![],
-    };
+    let zero_bundle = soro::emit_certora("contract Empty { pub fn noop() {} }").unwrap();
+    assert!(zero_bundle.rules().is_empty());
     let err = prove_bundle(
         &zero_bundle,
         &ProveOptions {
@@ -365,7 +361,7 @@ fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
     }
     let bundle = source.emit_certora(30).unwrap();
     let method = bundle
-        .rules
+        .rules()
         .iter()
         .find(|r| r.name == "__certora_method_id")
         .unwrap();
@@ -401,11 +397,16 @@ fn guarantees_lock_captures_explicit_and_inferred_claims() {
     let bundle = source.emit_certora(30).unwrap();
     assert!(
         bundle
-            .rules
+            .rules()
             .iter()
             .any(|r| r.name == "__certora_method_add")
     );
-    assert!(bundle.rules.iter().any(|r| r.name == "__certora_inv_0_add"));
+    assert!(
+        bundle
+            .rules()
+            .iter()
+            .any(|r| r.name == "__certora_inv_0_add")
+    );
 }
 
 /// Sources for a named-error policy contract and its wrong-error mutant.
@@ -445,11 +446,11 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let source = Source::new(&good, &root);
     let bundle = source.emit_certora(30).unwrap();
     let skipped: Vec<_> = bundle
-        .skipped
+        .skipped()
         .iter()
         .filter(|s| s.claim == NAMED_POLICY)
         .collect();
-    assert_eq!(skipped.len(), 1, "{:?}", bundle.skipped);
+    assert_eq!(skipped.len(), 1, "{:?}", bundle.skipped());
     assert!(!skipped[0].required && skipped[0].reason.contains("untyped trap"));
     assert!(soro::certora::assumptions(&bundle).contains(NAMED_POLICY));
 
@@ -501,11 +502,11 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let trap_bundle = Source::new(&trap, &root).emit_certora(30).unwrap();
     assert!(
         !trap_bundle
-            .skipped
+            .skipped()
             .iter()
             .any(|s| s.claim.starts_with("policy ")),
         "{:?}",
-        trap_bundle.skipped
+        trap_bundle.skipped()
     );
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -897,28 +898,9 @@ fn certora_proves_soroban_tag_primitives() {
     let wasm = module.finish();
     wasmparser::validate(&wasm).unwrap();
 
-    let rules = rule_names
-        .iter()
-        .map(|name| Rule {
-            name: (*name).into(),
-            kind: RuleKind::Method,
-            method: (*name).into(),
-            claims: vec![format!("primitive {name}")],
-            expect_violation: false,
-        })
-        .collect();
-    let bundle = Bundle {
-        wasm,
-        release_sha256: "primitives".into(),
-        rules,
-        skipped: vec![],
-    };
-    let report = prove_bundle(&bundle, &ProveOptions::default()).unwrap();
+    let results = prove_harness(&wasm, &rule_names, &ProveOptions::default()).unwrap();
     for name in rule_names {
-        assert_eq!(
-            report.results.get(name).map(String::as_str),
-            Some("SUCCESS")
-        );
+        assert_eq!(results.get(name).map(String::as_str), Some("SUCCESS"));
     }
 }
 
@@ -1199,21 +1181,7 @@ fn deployment_rules_and_raw_sunbeam_harnesses() {
             vec![("raw_identity".into(), vec![], body)]
         })
         .unwrap();
-        let result = prove_bundle(
-            &Bundle {
-                wasm,
-                release_sha256: "test harness".into(),
-                skipped: vec![],
-                rules: vec![Rule {
-                    name: "raw_identity".into(),
-                    kind: RuleKind::Method,
-                    method: "id".into(),
-                    claims: vec![],
-                    expect_violation: false,
-                }],
-            },
-            &ProveOptions::default(),
-        );
+        let result = prove_harness(&wasm, &["raw_identity"], &ProveOptions::default());
         if ok {
             result.unwrap();
         } else {
@@ -1227,7 +1195,7 @@ fn unused_permission_is_not_an_auth_request() {
     let bundle = soro::emit_certora("contract NoAuth { pub fn f(a: Address) -> bool { return true } spec { f(a) { ensures !authorized(a) } } }").unwrap();
     assert!(
         bundle
-            .skipped
+            .skipped()
             .iter()
             .any(|s| s.required && s.reason.contains("permission"))
     );

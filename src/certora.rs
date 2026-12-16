@@ -95,17 +95,42 @@ impl ProofStatus {
     }
 }
 
-/// Validated Certora verification WASM bundle built around an unmodified release module.
+/// Compiler-generated verification module. Its bytes, claims and expected
+/// outcomes are read-only so a caller cannot drop rules before verification.
+///
+/// ```compile_fail
+/// fn suppress(bundle: &mut soro::certora::Bundle) {
+///     bundle.skipped.clear();
+/// }
+/// ```
 #[derive(Clone, Debug)]
 pub struct Bundle {
-    /// Complete verification WASM bytes containing the verbatim contract and appended rules.
-    pub wasm: Vec<u8>,
+    pub(crate) wasm: Vec<u8>,
+    pub(crate) release_sha256: String,
+    pub(crate) rules: Vec<Rule>,
+    pub(crate) skipped: Vec<SkippedClaim>,
+}
+
+impl Bundle {
+    /// Verification WASM with relocated calls and appended rules.
+    pub fn wasm(&self) -> &[u8] {
+        &self.wasm
+    }
+
     /// SHA-256 hex digest of the unmodified release WASM.
-    pub release_sha256: String,
+    pub fn release_sha256(&self) -> &str {
+        &self.release_sha256
+    }
+
     /// Compiled Certora rules exported by `wasm`.
-    pub rules: Vec<Rule>,
+    pub fn rules(&self) -> &[Rule] {
+        &self.rules
+    }
+
     /// Claims omitted from `wasm` with concrete reasons.
-    pub skipped: Vec<SkippedClaim>,
+    pub fn skipped(&self) -> &[SkippedClaim] {
+        &self.skipped
+    }
 }
 
 type WasmBody = (Vec<(u32, ValType)>, Vec<Operator<'static>>);
@@ -2074,7 +2099,7 @@ pub(crate) fn build_bundle(
             needs_memory |= mem;
             rule_bodies.push((rule.name.clone(), params, func));
             rules.push(rule);
-            if let Some((reach, r_params, r_func, r_mem)) = build_method_rule(
+            let (reach, r_params, r_func, r_mem) = build_method_rule(
                 c,
                 &imp,
                 &fn_index,
@@ -2084,11 +2109,15 @@ pub(crate) fn build_bundle(
                 method,
                 &supported,
                 true,
-            ) {
-                needs_memory |= r_mem;
-                rule_bodies.push((reach.name.clone(), r_params, r_func));
-                rules.push(reach);
-            }
+            )
+            .ok_or_else(|| {
+                format!(
+                    "verification incomplete: missing successful-return witness for {method_name}"
+                )
+            })?;
+            needs_memory |= r_mem;
+            rule_bodies.push((reach.name.clone(), r_params, r_func));
+            rules.push(reach);
         } else {
             for claim in supported {
                 skipped.push(SkippedClaim {
@@ -2149,8 +2178,8 @@ pub(crate) fn build_bundle(
             needs_memory |= init_mem;
             rule_bodies.push((init_rule.name.clone(), init_params, init_func));
             rules.push(init_rule);
-            if ctor.is_some()
-                && let Some((reach, r_params, r_func, r_mem)) = build_invariant_init_rule(
+            if ctor.is_some() {
+                let (reach, r_params, r_func, r_mem) = build_invariant_init_rule(
                     c,
                     &imp,
                     &fn_index,
@@ -2160,8 +2189,7 @@ pub(crate) fn build_bundle(
                     inv,
                     ctor,
                     true,
-                )
-            {
+                ).ok_or_else(|| format!("verification incomplete: missing initialization witness for invariant {inv_idx}"))?;
                 needs_memory |= r_mem;
                 rule_bodies.push((reach.name.clone(), r_params, r_func));
                 rules.push(reach);
@@ -3752,6 +3780,7 @@ pub fn assumptions(bundle: &Bundle) -> String {
     )
     .unwrap();
     writeln!(out, "release_wasm_sha256: {}", bundle.release_sha256).unwrap();
+    writeln!(out, "object_domain: tag constraints alone do not establish live handles or fixed byte lengths; witnesses show model feasibility only").unwrap();
     if let Ok(module) = parse_module(&bundle.wasm) {
         let imports = module
             .imports
@@ -3820,6 +3849,26 @@ pub fn assumptions(bundle: &Bundle) -> String {
     out
 }
 
+/// Run custom assertion exports without assigning Soro claims, coverage,
+/// release identity or a lock verdict to caller-provided WASM.
+pub fn prove_harness(
+    wasm: &[u8],
+    exports: &[&str],
+    opts: &ProveOptions,
+) -> std::result::Result<BTreeMap<String, String>, String> {
+    let rules = exports
+        .iter()
+        .map(|name| Rule {
+            name: (*name).into(),
+            kind: RuleKind::Method,
+            method: (*name).into(),
+            claims: vec![],
+            expect_violation: false,
+        })
+        .collect::<Vec<_>>();
+    run_prover(wasm, &rules, opts)
+}
+
 /// Run Certora Prover on a compiled [`Bundle`] and check that every safety rule
 /// verifies and every reachability witness has its expected polarity (native
 /// satisfy: SUCCESS; deliberate assertion violation: FAIL).
@@ -3843,8 +3892,16 @@ pub fn prove_bundle(
         ));
     }
 
-    let safety_count = bundle
-        .rules
+    let results = run_prover(&bundle.wasm, &bundle.rules, opts)?;
+    Ok(coverage(bundle, results, assumptions))
+}
+
+fn run_prover(
+    wasm: &[u8],
+    rules: &[Rule],
+    opts: &ProveOptions,
+) -> std::result::Result<BTreeMap<String, String>, String> {
+    let safety_count = rules
         .iter()
         .filter(|r| r.kind != RuleKind::Reachability)
         .count();
@@ -3871,10 +3928,8 @@ pub fn prove_bundle(
     }
     let dir = TempDir::new("soro-certora-prove")?;
     let wasm_path = dir.0.join("check.wasm");
-    std::fs::write(&wasm_path, &bundle.wasm)
-        .map_err(|e| format!("{}: {e}", wasm_path.display()))?;
-    let rule_names = bundle
-        .rules
+    std::fs::write(&wasm_path, wasm).map_err(|e| format!("{}: {e}", wasm_path.display()))?;
+    let rule_names = rules
         .iter()
         .map(|r| r.name.as_str())
         .collect::<Vec<_>>()
@@ -3907,7 +3962,7 @@ pub fn prove_bundle(
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let expected_code = if bundle.rules.iter().any(|r| r.expect_violation) {
+    let expected_code = if rules.iter().any(|r| r.expect_violation) {
         100
     } else {
         0
@@ -3938,8 +3993,8 @@ pub fn prove_bundle(
             )
         })?;
 
-    let expected_names: BTreeSet<&str> = bundle.rules.iter().map(|r| r.name.as_str()).collect();
-    if expected_names.len() != bundle.rules.len() {
+    let expected_names: BTreeSet<&str> = rules.iter().map(|r| r.name.as_str()).collect();
+    if expected_names.len() != rules.len() {
         return Err("verification incomplete: duplicate rule identity".into());
     }
     let actual_names: BTreeSet<&str> = rules_map.keys().map(String::as_str).collect();
@@ -3947,7 +4002,7 @@ pub fn prove_bundle(
 
     let mut results = BTreeMap::new();
     let mut failures = vec![];
-    for rule in &bundle.rules {
+    for rule in rules {
         let want = if rule.expect_violation {
             "FAIL"
         } else {
@@ -4005,6 +4060,14 @@ pub fn prove_bundle(
         return Err(msg);
     }
 
+    Ok(results)
+}
+
+fn coverage(
+    bundle: &Bundle,
+    results: BTreeMap<String, String>,
+    assumptions: String,
+) -> ProveReport {
     let skipped_pairs: BTreeSet<(String, String)> = bundle
         .skipped
         .iter()
@@ -4051,12 +4114,12 @@ pub fn prove_bundle(
         ProofStatus::Partial
     };
 
-    Ok(ProveReport {
+    ProveReport {
         bundle: bundle.clone(),
         status,
         results,
         checked_claims,
         partial_claims,
         assumptions,
-    })
+    }
 }

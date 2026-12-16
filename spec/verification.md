@@ -134,8 +134,10 @@ CVT nondeterministic data, map/byte helpers and calltrace imports supported by
 the pinned JAR. `tests/certora.rs` demonstrates a real nondeterministic input,
 a release call and both passing and failing assertions. The API validates the
 module and checks structural preservation; it cannot establish that arbitrary
-user-written harness code, memory use or assumptions are sound. Run these
-exports with Sunbeam directly. They never count toward a Soro lock. Neither
+user-written harness code, memory use or assumptions are sound. Run custom
+assertion exports with `certora::prove_harness(&wasm, &names, &options)` for
+per-export results only. `prove_bundle` accepts read-only compiler bundles;
+custom harnesses cannot contribute claims to a Soro lock. Neither
 interface adds missing host semantics or proves linked-contract settlement.
 
 ## Inferred guarantees and `.spec.lock` baselines

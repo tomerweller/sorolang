@@ -36,11 +36,11 @@ fn specifications_are_erased() {
             soro::Source::new(text, Path::new("."))
                 .emit_certora(28)
                 .unwrap()
-                .wasm,
+                .wasm(),
             soro::Source::new(&formatted, Path::new("."))
                 .emit_certora(28)
                 .unwrap()
-                .wasm
+                .wasm()
         );
     }
 }
@@ -113,7 +113,7 @@ fn invariant_covers_unspecified_entries() {
     let text = TALLIES.replace("spec {", "spec { invariant 1 > -2i128\n");
     let source = soro::Source::new(&text, Path::new("."));
     let bundle = source.emit_certora(30).unwrap();
-    let names: Vec<&str> = bundle.rules.iter().map(|r| r.name.as_str()).collect();
+    let names: Vec<&str> = bundle.rules().iter().map(|r| r.name.as_str()).collect();
     for name in [
         "__certora_inv_0_total",
         "__certora_inv_0_increment",
