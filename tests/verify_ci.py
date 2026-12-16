@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -28,7 +29,13 @@ EXPECTED_OUTCOMES = {
 
 
 class LockedContracts(unittest.TestCase):
-    def test_locked_contracts(self):
+    def test_pausable(self):
+        self.check_contracts(pausable=True)
+
+    def test_other(self):
+        self.check_contracts(pausable=False)
+
+    def check_contracts(self, *, pausable):
         tallies = Path("examples/tallies/tallies.soro")
         sources = {
             lock.with_suffix("").with_suffix(".soro")
@@ -36,12 +43,18 @@ class LockedContracts(unittest.TestCase):
             for lock in Path(root).rglob("*.spec.lock")
         }
         self.assertEqual({str(s) for s in sources}, set(EXPECTED_COVERAGE))
-        for source in sorted(sources | {tallies}):
+        for source in sorted(sources):
+            contract, want_proof, want_rules, want_proven = EXPECTED_COVERAGE[str(source)]
+            if (contract == "PausableToken") != pausable:
+                continue
             with self.subTest(source=source):
                 args = ["--deep", "--cases", "12"] if source == tallies else []
                 print(f"Verifying {source}", flush=True)
-                subprocess.run(["target/debug/soro", "verify", source, *args], check=True)
-                contract, want_proof, want_rules, want_proven = EXPECTED_COVERAGE[str(source)]
+                start = time.monotonic()
+                try:
+                    subprocess.run(["target/debug/soro", "verify", source, *args], check=True)
+                finally:
+                    print(f"{contract}: {time.monotonic() - start:.1f}s", flush=True)
                 report = json.loads(
                     (Path("target/verification") / contract / "report.json").read_text()
                 )
