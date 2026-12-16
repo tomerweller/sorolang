@@ -2,8 +2,8 @@
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
     ir::{Kind, Op as B, Typed, integer},
-    spec::Term,
-    syntax::{Contract, Expr, Func, ProofRule, RuleGoal},
+    spec::{RuleValue, Scenario, Term},
+    syntax::{Contract, Expr, Func, RuleGoal, RuleStep},
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -203,7 +203,7 @@ pub struct Guarantees {
     pub contract: String,
     /// True when the contract includes explicit `spec` clauses or Fungible standard checks.
     pub checked: bool,
-    pub(crate) rules: BTreeMap<String, ProofRule<Term>>,
+    pub(crate) rules: BTreeMap<String, Scenario>,
     /// True when the contract implements the Fungible/SEP-41 profile.
     pub fungible: bool,
     // Include the physical ledger schema even when the displayed term uses a getter.
@@ -216,7 +216,44 @@ pub struct Guarantees {
     pub methods: BTreeMap<String, MethodGuarantees>,
 }
 
-impl ProofRule<Term> {
+impl RuleValue {
+    fn render(&self) -> String {
+        match self {
+            Self::Expr(t) => requirement(t, false),
+            Self::If(c, a, b) => format!(
+                "if {} {{ {} }} else {{ {} }}",
+                requirement(c, false),
+                a.render(),
+                b.render()
+            ),
+            Self::Storage {
+                name,
+                keys,
+                fallback,
+            } => {
+                let key = if keys.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{name}[{}]", Self::list(keys))
+                };
+                match fallback {
+                    Some(d) => format!("read_or({key}, {})", d.render()),
+                    None => format!("present({key})"),
+                }
+            }
+        }
+    }
+
+    fn list(values: &[Self]) -> String {
+        values
+            .iter()
+            .map(Self::render)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+impl Scenario {
     pub(crate) fn statement(&self, name: &str) -> String {
         let params = self
             .params
@@ -228,11 +265,22 @@ impl ProofRule<Term> {
         for t in &self.assumptions {
             write!(out, "assume {}; ", requirement(t, false)).unwrap();
         }
-        for call in &self.calls {
-            if let Some(name) = &call.binding {
-                write!(out, "let {name} = ").unwrap();
+        for step in &self.steps {
+            match step {
+                RuleStep::Let { name, ty, value } => {
+                    write!(out, "let {name}: {ty} = {}; ", value.render()).unwrap()
+                }
+                RuleStep::Call {
+                    binding,
+                    method,
+                    args,
+                } => {
+                    if let Some(name) = binding {
+                        write!(out, "let {name} = ").unwrap();
+                    }
+                    write!(out, "call {method}({}); ", RuleValue::list(args)).unwrap();
+                }
             }
-            write!(out, "call {}({}); ", call.method, call.args.join(", ")).unwrap();
         }
         let goal = match &self.goal {
             RuleGoal::Assert(t) => format!("assert {}", requirement(t, false)),
@@ -479,13 +527,9 @@ impl Guarantees {
             h.update((p.index as u64).to_le_bytes());
             h.update(&p.binding);
         }
-        for rule in self.rules.values() {
-            for term in &rule.assumptions {
-                hash_term(&mut h, term);
-            }
-            if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
-                hash_term(&mut h, t);
-            }
+        if !self.rules.is_empty() {
+            // Include resolved getter bodies even inside arguments and branches.
+            h.update(serde_json::to_vec(&self.rules).unwrap());
         }
         for inv in &self.invariants {
             h.update(b"I:");

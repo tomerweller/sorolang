@@ -57,7 +57,7 @@ impl RuleBuilder<'_> {
         std::array::from_fn(|_| self.local(ValType::I64))
     }
 
-    fn pop_integer(&mut self) -> Words {
+    pub(super) fn pop_integer(&mut self) -> Words {
         let words = self.words();
         for &w in words.iter().rev() {
             self.emit(I::LocalSet(w));
@@ -65,7 +65,7 @@ impl RuleBuilder<'_> {
         words
     }
 
-    fn load_integer(&mut self, words: Words) {
+    pub(super) fn load_integer(&mut self, words: Words) {
         for w in words {
             self.emit(I::LocalGet(w));
         }
