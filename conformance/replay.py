@@ -16,7 +16,8 @@ from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
-from upstream import ROOT, REFERENCE as OUT, PINS, REPOS, EXTRA_EXPORTS, exports, extract_archive, tool_stamp
+from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, EXTRA_EXPORTS, artifact_stamp,
+                      cache_matches, exports, extract_archive, tool_stamp)
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
@@ -466,8 +467,9 @@ def replay_suite(tree, key, rebuild_reference=False):
     os.environ.setdefault("CARGO_PROFILE_TEST_DEBUG", "0")
     os.environ.setdefault("CARGO_INCREMENTAL", "0")
     stamp_path = OUT / "matched" / f".stamp-{key}"
-    stamp = tool_stamp(PINS[key][1])
-    cached = not rebuild_reference and stamp_path.exists() and stamp_path.read_text() == stamp
+    stamp = tool_stamp(PINS[key][1], CASES[key])
+    outputs = [OUT / "matched" / case / "reference.wasm" for case, _, _ in CASES[key]]
+    cached = not rebuild_reference and cache_matches(stamp_path, stamp, outputs)
     packages = set()
     results = {}
     try:
@@ -480,7 +482,7 @@ def replay_suite(tree, key, rebuild_reference=False):
             packages.add(artifact)
             results[case] = (name, replay(tree, case, name, symbol, cached_reference=cached, build_env=build_env))
         stamp_path.parent.mkdir(parents=True, exist_ok=True)
-        stamp_path.write_text(stamp)
+        stamp_path.write_text(artifact_stamp(stamp, outputs))
     finally:
         for k, v in saved.items():
             if v is None:

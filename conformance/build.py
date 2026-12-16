@@ -6,7 +6,8 @@ import subprocess
 import sys
 import tomllib
 
-from upstream import REFERENCE as ROOT, PINS, STELLAR_MODULES, ensure_source, tool_stamp
+from upstream import (REFERENCE as ROOT, PINS, STELLAR_MODULES, artifact_stamp,
+                      cache_matches, ensure_source, tool_stamp)
 
 force = "--force" in sys.argv[1:]
 args = [a for a in sys.argv[1:] if a != "--force"]
@@ -21,7 +22,7 @@ ROOT.mkdir(parents=True, exist_ok=True)
 stamp_path = ROOT / ".stellar-build-stamp"
 stamp = tool_stamp(PINS["stellar"][1], *STELLAR_MODULES)
 outputs = [ROOT / (case.split("/")[-1] + ".wasm") for case in STELLAR_MODULES]
-if not force and stamp_path.exists() and stamp_path.read_text() == stamp and all(p.exists() for p in outputs):
+if not force and cache_matches(stamp_path, stamp, outputs):
     sys.exit(0)
 os.environ["CARGO_TARGET_DIR"] = str(ROOT / "build")
 for case in STELLAR_MODULES:
@@ -38,4 +39,4 @@ for case in STELLAR_MODULES:
         dest = manifest.parent / "target/wasm32v1-none/release"
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wasm, dest / wasm.name)
-stamp_path.write_text(stamp)
+stamp_path.write_text(artifact_stamp(stamp, outputs))

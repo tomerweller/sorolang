@@ -18,6 +18,13 @@ To reuse local checkouts, set `STELLAR_SOURCE`, `OZ_SOURCE` and `BLEND_SOURCE`
 to clean Git working trees at the exact pinned revisions. `blend.py` downloads
 published binaries; `status.py` uses the Blend checkout for source counts.
 
+The Stellar, AMM, protocol and SDK replay builders record SHA-256 digests
+of the reference WASMs in their cache stamps. A missing or changed module
+invalidates its suite. This detects stale or interrupted local builds; it
+does not authenticate an untrusted cache. Use a fresh checkout for independent
+reproduction. Run `python3 -m unittest discover -s conformance` to check
+cache invalidation.
+
 Review and commit the generated files together:
 
 - `report.py` updates [Stellar traces](RESULTS.md), [site data](benchmarks.json)
