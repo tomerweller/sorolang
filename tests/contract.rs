@@ -115,6 +115,25 @@ fn vector_concat_preserves_order_aliases_and_element_boundaries() {
 }
 
 #[test]
+fn required_read_uses_diagnostic_only_on_absence() {
+    let source = r#"
+    contract Scores {
+        persistent score[Address]: u32
+        pub fn set(n: u32) { write score[self] = n }
+        pub view fn get_score(who: Address) -> u32 {
+            return require score[who] else "missing score"
+        }
+    }
+    test "present and absent keys" {
+        assert set(42) == unit
+        assert get_score(self) == 42
+        assert env::fails(get_score(env::address(1))) == env::xdr("000000020000000100000006")
+        assert get_score(self) == 42
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
 fn local_records_survive_nested_calls_and_memory_growth() {
     let source = r#"
     contract C {
