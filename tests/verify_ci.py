@@ -27,6 +27,51 @@ EXPECTED_OUTCOMES = {
     "Old": (3, 3),
 }
 
+# Pin identities independently of the rule generator. A different successful
+# rule must not compensate for an omitted entry, policy or invariant step.
+POSTCONDITIONS = {
+    "Counter": ["increment"],
+    "MintLock": ["__constructor", "admin", "set_admin"],
+    "PausableToken": [
+        "approve", "balance", "burn", "burn_from", "mint", "pause", "paused",
+        "total_supply", "transfer", "transfer_from", "unpause",
+    ],
+    "Swap": ["swap"],
+    "Tallies": ["increment", "total"],
+    "Old": ["__constructor", "upgrade", "version"],
+}
+INVARIANT_STEPS = {
+    "Counter": ["increment"],
+    "Tallies": ["increment", "total"],
+    "PausableToken": [
+        "allowance", "approve", "balance", "burn", "burn_from", "decimals",
+        "mint", "name", "pause", "paused", "symbol", "total_supply",
+        "transfer", "transfer_from", "unpause",
+    ],
+}
+
+
+def expected_rules(contract):
+    rules = {}
+    for method in POSTCONDITIONS[contract]:
+        rules[f"__certora_method_{method}"] = "SUCCESS"
+        rules[f"__certora_reach_{method}"] = "FAIL"
+    if contract in INVARIANT_STEPS:
+        rules["__certora_inv_0_init"] = "SUCCESS"
+        rules["__certora_inv_0_sat"] = "FAIL"
+        for method in INVARIANT_STEPS[contract]:
+            rules[f"__certora_inv_0_{method}"] = "SUCCESS"
+    if contract == "PausableToken":
+        rules["__certora_inv_0_init_reach"] = "FAIL"
+        rules["__certora_policy_sat_paused_neg"] = "FAIL"
+        for method in [
+            "_token_burn_from_untracked", "_token_burn_untracked",
+            "_token_increase_supply", "_token_issue", "_token_issue_untracked",
+            "burn", "burn_from", "transfer", "transfer_from",
+        ]:
+            rules[f"__certora_policy_0_{method}"] = "SUCCESS"
+    return rules
+
 
 class LockedContracts(unittest.TestCase):
     def test_pausable(self):
@@ -64,6 +109,7 @@ class LockedContracts(unittest.TestCase):
                     report["certora"]["release_sha256"], report["compiled_sha256"]
                 )
                 self.assertEqual(len(report["certora"]["rules"]), want_rules)
+                self.assertDictEqual(report["certora"]["rules"], expected_rules(contract))
                 self.assertRegex(report["certora"]["instrumented_sha256"], r"^[0-9a-f]{64}$")
                 entries = report["certora"]["entries"]
                 self.assertTrue(entries)

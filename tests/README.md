@@ -53,6 +53,11 @@ has an independent oracle, such as a Rust SDK contract or a Certora rule.
 
 ## Reproduce a failure
 
+For the six proof baselines, `tests/verify_ci.py` checks the exported rule
+names and expected verdicts as well as totals. When a specification changes,
+review the affected postconditions, invariant steps and witnesses against
+the source and lock before changing the expected inventory.
+
 ```sh
 cargo test --locked --test tools -- --nocapture
 cargo test --locked --test upstream stellar
