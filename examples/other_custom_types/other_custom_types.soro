@@ -1,5 +1,6 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/other_custom_types
 contract CustomTypesContract {
+    /// This is from the rust doc above the struct Test
     struct Test { a: u32, b: bool, c: Symbol }
     enum SimpleEnum { First, Second, Third }
     enum RoyalCard: u32 { Jack = 11, Queen = 12, King = 13 }
@@ -12,6 +13,7 @@ contract CustomTypesContract {
         a32: u32, b32: u32, c32: u32, complex_enum3: ComplexEnum3
     }
     event AuthEvent('auth') { topic hello: Address, world: Symbol }
+    /// Please provide an odd number
     error NumberMustBeOdd = 1
     persistent counter: u32 key 'COUNTER'
     pub view fn hello(hello: Symbol) -> Symbol { return hello }
@@ -28,13 +30,14 @@ contract CustomTypesContract {
     }
     pub view fn woid() {}
     pub view fn val() -> Val { return void_val() }
-    pub view fn u32_fail_on_even(u32_: u32) -> u32 {
+    pub view fn u32_fail_on_even(u32_: u32) -> u32 throws Error {
         check (u32_ / 2) * 2 != u32_ else NumberMustBeOdd
         return u32_
     }
     pub view fn u32_(u32_: u32) -> u32 { return u32_ }
     pub view fn i32_(i32_: i32) -> i32 { return i32_ }
     pub view fn i64_(i64_: i64) -> i64 { return i64_ }
+    /// Example contract method which takes a struct
     pub view fn strukt_hel(strukt: Test) -> Vec<Symbol> { return vec('Hello', strukt.c) }
     pub view fn strukt(strukt: Test) -> Test { return strukt }
     pub view fn simple(simple: SimpleEnum) -> SimpleEnum { return simple }
@@ -44,6 +47,7 @@ contract CustomTypesContract {
     pub view fn bytes_n(bytes_n: Bytes9) -> Bytes9 { return bytes_n }
     pub view fn card(card: RoyalCard) -> RoyalCard { return card }
     pub view fn boolean(boolean: bool) -> bool { return boolean }
+    /// Negates a boolean value
     pub view fn not(boolean: bool) -> bool { return !boolean }
     pub view fn i128(i128: i128) -> i128 { return i128 }
     pub view fn u128(u128: u128) -> u128 { return u128 }
@@ -51,6 +55,7 @@ contract CustomTypesContract {
     pub view fn map(map: Map<u32,bool>) -> Map<u32,bool> { return map }
     pub view fn vec(vec: Vec<u32>) -> Vec<u32> { return vec }
     pub view fn tuple(tuple: Tuple<Symbol, u32>) -> Tuple<Symbol, u32> { return tuple }
+    /// Example of an optional argument
     pub view fn option(option: Option<u32>) -> Option<u32> { return option }
     pub view fn u256(u256: u256) -> u256 { return u256 }
     pub view fn i256(i256: i256) -> i256 { return i256 }

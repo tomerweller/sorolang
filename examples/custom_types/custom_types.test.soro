@@ -1,4 +1,11 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/custom_types
+test "local::overflow_preserves_both_fields" {
+    assert env::init() == unit
+    assert increment(4294967295) == 4294967295
+    assert env::fails(increment(1)) != unit
+    assert get_state() == env::map('count', 4294967295, 'last_incr', 4294967295)
+}
+
 test "custom_types::test::test" {
     env::mock_auth()
     assert env::init() == unit

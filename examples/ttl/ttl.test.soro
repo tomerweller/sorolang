@@ -1,4 +1,14 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/ttl
+test "local::missing_keys_cannot_be_extended" {
+    env::ttl_limits(500, 100, 15000)
+    assert env::init() == unit
+    assert env::fails(extend_persistent()) != unit
+    assert env::fails(extend_temporary()) != unit
+    assert !env::has('Persistent', env::vec('MyKey'))
+    assert !env::has('Temporary', env::vec('MyKey'))
+    assert env::ttl() == 499
+}
+
 test "ttl::test::test_extend_ttl_behavior" {
     env::ttl_limits(500, 100, 15000)
     env::ledger(100000, 0u64)

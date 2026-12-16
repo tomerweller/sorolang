@@ -4,12 +4,19 @@ contract Lifetimes {
     instance shared: i32 key ['MyKey']
     temporary transient: i32 key ['MyKey']
 
+    /// Creates a contract entry in every kind of storage.
     pub fn setup() {
         write durable = 0i32
         write shared = 1i32
         write transient = 2i32
     }
+    /// Extend the persistent entry TTL to 5000 ledgers, when its
+    /// TTL is smaller than 1000 ledgers.
     pub fn extend_persistent() { extend durable(threshold: 1000, to: 5000) }
+    /// Extend the instance entry TTL to become at least 10000 ledgers,
+    /// when its TTL is smaller than 2000 ledgers.
     pub fn extend_instance() { extend instance(threshold: 2000, to: 10000) }
+    /// Extend the temporary entry TTL to become at least 7000 ledgers,
+    /// when its TTL is smaller than 3000 ledgers.
     pub fn extend_temporary() { extend transient(threshold: 3000, to: 7000) }
 }
