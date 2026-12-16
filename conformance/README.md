@@ -184,6 +184,18 @@ any mismatch against a clean build before updating a pin. These pins
 identify the reference binaries; they do not exempt any raw exports from
 comparison.
 
+The [Soroswap inventory](soroswap-markers.txt) records three complete sets
+of reference binaries at one upstream revision. The pair and factory can
+have different function orders when Cargo derives crate identities from
+different checkout paths. That changes individual host costs. The builder
+uses Rust 1.95.0, locked release dependencies and a [rustc wrapper](soroswap_rustc.py)
+to fix `-C metadata` for the pair, factory and local factory interface.
+The fixed identities reproduce the SHA-256 values of the original cache
+(`legacy`) and two independent builds (`first` and `second`). No WASM is
+rewritten. The builder verifies each lockfile, SDK version and all fifteen
+digests, including on cache hits. The three outputs in each case directory
+are `reference.wasm` (legacy), `first.wasm` and `second.wasm`.
+
 The first test command compares function names, arguments and successful
 return types. It requires both specs to define every named type reachable
 from these signatures, including nested records and union payloads. It
