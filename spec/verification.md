@@ -198,9 +198,18 @@ output lists active assumptions and unmodeled claims explicitly:
   invariants without this closure obligation are marked partial: bounded
   single-step preservation does not establish induction over arbitrary traces.
 - **Integer semantics:** `i64` and `u64` admit immediate and object values.
-  Unsigned comparisons cover the high bit. Specification arithmetic uses checked
-  signed 64-bit intermediates and can fail on a mathematically valid expression
-  outside that range. Key parameters must match the declared storage index type.
+  Rules decode both halves of `i128` results and post-state reads. The input
+  bound above still applies. Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`)
+  use mathematical order across signed and unsigned operands. Literal magnitudes
+  and every intermediate of unary `-`, `+`, `-` and `*` must be at most
+  `2^128 - 1`. This includes every product of two 64-bit integers. The rule
+  uses four 32-bit digits and a sign word; it checks carries, borrows and
+  discarded product digits even inside disjunctions and rule premises.
+  A failed check prevents proof even if a later operation would cancel the
+  overflow. Host observations use unbounded integers. Contract arithmetic
+  and inferred `fits` claims retain their declared widths. `u128`, `u256`
+  and `i256` ABI operands are outside this rule model. Key parameters must
+  match the declared storage index type.
 - **Vector search:** verification rejects modules importing `vec_first_index_of`.
   Sunbeam's default loop bound silently excludes longer vectors, even when a
   different branch satisfies the reachability witness.

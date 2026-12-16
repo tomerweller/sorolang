@@ -4,6 +4,8 @@ use soro::{
 };
 use std::path::Path;
 use std::process::Command;
+#[path = "certora/arithmetic.rs"]
+mod arithmetic;
 use wasm_encoder::{
     CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
     Instruction as I, Module, TypeSection, ValType,
