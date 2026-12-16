@@ -168,7 +168,7 @@ impl Test<'_> {
             }
             let result = self.eval(call, true)?;
             if !matches!(result, Error(_)) {
-                return Err("expected a failed host invocation".into());
+                return self.failed("expected a failed host invocation");
             }
             return Ok(result);
         }
@@ -461,8 +461,9 @@ impl Test<'_> {
                 );
                 let v = match result {
                     Err(e) if catch => e.error.into(),
-                    Ok(_) if catch => return Err("storage operation succeeded".into()),
-                    other => other.map_err(err)?,
+                    Ok(_) if catch => return self.failed("storage operation succeeded"),
+                    Err(e) => return self.failed(err(e)),
+                    Ok(v) => v,
                 };
                 ScVal::try_from_val(h, &v).map_err(err)
             }
@@ -493,8 +494,9 @@ impl Test<'_> {
                 );
                 let v = match result {
                     Err(e) if catch => e.error.into(),
-                    Ok(_) if catch => return Err("storage operation succeeded".into()),
-                    other => other.map_err(err)?,
+                    Ok(_) if catch => return self.failed("storage operation succeeded"),
+                    Err(e) => return self.failed(err(e)),
+                    Ok(v) => v,
                 };
                 ScVal::try_from_val(h, &v).map_err(err)
             }
@@ -592,8 +594,8 @@ impl Test<'_> {
                 }
                 match self.install(id, &wasm, rest)? {
                     Err(e) if catch => ScVal::try_from_val(h, &Val::from(e.error)).map_err(err),
-                    Err(e) => Err(err(e)),
-                    Ok(()) if catch => Err("deploy succeeded, expected failure".into()),
+                    Err(e) => self.failed(err(e)),
+                    Ok(()) if catch => self.failed("deploy succeeded, expected failure"),
                     Ok(()) => {
                         if *id == self.current {
                             self.deployed = true;

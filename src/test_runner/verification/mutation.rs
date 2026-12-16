@@ -125,21 +125,7 @@ fn evaluate(
         if e.refuted.is_some() {
             return Ok(("detected", Some("spec"), msg));
         }
-        // Only classify known assertion/invocation failures. Ignore the test
-        // title and shrunk bindings; neither is evidence of a failed check.
-        let failure = s
-            .tests
-            .iter()
-            .find_map(|case| msg.strip_prefix(&case.name))
-            .and_then(|text| text.lines().next())
-            .unwrap_or_default();
-        if failure.contains("assertion failed:")
-            || failure.contains(", expected ")
-            || failure.contains(": Error(")
-            || failure.contains("unexpected mock call")
-            || failure.ends_with("unused mock expectations")
-            || failure.contains("expected a failed host invocation")
-        {
+        if e.expectation_failed {
             return Ok(("detected", Some("test"), msg));
         }
         return Err(msg);
