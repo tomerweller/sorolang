@@ -1,7 +1,8 @@
 // Partial Certora verification (11/19 claims proven; 8 unmodeled).
 spec Tallies {
+    // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
-    on_failure rollback // host-checked
+    on_failure rollback // host-only
     invariant forall account: Address => read_or(totals[account], 0) >= 0
 
     increment(user: Address, value: u32) -> u32 {
@@ -28,4 +29,4 @@ spec Tallies {
         ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:725cc0d5713701a25b1ffc36c2797ef79591608eb631f716c148906af439a7d3
+// obligations: sha256:975679537bcc1212c2d9fab00af35222a3941c2c5ef88474a4f29fb681e09b58

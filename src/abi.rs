@@ -10,6 +10,12 @@ macro_rules! bindings {
                 _=>unreachable!("unknown compiler host import {name}"),
             }
         }
+        pub fn host_name(module:&str,field:&str)->Option<&'static str>{
+            match (module,field) {
+                $($(($m,$n)=>Some(stringify!($name)),)*)*
+                _=>None,
+            }
+        }
         pub fn available(name:&str,protocol:u32)->bool{
             match name {
                 $($(stringify!($name)=>bounds!($($min)?, $($max)?).contains(&protocol),)*)*

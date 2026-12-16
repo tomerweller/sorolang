@@ -158,21 +158,22 @@ jobs:
         id: certora-cache
         with:
           path: certora-tools
-          key: certora-8.22.0-z3-4.13.4-cvc5-1.5.0-rustfilt-0.2.1-v2
+          key: certora-8.22.0-z3-4.13.4-cvc5-1.5.0-rustfilt-0.2.1-v3
       - if: steps.certora-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p certora-tools/bin
           curl -fsSL https://github.com/Certora/CertoraProver/releases/download/8.22.0/certora-prover-8.22.0.jar -o certora-tools/certora-prover-8.22.0.jar
-          echo '8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c  certora-tools/certora-prover-8.22.0.jar' | sha256sum -c
-          curl -fsSL https://github.com/Z3Prover/z3/releases/download/z3-4.13.4/z3-4.13.4-x64-glibc-2.35.zip -o z3.zip
-          echo '93f91f9c6f4a00a041c19fc7a74adc1f441c8244ce70d486e19abcd89c6a014b  z3.zip' | sha256sum -c
-          unzip -q -j z3.zip '*/bin/z3' -d certora-tools/bin
-          curl -fsSL https://github.com/cvc5/cvc5/releases/download/cvc5-1.5.0/cvc5-Linux-x86_64-static.zip -o cvc5.zip
-          echo '1627d6a1debbb64d1f7ae3659233d8e14e1ac53db22c1f4e5663da8972ddd6a6  cvc5.zip' | sha256sum -c
-          unzip -q -j cvc5.zip '*/bin/cvc5' -d certora-tools/bin
+          curl -fsSL https://github.com/Z3Prover/z3/releases/download/z3-4.13.4/z3-4.13.4-x64-glibc-2.35.zip -o certora-tools/z3.zip
+          curl -fsSL https://github.com/cvc5/cvc5/releases/download/cvc5-1.5.0/cvc5-Linux-x86_64-static.zip -o certora-tools/cvc5.zip
           cargo install --locked rustfilt@0.2.1 --root certora-tools
+      - name: Validate prover and solver archives on every run
+        run: |
+          echo '8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c  certora-tools/certora-prover-8.22.0.jar' | sha256sum -c
+          echo '93f91f9c6f4a00a041c19fc7a74adc1f441c8244ce70d486e19abcd89c6a014b  certora-tools/z3.zip' | sha256sum -c
+          unzip -qo -j certora-tools/z3.zip '*/bin/z3' -d certora-tools/bin
+          echo '1627d6a1debbb64d1f7ae3659233d8e14e1ac53db22c1f4e5663da8972ddd6a6  certora-tools/cvc5.zip' | sha256sum -c
+          unzip -qo -j certora-tools/cvc5.zip '*/bin/cvc5' -d certora-tools/bin
           chmod +x certora-tools/bin/z3 certora-tools/bin/cvc5
-          rm -f z3.zip cvc5.zip
       - id: rustc
         shell: bash
         run: |

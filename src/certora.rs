@@ -1728,7 +1728,27 @@ fn storage_key_support(
     Ok(())
 }
 
+// Sunbeam exposes a permission bit, not a log of auth requests. A positive
+// implication on successful return is meaningful; an unused permission is
+// not evidence that the contract requested it.
+fn contains_auth(t: &Term) -> bool {
+    match t {
+        Term::Authorized(..) => true,
+        Term::Unary(_, x) => contains_auth(x),
+        Term::Binary(_, x, y) => contains_auth(x) || contains_auth(y),
+        Term::Read { keys, default, .. } => {
+            keys.iter().any(contains_auth) || default.as_deref().is_some_and(contains_auth)
+        }
+        _ => false,
+    }
+}
+
 fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
+    if !matches!(term, Term::Authorized(..)) && contains_auth(term) {
+        return Err(
+            "authorized must be a standalone positive implication; Sunbeam models permission, not requests",
+        );
+    }
     term_support_inner(c, term, false)
 }
 
@@ -2499,19 +2519,7 @@ fn verify_rule_memory_isolation(
                 | Operator::I32Popcnt
                 | Operator::I64Clz
                 | Operator::I64Ctz
-                | Operator::I64Popcnt
-                | Operator::I32Load { .. }
-                | Operator::I32Load8S { .. }
-                | Operator::I32Load8U { .. }
-                | Operator::I32Load16S { .. }
-                | Operator::I32Load16U { .. }
-                | Operator::I64Load { .. }
-                | Operator::I64Load8S { .. }
-                | Operator::I64Load8U { .. }
-                | Operator::I64Load16S { .. }
-                | Operator::I64Load16U { .. }
-                | Operator::I64Load32S { .. }
-                | Operator::I64Load32U { .. } => {
+                | Operator::I64Popcnt => {
                     stack.pop();
                     stack.push(None);
                 }
@@ -2596,6 +2604,38 @@ fn verify_rule_memory_isolation(
                     return Err(format!(
                         "cannot isolate Certora rule memory from dynamic memory/global operation {op:?} in function {body_idx}"
                     ));
+                }
+                Operator::I32Load { memarg }
+                | Operator::I32Load8S { memarg }
+                | Operator::I32Load8U { memarg }
+                | Operator::I32Load16S { memarg }
+                | Operator::I32Load16U { memarg }
+                | Operator::I64Load { memarg }
+                | Operator::I64Load8S { memarg }
+                | Operator::I64Load8U { memarg }
+                | Operator::I64Load16S { memarg }
+                | Operator::I64Load16U { memarg }
+                | Operator::I64Load32S { memarg }
+                | Operator::I64Load32U { memarg } => {
+                    let width = match op {
+                        Operator::I32Load8S { .. }
+                        | Operator::I32Load8U { .. }
+                        | Operator::I64Load8S { .. }
+                        | Operator::I64Load8U { .. } => 1,
+                        Operator::I32Load16S { .. }
+                        | Operator::I32Load16U { .. }
+                        | Operator::I64Load16S { .. }
+                        | Operator::I64Load16U { .. } => 2,
+                        Operator::I64Load { .. } => 8,
+                        _ => 4,
+                    };
+                    let addr = stack.pop().flatten().ok_or_else(|| format!("cannot prove Certora rule memory isolation: non-constant load in function {body_idx}"))?;
+                    if addr < 0 || addr as u64 + memarg.offset + width > RULE_DATA_BASE as u64 {
+                        return Err(format!(
+                            "load in function {body_idx} overlaps Certora rule memory"
+                        ));
+                    }
+                    stack.push(None);
                 }
                 Operator::I32Store { memarg }
                 | Operator::I32Store8 { memarg }
@@ -2763,6 +2803,10 @@ fn build_scenario(
         rb.assume_with_checks_i32();
     }
     if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
+        if contains_auth(t) && (rule.calls.len() != 1 || matches!(rule.goal, RuleGoal::Satisfy(_)))
+        {
+            return None;
+        }
         term_support(rb.contract, t).ok()?;
         rb.capture_old_reads(t)?;
     }
@@ -3698,6 +3742,30 @@ pub fn assumptions(bundle: &Bundle) -> String {
     )
     .unwrap();
     writeln!(out, "release_wasm_sha256: {}", bundle.release_sha256).unwrap();
+    if let Ok(module) = parse_module(&bundle.wasm) {
+        let imports = module
+            .imports
+            .iter()
+            .filter(|(m, _, _)| m != "env")
+            .map(|(m, n, _)| {
+                format!(
+                    "{m}.{n}:{}",
+                    crate::abi::host_name(m, n).unwrap_or("unknown")
+                )
+            })
+            .collect::<Vec<_>>();
+        writeln!(
+            out,
+            "instrumented_host_imports (presence does not imply modeled semantics): {}",
+            imports.join(", ")
+        )
+        .unwrap();
+    }
+    writeln!(
+        out,
+        "auth: successful-return permission only; no request count, ordering or invocation trace"
+    )
+    .unwrap();
     writeln!(
         out,
         "instrumented_wasm_sha256: {:x}",
@@ -3861,6 +3929,9 @@ pub fn prove_bundle(
         })?;
 
     let expected_names: BTreeSet<&str> = bundle.rules.iter().map(|r| r.name.as_str()).collect();
+    if expected_names.len() != bundle.rules.len() {
+        return Err("verification incomplete: duplicate rule identity".into());
+    }
     let actual_names: BTreeSet<&str> = rules_map.keys().map(String::as_str).collect();
     let unexpected: Vec<&str> = actual_names.difference(&expected_names).copied().collect();
 

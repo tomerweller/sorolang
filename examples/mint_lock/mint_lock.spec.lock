@@ -1,7 +1,8 @@
 // Partial Certora verification (7/23 claims proven; 16 unmodeled).
 spec MintLock {
+    // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
-    on_failure rollback // host-checked
+    on_failure rollback // host-only
 
     init(admin: Address) {
         ensures owner == admin
@@ -24,11 +25,11 @@ spec MintLock {
     }
 
     mint(contract: Address, minter: Address, to: Address, amount: i128) {
-        partial // No inferred success guarantees.
+        partial // Inference did not cover the entire method.
     }
 
     minter(contract: Address, minter: Address) -> Tuple<MinterConfig,u32,MinterStats> {
-        partial // No inferred success guarantees.
+        partial // Inference did not cover the entire method.
     }
 
     set_admin(new_admin: Address) {
@@ -44,7 +45,7 @@ spec MintLock {
     }
 
     set_minter(contract: Address, minter: Address, config: MinterConfig) {
-        partial // No inferred success guarantees.
+        partial // Inference did not cover the entire method.
     }
 }
-// obligations: sha256:7c80e433a83067759f1451a86721fec56c65583c6345b93e991b979fe0805a23
+// obligations: sha256:fb93e374c289e5ee6b49bcff49b745fcde89dd88cc304a6400c0074ff7ace23e

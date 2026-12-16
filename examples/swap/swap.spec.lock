@@ -1,7 +1,8 @@
 // Partial Certora verification (2/6 claims proven; 4 unmodeled).
 spec Swap {
+    // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
-    on_failure rollback // host-checked
+    on_failure rollback // host-only
 
     swap(a: Address, b: Address, token_a: Address, token_b: Address, amount_a: i128, min_b_for_a: i128, amount_b: i128, min_a_for_b: i128) {
         ensures (amount_b >= min_b_for_a)
@@ -12,4 +13,4 @@ spec Swap {
         ensures event_count() == 0 // unmodeled
     }
 }
-// obligations: sha256:7d540adbc0083058ff0f0fbaec1bcd890c3a94a9b6b72fa0431c44c8c5a8d0d1
+// obligations: sha256:1b86b6c98ebc2281794e860b5b8241563d279548dc813ef29f86db2372e4f2d3

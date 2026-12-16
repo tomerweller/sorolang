@@ -1,7 +1,8 @@
 // Partial Certora verification (4/12 claims proven; 8 unmodeled).
 spec Old {
+    // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
-    on_failure rollback // host-checked
+    on_failure rollback // host-only
 
     init(admin: Address) {
         ensures owner == admin
@@ -11,6 +12,7 @@ spec Old {
     }
 
     upgrade(new_wasm_hash: Bytes32) {
+        partial // Inference did not cover the entire method.
         ensures authorized(old(owner)) for invocation before upgrade // Upgradeable; unmodeled
         ensures upgraded_to(new_wasm_hash) // Upgradeable; unmodeled
         ensures authorized(old(owner)) // Upgradeable
@@ -24,4 +26,4 @@ spec Old {
         ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:12d29e98604dd3b1e5df359793f3ff035ffa1e8e849a599cb7d607eb5a74d2d9
+// obligations: sha256:caa3815e6250a05f746aff8f2e4fc158d4054fd26626fb5457c8861b9304a641
