@@ -417,7 +417,7 @@ impl Test<'_> {
             }
             (helper::reset, []) => {
                 self.verify_mocks()?;
-                self.h = fresh()?;
+                self.h = Self::observed_host(&self.frame_finished)?;
                 self.root_hash = None;
                 self.current = default_contract_id(&self.h)?;
                 self.deployed = false;

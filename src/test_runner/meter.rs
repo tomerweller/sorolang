@@ -8,6 +8,8 @@ pub(super) mod children;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod stock;
+#[cfg(test)]
 mod ultrahonk;
 #[cfg(test)]
 mod upgrades;

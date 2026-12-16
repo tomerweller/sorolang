@@ -1,4 +1,48 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/account
+test "local::empty_signer_set" {
+    assert env::fails(env::init(env::vec())) != unit
+}
+test "local::empty_signatures" {
+    let key = env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
+    let payload = env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
+    assert env::init(env::vec(key)) == unit
+    let ctx = env::vec('Contract', env::map('args', env::vec(), 'contract', env::address(2), 'fn_name', 'ping'))
+    assert env::fails(__check_auth(payload, env::vec(), env::vec(ctx))) == env::error(1)
+}
+test "local::distinct_signers" {
+    let key = env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
+    let payload = env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
+    let sigs = env::vec(env::map('public_key', key, 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")))
+    assert env::init(env::vec(key, key)) == unit
+    let ctx = env::vec('Contract', env::map('args', env::vec(), 'contract', self, 'fn_name', 'add_limit'))
+    assert __check_auth(payload, sigs, env::vec(ctx)) == unit
+    env::reset()
+    assert env::init(env::vec(key)) == unit
+    assert __check_auth(payload, sigs, env::vec(ctx)) == unit
+    assert env::fails(__check_auth(payload, env::vec(env::get(sigs, 0), env::get(sigs, 0)), env::vec(ctx))) == env::error(3)
+    env::reset()
+    assert env::init(env::vec(key, env::hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3"))) == unit
+    assert env::fails(__check_auth(payload, sigs, env::vec(ctx))) == env::error(1)
+}
+test "local::signed_limited_burn" {
+    env::mock_auth()
+    let key = env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
+    let payload = env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
+    let sigs = env::vec(env::map('public_key', key, 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")))
+    let token = env::address(2)
+    let burn = env::vec('Contract', env::map('args', env::vec(self, 60i128), 'contract', token, 'fn_name', 'burn'))
+    let at_limit = env::vec('Contract', env::map('args', env::vec(self, 100i128), 'contract', token, 'fn_name', 'burn'))
+    let over = env::vec('Contract', env::map('args', env::vec(self, 101i128), 'contract', token, 'fn_name', 'burn'))
+    let negative = env::vec('Contract', env::map('args', env::vec(self, -1i128), 'contract', token, 'fn_name', 'burn'))
+    assert env::init(env::vec(key, env::hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3"))) == unit
+    assert __check_auth(payload, sigs, env::vec(burn)) == unit
+    assert add_limit(token, 100i128) == unit
+    assert __check_auth(payload, sigs, env::vec(burn)) == unit
+    assert env::fails(__check_auth(payload, sigs, env::vec(burn, burn))) == env::error(1)
+    assert env::fails(__check_auth(payload, sigs, env::vec(negative))) == env::error(2)
+    assert env::fails(__check_auth(payload, sigs, env::vec(over))) == env::error(1)
+    assert __check_auth(payload, sigs, env::vec(at_limit)) == unit
+}
 test "local::limited_burn_requires_a_signature" {
     env::mock_auth()
     let key = env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
