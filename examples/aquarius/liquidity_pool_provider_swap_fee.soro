@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract ProviderSwapFee {
+contract ProviderSwapFee sdk_linker {
     use "stellar/token"
     interface Router {
         fn swap_chained(user: Address, swaps_chain: Vec<Tuple<Vec<Address>,Bytes32,Address>>, token_in: Address, in_amount: u128, out_min: u128) -> u128

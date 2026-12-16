@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract LiquidityPoolPlane {
+contract LiquidityPoolPlane sdk_linker {
     use "aquarius/upgrade"
     pub struct PoolPlane { pool_type: Symbol, init_args: Vec<u128>, reserves: Vec<u128> }
     persistent data[Address]: PoolPlane key 'PoolData'

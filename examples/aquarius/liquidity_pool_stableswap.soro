@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract StableSwap {
+contract StableSwap sdk_linker {
     use "aquarius/pool"
     use "aquarius/stable_math"
     errors LiquidityPoolError {

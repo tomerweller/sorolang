@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract Token {
+contract Token sdk_linker {
     use "aquarius/ownership"
     use "soroswap/token"
     errors TokenError {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract LockerFeed {
+contract LockerFeed sdk_linker {
     use "aquarius/upgrade"
     errors FeedError { AlreadyInitialized = 201 }
     instance operations: Address key ['OperationsAdmin']

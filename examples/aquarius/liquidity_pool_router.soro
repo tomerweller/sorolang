@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract LiquidityPoolRouter {
+contract LiquidityPoolRouter sdk_linker {
     use "stellar/token"
     use "aquarius/upgrade"
     use "aquarius/roles"

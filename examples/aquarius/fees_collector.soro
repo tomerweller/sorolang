@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract FeesCollector {
+contract FeesCollector sdk_linker {
     use "aquarius/upgrade"
     pub fn init_admin(account: Address) {
         bump()

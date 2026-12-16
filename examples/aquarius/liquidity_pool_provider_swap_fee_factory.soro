@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract ProviderSwapFeeFactory {
+contract ProviderSwapFeeFactory sdk_linker {
     use "aquarius/upgrade"
     instance router_id: Address key ['Router']
     instance code: Bytes32 key ['FeeContractWASM']

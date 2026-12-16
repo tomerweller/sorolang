@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract LiquidityPool {
+contract LiquidityPool sdk_linker {
     use "aquarius/pool"
     errors LiquidityPoolError {
         AlreadyInitialized = 201, PlaneAlreadyInitialized = 202, RewardsAlreadyInitialized = 203,
