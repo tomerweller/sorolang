@@ -56,6 +56,12 @@ and imported libraries on both sides. OpenZeppelin contracts use
 Repeated spending-history calls therefore have a
 large influence on the median. The result applies to these inputs.
 
+`report.py` rejects higher CPU, memory, combined read entries or write
+entries for any measured Stellar operation. `status.py` checks CPU and
+memory per Blend call, including rejections. These checks cover the
+reported counters only. Run `python3 -m unittest discover -s conformance`
+for negative controls.
+
 The [native comparison](../src/test_runner/meter.rs) runs the same test
 steps against the two production binaries on separate hosts. It compares
 method names, arguments, outcomes, ordered contract events, authenticated

@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from build_times import SNAPSHOT, summarize
+from measurements import check_costs
 from upstream import REPOS, ROOT, EXTRA_EXPORTS, ensure_source, source_size, rust_sources
 
 
@@ -52,6 +53,7 @@ def blend():
             label = f"blend/{name} #{i} {a[0]}" + (" (rejected)" if a[1] == "false" else "")
             cpu[label] = [a[2], b[2]]
             memory[label] = [a[3], b[3]]
+            check_costs(label, {"cpu": cpu[label], "memory": memory[label]})
 
 
 def reduction(rows):
@@ -76,7 +78,10 @@ def native_calls():
         test, method, a, b = rest.rsplit(" ", 3)
         pair = [int(a), int(b)]
         key = f"{case} · {method}"
-        calls[f"{key} {test}"] = pair
+        label = f"{key} {test}"
+        if label in calls:
+            raise SystemExit(f"Duplicate paired invocation: {label}")
+        calls[label] = pair
         if key not in worst or pair[0] * worst[key][1] > worst[key][0] * pair[1]:
             worst[key] = pair
     if len(calls) < 3596 or f"Measured {len(calls)} calls, 0 regressions" not in run.stdout:
