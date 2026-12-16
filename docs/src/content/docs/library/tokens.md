@@ -4,27 +4,36 @@ title: Token modules
 
 The listings below come from the package source. They show schemas, error codes, constructors and public signatures. Use [module policies](/language/modules/) to control which operations run and exports to choose the external API.
 
-## Stellar clients
+## Token calls and SAC administration
 
-Use `stellar/token` to call an existing SEP-41 token with ordinary address recipients. Use `stellar/asset` for Stellar Asset Contract administration. These interfaces add no entry points or storage.
+Use `Token` for balances, transfers and other SEP-41 operations on any compatible token. Transfers use ordinary `Address` recipients.
+
+A Stellar Asset Contract (SAC) also supports `SacAdmin` for authorization checks, minting and clawbacks. Both calls below use **the same contract address**, `sac`. The example returns the owner's balance if they're authorized to hold the asset, or zero otherwise.
 
 ```soro
 contract Portfolio {
     use "stellar/token"
-    use "stellar/asset"
+    use "stellar/sac_admin"
 
-    pub fn authorized_balance(asset: Address, owner: Address) -> i128 {
-        return if call Asset(asset).authorized(owner) {
-            call Token(asset).balance(owner)
+    pub fn authorized_balance(
+        sac: Address,
+        owner: Address
+    ) -> i128 {
+        let ok =
+            call SacAdmin(sac).authorized(owner)
+        return if ok {
+            call Token(sac).balance(owner)
         } else { 0i128 }
     }
 }
 ```
 
+These interfaces add no entry points or storage.
+
 ```soro api=stellar/token
 ```
 
-```soro api=stellar/asset
+```soro api=stellar/sac_admin
 ```
 
 ## Fungible

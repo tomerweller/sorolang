@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
     use "stellar/token"
-    use "stellar/asset"
+    use "stellar/sac_admin"
     interface Policy { fn is_authorized(account: Address, token: Address) -> bool }
     interface Auditor { fn get_key(auditor_id: u32) -> Bytes64 }
     interface Verifier { fn verify_proof(circuit_type: u32, public_inputs: Bytes, proof: Bytes) -> bool }
@@ -162,7 +162,7 @@
     }
     fn eligibility(account: Address, c: ComplianceConfig) {
         policy_check(account, c)
-        check !c.sac_passthrough || call Asset(require asset else UnderlyingAssetNotSet).authorized(account) else NotAuthorizedBySac
+        check !c.sac_passthrough || call SacAdmin(require asset else UnderlyingAssetNotSet).authorized(account) else NotAuthorizedBySac
     }
     fn gate(account: Address, c: ComplianceConfig) {
         check !is_frozen(account) else AccountFrozen
