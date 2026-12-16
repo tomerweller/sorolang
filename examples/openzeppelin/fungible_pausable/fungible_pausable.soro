@@ -5,9 +5,8 @@ contract PausableToken {
     use "openzeppelin/fungible_burn"
     module token = "openzeppelin/fungible"()
     policy token {
-        when !paused() else EnforcedPause: issue_shares, redeem_shares, move_authorized
         always: set_metadata, total_supply, balance, approve
-        when !paused() else EnforcedPause: issue, issue_untracked, increase_supply, transfer, transfer_from, burn, burn_from, burn_untracked, burn_from_untracked
+        when !paused() else EnforcedPause: issue_shares, redeem_shares, move_authorized, issue, issue_untracked, increase_supply, transfer, transfer_from, burn, burn_from, burn_untracked, burn_from_untracked
     }
     ///
     export SEP41 from token
