@@ -16,6 +16,14 @@ Review the public methods and required hooks before composing extensions. A miss
 ```soro api=openzeppelin/access_control
 ```
 
+Use `fixed_roles` when the constructor assigns all roles and callers only need membership checks. It shares the membership ledger with the full access-control implementation.
+
+```soro api=openzeppelin/fixed_roles
+```
+
+```soro api=openzeppelin/role_membership
+```
+
 ```soro api=openzeppelin/fee_forwarder_permissioned
 ```
 
@@ -49,6 +57,32 @@ For a nested module, `voting_fungible` provides both sets of methods above and t
 
 ```soro api=openzeppelin/fungible_vault
 ```
+
+### Token errors and events
+
+The fungible and NFT examples publish the error types and events their interfaces use. Mint and burn declarations are separate so a contract can expose only the operations it supports. Fungible and NFT burns have different payloads.
+
+```soro api=openzeppelin/fungible_errors
+```
+
+```soro api=openzeppelin/fungible_mint
+```
+
+```soro api=openzeppelin/fungible_burn
+```
+
+```soro api=openzeppelin/nft_interface
+```
+
+```soro api=openzeppelin/nft_burn
+```
+
+The Merkle airdrop examples share errors and events for setting a root and marking a claim.
+
+```soro api=openzeppelin/merkle_distribution
+```
+
+### NFT extensions
 
 ```soro api=openzeppelin/nft_consecutive
 ```
@@ -97,6 +131,11 @@ The multisig extension uses the SDK account schemas and signer checks. The const
 ```soro api=openzeppelin/identity_registry
 ```
 
+`registry_contract` combines the identity registry with token binding. `IdentityRegistry` uses fixed manager membership to match the SDK interface. `IdentityRegistryExtended` also exports role administration.
+
+```soro api=openzeppelin/registry_contract
+```
+
 ```soro api=openzeppelin/identity_verifier
 ```
 
@@ -110,6 +149,11 @@ The multisig extension uses the SDK account schemas and signer checks. The const
 ```
 
 ```soro api=openzeppelin/compliance
+```
+
+The compliance extensions share the following policy errors:
+
+```soro api=openzeppelin/compliance_module
 ```
 
 ```soro api=openzeppelin/compliance_initial_lockup_period
