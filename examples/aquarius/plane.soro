@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 contract LiquidityPoolPlane {
     use "aquarius/upgrade"
-    struct PoolPlane { pool_type: Symbol, init_args: Vec<u128>, reserves: Vec<u128> }
+    pub struct PoolPlane { pool_type: Symbol, init_args: Vec<u128>, reserves: Vec<u128> }
     persistent data[Address]: PoolPlane key 'PoolData'
 
     pub fn init_admin(account: Address) {

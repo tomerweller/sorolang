@@ -10,11 +10,12 @@ contract ProviderSwapFee {
     instance account: Address key ['Operator']
     instance destination: Address key ['FeeDestination']
     instance maximum: u32 key ['MaxSwapFeeFraction']
-    error Unauthorized = 102
-    error PathIsEmpty = 307
-    error OutMinNotSatisfied = 2006
-    error InMaxNotSatisfied = 2020
-    error FeeFractionTooHigh = 2904
+    errors {
+        Unauthorized = 102, PathIsEmpty = 307, OutMinNotSatisfied = 2006,
+        InMaxNotSatisfied = 2020, FeeFractionTooHigh = 2904
+    }
+    errors MathError { NumberOverflow = 510 }
+    errors StorageError { ValueNotInitialized = 501, ValueMissing = 502 }
     fn bump() { extend instance(threshold: 2592000, to: 3110400) }
     init(router: Address, operator: Address, fee_destination: Address, max_swap_fee_fraction: u32) {
         bump()

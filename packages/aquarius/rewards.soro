@@ -1,24 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 interface Locker { fn total_supply() -> u128 }
-error PastTimeNotAllowed = 701
-error SameRewardsConfig = 702
+use "./reward_types"
 instance reward: Address key ['RewardToken']
 instance boost: Address key ['RewardBoostToken']
 instance feed: Address key ['RewardBoostFeed']
-struct RewardConfig { tps: u128, expired_at: u64 }
-struct PoolReward { block: u64, accumulated: u128, claimed: u128, last_time: u64 }
-struct UserReward { last_block: u64, pool_accumulated: u128, to_claim: u128 }
-instance config_data: RewardConfig key ['PoolRewardConfig']
-instance pool_data: PoolReward key ['PoolRewardData']
+instance config_data: PoolRewardConfig key ['PoolRewardConfig']
+instance pool_data: PoolRewardData key ['PoolRewardData']
 instance weight: u128 key ['WorkingSupply']
 persistent weights[Address]: u128 key 'WorkingBalance'
-persistent accounts[Address]: UserReward key 'UserRewardData'
+persistent accounts[Address]: UserRewardData key 'UserRewardData'
 persistent history[u32,u64]: Vec<u128> key 'RewardInvDataV2'
-view fn config_now() -> RewardConfig {
-    return read_or(config_data,RewardConfig(tps: 0u128,expired_at: 0u64))
+view fn config_now() -> PoolRewardConfig {
+    return read_or(config_data,PoolRewardConfig(tps: 0u128,expired_at: 0u64))
 }
-view fn pool_now() -> PoolReward {
-    return read_or(pool_data,PoolReward(block: 0u64,accumulated: 0u128,claimed: 0u128,last_time: 0u64))
+view fn pool_now() -> PoolRewardData {
+    return read_or(pool_data,PoolRewardData(block: 0u64,accumulated: 0u128,claimed: 0u128,last_time: 0u64))
 }
 pub fn initialize_rewards_config(reward_token: Address) {
     check !present(reward) else RewardsAlreadyInitialized
@@ -83,7 +79,7 @@ fn advance(now: u64, delta: u128) {
     let n = old.block + 1u64
     let total = read_or(weight,0u128)
     let reward_per_share = if total == 0u128 { 0u128 } else { ratio(delta,10000000000000000000000u128,total) }
-    write pool_data = PoolReward(block: n,accumulated: old.accumulated+delta,last_time: now, ..old)
+    write pool_data = PoolRewardData(block: n,accumulated: old.accumulated+delta,last_time: now, ..old)
     let start = Update(block: wide(n),delta: reward_per_share,limit: (wide(n)+1i128)*100i128)
     _ = repeat_while(11,start,more_levels,add_cell)
 }
@@ -105,7 +101,7 @@ pub fn set_rewards_config(admin: Address, expired_at: u64, tps: u128) {
     if tps > 0u128 || end >= ledger_timestamp {
         accrue()
         if pool_now().last_time != ledger_timestamp { advance(ledger_timestamp,0u128) }
-        write config_data = RewardConfig(tps: tps,expired_at: if tps == 0u128 { ledger_timestamp } else { expired_at })
+        write config_data = PoolRewardConfig(tps: tps,expired_at: if tps == 0u128 { ledger_timestamp } else { expired_at })
     }
     emit(topics: ['set_rewards_config'],data: tuple(expired_at,tps))
 }
@@ -113,14 +109,14 @@ fn checkpoint(user: Address, shares: u128) {
     working(user,shares)
     accrue()
     let pool = pool_now()
-    let blank = UserReward(last_block: pool.block,pool_accumulated: pool.accumulated,to_claim: 0u128)
+    let blank = UserRewardData(last_block: pool.block,pool_accumulated: pool.accumulated,to_claim: 0u128)
     let old = read_or(accounts[user],blank)
     if !present(accounts[user]) || old.pool_accumulated != pool.accumulated {
         let balance = read_or(weights[user],shares)
         let interval = Interval(first: wide(old.last_block)+1i128,end: wide(pool.block)+1i128,sum: 0u128)
         let delta = if balance == 0u128 { 0u128 } else { repeat_while(10,interval,nonempty,tally).sum }
         let earned = ratio(delta,balance,10000000000000000000000u128)
-        write accounts[user] = UserReward(to_claim: old.to_claim+earned, ..blank)
+        write accounts[user] = UserRewardData(to_claim: old.to_claim+earned, ..blank)
     }
     extend accounts[user](threshold: 2592000, to: 3110400)
 }
@@ -187,8 +183,8 @@ pub fn claim(user: Address) -> u128 {
     let n = get_user_reward(user)
     let account = require accounts[user] else ValueNotInitialized
     let pool = pool_now()
-    write accounts[user] = UserReward(to_claim: 0u128, ..account)
-    write pool_data = PoolReward(claimed: pool.claimed+n, ..pool)
+    write accounts[user] = UserRewardData(to_claim: 0u128, ..account)
+    write pool_data = PoolRewardData(claimed: pool.claimed+n, ..pool)
     let token = require reward else ValueNotInitialized
     call Token(token).transfer(self,user,as_i128(n))
     let idx = index_of(get_tokens(),token)

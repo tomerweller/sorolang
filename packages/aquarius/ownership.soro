@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-    error RoleNotFound = 101
-    error Unauthorized = 102
-    error AdminAlreadySet = 103
-    error BadRoleUsage = 104
-    error AnotherActionActive = 2906
-    error NoActionActive = 2907
-    error ActionNotReadyYet = 2908
+    errors AccessControlError {
+        RoleNotFound = 101, Unauthorized = 102, AdminAlreadySet = 103, BadRoleUsage = 104,
+        AnotherActionActive = 2906, NoActionActive = 2907, ActionNotReadyYet = 2908
+    }
+    errors MathError { NumberOverflow = 510 }
+    errors StorageError { ValueNotInitialized = 501, ValueMissing = 502 }
+    pub union DataKey {
+        Admin, EmergencyAdmin, Operator, OperationsAdmin, PauseAdmin, EmPauseAdmins,
+        FutureAdmin, FutureEmergencyAdmin, TransferOwnershipDeadline,
+        EmAdminTransferOwnershipDeadline, EmergencyMode
+    }
     instance owner: Address key ['Admin']
     instance emergency: Address key ['EmergencyAdmin']
     instance successor: Address key ['FutureAdmin']

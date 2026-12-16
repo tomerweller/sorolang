@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 contract LockerFeed {
     use "aquarius/upgrade"
+    errors FeedError { AlreadyInitialized = 201 }
     instance operations: Address key ['OperationsAdmin']
     instance supply: u128 key ['TotalSupply']
 

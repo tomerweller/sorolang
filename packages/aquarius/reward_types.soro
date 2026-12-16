@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+errors RewardsError { PastTimeNotAllowed = 701, SameRewardsConfig = 702 }
+pub struct PoolRewardConfig { tps: u128, expired_at: u64 }
+pub struct PoolRewardData { block: u64, accumulated: u128, claimed: u128, last_time: u64 }
+pub struct UserRewardData { last_block: u64, pool_accumulated: u128, to_claim: u128 }
