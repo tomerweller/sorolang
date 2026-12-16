@@ -1,4 +1,20 @@
 use super::*;
+
+const MAX_DEPTH: usize = 64;
+
+// A chain of binary operators or projections grows the tree without
+// recursing in the parser. Check the composed tree before handing it to
+// recursive consumers (including Clone and Drop).
+fn check_depth(e: &Expr, remaining: usize) -> Result<()> {
+    if remaining == 0 && !e.args.is_empty() {
+        return Err((e.at, "expression too deeply nested".into()));
+    }
+    for child in &e.args {
+        check_depth(child, remaining - 1)?;
+    }
+    Ok(())
+}
+
 impl Parser<'_> {
     pub(super) fn indices(&mut self) -> Result<Vec<Expr>> {
         let mut args = vec![];
@@ -55,7 +71,7 @@ impl Parser<'_> {
     pub(super) fn expr(&mut self, min: u8) -> Result<Expr> {
         let at = self.at();
         self.depth += 1;
-        if self.depth > 64 {
+        if self.depth > MAX_DEPTH {
             return Err((at, "expression too deeply nested".into()));
         }
         let mut lhs = if matches!(self.token(), "call" | "try") {
@@ -220,7 +236,7 @@ impl Parser<'_> {
                 if lhs.op.starts_with("require:") && self.tokens[self.pos - 2].0 != ")" {
                     return Err((at, "parenthesize require before field access".into()));
                 }
-                if chain >= 64 {
+                if chain >= MAX_DEPTH {
                     return Err((at, "too many fields".into()));
                 }
                 chain += 1;
@@ -257,7 +273,7 @@ impl Parser<'_> {
                 break;
             }
             chain += 1;
-            if chain > 64 {
+            if chain > MAX_DEPTH {
                 return Err((at, "expression too long".into()));
             }
             let at = self.at();
@@ -270,6 +286,9 @@ impl Parser<'_> {
             };
         }
         self.depth -= 1;
+        if chain != 0 || self.depth == 0 {
+            check_depth(&lhs, MAX_DEPTH)?;
+        }
         Ok(lhs)
     }
 
@@ -281,7 +300,10 @@ impl Parser<'_> {
         self.need("else")?;
         let no = if self.eat("if") {
             let nested = self.at();
-            self.if_expr(nested)?
+            self.depth += 1;
+            let value = self.if_expr(nested)?;
+            self.depth -= 1;
+            value
         } else {
             self.need("{")?;
             let value = self.expr(0)?;

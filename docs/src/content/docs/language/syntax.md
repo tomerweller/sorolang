@@ -72,6 +72,8 @@ Names are case-sensitive. Start with an ASCII letter or `_`, then use ASCII lett
 
 Separate statements with a newline or `;`. Delimited lists and incomplete expressions may continue across lines. Keep a call’s opening parenthesis on the same line as the name. A newline in a block comment also separates statements. Parameter and argument lists accept a trailing comma.
 
+Expression nesting is limited to 64 levels. Each `else if` adds a level, and parentheses do not reset the depth of an operator or field chain. Split long expressions with `let` bindings.
+
 `//` runs to the end of a line. `/* … */` may nest and span lines. Strings support `\"`, `\\`, `\n`, `\r` and `\t`. Use escapes instead of literal line breaks.
 
 ## Local values
