@@ -525,7 +525,7 @@ impl Parser<'_> {
                 self.pos += 1;
                 let record = kind == "struct";
                 let union = kind == "union";
-                let n = self.ident()?;
+                let n = self.udt_name()?;
                 if public_type {
                     c.public_types.insert(n.clone());
                 }
