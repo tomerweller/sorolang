@@ -203,6 +203,44 @@ fn successful_calls_refute_native_claims_and_rejections_are_not_witnesses() {
 }
 
 #[test]
+fn differential_replay_checks_constructor_rejection_and_events() {
+    let project = Project::new("init-replay", ID);
+    for (body, expected) in [
+        ("check false else Denied", "succeeded, expected failure"),
+        ("emit(topics: ['ready'], data: 1)", "@env::events returned"),
+    ] {
+        let reference = format!(
+            "contract Example {{
+            error Denied = 1
+            init() {{ {body} }}
+            pub fn value(n: u32) -> u32 {{ return n }}
+        }}"
+        );
+        fs::write(
+            project.0.join("reference.wasm"),
+            soro::compile(&reference).unwrap(),
+        )
+        .unwrap();
+        let report = project.check(&["--reference", "reference.wasm"], false);
+        assert!(
+            report["errors"][0]
+                .as_str()
+                .unwrap()
+                .contains("__constructor at step 0")
+        );
+        let err = project.replay(ID);
+        assert!(err.contains(expected), "{err}");
+        let test = fs::read_to_string(
+            project
+                .0
+                .join("target/verification/Example/counterexample.test.soro"),
+        )
+        .unwrap();
+        soro::run_tests(&format!("{reference}\n{test}")).unwrap();
+    }
+}
+
+#[test]
 fn compare_compiled_artifacts_and_snapshot_identity() {
     let p = Project::new("artifacts", ID);
     let wasm = soro::compile(ID).unwrap();
