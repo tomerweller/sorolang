@@ -3,7 +3,7 @@ use "./voting"
 instance owner: Address key 'ADMIN'
 fn accrue(user: Address, b: i128, supply_now: i128) {}
 pub fn initialize(admin: Address, governor: Address, decimal: u32, name: String, symbol: String) {
-    check !present(initialized) else AlreadyInitialized
+    check !present(initialized) else AlreadyInitializedError
     setup(governor,decimal,name,symbol)
     write owner = admin
 }
@@ -16,7 +16,7 @@ pub fn set_admin(new_admin: Address) {
     emit(topics: ['set_admin',a],data: new_admin)
 }
 pub fn mint(to: Address, amount: i128) {
-    check amount >= 0i128 else NegativeAmount
+    check amount >= 0i128 else NegativeAmountError
     let a = admin()
     auth a
     bump()

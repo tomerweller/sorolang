@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
-contract Votes {
+contract Votes sdk_linker {
     use "governor/admin"
-    struct AllowanceDataKey { from: Address, spender: Address }
-    struct AllowanceValue { amount: i128, expiration_ledger: u32 }
     temporary grants[AllowanceDataKey]: AllowanceValue key 'Allowance'
     pub view fn allowance(from: Address, spender: Address) -> i128 {
         let key = AllowanceDataKey(from: from,spender: spender)
@@ -19,7 +17,7 @@ contract Votes {
     pub fn approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
         auth from
         bump()
-        check amount >= 0i128 else NegativeAmount
+        check amount >= 0i128 else NegativeAmountError
         check amount == 0i128 || expiration_ledger >= ledger_sequence else AllowanceError
         grant(AllowanceDataKey(from: from,spender: spender),amount,expiration_ledger)
         emit(topics: ['approve',from,spender],data: tuple(amount,expiration_ledger))
@@ -27,7 +25,7 @@ contract Votes {
     fn spend(from: Address, spender: Address, amount: i128) {
         auth spender
         bump()
-        check amount >= 0i128 else NegativeAmount
+        check amount >= 0i128 else NegativeAmountError
         let key = AllowanceDataKey(from: from,spender: spender)
         let v = read_or(grants[key],AllowanceValue(amount: 0i128,expiration_ledger: 0))
         check v.amount >= amount && ledger_sequence <= v.expiration_ledger else AllowanceError
@@ -46,7 +44,7 @@ contract Votes {
     pub fn transfer(from: Address, to: Address, amount: i128) {
         auth from
         bump()
-        check amount >= 0i128 else NegativeAmount
+        check amount >= 0i128 else NegativeAmountError
         send(from,to,amount)
     }
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
@@ -60,7 +58,7 @@ contract Votes {
     pub fn burn(from: Address, amount: i128) {
         auth from
         bump()
-        check amount >= 0i128 else NegativeAmount
+        check amount >= 0i128 else NegativeAmountError
         destroy(from,amount)
     }
     pub fn burn_from(spender: Address, from: Address, amount: i128) {

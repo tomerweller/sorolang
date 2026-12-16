@@ -15,6 +15,9 @@ test "bond, accrue emissions and withdraw" {
     assert claim(a) == 0i128
     env::mock(t,'transfer',env::vec(self,a,50i128),unit)
     assert withdraw(a,50i128) == unit
+    // The second claim already brought the user's index up to date.
+    assert env::resources('write_entries') == 4
+    assert env::resources('write_bytes') == 452
     assert total_supply() == 150i128
 }
 
