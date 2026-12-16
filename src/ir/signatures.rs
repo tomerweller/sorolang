@@ -63,6 +63,7 @@ operations! {
     Erase => "@erase",
     Fixed => "@fixed",
     Fold => "@fold",
+    BufferedRange => "@buffered_range",
     FromBe => "@from_be",
     FromXdr => "@from_xdr",
     G1Add => "@g1_add",

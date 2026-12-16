@@ -6,3 +6,46 @@ test "alloc::test::test" {
     assert sum(2) == 1
     assert sum(5) == 10
 }
+
+test "local::allocation_boundaries" {
+    assert env::init() == unit
+    assert sum(0) == 0
+    assert sum(16385) == 134225920
+    assert sum(92682) == 4294930221
+    assert env::fails(sum(92683)) == env::xdr("000000020000000100000006")
+    assert env::fails(sum(4294967295)) == env::xdr("000000020000000700000005")
+    assert sum(2) == 1
+}
+
+test "local::half_million" {
+    assert env::init() == unit
+    assert env::fails(sum(500000)) == env::xdr("000000020000000100000006")
+    assert sum(5) == 10
+}
+
+test "local::million" {
+    assert env::init() == unit
+    assert env::fails(sum(1000000)) == env::xdr("000000020000000700000005")
+    assert sum(5) == 10
+}
+
+test "local::capacity_growth" {
+    assert env::init() == unit
+    assert sum(3) == 3
+    assert sum(4) == 6
+    assert sum(5) == 10
+    assert sum(8191) == 33542145
+    assert sum(8192) == 33550336
+    assert sum(8193) == 33558528
+    assert sum(32767) == 536821761
+    assert sum(32768) == 536854528
+    assert sum(32769) == 536887296
+    assert sum(65535) == 2147385345
+    assert sum(65536) == 2147450880
+    assert sum(65537) == 2147516416
+    let overflow = env::xdr("000000020000000100000006")
+    assert env::fails(sum(131072)) == overflow
+    assert env::fails(sum(131073)) == overflow
+    assert env::fails(sum(262144)) == overflow
+    assert env::fails(sum(262145)) == overflow
+}

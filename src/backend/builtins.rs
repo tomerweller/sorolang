@@ -1,5 +1,5 @@
 use super::*;
-use crate::ir::Op as B;
+use crate::ir::{Kind, Op as B};
 
 fn val(x: usize) -> I<'static> {
     I::I64Const(((x as i64) << 32) | 4)
@@ -645,7 +645,7 @@ impl Lower<'_> {
                 self.host("has_contract_data");
             }
             B::Sqrt => self.wide(e)?,
-            B::Fold | B::Repeat | B::RepeatWhile => {
+            B::Fold | B::Repeat | B::RepeatWhile | B::BufferedRange => {
                 let (items, acc, index) = (self.slot(), self.slot(), self.slot());
                 self.expr(&a[0])?;
                 self.push(I::LocalSet(items));
@@ -662,6 +662,30 @@ impl Lower<'_> {
                 } else {
                     items
                 };
+                let buffer = (op == B::BufferedRange).then(|| self.range_buffer(limit, index));
+                if let Some(base) = buffer {
+                    let step = self
+                        .contract
+                        .functions
+                        .iter()
+                        .find(|f| f.name == a[2].op)
+                        .unwrap();
+                    if step.output == "u32"
+                        && let [ret] = step.body.as_slice()
+                        && ret.op == "return"
+                        && let [sum] = ret.args.as_slice()
+                        && sum.kind() == Kind::Checked
+                        && sum.op == "+"
+                        && sum
+                            .args
+                            .iter()
+                            .zip(&step.params)
+                            .all(|(arg, (name, _))| arg.kind() == Kind::Value && arg.op == *name)
+                    {
+                        self.sum_buffer(base, limit, acc);
+                        return Ok(());
+                    }
+                }
                 self.seq([
                     I::I64Const(4),
                     I::LocalSet(index),
@@ -696,7 +720,18 @@ impl Lower<'_> {
                     self.validate(a[0].ty().item().unwrap());
                     self.push(I::LocalGet(item));
                 }
-                self.push(I::LocalGet(index));
+                if let Some(base) = buffer {
+                    self.range_address(base, index);
+                    self.seq([
+                        I::I64Load32U(mem(0)),
+                        I::I64Const(32),
+                        I::I64Shl,
+                        val(0),
+                        I::I64Or,
+                    ]);
+                } else {
+                    self.push(I::LocalGet(index));
+                }
                 self.ops.push(Op::LocalCall(idx));
                 self.seq([
                     I::LocalSet(acc),
@@ -788,6 +823,202 @@ impl Lower<'_> {
         Ok(())
     }
 
+    fn range_address(&mut self, base: u32, index: u32) {
+        self.seq([
+            I::LocalGet(base),
+            I::LocalGet(index),
+            I::I64Const(32),
+            I::I64ShrU,
+            I::I64Const(4),
+            I::I64Mul,
+            I::I64Add,
+            I::I32WrapI64,
+        ]);
+    }
+
+    // Keep a checked u32 reduction unboxed across the loop. Every addend is
+    // nonnegative and the buffer fits in wasm32, so even the full sum fits u64.
+    fn sum_buffer(&mut self, cursor: u32, limit: u32, acc: u32) {
+        self.seq([
+            I::LocalGet(acc),
+            I::I64Const(32),
+            I::I64ShrU,
+            I::LocalSet(acc),
+            I::LocalGet(limit),
+            I::I64Const(32),
+            I::I64ShrU,
+            I::I64Const(4),
+            I::I64Mul,
+            I::LocalGet(cursor),
+            I::I64Add,
+            I::LocalSet(limit),
+            I::Block(BlockType::Empty),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(cursor),
+            I::LocalGet(limit),
+            I::I64Eq,
+            I::BrIf(1),
+            I::LocalGet(acc),
+            I::LocalGet(cursor),
+            I::I32WrapI64,
+            I::I64Load32U(mem(0)),
+            I::I64Add,
+            I::LocalTee(acc),
+            I::I64Const(u32::MAX as i64),
+            I::I64GtU,
+        ]);
+        self.trap_if();
+        self.seq([
+            I::LocalGet(cursor),
+            I::I64Const(4),
+            I::I64Add,
+            I::LocalSet(cursor),
+            I::Br(0),
+            I::End,
+            I::End,
+            I::LocalGet(acc),
+            I::I64Const(32),
+            I::I64Shl,
+            val(0),
+            I::I64Or,
+        ]);
+    }
+
+    // Append packed u32s before the first callback. Like Rust Vec<u32>, start
+    // at four elements and double when full. Old allocations remain in the
+    // invocation arena. A callback can allocate without aliasing the vector.
+    fn range_buffer(&mut self, limit: u32, index: u32) -> u32 {
+        let (base, end, pages) = (self.slot(), self.slot(), self.slot());
+        let (capacity, previous, copied) = (self.slot(), self.slot(), self.slot());
+        let count = self.slot();
+        self.seq([
+            I::LocalGet(limit),
+            I::I64Const(32),
+            I::I64ShrU,
+            I::LocalSet(count),
+            I::I64Const(0),
+            I::LocalSet(capacity),
+            I::I64Const(0),
+            I::LocalSet(index),
+            I::I64Const(0),
+            I::LocalSet(base),
+            I::Block(BlockType::Empty),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(index),
+            I::LocalGet(count),
+            I::I64GeU,
+            I::BrIf(1),
+            I::LocalGet(index),
+            I::LocalGet(capacity),
+            I::I64Eq,
+            I::If(BlockType::Empty),
+            I::LocalGet(base),
+            I::LocalSet(previous),
+            I::LocalGet(capacity),
+            I::I64Const(2),
+            I::I64Mul,
+            I::I64Const(4),
+            I::LocalGet(capacity),
+            I::I64Eqz,
+            I::I32Eqz,
+            I::Select,
+            I::LocalSet(capacity),
+            I::GlobalGet(0),
+            I::I64ExtendI32U,
+            I::LocalTee(base),
+            I::LocalGet(capacity),
+            I::I64Const(4),
+            I::I64Mul,
+            I::I64Add,
+            I::LocalTee(end),
+            I::I64Const(65535),
+            I::I64Add,
+            I::I64Const(16),
+            I::I64ShrU,
+            I::I32WrapI64,
+            // Request at most the wasm32 address space. Let the host
+            // enforce its memory budget before narrowing an arena pointer.
+            I::I32Const(65536),
+            I::LocalGet(end),
+            I::I64Const(u32::MAX as i64),
+            I::I64LeU,
+            I::Select,
+            I::MemorySize(0),
+            I::I32Sub,
+            I::I64ExtendI32S,
+            I::LocalTee(pages),
+            I::I64Const(0),
+            I::I64GtS,
+            I::If(BlockType::Empty),
+            I::LocalGet(pages),
+            I::I32WrapI64,
+            I::MemoryGrow(0),
+            I::I32Const(-1),
+            I::I32Eq,
+        ]);
+        self.trap_if();
+        self.seq([
+            I::End,
+            I::LocalGet(end),
+            I::I64Const(u32::MAX as i64),
+            I::I64GtU,
+        ]);
+        self.trap_if();
+        self.seq([
+            I::LocalGet(end),
+            I::I32WrapI64,
+            I::GlobalSet(0),
+            I::LocalGet(index),
+            I::I64Const(4),
+            I::I64Mul,
+            I::LocalSet(end),
+            I::I64Const(0),
+            I::LocalSet(copied),
+            I::Block(BlockType::Empty),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(copied),
+            I::LocalGet(end),
+            I::I64Eq,
+            I::BrIf(1),
+            I::LocalGet(base),
+            I::LocalGet(copied),
+            I::I64Add,
+            I::I32WrapI64,
+            I::LocalGet(previous),
+            I::LocalGet(copied),
+            I::I64Add,
+            I::I32WrapI64,
+            // Previous capacities are zero or powers of two from four up,
+            // so the copied byte count is always a multiple of eight.
+            I::I64Load(mem(0)),
+            I::I64Store(mem(0)),
+            I::LocalGet(copied),
+            I::I64Const(8),
+            I::I64Add,
+            I::LocalSet(copied),
+            I::Br(0),
+            I::End,
+            I::End,
+            I::End,
+            I::LocalGet(base),
+            I::LocalGet(index),
+            I::I64Const(4),
+            I::I64Mul,
+            I::I64Add,
+            I::I32WrapI64,
+            I::LocalGet(index),
+            I::I64Store32(mem(0)),
+            I::LocalGet(index),
+            I::I64Const(1),
+            I::I64Add,
+            I::LocalSet(index),
+            I::Br(0),
+            I::End,
+            I::End,
+        ]);
+        base
+    }
+
     // Before protocol 23 the host can only copy between String and Bytes
     // through guest memory. Both types carry arbitrary octets, not C strings.
     pub(super) fn copy_buffer(&mut self, kind: Conversion) {
@@ -810,7 +1041,7 @@ impl Lower<'_> {
         self.push(I::LocalSet(size));
         // The argument has already been evaluated. No other guest code runs
         // before the host copies the result, so the buffer can be reused.
-        if self.contract.local_records.is_empty() {
+        if self.contract.local_records.is_empty() && !self.arithmetic.contains_key("range:buffer") {
             *self.scratch = (*self.scratch).max(1);
             self.ops.push(Op::Scratch(0));
         } else {

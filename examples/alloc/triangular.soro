@@ -1,0 +1,11 @@
+// Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/alloc
+// Sum 0..count, dividing the even factor before multiplying to avoid
+// overflowing when the final triangular number still fits in u32.
+contract Triangular {
+    pub view fn sum(count: u32) -> u32 {
+        let half = count / 2
+        return if count == 0 { 0 } else {
+            if half * 2 == count { half * (count - 1) } else { half * count }
+        }
+    }
+}

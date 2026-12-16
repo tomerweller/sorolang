@@ -25,7 +25,7 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
             | Kind::Branch
             | Kind::Value
             | Kind::Fail
-            | Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile)
+            | Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange)
     );
     if contains(c, &info.ty) && (!allowed || !local || !producer) {
         return Err((e.at, "local record cannot cross a host boundary".into()));
@@ -34,7 +34,7 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
         let internal = match info.kind {
             Kind::LocalCall | Kind::Branch | Kind::Field => true,
             Kind::Construct => local,
-            Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile) => i > 0,
+            Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange) => i > 0,
             _ => false,
         };
         expression(c, a, internal)?;

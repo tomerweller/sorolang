@@ -860,6 +860,47 @@ fn numeric_variants_reject_unknown_discriminants() {
 }
 
 #[test]
+fn buffered_range_keeps_outer_values_across_nested_allocations() {
+    let c = Contract::new(
+        "contract Range {
+        view fn add(n:u32,i:u32)->u32 { return n+i }
+        view fn nested(n:u32,i:u32)->u32 { return buffered_range(3,n+i,add) }
+        view fn digit(n:u32,i:u32)->u32 { return n*10+i }
+        pub view fn digits(n:u32)->u32 { return buffered_range(n,7,digit) }
+        pub view fn plus(n:u32,start:u32)->u32 { return buffered_range(n,start,add) }
+        pub view fn sum(n:u32)->u32 { return buffered_range(n,0,nested) }
+    }",
+    );
+    assert_eq!(c.number("sum", &[0u32.into()]), 0);
+    assert_eq!(c.number("sum", &[4u32.into()]), 18);
+    assert_eq!(c.number("digits", &[0u32.into()]), 7);
+    assert_eq!(c.number("digits", &[3u32.into()]), 7012);
+    assert_eq!(c.number("digits", &[4u32.into()]), 70123);
+    assert_eq!(c.number("plus", &[5u32.into(), 17u32.into()]), 27);
+    assert!(c.call("plus", &[2u32.into(), u32::MAX.into()]).is_err());
+}
+
+#[test]
+fn buffered_range_preserves_local_records_across_page_growth() {
+    let c = Contract::new(
+        "contract Range {
+        local struct State { seed:u32, total:u32 }
+        view fn add(n:u32,i:u32)->u32 { return n+i }
+        view fn step(s:State,i:u32)->State {
+            let subtotal = buffered_range(16385, i, add)
+            return State(seed:s.seed, total:s.total+subtotal)
+        }
+        pub view fn run()->u32 {
+            let start = State(seed:17,total:3)
+            let end = buffered_range(5,start,step)
+            return start.total + end.seed + end.total
+        }
+    }",
+    );
+    assert_eq!(c.number("run", &[]), 3 + 17 + 3 + 5 * 134225920 + 10);
+}
+
+#[test]
 fn repeat_is_zero_based_and_checked() {
     let c = Contract::new(
         "contract Range {

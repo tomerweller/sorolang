@@ -266,19 +266,9 @@ impl<'a> Test<'a> {
         root: &'a Path,
         protocol: u32,
     ) -> Result<Self> {
-        let h = fresh()?;
-        let current = default_contract_id(&h)?;
-        // The host replaces its previous authorization snapshot only when a
-        // top-level frame finishes. Reserved symbols are metered before that
-        // frame is entered, so a rejection can leave the last call's auth.
         let frame_finished = Rc::new(Cell::new(false));
-        let finished = frame_finished.clone();
-        h.set_invocation_hook(Some(Rc::new(move |_, event| {
-            if matches!(event, soroban_env_host::InvocationEvent::Finish) {
-                finished.set(true);
-            }
-        })))
-        .map_err(err)?;
+        let h = Self::observed_host(&frame_finished)?;
+        let current = default_contract_id(&h)?;
         Ok(Self {
             frame_finished,
             paired_meter: false,
@@ -307,6 +297,21 @@ impl<'a> Test<'a> {
             auth: vec![],
             resources: None,
         })
+    }
+    fn observed_host(frame_finished: &Rc<Cell<bool>>) -> Result<Host> {
+        let h = fresh()?;
+        // The host replaces its previous authorization snapshot only when a
+        // top-level frame finishes. Reserved symbols are metered before that
+        // frame is entered, so a rejection can leave the last call's auth.
+        frame_finished.set(false);
+        let finished = frame_finished.clone();
+        h.set_invocation_hook(Some(Rc::new(move |_, event| {
+            if matches!(event, soroban_env_host::InvocationEvent::Finish) {
+                finished.set(true);
+            }
+        })))
+        .map_err(err)?;
+        Ok(h)
     }
     fn has_instance(&self, id: &ContractId) -> Result<bool> {
         Ok(self

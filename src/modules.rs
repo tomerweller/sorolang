@@ -36,7 +36,7 @@ fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
     }
     if matches!(
         (e.op.as_str(), e.args.len()),
-        ("$@fold" | "$@repeat", 3) | ("$@repeat_while", 4)
+        ("$@fold" | "$@repeat" | "$@buffered_range", 3) | ("$@repeat_while", 4)
     ) {
         for arg in &mut e.args[..2] {
             rename(arg, names, at, imported);

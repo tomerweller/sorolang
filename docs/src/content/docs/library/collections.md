@@ -23,6 +23,7 @@ Collection updates return a value. Keep the result, or the update is lost. See [
 | `fold(Vec<T>, A, step) → A` | Apply `step(A, T, u32) → A` in order |
 | `fold(Bytes, A, step) → A` | Apply `step(A, u32, u32) → A` to each byte and its zero-based index |
 | `repeat(u32, A, step) → A` | Apply `step(A, u32) → A` the specified number of times |
+| `buffered_range(u32, A, step) → A` | Allocate and fill a temporary vector of `u32` values from zero up to the exclusive bound, then apply `step(A, u32) → A` in order |
 | `repeat_while(u32, A, keep, step) → A` | Apply `step(A, u32) → A` while `keep(A, u32) → bool` holds, up to the given limit |
 
 Indices are zero-based. Invalid positions or slice bounds can trap. `empty_vec::<T>()` accepts the same element types as `Vec<T>`.

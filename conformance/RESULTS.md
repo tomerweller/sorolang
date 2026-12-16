@@ -38,7 +38,7 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 
 | Case | Lines | Tokens |
 |---|---:|---:|
-| account | 55 / 167 | 593 / 1,016 |
+| account | 62 / 167 | 597 / 1,016 |
 | atomic_multiswap | 39 / 53 | 470 / 255 |
 | atomic_swap | 18 / 51 | 175 / 304 |
 | auth | 9 / 19 | 54 / 141 |
@@ -66,7 +66,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 
 | Artifact | Deployable | Change | Core | Change | Custom | Spec |
 |---|---:|---:|---:|---:|---:|---:|
-| `account` | 2,878 / 6,957 | -58.6% | 2,324 / 3,925 | -40.8% | 554 / 3,032 | 522 / 2,802 |
+| `account` | 5,416 / 6,957 | -22.2% | 2,582 / 3,925 | -34.2% | 2,834 / 3,032 | 2,802 / 2,802 |
 | `atomic_multiswap` | 1,600 / 1,801 | -11.2% | 1,290 / 1,293 | -0.2% | 310 / 508 | 278 / 278 |
 | `atomic_swap` | 1,048 / 1,634 | -35.9% | 814 / 1,202 | -32.3% | 234 / 432 | 202 / 202 |
 | `auth` | 454 / 932 | -51.3% | 264 / 544 | -51.5% | 190 / 388 | 158 / 158 |
@@ -86,6 +86,6 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `token` | 4,903 / 6,788 | -27.8% | 3,373 / 5,060 | -33.3% | 1,530 / 1,728 | 1,498 / 1,498 |
 | `ttl` | 887 / 1,355 | -34.5% | 337 / 607 | -44.5% | 550 / 748 | 518 / 518 |
 
-Deployable: Soro is smaller in **19 of 19** pairs. Median reduction **47.5%**. Summing files: **23,254 vs 40,628 bytes** (42.8% smaller).
+Deployable: Soro is smaller in **19 of 19** pairs. Median reduction **44.1%**. Summing files: **25,792 vs 40,628 bytes** (36.5% smaller).
 
-Core: Soro is smaller in **19 of 19** pairs. Median reduction **45.3%**. Totals: **16,553 vs 27,820 bytes**.
+Core: Soro is smaller in **19 of 19** pairs. Median reduction **45.3%**. Totals: **16,811 vs 27,820 bytes**.
