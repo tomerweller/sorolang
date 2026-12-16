@@ -133,8 +133,6 @@ pub(super) fn save(
         fs::write(&path, replay).map_err(err)?;
         data["counterexample"] = json!(path);
         eprintln!("Counterexample: {}", path.display());
-    } else if path.exists() {
-        fs::remove_file(&path).map_err(err)?
     }
     fs::write(
         out.join("report.json"),
