@@ -517,11 +517,12 @@ without downloading reference contracts.
 
 ### Supplemental governor token histories
 
-After the OpenZeppelin replay, run the two strict comparisons separately:
+After the OpenZeppelin replay, run the strict comparisons separately:
 
 ```sh
 python3 conformance/oz_checkpoints.py minted
 python3 conformance/oz_checkpoints.py sparse
+python3 conformance/oz_checkpoints.py boundaries
 ```
 
 `minted` creates 1,025 checkpoints by minting on distinct ledgers. It
@@ -530,9 +531,17 @@ constructs the live storage footprint of a 32-step search at the test
 host's last ledger compatible with its maximum TTL. It seeds only the
 accessed keys, not billions of mints or an archive restoration. Both
 check account and supply histories, same-ledger replacement, expiration
-ledgers and rejection of current-ledger queries. Each command adds one
-`local::` test to a disposable copy of the production token suite. Its
-measurements are diagnostic and do not enter the benchmark summaries.
+ledgers and rejection of current-ledger queries.
+
+`minted` measures 1,051 local operations, including 1,026 mints. Of the
+52 exploratory operations on constructed histories, `sparse` retains the
+10-operation update and lookup scenario. `boundaries` reproduces the
+other 42 operations: independent account and supply queries at 1,025,
+4,095, 518,400, 6,311,999 and 4,288,655,295 checkpoints. Each invocation
+of the paired runner selects one `local::` test in a disposable copy of
+the production suite. The script verifies the exact ordered operation
+inventory for that label, including deployment. These diagnostics do
+not enter the benchmark summaries.
 
 ## What the vectors compare
 
