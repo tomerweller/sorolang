@@ -188,7 +188,7 @@ Test helpers use the `env::` namespace. An unqualified call such as `len()` invo
 | `helper:env::vec`, `helper:env::tuple`, `helper:env::map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
 | `helper:env::get`, `helper:env::len`, `helper:env::unordered` | Index, count or sort a vector for order-insensitive comparison |
 | `helper:env::fails`, `helper:env::error` | Require a failure and inspect the error, or construct an expected contract error |
-| `helper:env::try_call` | Invoke the target by symbol and return the host result or error. Like a direct call, this deploys the target with no constructor arguments if needed. Tests can inspect a budget rejection and check rollback on a subsequent call. The runner retains the exhausted invocation's measured costs and applies the same limits to the next call. |
+| `helper:env::try_call` | Invoke the target by symbol and return the host result or error. Like a direct call, this deploys the target with no constructor arguments if needed. The host rejects direct calls to `__constructor`, including through `env::invoke_at`; use `env::init` for deployment. Tests can inspect a budget rejection and check rollback on a subsequent call. The runner retains the exhausted invocation's measured costs and applies the same limits to the next call. |
 
 Use `let` for a local binding and `assert` for a Boolean condition. Compare values with `==` or `!=`. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
 

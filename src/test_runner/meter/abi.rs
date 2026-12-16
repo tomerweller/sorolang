@@ -266,16 +266,16 @@ fn probe(
         t.h.switch_to_recording_auth(false).map_err(err)?;
     }
     let id = t.current.clone();
-    t.invoke(&id, "__constructor", &cfg.args, CallMode::Normal)?;
+    t.invoke(&id, None, &cfg.args, CallMode::Normal)?;
     let deploy = t.calls.pop().ok_or("missing probe deployment")?;
-    if deploy.resources.is_none() {
+    if !deploy.deployment || deploy.resources.is_none() {
         return Err("unmetered probe deployment".into());
     }
     // Always restore strict enforcing auth before probing `_` so the probe
     // cannot silently satisfy or mask any authorization requirement.
     t.h.set_authorization_entries(vec![]).map_err(err)?;
     let before = t.h.get_stored_entries().map_err(err)?;
-    t.invoke(&id, "_", &[], CallMode::Try)?;
+    t.invoke(&id, Some("_"), &[], CallMode::Try)?;
     let call = t.calls.pop().ok_or("missing linker probe")?;
     let expected = Hash(Sha256::digest(wasm).into());
     if deploy.implementation.as_ref() != Some(&expected)
@@ -285,7 +285,8 @@ fn probe(
     {
         return Err("linker probe ran a different target".into());
     }
-    if call.success
+    if call.deployment
+        || call.success
         || call.outcome != ScVal::Error(ScError::WasmVm(ScErrorCode::UnexpectedSize))
         || !call.events.is_empty()
         || !call.auth.is_empty()

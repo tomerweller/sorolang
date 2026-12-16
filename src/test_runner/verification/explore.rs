@@ -80,7 +80,7 @@ impl Sequence {
                 t.adversary(&values::addr(i), mode)?
             }
         }
-        t.invoke(&id, "__constructor", &self.init, CallMode::Try)?;
+        t.invoke(&id, None, &self.init, CallMode::Try)?;
         if !t.calls[0].success {
             return Ok(t.calls);
         }
@@ -96,7 +96,7 @@ impl Sequence {
                 li.timestamp = step.ledger as u64 * 5;
             })
             .map_err(err)?;
-            t.invoke(&id, &step.name, &step.args, CallMode::Try)?;
+            t.invoke(&id, Some(&step.name), &step.args, CallMode::Try)?;
         }
         Ok(t.calls)
     }
@@ -117,7 +117,8 @@ impl Sequence {
         if let Some(other) = reference {
             let trace = self.execute(s, other)?;
             for (i, (a, b)) in calls.iter().zip(&trace).enumerate() {
-                if a.success != b.success
+                if a.deployment != b.deployment
+                    || a.success != b.success
                     || a.outcome != b.outcome
                     || a.before != b.before
                     || a.before_code != b.before_code

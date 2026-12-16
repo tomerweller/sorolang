@@ -25,6 +25,7 @@ pub(super) struct Call {
     #[cfg(test)]
     pub resources: Option<soroban_env_host::InvocationResources>,
     pub id: ContractId,
+    pub deployment: bool,
     pub before: Storage,
     pub before_code: Code,
     pub code: Code,
@@ -151,15 +152,19 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let p = compile_contract(parsed, 30).unwrap();
     let mut t = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
     let id = t.current.clone();
-    t.invoke(&id, "__constructor", &[], CallMode::Normal)
-        .unwrap();
+    t.invoke(&id, None, &[], CallMode::Normal).unwrap();
     // Upload happens before the constructor snapshot; root code entry is normalized to None.
     assert!(t.calls[0].before.is_empty());
     assert!(t.calls[0].before_code.contains_key(&None));
     assert_eq!(t.calls[0].before_code, t.calls[0].code);
-    t.invoke(&id, "renew", &[ScVal::Bool(false)], CallMode::ExpectFail)
-        .unwrap();
-    t.invoke(&id, "renew", &[ScVal::Bool(true)], CallMode::Normal)
+    t.invoke(
+        &id,
+        Some("renew"),
+        &[ScVal::Bool(false)],
+        CallMode::ExpectFail,
+    )
+    .unwrap();
+    t.invoke(&id, Some("renew"), &[ScVal::Bool(true)], CallMode::Normal)
         .unwrap();
     assert_eq!(t.calls[1].before_code, t.calls[1].code);
     assert_eq!(t.calls[2].before_code, t.calls[1].code);
@@ -179,7 +184,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let mut t_fail = Test::new(&p_fail.wasm, &p_fail.schema, &dir, 30).unwrap();
     let fail_id = t_fail.current.clone();
     t_fail
-        .invoke(&fail_id, "__constructor", &[], CallMode::ExpectFail)
+        .invoke(&fail_id, None, &[], CallMode::ExpectFail)
         .unwrap();
     assert!(t_fail.calls[0].before_code.contains_key(&None));
     assert_eq!(t_fail.calls[0].before_code, t_fail.calls[0].code);
@@ -196,7 +201,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
         .unwrap();
     let shared_id = t_shared.current.clone();
     t_shared
-        .invoke(&shared_id, "__constructor", &[], CallMode::Normal)
+        .invoke(&shared_id, None, &[], CallMode::Normal)
         .unwrap();
     let root_hash = Hash(Sha256::digest(&p.wasm).into());
     assert_eq!(
@@ -216,19 +221,22 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let p_alt = compile_contract(alt_parsed, 30).unwrap();
     let mut t_alt = Test::new(&p_alt.wasm, &p_alt.schema, &dir, 30).unwrap();
     let alt_id = t_alt.current.clone();
-    t_alt
-        .invoke(&alt_id, "__constructor", &[], CallMode::Normal)
-        .unwrap();
+    t_alt.invoke(&alt_id, None, &[], CallMode::Normal).unwrap();
     t_alt
         .invoke(
             &alt_id,
-            "renew",
+            Some("renew"),
             &[ScVal::Bool(false)],
             CallMode::ExpectFail,
         )
         .unwrap();
     t_alt
-        .invoke(&alt_id, "renew", &[ScVal::Bool(true)], CallMode::Normal)
+        .invoke(
+            &alt_id,
+            Some("renew"),
+            &[ScVal::Bool(true)],
+            CallMode::Normal,
+        )
         .unwrap();
     assert_eq!(t.calls[2].code[&None], Some(t.calls[2].ledger + 10000));
     assert_eq!(
@@ -246,20 +254,10 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let mut ttl_only_a = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
     let mut ttl_only_b = Test::new(&p_alt.wasm, &p_alt.schema, &dir, 30).unwrap();
     ttl_only_a
-        .invoke(
-            &ttl_only_a.current.clone(),
-            "__constructor",
-            &[],
-            CallMode::Normal,
-        )
+        .invoke(&ttl_only_a.current.clone(), None, &[], CallMode::Normal)
         .unwrap();
     ttl_only_b
-        .invoke(
-            &ttl_only_b.current.clone(),
-            "__constructor",
-            &[],
-            CallMode::Normal,
-        )
+        .invoke(&ttl_only_b.current.clone(), None, &[], CallMode::Normal)
         .unwrap();
     assert_eq!(ttl_only_a.calls[0].storage, ttl_only_b.calls[0].storage);
     ttl_only_a.calls[0].code.insert(None, Some(999999));
@@ -279,12 +277,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     // Negative control 3: missing ContractCode entry (in pre-code or post-code) fails.
     let mut missing_code = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
     missing_code
-        .invoke(
-            &missing_code.current.clone(),
-            "__constructor",
-            &[],
-            CallMode::Normal,
-        )
+        .invoke(&missing_code.current.clone(), None, &[], CallMode::Normal)
         .unwrap();
     missing_code.calls[0].code.remove(&None);
     assert!(
@@ -303,7 +296,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     missing_pre_code
         .invoke(
             &missing_pre_code.current.clone(),
-            "__constructor",
+            None,
             &[],
             CallMode::Normal,
         )
@@ -333,8 +326,7 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     let p = compile_contract(parsed, 30).unwrap();
     let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
     let id = t.current.clone();
-    t.invoke(&id, "__constructor", &[], CallMode::Normal)
-        .unwrap();
+    t.invoke(&id, None, &[], CallMode::Normal).unwrap();
     let call = &t.calls[0];
     let res = call.resources.as_ref().unwrap();
     assert!(call.cpu > 0 && call.memory > 0);
@@ -355,9 +347,7 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
         Some(Hash(Sha256::digest(&p.wasm).into()))
     );
     // Duplicate deployment at the default target must fail and preserve state.
-    let dup = t
-        .invoke(&id, "__constructor", &[], CallMode::ExpectFail)
-        .unwrap();
+    let dup = t.invoke(&id, None, &[], CallMode::ExpectFail).unwrap();
     assert_eq!(
         dup,
         ScVal::Error(ScError::Storage(ScErrorCode::ExistingValue))
@@ -391,12 +381,7 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     let mut t20_bad = Test::new(&p20.wasm, &p20.schema, root, 20).unwrap();
     let id20_bad = t20_bad.current.clone();
     let rej = t20_bad
-        .invoke(
-            &id20_bad,
-            "__constructor",
-            &[ScVal::U32(1)],
-            CallMode::ExpectFail,
-        )
+        .invoke(&id20_bad, None, &[ScVal::U32(1)], CallMode::ExpectFail)
         .unwrap();
     assert_eq!(
         rej,
@@ -413,7 +398,7 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     let mut t_custom30 = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
     t_custom30.current = custom.clone();
     t_custom30
-        .invoke(&custom, "__constructor", &[], CallMode::Normal)
+        .invoke(&custom, None, &[], CallMode::Normal)
         .unwrap();
     assert_eq!(
         t_custom30.calls[0]
@@ -427,7 +412,7 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     let mut t_custom20 = Test::new(&p20.wasm, &p20.schema, root, 20).unwrap();
     t_custom20.current = custom.clone();
     t_custom20
-        .invoke(&custom, "__constructor", &[], CallMode::Normal)
+        .invoke(&custom, None, &[], CallMode::Normal)
         .unwrap();
     assert!(t_custom20.calls[0].resources.is_none());
 }
@@ -455,7 +440,7 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
     let denied = enforcing
         .invoke(
             &id,
-            "__constructor",
+            None,
             std::slice::from_ref(&admin),
             CallMode::ExpectFail,
         )
@@ -471,12 +456,7 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
     recorded.h.switch_to_recording_auth(false).unwrap();
     let id = recorded.current.clone();
     recorded
-        .invoke(
-            &id,
-            "__constructor",
-            std::slice::from_ref(&admin),
-            CallMode::Normal,
-        )
+        .invoke(&id, None, std::slice::from_ref(&admin), CallMode::Normal)
         .unwrap();
     assert!(recorded.calls[0].auth.iter().any(|(addr, inv)| {
         *addr == ScAddress::Contract(contract([1; 32]))
@@ -495,10 +475,9 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
     let p_open = compile_contract(open, 30).unwrap();
     let mut t = Test::new(&p_open.wasm, &p_open.schema, root, 30).unwrap();
     let id = t.current.clone();
-    t.invoke(&id, "__constructor", &[], CallMode::Normal)
-        .unwrap();
+    t.invoke(&id, None, &[], CallMode::Normal).unwrap();
     let method_denied = t
-        .invoke(&id, "touch", &[admin], CallMode::ExpectFail)
+        .invoke(&id, Some("touch"), &[admin], CallMode::ExpectFail)
         .unwrap();
     assert_eq!(
         method_denied,
@@ -608,6 +587,75 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     assert!(
         std::panic::catch_unwind(|| {
             compare_trace("auth", "t", &calls_auth, &calls_no_auth, true);
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() {
+    let root = Path::new(".");
+    let light_src = "contract Reserved {
+        instance x: u32
+        init(n: u32) { write x = n }
+        pub fn get() -> u32 { return read_or(x, 0) }
+    }
+    test \"t\" {
+        assert env::init(7) == unit
+        assert env::try_call('__constructor', 8) != unit
+        env::fails(env::invoke_at(self, '__constructor', 9))
+        assert get() == 7
+    }";
+    let heavy_src = "contract Reserved {
+        instance x: u32
+        init(n: u32) { write x = n }
+        pub fn get() -> u32 { return read_or(x, 0) }
+        pub fn extra(a: u32, b: u32, c: u32, d: u32) -> u32 {
+            return a + b + c + d + a * 3 + b * 5 + c * 7 + d * 11
+        }
+    }";
+    let (mut light_c, _) = syntax::parse_suite(light_src, root).unwrap();
+    let checks = std::mem::take(&mut light_c.tests)[0].checks.clone();
+    let (heavy_c, _) = syntax::parse_suite(heavy_src, root).unwrap();
+    let light = compile_contract(light_c, 30).unwrap();
+    let heavy = compile_contract(heavy_c, 30).unwrap();
+
+    let a = measure(&light.wasm, root, 30, "reserved", &light.schema, &checks).unwrap();
+    let b = measure(&heavy.wasm, root, 30, "reserved", &light.schema, &checks).unwrap();
+    assert_eq!(a.len(), 4);
+    assert!(a[0].deployment && a[0].success && a[0].name == "__constructor");
+    assert!(!a[0].auth.is_empty());
+    for idx in [1, 2] {
+        assert!(!a[idx].deployment);
+        assert!(!a[idx].success);
+        assert_eq!(a[idx].name, "__constructor");
+        assert_eq!(
+            a[idx].outcome,
+            ScVal::Error(ScError::Context(ScErrorCode::InvalidAction))
+        );
+        assert!(a[idx].auth.is_empty() && a[idx].events.is_empty());
+        assert!(a[idx].cpu > 0 && a[idx].cpu < a[0].cpu);
+        assert_eq!(a[idx].before, a[idx].storage);
+        assert_eq!(a[idx].before_code, a[idx].code);
+        assert!(a[idx].upgrade.is_none());
+    }
+    assert!(!a[3].deployment && a[3].success && a[3].outcome == ScVal::U32(7));
+
+    // In paired comparison, only the real deployment counts as a constructor row;
+    // direct '__constructor' calls are metered as regular paired calls.
+    let (rows, regressions, missing) = compare_trace("reserved", "t", &a, &b, true);
+    assert!(missing.is_empty(), "{missing:?}");
+    assert!(regressions.is_empty(), "{regressions:?}");
+    assert_eq!(rows.len(), 4);
+    assert!(rows[0].0);
+    assert!(!rows[1].0 && !rows[2].0 && !rows[3].0);
+
+    // Negative control: deployment flag divergence fails compare_trace even with the same name.
+    let mut mismatched = a;
+    mismatched[1].deployment = true;
+    assert!(
+        std::panic::catch_unwind(|| {
+            compare_trace("reserved", "deployment-flag", &mismatched, &b, true);
         })
         .is_err()
     );
@@ -731,6 +779,7 @@ fn compare_trace(
     let mut missing = vec![];
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
         assert_eq!(x.id, y.id, "{case} {name} #{i} target");
+        assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
         assert_eq!(x.success, y.success);
         assert_eq!(x.before, y.before);
         assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");
@@ -747,7 +796,7 @@ fn compare_trace(
         );
         // After an upgrade both sides can be running the same
         // fixture. That is not a Rust/Soro comparison.
-        if x.name == "__constructor" {
+        if x.deployment {
             if !strict {
                 continue;
             }
@@ -810,7 +859,7 @@ fn compare_trace(
             regressions.push(row.clone());
         }
         // Keep method inventory counts independent of setup.
-        rows.push((x.name == "__constructor", row));
+        rows.push((x.deployment, row));
     }
     (rows, regressions, missing)
 }

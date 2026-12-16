@@ -98,7 +98,7 @@ fn check_chain(
         return Err("empty upgrade trace".into());
     };
     let id = first.id.clone();
-    if first.name != "__constructor" || installed == *destination {
+    if !first.deployment || first.name != "__constructor" || installed == *destination {
         return Err("expected deployment and two distinct versions".into());
     }
     let mut exercised = false;

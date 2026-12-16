@@ -101,6 +101,7 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
             )
             .unwrap()
             .remove(0);
+            assert!(deploy.deployment);
             assert_eq!(deploy.name, "__constructor");
             assert_eq!(args, deploy.args, "{case} deployment input mismatch");
             assert!(probe(&program.wasm, &program.schema, root, 22, case, empty_setup).is_err());

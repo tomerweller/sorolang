@@ -178,6 +178,25 @@ fn present_storage_skips_the_overflowing_default() {
 }
 
 #[test]
+fn reserved_calls_cannot_redeploy_or_supply_constructor_coverage() {
+    let source = r#"contract Example {
+        instance x: u32
+        init(n: u32) { write x = n }
+        pub fn get() -> u32 { return read_or(x, 0) }
+    }
+    test "reserved" {
+        assert env::init(7) == unit
+        assert env::try_call('__constructor', 8) != unit
+        env::fails(env::invoke_at(self, '__constructor', 9))
+        assert get() == 7
+    }"#;
+    let report = Project::new("reserved", source).check(&["--cases", "1"], true);
+    let ctor = &report["coverage"]["__constructor"];
+    assert_eq!(ctor["success"], 2);
+    assert_eq!(ctor["rejections"], serde_json::json!({}));
+}
+
+#[test]
 fn exhausted_calls_keep_costs_rollback_and_limits_for_the_next_call() {
     let src = r#"contract Example {
         instance count: u32
