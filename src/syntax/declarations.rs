@@ -443,7 +443,7 @@ impl Parser<'_> {
                 let mut names = vec![];
                 loop {
                     let doc = if grouped { self.offset() } else { doc };
-                    let name = self.ident()?;
+                    let name = self.error_case()?;
                     if name == "trap" {
                         return Err((at, "reserved failure name".into()));
                     }
