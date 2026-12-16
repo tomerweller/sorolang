@@ -38,6 +38,20 @@ fn audit_lock_is_optional_and_independent_of_proofs() {
             .render_lock()
     };
     assert_eq!(lock(src), lock(&changed));
+    let keyed = "contract Example {
+        persistent x[u32]: u32 key 'A'
+        pub fn read(n: u32) -> u32 { return read_or(x[n], 0) }
+    }";
+    assert!(run(keyed, &["--lock"]).status.success());
+    for edit in [
+        keyed.replace("'A'", "'B'"),
+        keyed.replace("[u32]", "[i32]").replace("n: u32", "n: i32"),
+    ] {
+        let result = run(&edit, &[]);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("static effects changed"));
+    }
+    assert!(run(keyed, &[]).status.success());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
