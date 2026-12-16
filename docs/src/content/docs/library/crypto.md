@@ -40,6 +40,8 @@ Signature verification and pairing operations are checked on the local Soroban h
 | `g1_neg(P) → P` | Negate the affine Y coordinate of an uncompressed G1 encoding. Pairing checks curve and subgroup membership. |
 | `builtin:bls_hash_g2` | Hash message with domain separation tag |
 | `builtin:bls_pairing` | BLS12-381 multi-pairing check |
+| `builtin:bn_g1_is_on_curve` | Check a BN254 G1 point (infinity is on the curve) |
+| `builtin:bn_g1_msm` | Sum BN254 G1 points multiplied by the corresponding scalars. Both vectors must be nonempty and the same length. |
 | `builtin:bn_pairing` | BN254 multi-pairing check |
 | `builtin:bn_fr_mul` | BN254 scalar field multiplication |
 | `builtin:bn_fr_add` | BN254 scalar field addition |
