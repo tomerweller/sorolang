@@ -1117,6 +1117,119 @@ const SCENARIO: &str = r#"contract Scenario {
 }
 "#;
 
+const POINTS: &str = r#"contract Points {
+    persistent n[u32]: u32 key 'N'
+    pub fn put(k: u32, v: u32) -> u32 {
+        write n[k] = v
+        return v
+    }
+    spec {
+        rule frame(x: u32, probe: u32) {
+            let k: u32 = if x == 0 { 1 } else { x - 1 }
+            let existed: bool = present(n[probe])
+            let before: u32 = read_or(n[probe], x)
+            call put(k, if x == 0 { 7 } else { x - 1 })
+            let seen: bool = present(n[probe])
+            let after: u32 = read_or(n[probe], x)
+            let expected: u32 = if k == probe { result } else { before }
+            assert after == expected && seen == (existed || k == probe)
+        }
+        rule snapshot(x: u32) {
+            assume x < 100
+            call put(x + 1, x)
+            let saved: u32 = read_or(n[x + 1], 42)
+            call put(x + 1, result + 1)
+            assert saved == x && result == saved + 1
+        }
+    }
+}"#;
+
+#[test]
+fn typed_points_are_erased_and_locked() {
+    let plain = format!("{} }}", POINTS.split_once("spec {").unwrap().0);
+    assert_eq!(
+        soro::compile(POINTS).unwrap(),
+        soro::compile(&plain).unwrap()
+    );
+    let lock = |s: &str| {
+        Source::new(s, Path::new("."))
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    let baseline = lock(POINTS);
+    assert_eq!(baseline, lock(&format!("\n{POINTS}")));
+    for change in [
+        POINTS.replace("{ 7 }", "{ 8 }"),
+        POINTS.replace("present(n[probe])", "present(n[x])"),
+        POINTS.replace("result + 1", "result + 2"),
+        POINTS.replace("x + 1], 42", "x + 1], 43"),
+    ] {
+        assert_ne!(baseline.lines().last(), lock(&change).lines().last());
+    }
+    for bad in [
+        POINTS.replace("let saved: u32", "let saved: i32"),
+        POINTS.replace("{ 7 }", "{ true }"),
+        POINTS.replace("{ 7 }", "{ 7i32 }"),
+        POINTS.replace("present(n[probe])", "present(n[true])"),
+        POINTS.replace("x + 1, x", "x + 1, result"),
+        POINTS.replace("x + 1, x", "x + 1, saved"),
+        POINTS.replace("result + 1", "old(saved)"),
+        POINTS.replace("let k: u32", "let x: u32"),
+        POINTS.replace("persistent", "temporary"),
+        POINTS.replace(
+            "assert saved == x && result == saved + 1",
+            "let y: u32 = x; rejects",
+        ),
+    ] {
+        assert!(soro::compile(&bad).is_err(), "{bad}");
+    }
+    soro::emit_certora(POINTS).unwrap();
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn typed_points_check_branches_frames_and_argument_definedness() {
+    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
+    let report = prove(POINTS).unwrap();
+    for name in ["frame", "snapshot"] {
+        for kind in ["rule", "witness"] {
+            assert_eq!(
+                report.results[&format!("__certora_{kind}_{name}")],
+                "SUCCESS"
+            );
+        }
+    }
+    let err = prove(&POINTS.replace("write n[k]", "write n[0]")).unwrap_err();
+    for name in ["frame", "snapshot"] {
+        assert!(
+            err.contains(&format!(
+                "__certora_rule_{name} (*) failed: expected SUCCESS, got FAIL"
+            )),
+            "{err}"
+        );
+    }
+    let (prefix, _) = POINTS.split_once("assume x < 100").unwrap();
+    let invalid = format!(
+        "{} assume x == 4294967295; call put(x + 1, x); rejects }}
+          rule high(x: u32) {{ call put(x + 18446744073709551616, x); assert true }} }} }}",
+        prefix.replace("{ 7 }", "{ x - 1 }")
+    );
+    let err = prove(&invalid).unwrap_err();
+    for name in [
+        "rule_frame",
+        "rule_snapshot",
+        "witness_snapshot",
+        "rule_high",
+        "witness_high",
+    ] {
+        assert!(
+            err.contains(&format!("__certora_{name} (*) failed")),
+            "{err}"
+        );
+    }
+}
+
 #[test]
 fn scenario_names_cannot_replace_literals_or_leak_into_old() {
     let source = r#"contract Echo {

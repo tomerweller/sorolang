@@ -97,23 +97,31 @@ pub fn valid_storage_key(key: &str) -> bool {
     valid_symbol(raw)
 }
 
-#[derive(Clone, Debug)]
-pub struct RuleCall {
-    pub binding: Option<String>,
-    pub method: String,
-    pub args: Vec<String>,
+#[derive(Clone, Debug, serde::Serialize)]
+pub enum RuleStep<V> {
+    Let {
+        name: String,
+        ty: String,
+        value: V,
+    },
+    Call {
+        binding: Option<String>,
+        method: String,
+        args: Vec<V>,
+    },
 }
 
-#[derive(Clone, Debug)]
-pub struct ProofRule<T> {
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ProofRule<T, V = T> {
+    #[serde(skip)]
     pub at: usize,
     pub params: Vec<(String, String)>,
     pub assumptions: Vec<T>,
-    pub calls: Vec<RuleCall>,
+    pub steps: Vec<RuleStep<V>>,
     pub goal: RuleGoal<T>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub enum RuleGoal<T> {
     Assert(T),
     Satisfy(T),

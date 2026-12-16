@@ -121,7 +121,7 @@ rule overflow(x: u32) {
 - Parameters are independent symbolic values. Include unused call arguments as
   observer keys to quantify over unrelated addresses. An `assume` restricts
   only its own rule, never an ordinary postcondition or another rule.
-- Calls take exact-typed parameters or previous bindings, share one module and
+- Calls take typed expressions, share one module and
   symbolic ledger, and use the release exports. This is a bounded sequence in
   one harness, not a sequence of network transactions. `old` reads before the
   first call, so it cannot reference call results. `result` is the last return.
@@ -142,12 +142,45 @@ rule overflow(x: u32) {
   must succeed. Missing results, contradictory assumptions, unsupported ABI
   shapes and timeouts prevent promotion of the lock.
 
+### Local values and storage observers
+
+Use `let name: Type = expression` to save an immutable value before, between
+or after calls. For a `persistent n[u32]: u32` field and a `put(k, v)` method
+that writes one slot, this rule checks even an unrelated symbolic slot:
+
+```soro
+rule frame(x: u32, probe: u32) {
+    let k: u32 = if x == 0 { 1 } else { x - 1 }
+    let existed: bool = present(n[probe])
+    let before: u32 = read_or(n[probe], x)
+    call put(k, if x == 0 { 7 } else { x - 1 })
+    let seen: bool = present(n[probe])
+    let after: u32 = read_or(n[probe], x)
+    let expected: u32 = if k == probe { result } else { before }
+    assert after == expected && seen == (existed || k == probe)
+}
+```
+
+Local initializers and call arguments accept `if` values, `present` and
+`read_or` with computed indices and typed fallbacks. Only the selected arm
+or missing-slot fallback runs. Bind these values to names for use in goals.
+`result` tracks the last call; `old` sees only original parameters and
+initial storage. Point observations do not enumerate the ledger or prove a
+sum over all keys. Use separate `satisfy` rules to demand both branch outcomes;
+the ordinary witness covers one execution.
+
+Direct parameters and prior returns keep their tagged representation.
+Computed integers must fit the destination type and the harness encoding
+(56-bit immediate for `u64`/`i64`, the documented small bound for `i128`).
+Range and evaluation failures are proof failures even for `rejects`, whose
+witness must reach the final call with defined arguments.
+
 ### Low-level Sunbeam access
 
 For WASM-level specifications outside the typed fragment, Rust callers can use
 `certora::instrument_sunbeam(release, imports, build)`. Supply function import
 signatures and build `wasm_encoder::Function` bodies with the relocated public
-entry indices and import IDs. This allows custom branching, local shadow state,
+entry indices and import IDs. Use this for custom control flow between calls,
 CVT nondeterministic data, map/byte helpers and calltrace imports supported by
 the pinned JAR. `tests/certora.rs` demonstrates a real nondeterministic input,
 a release call and both passing and failing assertions. The API validates the

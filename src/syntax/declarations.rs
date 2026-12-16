@@ -174,10 +174,21 @@ impl Parser<'_> {
             assumptions.push(self.expr(0)?);
             self.terminate()?;
         }
-        let mut calls = vec![];
+        let mut steps = vec![];
         while matches!(self.token(), "let" | "call") {
             let binding = if self.eat("let") {
                 let name = self.ident()?;
+                if self.eat(":") {
+                    let ty = self.type_name()?;
+                    self.need("=")?;
+                    steps.push(RuleStep::Let {
+                        name,
+                        ty,
+                        value: self.expr(0)?,
+                    });
+                    self.terminate()?;
+                    continue;
+                }
                 self.need("=")?;
                 Some(name)
             } else {
@@ -185,27 +196,21 @@ impl Parser<'_> {
             };
             self.need("call")?;
             let method = self.ident()?;
-            self.need("(")?;
-            let mut args = vec![];
-            if !self.eat(")") {
-                loop {
-                    args.push(self.ident()?);
-                    if self.list_end(")")? {
-                        break;
-                    }
-                }
-            }
-            calls.push(RuleCall {
+            let args = self.args()?;
+            steps.push(RuleStep::Call {
                 binding,
                 method,
                 args,
             });
             self.terminate()?;
         }
-        if calls.is_empty() {
+        if !steps.iter().any(|s| matches!(s, RuleStep::Call { .. })) {
             return Err((at, "rule requires a public call".into()));
         }
         let goal = if self.eat("rejects") {
+            if !matches!(steps.last(), Some(RuleStep::Call { .. })) {
+                return Err((at, "rejects must immediately follow a call".into()));
+            }
             RuleGoal::Reject
         } else if self.eat("satisfy") {
             RuleGoal::Satisfy(self.expr(0)?)
@@ -219,7 +224,7 @@ impl Parser<'_> {
             at,
             params,
             assumptions,
-            calls,
+            steps,
             goal,
         })
     }
