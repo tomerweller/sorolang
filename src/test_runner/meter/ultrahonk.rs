@@ -38,7 +38,18 @@ fn pair(src: &str, artifact: &str, digest: &str) -> (Program, Vec<u8>) {
     let (contract, _) = syntax::parse_suite(src, root).unwrap();
     let p = compile_contract(contract, 28).unwrap();
     let reference = std::fs::read(artifact).unwrap();
-    assert_eq!(abi::sha256(&reference), digest);
+    let a = wasm_bytes::measure(&p.wasm).unwrap();
+    let b = wasm_bytes::measure(&reference).unwrap();
+    let sizes = format!(
+        "ultrahonk full={}/{} core={}/{} sha256={}/{}",
+        a.full, b.full, a.core, b.core, a.sha256, b.sha256
+    );
+    println!("WASM_BYTES {sizes}");
+    assert_eq!(b.sha256, digest);
+    assert!(
+        a.full <= b.full && a.core <= b.core,
+        "Soro exceeds SDK: {sizes}"
+    );
     assert_eq!(wasm_protocol(&reference).unwrap(), 28);
     assert_eq!(wasm_protocol(&p.wasm).unwrap(), 28);
     abi::check("ultrahonk", &p, &reference, digest, root, 28).unwrap();

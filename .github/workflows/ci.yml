@@ -389,11 +389,17 @@ jobs:
           printf 'test_runner::meter::ultrahonk::nethermind_%s: test\n' \
             key_controls proof_controls round_limits vectors > target/ultrahonk-expected.txt
           grep ': test$' target/ultrahonk-suites.txt | sort | diff -u target/ultrahonk-expected.txt -
-          "${gate[@]}" --nocapture --test-threads=1 | tee target/ultrahonk.log
-          grep -Fq 'test result: ok. 4 passed; 0 failed; 0 ignored;' target/ultrahonk.log
+          # Check coverage even when a comparison fails, preserving its exit status.
+          status=0
+          "${gate[@]}" --nocapture --test-threads=1 2>&1 | tee target/ultrahonk.log || status=$?
+          grep -Fq 'WASM_BYTES ultrahonk full=' target/ultrahonk.log
+          grep -Fq 'HONK log=27/public=0/offset=1 verify_proof ' target/ultrahonk.log
           grep -Fq 'HONK log=28/public=0/offset=1 verify_proof ' target/ultrahonk.log
+          grep -Fq 'HONK log=28/public=0/offset=268435456 verify_proof ' target/ultrahonk.log
           grep -Fq 'HONK log=28/public=128/offset=1 verify_proof ' target/ultrahonk.log
           grep -Fq 'HONK recursive verify_proof ' target/ultrahonk.log
+          if (( status != 0 )); then exit "$status"; fi
+          grep -Fq 'test result: ok. 4 passed; 0 failed; 0 ignored;' target/ultrahonk.log
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && hashFiles('target/ultrahonk.log') != '' }}
         with:

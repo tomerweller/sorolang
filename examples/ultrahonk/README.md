@@ -33,8 +33,10 @@ Its committed `circuits/*/fixtures` use Noir 1.0.0-beta.9 and Barretenberg
 0.87.0. To regenerate them in a separate checkout at the same revision, use
 `./circuits/scripts/build_all.sh` and compare against the committed files.
 
-The tests compare the published spec, raw function signatures, deployment,
-return values and errors, auth, events, storage and TTLs. Each `HONK` line
+`WASM_BYTES` reports full and core byte counts and SHA-256 digests for the
+two modules actually invoked, Soro first. Neither count may exceed the
+reference. The tests compare the published spec, raw function signatures,
+deployment, return values and errors, auth, events, storage and TTLs. Each `HONK` line
 lists Soro and reference costs separately: CPU, memory, disk and memory read
 entries, write entries, disk read and write bytes, event bytes, persistent
 and temporary rent ledger-bytes and bumps, total fee, persistent and temporary
