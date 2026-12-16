@@ -1,4 +1,4 @@
-// Partial Certora verification (4/11 claims proven; 7 unmodeled).
+// Partial Certora verification (4/12 claims proven; 8 unmodeled).
 spec Old {
     standard Core_v1
     on_failure rollback // host-checked
@@ -11,8 +11,9 @@ spec Old {
     }
 
     upgrade(new_wasm_hash: Bytes32) {
-        ensures authorized(old(owner)) for invocation before upgrade // Upgradeable
+        ensures authorized(old(owner)) for invocation before upgrade // Upgradeable; unmodeled
         ensures upgraded_to(new_wasm_hash) // Upgradeable; unmodeled
+        ensures authorized(old(owner)) // Upgradeable
     }
 
     version() -> u32 {
@@ -23,4 +24,4 @@ spec Old {
         ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:3b989e3fdf741a79eac2250e4af8cae01ab70d94f90498ccecf790c2d6484034
+// obligations: sha256:12d29e98604dd3b1e5df359793f3ff035ffa1e8e849a599cb7d607eb5a74d2d9

@@ -204,6 +204,8 @@ pub struct Guarantees {
     pub checked: bool,
     /// True when the contract implements the Fungible/SEP-41 profile.
     pub fungible: bool,
+    // Include the physical ledger schema even when the displayed term uses a getter.
+    storage_schema: Vec<(String, String, i64, Vec<String>, String)>,
     /// Module-boundary policy guard guarantees.
     pub policies: Vec<PolicyGuarantee>,
     /// Contract-wide invariants (explicit, standard, and inferred).
@@ -389,6 +391,7 @@ impl Guarantees {
         h.update(b"\0");
         h.update(self.contract.as_bytes());
         h.update([u8::from(self.checked), u8::from(self.fungible)]);
+        h.update(serde_json::to_vec(&self.storage_schema).expect("serializable ledger schema"));
         for p in &self.policies {
             h.update(b"P:");
             h.update(p.function.as_bytes());
@@ -788,6 +791,28 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
                 claims.push(claim);
             }
         }
+        // The Sunbeam auth query has no invocation tuple or ordering. Keep
+        // the stronger host claim, and prove principal authorization separately.
+        for i in 0..claims.len() {
+            let claim = &claims[i];
+            if let ClaimKind::Authorized {
+                principal,
+                optional,
+                scoped: None,
+            } = &claim.kind
+            {
+                let term = Term::Authorized(Box::new(principal.clone()), *optional);
+                let text = requirement(&term, false);
+                if !claims.iter().any(|other| other.text == text) {
+                    claims.push(Claim {
+                        text,
+                        origin: claim.origin,
+                        kind: ClaimKind::Predicate(term.clone()),
+                        observation: Some(Observation::Predicate(term)),
+                    });
+                }
+            }
+        }
         methods.insert(
             f.name.clone(),
             MethodGuarantees {
@@ -804,6 +829,19 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
         contract: c.name.clone(),
         checked,
         fungible: ir.spec.fungible,
+        storage_schema: c
+            .storage
+            .iter()
+            .map(|(name, st)| {
+                (
+                    name.clone(),
+                    st.key.clone(),
+                    st.class,
+                    st.indices.clone(),
+                    st.ty.clone(),
+                )
+            })
+            .collect(),
         policies,
         invariants,
         methods,

@@ -596,6 +596,7 @@ struct RuleBuilder<'a> {
     /// top-level claim's single `CERTORA_assert_c`.
     checks_ok: Option<u32>,
     checks_dirty: bool,
+    require_i128_closure: bool,
     needs_memory: bool,
 }
 
@@ -620,6 +621,7 @@ impl<'a> RuleBuilder<'a> {
             result_local: None,
             checks_ok: None,
             checks_dirty: false,
+            require_i128_closure: false,
             needs_memory: false,
         }
     }
@@ -741,6 +743,16 @@ impl<'a> RuleBuilder<'a> {
                     I::I64Const(77),
                     I::I64Eq,
                 ]);
+                if ty == "MuxedAddress" {
+                    self.seq(&[
+                        I::LocalGet(raw_param),
+                        I::I64Const(255),
+                        I::I64And,
+                        I::I64Const(78),
+                        I::I64Eq,
+                        I::I32Or,
+                    ]);
+                }
                 self.assume_i32();
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
@@ -773,6 +785,12 @@ impl<'a> RuleBuilder<'a> {
                     I::I64And,
                     I::I64Const(14),
                     I::I64Eq,
+                    I::LocalGet(raw_param),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(74),
+                    I::I64Eq,
+                    I::I32Or,
                 ]);
                 self.assume_i32();
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
@@ -781,32 +799,30 @@ impl<'a> RuleBuilder<'a> {
                 self.emit_assume_small_i128(raw_param);
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
-            "u64" => {
-                self.seq(&[
-                    I::LocalGet(raw_param),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(6),
-                    I::I64Eq,
-                ]);
-                self.assume_i32();
-                self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
-            }
-            "i64" => {
-                self.seq(&[
-                    I::LocalGet(raw_param),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(7),
-                    I::I64Eq,
-                ]);
-                self.assume_i32();
+            "u64" | "i64" => {
+                self.assume_integer_tag(ty, raw_param);
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
             _ => return None,
         }
         self.param_vals.insert(name.into(), (val, ty.into()));
         Some(val)
+    }
+
+    // Both immediate and object encodings occur on the real Soroban host.
+    fn assume_integer_tag(&mut self, ty: &str, local: u32) {
+        let (small, object) = if ty == "u64" { (6, 64) } else { (7, 65) };
+        for tag in [small, object] {
+            self.seq(&[
+                I::LocalGet(local),
+                I::I64Const(255),
+                I::I64And,
+                I::I64Const(tag),
+                I::I64Eq,
+            ]);
+        }
+        self.emit(I::I32Or);
+        self.assume_i32();
     }
 
     fn emit_assume_small_i128(&mut self, local: u32) {
@@ -863,25 +879,8 @@ impl<'a> RuleBuilder<'a> {
             "i128" => {
                 self.emit_assume_small_i128(local);
             }
-            "u64" => {
-                self.seq(&[
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(6),
-                    I::I64Eq,
-                ]);
-                self.assume_i32();
-            }
-            "i64" => {
-                self.seq(&[
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(7),
-                    I::I64Eq,
-                ]);
-                self.assume_i32();
+            "u64" | "i64" => {
+                self.assume_integer_tag(ty, local);
             }
             _ => return false,
         }
@@ -1201,6 +1200,29 @@ impl<'a> RuleBuilder<'a> {
                         self.emit(I::LocalGet(has));
                         self.record_check();
                     }
+                    if self.require_i128_closure && sort == ValSort::I128 {
+                        self.seq(&[
+                            I::LocalGet(val),
+                            I::I64Const(255),
+                            I::I64And,
+                            I::I64Const(11),
+                            I::I64Eq,
+                        ]);
+                        self.record_check();
+                        for (limit, cmp) in [
+                            (-SMALL_I128_BOUND, I::I64GeS),
+                            (SMALL_I128_BOUND, I::I64LeS),
+                        ] {
+                            self.seq(&[
+                                I::LocalGet(val),
+                                I::I64Const(8),
+                                I::I64ShrS,
+                                I::I64Const(limit),
+                                cmp,
+                            ]);
+                            self.record_check();
+                        }
+                    }
                     self.decode_val_local(val, sort, false);
                     Some(sort)
                 }
@@ -1251,10 +1273,15 @@ impl<'a> RuleBuilder<'a> {
                         self.emit(I::I32Eqz);
                         Some(ValSort::Bool)
                     }
-                    "-" if matches!(
-                        sort,
-                        ValSort::I32 | ValSort::I64 | ValSort::I128 | ValSort::U32 | ValSort::U64
-                    ) =>
+                    "neg:" | "-"
+                        if matches!(
+                            sort,
+                            ValSort::I32
+                                | ValSort::I64
+                                | ValSort::I128
+                                | ValSort::U32
+                                | ValSort::U64
+                        ) =>
                     {
                         let tmp = self.local(ValType::I64);
                         self.seq(&[
@@ -1265,6 +1292,7 @@ impl<'a> RuleBuilder<'a> {
                             I::I64Ne,
                         ]);
                         self.record_check();
+                        self.require_signed(tmp, sort);
                         self.seq(&[I::I64Const(0), I::LocalGet(tmp), I::I64Sub]);
                         Some(ValSort::I128)
                     }
@@ -1304,6 +1332,8 @@ impl<'a> RuleBuilder<'a> {
                         let b = self.local(ValType::I64);
                         let res = self.local(ValType::I64);
                         self.seq(&[I::LocalSet(b), I::LocalSet(a)]);
+                        self.require_signed(a, ls);
+                        self.require_signed(b, rs);
                         match op.as_str() {
                             "+" => {
                                 // Overflow iff ((a ^ res) & (b ^ res)) < 0.
@@ -1380,19 +1410,60 @@ impl<'a> RuleBuilder<'a> {
                         Some(ValSort::I128)
                     }
                     "==" | "!=" | "<" | "<=" | ">" | ">=" if is_int_sort(ls) && is_int_sort(rs) => {
+                        let unsigned = ls == ValSort::U64 || rs == ValSort::U64;
+                        // Compare as unsigned unless exactly one operand is a
+                        // negative signed number. That operand is always smaller.
+                        let mixed = unsigned && ls != rs;
+                        let (a, b) = if mixed {
+                            let a = self.local(ValType::I64);
+                            let b = self.local(ValType::I64);
+                            self.seq(&[I::LocalSet(b), I::LocalTee(a), I::LocalGet(b)]);
+                            (a, b)
+                        } else {
+                            (0, 0)
+                        };
                         self.emit(match op.as_str() {
                             "==" => I::I64Eq,
                             "!=" => I::I64Ne,
+                            "<" if unsigned => I::I64LtU,
+                            "<=" if unsigned => I::I64LeU,
+                            ">" if unsigned => I::I64GtU,
+                            ">=" if unsigned => I::I64GeU,
                             "<" => I::I64LtS,
                             "<=" => I::I64LeS,
                             ">" => I::I64GtS,
                             _ => I::I64GeS,
                         });
+                        if mixed {
+                            let left_signed = ls != ValSort::U64;
+                            let negative_result = match op.as_str() {
+                                "==" => false,
+                                "!=" => true,
+                                "<" | "<=" => left_signed,
+                                _ => !left_signed,
+                            };
+                            self.seq(&[
+                                I::I32Const(negative_result as i32),
+                                I::LocalGet(if left_signed { a } else { b }),
+                                I::I64Const(0),
+                                I::I64GeS,
+                                I::Select,
+                            ]);
+                        }
                         Some(ValSort::Bool)
                     }
                     _ => None,
                 }
             }
+        }
+    }
+
+    // Arithmetic uses checked signed i64 intermediates. Never treat a high
+    // unsigned operand as negative, or filter it out with an assumption.
+    fn require_signed(&mut self, local: u32, sort: ValSort) {
+        if sort == ValSort::U64 {
+            self.seq(&[I::LocalGet(local), I::I64Const(0), I::I64GeS]);
+            self.record_check();
         }
     }
 
@@ -1411,9 +1482,6 @@ impl<'a> RuleBuilder<'a> {
                     self.record_check();
                 }
                 self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrS]);
-            }
-            ValSort::U64 if known_small => {
-                self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrU]);
             }
             ValSort::U64 => {
                 let out = self.local(ValType::I64);
@@ -1437,18 +1505,11 @@ impl<'a> RuleBuilder<'a> {
                     I::If(BlockType::Empty),
                     I::LocalGet(local),
                     I::Call(self.imp.u64_to_val_fn),
-                    I::LocalTee(out),
-                    // Ensure value fits in signed i64 so signed comparisons stay exact.
-                    I::I64Const(0),
-                    I::I64GeS,
+                    I::LocalSet(out),
                 ]);
-                self.record_check();
                 self.seq(&[I::Else, I::I64Const(0), I::LocalSet(out), I::I32Const(0)]);
                 self.record_check();
                 self.seq(&[I::End, I::End, I::LocalGet(out)]);
-            }
-            ValSort::I64 if known_small => {
-                self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrS]);
             }
             ValSort::I64 => {
                 let out = self.local(ValType::I64);
@@ -1591,11 +1652,9 @@ fn claim_support(c: &Contract, claim: &Claim) -> std::result::Result<(), &'stati
             term_support(c, value)
         }
         ClaimKind::Present { field, keys } => storage_key_support(c, field, keys),
-        ClaimKind::Authorized {
-            principal,
-            scoped: None,
-            ..
-        } => term_support(c, principal),
+        ClaimKind::Authorized { scoped: None, .. } => {
+            Err("is_auth proves the principal only, not invocation arguments or ordering")
+        }
         ClaimKind::Authorized {
             scoped: Some(_), ..
         } => Err("require_auth_for_args is not modeled in Certora 8.22.0"),
@@ -1732,6 +1791,16 @@ pub(crate) fn build_bundle(
 ) -> std::result::Result<Bundle, String> {
     let c = &ir.contract;
     let parsed = parse_module(release_wasm)?;
+    // Sunbeam 8.22.0 assumes the searched vector has at most one element.
+    // A witness on another branch cannot detect the paths it drops.
+    let (module, name, _) = crate::abi::import("vec_first_index_of");
+    if parsed
+        .imports
+        .iter()
+        .any(|(m, n, _)| m == module && n == name)
+    {
+        return Err("verification incomplete: Sunbeam bounds vec_first_index_of to one element; cannot verify contains/index_of without a length proof".into());
+    }
     let orig_import_count = parsed.imports.len() as u32;
 
     // Collect existing Soroban host imports so we never duplicate an import.
@@ -1882,6 +1951,14 @@ pub(crate) fn build_bundle(
 
     // 2. Method postcondition rules + reachability witnesses.
     for (method_name, method) in &guarantees.methods {
+        if let Some(who) = &method.denial_auth {
+            skipped.push(SkippedClaim {
+                method: method_name.clone(),
+                claim: format!("rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()"),
+                reason: "host authorization denial is not a Certora non-return proof".into(),
+                required: false,
+            });
+        }
         let mut supported = vec![];
         for claim in &method.claims {
             match claim_support(c, claim) {
@@ -1895,6 +1972,14 @@ pub(crate) fn build_bundle(
             }
         }
         if supported.is_empty() {
+            if method.claims.is_empty() {
+                skipped.push(SkippedClaim {
+                    method: method_name.clone(),
+                    claim: "method coverage".into(),
+                    reason: "no method postcondition or successful-return witness".into(),
+                    required: false,
+                });
+            }
             continue;
         }
         if let Some((rule, params, func, mem)) = build_method_rule(
@@ -1951,6 +2036,22 @@ pub(crate) fn build_bundle(
                 required,
             });
             continue;
+        }
+        // A bounded preservation step is useful evidence, but is not an
+        // inductive proof unless the transition also preserves its domain.
+        let mut reads = vec![];
+        collect_reads(&inv.term, &mut reads);
+        if inv.origin != ClaimOrigin::Explicit
+            && reads.iter().any(|(name, _)| c.storage[name].ty == "i128")
+        {
+            skipped.push(SkippedClaim {
+                method: "*".into(),
+                claim: inv_claim.clone(),
+                required: false,
+                reason:
+                    "bounded i128 step only: closure of the pre-state domain is not established"
+                        .into(),
+            });
         }
         let mut missing_parts: Vec<String> = vec![];
 
@@ -2404,6 +2505,9 @@ fn verify_unmodified_preservation(
     shift: u32,
 ) -> std::result::Result<(), String> {
     let after = parse_module(after_wasm)?;
+    if !after.func_types.starts_with(&before.func_types) {
+        return Err("instrumentation changed original function signatures".into());
+    }
     if after.types.len() < before.types.len()
         || after.types[..before.types.len()] != before.types[..]
     {
@@ -2635,7 +2739,6 @@ fn build_method_rule(
                 };
                 rb.capture_old_reads(&term)?;
             }
-            ClaimKind::Authorized { principal, .. } => rb.capture_old_reads(principal)?,
             ClaimKind::Monotone {
                 field, keys, when, ..
             } => {
@@ -2787,19 +2890,6 @@ fn build_method_rule(
                     };
                     rb.emit(I::LocalGet(has));
                     rb.assert_i32();
-                }
-                ClaimKind::Authorized {
-                    principal,
-                    optional,
-                    scoped: None,
-                } => {
-                    rb.begin_checks();
-                    let auth = Term::Authorized(Box::new(principal.clone()), *optional);
-                    let sort = rb.eval_term(&auth)?;
-                    if sort != ValSort::Bool {
-                        return None;
-                    }
-                    rb.assert_claim_i32();
                 }
                 ClaimKind::Monotone {
                     field,
@@ -2999,6 +3089,7 @@ fn build_invariant_init_rule(
         rb.assert_i32();
     } else {
         rb.begin_checks();
+        rb.require_i128_closure = inv.origin == ClaimOrigin::Explicit;
         let post_sort = rb.eval_term(&renamed)?;
         if post_sort != ValSort::Bool {
             return None;
@@ -3141,7 +3232,12 @@ fn build_invariant_rule(
     if pre_sort != ValSort::Bool {
         return None;
     }
-    rb.assume_with_checks_i32();
+    // Arithmetic overflow in the premise must not shrink the induction domain.
+    if rb.checks_dirty {
+        rb.emit(I::LocalGet(rb.checks_ok?));
+        rb.assert_i32();
+    }
+    rb.assume_i32();
 
     for arg in call_args {
         rb.emit(I::LocalGet(arg));
@@ -3149,6 +3245,7 @@ fn build_invariant_rule(
     rb.seq(&[I::Call(target_idx), I::Drop]);
 
     rb.begin_checks();
+    rb.require_i128_closure = inv.origin == ClaimOrigin::Explicit;
     let post_sort = rb.eval_term(&renamed)?;
     if post_sort != ValSort::Bool {
         return None;
@@ -3275,7 +3372,7 @@ impl TempDir {
     fn new(prefix: &str) -> std::result::Result<Self, String> {
         let id = RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id()));
-        std::fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::create_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Self(path))
     }
 }
@@ -3389,7 +3486,6 @@ pub fn prove_bundle(
     bundle: &Bundle,
     opts: &ProveOptions,
 ) -> std::result::Result<ProveReport, String> {
-    let jar = find_jar(opts.jar.as_deref())?;
     let assumptions = assumptions(bundle);
 
     let unmet_required: Vec<String> = bundle
@@ -3412,6 +3508,21 @@ pub fn prove_bundle(
         );
     }
 
+    // Resolve relative overrides before changing the Java working directory.
+    let jar = find_jar(opts.jar.as_deref())?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new();
+    let mut file = std::fs::File::open(&jar).map_err(|e| e.to_string())?;
+    std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
+    if format!("{:x}", hash.finalize())
+        != "8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c"
+    {
+        return Err(
+            "verification incomplete: Certora Prover JAR SHA-256 does not match version 8.22.0"
+                .into(),
+        );
+    }
     let dir = TempDir::new("soro-certora-prove")?;
     let wasm_path = dir.0.join("check.wasm");
     std::fs::write(&wasm_path, &bundle.wasm)
@@ -3585,7 +3696,7 @@ pub fn prove_bundle(
         }
     }
 
-    let status = if bundle.skipped.is_empty() {
+    let status = if bundle.skipped.is_empty() && partial_claims.is_empty() {
         ProofStatus::Checked
     } else {
         ProofStatus::Partial

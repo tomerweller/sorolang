@@ -13,13 +13,13 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 
 ## Preservation of compiled WASM
 
-`soro emit-certora` copies every original import, type, memory, global, export, data segment, custom section and function body verbatim from the release WASM module and verifies section-by-section preservation after appending rule harnesses. Verification rules never alter production code.
+`soro emit-certora` relocates function indices to accommodate verification imports and verifies section-by-section preservation after appending rule harnesses. Verification rules never alter production code.
 
 ## What Certora 8.22.0 proves
 
 - **Module `policy` guards:** assumes the guard predicate fails, invokes the guarded function and asserts `0` (proving the call traps or returns an error). When the policy names an error, such as `else EnforcedPause`, Certora proves only that the call does not return. It models `fail_with_error` as an untyped trap, so which error is returned is a separate claim, reported as `unmodeled` and never counted as proven. Locks mark these lines `// non-return proven; error identity unmodeled`. Error identity rests on static policy lowering and host tests.
 - **Method postconditions:** explicit `spec` clauses, standard profile postconditions and inferred storage/arithmetic/authorization guarantees.
-- **Inductive invariants:** assumes the invariant holds in the pre-state and asserts it holds after every non-constructor public entry point.
+- **Invariants:** checks initialization and preservation. Bounded steps without a proof that the next state stays inside the assumed domain count only as partial evidence.
 - **Non-vacuity:** every method rule is paired with a reachability witness (`assert(0)` after the call returns) that must report `FAIL`, ensuring the method can succeed under the rule assumptions.
 
 ## Domain bounds and unmodeled host functions
@@ -29,7 +29,9 @@ Every verification report (`report.json`, `report.html`) and `soro emit-certora`
 | Area | Status in Certora Prover 8.22.0 |
 | --- | --- |
 | `i128` ordering and arithmetic | Rule parameters and pre-state `i128` storage reads are bounded to `[-2^48, 2^48]` (`I128Small`, tag 11) because Certora 8.22.0 `obj_cmp` models equality only, not ordering, on `I128Object`. |
-| `require_auth` | Modeled via `CERTORA_SOROBAN_is_auth`; single-principal authorization checks are proven. `auth_count()` is not tracked. |
+| `vec_first_index_of` | Verification stops because the default search model prunes vectors longer than one element. |
+| `i64` and `u64` | Inputs can be immediates or objects. Arithmetic in specifications must fit a signed 64-bit intermediate. |
+| `require_auth` | Modeled via `CERTORA_SOROBAN_is_auth`; single-principal authorization checks are proven. Invocation scope, ordering and `auth_count()` are not tracked. |
 | `require_auth_for_args` | Not modeled in Certora 8.22.0 (`AddressModuleImpl.kt`); scoped authorization claims are marked `unmodeled` and checked by the local host runner. |
 | `contract_event` | Not modeled in Certora 8.22.0 (`ContextModuleImpl.kt`); event count, topic and payload claims are marked `unmodeled` and checked by the host runner. |
 | `call` / `try_call` | Not modeled in Certora 8.22.0 (`CallModuleImpl.kt`); cross-contract calls and `external_calls() == 0` remain host-tested. |
