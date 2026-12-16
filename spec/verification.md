@@ -59,6 +59,11 @@ unmodeled claims without invoking Certora Prover.
    deliberate `assert(0)` witnesses must return `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
    guarantees against an adjacent `.spec.lock` file.
 
+Identical typed predicates within one method or invariant scope count once,
+even when both authored and inferred. The explicit origin takes precedence.
+If distinct obligations share a report key, proof generation stops rather
+than crediting both with the same verdict.
+
 ## Native specifications
 
 `spec { ... }` blocks inside `.soro` contracts are erased from production WASM

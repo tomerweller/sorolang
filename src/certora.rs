@@ -1820,6 +1820,16 @@ pub(crate) fn build_bundle(
 ) -> std::result::Result<Bundle, String> {
     let c = &ir.contract;
     let parsed = parse_module(release_wasm)?;
+    // Report consumers key evidence by method and statement. Identical typed
+    // claims have already been merged; do not share credit across other rows.
+    let mut identities = BTreeSet::new();
+    for (method, claim, _) in guarantees.report_claims() {
+        if !identities.insert((method.clone(), claim.clone())) {
+            return Err(format!(
+                "verification incomplete: ambiguous obligation [{method}] {claim}"
+            ));
+        }
+    }
     // Sunbeam 8.22.0 assumes the searched vector has at most one element.
     // A witness on another branch cannot detect the paths it drops.
     let (module, name, _) = crate::abi::import("vec_first_index_of");

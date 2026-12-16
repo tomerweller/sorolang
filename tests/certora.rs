@@ -336,6 +336,46 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
 }
 
 #[test]
+fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
+    let src = r#"contract Identity {
+        pub fn id(x: u32) -> u32 { return x }
+        spec {
+            invariant true
+            invariant true
+            id(x) {
+                ensures result == x
+                ensures result == x
+                ensures result >= 0
+            }
+        }
+    }"#;
+    let source = Source::new(src, Path::new("."));
+    let rows = source.guarantees().unwrap().report_claims();
+    for (method, statement) in [
+        ("*", "invariant true"),
+        ("id", "ensures result == x"),
+        ("id", "ensures result >= 0"),
+    ] {
+        let origins = rows
+            .iter()
+            .filter(|(m, text, _)| m == method && text == statement)
+            .map(|(_, _, origin)| origin.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(origins, ["explicit"], "{statement}");
+    }
+    let bundle = source.emit_certora(30).unwrap();
+    let method = bundle
+        .rules
+        .iter()
+        .find(|r| r.name == "__certora_method_id")
+        .unwrap();
+    assert_eq!(
+        method.claims,
+        ["ensures result == x", "ensures result >= 0"]
+    );
+}
+
+#[test]
 fn guarantees_lock_captures_explicit_and_inferred_claims() {
     let src = r#"
     contract Vault {

@@ -118,7 +118,7 @@ pub struct Invariant {
 }
 
 /// Structured semantics of a method-level guarantee claim.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ClaimKind {
     Predicate(Term),
     Fits {
@@ -244,7 +244,9 @@ impl ProofRule<Term> {
 }
 
 pub(crate) fn denial_claim(who: &str) -> String {
-    format!("rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()")
+    format!(
+        "rejects Unauthorized when valid_args() && root_allowlist_denies({who}) && no_credentials()"
+    )
 }
 
 impl Guarantees {
@@ -474,7 +476,7 @@ impl Guarantees {
             h.update(p.predicate.as_bytes());
             h.update([u8::from(p.negated)]);
             h.update(p.error_label.as_bytes());
-            h.update(p.index.to_le_bytes());
+            h.update((p.index as u64).to_le_bytes());
             h.update(&p.binding);
         }
         for rule in self.rules.values() {
@@ -640,11 +642,11 @@ fn hash_claim_kind(h: &mut Sha256, kind: &ClaimKind) {
         }
         ClaimKind::AuthCount(n) => {
             h.update(b"AuthCount:");
-            h.update(n.to_le_bytes());
+            h.update((*n as u64).to_le_bytes());
         }
         ClaimKind::EventCount(n) => {
             h.update(b"EventCount:");
-            h.update(n.to_le_bytes());
+            h.update((*n as u64).to_le_bytes());
         }
         ClaimKind::SingleEventTopics(topics) => {
             h.update(b"Topics:");
@@ -659,8 +661,8 @@ fn hash_claim_kind(h: &mut Sha256, kind: &ClaimKind) {
             payload,
         } => {
             h.update(b"TokenEvent:");
-            h.update(start.to_le_bytes());
-            h.update(amount_index.to_le_bytes());
+            h.update((*start as u64).to_le_bytes());
+            h.update((*amount_index as u64).to_le_bytes());
             h.update([u8::from(*payload)]);
         }
         ClaimKind::ExternalCallsZero => h.update(b"Ext0"),
@@ -823,6 +825,21 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
         });
     }
 
+    // One proof obligation per typed predicate. Keep the authored origin
+    // when the same obligation also follows from the implementation.
+    let mut unique: Vec<Invariant> = vec![];
+    for inv in invariants {
+        if let Some(prior) = unique.iter_mut().find(|prior| {
+            prior.display == inv.display && prior.term == inv.term && prior.binders == inv.binders
+        }) {
+            if inv.origin == ClaimOrigin::Explicit {
+                *prior = inv;
+            }
+        } else {
+            unique.push(inv);
+        }
+    }
+    let invariants = unique;
     let mut methods = BTreeMap::new();
     for (f, summary) in entries {
         let mut claims = vec![];
@@ -866,12 +883,7 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
         });
         let partial = summary.is_none();
         if let Some(summary) = summary {
-            for claim in summary.claims {
-                if profile.is_some_and(|p| p.claims.iter().any(|pc| pc.text == claim.text)) {
-                    continue;
-                }
-                claims.push(claim);
-            }
+            claims.extend(summary.claims);
         }
         // The Sunbeam auth query has no invocation tuple or ordering. Keep
         // the stronger host claim, and prove principal authorization separately.
@@ -895,12 +907,25 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
                 }
             }
         }
+        let mut unique: Vec<Claim> = vec![];
+        for claim in claims {
+            if let Some(prior) = unique
+                .iter_mut()
+                .find(|prior| prior.text == claim.text && prior.kind == claim.kind)
+            {
+                if claim.origin == ClaimOrigin::Explicit {
+                    *prior = claim;
+                }
+            } else {
+                unique.push(claim);
+            }
+        }
         methods.insert(
             f.name.clone(),
             MethodGuarantees {
                 params: f.params.clone(),
                 output: f.output.clone(),
-                claims,
+                claims: unique,
                 denial_auth,
                 partial,
             },
