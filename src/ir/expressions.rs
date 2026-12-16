@@ -388,6 +388,12 @@ impl Checker<'_> {
                 (kind, t)
             }
             "@tuple" => {
+                if !(1..=MAX_TUPLE_FIELDS).contains(&a.len()) {
+                    return Err((
+                        at,
+                        format!("tuple requires 1 to {MAX_TUPLE_FIELDS} elements"),
+                    ));
+                }
                 let parts = a
                     .iter_mut()
                     .map(|arg| self.value(arg))

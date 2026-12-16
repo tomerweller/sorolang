@@ -22,6 +22,28 @@ impl Contract {
 }
 
 #[test]
+fn inferred_tuple_arity_matches_declared_tuples() {
+    let c = Contract::new(
+        "contract Tuples {
+            pub fn read() -> u32 {
+                let first = tuple(3)
+                let last = tuple(1,2,3,4,5,6,7,8,9,10,11,12)
+                return get(first, 0) + get(last, 11)
+            }
+        }",
+    );
+    assert_eq!(c.number("read", &[]), 15);
+    for args in ["", "1,2,3,4,5,6,7,8,9,10,11,12,13"] {
+        let src = format!("contract C {{ pub fn f() {{ let x = tuple({args}) }} }}");
+        assert!(
+            soro::compile(&src)
+                .unwrap_err()
+                .contains("tuple requires 1 to 12 elements")
+        );
+    }
+}
+
+#[test]
 fn numeric_storage_keys_are_bare_u32s() {
     let c = Contract::new(
         "contract Keys {
