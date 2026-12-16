@@ -514,11 +514,7 @@ impl Lower<'_> {
                 "auth" => {
                     self.expr(&s.args[0])?;
                     if s.name == "scoped" {
-                        self.host("vec_new");
-                        for a in &s.args[1..] {
-                            self.expr(a)?;
-                            self.host("vec_push_back");
-                        }
+                        self.call_args(&s.args[1..])?;
                         self.host("require_auth_for_args");
                     } else {
                         self.host("require_auth")
