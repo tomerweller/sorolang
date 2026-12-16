@@ -20,10 +20,16 @@ security check reports them separately from exact matches:
   Both accept the signed burn of 60 before the limit is set. These are
   authorization decisions; the callback does not transfer or burn tokens.
 
+On host 30.0.1 with protocol 30, the 25 stock invocations include **11
+exact matches and 14 approved differences**. The latter include deployments
+where the stored signer count differs even if both calls succeed. These
+checks are separate from the benchmark totals.
+
 Run `soro test examples/account/account.soro` for the local security tests.
 Run `python3 conformance/security.py` after Stellar replay for independent
-comparisons with the unmodified SDK WASM. The manifest binds every argument,
-authorization tree, ledger key and value by SHA-256 of its XDR, including the
+comparisons with the unmodified SDK WASM. The
+[manifest](../../conformance/security.py) binds every argument, authorization
+tree, ledger key and value by SHA-256 of its XDR, including the
 temporary authorization nonce. Each JSON record includes both outcomes,
 live-until ledgers, rollback and the two resource vectors in `meter::costs`
 order. Any other difference, missing observation or higher cost fails.

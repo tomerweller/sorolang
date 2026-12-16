@@ -6,13 +6,14 @@ Soro buffer and Rust vector start with four slots on the first push and
 double capacity when full. Both need linear space and a checked sum.
 `92682` is the largest count whose sum fits in `u32`.
 
-**Stock-budget differences.** With protocol 30 and the pinned Stellar build,
+**Stock-budget differences.** With host 30.0.1, protocol 30 and the
+[pinned Stellar build](https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/alloc),
 the SDK first exhausts its 100,000,000-instruction CPU budget at 489,023
 elements (`99,999,951` CPU at 489,022, `+112` CPU per push). Soro uses less
-CPU and memory at the measured boundaries, reaches checked arithmetic
-overflow at 489,023 and
-first exhausts its CPU budget at 533,036. The two failures have different
-host error codes in `[489023, 533035]`. Both roll back.
+CPU and memory at the measured boundaries. At 489,023 it still reaches
+checked arithmetic overflow. It first exhausts its CPU budget at 533,036.
+The measured failures in `[489023, 533035]` have different host error
+codes. Both implementations roll back.
 
 Only the fixed probes and independently checked binary-search steps in
 [`allocation.py`](../../conformance/allocation.py) with those specific
@@ -21,6 +22,10 @@ unchanged stock hosts. It checks the exact probes, outcomes, deployment,
 storage and code TTLs, authorization, events, all 16 costs and a fresh
 `sum(5) == 10` call on the same instance after each probe. A different
 cutoff, an unexpected error or an overrun fails.
+
+The 81 counts produce 243 invocations: **222 exact matches and 21 approved
+differences**. All 81 deployments and 81 recovery calls match exactly.
+These checks are separate from the benchmark totals.
 
 The table shows metered CPU instructions and memory bytes. `O` means
 `WasmVm/InvalidAction` and `B` means `Budget/ExceededLimit`.
