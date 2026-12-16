@@ -1,0 +1,370 @@
+//! Checked i128 arithmetic on two 64-bit WASM limbs.
+use super::*;
+
+#[derive(Clone, Copy)]
+struct Pair {
+    hi: u32,
+    lo: u32,
+}
+
+impl Lower<'_> {
+    fn pair(&mut self) -> Pair {
+        Pair {
+            hi: self.slot(),
+            lo: self.slot(),
+        }
+    }
+
+    fn opcode(&mut self, op: u8) {
+        self.seq([I::LocalGet(2), I::I64Const(op.into()), I::I64Eq]);
+    }
+
+    fn negate_if(&mut self, p: Pair) {
+        self.seq([
+            I::If(BlockType::Empty),
+            I::I64Const(0),
+            I::LocalGet(p.lo),
+            I::I64Sub,
+            I::LocalSet(p.lo),
+            I::I64Const(0),
+            I::LocalGet(p.hi),
+            I::I64Sub,
+            I::LocalGet(p.lo),
+            I::I64Const(0),
+            I::I64Ne,
+            I::I64ExtendI32U,
+            I::I64Sub,
+            I::LocalSet(p.hi),
+            I::End,
+        ]);
+    }
+
+    fn double(&mut self, p: Pair) {
+        self.seq([
+            I::LocalGet(p.hi),
+            I::I64Const(1),
+            I::I64Shl,
+            I::LocalGet(p.lo),
+            I::I64Const(63),
+            I::I64ShrU,
+            I::I64Or,
+            I::LocalSet(p.hi),
+            I::LocalGet(p.lo),
+            I::I64Const(1),
+            I::I64Shl,
+            I::LocalSet(p.lo),
+        ]);
+    }
+
+    fn combine(&mut self, a: Pair, b: Pair, r: Pair, add: bool) {
+        let op = if add { I::I64Add } else { I::I64Sub };
+        self.seq([I::LocalGet(a.hi), I::LocalGet(b.hi), op.clone()]);
+        if add {
+            self.seq([
+                I::LocalGet(a.lo),
+                I::LocalGet(b.lo),
+                I::I64Add,
+                I::LocalTee(r.lo),
+                I::LocalGet(b.lo),
+                I::I64LtU,
+            ]);
+        } else {
+            self.seq([
+                I::LocalGet(a.lo),
+                I::LocalGet(b.lo),
+                I::I64LtU,
+                I::LocalGet(a.lo),
+                I::LocalGet(b.lo),
+                I::I64Sub,
+                I::LocalSet(r.lo),
+            ]);
+        }
+        self.seq([I::I64ExtendI32U, op, I::LocalSet(r.hi)]);
+    }
+
+    pub(super) fn native_signed(&mut self) {
+        let (a, b, r) = (self.pair(), self.pair(), self.pair());
+        for (arg, p) in [(0, a), (1, b)] {
+            self.seq([
+                I::LocalGet(arg),
+                I::I64Const(255),
+                I::I64And,
+                I::I64Const(11),
+                I::I64Eq,
+                I::If(BlockType::Empty),
+                I::LocalGet(arg),
+                I::I64Const(8),
+                I::I64ShrS,
+                I::LocalTee(p.lo),
+                I::I64Const(63),
+                I::I64ShrS,
+                I::LocalSet(p.hi),
+                I::Else,
+                I::LocalGet(arg),
+            ]);
+            self.host("obj_to_i128_hi64");
+            self.seq([I::LocalSet(p.hi), I::LocalGet(arg)]);
+            self.host("obj_to_i128_lo64");
+            self.seq([I::LocalSet(p.lo), I::End]);
+        }
+        self.push(I::Block(BlockType::Empty));
+        for &op in b"+-" {
+            self.opcode(op);
+            self.push(I::If(BlockType::Empty));
+            self.combine(a, b, r, op == b'+');
+            self.seq([
+                I::LocalGet(a.hi),
+                I::LocalGet(r.hi),
+                I::I64Xor,
+                I::LocalGet(b.hi),
+                I::LocalGet(if op == b'+' { r.hi } else { a.hi }),
+                I::I64Xor,
+                I::I64And,
+                I::I64Const(0),
+                I::I64LtS,
+            ]);
+            self.trap_if();
+            self.seq([I::Br(1), I::End]);
+        }
+        let sign = self.slot();
+        self.seq([
+            I::LocalGet(a.hi),
+            I::LocalGet(b.hi),
+            I::I64Xor,
+            I::LocalSet(sign),
+        ]);
+        self.opcode(b'%');
+        self.seq([
+            I::If(BlockType::Empty),
+            I::LocalGet(a.hi),
+            I::LocalSet(sign),
+            I::End,
+        ]);
+        for p in [a, b] {
+            self.seq([I::LocalGet(p.hi), I::I64Const(0), I::I64LtS]);
+            self.negate_if(p);
+        }
+        self.opcode(b'*');
+        self.push(I::If(BlockType::Empty));
+        self.multiply_magnitudes(a, b, r);
+        self.push(I::Else);
+        self.divide_magnitudes(a, b, r);
+        self.push(I::End);
+        // Magnitudes above MAX are invalid except exactly 2^127 when negative.
+        self.seq([
+            I::LocalGet(r.hi),
+            I::I64Const(0),
+            I::I64LtS,
+            I::If(BlockType::Empty),
+            I::LocalGet(r.hi),
+            I::I64Const(i64::MIN),
+            I::I64Xor,
+            I::LocalGet(r.lo),
+            I::I64Or,
+            I::I64Const(0),
+            I::I64Ne,
+            I::LocalGet(sign),
+            I::I64Const(0),
+            I::I64GeS,
+            I::I32Or,
+        ]);
+        self.trap_if();
+        self.seq([I::End, I::LocalGet(sign), I::I64Const(0), I::I64LtS]);
+        self.negate_if(r);
+        self.seq([
+            I::End,
+            I::LocalGet(r.lo),
+            I::I64Const(8),
+            I::I64Shl,
+            I::I64Const(8),
+            I::I64ShrS,
+            I::LocalGet(r.lo),
+            I::I64Eq,
+            I::LocalGet(r.lo),
+            I::I64Const(63),
+            I::I64ShrS,
+            I::LocalGet(r.hi),
+            I::I64Eq,
+            I::I32And,
+            I::If(BlockType::Empty),
+            I::LocalGet(r.lo),
+            I::I64Const(8),
+            I::I64Shl,
+            I::I64Const(11),
+            I::I64Or,
+            I::Return,
+            I::End,
+            I::LocalGet(r.hi),
+            I::LocalGet(r.lo),
+        ]);
+        self.host("obj_from_i128_pieces");
+    }
+
+    fn multiply_magnitudes(&mut self, a: Pair, b: Pair, r: Pair) {
+        // A product fitting one word needs no carry propagation.
+        self.seq([
+            I::LocalGet(a.hi),
+            I::LocalGet(b.hi),
+            I::I64Or,
+            I::I64Eqz,
+            I::LocalGet(a.lo),
+            I::I64Clz,
+            I::LocalGet(b.lo),
+            I::I64Clz,
+            I::I64Add,
+            I::I64Const(64),
+            I::I64GeU,
+            I::I32And,
+            I::If(BlockType::Empty),
+            I::LocalGet(a.lo),
+            I::LocalGet(b.lo),
+            I::I64Mul,
+            I::LocalSet(r.lo),
+            I::Else,
+            I::Loop(BlockType::Empty),
+            I::LocalGet(b.lo),
+            I::I64Const(1),
+            I::I64And,
+            I::I32WrapI64,
+            I::If(BlockType::Empty),
+            I::LocalGet(a.hi),
+            I::I64Const(0),
+            I::I64LtS,
+            I::LocalGet(r.hi),
+            I::LocalGet(r.lo),
+            I::I64Or,
+            I::I64Const(0),
+            I::I64Ne,
+            I::I32And,
+        ]);
+        self.trap_if();
+        self.combine(r, a, r, true);
+        self.seq([
+            I::End,
+            I::LocalGet(b.lo),
+            I::I64Const(1),
+            I::I64ShrU,
+            I::LocalGet(b.hi),
+            I::I64Const(63),
+            I::I64Shl,
+            I::I64Or,
+            I::LocalTee(b.lo),
+            I::LocalGet(b.hi),
+            I::I64Const(1),
+            I::I64ShrU,
+            I::LocalTee(b.hi),
+            I::I64Or,
+            I::I64Eqz,
+            I::BrIf(1),
+            I::LocalGet(a.hi),
+            I::I64Const(0),
+            I::I64LtS,
+        ]);
+        self.trap_if();
+        self.double(a);
+        self.seq([I::Br(0), I::End, I::End]);
+    }
+
+    fn divide_magnitudes(&mut self, a: Pair, b: Pair, r: Pair) {
+        // Keep the host failure type for division by zero. A WASM divide
+        // would report WasmVm/ArithDomain rather than Object/ArithDomain.
+        self.seq([I::LocalGet(b.hi), I::LocalGet(b.lo), I::I64Or, I::I64Eqz]);
+        if self.arithmetic.get("i128/").is_some_and(|&n| n >= 8) {
+            // The existing fixed-point fast path divides two immediates
+            // directly. Preserve its WASM trap for that case only.
+            self.opcode(b'/');
+            self.seq([
+                I::LocalGet(0),
+                I::LocalGet(1),
+                I::I64Or,
+                I::I64Const(64),
+                I::I64And,
+                I::I64Eqz,
+                I::I32And,
+                I::I32Eqz,
+                I::I32And,
+            ]);
+        }
+        self.seq([I::If(BlockType::Empty), I::I64Const(13), I::I64Const(13)]);
+        self.host("i256_div");
+        self.seq([I::Unreachable, I::End]);
+        self.seq([
+            I::LocalGet(a.hi),
+            I::LocalGet(b.hi),
+            I::I64Or,
+            I::I64Eqz,
+            I::If(BlockType::Empty),
+        ]);
+        self.opcode(b'%');
+        self.seq([
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(a.lo),
+            I::LocalGet(b.lo),
+            I::I64RemU,
+            I::Else,
+            I::LocalGet(a.lo),
+            I::LocalGet(b.lo),
+            I::I64DivU,
+            I::End,
+            I::LocalSet(r.lo),
+            I::Else,
+        ]);
+        // Shift dividend bits out of a, replacing them with quotient bits.
+        // r < b <= 2^127 before each step, so doubling cannot wrap.
+        let bits = self.slot();
+        self.seq([
+            I::I64Const(128),
+            I::LocalSet(bits),
+            I::Loop(BlockType::Empty),
+        ]);
+        self.double(r);
+        self.seq([
+            I::LocalGet(r.lo),
+            I::LocalGet(a.hi),
+            I::I64Const(63),
+            I::I64ShrU,
+            I::I64Or,
+            I::LocalSet(r.lo),
+        ]);
+        self.double(a);
+        self.seq([
+            I::LocalGet(r.hi),
+            I::LocalGet(b.hi),
+            I::I64GtU,
+            I::LocalGet(r.hi),
+            I::LocalGet(b.hi),
+            I::I64Eq,
+            I::LocalGet(r.lo),
+            I::LocalGet(b.lo),
+            I::I64GeU,
+            I::I32And,
+            I::I32Or,
+            I::If(BlockType::Empty),
+        ]);
+        self.combine(r, b, r, false);
+        self.seq([
+            I::LocalGet(a.lo),
+            I::I64Const(1),
+            I::I64Or,
+            I::LocalSet(a.lo),
+            I::End,
+            I::LocalGet(bits),
+            I::I64Const(1),
+            I::I64Sub,
+            I::LocalTee(bits),
+            I::I32WrapI64,
+            I::BrIf(0),
+            I::End,
+        ]);
+        self.opcode(b'/');
+        self.seq([
+            I::If(BlockType::Empty),
+            I::LocalGet(a.lo),
+            I::LocalSet(r.lo),
+            I::LocalGet(a.hi),
+            I::LocalSet(r.hi),
+            I::End,
+            I::End,
+        ]);
+    }
+}

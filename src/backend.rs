@@ -9,6 +9,7 @@ mod constant;
 mod data;
 mod fixed;
 mod integers;
+mod native;
 mod spec;
 pub use constant::constant_contract;
 
@@ -31,6 +32,7 @@ enum Conversion {
     Arithmetic(char),
     Word64(char, bool),
     Signed(char),
+    NativeSigned,
     SymbolCmp,
     Product,
     Record(usize),
@@ -291,6 +293,14 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Checked if info.ty == "i128" => {
+                if self.arithmetic.contains_key("i128:native") {
+                    for arg in &e.args {
+                        self.expr(arg)?;
+                    }
+                    self.push(I::I64Const(e.op.as_bytes()[0] as i64));
+                    self.ops.push(Op::Convert(Conversion::NativeSigned));
+                    return Ok(());
+                }
                 self.wide(e)?;
                 return Ok(());
             }
@@ -620,6 +630,10 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 Kind::Construct => Some(e.op.clone()),
                 Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
                 Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
+                Kind::Checked if info.ty == "i256" => Some("i128:wide".into()),
+                Kind::Builtin(
+                    crate::ir::Op::Sqrt | crate::ir::Op::AsI256 | crate::ir::Op::NarrowI128,
+                ) => Some("i128:wide".into()),
                 Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => {
                     Some("product".into())
                 }
@@ -645,6 +659,16 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 count_ops(expr, &mut arithmetic, &mut records);
             }
         }
+    }
+    // The shared helper implements all five operators. Amortize it only
+    // when every operation is used and no other signed wide path remains.
+    if !arithmetic.contains_key("i128:wide")
+        && !arithmetic.contains_key("product")
+        && ["i128+", "i128-", "i128*", "i128/", "i128%"]
+            .iter()
+            .all(|op| arithmetic.contains_key(*op))
+    {
+        arithmetic.insert("i128:native".into(), 1);
     }
     let mut module = Module::new();
     let mut types = TypeSection::new();
@@ -721,6 +745,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             | Conversion::Word64(..)
             | Conversion::SymbolCmp => 2,
             Conversion::Product => 4,
+            Conversion::NativeSigned => 3,
             Conversion::Record(index) => c.records.values().nth(index).unwrap().len() as u32,
             Conversion::Key(n) => n,
             _ => 1,
@@ -743,6 +768,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 lower.seq([I::LocalGet(index), I::I64Const(32), I::I64ShrU]);
             }
             lower.finish_arithmetic(&op.to_string())?;
+        } else if kind == Conversion::NativeSigned {
+            lower.native_signed();
         } else if let Conversion::Word64(op, signed) = kind {
             lower.word64(op, signed);
         } else if kind == Conversion::SymbolCmp {
