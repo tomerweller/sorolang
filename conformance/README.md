@@ -208,6 +208,15 @@ trees, upgrades, child storage, durability and expiry. Dependencies are held
 fixed. Each `PAIRED` line ends with the Soro and Rust CPU counts. These
 reference builds are separate from the optimized Stellar benchmark series.
 
+The Governor references use `soroban-sdk` 20.5.0, which exports a linker
+function named `_` without listing it in `contractspecv0`. Its empty
+`() -> ()` body is not a Soroban method. The [marker inventory](sdk20-markers.txt)
+records the upstream revision, SDK version and exact WASM SHA-256 for each
+profile. `python3 conformance/protocols.py governor` checks those pins on
+both fresh and cached artifacts. A digest mismatch requires investigating
+the build before changing any pin. An inventory entry alone does not
+establish export, behavior or cost parity.
+
 | Suite | Paired calls | Higher CPU in Soro | Median CPU change vs Rust |
 | --- | ---: | ---: | ---: |
 | Reflector | 68 | 62 | +13.2% |

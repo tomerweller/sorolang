@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tomllib
 
 from upstream import PINS, REFERENCE as REF, ROOT, artifact_stamp, cache_matches, ensure_source, tool_stamp
 
@@ -21,12 +22,33 @@ def inventory(suite):
     return rows
 
 
+def verify_governor(rows):
+    """Bind each linker-marker case to the exact SDK and release profile."""
+    lock = ensure_source("governor") / "Cargo.lock"
+    sdk = [p["version"] for p in tomllib.loads(lock.read_text())["package"]
+           if p["name"] == "soroban-sdk"]
+    if sdk != ["20.5.0"]:
+        raise SystemExit(f"Unexpected Governor SDK versions: {sdk}")
+    manifest = ROOT / "conformance/sdk20-markers.txt"
+    pins = [line.split("\t") for line in manifest.read_text().splitlines()
+            if line and not line.startswith("#")]
+    actual = []
+    for case, _, wasm in rows:
+        digest = hashlib.sha256(wasm.read_bytes()).hexdigest()
+        print(f"{case}: SDK {sdk[0]}, SHA-256 {digest}", flush=True)
+        actual.append([case, PINS["governor"][1], sdk[0], digest])
+    if sorted(actual) != sorted(pins):
+        raise SystemExit("Governor reference artifacts disagree with sdk20-markers.txt")
+
+
 def build(suite):
     rows = [(case, artifact, REF / "matched" / case / "reference.wasm")
             for case, _, artifact in inventory(suite)]
     revision = tool_stamp(PINS[suite][1], hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), ROWS)
     if all(cache_matches(out.with_suffix(".revision"), revision + case + "\n", [out])
            for case, _, out in rows):
+        if suite == "governor":
+            verify_governor(rows)
         return
     tree = ensure_source(suite)
     release = tree / "target/wasm32v1-none/release"
@@ -53,6 +75,8 @@ def build(suite):
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wasm, out)
         out.with_suffix(".revision").write_text(artifact_stamp(revision + case + "\n", [out]))
+    if suite == "governor":
+        verify_governor(rows)
 
 
 if __name__ == "__main__":
