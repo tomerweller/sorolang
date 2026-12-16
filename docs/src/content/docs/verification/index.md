@@ -7,7 +7,7 @@ description: Verify compiled Soro WebAssembly contracts with Certora Prover and 
 
 Can a user outside the allow-list increment a tally? A test can try one address and one amount. Certora Prover checks every address, every initial tally and every valid amount directly against the compiled Soroban WebAssembly module.
 
-Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It attaches Certora verification rules and reachability witnesses to the unmodified release WASM module without altering any contract function body, then runs Certora Prover 8.22.0 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
+Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
 
 ## 1. Choose the property
 
@@ -33,7 +33,7 @@ soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```
 
-The second command prints the generated `spec Tallies` block exactly as it appears in `tallies.spec.lock`. Compare the proven `ensures authorized(user)` with the unmodeled `ensures authorized(user) for invocation`, `ensures unchanged_except(totals, user)` and `on_failure rollback`. The invariant at the top states that every tally stays nonnegative across all public entry points. The final checksum tracks the canonical semantic obligations behind the Soro notation.
+The second command prints the generated `spec Tallies` block exactly as it appears in `tallies.spec.lock`. Certora checks `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. It leaves `ensures authorized(user) for invocation` unmodeled. The distinction matters: permission for a principal does not establish the arguments of an authorization request. `on_failure rollback` is host-only. The final checksum tracks the obligations behind the Soro notation.
 
 `standard Core_v1` records rollback at contract scope (verified by the host runner on every failed call; traps abort Certora TAC execution). The `.spec.lock` records reviewed guarantees and highlights coverage gaps. Static observations live in `soro audit`, and `soro audit FILE --lock` saves a separate `.audit.lock`.
 
