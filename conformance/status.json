@@ -29,7 +29,7 @@
       688
     ],
     "custom_types": [
-      519,
+      611,
       1164
     ],
     "deep_contract_auth": [
@@ -45,11 +45,11 @@
       1043
     ],
     "errors": [
-      343,
+      488,
       748
     ],
     "eth_abi": [
-      430,
+      451,
       7452
     ],
     "events": [
@@ -61,11 +61,11 @@
       3300
     ],
     "groth16_verifier/contracts/bls12_381_verifier": [
-      1602,
+      1630,
       4935
     ],
     "groth16_verifier/contracts/bn254_verifier": [
-      1552,
+      1580,
       3830
     ],
     "hello_world": [
@@ -117,7 +117,7 @@
       3798
     ],
     "other_custom_types": [
-      4341,
+      4537,
       10181
     ],
     "pause": [
@@ -145,7 +145,7 @@
       6788
     ],
     "ttl": [
-      527,
+      887,
       1355
     ],
     "upgradeable_contract/new_contract": [
@@ -3157,11 +3157,11 @@
       272674
     ],
     "custom_types \u00b7 increment": [
-      120070,
+      120080,
       254477
     ],
     "custom_types \u00b7 get_state": [
-      103937,
+      103947,
       253424
     ],
     "deep_contract_auth \u00b7 call_b": [
@@ -3173,11 +3173,11 @@
       454476
     ],
     "errors \u00b7 increment": [
-      93923,
+      93939,
       228875
     ],
     "eth_abi \u00b7 exec": [
-      133921,
+      133923,
       270282
     ],
     "events \u00b7 increment": [
@@ -3193,11 +3193,11 @@
       626863
     ],
     "groth16_verifier/contracts/bls12_381_verifier \u00b7 verify_proof": [
-      74372797,
+      74372800,
       74514101
     ],
     "groth16_verifier/contracts/bn254_verifier \u00b7 verify_proof": [
-      26166734,
+      26166737,
       26312172
     ],
     "hello_world \u00b7 hello": [
@@ -3265,7 +3265,7 @@
       1044167
     ],
     "other_custom_types \u00b7 u32_fail_on_even": [
-      209172,
+      209194,
       444328
     ],
     "pause \u00b7 paused": [
@@ -3309,8 +3309,8 @@
       507028
     ],
     "privacy-pools/contract \u00b7 withdraw": [
-      55414556,
-      55721988
+      55414559,
+      55721991
     ],
     "privacy-pools/contract \u00b7 get_association_root": [
       288017,
@@ -3385,19 +3385,19 @@
       487676
     ],
     "ttl \u00b7 setup": [
-      137998,
+      138037,
       289763
     ],
     "ttl \u00b7 extend_persistent": [
-      116993,
+      117032,
       264654
     ],
     "ttl \u00b7 extend_instance": [
-      111839,
+      111878,
       257412
     ],
     "ttl \u00b7 extend_temporary": [
-      112317,
+      112356,
       259978
     ],
     "upgradeable_contract/old_contract \u00b7 version": [
