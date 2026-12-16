@@ -24,7 +24,7 @@ spec MintLock {
         ensures external_calls() == 0 // unmodeled
     }
 
-    mint(contract: Address, minter: Address, to: Address, amount: i128) {
+    mint(contract: Address, minter: Address, to: Address, amount: i128) -> Unit {
         partial // Inference did not cover the entire method.
     }
 
@@ -48,4 +48,4 @@ spec MintLock {
         partial // Inference did not cover the entire method.
     }
 }
-// obligations: sha256:fb93e374c289e5ee6b49bcff49b745fcde89dd88cc304a6400c0074ff7ace23e
+// obligations: sha256:335f3ca09c279e21a8a17162efe9fbc4100e89c2f9f6c69e53ff3d215dfa08ba

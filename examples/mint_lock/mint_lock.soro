@@ -2,24 +2,28 @@
 contract MintLock {
     struct MinterConfig { limit: i128, epoch_length: u32 }
     struct MinterStats { consumed_limit: i128 }
-    error NotAuthorizedMinter = 1
-    error DailyLimitInsufficient = 2
-    error NegativeAmount = 3
+    errors { NotAuthorizedMinter = 1, DailyLimitInsufficient = 2, NegativeAmount = 3 }
     interface Token { fn mint(to: Address, amount: i128) }
     instance owner: Address key ['Admin']
     persistent quotas[Address, Address]: MinterConfig key 'Minter'
     temporary usage[Address, Address, u32, u32]: MinterStats key 'MinterStats'
     init(admin: Address) { write owner = admin }
+    /// Return the admin address.
     pub view fn admin() -> Address { return require owner else trap }
+    /// Set the admin.
     pub fn set_admin(new_admin: Address) {
         auth admin()
         write owner = new_admin
     }
+    /// Set the config of a minter for the given contract. Requires auth from
+    /// the admin.
     pub fn set_minter(contract: Address, minter: Address, config: MinterConfig) {
         auth admin()
         write quotas[contract, minter] = config
     }
-    pub view fn minter(contract: Address, minter: Address) -> Tuple<MinterConfig, u32, MinterStats> {
+    /// Returns the config, current epoch, and current epoch's stats for a
+    /// minter.
+    pub view fn minter(contract: Address, minter: Address) -> Tuple<MinterConfig, u32, MinterStats> throws Error {
         let config = require quotas[contract, minter] else NotAuthorizedMinter
         let epoch = ledger_sequence / config.epoch_length
         let stats = read_or(usage[contract, minter, config.epoch_length, epoch], MinterStats(consumed_limit: 0i128))
@@ -37,10 +41,14 @@ contract MintLock {
         let end = length * (epoch + 1) - 1
         extend usage[contract, minter, length, epoch](threshold: end, to: end)
     }
-    pub fn mint(contract: Address, minter: Address, to: Address, amount: i128) {
+    /// Calls the 'mint' function of the 'contract' with 'to' and 'amount'.
+    /// Authorized by the 'minter'. Uses some of the authorized 'minter's
+    /// current epoch's limit.
+    pub fn mint(contract: Address, minter: Address, to: Address, amount: i128) -> Unit throws Error {
         auth minter for (contract, to, amount)
         check amount >= 0i128 else NegativeAmount
         if admin() != minter { charge(contract, minter, amount) }
         call Token(contract).mint(to, amount)
+        return unit
     }
 }
