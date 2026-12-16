@@ -205,7 +205,18 @@ impl Parser<'_> {
                 op = literal(token, at)?;
                 self.pos += 1;
             } else {
-                op = self.argument_name(error_helper)?;
+                // Constructors and variant qualifiers can name a UDT. The
+                // declaration still determines whether this is a valid call.
+                op = if !error_helper
+                    && self
+                        .tokens
+                        .get(self.pos + 1)
+                        .is_some_and(|t| matches!(t.0, "(" | "."))
+                {
+                    self.udt_name()?
+                } else {
+                    self.argument_name(error_helper)?
+                };
                 if self.eat(":") {
                     self.need(":")?;
                     self.need("<")?;

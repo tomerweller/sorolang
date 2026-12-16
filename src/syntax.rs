@@ -476,6 +476,10 @@ impl<'a> Parser<'a> {
     fn ident(&mut self) -> Result<String> {
         self.identifier(32)
     }
+    fn udt_name(&mut self) -> Result<String> {
+        // Soro's type-name limit is independent of the runtime Symbol bound.
+        self.identifier(60)
+    }
     fn error_case(&mut self) -> Result<String> {
         // ScSpecUdtErrorEnumCaseV0.name is not a Soroban Symbol.
         self.identifier(60)
@@ -501,7 +505,7 @@ impl<'a> Parser<'a> {
         if depth >= MAX_TYPE_DEPTH {
             return Err((self.at(), "collection type nested too deeply".into()));
         }
-        let n = self.ident()?;
+        let n = self.udt_name()?;
         if !matches!(n.as_str(), "Map" | "Vec" | "Option" | "Tuple") {
             return Ok(n);
         }

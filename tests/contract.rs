@@ -345,7 +345,54 @@ fn published_errors(src: &str) -> Vec<(String, String, u32, String)> {
 }
 
 #[test]
-fn only_error_cases_accept_up_to_sixty_characters() {
+fn long_type_names_reach_constructors_and_xdr_without_widening_symbols() {
+    use soroban_env_host::xdr::Limited;
+    let name = "R".repeat(60);
+    let src = r#"contract C {
+        struct RecordName { value: u32 }
+        union UnionName { Item(RecordName) }
+        enum EnumName: u32 { First = 1 }
+        pub fn make() -> UnionName { return UnionName.Item(RecordName(value: 7)) }
+        pub fn first() -> EnumName { return EnumName.First }
+        pub fn read(x: UnionName) -> u32 { return match x { Item(r) => r.value } }
+        pub fn count(xs: Vec<RecordName>) -> u32 { return len(xs) }
+    }
+    test "construct" { assert read(make()) == 7 }"#
+        .replace("RecordName", &name)
+        .replace("UnionName", &"U".repeat(60))
+        .replace("EnumName", &"E".repeat(60));
+    assert_eq!(soro::run_tests(&src).unwrap(), 1);
+    let wasm = soro::compile(&src).unwrap();
+    let mut names = vec![];
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::CustomSection(s) = payload.unwrap()
+            && s.name() == "contractspecv0"
+        {
+            let mut data = s.data();
+            while !data.is_empty() {
+                match ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap() {
+                    ScSpecEntry::UdtStructV0(t) => names.push(t.name.to_string()),
+                    ScSpecEntry::UdtUnionV0(t) => names.push(t.name.to_string()),
+                    ScSpecEntry::UdtEnumV0(t) => names.push(t.name.to_string()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    names.sort();
+    assert_eq!(names, ["E".repeat(60), name.clone(), "U".repeat(60)]);
+    for invalid in [
+        src.replace(&name, &"R".repeat(61)),
+        src.replace("Item", &name),
+        src.replace("fn make", &format!("fn {name}")),
+        format!("contract C {{ pub fn f() -> Symbol {{ return '{name}' }} }}"),
+    ] {
+        assert!(soro::compile(&invalid).is_err());
+    }
+}
+
+#[test]
+fn error_cases_accept_up_to_sixty_characters() {
     let long = "E".repeat(60);
     let src = r#"contract Pair {
         errors SoroswapPairError {
