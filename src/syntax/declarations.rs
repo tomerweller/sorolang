@@ -144,6 +144,64 @@ impl Parser<'_> {
         Ok(())
     }
 
+    fn proof_rule(&mut self, at: usize) -> Result<ProofRule<Expr>> {
+        let params = self.params(&mut Contract::default(), "rule")?;
+        self.need("{")?;
+        let mut assumptions = vec![];
+        while self.eat("assume") {
+            assumptions.push(self.expr(0)?);
+            self.terminate()?;
+        }
+        let mut calls = vec![];
+        while matches!(self.token(), "let" | "call") {
+            let binding = if self.eat("let") {
+                let name = self.ident()?;
+                self.need("=")?;
+                Some(name)
+            } else {
+                None
+            };
+            self.need("call")?;
+            let method = self.ident()?;
+            self.need("(")?;
+            let mut args = vec![];
+            if !self.eat(")") {
+                loop {
+                    args.push(self.ident()?);
+                    if self.list_end(")")? {
+                        break;
+                    }
+                }
+            }
+            calls.push(RuleCall {
+                binding,
+                method,
+                args,
+            });
+            self.terminate()?;
+        }
+        if calls.is_empty() {
+            return Err((at, "rule requires a public call".into()));
+        }
+        let goal = if self.eat("rejects") {
+            RuleGoal::Reject
+        } else if self.eat("satisfy") {
+            RuleGoal::Satisfy(self.expr(0)?)
+        } else {
+            self.need("assert")?;
+            RuleGoal::Assert(self.expr(0)?)
+        };
+        self.terminate()?;
+        self.need("}")?;
+        Ok(ProofRule {
+            at,
+            params,
+            assumptions,
+            calls,
+            goal,
+        })
+    }
+
     fn specification(&mut self) -> Result<Spec> {
         self.need("{")?;
         let mut spec = Spec::default();
@@ -155,6 +213,13 @@ impl Parser<'_> {
             }
             let at = self.at();
             let name = self.ident()?;
+            if name == "rule" && self.token() != "(" {
+                let id = self.ident()?;
+                if spec.rules.insert(id, self.proof_rule(at)?).is_some() {
+                    return Err((at, "duplicate proof rule".into()));
+                }
+                continue;
+            }
             self.need("(")?;
             let mut params = vec![];
             if !self.eat(")") {
@@ -179,7 +244,7 @@ impl Parser<'_> {
                 return Err((at, "duplicate method specification".into()));
             }
         }
-        if spec.methods.is_empty() && spec.invariants.is_empty() {
+        if spec.methods.is_empty() && spec.invariants.is_empty() && spec.rules.is_empty() {
             return Err((self.at(), "empty spec block".into()));
         }
         Ok(spec)

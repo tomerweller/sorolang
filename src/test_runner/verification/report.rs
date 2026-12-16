@@ -32,6 +32,7 @@ pub(super) fn save(
         } else if line.starts_with("partial") {
             partial.push(method)
         } else if [
+            "rule ",
             "ensures ",
             "invariant ",
             "on_failure ",

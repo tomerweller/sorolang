@@ -8,7 +8,7 @@ use crate::{
     },
     ir::{Typed, integer},
     spec::Term,
-    syntax::{Contract, Storage},
+    syntax::{Contract, ProofRule, RuleGoal, Storage},
 };
 use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
@@ -42,7 +42,7 @@ pub enum RuleKind {
     Method,
     /// Inductive contract invariant preservation rule.
     Invariant,
-    /// Reachability witness (`assert(0)` after a successful call).
+    /// Reachability witness (native satisfy or a deliberate failed assertion).
     Reachability,
 }
 
@@ -523,6 +523,7 @@ fn encode_op(
 }
 
 struct Imports {
+    satisfy_fn: Option<u32>,
     assert_fn: u32,
     assume_fn: u32,
     is_auth_fn: u32,
@@ -586,6 +587,7 @@ struct RuleBuilder<'a> {
     ops: Vec<I<'static>>,
     /// Encoded Soroban `Val` local (i64) for each named contract parameter.
     param_vals: BTreeMap<String, (u32, String)>,
+    call_results: BTreeSet<u32>,
     /// Pre-state cached `old(...)` reads keyed by `(field, keys, default)`.
     old_reads: BTreeMap<OldReadKey, OldReadSlot>,
     /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
@@ -616,6 +618,7 @@ impl<'a> RuleBuilder<'a> {
             locals: vec![],
             ops: vec![],
             param_vals: BTreeMap::new(),
+            call_results: BTreeSet::new(),
             old_reads: BTreeMap::new(),
             old_unchanged: vec![],
             result_local: None,
@@ -1157,7 +1160,8 @@ impl<'a> RuleBuilder<'a> {
             Term::Param(name) => {
                 let (local, ty) = self.param_vals.get(name)?.clone();
                 let sort = val_sort(&ty)?;
-                self.decode_val_local(local, sort, true);
+                // A scenario binding may hold an object returned by a prior call.
+                self.decode_val_local(local, sort, !self.call_results.contains(&local));
                 Some(sort)
             }
             Term::Result => {
@@ -1326,6 +1330,11 @@ impl<'a> RuleBuilder<'a> {
                             self.emit(I::I64Ne);
                         }
                         Some(ValSort::Bool)
+                    }
+                    "*" if ls == ValSort::U32 && rs == ValSort::U32 => {
+                        // Both operands are zero-extended, so even MAX² fits u64.
+                        self.emit(I::I64Mul);
+                        Some(ValSort::U64)
                     }
                     "+" | "-" | "*" if is_int_sort(ls) && is_int_sort(rs) => {
                         let a = self.local(ValType::I64);
@@ -1809,10 +1818,17 @@ pub(crate) fn build_bundle(
         existing.insert((m.clone(), n.clone()), i as u32);
     }
 
-    let mut extra_imports: Vec<(String, String, Vec<ValType>, Vec<ValType>)> = vec![];
+    let mut extra_imports: Vec<HarnessImport> = vec![];
+    let mut incompatible_import = None;
     let mut ensure_import =
         |m: &str, n: &str, params: Vec<ValType>, results: Vec<ValType>| -> u32 {
             if let Some(&idx) = existing.get(&(m.into(), n.into())) {
+                if let Some((_, _, ty)) = parsed.imports.get(idx as usize) {
+                    let (p, r) = &parsed.types[*ty as usize];
+                    if *p != params || *r != results {
+                        incompatible_import = Some(format!("signature mismatch for {m}.{n}"));
+                    }
+                }
                 return idx;
             }
             let idx = orig_import_count + extra_imports.len() as u32;
@@ -1824,6 +1840,8 @@ pub(crate) fn build_bundle(
     let (u64_m, u64_n, _) = crate::abi::import("obj_to_u64");
     let (i64_m, i64_n, _) = crate::abi::import("obj_to_i64");
     let imp = Imports {
+        satisfy_fn: (!guarantees.rules.is_empty())
+            .then(|| ensure_import("env", "CERTORA_satisfy_c", vec![ValType::I32], vec![])),
         assert_fn: ensure_import("env", "CERTORA_assert_c", vec![ValType::I32], vec![]),
         assume_fn: ensure_import("env", "CERTORA_assume_c", vec![ValType::I32], vec![]),
         is_auth_fn: ensure_import(
@@ -1867,6 +1885,9 @@ pub(crate) fn build_bundle(
         i128_lo64_fn: ensure_import("i", "7", vec![ValType::I64], vec![ValType::I64]),
         i128_hi64_fn: ensure_import("i", "8", vec![ValType::I64], vec![ValType::I64]),
     };
+    if let Some(error) = incompatible_import {
+        return Err(error);
+    }
     let shift = extra_imports.len() as u32;
 
     // Map every Soro function name to its shifted WASM function index.
@@ -1890,11 +1911,38 @@ pub(crate) fn build_bundle(
     }
 
     let mut rules = vec![];
-    let mut rule_bodies: Vec<(String, Vec<ValType>, Function)> = vec![];
+    let mut rule_bodies: Vec<HarnessRule> = vec![];
     let mut rule_data: Vec<u8> = vec![];
     let mut rule_symbols: BTreeMap<String, usize> = BTreeMap::new();
     let mut skipped = vec![];
     let mut needs_memory = false;
+
+    // Named scenarios have independent assumptions. Never apply them to an
+    // inferred method rule, a policy or an invariant.
+    for (name, scenario) in &guarantees.rules {
+        for witness in [false, true] {
+            let mut rb = RuleBuilder::new(c, &imp, &mut rule_data, &mut rule_symbols);
+            build_scenario(&mut rb, scenario, &fn_index, witness).ok_or_else(|| {
+                format!("verification incomplete: unsupported expression or ABI in rule {name}")
+            })?;
+            needs_memory |= rb.needs_memory;
+            let (params, body) = rb.finish();
+            let prefix = if witness { "witness" } else { "rule" };
+            let export = format!("__certora_{prefix}_{}", sanitize_id(name));
+            rule_bodies.push((export.clone(), params, body));
+            rules.push(Rule {
+                name: export,
+                kind: if witness {
+                    RuleKind::Reachability
+                } else {
+                    RuleKind::Method
+                },
+                method: "*".into(),
+                claims: vec![scenario.statement(name)],
+                expect_violation: false,
+            });
+        }
+    }
 
     // 1. Policy rules: when predicate fails, guarded function must not return
     // normally, and each distinct violating predicate must itself be satisfiable.
@@ -2153,7 +2201,109 @@ pub(crate) fn build_bundle(
         verify_rule_memory_isolation(&parsed, &rule_data)?;
     }
 
-    // Assemble the final WASM module verbatim from release + added imports + rules.
+    let wasm = assemble(
+        &parsed,
+        &extra_imports,
+        rule_bodies,
+        rule_data,
+        needs_memory,
+    )?;
+    let mut hasher = Sha256::new();
+    hasher.update(release_wasm);
+    let release_sha256 = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    Ok(Bundle {
+        wasm,
+        release_sha256,
+        rules,
+        skipped,
+    })
+}
+
+/// One additional verifier or Soroban function import: module, field,
+/// parameter types and result types. Reused signatures must match exactly.
+pub type HarnessImport = (String, String, Vec<ValType>, Vec<ValType>);
+
+/// An exported Sunbeam rule: name, symbolic parameter types and a complete
+/// WASM function body ending with `End`. Rule exports have no return values.
+pub type HarnessRule = (String, Vec<ValType>, Function);
+
+/// Attach hand-written Sunbeam harnesses to a Soro release module. The callback
+/// receives relocated public entry indices and requested imports in caller order.
+/// Use this for arbitrary WASM control flow, CVT nondeterminism and trace helpers.
+///
+/// This API validates the resulting module and checks structural preservation.
+/// The caller owns harness semantics, memory use, assumptions and witnessing.
+/// It returns raw WASM, never a Soro proof verdict or a specification lock.
+pub fn instrument_sunbeam(
+    release: &[u8],
+    imports: &[HarnessImport],
+    build: impl FnOnce(&BTreeMap<String, u32>, &[u32]) -> Vec<HarnessRule>,
+) -> std::result::Result<Vec<u8>, String> {
+    Validator::new()
+        .validate_all(release)
+        .map_err(|e| e.to_string())?;
+    let parsed = parse_module(release)?;
+    let mut functions = BTreeMap::new();
+    for (i, (module, name, ty)) in parsed.imports.iter().enumerate() {
+        functions.insert(
+            (module, name),
+            (
+                i as u32,
+                &parsed.types[*ty as usize].0,
+                &parsed.types[*ty as usize].1,
+            ),
+        );
+    }
+    let mut added = vec![];
+    let mut ids = vec![];
+    for import @ (module, name, params, results) in imports {
+        let key = (module, name);
+        let next = (parsed.imports.len() + added.len()) as u32;
+        let (id, p, r) = functions.entry(key).or_insert_with(|| {
+            added.push(import.clone());
+            (next, params, results)
+        });
+        if *p != params || *r != results {
+            return Err(format!("signature mismatch for {module}.{name}"));
+        }
+        ids.push(*id);
+    }
+    let entries = parsed
+        .exports
+        .iter()
+        .filter_map(|(name, kind, id)| {
+            if *kind != ExternalKind::Func {
+                return None;
+            }
+            let shifted = if (*id as usize) < parsed.imports.len() {
+                *id
+            } else {
+                *id + added.len() as u32
+            };
+            Some((name.clone(), shifted))
+        })
+        .collect();
+    let rules = build(&entries, &ids);
+    if rules.is_empty() {
+        return Err("expected at least one Sunbeam rule".into());
+    }
+    assemble(&parsed, &added, rules, vec![], true)
+}
+
+fn assemble(
+    parsed: &ParsedModule,
+    extra_imports: &[HarnessImport],
+    rule_bodies: Vec<HarnessRule>,
+    rule_data: Vec<u8>,
+    needs_memory: bool,
+) -> std::result::Result<Vec<u8>, String> {
+    let orig_import_count = parsed.imports.len() as u32;
+    let shift = extra_imports.len() as u32;
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut type_map: BTreeMap<(Vec<ValType>, Vec<ValType>), u32> = BTreeMap::new();
@@ -2178,7 +2328,7 @@ pub(crate) fn build_bundle(
     for (m, n, ty_idx) in &parsed.imports {
         imports.import(m, n, EntityType::Function(*ty_idx));
     }
-    for (m, n, params, results) in &extra_imports {
+    for (m, n, params, results) in extra_imports {
         let ty_idx = intern_type(params.clone(), results.clone());
         imports.import(m, n, EntityType::Function(ty_idx));
     }
@@ -2298,22 +2448,9 @@ pub(crate) fn build_bundle(
     Validator::new()
         .validate_all(&wasm)
         .map_err(|e| format!("generated Certora WASM failed validation: {e}"))?;
-    verify_unmodified_preservation(&parsed, &wasm, orig_import_count, shift)?;
+    verify_unmodified_preservation(parsed, &wasm, orig_import_count, shift)?;
 
-    let mut hasher = Sha256::new();
-    hasher.update(release_wasm);
-    let release_sha256 = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-
-    Ok(Bundle {
-        wasm,
-        release_sha256,
-        rules,
-        skipped,
-    })
+    Ok(wasm)
 }
 
 /// Prove that no data segment or instruction in the release module can overlap
@@ -2579,6 +2716,111 @@ fn sanitize_id(name: &str) -> String {
     name.chars()
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
         .collect()
+}
+
+/// Emit separate assertion and satisfiability exports, as required by Sunbeam.
+/// A failed representation check must never count as a witness.
+fn build_scenario(
+    rb: &mut RuleBuilder<'_>,
+    rule: &ProofRule<Term>,
+    indices: &BTreeMap<String, u32>,
+    witness: bool,
+) -> Option<()> {
+    let raw = rule
+        .params
+        .iter()
+        .map(|(_, ty)| Some(rb.add_param(param_wasm_type(ty)?)))
+        .collect::<Option<Vec<_>>>()?;
+    for ((name, ty), arg) in rule.params.iter().zip(raw) {
+        rb.bind_param(name, ty, arg)?;
+    }
+    if rule.calls[0].method == "init" {
+        // A fresh deployment has empty storage. Only accept layouts for which
+        // the entire key set is enumerable, including the constructor's reads.
+        for st in rb.contract.storage.values() {
+            if !st.indices.is_empty() {
+                return None;
+            }
+            let key = rb.emit_storage_key(st, &[])?;
+            rb.seq(&[
+                I::LocalGet(key),
+                I::I64Const(st.class),
+                I::Call(rb.imp.has_data_fn),
+                I::I64Eqz,
+            ]);
+            rb.assume_i32();
+        }
+    }
+    for t in &rule.assumptions {
+        term_support(rb.contract, t).ok()?;
+        rb.capture_old_reads(t)?;
+        rb.begin_checks();
+        rb.eval_term(t)?;
+        if !witness && rb.checks_dirty {
+            rb.emit(I::LocalGet(rb.checks_ok?));
+            rb.assert_i32();
+        }
+        rb.assume_with_checks_i32();
+    }
+    if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
+        term_support(rb.contract, t).ok()?;
+        rb.capture_old_reads(t)?;
+    }
+    for (idx, call) in rule.calls.iter().enumerate() {
+        let method = if call.method == "init" {
+            "__constructor"
+        } else {
+            &call.method
+        };
+        let args = &call.args;
+        // For rejection, prove the prefix succeeds and reaches the attempted call.
+        if witness && matches!(rule.goal, RuleGoal::Reject) && idx + 1 == rule.calls.len() {
+            break;
+        }
+        for arg in args {
+            rb.emit(I::LocalGet(rb.param_vals.get(arg)?.0));
+        }
+        let output = rb
+            .contract
+            .functions
+            .iter()
+            .find(|f| f.name == method)?
+            .output
+            .clone();
+        let result = rb.local(ValType::I64);
+        rb.seq(&[I::Call(*indices.get(method)?), I::LocalSet(result)]);
+        if let Some(name) = &call.binding {
+            rb.call_results.insert(result);
+            rb.param_vals.insert(name.clone(), (result, output.clone()));
+        }
+        rb.result_local = Some((result, output));
+    }
+    match (&rule.goal, witness) {
+        (RuleGoal::Assert(t), false) => {
+            rb.begin_checks();
+            rb.eval_term(t)?;
+            rb.assert_claim_i32();
+        }
+        (RuleGoal::Satisfy(t), _) => {
+            rb.begin_checks();
+            rb.eval_term(t)?;
+            if witness {
+                rb.assume_with_checks_i32();
+                rb.seq(&[I::I32Const(1), I::Call(rb.imp.satisfy_fn?)]);
+            } else {
+                // Universal definedness check complements existential feasibility.
+                rb.emit(I::Drop);
+                rb.emit(I::I32Const(1));
+                rb.assert_claim_i32();
+            }
+        }
+        (_, true) => rb.seq(&[I::I32Const(1), I::Call(rb.imp.satisfy_fn?)]),
+        (RuleGoal::Reject, false) => {
+            rb.emit(I::I32Const(0));
+            rb.assert_i32();
+        }
+    }
+    Some(())
 }
 
 fn build_policy_rule(
@@ -3440,14 +3682,35 @@ pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String>
 /// explicitly unmodeled claims for a [`Bundle`].
 pub fn assumptions(bundle: &Bundle) -> String {
     let mut out = String::new();
-    let safety = bundle.rules.iter().filter(|r| !r.expect_violation).count();
-    let witnesses = bundle.rules.iter().filter(|r| r.expect_violation).count();
+    let safety = bundle
+        .rules
+        .iter()
+        .filter(|r| r.kind != RuleKind::Reachability)
+        .count();
+    let witnesses = bundle
+        .rules
+        .iter()
+        .filter(|r| r.kind == RuleKind::Reachability)
+        .count();
     writeln!(
         out,
         "engine: Certora Prover 8.22.0 (Sunbeam Soroban WASM backend, -smt_useBV)"
     )
     .unwrap();
     writeln!(out, "release_wasm_sha256: {}", bundle.release_sha256).unwrap();
+    writeln!(
+        out,
+        "instrumented_wasm_sha256: {:x}",
+        Sha256::digest(&bundle.wasm)
+    )
+    .unwrap();
+    for rule in bundle
+        .rules
+        .iter()
+        .filter(|r| r.name.starts_with("__certora_rule_"))
+    {
+        writeln!(out, "scenario: {}", rule.claims.join("; ")).unwrap();
+    }
     writeln!(
         out,
         "preservation: unmodified release imports, exports, data, globals, and function bodies verified"
@@ -3480,7 +3743,8 @@ pub fn assumptions(bundle: &Bundle) -> String {
 }
 
 /// Run Certora Prover on a compiled [`Bundle`] and check that every safety rule
-/// verifies (`SUCCESS`) and every reachability witness is reachable (`FAIL`).
+/// verifies and every reachability witness has its expected polarity (native
+/// satisfy: SUCCESS; deliberate assertion violation: FAIL).
 /// Fails closed if there are zero safety rules or any required claim was skipped.
 pub fn prove_bundle(
     bundle: &Bundle,
@@ -3501,7 +3765,11 @@ pub fn prove_bundle(
         ));
     }
 
-    let safety_count = bundle.rules.iter().filter(|r| !r.expect_violation).count();
+    let safety_count = bundle
+        .rules
+        .iter()
+        .filter(|r| r.kind != RuleKind::Reachability)
+        .count();
     if safety_count == 0 {
         return Err(
             "verification incomplete: zero Certora safety rules generated for this contract".into(),

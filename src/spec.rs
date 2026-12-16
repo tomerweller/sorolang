@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Checked {
     pub fungible: bool,
+    pub rules: BTreeMap<String, ProofRule<Term>>,
     pub invariants: Vec<Term>,
     pub methods: BTreeMap<String, Vec<Term>>,
 }
@@ -367,6 +368,97 @@ pub fn check(c: &Contract) -> Result<Checked> {
         contract: c,
         method: None,
     };
+    for (id, rule) in &spec.rules {
+        let at = rule.at;
+        if rule
+            .params
+            .iter()
+            .any(|(name, _)| name == "result" || c.storage.contains_key(name))
+        {
+            return Err((at, "rule parameters cannot shadow result or storage".into()));
+        }
+        for (_, ty) in &rule.params {
+            if !matches!(
+                ty.as_str(),
+                "Bytes" | "Bytes32" | "String" | "Symbol" | "MuxedAddress"
+            ) {
+                sort(ty, at)?;
+            }
+        }
+        let mut last = None;
+        let mut bindings = rule.params.clone();
+        for RuleCall {
+            method: name,
+            args,
+            binding,
+        } in &rule.calls
+        {
+            let Some(f) = c.functions.iter().find(|f| {
+                f.public
+                    && if name == "init" {
+                        f.name == "__constructor" && last.is_none()
+                    } else {
+                        f.name == *name && name != "__constructor"
+                    }
+            }) else {
+                return Err((at, format!("expected a public method for rule call {name}")));
+            };
+            if f.params.len() != args.len()
+                || args
+                    .iter()
+                    .zip(&f.params)
+                    .any(|(arg, (_, ty))| !bindings.iter().any(|(p, t)| p == arg && t == ty))
+            {
+                return Err((
+                    at,
+                    format!("rule arguments must match {name} parameter types"),
+                ));
+            }
+            if let Some(variable) = binding {
+                if variable == "result"
+                    || c.storage.contains_key(variable)
+                    || bindings.iter().any(|(p, _)| p == variable)
+                {
+                    return Err((at, format!("duplicate or reserved rule binding {variable}")));
+                }
+                sort(&f.output, at)?;
+                bindings.push((variable.clone(), f.output.clone()));
+            }
+            last = Some(f);
+        }
+        let mut scope = last.unwrap().clone();
+        scope.params.clone_from(&rule.params);
+        let ctx = Context {
+            contract: c,
+            method: Some(&scope),
+        };
+        // Pre-state context excludes result, nested old and post-call auth.
+        let assumptions = rule
+            .assumptions
+            .iter()
+            .map(|e| ctx.expect(e, true, Sort::Bool))
+            .collect::<Result<_>>()?;
+        scope.params = bindings;
+        let ctx = Context {
+            contract: c,
+            method: Some(&scope),
+        };
+        let goal = match &rule.goal {
+            RuleGoal::Assert(e) => RuleGoal::Assert(ctx.expect(e, false, Sort::Bool)?),
+            RuleGoal::Satisfy(e) => RuleGoal::Satisfy(ctx.expect(e, false, Sort::Bool)?),
+            RuleGoal::Reject => RuleGoal::Reject,
+        };
+        checked.rules.insert(
+            id.clone(),
+            ProofRule {
+                at,
+                params: rule.params.clone(),
+                assumptions,
+                calls: rule.calls.clone(),
+                goal,
+            },
+        );
+    }
     for clause in &spec.invariants {
         checked
             .invariants

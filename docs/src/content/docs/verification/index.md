@@ -78,11 +78,28 @@ contract Vault {
         add(n) {
             ensures result == old(read_or(total, 0)) + n
         }
+        rule twice(x: u32) {
+            assume x > 0
+            let first = call add(x)
+            call add(x)
+            assert result == first + x && first == old(read_or(total, 0)) + x
+        }
+        rule possible(x: u32) {
+            call add(x)
+            satisfy result == 42
+        }
     }
 }
 ```
 
-`spec` blocks are erased from compiled production WebAssembly and checked both by the local host runner and by Certora Prover.
+The host and Certora both check method postconditions and invariants. Specifications are erased from production WebAssembly.
+
+## Check a sequence of calls
+
+The named rules above run only with Certora. `soro test` and `--quick` do not run symbolic rules.
+
+
+`assert` checks every successful sequence. `satisfy` asks for one example. `assume` applies only within its rule, and contradictory assumptions fail the reachability check. Use `rejects` instead of a final assertion to require that the last call cannot return. These are calls in one symbolic module, with shared storage, under the [host assumptions](/verification/host/).
 
 ## A larger example: pausable tokens
 

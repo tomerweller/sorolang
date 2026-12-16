@@ -1000,3 +1000,168 @@ fn native_verification_rejects_mutations_and_stale_locks() {
     assert!(verify(&broken_spec, &[], false).contains("verification incomplete"));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+const SCENARIO: &str = r#"contract Scenario {
+    instance count: u32 key 'N'
+    pub fn increment(by: u32) -> u32 {
+        let next = read_or(count, 0) + by
+        write count = next
+        return next
+    }
+    spec {
+        rule twice(x: u32) {
+            assume x > 0
+            let first = call increment(x)
+            call increment(x)
+            assert result == first + x && first == old(read_or(count, 0)) + x
+        }
+        rule possible(x: u32) {
+            call increment(x)
+            satisfy result == 42
+        }
+        rule overflow(x: u32) {
+            assume read_or(count, 0) == 4294967295
+            assume x > 0
+            call increment(x)
+            rejects
+        }
+    }
+}
+"#;
+
+#[test]
+fn named_rules_are_typed_erased_and_locked() {
+    let plain = format!("{} }}", SCENARIO.split_once("spec {").unwrap().0);
+    assert_eq!(
+        soro::compile(SCENARIO).unwrap(),
+        soro::compile(&plain).unwrap()
+    );
+    for bad in [
+        SCENARIO.replace("x: u32", "x: i32"),
+        SCENARIO.replace("assume x > 0", "assume result > 0"),
+        SCENARIO.replace("call increment(x)", "call missing(x)"),
+        SCENARIO.replace("rule possible", "rule twice"),
+        SCENARIO.replace("let first", "let x"),
+    ] {
+        assert!(soro::compile(&bad).is_err(), "{bad}");
+    }
+    let lock = |s: &str| {
+        Source::new(s, Path::new("."))
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    assert_ne!(lock(SCENARIO), lock(&SCENARIO.replace("== 42", "== 43")));
+    assert!(lock(SCENARIO).contains("let first = call increment(x)"));
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn named_rules_check_each_goal_and_its_reachability() {
+    let prove =
+        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
+    let report = prove(SCENARIO).unwrap();
+    for name in ["twice", "possible", "overflow"] {
+        assert_eq!(report.results[&format!("__certora_rule_{name}")], "SUCCESS");
+        assert_eq!(
+            report.results[&format!("__certora_witness_{name}")],
+            "SUCCESS"
+        );
+        assert!(
+            report
+                .checked_claims
+                .iter()
+                .any(|(_, s)| s.starts_with(&format!("rule {name}(")))
+        );
+    }
+    let broken = SCENARIO
+        .replace("first + x", "first")
+        .replace("== 42", "< 0")
+        .replace("4294967295", "1");
+    let err = prove(&broken).unwrap_err();
+    for name in ["rule_twice", "witness_possible", "rule_overflow"] {
+        assert!(err.contains(&format!("__certora_{name} ")), "{err}");
+    }
+    let err = prove(&SCENARIO.replace("x > 0", "x < 0")).unwrap_err();
+    assert!(
+        err.contains("__certora_witness_twice") && err.contains("__certora_witness_overflow"),
+        "{err}"
+    );
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn deployment_rules_and_raw_sunbeam_harnesses() {
+    let src = r#"contract Deploy {
+    instance n: u32 key 'N'
+    init(x: u32) { write n = x }
+    pub fn get() -> u32 { return read_or(n, 0) }
+    spec {
+        rule created(x: u32) {
+            call init(x)
+            call get()
+            assert result == x && result * result >= 0
+        }
+    }
+}
+"#;
+    prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default()).unwrap();
+    let release = soro::compile("contract Raw { pub fn id(x: u32) -> u32 { return x } }").unwrap();
+    let imports = [
+        (
+            "env".into(),
+            "CERTORA_nondet_u32_c".into(),
+            vec![],
+            vec![ValType::I32],
+        ),
+        (
+            "env".into(),
+            "CERTORA_assert_c".into(),
+            vec![ValType::I32],
+            vec![],
+        ),
+    ];
+    for (op, ok) in [(I::I64Eq, true), (I::I64Ne, false)] {
+        let wasm = soro::certora::instrument_sunbeam(&release, &imports, |entries, ids| {
+            let mut body = Function::new([(1, ValType::I64)]);
+            for i in [
+                I::Call(ids[0]),
+                I::I64ExtendI32U,
+                I::I64Const(32),
+                I::I64Shl,
+                I::I64Const(4),
+                I::I64Or,
+                I::LocalTee(0),
+                I::Call(entries["id"]),
+                I::LocalGet(0),
+                op,
+                I::Call(ids[1]),
+                I::End,
+            ] {
+                body.instruction(&i);
+            }
+            vec![("raw_identity".into(), vec![], body)]
+        })
+        .unwrap();
+        let result = prove_bundle(
+            &Bundle {
+                wasm,
+                release_sha256: "test harness".into(),
+                skipped: vec![],
+                rules: vec![Rule {
+                    name: "raw_identity".into(),
+                    kind: RuleKind::Method,
+                    method: "id".into(),
+                    claims: vec![],
+                    expect_violation: false,
+                }],
+            },
+            &ProveOptions::default(),
+        );
+        if ok {
+            result.unwrap();
+        } else {
+            assert!(result.unwrap_err().contains("expected SUCCESS, got FAIL"));
+        }
+    }
+}
