@@ -12,15 +12,15 @@ Use native WASM locals internally when appropriate. Validate and encode Soroban 
 
 ### Verification-ready architecture ([#1](https://github.com/tomerweller/sorolang/issues/1))
 
-Both WASM and Lean 4 backends consume structured, typed contract IR **before** stack lowering or optimization. Ordinary builds do not require Lean. Developers write specifications in companion Lean modules. `soro emit-lean` generates standalone or shared-host models; `soro lean-assumptions` identifies dependencies. See [semantic rules and proof boundaries](spec/verification.md) and [current evidence](spec/lean-manifest.md).
+Guarantees are extracted from structured, typed contract IR **before** stack lowering or optimization, then proven on the unmodified release WASM with Certora Prover. Ordinary builds do not require the prover. Developers write specifications in native `spec` blocks. `soro verify` proves them and compares the result with the `.spec.lock` baseline; `soro emit-certora` writes the rule bundle and its assumptions. Soro first prototyped a Lean 4 model backend and replaced it with Certora. See [semantic rules, proof boundaries and the retired Lean proofs](spec/verification.md).
 
 | When | Required evidence |
 |---|---|
 | M1–M3 retrofit | Reject recursive call cycles, preserve expression types and source sites, test evaluation order, expose transitive per-function footprints via `soro analyze`. |
 | M4–M5 | Keep checked operators, conditional branches, ledger reads/writes/deletes, TTL, both authorization forms, checks, events and both call forms distinct. Test first failure, rollback and successful calls with bad receipts. |
 | M6–M7 | Report token write sets. Reject private state access from parents/siblings, indirect policy bypasses and storage-key collisions. Test negative compositions. |
-| After M6, alongside M7–M8 | Prototype `soro emit-lean` for Tallies, Swap and Harbor with an executable `SoroHost` model. Compare shared vectors against the official host. Report unsupported nodes and assumptions; never silently approximate a proof. Track independently of WASM conformance. |
-| After M8 | Regenerate all example models, elaborate them with pinned Lean and check versioned companion proofs. Extend parity cases and typed host interpretations alongside new IR features. Validate lowering independently. |
+| After M6, alongside M7–M8 | Prototype a proof backend for Tallies, Swap and Harbor. Report unsupported nodes and assumptions; never silently approximate a proof. Track independently of WASM conformance. |
+| After M8 | Prove every locked example with the pinned Certora Prover on its release WASM and compare coverage-annotated `.spec.lock` baselines. Extend rule coverage alongside new IR features, and list unmodeled claims instead of counting them as proven. |
 
 ## Vertical milestones
 
@@ -34,7 +34,7 @@ Both WASM and Lean 4 backends consume structured, typed contract IR **before** s
 | M5 | Cross-contract calls | Checked i128, token transfers, swaps, rollback and distinct recoverable failure paths |
 | M6 | Fungible token | Complete SEP-41 contract, Rust client interoperability |
 | M7 | Reuse | Encapsulated modules, named groups, exhaustive policies and standard library |
-| M8 | Conformance | Pinned example suite, differential testing, effect and benchmark reports; publish separate Lean prototype parity status |
+| M8 | Conformance | Pinned example suite, differential testing, effect and benchmark reports; publish separate proof coverage status |
 
 Merge changes through pull requests after CI passes. Record test commands and evidence for each gate. A passing local host test is not evidence of testnet deployment.
 
@@ -46,8 +46,8 @@ The M0–M8 vertical prototypes have working demonstrations. Release gates below
 |---|---|
 | M0–M3 | [ABI tests](tests/contract.rs), [language tests](tests/language.rs), [source counter](examples/counter/counter.soro). Protocol 30 testnet `CDKEZUFYWFHNPROBLRNBSWKE5HR3Q3AFBYOSDBXXHXVZ4WUSKIUU2FXN`, SHA-256 `2ff7e0510072ea48f8e839071bf38b9f1a5c0b2c718f4ee8106bb42d49b85360`; [deployment](https://stellar.expert/explorer/testnet/tx/5b294069b3ee22682767acccbc056bcf8257819bce154369d7c66c3484f7fa4a), [first call](https://stellar.expert/explorer/testnet/tx/d752424dfe08b572ac9f1b75299c83f8624564a9f491ba79dc5723c0a58fb025), [second call](https://stellar.expert/explorer/testnet/tx/13ea2fad60769e8c095f6b9597ec29817b80034c66f9bb244aaf332d1d7dd7f4). |
 | M4–M5 | [Records](examples/records/records.soro), [signed arithmetic, rollback and void receipts](tests/calls.rs), [IR](src/ir.rs). `soro analyze examples/records/records.soro` distinguishes reads, writes, deletes and TTL. |
-| M6–M7 | [SEP-41 client](tests/token.rs), [policies and negative compositions](tests/modules.rs), [Lean comparisons](tests/lean.rs). `approve` in Harbor writes grants only; the guard applies on local and exported mutation paths. |
-| M8 | [16 differential traces against 19 reference modules](conformance/README.md), [paired size, CPU, memory, footprint and source reports](conformance/RESULTS.md). Run `cargo test --locked` for local tests, `python conformance/build.py` then `python conformance/report.py` for paired runs. The [Lean checks](lean/README.md) run separately under Lean 4.36.0. |
+| M6–M7 | [SEP-41 client](tests/token.rs), [policies and negative compositions](tests/modules.rs), [Certora policy rules](tests/certora.rs). `approve` in Harbor writes grants only; the guard applies on local and exported mutation paths. |
+| M8 | [16 differential traces against 19 reference modules](conformance/README.md), [paired size, CPU, memory, footprint and source reports](conformance/RESULTS.md). Run `cargo test --locked` for local tests, `python conformance/build.py` then `python conformance/report.py` for paired runs. The [Certora proofs](spec/verification.md) run separately under Certora Prover 8.22.0. |
 
 Outstanding beyond these demonstrations: full nested ABI validation, [recoverable calls](docs/src/content/docs/language/calls.md) for results beyond void, integers, addresses and Booleans, more general module and generic support, the [pending OpenZeppelin confidential verifier](conformance/oz-tests.txt), production tooling, assurance and developer studies. Live testnet evidence is for the M0 constant and source counter only. The measured scenarios are not a statement of equivalence for arbitrary inputs.
 
