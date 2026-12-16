@@ -223,6 +223,8 @@ struct Test<'a> {
     paired_deployment: Option<&'a str>,
     #[cfg(test)]
     paired_upgrade: Option<(&'a str, &'a [u8])>,
+    #[cfg(test)]
+    paired_probe: bool,
     discarded: bool,
     expectation_failed: bool,
     calls: Vec<meter::Call>,
@@ -269,6 +271,8 @@ impl<'a> Test<'a> {
             paired_deployment: None,
             #[cfg(test)]
             paired_upgrade: None,
+            #[cfg(test)]
+            paired_probe: false,
             discarded: false,
             expectation_failed: false,
             calls: vec![],
@@ -434,8 +438,20 @@ impl<'a> Test<'a> {
         }
         // Paired SDK benchmarks measure the selected target only. Verification
         // tracks every explicit call and filters by the installed code hash.
-        let before = if !self.paired_meter || id == &self.current {
-            Some(meter::snapshot(&self.h, id, self.root_hash.as_ref())?)
+        let observed = id;
+        #[cfg(test)]
+        let observed = if self.paired_probe && name == "protected" && id != &self.current {
+            &self.current
+        } else {
+            observed
+        };
+        let observed = observed.clone();
+        let before = if !self.paired_meter || observed == self.current {
+            Some(meter::snapshot(
+                &self.h,
+                &observed,
+                self.root_hash.as_ref(),
+            )?)
         } else {
             None
         };
@@ -487,7 +503,7 @@ impl<'a> Test<'a> {
             } else {
                 self.resources.as_ref().ok_or("missing meter")?.instructions
             };
-            let after = meter::snapshot(h, id, self.root_hash.as_ref())?;
+            let after = meter::snapshot(h, &observed, self.root_hash.as_ref())?;
             let initial = if name == "__constructor" {
                 self.root_hash.as_ref()
             } else {
@@ -501,6 +517,12 @@ impl<'a> Test<'a> {
                 return Err(format!("{name}: failed invocation changed storage"));
             }
             self.calls.push(meter::Call {
+                #[cfg(test)]
+                callback: if &observed != id {
+                    Some(meter::callback_resources(h, &observed, id, args)?)
+                } else {
+                    None
+                },
                 #[cfg(test)]
                 resources: self.resources.clone(),
                 id: id.clone(),

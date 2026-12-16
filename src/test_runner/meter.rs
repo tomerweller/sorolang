@@ -2,9 +2,13 @@
 //! test setup. Fixture profiles have no corresponding upstream artifact.
 use super::*;
 #[cfg(test)]
+mod callback;
+#[cfg(test)]
 mod roles;
 #[cfg(test)]
 mod upgrades;
+#[cfg(test)]
+pub(super) use callback::callback_resources;
 
 pub(super) type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
 pub(super) type Code = BTreeMap<Option<Hash>, Option<u32>>;
@@ -16,6 +20,8 @@ pub(super) struct Snapshot {
 }
 
 pub(super) struct Call {
+    #[cfg(test)]
+    pub callback: Option<soroban_env_host::InvocationResources>,
     #[cfg(test)]
     pub resources: Option<soroban_env_host::InvocationResources>,
     pub id: ContractId,
@@ -756,6 +762,32 @@ fn compare_trace(
             }
             continue;
         }
+        if x.callback.is_some() || y.callback.is_some() {
+            let (Some(left), Some(right)) = (&x.callback, &y.callback) else {
+                panic!("asymmetric callback trace");
+            };
+            let a = costs(left);
+            let b = costs(right);
+            let row = format!(
+                "{case} {name} #{i} __check_auth {} {} {a:?} {b:?}",
+                a[0], b[0]
+            );
+            if a.iter().zip(b).any(|(&v, limit)| v > limit) {
+                regressions.push(row.clone());
+            }
+            rows.push((false, row));
+            let a = costs(x.resources.as_ref().unwrap());
+            let b = costs(y.resources.as_ref().unwrap());
+            let envelope = format!(
+                "PROBE {case} {name} #{i} protected {} {} {a:?} {b:?}",
+                a[0], b[0]
+            );
+            if a.iter().zip(b).any(|(&v, limit)| v > limit) {
+                regressions.push(envelope.clone());
+            }
+            println!("{envelope}");
+            continue;
+        }
         let mut row = format!("{case} {name} #{i} {} {} {}", x.name, x.cpu, y.cpu);
         let higher = if strict {
             let a = costs(x.resources.as_ref().unwrap());
@@ -903,8 +935,13 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
                         Some(p) => (roles::VOTES, &p.soro, &p.sdk),
                         None => (case.as_str(), soro, rust),
                     };
-                    let run =
-                        |wasm: &[u8]| measure(wasm, root, *protocol, case, &soro.schema, checks);
+                    let run = |wasm: &[u8]| {
+                        if strict && case == "modular_account" {
+                            callback::measure_account(wasm, root, *protocol, &soro.schema, checks)
+                        } else {
+                            measure(wasm, root, *protocol, case, &soro.schema, checks)
+                        }
+                    };
                     let (a, b) = if let Some(upgrade) = upgrade {
                         upgrade
                             .run(case, root, checks, soro, rust)

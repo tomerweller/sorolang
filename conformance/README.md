@@ -99,6 +99,14 @@ implementation and the actual destination on each host before pairing the
 upgrade argument, matching authorization and code-expiry key. All other
 bytes and live-until ledgers must compare exactly.
 
+For `modular_account`, strict `PROBE` lines measure the entire call to the
+shared `Probe.protected` fixture, including delegated authorization.
+`PAIRED __check_auth` rows measure the selected account callback inside it.
+Both costs are gated independently; they overlap and must not be added.
+The host's detailed invocation tree must show exactly one direct callback
+at the account address. The approving delegate's `contexts` getter is an
+assertion helper, not an account operation.
+
 For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
 for any inventory. It compiles Soro for the reference artifact's
 `contractenvmetav0` protocol (recording a gap if compilation at that protocol
