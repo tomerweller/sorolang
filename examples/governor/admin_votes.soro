@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-contract AdminVotes {
+contract AdminVotes sdk_linker {
     use "governor/admin"
     pub fn clawback(from: Address, amount: i128) {
-        check amount >= 0i128 else NegativeAmount
+        check amount >= 0i128 else NegativeAmountError
         let a = admin()
         auth a
         bump()

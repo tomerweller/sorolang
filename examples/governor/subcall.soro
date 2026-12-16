@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Execution fixture for the Governor authorization tests.
-contract Subcall {
+contract Subcall sdk_linker {
     use "stellar/token"
     interface Child { fn subcall(amount: i128); fn no_auth_sc(amount: i128) }
     instance started: bool key 'init'
     instance asset: Address key 'token'
     instance parent: Address key 'gov'
-    error AlreadyInitialized = 256
+    errors ContractError { Error = 256 }
     pub fn initialize(token: Address, governor: Address) {
-        check !present(started) else AlreadyInitialized
+        check !present(started) else Error
         write asset = token
         write parent = governor
         write started = true

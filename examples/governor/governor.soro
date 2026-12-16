@@ -1,23 +1,90 @@
 // SPDX-License-Identifier: MIT
-contract Governor {
+contract Governor sdk_linker {
     interface Voting {
         fn get_votes(account: Address) -> i128
         fn set_vote_sequence(sequence: u32)
         fn get_past_votes(user: Address, sequence: u32) -> i128
         fn get_past_total_supply(sequence: u32) -> i128
     }
+    /// The governor settings for managing proposals
     struct GovernorSettings {
-        proposal_threshold: i128, vote_delay: u32, vote_period: u32, timelock: u32,
-        grace_period: u32, quorum: u32, counting_type: u32, vote_threshold: u32
+        /// The votes required to create a proposal.
+        proposal_threshold: i128,
+        /// The delay (in ledgers) from the proposal creation to when the voting period begins. The voting
+        /// period start time will be the checkpoint used to account for all votes for the proposal.
+        vote_delay: u32,
+        /// The time (in ledgers) the proposal will be open to vote against.
+        vote_period: u32,
+        /// The time (in ledgers) the proposal will have to wait between vote period closing and execution.
+        timelock: u32,
+        /// The time (in ledgers) the proposal has to be executed before it expires. This starts after the timelock.
+        grace_period: u32,
+        /// The percentage of votes (expressed in BPS) needed of the total available votes to consider a vote successful.
+        quorum: u32,
+        /// Determine which votes to count against the quorum out of for, against, and abstain. The value is encoded
+        /// such that only the last 3 bits are considered, and follows the structure `MSB...{against}{for}{abstain}`,
+        /// such that any value != 0 means that type of vote is counted in the quorum. For example, consider
+        /// 5 == `0x0...0101`, this means that votes "against" and "abstain" are included in the quorum, but votes
+        /// "for" are not.
+        counting_type: u32,
+        /// The percentage of votes "yes" (expressed in BPS) needed to consider a vote successful.
+        vote_threshold: u32
     }
+    /// Object for storing call data
     struct Calldata { contract_id: Address, function: Symbol, args: Vec<Val>, auths: Vec<Calldata> }
+    /// The action to be taken by a proposal.
+    ///
+    /// ### Calldata
+    /// The proposal will execute the calldata from the governor contract on execute.
+    ///
+    /// ### Upgrade
+    /// The proposal will upgrade the governor contract to the new WASM hash on execute.
+    ///
+    /// ### Settings
+    /// The proposal will update the governor settings on execute.
+    ///
+    /// ### Council
+    /// The proposal will update the council address on execute.
+    ///
+    /// ### Snapshot
+    /// There is no action to be taken by the proposal.
     union ProposalAction { Calldata(Calldata), Upgrade(Bytes32), Settings(GovernorSettings), Council(Address), Snapshot }
-    enum ProposalStatus: u32 { Open = 0, Successful = 1, Defeated = 2, Expired = 3, Executed = 4, Canceled = 5 }
+    enum ProposalStatus: u32 {
+        /// The proposal exists and voting has not been closed
+        Open = 0,
+        /// The proposal was voted for. If the proposal is executable, the timelock begins once this state is reached.
+        Successful = 1,
+        /// The proposal was voted against
+        Defeated = 2,
+        /// The proposal did not reach quorum before the voting period ended, or was stalled out during the grace period.
+        Expired = 3,
+        /// The proposal has been executed
+        Executed = 4,
+        /// The proposal has been canceled
+        Canceled = 5
+    }
+    /// The configuration for a proposal. Set by the proposal creator.
     struct ProposalConfig { title: String, description: String, action: ProposalAction }
-    struct ProposalData { creator: Address, vote_start: u32, vote_end: u32, eta: u32, status: ProposalStatus, executable: bool }
+    /// The data for a proposal
+    struct ProposalData {
+        /// The address of the account creating the proposal
+        creator: Address,
+        /// The ledger sequence when the voting period begins
+        vote_start: u32,
+        /// The ledger sequence when the voting period ends
+        vote_end: u32,
+        /// The ledger sequence when the proposal will be executed, or zero if no execution has been scheduled
+        eta: u32,
+        /// The status of the proposal
+        status: ProposalStatus,
+        /// Whether the proposal is executable
+        executable: bool
+    }
+    /// The proposal object
     struct Proposal { id: u32, config: ProposalConfig, data: ProposalData }
     struct VoteCount { against: i128, _for: i128, abstain: i128 }
     struct VoterStatusKey { proposal_id: u32, voter: Address }
+    pub union GovernorDataKey { Config(u32), Data(u32), VoterSup(VoterStatusKey), Votes(u32), Open(Address) }
     instance started: bool key 'IsInit'
     instance token: Address key 'Votes'
     instance rules: GovernorSettings key 'Settings'
@@ -28,32 +95,27 @@ contract Governor {
     temporary supports[VoterStatusKey]: u32 key 'VoterSup'
     temporary tallies[u32]: VoteCount key 'Votes'
     temporary open_by[Address]: bool key 'Open'
-    error AlreadyInitialized = 3
-    error Unauthorized = 4
-    error InvalidSettings = 200
-    error Missing = 201
-    error Closed = 202
-    error InvalidSupport = 203
-    error NotFinished = 204
-    error NotExecutable = 205
-    error Timelocked = 206
-    error AlreadyStarted = 207
-    error InsufficientVotes = 208
-    error AlreadyVoted = 209
-    error InvalidType = 210
-    error AlreadyOpen = 211
-    error OutsidePeriod = 212
-    error InvalidAction = 213
+    /// The error codes for the contract.
+    errors GovernorError {
+        InternalError = 1, AlreadyInitializedError = 3, UnauthorizedError = 4,
+        NegativeAmountError = 8, AllowanceError = 9, BalanceError = 10, OverflowError = 12,
+        InvalidSettingsError = 200, NonExistentProposalError = 201, ProposalClosedError = 202,
+        InvalidProposalSupportError = 203, VotePeriodNotFinishedError = 204,
+        ProposalNotExecutableError = 205, TimelockNotMetError = 206,
+        ProposalVotePeriodStartedError = 207, InsufficientVotingUnitsError = 208,
+        AlreadyVotedError = 209, InvalidProposalType = 210, ProposalAlreadyOpenError = 211,
+        OutsideOfVotePeriodError = 212, InvalidProposalActionError = 213
+    }
     fn bump() { extend instance(threshold: 725760,to: 777600) }
     view fn validate(s: GovernorSettings) {
-        check s.vote_period >= 720 && s.vote_period <= 120960 else InvalidSettings
-        check s.grace_period >= 17280 && s.grace_period <= 120960 else InvalidSettings
-        check s.vote_delay+s.vote_period+s.timelock+s.grace_period*2 <= 535680 else InvalidSettings
-        check s.counting_type <= 7 && s.proposal_threshold >= 1i128 else InvalidSettings
-        check s.quorum >= 10 && s.quorum <= 9900 && s.vote_threshold >= 10 && s.vote_threshold <= 9900 else InvalidSettings
+        check s.vote_period >= 720 && s.vote_period <= 120960 else InvalidSettingsError
+        check s.grace_period >= 17280 && s.grace_period <= 120960 else InvalidSettingsError
+        check s.vote_delay+s.vote_period+s.timelock+s.grace_period*2 <= 535680 else InvalidSettingsError
+        check s.counting_type <= 7 && s.proposal_threshold >= 1i128 else InvalidSettingsError
+        check s.quorum >= 10 && s.quorum <= 9900 && s.vote_threshold >= 10 && s.vote_threshold <= 9900 else InvalidSettingsError
     }
     pub fn initialize(votes: Address, council: Address, settings: GovernorSettings) {
-        check !present(started) else AlreadyInitialized
+        check !present(started) else AlreadyInitializedError
         validate(settings)
         write rules = settings
         write guardian = council
@@ -67,17 +129,17 @@ contract Governor {
     view fn kind(action: ProposalAction) -> u32 {
         return match action { Calldata(..) => 0, Upgrade(..) => 1, Settings(..) => 2, Council(..) => 3, Snapshot => 4 }
     }
-    view fn external(c: Calldata) { check c.contract_id != self else InvalidAction }
+    view fn external(c: Calldata) { check c.contract_id != self else InvalidProposalActionError }
     view fn valid_action(action: ProposalAction) {
         _ = match action { Calldata(c) => external(c), Settings(s) => validate(s), Upgrade(..) => noop(), Council(..) => noop(), Snapshot => noop() }
     }
     pub fn propose(creator: Address, title: String, description: String, action: ProposalAction) -> u32 {
         auth creator
         bump()
-        check !present(open_by[creator]) else AlreadyOpen
-        check kind(action) != 1 || creator == council() else Unauthorized
+        check !present(open_by[creator]) else ProposalAlreadyOpenError
+        check kind(action) != 1 || creator == council() else UnauthorizedError
         let s = settings()
-        check call Voting(vote_token()).get_votes(creator) >= s.proposal_threshold else InsufficientVotes
+        check call Voting(vote_token()).get_votes(creator) >= s.proposal_threshold else InsufficientVotingUnitsError
         valid_action(action)
         let id = read_or(counter,0)
         let executable = kind(action) != 4
@@ -99,7 +161,7 @@ contract Governor {
     }
     pub view fn get_proposal(proposal_id: u32) -> Option<Proposal> {
         return if present(configs[proposal_id]) && present(proposals[proposal_id]) {
-            some(Proposal(id: proposal_id,config: require configs[proposal_id] else Missing,data: require proposals[proposal_id] else Missing))
+            some(Proposal(id: proposal_id,config: require configs[proposal_id] else NonExistentProposalError,data: require proposals[proposal_id] else NonExistentProposalError))
         } else { none::<Proposal>() }
     }
     pub view fn get_vote(voter: Address, proposal_id: u32) -> Option<u32> {
@@ -112,15 +174,15 @@ contract Governor {
     pub fn vote(voter: Address, proposal_id: u32, support: u32) {
         auth voter
         bump()
-        let p = require proposals[proposal_id] else Missing
-        check p.status == ProposalStatus.Open else Closed
-        check ledger_sequence >= p.vote_start && ledger_sequence <= p.vote_end else OutsidePeriod
+        let p = require proposals[proposal_id] else NonExistentProposalError
+        check p.status == ProposalStatus.Open else ProposalClosedError
+        check ledger_sequence >= p.vote_start && ledger_sequence <= p.vote_end else OutsideOfVotePeriodError
         let key = VoterStatusKey(proposal_id: proposal_id,voter: voter)
-        check !present(supports[key]) else AlreadyVoted
+        check !present(supports[key]) else AlreadyVotedError
         let n = call Voting(vote_token()).get_past_votes(voter,p.vote_start)
-        check n > 0i128 else InsufficientVotes
-        check support <= 2 else InvalidSupport
-        let v = require tallies[proposal_id] else Missing
+        check n > 0i128 else InsufficientVotingUnitsError
+        check support <= 2 else InvalidProposalSupportError
+        let v = require tallies[proposal_id] else NonExistentProposalError
         write supports[key] = support
         extend supports[key](threshold: 725760,to: 777600)
         write tallies[proposal_id] = if support == 0 { VoteCount(against: v.against+n, ..v) } else {
@@ -131,12 +193,12 @@ contract Governor {
     pub fn cancel(from: Address, proposal_id: u32) {
         bump()
         auth from
-        let p = require proposals[proposal_id] else Missing
+        let p = require proposals[proposal_id] else NonExistentProposalError
         if from != p.creator {
-            check from == council() && kind((require configs[proposal_id] else Missing).action) != 3 else Unauthorized
+            check from == council() && kind((require configs[proposal_id] else NonExistentProposalError).action) != 3 else UnauthorizedError
         }
-        check p.status == ProposalStatus.Open else Closed
-        check p.vote_start > ledger_sequence else AlreadyStarted
+        check p.status == ProposalStatus.Open else ProposalClosedError
+        check p.vote_start > ledger_sequence else ProposalVotePeriodStartedError
         write proposals[proposal_id] = ProposalData(status: ProposalStatus.Canceled, ..p)
         delete open_by[p.creator]
         emit(topics: ['proposal_canceled',proposal_id],data: unit)
@@ -156,11 +218,11 @@ contract Governor {
     }
     pub fn close(proposal_id: u32) {
         bump()
-        let p = require proposals[proposal_id] else Missing
-        check p.status == ProposalStatus.Open else Closed
-        check ledger_sequence > p.vote_end else NotFinished
+        let p = require proposals[proposal_id] else NonExistentProposalError
+        check p.status == ProposalStatus.Open else ProposalClosedError
+        check ledger_sequence > p.vote_end else VotePeriodNotFinishedError
         let s = settings()
-        let v = require tallies[proposal_id] else Missing
+        let v = require tallies[proposal_id] else NonExistentProposalError
         let expired = ledger_sequence > p.vote_end+s.grace_period
         if expired { emit(topics: ['proposal_expired',proposal_id],data: unit) }
         let ok = !expired && passed(s,v,p.vote_start)
@@ -175,7 +237,7 @@ contract Governor {
     struct Context { contract: Address, fn_name: Symbol, args: Vec<Val> }
     struct Invocation { context: Context, sub_invocations: Vec<Val> }
     struct Frame { node: Calldata, children: Vec<Val> }
-    struct Walk { current: Frame, parents: Vec<Frame> }
+    local struct Walk { current: Frame, parents: Vec<Frame> }
     view fn descend(w: Walk, i: u32) -> Walk {
         let child = get(w.current.node.auths,i)
         return Walk(current: Frame(node: child,children: values()),parents: push(w.parents,w.current))
@@ -199,7 +261,7 @@ contract Governor {
     fn dispatch(c: Calldata) {
         let start = Walk(current: Frame(node: c,children: values()),parents: empty_vec::<Frame>())
         let w = repeat_while(len(to_xdr(c.auths))/40,start,walking,walk)
-        check len(w.parents) == 0 && len(w.current.children) == len(c.auths) else InvalidAction
+        check len(w.parents) == 0 && len(w.current.children) == len(c.auths) else InvalidProposalActionError
         authorize_calls(w.current.children)
         _ = invoke(c.contract_id,c.function,c.args)
     }
@@ -208,18 +270,18 @@ contract Governor {
     fn upgrade(hash: Bytes32) { host::upgrade(hash) }
     view fn noop() {}
     fn apply(action: ProposalAction) {
-        check kind(action) != 4 else InvalidType
+        check kind(action) != 4 else InvalidProposalType
         _ = match action { Calldata(c) => dispatch(c), Upgrade(h) => upgrade(h), Settings(s) => set_rules(s), Council(a) => set_council(a), Snapshot => noop() }
     }
     pub fn execute(proposal_id: u32) {
         bump()
-        let p = require proposals[proposal_id] else Missing
-        check p.status == ProposalStatus.Successful && p.executable && p.eta != 0 else NotExecutable
-        check ledger_sequence >= p.eta else Timelocked
+        let p = require proposals[proposal_id] else NonExistentProposalError
+        check p.status == ProposalStatus.Successful && p.executable && p.eta != 0 else ProposalNotExecutableError
+        check ledger_sequence >= p.eta else TimelockNotMetError
         let expired = ledger_sequence > p.eta+settings().grace_period
         if expired { emit(topics: ['proposal_expired',proposal_id],data: unit) }
         else {
-            apply((require configs[proposal_id] else Missing).action)
+            apply((require configs[proposal_id] else NonExistentProposalError).action)
             emit(topics: ['proposal_executed',proposal_id],data: unit)
         }
         write proposals[proposal_id] = ProposalData(status: if expired { ProposalStatus.Expired } else { ProposalStatus.Executed }, ..p)

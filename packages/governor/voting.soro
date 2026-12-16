@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: MIT
 use "./checkpoints"
-error AlreadyInitialized = 3
-error NegativeAmount = 8
-error AllowanceError = 9
-error BalanceError = 10
-error Overflow = 12
-error InsufficientVotes = 100
-error InvalidDelegatee = 101
-error InvalidCheckpoint = 102
-error SequenceNotClosed = 103
-error InvalidEmissionConfig = 104
-struct TokenMetadata { decimal: u32, name: String, symbol: String }
+/// The error codes for the contract.
+errors TokenVotesError {
+    InternalError = 1, AlreadyInitializedError = 3, UnauthorizedError = 4,
+    NegativeAmountError = 8, AllowanceError = 9, BalanceError = 10, OverflowError = 12,
+    InsufficientVotesError = 100, InvalidDelegateeError = 101, InvalidCheckpointError = 102,
+    SequenceNotClosedError = 103, InvalidEmissionConfigError = 104
+}
+pub struct TokenMetadata { decimal: u32, name: String, symbol: String }
+pub struct AllowanceDataKey { from: Address, spender: Address }
+pub struct AllowanceValue { amount: i128, expiration_ledger: u32 }
+pub union DataKey { Allowance(AllowanceDataKey), Balance(Address), Votes(Address), VotesCheck(Address), Delegate(Address) }
 instance initialized: bool key 'IsInit'
 instance gov: Address key 'GOV'
 instance metadata: TokenMetadata key 'METADATA'
@@ -55,7 +55,7 @@ fn adjust(account: Address, delta: i128) {
     let old = vote_word(account)
     let before = units(old)
     let after = before+delta
-    check after >= 0i128 else InsufficientVotes
+    check after >= 0i128 else InsufficientVotesError
     write power[account] = pack(after)
     extend power[account](threshold: 1900800,to: 2073600)
     if present(sequences) {
@@ -77,7 +77,7 @@ fn move_votes(from: Address, to: Address, amount: i128) {
 pub fn delegate(account: Address, delegatee: Address) {
     auth account
     let old = get_delegate(account)
-    check old != delegatee else InvalidDelegatee
+    check old != delegatee else InvalidDelegateeError
     write delegates[account] = delegatee
     extend delegates[account](threshold: 1900800,to: 2073600)
     move_votes(old,delegatee,balance(account))
@@ -94,7 +94,7 @@ fn change(user: Address, delta: i128) {
         let old = supply_word()
         let n = units(old)
         accrue(user,b,n)
-        check delta <= 170141183460469231731687303715884105727i128-n else Overflow
+        check delta <= 170141183460469231731687303715884105727i128-n else OverflowError
         write supply = pack(n+delta)
         extend supply(threshold: 1900800,to: 2073600)
         if present(sequences) {
