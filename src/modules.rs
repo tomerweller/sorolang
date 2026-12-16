@@ -3,42 +3,68 @@
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap, BTreeSet};
 
-fn rename(e: &mut Expr, names: &BTreeMap<String, String>, at: usize) {
+#[derive(Default)]
+struct Names {
+    values: BTreeMap<String, String>,
+    functions: BTreeMap<String, (String, usize)>,
+}
+
+fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
     e.at = at;
     // Case labels and payload binders are not references to storage or constants.
     if e.op == "match:" {
-        rename(&mut e.args[0], names, at);
+        rename(&mut e.args[0], names, at, imported);
         for arm in &mut e.args[1..] {
             arm.at = at;
-            rename(&mut arm.args[0], names, at);
+            rename(&mut arm.args[0], names, at, imported);
             for binder in &mut arm.args[1..] {
                 binder.at = at;
             }
         }
         return;
     }
-    if !names.contains_key(&e.op)
-        && matches!(
-            (e.op.as_str(), e.args.len()),
-            ("@fold" | "@repeat", 3) | ("@repeat_while", 4)
-        )
+    // A differently sized call can be a built-in even if this module
+    // declares a function of the same name.
+    if let Some((mapped, arity)) = e.op.strip_prefix('@').and_then(|n| names.functions.get(n))
+        && *arity == e.args.len()
     {
+        e.op = format!("@{mapped}");
+    } else if e.op.starts_with('@') {
+        // Preserve the defining scope's non-function calls across *all*
+        // subsequent expansions, including another parent of this parent.
+        e.op.insert(0, '$');
+    }
+    if matches!(
+        (e.op.as_str(), e.args.len()),
+        ("$@fold" | "$@repeat", 3) | ("$@repeat_while", 4)
+    ) {
         for arg in &mut e.args[..2] {
-            rename(arg, names, at);
+            rename(arg, names, at, imported);
         }
         for callback in &mut e.args[2..] {
             callback.at = at;
-            if let Some(mapped) = names.get(&format!("@{}", callback.op)) {
-                callback.op = mapped[1..].into();
+            if let Some((mapped, _)) = names.functions.get(&callback.op) {
+                callback.op.clone_from(mapped);
             }
         }
         return;
-    }
-    if let Some(n) = names.get(&e.op) {
+    } else if (!imported || e.op.starts_with(['$', '#']))
+        && let Some(n) = names.values.get(&e.op)
+    {
+        // Imported storage and constants have already been prefixed. A
+        // remaining bare name belongs to the original function, even when
+        // this intermediate module has a declaration with the same name.
         e.op = n.clone()
     }
-    for child in &mut e.args {
-        rename(child, names, at)
+    // A bare qualifier such as Color in Color.Red names a type or a
+    // local record, never an integer constant or a storage location.
+    // Constructor payloads and computed bases still need expansion.
+    for (i, child) in e.args.iter_mut().enumerate() {
+        if i == 0 && e.op.starts_with('.') && names.values.contains_key(&child.op) {
+            child.at = at;
+        } else {
+            rename(child, names, at, imported);
+        }
     }
 }
 
@@ -144,10 +170,10 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             }
         }
         c.exports.retain(|(n, _, _)| n != &alias);
-        let mut names = BTreeMap::new();
+        let mut names = Names::default();
         for (name, value) in m.constants {
             let id = format!("${alias}_{name}");
-            names.insert(name, id.clone());
+            names.values.insert(name, id.clone());
             if c.constants.insert(id, value).is_some() {
                 return Err((at, "module constant collision".into()));
             }
@@ -167,8 +193,8 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             {
                 return Err((at, "aliased or oversized module key".into()));
             }
-            names.insert(n.clone(), id.clone());
-            names.insert(format!("#{n}"), format!("#{id}"));
+            names.values.insert(n.clone(), id.clone());
+            names.values.insert(format!("#{n}"), format!("#{id}"));
             if c.storage.insert(id, st).is_some() {
                 return Err((at, "module storage collision".into()));
             }
@@ -188,7 +214,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             } else {
                 format!("${alias}_{n}")
             };
-            names.insert(format!("@{n}"), format!("@{id}"));
+            names.functions.insert(n.clone(), (id, f.params.len()));
         }
         if existing && c.functions.iter().any(|f| f.name == "__constructor") {
             return Err((
@@ -209,7 +235,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                     if f.name != "__constructor" || initialized || depth != 0 {
                         return Err((s.at, "module initialization only once in init".into()));
                     }
-                    s.args[0].op = names["@__constructor"].clone();
+                    s.args[0].op = format!("@{}", names.functions["__constructor"].0);
                     initialized = true;
                 }
             }
@@ -221,19 +247,19 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         for mut f in m.functions {
             let original = f.name.clone();
             f.at = at;
-            f.name = names[&format!("@{original}")][1..].into();
+            f.name.clone_from(&names.functions[&original].0);
             if f.public && original != "__constructor" {
                 calls.insert(original.clone(), format!("@{}", f.name));
             }
             for s in &mut f.body {
                 s.at = at;
                 if matches!(s.op.as_str(), "write" | "delete" | "extend")
-                    && let Some(n) = names.get(&s.name)
+                    && let Some(n) = names.values.get(&s.name)
                 {
                     s.name = n.clone()
                 }
                 for e in &mut s.args {
-                    rename(e, &names, at)
+                    rename(e, &names, at, f.imported)
                 }
             }
             if f.public && !f.view && original != "__constructor" {
@@ -259,7 +285,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             if let Some(inner) = m.boundaries.remove(&original) {
                 for (path, mut rule) in inner {
                     if let Some(guard) = &mut rule {
-                        rename(&mut guard.args[0], &names, at);
+                        rename(&mut guard.args[0], &names, at, f.imported);
                     }
                     c.boundaries
                         .entry(f.name.clone())

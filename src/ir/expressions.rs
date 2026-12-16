@@ -42,6 +42,10 @@ fn integer_literal(op: &str, at: usize) -> Result<Option<Type>> {
 impl Checker<'_> {
     pub(super) fn expr(&mut self, e: &mut Expr) -> Result<Type> {
         use Kind::*;
+        let scoped = e.op.starts_with("$@");
+        if scoped {
+            e.op.remove(0);
+        }
         if e.op.starts_with("..") || e.op.starts_with(':') {
             return Err((
                 e.at,
@@ -684,7 +688,10 @@ impl Checker<'_> {
                     .clone(),
             ),
         };
-        if matches!(kind, Builtin(_) | Default | Construct | Field)
+        // Imported bodies already passed this check in their defining
+        // scope. Parent helpers cannot make those built-ins ambiguous.
+        if !scoped
+            && matches!(kind, Builtin(_) | Default | Construct | Field)
             && name.starts_with('@')
             && self
                 .c

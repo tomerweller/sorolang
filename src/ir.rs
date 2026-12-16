@@ -151,11 +151,15 @@ impl Checker<'_> {
         }
         if e.args.is_empty() {
             match e.op.as_str() {
-                "@none" if let Some(inner) = option_inner(want) => e.op = format!("@none${inner}"),
-                "@empty_vec" if let Some(inner) = element(want) => {
-                    e.op = format!("@empty_vec${inner}")
+                "@none" | "$@none" if let Some(inner) = option_inner(want) => {
+                    e.op.push_str(&format!("${inner}"))
                 }
-                "@empty_map" if map_types(want).is_some() => e.op = format!("@empty_map${want}"),
+                "@empty_vec" | "$@empty_vec" if let Some(inner) = element(want) => {
+                    e.op.push_str(&format!("${inner}"))
+                }
+                "@empty_map" | "$@empty_map" if map_types(want).is_some() => {
+                    e.op.push_str(&format!("${want}"))
+                }
                 _ => {}
             }
         }

@@ -332,6 +332,16 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
             use "stellar/token"
             instance long_key: u32 key ['abcdefghijklmnopqrstuvwxyz123456']
             instance step: u32
+            const Color = 7
+            enum Color { Red, Blue }
+            pub view fn tag() -> u32 {
+                return match Color.Red { Red => Color, Blue => 0 }
+            }
+            view fn wide(n: u32, extra: u32) -> u32 { return n + extra }
+            view fn repeat() -> u32 { return 1 }
+            pub view fn convert(n: u32) -> i128 {
+                return wide(wide(n, repeat()))
+            }
             pub view fn inc(amount: u32) -> u32 {
                 let next = amount + 1
                 return repeat(2, next, add_one)
@@ -349,17 +359,35 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
         use "stellar/token"
         const next = 99
         instance amount: u32
+        view fn wide(n: u32) -> i128 { return 999i128 }
         module m = "./child"()
         policy m { always: bump }
-        export inc, bump from m
+        export inc, bump, convert, tag from m
         pub view fn parent_next() -> u32 { return next }
     }
     test "hygiene" {
         assert inc(10) == 12
+        assert convert(7) == 8i128
+        assert tag() == 7
         assert bump() == 1
         assert parent_next() == 99
     }"#;
     let main = root.join("main.soro");
     fs::write(&main, parent).unwrap();
     assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    let wrapper = root.join("wrapper.soro");
+    fs::write(
+        &wrapper,
+        r#"contract Wrapper {
+            module p = "./main"()
+            policy p { always: bump }
+            export convert, inc from p
+        }
+        test "nested hygiene" {
+            assert convert(7) == 8i128
+            assert inc(10) == 12
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&wrapper).unwrap(), 1);
 }
