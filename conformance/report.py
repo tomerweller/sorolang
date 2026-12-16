@@ -9,7 +9,7 @@ import sys
 
 from upstream import ROOT as project, PINS, STELLAR_MODULES, source_tree, source_size, rust_sources
 from build_times import CASES, SNAPSHOT, check_pair, summarize
-from measurements import soro_sources, stellar_measurements
+from measurements import RESOURCE_FIELDS, soro_sources, stellar_measurements
 from sizes import TABLE, build_tools, compile_module, measure, table_row
 
 src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
@@ -39,6 +39,15 @@ scenarios = modules - {"contract", "contract_a", "new_contract"}  # Called by ot
 if passed != scenarios:
     raise SystemExit(f"Unexpected or missing Stellar scenarios: {sorted(passed ^ scenarios)}")
 metrics = stellar_measurements(test.stdout)
+operations = {
+    "atomic_swap": ["swap"], "atomic_multiswap": ["multi_swap"], "timelock": ["claim"],
+    "liquidity_pool": ["deposit", "swap", "withdraw"], "ttl": ["extend_temporary"],
+    "token": ["mint", "transfer", "approve", "burn", "balance"],
+}
+required = {(case, op) for case in scenarios - {"account", "deployer", "old_contract"}
+            for op in operations.get(case, ["last"])}
+if metrics.keys() != required:
+    raise SystemExit(f"Unexpected or missing Stellar measurements: {sorted(metrics.keys() ^ required)}")
 hashes, uses = {}, Counter()
 for line in test.stdout.splitlines():
     if line.startswith("ARTIFACT"):
@@ -99,8 +108,12 @@ report = [
 ]
 ratios = [[], [], []]
 seen = set()
+data["resourceFields"] = RESOURCE_FIELDS
+data["resources"] = {}
 for (case, op), langs in sorted(metrics.items()):
-    a, b = langs["soro"], langs["rust"]
+    data["resources"].setdefault(case, {})[op] = [langs[lang][1:] for lang in ("soro", "rust")]
+    a, b = ([size, cpu, memory, disk + ram, writes]
+            for size, cpu, memory, disk, ram, writes, *_ in (langs["soro"], langs["rust"]))
     data["operations"].setdefault(case, {})[op] = {
         key: [x, y] for key, x, y in zip(("cpu", "memory", "reads", "writes"), a[1:], b[1:], strict=True)
     }
@@ -112,8 +125,6 @@ for (case, op), langs in sorted(metrics.items()):
         if i or case not in seen:
             ratios[i].append(a[i]/b[i])
     seen.add(case)
-if seen != scenarios - {"account", "deployer", "old_contract"} or len(metrics) < 19:
-    raise SystemExit("Incomplete Stellar measurements")
 ratios.append([s/r for s,r in (data["core"][case] for case in seen)])
 report += ["", "Median Soro/Rust: " + ", ".join(
     f"{label} **{ratio(median(values))}**" for label,values in zip(["deployable bytes per module","CPU per operation","memory per operation","core bytes per module"],ratios)

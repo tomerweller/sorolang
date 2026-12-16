@@ -17,6 +17,16 @@ def check_costs(label, metrics):
             raise SystemExit(f"{label} {metric}: Soro {soro} exceeds Rust {rust}")
 
 
+# Same order as src/test_runner/meter/resources.rs. Keep the two read
+# counters separate until after the per-invocation regression check.
+RESOURCE_FIELDS = (
+    "cpu", "memory", "disk_reads", "memory_reads", "writes", "disk_read_bytes",
+    "write_bytes", "event_bytes", "persistent_rent_ledger_bytes", "persistent_bumps",
+    "temporary_rent_ledger_bytes", "temporary_bumps", "fee", "persistent_rent",
+    "temporary_rent", "persistent_rent_div_12",
+)
+
+
 def stellar_measurements(log):
     rows = {}
     for line in log.splitlines():
@@ -30,7 +40,11 @@ def stellar_measurements(log):
     for (case, op), pair in rows.items():
         if len(pair) != 2:
             raise SystemExit(f"{case}.{op}: incomplete pair")
-        names = ("bytes", "cpu", "memory", "reads", "writes")
+        fields = ("bytes", *RESOURCE_FIELDS)
+        for values in pair.values():
+            if (len(values) != len(fields) or min(values) < 0
+                    or any(values[fields.index(key)] == 0 for key in ("bytes", "cpu", "memory", "fee"))):
+                raise SystemExit(f"{case}.{op}: invalid resource vector")
         check_costs(f"{case}.{op}", {name: (a, b) for name, a, b in
-                                    zip(names, pair["soro"], pair["rust"], strict=True)})
+                                     zip(fields, pair["soro"], pair["rust"], strict=True)})
     return rows
