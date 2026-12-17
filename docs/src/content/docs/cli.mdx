@@ -22,16 +22,16 @@ soro build examples/counter/counter.soro --out target/counter.wasm
 
 Generated WASM and lock files replace regular files at the destination. Soro rejects symbolic links as output paths. Replacing a hard link leaves other names for the old file intact.
 
-`check` compiles through WebAssembly emission without writing the module. `build` writes or replaces the sibling `.wasm` file and prints its size. Use `--out` to write to a different `.wasm` path in an existing directory. The default target is 30. The only other supported target is 28 for older hosts. Supply the filename before the build flags. Target selection does not add missing host functions to an older network.
+`check` compiles through WebAssembly emission without writing the module. `build` writes or replaces the sibling `.wasm` file and prints its size. Use `--out` to write to a different `.wasm` path in an existing directory. The default target is 30. The only other supported target is 28 for older hosts. Target selection does not add missing host functions to an older network.
 
 ## Develop
 
 `soro audit examples/upgrade/old_contract.soro` shows possible storage changes, authorization scopes, TTL renewals, events, external calls and upgrades. `review` lines are advisory. `--lock` saves or replaces an optional `.audit.lock` for static effects. A plain `audit` fails on source errors or a changed baseline. The command needs no prover installation. Use `soro analyze` for the compact effect sets, including private helpers.
 
 `soro new DIR` fails if the directory already exists. Project dependencies are [local files](/language/modules/#package-imports).
-Pass the contract file to `soro test`. [No test blocks](/testing/#test-discovery) is an error.
+Pass the contract file to `soro test`. [No test blocks](/test-reference/#test-discovery) is an error.
 
-`soro fmt` reindents the file and splits semicolon-separated statements onto separate lines. It writes the result only if the compiled WASM is identical.
+`soro fmt` reindents the file and splits semicolon-separated statements onto separate lines. For buildable contracts it compares WASM bytes before writing. For fragments it checks that the tokens match. If a contract fails to compile but parses as a suite, the formatter checks the tokens and parses the result again.
 
 ## Formal verification
 
@@ -40,7 +40,7 @@ Pass the contract file to `soro test`. [No test blocks](/testing/#test-discovery
 Pass each option once. Proof-only modes accept `--protocol` but reject host
 options such as `--cases`, `--reference` and `--seed` (including `--seed 0`).
 
-`emit-certora` writes the verification WASM bundle (unmodified release module plus Certora rule harnesses) and prints its rule summary, domain bounds and any unmodeled claims without running the prover.
+`emit-certora` writes a [verification bundle](/verification/host/#preservation-of-compiled-wasm) with relocated contract instructions and Certora rule harnesses. It prints the rules, domain bounds and unmodeled claims without running the prover.
 
 ## Read an error
 

@@ -43,7 +43,7 @@ contract Grants {
 }
 ```
 
-Indexed keys are already vectors: the key symbol followed by the typed indices in order. Do not add brackets around the symbol. Storage names are unique, and keys cannot collide within a storage class. Changing a key, class or index order changes which entry you read.
+By default, indexed keys are vectors: the key symbol followed by the typed indices in order. `key raw` and `key singleton` omit the symbol. Do not add brackets around the symbol in the default encoding. Storage names are unique, and keys cannot collide within a storage class. Changing a key, class or index order changes which entry you read.
 
 ## Read, write and delete
 
@@ -55,7 +55,7 @@ For a location `entry` holding `T`:
 | `require entry else Missing` | Return `T` or fail with the declared error |
 | `require entry else "missing entry"` | Return the stored `T` when present. Only an absent entry logs the message and traps. |
 | `present(entry)` | Test existence without a fallback |
-| `optional(entry)` | Read as `Option<T>` |
+| `optional(entry)` | Read as `Option<T>`. For `Unit` or an option, use `present` to check membership; `Option<Unit>` and nested options are invalid. |
 | `write entry = value` | Create or replace the stored value |
 | `delete entry` | Remove the entry |
 

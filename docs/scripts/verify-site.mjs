@@ -1,6 +1,7 @@
 import { globSync, readFileSync, statSync } from 'node:fs';
 import { fromHtml } from 'hast-util-from-html';
 import { visit } from 'unist-util-visit';
+import { exportPage, writeIndex } from './markdown.mjs';
 
 // Verify the output actually served by Pages, including generated sidebar links.
 const prefix = '/sorolang/';
@@ -27,7 +28,9 @@ for (const file of globSync('dist/**/*.html')) {
     if (styles.size < 2) throw Error(`${file}: Soro block missing syntax highlighting`);
     highlighted++;
   });
+  if (file.endsWith('/index.html')) exportPage(file, tree);
 }
+writeIndex();
 if (!highlighted) throw Error('No highlighted Soro examples found');
 
 for (const [file, link] of links) {

@@ -1,3 +1,11 @@
+# Writing contracts
+
+Start with [Tallies](docs/src/content/docs/tallies.md) and its
+[source and tests](examples/tallies/). For expanded examples and signatures
+use the [Markdown index](https://tomerweller.com/sorolang/llms.txt) or
+`docs/dist/llms.txt` after a docs build. Check the revision against your
+checkout. The policies below apply to contributions to Soro.
+
 # Compatibility
 
 Soro is experimental. Backward compatibility is not a priority. Prefer a

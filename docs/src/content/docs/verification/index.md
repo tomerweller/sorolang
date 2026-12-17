@@ -5,7 +5,7 @@ sidebar:
 description: Verify compiled Soro WebAssembly contracts with Certora Prover and lock reviewed guarantees.
 ---
 
-Can a user outside the allow-list increment a tally? A test can try one address and one amount. Certora Prover checks every address, every initial tally and every valid amount directly against the compiled Soroban WebAssembly module.
+When `increment` succeeds, does it record authorization for `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) checks both properties under the host model. Two related claims remain unmodeled: authorization for the exact invocation and rejection when the root allowlist denies the user and no credentials are supplied.
 
 Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
 
@@ -16,7 +16,7 @@ Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-
 
 There is no specification to write for this example. Soro infers that **successful** increments record authorization for `user`, return the sum of the old tally and `value`, store that result and preserve every other tally.
 
-The companion test checks specific calls and inspects the recorded authorization tree:
+The companion test checks specific calls and inspects the recorded authorization tree. Mock authorization records requests without checking signatures:
 
 ```soro example=tallies/tallies.test.soro
 ```

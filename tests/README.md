@@ -27,6 +27,7 @@ Start with `cargo test --locked`. Add the relevant rows below from the repositor
 | Change | Additional checks |
 | --- | --- |
 | Rust | `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` |
+| Rust API documentation | `RUSTDOCFLAGS="-D missing_docs -D rustdoc::broken_intra_doc_links" cargo doc --no-deps --locked` |
 | Unified verification or `.spec.lock` changes | With Java 21, `z3`, `cvc5` and `SORO_CERTORA_JAR` set to Certora Prover 8.22.0, run `cargo build --locked` then `python3 tests/verify_ci.py` |
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |

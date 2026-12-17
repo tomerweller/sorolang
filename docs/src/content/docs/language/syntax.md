@@ -2,7 +2,7 @@
 title: Syntax and bindings
 ---
 
-An entry file contains one named `contract` followed by zero or more [test blocks](/start/#write-a-test). A `use` fragment contains declarations without the contract wrapper. A `module` import loads a named contract. See [imports](/language/modules/) and [companion tests](/testing/).
+An entry file contains one named `contract` followed by zero or more [test blocks](/start/#run-the-counter). A `use` fragment contains declarations without the contract wrapper. A `module` import loads a named contract. See [imports](/language/modules/) and [companion tests](/test-reference/#test-discovery).
 
 ```soro
 contract Limits {
@@ -60,7 +60,7 @@ test "a lower score cannot replace the best" {
 - Each `invariant` must hold after successful initialization and after every successful public method, including views. With no constructor the initial proof starts with empty storage.
 - Name each specified public method once. Repeat its parameter names in order, without types, and write one or more Boolean `ensures` clauses. All must hold. You cannot specify `init` or `__constructor` this way. Use an invariant for initial state and a test for constructor arguments and errors.
 - Inside `ensures`, `result` names the return value and is reserved. Reads use the post-state unless wrapped in `old(...)`. You cannot nest `old` or use `result` or `authorized(...)` inside it. `authorized(a)` asks whether the call requested authorization from `a`, not which arguments were signed.
-- Expressions support mathematical integers, `bool` and `Address`, comparisons, `+`, `-`, `*`, `!`, `&&` and `||`. You must list a `MuxedAddress` parameter but cannot use its value in a native expression. [Test muxed IDs directly](/testing/#values-and-assertions).
+- Expressions support mathematical integers, `bool` and `Address`, comparisons, `+`, `-`, `*`, `!`, `&&` and `||`. You must list a `MuxedAddress` parameter but cannot use its value in a native expression. [Test muxed IDs directly](/test-reference/#values-and-assertions).
 - Use `read_or` for instance and persistent storage. A public getter that returns `read_or` with its parameters as keys and a literal default can stand for the read. The observer reads snapshots without executing the getter or renewing TTL. A stored address may also appear in `authorized(old(owner))`; absence fails that condition. Temporary storage and expiry are tested on the local host rather than in `spec` blocks.
 
 The generated `.spec.lock` is a report. Its `spec Name` header, inferred clauses and policy annotations are not source syntax. See [runtime checks](/testing/#check-the-same-requirement-on-the-host-and-in-certora) and [formal verification](/verification/).

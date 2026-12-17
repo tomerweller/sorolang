@@ -25,7 +25,7 @@ export default defineConfig({
       themes: ['github-dark', 'github-light'],
     },
     sidebar: [
-      'index', 'compare', 'start', 'composition', 'testing',
+      'index', 'start', 'tallies', 'testing', 'composition', 'cli', 'test-reference',
       { label: 'Language reference', items: [
         'language/syntax', 'language/types', 'language/expressions',
         'language/functions', 'language/data', 'language/collections',
@@ -37,7 +37,7 @@ export default defineConfig({
         'library/tokens', 'library/access', 'library/accounts', 'library/extensions', 'library/amm', 'library/protocols',
       ] },
       { label: 'Formal verification', items: ['verification', 'verification/host', 'verification/status'] },
-      'cli',
+      'compare',
     ],
   })],
 });
