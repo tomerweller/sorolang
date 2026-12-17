@@ -197,7 +197,7 @@ fn qualified_expressions_keep_module_visibility_guards_and_effects() {
                 transfer, transfer_from, burn, burn_from, burn_untracked, burn_from_untracked,
                 issue_shares, redeem_shares, move_authorized
         }
-        error Disabled = 1
+        errors { Disabled = 1 }
         view fn enabled() -> bool { return false }
         pub fn empty(account: Address) -> bool { return token.balance(account) == 0i128 }
     }

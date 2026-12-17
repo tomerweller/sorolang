@@ -4,7 +4,7 @@ pub(super) fn signed_literal(op: &str) -> bool {
         .unwrap_or(op)
         .starts_with(|c: char| c.is_ascii_digit())
 }
-fn integer_literal(op: &str, at: usize) -> Result<Option<Type>> {
+pub(crate) fn integer_literal(op: &str, at: usize) -> Result<Option<Type>> {
     if !signed_literal(op) {
         return Ok(None);
     }

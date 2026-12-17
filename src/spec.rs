@@ -47,6 +47,16 @@ pub enum Term {
     Literal(String),
     Param(String),
     Result,
+    If(Box<Term>, Box<Term>, Box<Term>),
+    Present {
+        old: bool,
+        name: String,
+        keys: Vec<Term>,
+    },
+    AddressField {
+        storage: String,
+        field: String,
+    },
     OldAddressField {
         storage: String,
         field: String,
@@ -64,6 +74,7 @@ pub enum Term {
 }
 
 struct Context<'a> {
+    aliases: Option<&'a [String]>,
     contract: &'a Contract,
     method: Option<&'a Func>,
     // Only these parameters exist before the first call of a named rule.
@@ -71,6 +82,61 @@ struct Context<'a> {
 }
 
 impl Context<'_> {
+    fn inferred_type(&self, e: &Expr) -> Result<String> {
+        let scope = self.method.unwrap();
+        let ambiguous = || {
+            (
+                e.at,
+                "ambiguous rule value; annotate the binding with `: Type`".into(),
+            )
+        };
+        let op = self.contract.constants.get(&e.op).unwrap_or(&e.op).as_str();
+        if let Some((_, t)) = scope.params.iter().find(|(n, _)| n == op) {
+            return Ok(t.clone());
+        }
+        match (op, e.args.as_slice()) {
+            ("result", []) => Ok(scope.output.clone()),
+            ("@read_or", [key, _]) => self
+                .contract
+                .storage
+                .get(key.op.trim_start_matches('#'))
+                .map(|s| s.ty.clone())
+                .ok_or_else(ambiguous),
+            ("if:", [_, a, b]) | ("+" | "-" | "*", [a, b]) => {
+                let x = self.inferred_type(a)?;
+                let y = self.inferred_type(b)?;
+                if x == y || b.op.bytes().all(|c| c.is_ascii_digit()) && integer(&x) {
+                    Ok(x)
+                } else if a.op.bytes().all(|c| c.is_ascii_digit()) && integer(&y) {
+                    Ok(y)
+                } else {
+                    Err(ambiguous())
+                }
+            }
+            ("neg:", [x]) => self.inferred_type(x),
+            (
+                "@present" | "true" | "false" | "!" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&"
+                | "||",
+                _,
+            ) => Ok("bool".into()),
+            (_, [])
+                if op
+                    .trim_start_matches('-')
+                    .starts_with(|c: char| c.is_ascii_digit()) =>
+            {
+                crate::ir::integer_literal(op, e.at)?
+                    .map(|t| t.to_string())
+                    .ok_or_else(ambiguous)
+            }
+            _ => self
+                .contract
+                .functions
+                .iter()
+                .find(|f| op.strip_prefix('@') == Some(&f.name))
+                .map(|f| f.output.clone())
+                .ok_or_else(ambiguous),
+        }
+    }
     fn rule_argument(&self, arg: &Expr, ty: &str) -> Result<RuleValue> {
         // A direct Address binding is already a valid MuxedAddress Val
         // (tag 77). Keep storage keys and local initializers exact-typed.
@@ -143,7 +209,13 @@ impl Context<'_> {
             Term::Result => scope.output == ty,
             Term::Read { name, .. } => self.contract.storage[name].ty == ty,
             Term::Literal(n) if integer(ty) => {
-                let suffix = e.op.strip_prefix(n).unwrap_or("");
+                let suffix = self
+                    .contract
+                    .constants
+                    .get(&e.op)
+                    .unwrap_or(&e.op)
+                    .strip_prefix(n)
+                    .unwrap_or("");
                 (suffix.is_empty() || suffix == ty)
                     && match ty {
                         "u32" => n.parse::<u32>().is_ok(),
@@ -172,14 +244,7 @@ impl Context<'_> {
         Ok(term)
     }
 
-    fn read(
-        &self,
-        at: usize,
-        old: bool,
-        name: &str,
-        keys: &[Expr],
-        default: Option<&Expr>,
-    ) -> Result<(Sort, Term)> {
+    fn storage_keys(&self, at: usize, old: bool, name: &str, keys: &[Expr]) -> Result<Vec<Term>> {
         let Some(field) = self.contract.storage.get(name) else {
             return Err((at, format!("unknown storage {name}")));
         };
@@ -193,8 +258,7 @@ impl Context<'_> {
         if field.indices.len() != keys.len() {
             return Err((at, "wrong number of storage keys".into()));
         }
-        let keys = keys
-            .iter()
+        keys.iter()
             .zip(&field.indices)
             .map(|(k, t)| {
                 let key = self.expect(k, old, sort(t, at)?)?;
@@ -213,8 +277,19 @@ impl Context<'_> {
                 }
                 Ok(key)
             })
-            .collect::<Result<_>>()?;
-        let ty = sort(&field.ty, at)?;
+            .collect()
+    }
+
+    fn read(
+        &self,
+        at: usize,
+        old: bool,
+        name: &str,
+        keys: &[Expr],
+        default: Option<&Expr>,
+    ) -> Result<(Sort, Term)> {
+        let keys = self.storage_keys(at, old, name, keys)?;
+        let ty = sort(&self.contract.storage[name].ty, at)?;
         let (ty, default) = if let Some(value) = default {
             (ty, Some(Box::new(self.expect(value, old, ty)?)))
         } else if ty == Sort::Address {
@@ -290,10 +365,11 @@ impl Context<'_> {
 
     fn expr(&self, e: &Expr, old: bool) -> Result<(Sort, Term)> {
         let at = e.at;
-        let op = e.op.as_str();
+        let op = self.contract.constants.get(&e.op).unwrap_or(&e.op).as_str();
         let invalid = || (at, format!("invalid specification expression: {op}"));
         match (op, e.args.as_slice()) {
             ("@old", [x]) if !old && self.method.is_some() => Context {
+                aliases: self.aliases,
                 contract: self.contract,
                 method: self.pre_state.or(self.method),
                 pre_state: None,
@@ -312,7 +388,28 @@ impl Context<'_> {
                     Term::Authorized(Box::new(who), ty == Sort::OptionalAddress),
                 ))
             }
-            (_, [base]) if old && op.starts_with('.') && base.args.is_empty() => {
+            ("if:", [cond, yes, no]) => {
+                let cond = self.expect(cond, old, Sort::Bool)?;
+                let (ty, yes) = self.expr(yes, old)?;
+                if ty == Sort::OptionalAddress {
+                    return Err((at, "use read_or for optional conditional values".into()));
+                }
+                let no = self.expect(no, old, ty)?;
+                Ok((ty, Term::If(Box::new(cond), Box::new(yes), Box::new(no))))
+            }
+            ("@present", [key]) if key.op.starts_with('#') || key.args.is_empty() => {
+                let name = key.op.trim_start_matches('#');
+                let keys = self.storage_keys(at, old, name, &key.args)?;
+                Ok((
+                    Sort::Bool,
+                    Term::Present {
+                        old,
+                        name: name.into(),
+                        keys,
+                    },
+                ))
+            }
+            (_, [base]) if op.starts_with('.') && base.args.is_empty() => {
                 let storage = &base.op;
                 let field = &op[1..];
                 let slot = self.contract.storage.get(storage).ok_or_else(invalid)?;
@@ -334,9 +431,16 @@ impl Context<'_> {
                 }
                 Ok((
                     Sort::OptionalAddress,
-                    Term::OldAddressField {
-                        storage: storage.clone(),
-                        field: field.into(),
+                    if old {
+                        Term::OldAddressField {
+                            storage: storage.clone(),
+                            field: field.into(),
+                        }
+                    } else {
+                        Term::AddressField {
+                            storage: storage.clone(),
+                            field: field.into(),
+                        }
                     },
                 ))
             }
@@ -377,15 +481,21 @@ impl Context<'_> {
                     .starts_with(|c: char| c.is_ascii_digit()) =>
             {
                 let digits = op.split(['u', 'i']).next().unwrap();
+                if digits != op {
+                    crate::ir::integer_literal(op, at)?;
+                }
                 Ok((Sort::Int, Term::Literal(digits.into())))
             }
             _ if op.starts_with('@') => self.getter(e, old, &op[1..]),
             (_, []) => {
-                if let Some((_, ty)) = self
-                    .method
-                    .and_then(|f| f.params.iter().find(|(n, _)| n == op))
-                {
-                    return Ok((sort(ty, at)?, Term::Param(op.into())));
+                if let Some((name, ty)) = self.method.and_then(|f| {
+                    let i = match self.aliases {
+                        Some(names) => names.iter().position(|n| n == op),
+                        None => f.params.iter().position(|(n, _)| n == op),
+                    }?;
+                    f.params.get(i)
+                }) {
+                    return Ok((sort(ty, at)?, Term::Param(name.clone())));
                 }
                 if self.contract.storage.contains_key(op) {
                     return self.read(at, old, op, &[], None);
@@ -423,6 +533,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         return;
     }
     let ctx = Context {
+        aliases: None,
         contract: c,
         method: Some(transfer),
         pre_state: None,
@@ -476,6 +587,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         return;
     }
     let ctx = Context {
+        aliases: None,
         contract: c,
         method: Some(mint),
         pre_state: None,
@@ -513,6 +625,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
         return Ok(checked);
     };
     let context = Context {
+        aliases: None,
         contract: c,
         method: None,
         pre_state: None,
@@ -549,6 +662,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
             at,
         };
         let ctx = Context {
+            aliases: None,
             contract: c,
             method: Some(&before),
             pre_state: None,
@@ -563,6 +677,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
         let mut steps = vec![];
         for step in &rule.steps {
             let ctx = Context {
+                aliases: None,
                 contract: c,
                 method: Some(&scope),
                 pre_state: Some(&before),
@@ -576,8 +691,15 @@ pub fn check(c: &Contract) -> Result<Checked> {
             {
                 return Err((at, format!("duplicate or reserved rule binding {variable}")));
             }
-            let (name, args, binding) = match step {
+            let (name, args, binding, annotation) = match step {
                 RuleStep::Let { name, ty, value } => {
+                    let inferred;
+                    let ty = if ty.is_empty() {
+                        inferred = ctx.inferred_type(value)?;
+                        &inferred
+                    } else {
+                        ty
+                    };
                     let value = ctx.rule_value(value, ty)?;
                     steps.push(RuleStep::Let {
                         name: name.clone(),
@@ -591,7 +713,8 @@ pub fn check(c: &Contract) -> Result<Checked> {
                     method,
                     args,
                     binding,
-                } => (method, args, binding),
+                    annotation,
+                } => (method, args, binding, annotation),
             };
             if name == "init" && c.functions.iter().any(|f| f.public && f.name == "init") {
                 return Err((
@@ -622,10 +745,16 @@ pub fn check(c: &Contract) -> Result<Checked> {
                 .collect::<Result<_>>()?;
             steps.push(RuleStep::Call {
                 binding: binding.clone(),
+                annotation: None,
                 method: name.clone(),
                 args,
             });
             if let Some(variable) = binding {
+                if let Some(ty) = annotation
+                    && ty != &f.output
+                {
+                    return Err((at, format!("expected {ty}, found {}", f.output)));
+                }
                 sort(&f.output, at)?;
                 scope.params.push((variable.clone(), f.output.clone()));
             }
@@ -633,6 +762,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
             called = true;
         }
         let ctx = Context {
+            aliases: None,
             contract: c,
             method: Some(&scope),
             pre_state: Some(&before),
@@ -666,16 +796,21 @@ pub fn check(c: &Contract) -> Result<Checked> {
         else {
             return Err((*at, format!("expected a public method for spec {name}")));
         };
-        if !params.iter().eq(f.params.iter().map(|(n, _)| n)) || params.iter().any(|n| reserved(n))
+        if params.len() != f.params.len()
+            || params
+                .iter()
+                .enumerate()
+                .any(|(i, n)| conflicts(n) || params[..i].contains(n))
         {
             return Err((
                 *at,
                 format!(
-                    "spec parameters must match {name} in order; result is reserved, as are true and false"
+                    "spec parameters must match {name} in count and be distinct; result, constants and storage are reserved"
                 ),
             ));
         }
         let context = Context {
+            aliases: Some(params),
             contract: c,
             method: Some(f),
             pre_state: None,

@@ -4,10 +4,7 @@ contract Token {
     struct Grant { amount: i128, expires: u32 }
     struct Payment { amount: i128, to_muxed_id: Option<u64> }
     struct PlainPayment { amount: i128 }
-    error Negative = 1
-    error Insufficient = 2
-    error Expired = 3
-    error Unauthorized = 4
+    errors { Expired = 3, Insufficient = 2, Negative = 1, Unauthorized = 4 }
 
     instance owner: Address
     instance supply: i128

@@ -1,6 +1,6 @@
 // Soro original: https://github.com/tomerweller/sorolang/blob/8c57636c7df39298a365bd873134497e91f86862/examples/harbor.soro
 contract Harbor {
-    error Paused = 10
+    errors { Paused = 10 }
     module control = "soro/pause"()
     module token = "soro/fungible"()
 

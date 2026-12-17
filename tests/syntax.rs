@@ -60,7 +60,7 @@ fn records_branches_and_numeric_boundaries() {
     instance balance: u32
     struct Payment { amount: u32, fee: u32 }
     enum Rate: u32 { Low = 1, High = 42 }
-    error Bad = 1
+    errors { Bad = 1 }
     pub fn deposit() -> u32 {
         let old = Payment(amount: read_or(balance, 0), fee: 1)
         let next = Payment(amount: old.amount + STEP, ..old)
@@ -150,7 +150,7 @@ fn malformed_constructors_and_capture_are_rejected() {
         "contract C { fn f(n:u32) {} pub fn bad() { f(..x) } }",
         "contract C { fn f(n:u32) {} pub fn bad() { f(n: 1) } }",
         "contract C { fn f() {} pub fn bad() { f\n() } }",
-        "contract C { error trap = 4 pub fn bad() {} }",
+        "contract C { errors { trap = 4 } pub fn bad() {} }",
         "contract C { fn v() {} pub fn bad() { _ = tuple(v()) } }",
         "contract C { const LIMIT = 9; pub fn bad(n:Option<u32>) -> u32 { return match n { Some(LIMIT) => LIMIT, None => 0 } } }",
         "contract C { fn len(x:Bytes)->u32 { return 4 } pub fn bad(x:Bytes)->u32 { return len(x) } }",
@@ -166,7 +166,7 @@ fn declared_values_cross_the_test_boundary() {
         enum State { Ready, Pending }
         union Rate { Fixed(u32), Missing }
         struct Quote { state: State, rate: Rate }
-        error Invalid = 77
+        errors { Invalid = 77 }
         pub fn fee(q: Quote) -> u32 {
             check q.state == State.Ready else Invalid
             return match q.rate { Fixed(n) => n, Missing => fail Invalid }
@@ -177,4 +177,99 @@ fn declared_values_cross_the_test_boundary() {
         assert env::fails(fee(Quote(state: State.Pending, rate: Rate.Missing))) == env::error(Invalid)
     }"#;
     assert_eq!(run_tests(source).unwrap(), 1);
+}
+#[test]
+fn comparisons_require_explicit_grouping_and_suffixes_must_fit() {
+    for expr in ["1 < 2 == true", "true == 1 < 2", "1 == 2 != false"] {
+        let src = format!("contract C {{ pub fn f() -> bool {{ return {expr} }} }}");
+        assert!(
+            soro::compile(&src)
+                .unwrap_err()
+                .contains("chained comparisons")
+        );
+    }
+    soro::compile("contract C { pub fn f() -> bool { let x: bool = (1 < 2) == true; return x } }")
+        .unwrap();
+    soro::compile(
+        "contract C { pub fn f() -> Vec<u32> { let xs: Vec<u32> = empty_vec(); return xs } }",
+    )
+    .unwrap();
+    for literal in ["4294967296u32", "2147483648i32", "18446744073709551616u64"] {
+        let src =
+            format!("contract C {{ pub fn f() {{}} spec {{ f() {{ ensures {literal} > 0 }} }} }}");
+        assert!(soro::compile(&src).unwrap_err().contains("literal"));
+    }
+}
+
+#[test]
+fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
+    let suite = |steps: &str| {
+        format!(
+            r#"contract C {{
+        const ONE = 1
+        pub fn f() -> u32 {{ return ONE }}
+    }}
+    test "checks" {{ {steps}; assert f() == ONE }}"#
+        )
+    };
+    for (steps, reason) in [
+        ("f() == 2", "unused test expression"),
+        ("false", "unused test expression"),
+        ("f()", "unused test result"),
+        ("assert f() == 1u64", "cannot compare"),
+        ("assert f() != 1i32", "cannot compare"),
+        ("assert !(f() == 1u64)", "cannot compare"),
+        ("let x: u64 = f()", "expected u64"),
+        ("let x: Vec<u32> = env::vec(1, 1u64)", "expected Vec<u32>"),
+        ("for i in 1 { assume true; assert true }", "assume requires"),
+    ] {
+        let err = soro::run_tests(&suite(steps)).unwrap_err();
+        assert!(err.contains(reason), "{steps}: {err}");
+    }
+    soro::run_tests(&suite(
+        "_ = f(); let x: u32 = ONE; assert !env::same_value(x, 1u64)",
+    ))
+    .unwrap();
+    let late =
+        suite("env::mock_auth(); assume n > 0").replace("\"checks\" {", "\"checks\" (n: u32) {");
+    assert!(
+        soro::run_tests(&late)
+            .unwrap_err()
+            .contains("assumptions first")
+    );
+}
+
+#[test]
+fn test_observation_constructors_preserve_nested_wire_values() {
+    soro::run_tests(
+        r#"contract C { pub fn f() {} }
+        test "observations" {
+            let user = env::address(1)
+            let args: Tuple<u32,bool> = env::vec(1, false)
+            let child = env::vec(self, 'child', args, env::vec())
+            assert env::auth(user, self, 'f', args, env::vec(child)) ==
+                env::vec(user, env::vec(self, 'f', args, env::vec(child)))
+            assert env::event(self, args, 1) == env::vec(self, args, 1)
+        }"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn test_annotations_check_record_fields_and_union_payloads() {
+    let source = r#"contract C {
+        struct Row { amount: i128 }
+        union Change { Set(Row), Clear }
+        pub fn noop() {}
+    }
+    test "typed observations" {
+        let rows: Vec<Change> = env::vec(Change.Set(Row(amount: 7i128)), Change.Clear)
+        assert env::len(rows) == 2
+    }"#;
+    soro::run_tests(source).unwrap();
+    assert!(
+        soro::run_tests(&source.replace("7i128", "7u64"))
+            .unwrap_err()
+            .contains("expected Vec<Change>")
+    );
 }

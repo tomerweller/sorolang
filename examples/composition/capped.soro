@@ -1,6 +1,5 @@
 contract CappedToken {
-    error Paused = 1
-    error CapExceeded = 2
+    errors { CapExceeded = 2, Paused = 1 }
     instance cap: i128
     module control = "soro/pause"()
     module roles = "openzeppelin/access"()

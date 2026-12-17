@@ -239,11 +239,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
             ..Default::default()
         }));
     }
-    let mut groups = c.error_groups.clone();
-    for name in c.errors.standalone() {
-        groups.entry("Error".into()).or_default().push(name.into());
-    }
-    for (group, names) in groups {
+    for (group, names) in &c.error_groups {
         let cases = names
             .iter()
             .map(|n| ScSpecUdtErrorEnumCaseV0 {
@@ -254,7 +250,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
             .collect::<Vec<_>>();
         entries.push(ScSpecEntry::UdtErrorEnumV0(ScSpecUdtErrorEnumV0 {
             doc: c.doc(&format!("errors {group}")),
-            name: group.try_into().unwrap(),
+            name: group.as_str().try_into().unwrap(),
             cases: cases
                 .try_into()
                 .map_err(|_| (0, "too many error cases".to_string()))?,

@@ -22,7 +22,7 @@ Save this as `main.soro`, then run `soro test`.
 
 ```soro
 contract Register {
-    error Empty = 1
+    errors { Empty = 1 }
     instance owner: Address
     instance count: u32 key 'Count'
     init(admin: Address) { write owner = admin }
@@ -49,8 +49,8 @@ test "records the signer and the new count" {
     env::init(admin)
     env::mock_auth()
     assert add(3) == 3
-    assert env::auths() == env::vec(env::vec(admin, env::vec(self, 'add', env::vec(3), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('added'), 3))
+    assert env::auths() == env::vec(env::auth(admin, self, 'add', env::vec(3)))
+    assert env::events() == env::vec(env::event(self, env::vec('added'), 3))
     assert env::fails(add(0)) == env::error(Empty)
     assert env::read('Instance', 'Count') == 3
 }
@@ -73,7 +73,7 @@ test "positive additions accumulate" (a: u32, b: u32) {
 }
 ```
 
-`assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. Keep assumptions before setup and check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. In particular, `MuxedAddress` generation uses ordinary addresses. Use `env::xdr` for specific wire values.
+`assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. All assumptions must come first, before setup, loops and assertions. Check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. In particular, `MuxedAddress` generation uses ordinary addresses. Use `env::xdr` for specific wire values.
 
 ## Check the same requirement on the host and in Certora
 

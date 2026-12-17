@@ -58,7 +58,7 @@ soro test examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --quick
 ```
 
-The second command adds boundary calls and static review without a prover. Open `target/verification/Tallies/report.html` to [review the results](https://tomerweller.com/sorolang/testing/#read-the-report-and-retain-failures).
+The [Tallies guide](https://tomerweller.com/sorolang/tallies/) shows how to check the exact authorization request with `env::auth` and use `assume` to test independent balances. The second command adds boundary calls and static review without a prover. Open `target/verification/Tallies/report.html` to [review the results](https://tomerweller.com/sorolang/testing/#read-the-report-and-retain-failures).
 
 ## Examples
 

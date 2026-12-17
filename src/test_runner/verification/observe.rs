@@ -278,9 +278,19 @@ impl Frame<'_> {
                 Value::from(call.args.get(i).ok_or("missing argument")?)?
             }
             Term::Result => Value::from(&call.outcome)?,
-            Term::OldAddressField { storage, field } => {
+            Term::If(c, a, b) => match self.eval(c)? {
+                Bool(true) => self.eval(a)?,
+                Bool(false) => self.eval(b)?,
+                _ => return Err("expected Boolean condition".into()),
+            },
+            Term::OldAddressField { storage, field } | Term::AddressField { storage, field } => {
                 let key = symbol(field)?;
-                match read(&call.before, &call.id, &self.c.storage[storage], vec![])? {
+                let state = if matches!(t, Term::OldAddressField { .. }) {
+                    &call.before
+                } else {
+                    &call.storage
+                };
+                match read(state, &call.id, &self.c.storage[storage], vec![])? {
                     Some(ScVal::Map(Some(map))) => {
                         let entry = map
                             .iter()
@@ -292,12 +302,9 @@ impl Frame<'_> {
                     _ => return Err("expected a stored record".into()),
                 }
             }
-            Term::Read {
-                old,
-                name,
-                keys,
-                default,
-                ..
+            Term::Present { old, name, keys }
+            | Term::Read {
+                old, name, keys, ..
             } => {
                 let s = &self.c.storage[name];
                 let keys = keys
@@ -311,10 +318,13 @@ impl Frame<'_> {
                     s,
                     keys,
                 )? {
+                    value if matches!(t, Term::Present { .. }) => Bool(value.is_some()),
                     Some(v) => Value::from(v)?,
-                    None => match default {
-                        Some(d) => self.eval(d)?,
-                        None => Address(None),
+                    None => match t {
+                        Term::Read {
+                            default: Some(d), ..
+                        } => self.eval(d)?,
+                        _ => Address(None),
                     },
                 }
             }

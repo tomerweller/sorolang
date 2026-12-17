@@ -2,6 +2,7 @@
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
 mod expressions;
+pub(crate) use expressions::integer_literal;
 mod signatures;
 pub use signatures::Builtin as Op;
 
@@ -240,7 +241,15 @@ impl Checker<'_> {
         let at = s.at;
         match s.op.as_str() {
             "let" => {
-                let t = self.expr(&mut a[0])?;
+                let t = if let Some(ty) = &s.annotation {
+                    if !valid_type(self.c, ty) {
+                        return Err((at, format!("invalid binding type {ty}")));
+                    }
+                    self.typed(&mut a[0], ty)?;
+                    Type::from(ty.as_str())
+                } else {
+                    self.expr(&mut a[0])?
+                };
                 if t.as_str() == "void" {
                     return Err((at, "cannot bind void; use a statement".into()));
                 }
@@ -533,8 +542,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             panics,
         }) = &f.throws
         {
-            let known = c.error_groups.contains_key(group)
-                || group == "Error" && c.errors.standalone().next().is_some();
+            let known = c.error_groups.contains_key(group);
             if !known {
                 return Err((f.at, format!("unknown error group `{group}`")));
             }

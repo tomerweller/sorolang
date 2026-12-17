@@ -1,5 +1,5 @@
 // Partial Certora verification (7/23 claims proven; 16 unmodeled).
-spec MintLock {
+guarantees MintLock {
     // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
     on_failure rollback // host-only
@@ -48,4 +48,4 @@ spec MintLock {
         partial // Inference did not cover the entire method.
     }
 }
-// obligations: sha256:335f3ca09c279e21a8a17162efe9fbc4100e89c2f9f6c69e53ff3d215dfa08ba
+// obligations: sha256:86861d4f3bf06c0469611218149f3df8006e197581a80ffdd9633094a7c3268e

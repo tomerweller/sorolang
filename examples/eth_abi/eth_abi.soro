@@ -1,6 +1,6 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/eth_abi
 contract EthAbi {
-    error Decode = 1
+    errors { Decode = 1 }
     /* Solidity static tuples use 32-byte big-endian words. Preserve the
        first word verbatim and add the next two modulo 2^256. */
     pub fn exec(input: Bytes) -> Bytes throws Error {

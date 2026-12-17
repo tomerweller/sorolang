@@ -248,6 +248,7 @@ impl Parser<'_> {
             }
         };
         let mut chain = 0;
+        let mut compared = false;
         loop {
             if self.eat(".") {
                 if lhs.op.starts_with("require:") && self.tokens[self.pos - 2].0 != ")" {
@@ -289,6 +290,12 @@ impl Parser<'_> {
             };
             if prec < min {
                 break;
+            }
+            if prec == 3 {
+                if compared {
+                    return Err((self.at(), "parenthesize chained comparisons".into()));
+                }
+                compared = true;
             }
             chain += 1;
             if chain > MAX_DEPTH {
@@ -408,6 +415,9 @@ pub(super) fn literal(token: &str, at: usize) -> Result<String> {
     }
     let value =
         u128::from_str_radix(&digits, radix).map_err(|_| (at, "invalid integer literal".into()))?;
+    if suffix == "u32" && value > u128::from(u32::MAX) {
+        return Err((at, "invalid u32 literal".into()));
+    }
     Ok(format!(
         "{value}{}",
         if suffix == "u32" { "" } else { suffix }

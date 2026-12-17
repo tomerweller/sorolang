@@ -3275,7 +3275,7 @@
       10
     ],
     "merkle_distribution": [
-      26,
+      25,
       91
     ],
     "mint-lock": [
@@ -3295,7 +3295,7 @@
       60
     ],
     "other_custom_types": [
-      59,
+      61,
       186
     ],
     "pause": [

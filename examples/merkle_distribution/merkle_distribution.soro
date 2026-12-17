@@ -2,8 +2,7 @@
 contract MerkleDistribution {
     struct Receiver { index: u32, address: Address, amount: i128 }
     use "stellar/token"
-    error AlreadyClaimed = 1
-    error InvalidProof = 2
+    errors { AlreadyClaimed = 1, InvalidProof = 2 }
     instance root: Bytes32 key ['RootHash']
     instance asset: Address key ['TokenAddress']
     instance claimed[u32]: Unit key 'Claimed'

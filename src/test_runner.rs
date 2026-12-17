@@ -17,6 +17,8 @@ macro_rules! helpers {
 helpers! {
     address("2", "\"…\""), hex("\"ff\""), xdr("\"…\""), to_xdr("value"),
     vec("…"), tuple("…"), map("'key', value, …"), get("items, i"), len("items"),
+    event("contract, topics, data"), auth("principal, contract, method, args", "principal, contract, method, args, children"),
+    same_value("left, right"),
     unordered("items"), fails("call(…)"), error("n"), try_call("'method', …"),
     collect("n, i, expression"), sample_i128("seed, index"),
     mock_auth(""), no_auth(""), auth_entries("entry_bytes, …"), auths(""), events(""),
@@ -61,6 +63,103 @@ fn hex(text: &str) -> Result<Vec<u8>> {
 }
 fn reserved_var(name: &str) -> bool {
     matches!(name, "true" | "false" | "unit" | "self")
+}
+fn scalar_type(value: &ScVal) -> Option<&'static str> {
+    use ScVal::*;
+    Some(match value {
+        U32(_) => "u32",
+        I32(_) => "i32",
+        U64(_) => "u64",
+        I64(_) => "i64",
+        U128(_) => "u128",
+        I128(_) => "i128",
+        U256(_) => "u256",
+        I256(_) => "i256",
+        Bool(_) => "bool",
+        Address(ScAddress::MuxedAccount(_)) => "MuxedAddress",
+        Address(_) => "Address",
+        Symbol(_) => "Symbol",
+        Bytes(_) => "Bytes",
+        String(_) => "String",
+        Void => "Unit",
+        _ => return None,
+    })
+}
+fn equal(a: &ScVal, b: &ScVal) -> Result<bool> {
+    if let (Some(x), Some(y)) = (scalar_type(a), scalar_type(b))
+        && x != y
+        && crate::ir::integer(x)
+        && crate::ir::integer(y)
+    {
+        return Err(format!(
+            "cannot compare {x} and {y}; use env::same_value for exact host equality"
+        ));
+    }
+    Ok(a == b)
+}
+
+// Tests can construct raw XDR. Check the actual shape, including every
+// element, rather than trusting the name of the constructor or helper.
+fn matches_type(c: &syntax::Contract, v: &ScVal, ty: &crate::ir::Type) -> bool {
+    use crate::ir::{Shape, Type};
+    let tuple = |items: &[ScVal], fields: &[String]| {
+        items.len() == fields.len()
+            && items
+                .iter()
+                .zip(fields)
+                .all(|(v, t)| matches_type(c, v, &Type::from(t.as_str())))
+    };
+    match (&ty.shape, v) {
+        (Shape::Fixed(n), ScVal::Bytes(b)) => b.len() == *n as usize,
+        (Shape::Optional(inner), _) => *v == ScVal::Void || matches_type(c, v, inner),
+        (Shape::Vector(inner), ScVal::Vec(Some(items))) => {
+            items.iter().all(|v| matches_type(c, v, inner))
+        }
+        (Shape::Map(k, t), ScVal::Map(Some(items))) => items
+            .iter()
+            .all(|e| matches_type(c, &e.key, k) && matches_type(c, &e.val, t)),
+        (Shape::Tuple(fields), ScVal::Vec(Some(items))) => {
+            items.len() == fields.len()
+                && items.iter().zip(fields).all(|(v, t)| matches_type(c, v, t))
+        }
+        (Shape::Atom, _) if ty.as_str() == "Val" || scalar_type(v) == Some(ty.as_str()) => true,
+        (Shape::Atom, ScVal::Address(_)) => ty.as_str() == "MuxedAddress",
+        (Shape::Atom, ScVal::Map(Some(items))) => {
+            c.records.get(ty.as_str()).is_some_and(|fields| {
+                fields.len() == items.len()
+                    && fields.iter().all(|(name, t)| {
+                        items.iter().any(|e| {
+                            matches!(&e.key, ScVal::Symbol(s) if s.to_utf8_string_lossy()==*name)
+                                && matches_type(c, &e.val, &Type::from(t.as_str()))
+                        })
+                    })
+            })
+        }
+        (Shape::Atom, ScVal::U32(n)) => {
+            matches!(c.schemas.get(ty.as_str()), Some(syntax::Schema::Numeric(cases)) if cases.iter().any(|(_,code)| code==n))
+        }
+        (Shape::Atom, ScVal::Vec(Some(items))) => {
+            let schema = c.schemas.get(ty.as_str());
+            if let Some(syntax::Schema::Tuple(fields)) = schema {
+                return tuple(items, fields);
+            }
+            let Some(ScVal::Symbol(tag)) = items.first() else {
+                return false;
+            };
+            let tag = tag.to_utf8_string_lossy();
+            if let Some(syntax::Schema::Union(cases)) = schema {
+                cases
+                    .iter()
+                    .any(|(name, fields)| *name == tag && tuple(&items[1..], fields))
+            } else {
+                items.len() == 1
+                    && c.enums
+                        .get(ty.as_str())
+                        .is_some_and(|cases| cases.contains(&tag))
+            }
+        }
+        _ => false,
+    }
 }
 fn instance_key(id: &ContractId) -> Rc<LedgerKey> {
     Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
@@ -650,7 +749,10 @@ impl<'a> Test<'a> {
         }
         let e = &s.args[0];
         if let Some(index) = s.op.strip_prefix("for:") {
-            if reserved_var(index) || self.vars.contains_key(index) {
+            if reserved_var(index)
+                || self.schema.constants.contains_key(index)
+                || self.vars.contains_key(index)
+            {
                 return Err(format!("duplicate or reserved binding {index}"));
             }
             let ScVal::U32(n @ 1..=10000) = self.eval(e, false)? else {
@@ -670,7 +772,7 @@ impl<'a> Test<'a> {
         if s.op == "assert" && e.op == "==" {
             let actual = self.eval(&e.args[0], false)?;
             let expected = self.eval(&e.args[1], false)?;
-            if actual != expected {
+            if !equal(&actual, &expected)? {
                 return self.failed(format!(
                     "{} returned {actual:?}, expected {expected:?}",
                     e.args[0].op
@@ -684,8 +786,20 @@ impl<'a> Test<'a> {
                 return Err("assume expects a Boolean".into());
             };
             self.discarded = !ok;
-        } else if let Some(name) = s.op.strip_prefix("let:") {
-            if reserved_var(name) || self.vars.insert(name.into(), v).is_some() {
+        } else if s.op == "do" && v != ScVal::Void {
+            return Err("unused test result; use assert, let or `_ =`".into());
+        } else if let Some(binding) = s.op.strip_prefix("let:") {
+            let (name, ty) = binding.split_once(':').unwrap_or((binding, ""));
+            if !ty.is_empty() {
+                let ty = crate::ir::Type::from(ty);
+                if !ty.valid(self.schema) || !matches_type(self.schema, &v, &ty) {
+                    return Err(format!("expected {ty}, found {v:?}"));
+                }
+            }
+            if reserved_var(name)
+                || self.schema.constants.contains_key(name)
+                || self.vars.insert(name.into(), v).is_some()
+            {
                 return Err(format!("duplicate or reserved binding {name}"));
             }
         } else if s.op == "assert" && v != ScVal::Bool(true) {

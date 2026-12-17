@@ -274,6 +274,7 @@ impl Scenario {
                     binding,
                     method,
                     args,
+                    ..
                 } => {
                     if let Some(name) = binding {
                         write!(out, "let {name} = ").unwrap();
@@ -424,7 +425,7 @@ impl Guarantees {
                 if self.checked { "Checked" } else { "Inferred" }
             )
         };
-        writeln!(out, "{header}\nspec {} {{", self.contract).unwrap();
+        writeln!(out, "{header}\nguarantees {} {{", self.contract).unwrap();
         if let Some(protocol) = protocol {
             writeln!(out,"    // Soroban {protocol}; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]").unwrap();
             out.push_str("    standard Core_v1\n    on_failure rollback // host-only\n");
@@ -579,6 +580,24 @@ fn hash_term(h: &mut Sha256, term: &Term) {
             h.update(s.as_bytes());
         }
         Term::Result => h.update(b"R"),
+        Term::If(c, a, b) => {
+            h.update(b"If:");
+            for t in [c, a, b] {
+                hash_term(h, t);
+            }
+        }
+        Term::Present { old, name, keys } => {
+            h.update(b"Present:");
+            h.update([u8::from(*old)]);
+            h.update(name.as_bytes());
+            h.update([keys.len() as u8]);
+            for key in keys {
+                hash_term(h, key);
+            }
+        }
+        Term::AddressField { storage, field } => {
+            h.update(format!("Field:{storage}.{field}").as_bytes());
+        }
         Term::OldAddressField { storage, field } => {
             h.update(b"F:");
             h.update(storage.as_bytes());
@@ -746,8 +765,36 @@ fn hash_claim_kind(h: &mut Sha256, kind: &ClaimKind) {
 /// Render a checked `Term` in canonical Soro specification notation.
 pub(crate) fn requirement(term: &Term, nested: bool) -> String {
     match term {
+        // An ABI parameter may itself be called `result`. Never print its
+        // comparison with the return value as the tautology `result == result`.
+        Term::Param(x) if x == "result" => "args.result".into(),
         Term::Literal(x) | Term::Param(x) => x.clone(),
         Term::Result => "result".into(),
+        Term::If(c, a, b) => format!(
+            "if {} {{ {} }} else {{ {} }}",
+            requirement(c, false),
+            requirement(a, false),
+            requirement(b, false)
+        ),
+        Term::Present { old, name, keys } => {
+            let key = if keys.is_empty() {
+                name.clone()
+            } else {
+                format!(
+                    "{name}[{}]",
+                    keys.iter()
+                        .map(|k| requirement(k, false))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            if *old {
+                format!("old(present({key}))")
+            } else {
+                format!("present({key})")
+            }
+        }
+        Term::AddressField { storage, field } => format!("{storage}.{field}"),
         Term::OldAddressField { storage, field } => format!("old({storage}.{field})"),
         Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
         Term::Unary(op, x) => format!(
@@ -1518,7 +1565,7 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
             p.clone(),
             Value {
                 term: Term::Param(p.clone()),
-                text: p.clone(),
+                text: requirement(&Term::Param(p.clone()), false),
                 origin: if t.starts_with('u') {
                     Origin::Nonnegative
                 } else {

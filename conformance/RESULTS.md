@@ -45,7 +45,7 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 | contract_b | 9 / 26 | 79 / 155 |
 | custom_types | 12 / 27 | 84 / 189 |
 | deployer | 14 / 42 | 102 / 300 |
-| errors | 10 / 26 | 50 / 195 |
+| errors | 10 / 26 | 52 / 195 |
 | events | 10 / 19 | 56 / 149 |
 | hello_world | 5 / 10 | 27 / 75 |
 | increment | 9 / 16 | 49 / 141 |

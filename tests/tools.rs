@@ -85,7 +85,7 @@ fn formatter_preserves_literals_and_comments() {
 #[test]
 fn test_runner_try_call_tuple_structs_and_resources() {
     let src = r#"contract Runner {
-        error Bad = 7
+        errors { Bad = 7 }
         struct Pair(u32, bool)
         init(ok: bool) {
             check ok else Bad

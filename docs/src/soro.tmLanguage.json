@@ -12,7 +12,7 @@
     { "name": "constant.language.soro", "match": "\\b(true|false|unit|self|network_id|ledger_timestamp|ledger_sequence|max_live_until_ledger)\\b" },
     { "name": "keyword.control.soro", "match": "\\bkey\\s+(raw|singleton)\\b" },
     { "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z_0-9]*)", "captures": { "1": { "name": "keyword.control.soro" }, "2": { "name": "entity.name.function.soro" } } },
-    { "name": "keyword.control.soro", "match": "\\b(contract|init|pub|view|fn|return|let|if|else|match|struct|enum|union|module|policy|when|always|export|existing|interface|try|call|error|check|require|trap|auth|for|emit|delete|extend|key|persistent|temporary|instance|test|assert|assume|spec|invariant|ensures|old|result|authorized)\\b" },
+    { "name": "keyword.control.soro", "match": "\\b(contract|init|pub|view|fn|return|let|if|else|match|struct|enum|union|module|policy|when|always|export|existing|interface|try|call|error|errors|throws|check|require|trap|auth|for|emit|delete|extend|key|persistent|temporary|instance|test|assert|assume|spec|invariant|ensures|old|result|authorized|present|rule|rejects|satisfy)\\b" },
     { "name": "keyword.control.soro", "match": "\\b(topics|data|threshold|to)\\b(?=\\s*:(?!:))|\\bfrom\\b(?=\\s+\\w+)" },
     { "name": "storage.type.soro", "match": "\\b([ui](32|64|128|256)|bool|void|[A-Z][A-Za-z0-9_]*)\\b" },
     { "name": "entity.name.function.soro", "match": "\\b[a-z_][a-zA-Z_0-9]*(?=\\s*(?:\\(|::<))" },

@@ -3,7 +3,7 @@ test "auth::test::test" {
     env::mock_auth()
     assert env::init() == unit
     assert increment(env::address(2), 5) == 5
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'increment', env::vec(env::address(2), 5), env::vec())))
+    assert env::auths() == env::vec(env::auth(env::address(2), self, 'increment', env::vec(env::address(2), 5)))
     assert increment(env::address(2), 2) == 7
     assert increment(env::address(3), 1) == 1
     assert increment(env::address(2), 3) == 10

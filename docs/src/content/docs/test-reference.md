@@ -30,11 +30,31 @@ Test helpers use the `env::` namespace. An unqualified call such as `len()` invo
 | `'topic'`, `"text"`, `helper:env::hex` | Symbol, string and raw bytes |
 | `helper:env::xdr`, `helper:env::to_xdr` | Decode a hex-encoded Soroban value or serialize a value to bytes |
 | `helper:env::vec`, `helper:env::tuple`, `helper:env::map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
+| `helper:env::same_value` | Compare exact host representations, including integer tags. `env::same_value(1, 1u64)` is false. |
 | `helper:env::get`, `helper:env::len`, `helper:env::unordered` | Index, count or sort a vector for order-insensitive comparison |
 | `helper:env::fails`, `helper:env::error` | Require a failure and inspect the error, or construct an expected contract error |
 | `helper:env::try_call` | Invoke the target by symbol and return the host result or error. Like a direct call, this deploys the target with no constructor arguments if needed. The host rejects direct calls to `__constructor`, including through `env::invoke_at`; use `env::init` for deployment. Tests can inspect a budget rejection and check rollback on a subsequent call. The runner retains the exhausted invocation's measured costs and applies the same limits to the next call. |
 
-Use `let` for a local binding and `assert` for a Boolean condition. Compare values with `==` or `!=`. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
+Use `let` for a local binding and `assert` for a Boolean condition. Tests can reference contract integer constants. Optional types check host values, including collection elements: `let ids: Vec<u32> = env::vec(1, 2)`. Only calls returning unit can stand alone. Use `_ = count()` to deliberately discard a result. A bare comparison is an error.
+
+Compare values with `==` or `!=`. Numeric operands must have the same width and signedness. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
+
+For example, run this companion against [Tallies](/tallies/). The first call sets up state; the second checks the total. The last assertion checks that the host returned a different integer tag from `5u64`.
+
+```soro companion=tallies/tallies.soro
+test "a tally is a u32" {
+    let user = env::address(1)
+    env::mock_auth()
+    _ = increment(user, 2)
+    let count: u32 = increment(user, 3)
+    assert count == 5
+    assert !env::same_value(count, 5u64)
+}
+```
+
+## Parameterized tests
+
+Put typed parameters after the title, as in `test "independent" (a: Address, b: Address)`. Only parameterized tests accept `assume`. Put all assumptions at the start of the block, outside loops. A false assumption discards one attempt; a false assertion fails the test. See [generated inputs and discard counts](/testing/#turn-an-example-into-a-property).
 
 ## Repeated inputs
 
@@ -66,6 +86,8 @@ test "counts in order" {
 | `helper:env::auth_entries` | Install encoded Soroban authorization entries for enforcement |
 | `helper:env::auths` | Inspect authenticated address and invocation-tree pairs |
 | `helper:env::events` | Read successful contract events as emitter, topic vector and data |
+| `helper:env::event` | Construct one expected event from its emitter, topic vector and data |
+| `helper:env::auth` | Construct one expected principal and invocation pair. An optional final vector holds ordered child invocation trees; it defaults to an empty vector. |
 | `helper:env::debug` | Enable diagnostics before the call |
 | `helper:env::logs` | Read log entries as emitter and log data |
 | `helper:env::diagnostic` | Check whether any diagnostic contains the text |

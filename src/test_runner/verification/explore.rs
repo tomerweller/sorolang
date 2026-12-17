@@ -66,7 +66,7 @@ impl Sequence {
                 );
                 replay_effects(&mut text, reference, a.auth);
             } else {
-                text += &format!("    {call}\n")
+                text += &format!("    _ = {call}\n")
             }
         }
         text + "}\n"

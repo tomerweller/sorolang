@@ -33,7 +33,7 @@ soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```
 
-The second command prints the generated `spec Tallies` block exactly as it appears in `tallies.spec.lock`. Certora checks `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. It leaves `ensures authorized(user) for invocation` unmodeled. The distinction matters: permission for a principal does not establish the arguments of an authorization request. `on_failure rollback` is host-only. The final checksum tracks the obligations behind the Soro notation.
+The second command prints the generated `guarantees Tallies` block exactly as it appears in `tallies.spec.lock`. Certora checks `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. It leaves `ensures authorized(user) for invocation` unmodeled. The distinction matters: permission for a principal does not establish the arguments of an authorization request. `on_failure rollback` is host-only. The final checksum tracks the obligations behind the Soro notation.
 
 `standard Core_v1` records rollback at contract scope (verified by the host runner on every failed call; traps abort Certora TAC execution). The `.spec.lock` records reviewed guarantees and highlights coverage gaps. Static observations live in `soro audit`, and `soro audit FILE --lock` saves a separate `.audit.lock`.
 
@@ -100,6 +100,9 @@ The host and Certora both check method postconditions and invariants. Specificat
 
 The named rules above run only with Certora. `soro test` and `--quick` do not run symbolic rules.
 
+Rule bindings infer their type from the expression or called method. Use `let next = x + 1` when the type is clear and `let next: u64 = x + 1` when a computed integer needs a specific representation. A type on a call binding must match the declared return type.
+
+When the ABI names a parameter `result`, the report prints that input as `args.result` to distinguish it from the return value. Bind it by position in source, for example `identity(x) { ensures result == x }`.
 
 `assert` checks every successful sequence. `satisfy` asks for one example. `assume` applies only within its rule, and contradictory assumptions fail the reachability check. Use `rejects` instead of a final assertion to require that the last call cannot return. These are calls in one symbolic module, with shared storage, under the [host assumptions](/verification/host/).
 

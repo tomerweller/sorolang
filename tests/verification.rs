@@ -187,7 +187,7 @@ fn reserved_calls_cannot_redeploy_or_supply_constructor_coverage() {
     test "reserved" {
         assert env::init(7) == unit
         assert env::try_call('__constructor', 8) != unit
-        env::fails(env::invoke_at(self, '__constructor', 9))
+        _ = env::fails(env::invoke_at(self, '__constructor', 9))
         assert get() == 7
     }"#;
     let report = Project::new("reserved", source).check(&["--cases", "1"], true);
@@ -311,7 +311,7 @@ fn successful_calls_refute_native_claims_and_rejections_are_not_witnesses() {
     assert!(err.contains("violated ensures result == n"), "{err}");
     fs::write(
         p.0.join("main.soro"),
-        "contract Example { error Denied = 1 pub fn stop() { check false else Denied } }",
+        "contract Example { errors { Denied = 1 } pub fn stop() { check false else Denied } }",
     )
     .unwrap();
     let report = p.check(&[], true);
@@ -328,7 +328,7 @@ fn differential_replay_checks_constructor_rejection_and_events() {
     ] {
         let reference = format!(
             "contract Example {{
-            error Denied = 1
+            errors {{ Denied = 1 }}
             init() {{ {body} }}
             pub fn value(n: u32) -> u32 {{ return n }}
         }}"

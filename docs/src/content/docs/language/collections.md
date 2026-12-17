@@ -49,6 +49,8 @@ When a declared return type or parameter fixes the type, `none()`, `empty_vec()`
 
 ## Iteration
 
+Use `fold` when the input is a collection, `repeat` for a known count and `repeat_while` for a bounded search. Keep the changing values in the accumulator. For example, [Pagebook](https://github.com/tomerweller/sorolang/blob/main/examples/pagebook/pagebook.soro) walks a price level with `repeat_while`, then uses `fold` to apply each requested trade. In tests, use `for i in n` to drive a sequence of host calls.
+
 `fold(vector, initial, step)` calls `step(accumulator, item, index)` in order. `repeat(count, initial, step)` calls `step(accumulator, index)` with `u32` indices from zero up to but excluding `count`. Pass the function name without parentheses. The result type must match the accumulator. Zero iterations return the initial value.
 
 Use `repeat_while(limit, initial, keep, step)` to stop early. Before each step, `keep(accumulator, index)` returns a `bool`. The first `false` returns the current accumulator. At the limit neither callback runs, even when the limit is zero. Both callbacks contribute to the function's effects.

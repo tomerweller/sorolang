@@ -55,9 +55,12 @@ export function writeIndex() {
   const index = `# Soro\n\n> ${edition}. Write Soroban contracts in Soro. Pass the contract, not its companion, to \`soro test\`.\n\n## Build and test\n\n${list(start)}\n\n## Reference and guides\n\n${list(rest)}\n`;
   writeFileSync('dist/llms.txt', index);
 
-  const tallies = readFileSync('../examples/tallies/tallies.soro', 'utf8').trimEnd();
-  if (!readFileSync('dist/tallies/index.md', 'utf8').includes(tallies) ||
-      !readFileSync('dist/cli/index.md', 'utf8').includes('fmt [FILE.soro]')) {
-    throw Error('Markdown lost the Tallies source or CLI table');
+  const tallies = readFileSync('dist/tallies/index.md', 'utf8');
+  for (const file of ['tallies.soro', 'tallies.test.soro']) {
+    const source = readFileSync(`../examples/tallies/${file}`, 'utf8').trimEnd();
+    if (!tallies.includes(source)) throw Error(`Markdown lost ${file}`);
+  }
+  if (!readFileSync('dist/cli/index.md', 'utf8').includes('fmt [FILE.soro]')) {
+    throw Error('Markdown lost the CLI table');
   }
 }

@@ -46,7 +46,7 @@ stellar contract info interface --wasm examples/events/events.wasm --output json
 
 To document the error enum itself, put a `///` comment before `errors { Missing = 2, Paused = 1 }`. The block preserves the declared case order in the spec. A comment on a case documents that case.
 
-Use `errors AccessError { AccessDenied = 102, InvalidRequest = 103 }` to publish a separate error enum named `AccessError`. Unnamed blocks and individual `error` declarations belong to `Error`. Each block preserves its own case order and comments.
+Use `errors AccessError { AccessDenied = 102, InvalidRequest = 103 }` to publish a separate error enum named `AccessError`. An unnamed block declares `Error`. When modules contribute different cases to `Error`, the compiler publishes their union in alphabetical order. A single block retains its declared order.
 
 Two named enums can use the same case name for different numbers. In that case, qualify the name in `check`, `require`, `fail`, policy guards and `env::error`. A short name such as `AccessDenied` works when it identifies one code, including when separate blocks publish the same name and number. The default `Error` enum cannot give a shared name a different number. Different case names cannot share a number.
 
@@ -117,7 +117,7 @@ error on the host; callers cannot distinguish their origin from the code alone.
 ```soro example=errors/errors.soro
 ```
 
-`error LimitReached = 1` assigns a contract error a `u32` code. Modules can share the same name and code. If named groups declare `Inner.Denied = 301` and `Outer.Denied = 404`, qualify each use: `Denied` alone is ambiguous. `trap` is reserved. The sixth increment fails before the write. Failed invocations do not commit their ledger changes.
+`errors { LimitReached = 1 }` assigns a contract error a `u32` code. Modules can share the same name and code. If named groups declare `Inner.Denied = 301` and `Outer.Denied = 404`, qualify each use: `Denied` alone is ambiguous. `trap` is reserved. The sixth increment fails before the write. Failed invocations do not commit their ledger changes.
 
 | Form | Failure condition |
 | --- | --- |
