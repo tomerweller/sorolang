@@ -3,41 +3,41 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-merkle-airdrop
 
 test "examples/fungible-merkle-airdrop::test::test_bad_claim" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    env::mock(env::address(2), 'transfer', env::vec(env::address(1), self, 1000i128), unit)
-    assert env::init(env::hex("11932105f1a4d0092e87cead3a543da5afd8adcff63f9a8ceb6c5db3c8135722"), env::address(2), 1000i128, env::address(1)) == unit
-    assert env::fails(claim(3, env::address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100000i128, env::vec(env::hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"), env::hex("c83f7b26055572e5e84c78ec4d4f45b85b71698951077baafe195279c1f30be4")))) == env::error(1302)
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    mock(address(2), 'transfer', [address(1), self, 1000i128], unit)
+    assert init(hex("11932105f1a4d0092e87cead3a543da5afd8adcff63f9a8ceb6c5db3c8135722"), address(2), 1000i128, address(1)) == unit
+    assert claim(3, address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100000i128, [hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"), hex("c83f7b26055572e5e84c78ec4d4f45b85b71698951077baafe195279c1f30be4")]) fails 1302
 }
 
 test "examples/fungible-merkle-airdrop::test::test_claimed_not_reset" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    env::mock(env::address(2), 'transfer', env::vec(env::address(1), self, 1000i128), unit)
-    assert env::init(env::hex("9ecccb575ce934ab36a6db174e9f521137c942422b76332b047b49f5a1a58048"), env::address(2), 1000i128, env::address(1)) == unit
-    env::mock(env::address(2), 'transfer', env::vec(self, env::address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128), unit)
-    assert claim(3, env::address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, env::vec(env::hex("cd9bbfb141e8c63b620238d79aabfbe5eaf16309874b3f32fc443b4f477c9b2f"), env::hex("ae7ed9c150e2d582d1db0a32dc7370c00a22405324e5b5f1c9272e57274a08f4"), env::hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"))) == unit
-    env::mock(env::address(2), 'transfer', env::vec(self, env::address("8186f0e6b870c044850360a545a243d77c1af3fbab71dcde03ee13292f502207"), 100i128), unit)
-    assert claim(4, env::address("8186f0e6b870c044850360a545a243d77c1af3fbab71dcde03ee13292f502207"), 100i128, env::vec(env::hex("bab7bc2e36db8910a5e047989f1bfb6791bb8a2d3b3218fd363969294aaac83e"), env::hex("c8b6359bcd036ed19bff1e307c7f0eeb410ec193a5a4647f7cf36fdba86af070"), env::hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"))) == unit
-    assert env::fails(claim(3, env::address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, env::vec(env::hex("bab7bc2e36db8910a5e047989f1bfb6791bb8a2d3b3218fd363969294aaac83e"), env::hex("c8b6359bcd036ed19bff1e307c7f0eeb410ec193a5a4647f7cf36fdba86af070"), env::hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7")))) == env::error(1301)
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    mock(address(2), 'transfer', [address(1), self, 1000i128], unit)
+    assert init(hex("9ecccb575ce934ab36a6db174e9f521137c942422b76332b047b49f5a1a58048"), address(2), 1000i128, address(1)) == unit
+    mock(address(2), 'transfer', [self, address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128], unit)
+    assert claim(3, address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, [hex("cd9bbfb141e8c63b620238d79aabfbe5eaf16309874b3f32fc443b4f477c9b2f"), hex("ae7ed9c150e2d582d1db0a32dc7370c00a22405324e5b5f1c9272e57274a08f4"), hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7")]) == unit
+    mock(address(2), 'transfer', [self, address("8186f0e6b870c044850360a545a243d77c1af3fbab71dcde03ee13292f502207"), 100i128], unit)
+    assert claim(4, address("8186f0e6b870c044850360a545a243d77c1af3fbab71dcde03ee13292f502207"), 100i128, [hex("bab7bc2e36db8910a5e047989f1bfb6791bb8a2d3b3218fd363969294aaac83e"), hex("c8b6359bcd036ed19bff1e307c7f0eeb410ec193a5a4647f7cf36fdba86af070"), hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7")]) == unit
+    assert claim(3, address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, [hex("bab7bc2e36db8910a5e047989f1bfb6791bb8a2d3b3218fd363969294aaac83e"), hex("c8b6359bcd036ed19bff1e307c7f0eeb410ec193a5a4647f7cf36fdba86af070"), hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7")]) fails 1301
 }
 
 test "examples/fungible-merkle-airdrop::test::test_double_claim" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    env::mock(env::address(2), 'transfer', env::vec(env::address(1), self, 1000i128), unit)
-    assert env::init(env::hex("11932105f1a4d0092e87cead3a543da5afd8adcff63f9a8ceb6c5db3c8135722"), env::address(2), 1000i128, env::address(1)) == unit
-    env::mock(env::address(2), 'transfer', env::vec(self, env::address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128), unit)
-    assert claim(3, env::address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, env::vec(env::hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"), env::hex("c83f7b26055572e5e84c78ec4d4f45b85b71698951077baafe195279c1f30be4"))) == unit
-    assert env::fails(claim(3, env::address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, env::vec(env::hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"), env::hex("c83f7b26055572e5e84c78ec4d4f45b85b71698951077baafe195279c1f30be4")))) == env::error(1301)
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    mock(address(2), 'transfer', [address(1), self, 1000i128], unit)
+    assert init(hex("11932105f1a4d0092e87cead3a543da5afd8adcff63f9a8ceb6c5db3c8135722"), address(2), 1000i128, address(1)) == unit
+    mock(address(2), 'transfer', [self, address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128], unit)
+    assert claim(3, address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, [hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"), hex("c83f7b26055572e5e84c78ec4d4f45b85b71698951077baafe195279c1f30be4")]) == unit
+    assert claim(3, address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, [hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"), hex("c83f7b26055572e5e84c78ec4d4f45b85b71698951077baafe195279c1f30be4")]) fails 1301
 }
 
 test "examples/fungible-merkle-airdrop::test::test_valid_claim" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    env::mock(env::address(2), 'transfer', env::vec(env::address(1), self, 1000i128), unit)
-    assert env::init(env::hex("11932105f1a4d0092e87cead3a543da5afd8adcff63f9a8ceb6c5db3c8135722"), env::address(2), 1000i128, env::address(1)) == unit
-    env::mock(env::address(2), 'transfer', env::vec(self, env::address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128), unit)
-    assert claim(3, env::address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, env::vec(env::hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"), env::hex("c83f7b26055572e5e84c78ec4d4f45b85b71698951077baafe195279c1f30be4"))) == unit
-    assert env::auths() == env::vec()
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    mock(address(2), 'transfer', [address(1), self, 1000i128], unit)
+    assert init(hex("11932105f1a4d0092e87cead3a543da5afd8adcff63f9a8ceb6c5db3c8135722"), address(2), 1000i128, address(1)) == unit
+    mock(address(2), 'transfer', [self, address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128], unit)
+    assert claim(3, address("01214155a864b891e4a19ee9c33c08b4d1871a65be1d2cc83168f46399dde998"), 100i128, [hex("fc0d9c2f46c1e910bd3af8665318714c7c97486d2a206f96236c6e7e50c080d7"), hex("c83f7b26055572e5e84c78ec4d4f45b85b71698951077baafe195279c1f30be4")]) == unit
+    assert auths == []
 }

@@ -16,7 +16,7 @@ contract SequentialMinting {
         write issuer = owner
         nft.init(uri, name, symbol)
     }
-    pub fn mint(to: Address) -> u32 {
+    entry mint(to: Address) -> u32 {
         auth (require issuer else trap)
         let id = read_or(next, 0)
         check id < 4294967295 else TokenIDsAreDepleted

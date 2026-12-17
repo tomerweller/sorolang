@@ -13,7 +13,7 @@ from replay import CASES
 from upstream import PINS, REFERENCE, ROOT, cache_matches, tool_stamp
 
 CASE = "examples/fungible-governor/token"
-ACCOUNT = "env::address(6)"
+ACCOUNT = "address(6)"
 HISTORIES = (
     (f"'DelegateCheckpoint', {ACCOUNT}", f"get_votes_at_checkpoint({ACCOUNT}, "),
     ("'TotalSupplyCheckpoint'", "get_total_supply_at_checkpoint("),
@@ -21,36 +21,36 @@ HISTORIES = (
 
 
 def check_latest(count, ledger, votes):
-    yield f"assert env::read('Persistent', env::vec('NumCheckpoints', {ACCOUNT})) == {count}"
-    yield f"assert env::read('Instance', env::vec('NumTotalSupplyCheckpoints')) == {count}"
+    yield f"assert read('Persistent', vec('NumCheckpoints', {ACCOUNT})) == {count}"
+    yield f"assert read('Instance', vec('NumTotalSupplyCheckpoints')) == {count}"
     for key, _ in HISTORIES:
-        yield (f"assert env::read('Persistent', env::vec({key}, {count - 1})) == "
-               f"env::map('ledger', {ledger}, 'votes', {votes}u128)")
+        yield (f"assert read('Persistent', vec({key}, {count - 1})) == "
+               f"map('ledger', {ledger}, 'votes', {votes}u128)")
 
 
 def minted():
     """Build real history. Leave a gap between ledgers for intermediate queries."""
-    yield "env::mock_auth()"
-    yield "env::ledger(100, 0u64)"
-    yield "assert env::init(env::address(1)) == unit"
+    yield "mock auth"
+    yield "ledger(100, 0u64)"
+    yield "assert init(address(1)) == unit"
     yield f"assert mint({ACCOUNT}, 1i128) == unit"
     yield f"assert delegate({ACCOUNT}, {ACCOUNT}) == unit"
     for i in range(1, 1025):
-        yield f"env::ledger({100 + 2 * i}, 0u64)"
+        yield f"ledger({100 + 2 * i}, 0u64)"
         yield f"assert mint({ACCOUNT}, 1i128) == unit"
         if i & (i - 1) == 0:
             yield f"assert get_votes_at_checkpoint({ACCOUNT}, 100) == 1u128"
     # A second mint at ledger 2148 replaces, rather than appends, both records.
     yield f"assert mint({ACCOUNT}, 7i128) == unit"
-    yield "env::ledger(2150, 0u64)"
+    yield "ledger(2150, 0u64)"
     for key, method in HISTORIES:
         for ledger, votes in [(99, 0), (101, 1), (2146, 1024), (2148, 1032), (2149, 1032)]:
             yield f"assert {method}{ledger}) == {votes}u128"
-        yield f"assert env::fails({method}2150)) == env::error(4100)"
+        yield f"assert fails({method}2150)) == error(4100)"
         # The first and last records were extended at ledgers 102 and 2148.
-        yield f"assert env::ttl('Persistent', env::vec({key}, 0)) == 516352"
-        yield f"assert env::ttl('Persistent', env::vec({key}, 1024)) == 518398"
-    yield f"assert env::ttl('Persistent', env::vec('NumCheckpoints', {ACCOUNT})) == 516352"
+        yield f"assert ttl('Persistent', vec({key}, 0)) == 516352"
+        yield f"assert ttl('Persistent', vec({key}, 1024)) == 518398"
+    yield f"assert ttl('Persistent', vec('NumCheckpoints', {ACCOUNT})) == 516352"
     yield from check_latest(1025, 2148, 1032)
 
 
@@ -72,40 +72,40 @@ def seed(count, key, first=1, step=1):
     if low != count - 2 or (count == LAST_LEDGER - 1 and len(path) != 32):
         raise ValueError("unexpected checkpoint search path")
     if key == HISTORIES[0][0]:
-        yield f"env::store('Persistent', env::vec('NumCheckpoints', {ACCOUNT}), {count})"
+        yield f"store('Persistent', vec('NumCheckpoints', {ACCOUNT}), {count})"
     else:
-        yield f"env::store('Instance', env::vec('NumTotalSupplyCheckpoints'), {count})"
+        yield f"store('Instance', vec('NumTotalSupplyCheckpoints'), {count})"
     for i in sorted({0, count - 1, *path}):
-        yield (f"env::store('Persistent', env::vec({key}, {i}), "
-               f"env::map('ledger', {first + step * i}, 'votes', {i + 1}u128))")
+        yield (f"store('Persistent', vec({key}, {i}), "
+               f"map('ledger', {first + step * i}, 'votes', {i + 1}u128))")
 
 
 def sparse():
     """Construct only the live footprint of a restored, maximally deep search."""
     count = LAST_LEDGER - 1  # One checkpoint per prior positive ledger.
-    yield "env::mock_auth()"
-    yield f"env::ledger({count}, 0u64)"
-    yield "assert env::init(env::address(1)) == unit"
+    yield "mock auth"
+    yield f"ledger({count}, 0u64)"
+    yield "assert init(address(1)) == unit"
     yield f"assert mint({ACCOUNT}, {count}i128) == unit"
     yield f"assert delegate({ACCOUNT}, {ACCOUNT}) == unit"
     for key, _ in HISTORIES:
         yield from seed(count, key)
     yield f"assert mint({ACCOUNT}, 7i128) == unit"
-    yield f"env::ledger({LAST_LEDGER}, 0u64)"
+    yield f"ledger({LAST_LEDGER}, 0u64)"
     yield from check_latest(count, count, count + 7)
     for key, method in HISTORIES:
         yield f"assert {method}{count - 1}) == {count - 1}u128"
         yield f"assert {method}{count}) == {count + 7}u128"
-        yield f"assert env::fails({method}{LAST_LEDGER})) == env::error(4100)"
-        yield f"assert env::ttl('Persistent', env::vec({key}, {count - 1})) == 518399"
-        yield f"assert env::ttl('Persistent', env::vec({key}, {count - 2})) == 518400"
+        yield f"assert fails({method}{LAST_LEDGER})) == error(4100)"
+        yield f"assert ttl('Persistent', vec({key}, {count - 1})) == 518399"
+        yield f"assert ttl('Persistent', vec({key}, {count - 2})) == 518400"
 
 
 def boundary(count, key, method):
     first, step, sequence = (100, 2, 2150) if count == 1025 else (1, 1, count + 1)
-    yield "env::mock_auth()"
-    yield f"env::ledger({sequence}, 0u64)"
-    yield "assert env::init(env::address(1)) == unit"
+    yield "mock auth"
+    yield f"ledger({sequence}, 0u64)"
+    yield "assert init(address(1)) == unit"
     yield from seed(count, key, first, step)
     last = first + step * (count - 1)
     yield f"assert {method}{last - step}) == {count - 1}u128"
@@ -113,7 +113,7 @@ def boundary(count, key, method):
     yield f"assert {method}{last}) == {count}u128"
     if step > 1:
         yield f"assert {method}{last - 1}) == {count - 1}u128"
-    yield f"assert env::ttl('Persistent', env::vec({key}, {count - 2})) == 518400"
+    yield f"assert ttl('Persistent', vec({key}, {count - 2})) == 518400"
 
 
 def scenarios(history):

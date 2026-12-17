@@ -52,6 +52,6 @@ contract Governor {
     ///
     export cancel from gov
     init(token_contract: Address, voting_delay: u32, voting_period: u32, proposal_threshold: u128, quorum: u128) {
-        gov.init("ExampleGovernor", token_contract, none::<Address>(), voting_delay, voting_period, proposal_threshold, quorum)
+        gov.init("ExampleGovernor", token_contract, none as Address?, voting_delay, voting_period, proposal_threshold, quorum)
     }
 }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-contract ProviderSwapFee sdk_linker {
+contract ProviderSwapFee {
     use "stellar/token"
     interface Router {
-        fn swap_chained(user: Address, swaps_chain: Vec<Tuple<Vec<Address>,Bytes32,Address>>, token_in: Address, in_amount: u128, out_min: u128) -> u128
-        fn swap_chained_strict_receive(user: Address, swaps_chain: Vec<Tuple<Vec<Address>,Bytes32,Address>>, token_in: Address, out_amount: u128, in_max: u128) -> u128
+        fn swap_chained(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, in_amount: u128, out_min: u128) -> u128
+        fn swap_chained_strict_receive(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, out_amount: u128, in_max: u128) -> u128
     }
     use "soro/invocation"
     instance route: Address key ['Router']
@@ -24,14 +24,14 @@ contract ProviderSwapFee sdk_linker {
         write destination = fee_destination
         write maximum = max_swap_fee_fraction
     }
-    pub fn get_router() -> Address { bump(); return require route else trap }
-    pub fn get_fee_destination() -> Address { bump(); return require destination else trap }
-    pub fn get_max_swap_fee_fraction() -> u32 { bump(); return require maximum else trap }
+    entry get_router() -> Address { bump(); return require route else trap }
+    entry get_fee_destination() -> Address { bump(); return require destination else trap }
+    entry get_max_swap_fee_fraction() -> u32 { bump(); return require maximum else trap }
     fn authenticate(operator: Address) {
         auth operator
         check operator == (require account else trap) else Unauthorized
     }
-    fn last(path: Vec<Tuple<Vec<Address>,Bytes32,Address>>) -> Address {
+    fn last(path: [([Address],Bytes32,Address)]) -> Address {
         check len(path) > 0 else PathIsEmpty
         return get(get(path, len(path)-1), 2)
     }
@@ -43,15 +43,15 @@ contract ProviderSwapFee sdk_linker {
     }
     fn pay(token: Address, amount: u128, out: Address, received: u128) {
         call Token(out).transfer(self, get_fee_destination(), as_i128(received))
-        emit(topics: ['withdraw_fee'], data: tuple(token, amount, out, received))
+        emit(topics: ['withdraw_fee'], data: (token, amount, out, received))
     }
-    pub fn claim_fees(operator: Address, token: Address) -> u128 {
+    entry claim_fees(operator: Address, token: Address) -> u128 {
         authenticate(operator)
         let amount = as_u128(call Token(token).balance(self))
         pay(token,amount,token,amount)
         return amount
     }
-    pub fn claim_fees_and_swap(operator: Address, swaps_chain: Vec<Tuple<Vec<Address>,Bytes32,Address>>, token: Address, out_min: u128) -> u128 {
+    entry claim_fees_and_swap(operator: Address, swaps_chain: [([Address],Bytes32,Address)], token: Address, out_min: u128) -> u128 {
         authenticate(operator)
         let out = last(swaps_chain)
         let amount = as_u128(call Token(token).balance(self))
@@ -60,14 +60,14 @@ contract ProviderSwapFee sdk_linker {
         pay(token,amount,out,received)
         return received
     }
-    fn collect(user: Address, chain: Vec<Tuple<Vec<Address>,Bytes32,Address>>, token: Address, amount: u128, fraction: u32) -> Address {
+    fn collect(user: Address, chain: [([Address],Bytes32,Address)], token: Address, amount: u128, fraction: u32) -> Address {
         auth user
         check fraction <= get_max_swap_fee_fraction() else FeeFractionTooHigh
         let out = last(chain)
         call Token(token).transfer(user,self,as_i128(amount))
         return out
     }
-    pub fn swap_chained(user: Address, swaps_chain: Vec<Tuple<Vec<Address>,Bytes32,Address>>, token_in: Address, in_amount: u128, out_min: u128, fee_fraction: u32) -> u128 {
+    entry swap_chained(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, in_amount: u128, out_min: u128, fee_fraction: u32) -> u128 {
         let out = collect(user,swaps_chain,token_in,in_amount,fee_fraction)
         let router = permit(token_in,in_amount)
         let gross = call Router(router).swap_chained(self,swaps_chain,token_in,in_amount,out_min)
@@ -75,10 +75,10 @@ contract ProviderSwapFee sdk_linker {
         let net = gross - fee
         check net >= out_min else OutMinNotSatisfied
         call Token(out).transfer(self,user,as_i128(net))
-        emit(topics: ['charge_provider_fee'], data: tuple(out,fee))
+        emit(topics: ['charge_provider_fee'], data: (out,fee))
         return net
     }
-    pub fn swap_chained_strict_receive(user: Address, swaps_chain: Vec<Tuple<Vec<Address>,Bytes32,Address>>, token_in: Address, out_amount: u128, in_max: u128, fee_fraction: u32) -> u128 {
+    entry swap_chained_strict_receive(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, out_amount: u128, in_max: u128, fee_fraction: u32) -> u128 {
         let out = collect(user,swaps_chain,token_in,in_max,fee_fraction)
         let router = permit(token_in,in_max)
         let cost = call Router(router).swap_chained_strict_receive(self,swaps_chain,token_in,out_amount,in_max)
@@ -87,7 +87,7 @@ contract ProviderSwapFee sdk_linker {
         let total = cost + fee
         check total <= in_max else InMaxNotSatisfied
         if total < in_max { call Token(token_in).transfer(self,user,as_i128(in_max-total)) }
-        emit(topics: ['charge_provider_fee'], data: tuple(token_in,fee))
+        emit(topics: ['charge_provider_fee'], data: (token_in,fee))
         return total
     }
 }

@@ -20,7 +20,7 @@ contract Scores {
     }
 
     /** Publish the latest score. */
-    pub fn update(player: Address, score: u32) {
+    entry update(player: Address, score: u32) {
         auth player
         emit ScoreChanged(player, score)
     }
@@ -48,18 +48,18 @@ To document the error enum itself, put a `///` comment before `errors { Missing 
 
 Use `errors AccessError { AccessDenied = 102, InvalidRequest = 103 }` to publish a separate error enum named `AccessError`. An unnamed block declares `Error`. When modules contribute different cases to `Error`, the compiler publishes their union in alphabetical order. A single block retains its declared order.
 
-Two named enums can use the same case name for different numbers. In that case, qualify the name in `check`, `require`, `fail`, policy guards and `env::error`. A short name such as `AccessDenied` works when it identifies one code, including when separate blocks publish the same name and number. The default `Error` enum cannot give a shared name a different number. Different case names cannot share a number.
+Two named enums can use the same case name for different numbers. In that case, qualify the name in `check`, `require`, `fail`, policy guards and `error`. A short name such as `AccessDenied` works when it identifies one code, including when separate blocks publish the same name and number. The default `Error` enum cannot give a shared name a different number. Different case names cannot share a number.
 
 ```soro
 contract Router {
     errors RouterError { PoolNotFound = 301 }
     errors PoolError { PoolNotFound = 404 }
-    pub fn route() { check false else RouterError.PoolNotFound }
-    pub fn get_pool() -> u32 { return fail PoolError.PoolNotFound }
+    entry route() { check false else RouterError.PoolNotFound }
+    entry get_pool() -> u32 { return fail PoolError.PoolNotFound }
 }
 test "missing pool" {
-    assert env::fails(route()) == env::error(301)
-    assert env::fails(get_pool()) == env::error(PoolError.PoolNotFound)
+    assert route() fails 301
+    assert get_pool() fails PoolError.PoolNotFound
 }
 ```
 
@@ -71,11 +71,11 @@ For a method with no return value, put `throws` after the parameters.
 ```soro
 contract Limits {
     errors LimitError { TooHigh = 17 }
-    pub view fn double(n: u32) -> u32 throws LimitError {
+    view double(n: u32) -> u32 throws LimitError {
         check n < 10 else TooHigh
         return n * 2
     }
-    pub fn accept(n: u32) throws LimitError {
+    entry accept(n: u32) throws LimitError {
         check n < 10 else TooHigh
     }
 }
@@ -86,21 +86,21 @@ returns the value directly (or `Void` for `accept`). A rejected call raises
 contract error 17 and rolls back. The annotation does not wrap values or
 convert traps into contract errors. The compiler checks that named failures
 in the method and its local callees belong to the declared group. Use
-`throws Error` for the default contract error group. `throws host::Error`
+`throws Error` for the default contract error group. `throws HostError`
 instead publishes Soroban's built-in `Error` type, which is not restricted to
 a named set of contract error codes.
 
-For SDKs that encode the success type as `Void`, write `-> Unit` and
-`return unit`. Omitting the return type with `throws` publishes the older
-empty-tuple encoding. Both return the same value at runtime. Account
+Omitting the return type with `throws` publishes a `Void` success type.
+For an existing contract that publishes an empty tuple instead, write
+`entry accept() throws LimitError abi tuple { … }`. Both return the same value at runtime. Account
 `__check_auth` methods also support these fallible signatures.
-For a fallible constructor, `init(owner: Address) throws host::Error`
+For a fallible constructor, `init(owner: Address) throws HostError`
 publishes a `Result` with a `Void` success type. Constructors cannot return
 a value. A named error group is checked just as it is on public methods.
 
 ```soro
 contract Registry {
-    pub fn accept() -> Unit throws host::Error {
+    entry accept() -> Unit throws HostError {
         return unit
     }
 }

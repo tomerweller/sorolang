@@ -49,7 +49,7 @@
         /// The period in ledgers over which the spending limit applies.
         period_ledgers: u32,
         /// History of spending transactions with their ledger sequences.
-        spending_history: Vec<SpendingEntry>,
+        spending_history: [SpendingEntry],
         /// Cached total of all amounts in spending_history.
         cached_total_spent: i128
     }
@@ -57,7 +57,7 @@
     struct Window { cutoff: u32, first: u32, total: i128 }
     persistent limits[Address, u32]: SpendingLimitData key 'AccountContext'
     /// Get the current spending limit data for a smart account
-    pub fn get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
+    entry get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
         let data = require limits[smart_account, context_rule_id] else SmartAccountNotInstalled
         extend limits[smart_account, context_rule_id](threshold: 501120, to: 518400)
         return data
@@ -65,7 +65,7 @@
     /// Install the spending limit policy for a smart account.
     ///
     /// Stores the spending limit configuration for the given context rule.
-    pub fn install(install_params: SpendingLimitAccountParams, context_rule: ContextRule, smart_account: Address) {
+    entry install(install_params: SpendingLimitAccountParams, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         let allowed = match context_rule.context_type {
             Default => false, CallContract(..) => true, CreateContract(..) => false, CreateContractExternalRef(..) => false
@@ -75,11 +75,11 @@
         let period = install_params.period_ledgers
         check limit > 0i128 && period > 0 else InvalidLimitOrPeriod
         check !present(limits[smart_account, context_rule.id]) else AlreadyInstalled
-        write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: limit, period_ledgers: period, spending_history: empty_vec::<SpendingEntry>(), cached_total_spent: 0i128)
+        write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: limit, period_ledgers: period, spending_history: [] as [SpendingEntry], cached_total_spent: 0i128)
         emit SpendingLimitInstalled(smart_account, context_rule.id, limit, period)
     }
     /// Set a new spending limit for a smart account
-    pub fn set_spending_limit(spending_limit: i128, context_rule: ContextRule, smart_account: Address) {
+    entry set_spending_limit(spending_limit: i128, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check spending_limit > 0i128 else InvalidLimitOrPeriod
         let old = get_spending_limit_data(context_rule.id, smart_account)
@@ -90,7 +90,7 @@
         check ctx.fn_name == 'transfer' && len(ctx.args) > 2 else NotAllowed
         let raw = get(ctx.args, 2)
         check is_i128(raw) else NotAllowed
-        return decode::<i128>(raw)
+        return raw as i128
     }
     view fn reject() -> i128 { check false else NotAllowed; return 0i128 }
     view fn expire(w: Window, entry: SpendingEntry, i: u32) -> Window {
@@ -117,7 +117,7 @@
         write limits[account, id] = SpendingLimitData(spending_limit: data.spending_limit, period_ledgers: data.period_ledgers, spending_history: next, cached_total_spent: total)
         emit SpendingLimitEnforced(account, context, id, amount, total)
     }
-    view fn expire_prefix(history: Vec<SpendingEntry>, start: Window) -> Window {
+    view fn expire_prefix(history: [SpendingEntry], start: Window) -> Window {
         let first = expire(start, get(history, 0), 0)
         let second = if len(history) > 1 { expire(first, get(history, 1), 1) } else { first }
         return if second.first == 2 && len(history) > 2 && get(history, 2).ledger_sequence <= start.cutoff {

@@ -111,10 +111,10 @@
     ///
     /// Authorization for `account` is required.
     export delegate from votes
-    pub fn mint(to: Address, amount: i128) {
+    entry mint(to: Address, amount: i128) {
         owner_role.only_owner()
         token.issue_untracked(to, amount)
-        votes.transfer_voting_units(none::<Address>(), some(to), as_u128(amount))
+        votes.transfer_voting_units(none as Address?, some(to), as_u128(amount))
     }
     /// Transfers `amount` of tokens from `from` to `to`.
     ///
@@ -137,7 +137,7 @@
     /// * data - `amount: i128` (when `to` has no muxed ID)
     /// * data - `{to_muxed_id: Option<u64>, amount: i128}` (when `to` has a
     /// muxed ID)
-    pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
+    entry transfer(from: Address, to: MuxedAddress, amount: i128) {
         token.transfer(from, to, amount)
         votes.transfer_voting_units(some(from), some(address(to)), as_u128(amount))
     }
@@ -166,7 +166,7 @@
     ///
     /// * topics - `["transfer", from: Address, to: Address]`
     /// * data - `[amount: i128]`
-    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+    entry transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         token.transfer_from(spender, from, to, amount)
         votes.transfer_voting_units(some(from), some(to), as_u128(amount))
     }

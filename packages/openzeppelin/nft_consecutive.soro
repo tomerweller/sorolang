@@ -13,11 +13,11 @@
     instance next: u32 key ['TokenIdCounter']
     persistent owners[u32]: Address key 'Owner'
     persistent burned[u32]: bool key 'BurnedToken'
-    persistent buckets[u32]: Vec<u32> key 'OwnershipBucket'
+    persistent buckets[u32]: [u32] key 'OwnershipBucket'
     persistent balances[Address]: u32 key 'Balance'
     temporary approvals[u32]: ApprovalData key 'Approval'
     temporary operators[Address, Address]: u32 key 'ApprovalForAll'
-    pub fn balance(owner: Address) -> u32 {
+    entry balance(owner: Address) -> u32 {
         if present(balances[owner]) { extend balances[owner](threshold: 501120, to: 518400) }
         return read_or(balances[owner], 0)
     }
@@ -33,15 +33,15 @@
     fn exists(id: u32) { check !is_burned(id) && id < (read_or(next, 0)) else NonExistentToken }
     // Each bit marks the inclusive end of an ownership range, most
     // significant bit first. A bucket holds 100 words, or 3,200 IDs.
-    view fn zero(words: Vec<u32>, i: u32) -> Vec<u32> { return push(words, 0) }
-    fn load_bucket(index: u32) -> Vec<u32> {
+    view fn zero(words: [u32], i: u32) -> [u32] { return push(words, 0) }
+    fn load_bucket(index: u32) -> [u32] {
         extend buckets[index](threshold: 501120, to: 518400)
         return require buckets[index] else trap
     }
-    fn store_bucket(index: u32, words: Vec<u32>) { write buckets[index] = words }
+    fn store_bucket(index: u32, words: [u32]) { write buckets[index] = words }
     fn mark(id: u32) {
         let index = id / 3200
-        let words = if present(buckets[index]) { load_bucket(index) } else { repeat(100, empty_vec::<u32>(), zero) }
+        let words = if present(buckets[index]) { load_bucket(index) } else { repeat(100, [] as [u32], zero) }
         let pos = id - index * 3200
         let slot = pos / 32
         let mask = shift_right(2147483648, pos - slot * 32)
@@ -53,7 +53,7 @@
     view fn scan_word(end: u32, word: u32, i: u32) -> u32 {
         return if end == 3200 && word != 0 { i * 32 + leading_zeros(word) } else { end }
     }
-    view fn scan_tail(words: Vec<u32>, start: u32) -> u32 {
+    view fn scan_tail(words: [u32], start: u32) -> u32 {
         // Probe nearby ranges before scanning the rest of a sparse bucket.
         let stop = if start + 8 < len(words) { start + 8 } else { len(words) }
         let near = fold(slice(words, start, stop), 3200, scan_word)
@@ -81,7 +81,7 @@
         extend owners[id](threshold: 501120, to: 518400)
         return addr
     }
-    pub fn owner_of(token_id: u32) -> Address {
+    entry owner_of(token_id: u32) -> Address {
         let n = read_or(next, 0)
         check n > 0 else NonExistentToken
         exists(token_id)
@@ -90,21 +90,21 @@
         check result.end != 4294967295 else NonExistentToken
         return read_owner(result.end)
     }
-    pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
-    pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
-    pub fn token_uri(token_id: u32) -> String {
+    view name() -> String { return (require metadata else UnsetMetadata).name }
+    view symbol() -> String { return (require metadata else UnsetMetadata).symbol }
+    entry token_uri(token_id: u32) -> String {
         exists(token_id)
         let prefix = bytes((require metadata else UnsetMetadata).base_uri)
         return if len(prefix) == 0 { "" } else { compose(prefix, token_id) }
     }
-    view fn active(entry: ApprovalData) -> Option<Address> {
-        return if entry.live_until_ledger >= ledger_sequence { some(entry.approved) } else { none::<Address>() }
+    view fn active(entry: ApprovalData) -> Address? {
+        return if entry.live_until_ledger >= ledger_sequence { some(entry.approved) } else { none as Address? }
     }
-    pub fn get_approved(token_id: u32) -> Option<Address> {
+    entry get_approved(token_id: u32) -> Address? {
         exists(token_id)
-        return if present(approvals[token_id]) { active(require approvals[token_id] else trap) } else { none::<Address>() }
+        return if present(approvals[token_id]) { active(require approvals[token_id] else trap) } else { none as Address? }
     }
-    pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
+    view is_approved_for_all(owner: Address, operator: Address) -> bool {
         return present(operators[owner, operator]) && (require operators[owner, operator] else trap) >= ledger_sequence
     }
     view fn lifetime(expiry: u32) -> u32 {
@@ -117,7 +117,7 @@
         extend approvals[id](threshold: ttl, to: ttl)
     }
     fn clear(id: u32) { delete approvals[id] }
-    pub fn approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
+    entry approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
         auth approver
         let owner = owner_of(token_id)
         check approver == owner || is_approved_for_all(owner, approver) else InvalidApprover
@@ -131,7 +131,7 @@
         extend operators[owner, operator](threshold: ttl, to: ttl)
     }
     fn clear_all(owner: Address, operator: Address) { delete operators[owner, operator] }
-    pub fn approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
+    entry approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
         auth owner
         _ = if live_until_ledger == 0 { clear_all(owner, operator) } else { grant_all(owner, operator, live_until_ledger) }
         emit(topics: ['approve_for_all', owner], data: OperatorData(operator: operator, live_until_ledger: live_until_ledger))
@@ -159,11 +159,11 @@
         endpoint(to, id)
         emit(topics: ['transfer', from, to], data: TokenData(token_id: id))
     }
-    pub fn transfer(from: Address, to: Address, token_id: u32) {
+    entry transfer(from: Address, to: Address, token_id: u32) {
         auth from
         move_token(from, to, token_id)
     }
-    pub fn transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
+    entry transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
         authorize(spender, from, token_id)
         move_token(from, to, token_id)
     }
@@ -192,7 +192,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[token_id: u32]`
-    pub fn burn(from: Address, token_id: u32) {
+    entry burn(from: Address, token_id: u32) {
         auth from
         destroy(from, token_id)
     }
@@ -220,7 +220,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[token_id: u32]`
-    pub fn burn_from(spender: Address, from: Address, token_id: u32) {
+    entry burn_from(spender: Address, from: Address, token_id: u32) {
         authorize(spender, from, token_id)
         destroy(from, token_id)
     }

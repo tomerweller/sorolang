@@ -7,7 +7,7 @@ view fn rhs_g2() -> Bytes128 { return hex("198e9393920d483a7260bfb731fb5d25f1aa4
 view fn lhs_g2() -> Bytes128 { return hex("260e01b251f6f1c7e7ff4e580791dee8ea51d87a358e038b4efe30fac09383c10118c4d5b837bcc2bc89b5b398b5974e9f5944073b32078b7e231fec938883b004fc6369f7110fe3d25156c1bb9a72859cf2a04641f99ba4ee413c80da6a5fe422febda3c0c0632a56475b4214e5615e11e6dd3f96e6cea2854a87d4dacc5e55") }
 // Lagrange at 0..7. Prefix and suffix products avoid division, including
 // when u is a domain point. Weights are (-1)^(7-i)/(i! (7-i)!).
-view fn interpolate(row: Vec<u256>, u: u256) -> u256 {
+view fn interpolate(row: [u256], u: u256) -> u256 {
     let d0 = bn_fr_sub(u, 0u256)
     let d1 = bn_fr_sub(u, 1u256)
     let d2 = bn_fr_sub(u, 2u256)

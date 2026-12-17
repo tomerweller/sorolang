@@ -9,7 +9,7 @@ def rwa_tests(tree, crate, src, run, root):
     code = re.sub(r"    init\(name:.*?\n    }", """
     init(admin: Address) {
         token.init()
-        roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
+        roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
     }
     pub fn get_free_tokens(a: Address) -> i128 { return balance(a) - get_frozen_tokens(a) }
     pub fn set_onchain_id(a: Address) {
@@ -20,7 +20,7 @@ def rwa_tests(tree, crate, src, run, root):
     pub fn set_cap(limit: i128) { write ceiling = limit }
     pub view fn cap() -> i128 { return require ceiling else trap }
     """, code, count=1, flags=re.S)
-    code = code.replace("check muxed_id(to) == none::<u64>() else IdentityVerificationFailed", "")
+    code = code.replace("check muxed_id(to) == none as u64? else IdentityVerificationFailed", "")
     code = code.replace("fn create(to: Address, amount: i128) {", """fn create(to: Address, amount: i128) {
         check !present(ceiling) || total_supply() + amount <= cap() else FungibleTokenError.ExceededCap""")
     test_src = crate / "package.soro"

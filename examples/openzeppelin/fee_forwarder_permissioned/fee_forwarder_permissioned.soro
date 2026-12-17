@@ -3,8 +3,8 @@
 contract FeeForwarder {
     use "openzeppelin/fee_forwarder_permissioned"
     use "openzeppelin/access_control"
-    init(admin: Address, manager: Address, executors: Vec<Address>) {
-        roles.init(admin, vec(manager), vec('manager'), executors)
+    init(admin: Address, manager: Address, executors: [Address]) {
+        roles.init(admin, [manager], ['manager'], executors)
     }
     fn authorize(operator: Address, role: Symbol) {
         check is_some(has_role(operator, role)) else AccessControlError.Unauthorized

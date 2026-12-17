@@ -2,11 +2,11 @@
 contract Beam {
     use "reflector/oracle"
     errors AccessError { AccessDenied = 102, InvalidRequest = 103 }
-    persistent access[Address]: Map<u32,u64> key raw
+    persistent access[Address]: [u32: u64] layout raw
     view fn initial_expiration() -> u64 { return 0u64 }
-    pub fn set_fee_config(config: FeeConfig) { set_fees(config) }
-    view fn subscriptions(user: Address) -> Map<u32,u64> { return read_or(access[user],empty_map::<u32,u64>()) }
-    local struct Query { entries: Map<u32,u64>, result: Vec<u64>, feeds: Vec<Asset>, denom: Asset, chunk: Vec<u64> }
+    entry set_fee_config(config: FeeConfig) { set_fees(config) }
+    view fn subscriptions(user: Address) -> [u32: u64] { return read_or(access[user],[:] as [u32: u64]) }
+    local struct Query { entries: [u32: u64], result: [u64], feeds: [Asset], denom: Asset, chunk: [u64] }
     view fn until(q: Query, asset: Asset, i: u32) -> Query {
         let pos = index_of(q.feeds,asset)
         let t = if is_some(pos) { seconds(lookup(q.entries,unwrap(pos),0u64)) } else { 0u64 }
@@ -14,29 +14,29 @@ contract Beam {
         // Batch appends so long queries don't copy the whole result per feed.
         let chunk = push(q.chunk,value)
         return if i%32 == 31 {
-            Query(result: concat(q.result,chunk),chunk: empty_vec::<u64>(), ..q)
+            Query(result: concat(q.result,chunk),chunk: [] as [u64], ..q)
         } else { Query(chunk: chunk, ..q) }
     }
-    pub view fn tracked_until(consumer: Address, assets: Vec<Asset>) -> Vec<u64> {
-        let empty = empty_vec::<u64>()
+    view tracked_until(consumer: Address, assets: [Asset]) -> [u64] {
+        let empty: [u64] = []
         let q = fold(assets,Query(entries: subscriptions(consumer),result: empty,feeds: assets(),denom: base(),chunk: empty),until)
         return if len(assets) < 32 { q.chunk } else { if len(q.chunk) == 0 { q.result } else { concat(q.result,q.chunk) } }
     }
-    local struct Request { feeds: Vec<Asset>, denom: Asset, seen: Map<u32,bool>, ids: Vec<u32> }
+    local struct Request { feeds: [Asset], denom: Asset, seen: [u32: bool], ids: [u32] }
     view fn validate(r: Request, asset: Asset, i: u32) -> Request {
         let pos = index_of(r.feeds,asset)
         let id = if asset == r.denom { 256 } else { if is_some(pos) { unwrap(pos) } else { fail InvalidRequest } }
         check !lookup(r.seen,id,false) else InvalidRequest
         return Request(seen: put(r.seen,id,true),ids: push(r.ids,id), ..r)
     }
-    local struct Access { entries: Map<u32,u64>, horizon: u64, original: Map<u32,u64>, time: i128 }
+    local struct Access { entries: [u32: u64], horizon: u64, original: [u32: u64], time: i128 }
     view fn prune(a: Access, id: u32, i: u32) -> Access {
         let t = lookup(a.original,id,0u64)
         return if wide(t) < a.time { a } else {
             Access(entries: put(a.entries,id,t),horizon: if t > a.horizon { t } else { a.horizon }, ..a)
         }
     }
-    local struct Purchase { state: Access, duration: i128, expiry: Vec<u64>, tracked: Map<Asset,u64>, result: Vec<u64>, ids: Vec<u32> }
+    local struct Purchase { state: Access, duration: i128, expiry: [u64], tracked: [Asset: u64], result: [u64], ids: [u32] }
     view fn buy(p: Purchase, asset: Asset, id: u32) -> Purchase {
         let current = wide(lookup(p.state.entries,id,0u64))
         let end = as_u64((if current > p.state.time { current } else { p.state.time })+p.duration)
@@ -51,19 +51,19 @@ contract Beam {
         let id = get(p.ids,i)
         return if id == 256 { Purchase(result: push(p.result,32503680000u64), ..p) } else { buy(p,asset,id) }
     }
-    struct TrackEvent { sponsor: Address, amount: i128, assets: Map<Asset,u64> }
-    pub fn track(sponsor: Address, consumer: Address, assets: Vec<Asset>, amount: i128) -> Vec<u64> {
+    struct TrackEvent { sponsor: Address, amount: i128, assets: [Asset: u64] }
+    entry track(sponsor: Address, consumer: Address, assets: [Asset], amount: i128) -> [u64] {
         auth sponsor
         check len(assets) > 0 else InvalidRequest
         check amount > 0i128 else InvalidAmount
         let f = cost()
         let duration = amount/wide(len(assets))*86400000i128/get(f,1)/1000i128*1000i128
         check duration > 0i128 && duration <= 18446744073709551615i128 else InvalidAmount
-        let request = fold(assets,Request(feeds: assets(),denom: base(),seen: empty_map::<u32,bool>(),ids: empty_vec::<u32>()),validate)
+        let request = fold(assets,Request(feeds: assets(),denom: base(),seen: [:] as [u32: bool],ids: [] as [u32]),validate)
         call Token(get(f,0)).burn(sponsor,amount)
         let entries = subscriptions(consumer)
-        let state = fold(keys(entries),Access(entries: empty_map::<u32,u64>(),horizon: 0u64,original: entries,time: now()),prune)
-        let start = Purchase(state: state,duration: duration,expiry: require ends else trap,tracked: empty_map::<Asset,u64>(),result: empty_vec::<u64>(),ids: request.ids)
+        let state = fold(keys(entries),Access(entries: [:] as [u32: u64],horizon: 0u64,original: entries,time: now()),prune)
+        let start = Purchase(state: state,duration: duration,expiry: require ends else trap,tracked: [:] as [Asset: u64],result: [] as [u64],ids: request.ids)
         let p = fold(assets,start,extend_one)
         if len(keys(p.tracked)) > 0 {
             if p.expiry != start.expiry { write ends = p.expiry }
@@ -82,7 +82,7 @@ contract Beam {
         let pos = index_of(assets(),asset)
         check asset == base() || (is_some(pos) && present(access[caller]) && wide(lookup(subscriptions(caller),unwrap(pos),0u64)) >= now()) else AccessDenied
     }
-    pub fn price(caller: Address, asset: Asset, timestamp: u64) -> Option<PriceData> { allow(caller,asset); return at(asset,timestamp) }
-    pub fn lastprice(caller: Address, asset: Asset) -> Option<PriceData> { allow(caller,asset); return latest_price(asset) }
-    pub fn prices(caller: Address, asset: Asset, records: u32) -> Option<Vec<PriceData>> { allow(caller,asset); return series(asset,records) }
+    entry price(caller: Address, asset: Asset, timestamp: u64) -> PriceData? { allow(caller,asset); return at(asset,timestamp) }
+    entry lastprice(caller: Address, asset: Asset) -> PriceData? { allow(caller,asset); return latest_price(asset) }
+    entry prices(caller: Address, asset: Asset, records: u32) -> [PriceData]? { allow(caller,asset); return series(asset,records) }
 }

@@ -92,7 +92,7 @@ jobs:
               if p.parts[0] == "stdlib":
                   return True
               if p.parts[0] in {"examples", "packages"}:
-                  return p.suffix == ".soro"
+                  return p.suffix == ".soro" or p.name == "soro.build.json"
               if p.parts[0] == "tests":
                   return (
                       path in {
@@ -126,7 +126,7 @@ jobs:
               if p.parts[0] in {"src", "stdlib"}:
                   return True
               if p.parts[0] in {"examples", "packages"}:
-                  return p.suffix == ".soro" or path.endswith(".spec.lock")
+                  return p.suffix == ".soro" or p.name == "soro.build.json" or path.endswith(".spec.lock")
               return False
 
           assert needs_differential("conformance/blend-costs.jsonl")

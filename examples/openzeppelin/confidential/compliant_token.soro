@@ -22,7 +22,7 @@ contract CompliantToken {
         set_verifier(verifier)
         set_auditor(auditor)
         set_address_as_field_element()
-        roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
+        roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
         configure(compliance)
     }
     fn authorize(operator: Address, role: Symbol) {

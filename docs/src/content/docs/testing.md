@@ -23,16 +23,17 @@ Save this as `main.soro`, then run `soro test`.
 ```soro
 contract Register {
     errors { Empty = 1 }
+    event Added('added') single { count: u32 }
     instance owner: Address
     instance count: u32 key 'Count'
     init(admin: Address) { write owner = admin }
 
-    pub fn add(n: u32) -> u32 {
+    entry add(n: u32) -> u32 {
         auth (require owner else trap)
         check n > 0 else Empty
         let next = read_or(count, 0) + n
         write count = next
-        emit(topics: ['added'], data: next)
+        emit Added(next)
         return next
     }
 
@@ -45,18 +46,18 @@ contract Register {
 }
 
 test "records the signer and the new count" {
-    let admin = env::address(1)
-    env::init(admin)
-    env::mock_auth()
+    let admin = address(1)
+    init(admin)
+    mock auth
     assert add(3) == 3
-    assert env::auths() == env::vec(env::auth(admin, self, 'add', env::vec(3)))
-    assert env::events() == env::vec(env::event(self, env::vec('added'), 3))
-    assert env::fails(add(0)) == env::error(Empty)
-    assert env::read('Instance', 'Count') == 3
+    assert auths == [admin authorizes self.add(3)]
+    assert events == [Added(3)]
+    assert add(0) fails Empty
+    assert inspect(count) == 3
 }
 ```
 
-The test checks **who** was asked to authorize, **what** was published and **which value** survived the rejected call. Recording requests with `env::mock_auth()` does not verify a signature.
+The test checks **who** was asked to authorize, **what** was published and **which value** survived the rejected call. Recording requests with `mock auth` does not verify a signature.
 
 ## Turn an example into a property
 
@@ -66,14 +67,14 @@ Save this beside the example as `main.test.soro`. Each generated case starts on 
 test "positive additions accumulate" (a: u32, b: u32) {
     assume a > 0 && b > 0
     assume a <= 4294967295 - b
-    env::init(env::address(1))
-    env::mock_auth()
+    init(address(1))
+    mock auth
     assert add(a) == a
     assert add(b) == a + b
 }
 ```
 
-`assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. All assumptions must come first, before setup, loops and assertions. Check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. In particular, `MuxedAddress` generation uses ordinary addresses. Use `env::xdr` for specific wire values.
+`assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. All assumptions must come first, before setup, loops and assertions. Check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. In particular, `MuxedAddress` generation uses ordinary addresses. Use `xdr` for specific wire values.
 
 ## Check the same requirement on the host and in Certora
 
@@ -91,7 +92,7 @@ The first six sequences visit supported entries in declaration order with bounda
 
 The stateful fuzzer keeps sequences that expose a new method success or error. Later attempts can reuse a prefix, change authorization and try a fresh suffix. `exploration` in the report counts reused prefixes and sequences that installed alternative contracts.
 
-For contracts with interfaces, longer profiles also put alternative contracts at generated addresses 1–4. Use `helper:env::adversary` in an example for a specific dependency: `env::adversary(feed, 'reject')` returns contract error 1. Other modes are `'noop'` (unit without effects), `'trap'` and `'malformed'` (false, which may be valid for a Boolean interface). Assert what your caller should do in each case. Use the [multiple-contract helpers](/test-reference/#multiple-contracts-and-mocks) for realistic implementations and the [authorization helpers](/test-reference/#authorization-and-diagnostics) for signed credentials. A dependency that returns success without settling a transfer illustrates why a caller proof needs explicit assumptions about its counterparties.
+For contracts with interfaces, longer profiles also put alternative contracts at generated addresses 1–4. Use `helper:adversary` in an example for a specific dependency: `adversary(feed, 'reject')` returns contract error 1. Other modes are `'noop'` (unit without effects), `'trap'` and `'malformed'` (false, which may be valid for a Boolean interface). Assert what your caller should do in each case. Use the [multiple-contract helpers](/test-reference/#multiple-contracts-and-mocks) for realistic implementations and the [authorization helpers](/test-reference/#authorization-and-diagnostics) for signed credentials. A dependency that returns success without settling a transfer illustrates why a caller proof needs explicit assumptions about its counterparties.
 
 ## Read the report and retain failures
 

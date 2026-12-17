@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract StableSwap sdk_linker {
+contract StableSwap {
     use "aquarius/pool"
     use "aquarius/stable_math"
     errors LiquidityPoolError {
@@ -10,10 +10,10 @@ contract StableSwap sdk_linker {
         RampTooFast = 2905, AnotherActionActive = 2906, NoActionActive = 2907,
         ActionNotReadyYet = 2908
     }
-    instance assets: Vec<Address> key ['Tokens']
-    instance pool_balances: Vec<u128> key ['Reserves']
+    instance assets: [Address] key ['Tokens']
+    instance pool_balances: [u128] key ['Reserves']
     instance fee_rate: u32 key ['Fee']
-    instance decimals: Vec<u32> key ['Decimals']
+    instance decimals: [u32] key ['Decimals']
     instance initial: u128 key ['InitialA']
     instance start_time: u64 key ['InitialATime']
     instance target_amp: u128 key ['FutureA']
@@ -21,14 +21,14 @@ contract StableSwap sdk_linker {
     instance fee_end: u64 key ['AdminActionsDeadline']
     instance next_fee: u32 key ['FutureFee']
     instance unit_scale: u128 key ['Precision']
-    instance multipliers: Vec<u128> key ['PrecisionMul']
-    fn store_tokens(tokens: Vec<Address>) { write assets = tokens }
-    fn store_reserves(r: Vec<u128>) { write pool_balances = r }
-    pub view fn get_tokens() -> Vec<Address> { return require assets else ValueNotInitialized }
-    pub view fn get_reserves() -> Vec<u128> { return require pool_balances else ValueNotInitialized }
-    pub view fn pool_type() -> Symbol { return 'stable' }
-    pub view fn get_decimals() -> Vec<u32> { return require decimals else ValueNotInitialized }
-    fn read_precision(v: Vec<u32>, token: Address, i: u32) -> Vec<u32> {
+    instance multipliers: [u128] key ['PrecisionMul']
+    fn store_tokens(tokens: [Address]) { write assets = tokens }
+    fn store_reserves(r: [u128]) { write pool_balances = r }
+    view get_tokens() -> [Address] { return require assets else ValueNotInitialized }
+    view get_reserves() -> [u128] { return require pool_balances else ValueNotInitialized }
+    view pool_type() -> Symbol { return 'stable' }
+    view get_decimals() -> [u32] { return require decimals else ValueNotInitialized }
+    fn read_precision(v: [u32], token: Address, i: u32) -> [u32] {
         return push(v,call Token(token).decimals())
     }
     view fn largest(n: u32, x: u32, i: u32) -> u32 { return if n > x { n } else { x } }
@@ -39,46 +39,46 @@ contract StableSwap sdk_linker {
             precision()/repeat(get(get_decimals(),i),1u128,ten)
         }
     }
-    view fn factor_for(v: Vec<u128>, n: u32, i: u32) -> Vec<u128> { return push(v,precision()/repeat(n,1u128,ten)) }
+    view fn factor_for(v: [u128], n: u32, i: u32) -> [u128] { return push(v,precision()/repeat(n,1u128,ten)) }
     fn cache_factors() {
-        if !present(multipliers) { write multipliers = fold(get_decimals(),empty_vec::<u128>(),factor_for) }
+        if !present(multipliers) { write multipliers = fold(get_decimals(),[] as [u128],factor_for) }
     }
-    view fn adjust(v: Vec<u128>, amount: u128, i: u32) -> Vec<u128> { return push(v,amount*scale(i)) }
-    view fn xp(v: Vec<u128>) -> Vec<u128> { return fold(v,empty_vec::<u128>(),adjust) }
+    view fn adjust(v: [u128], amount: u128, i: u32) -> [u128] { return push(v,amount*scale(i)) }
+    view fn xp(v: [u128]) -> [u128] { return fold(v,[] as [u128],adjust) }
     fn plan_amp(x: u128, y: u128, end: u64) {
         write initial = x
         write start_time = ledger_timestamp
         write target_amp = y
         write end_time = end
     }
-    pub fn initialize(admin: Address, privileged_addrs: Tuple<Address,Address,Address,Address,Vec<Address>>, router: Address, token_wasm_hash: Bytes32, tokens: Vec<Address>, amp: u128, fee: u32) {
+    entry initialize(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, token_wasm_hash: Bytes32, tokens: [Address], amp: u128, fee: u32) {
         check !present(owner) else AlreadyInitialized
         check fee < 10000 else FeeOutOfBounds
-        write decimals = fold(tokens,empty_vec::<u32>(),read_precision)
+        write decimals = fold(tokens,[] as [u32],read_precision)
         write fee_end = 0u64
         plan_amp(amp,amp,ledger_timestamp)
         setup(admin,privileged_addrs,router,token_wasm_hash,tokens,fee)
     }
-    pub fn initialize_all(admin: Address, privileged_addrs: Tuple<Address,Address,Address,Address,Vec<Address>>, router: Address, token_wasm_hash: Bytes32, coins: Vec<Address>, amp: u128, fee: u32, reward_config: Tuple<Address,Address,Address>, plane: Address) {
+    entry initialize_all(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, token_wasm_hash: Bytes32, coins: [Address], amp: u128, fee: u32, reward_config: (Address,Address,Address), plane: Address) {
         init_pools_plane(plane)
         initialize(admin,privileged_addrs,router,token_wasm_hash,coins,amp,fee)
         configure(reward_config)
     }
-    view fn parameters() -> Vec<u128> {
-        return vec(as_u128(wide(get_fee_fraction())),require initial else trap,as_u128(wide(require start_time else trap)),require target_amp else trap,as_u128(wide(require end_time else trap)))
+    view fn parameters() -> [u128] {
+        return [as_u128(wide(get_fee_fraction())),require initial else trap,as_u128(wide(require start_time else trap)),require target_amp else trap,as_u128(wide(require end_time else trap))]
     }
-    fn publish_pool(r: Vec<u128>) { call Plane(get_pools_plane()).update(self,'stable',parameters(),xp(r)) }
-    pub view fn a() -> u128 {
+    fn publish_pool(r: [u128]) { call Plane(get_pools_plane()).update(self,'stable',parameters(),xp(r)) }
+    view a() -> u128 {
         let p = parameters()
         return ramp(get(p,1),get(p,2),get(p,3),get(p,4))
     }
-    pub view fn get_info() -> Map<Symbol,Val> {
-        let m = put(empty_map::<Symbol,Val>(),'pool_type',get(values(pool_type()),0))
+    view get_info() -> [Symbol: Any] {
+        let m = put([:] as [Symbol: Any],'pool_type',get(values(pool_type()),0))
         let f = put(m,'fee',get(values(get_fee_fraction()),0))
         let p = put(f,'a',get(values(a()),0))
         return put(p,'n_tokens',get(values(len(get_tokens())),0))
     }
-    pub fn ramp_a(admin: Address, future_a: u128, future_time: u64) {
+    entry ramp_a(admin: Address, future_a: u128, future_time: u64) {
         operate(admin)
         check ledger_timestamp >= (require start_time else trap) + 86400u64 else RampTooEarly
         check future_time >= ledger_timestamp + 86400u64 else RampTimeLessThanMinimum
@@ -86,40 +86,40 @@ contract StableSwap sdk_linker {
         let old = a()
         check future_a <= old*10u128 && future_a*10u128 >= old else RampTooFast
         plan_amp(old,future_a,future_time)
-        emit(topics: ['ramp_a'],data: tuple(future_a,future_time))
+        emit(topics: ['ramp_a'],data: (future_a,future_time))
         backfill_plane_data()
     }
-    pub fn stop_ramp_a(admin: Address) {
+    entry stop_ramp_a(admin: Address) {
         operate(admin)
         let now = a()
         plan_amp(now,now,ledger_timestamp)
-        emit(topics: ['stop_ramp_a'],data: vec(now))
+        emit(topics: ['stop_ramp_a'],data: [now])
         backfill_plane_data()
     }
-    pub fn commit_new_fee(admin: Address, new_fee: u32) {
+    entry commit_new_fee(admin: Address, new_fee: u32) {
         operate(admin)
         check read_or(fee_end,0u64) == 0u64 else AnotherActionActive
         check new_fee < 10000 else FeeOutOfBounds
         write fee_end = ledger_timestamp + 259200u64
         write next_fee = new_fee
-        emit(topics: ['commit_new_fee'],data: vec(new_fee))
+        emit(topics: ['commit_new_fee'],data: [new_fee])
     }
-    pub fn apply_new_fee(admin: Address) {
+    entry apply_new_fee(admin: Address) {
         operate(admin)
         let end = require fee_end else NoActionActive
         check end != 0u64 else NoActionActive
         check ledger_timestamp >= end else ActionNotReadyYet
         write fee_rate = require next_fee else NoActionActive
         write fee_end = 0u64
-        emit(topics: ['apply_new_fee'],data: vec(get_fee_fraction()))
+        emit(topics: ['apply_new_fee'],data: [get_fee_fraction()])
         backfill_plane_data()
     }
-    pub fn revert_new_parameters(admin: Address) { operate(admin); write fee_end = 0u64; emit(topics: ['revert_new_parameters'],data: unit) }
-    pub fn get_virtual_price() -> u128 {
+    entry revert_new_parameters(admin: Address) { operate(admin); write fee_end = 0u64; emit(topics: ['revert_new_parameters'],data: unit) }
+    entry get_virtual_price() -> u128 {
         if !present(unit_scale) { write unit_scale = precision() }
         return ratio(invariant(xp(get_reserves()),a()),require unit_scale else trap,get_total_shares())
     }
-    pub fn get_dy(i: u32, j: u32, dx: u128) -> u128 {
+    entry get_dy(i: u32, j: u32, dx: u128) -> u128 {
         valid(i,j)
         cache_factors()
         let v = xp(get_reserves())
@@ -127,7 +127,7 @@ contract StableSwap sdk_linker {
         let y = solve(vec_set(v,i,get(v,i)+dx*scale(i)),j,amp,invariant(v,amp))
         return if y == 0u128 { 0u128 } else { after_fee((get(v,j)-y-1u128)/scale(j)) }
     }
-    pub fn get_dx(i: u32, j: u32, dy: u128) -> u128 {
+    entry get_dx(i: u32, j: u32, dy: u128) -> u128 {
         valid(i,j)
         cache_factors()
         let v = xp(get_reserves())
@@ -137,15 +137,15 @@ contract StableSwap sdk_linker {
         let x = solve(vec_set(v,j,get(v,j)-amount),i,amp,invariant(v,amp))
         return (x-get(v,i)+1u128)/scale(i)
     }
-    pub fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 { return get_dy(in_idx,out_idx,in_amount) }
-    pub fn estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 { return get_dx(in_idx,out_idx,out_amount) }
+    entry estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 { return get_dy(in_idx,out_idx,in_amount) }
+    entry estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 { return get_dx(in_idx,out_idx,out_amount) }
 
-    struct Change { old: Vec<u128>, next: Vec<u128>, add: bool }
+    struct Change { old: [u128], next: [u128], add: bool }
     view fn change(c: Change, n: u128, i: u32) -> Change {
         let x = get(c.old,i)
         return Change(next: push(c.next,if c.add { x+n } else { x-n }), ..c)
     }
-    struct Fees { old: Vec<u128>, next: Vec<u128>, d0: u128, d1: u128 }
+    struct Fees { old: [u128], next: [u128], d0: u128, d1: u128 }
     view fn deduct(f: Fees, n: u128, i: u32) -> Fees {
         let ideal = ratio(f.d1,get(f.old,i),f.d0)
         let diff = if n > ideal { n-ideal } else { ideal-n }
@@ -154,21 +154,21 @@ contract StableSwap sdk_linker {
         let fee = (diff*as_u128(wide(get_fee_fraction()))*count+divisor-1u128)/divisor
         return Fees(next: push(f.next,n-fee), ..f)
     }
-    view fn shares_for(amounts: Vec<u128>, add: bool, charge: bool) -> u128 {
+    view fn shares_for(amounts: [u128], add: bool, charge: bool) -> u128 {
         let old = get_reserves()
         check len(amounts) == len(old) else WrongInputVecSize
-        let v = fold(amounts,Change(old: old,next: empty_vec::<u128>(),add: add),change).next
+        let v = fold(amounts,Change(old: old,next: [] as [u128],add: add),change).next
         let amp = a()
         let d0 = invariant(xp(old),amp)
         let d1 = invariant(xp(v),amp)
         let s = get_total_shares()
         let d2 = if charge && s > 0u128 {
-            invariant(xp(fold(v,Fees(old: old,next: empty_vec::<u128>(),d0: d0,d1: d1),deduct).next),amp)
+            invariant(xp(fold(v,Fees(old: old,next: [] as [u128],d0: d0,d1: d1),deduct).next),amp)
         } else { d1 }
         return if s == 0u128 { d1 } else { ratio(s,if add { d2-d0 } else { d0-d2 },d0) }
     }
-    pub view fn calc_token_amount(amounts: Vec<u128>, deposit: bool) -> u128 { return shares_for(amounts,deposit,false) }
-    pub fn deposit(user: Address, amounts: Vec<u128>, min_shares: u128) -> Tuple<Vec<u128>,u128> {
+    view calc_token_amount(amounts: [u128], deposit: bool) -> u128 { return shares_for(amounts,deposit,false) }
+    entry deposit(user: Address, amounts: [u128], min_shares: u128) -> ([u128],u128) {
         auth user
         check !get_is_killed_deposit() else PoolDepositKilled
         check len(amounts) == len(get_tokens()) else WrongInputVecSize
@@ -177,9 +177,9 @@ contract StableSwap sdk_linker {
         check n > 0u128 else InvalidDepositAmount
         check n >= min_shares else OutMinNotSatisfied
         settle(user,amounts,n,true)
-        return tuple(amounts,n)
+        return (amounts,n)
     }
-    pub fn remove_liquidity_imbalance(user: Address, amounts: Vec<u128>, max_burn_amount: u128) -> u128 {
+    entry remove_liquidity_imbalance(user: Address, amounts: [u128], max_burn_amount: u128) -> u128 {
         auth user
         let n = shares_for(amounts,false,true)
         check n > 0u128 else ZeroSharesBurned
@@ -187,7 +187,7 @@ contract StableSwap sdk_linker {
         settle_requested(user,amounts,n+1u128,false,amounts,max_burn_amount)
         return n+1u128
     }
-    pub fn calc_withdraw_one_coin(share_amount: u128, i: u32) -> u128 {
+    entry calc_withdraw_one_coin(share_amount: u128, i: u32) -> u128 {
         cache_factors()
         let v = xp(get_reserves())
         let amp = a()
@@ -195,15 +195,15 @@ contract StableSwap sdk_linker {
         let d1 = d0-ratio(share_amount,d0,get_total_shares())
         let y = solve(v,i,amp,d1)
         let next = vec_set(v,i,y)
-        let reduced = fold(next,Fees(old: v,next: empty_vec::<u128>(),d0: d0,d1: d1),deduct).next
+        let reduced = fold(next,Fees(old: v,next: [] as [u128],d0: d0,d1: d1),deduct).next
         let x = vec_set(reduced,i,get(v,i)-(y-get(reduced,i)))
         return (get(x,i)-solve(x,i,amp,d1)-1u128)/scale(i)
     }
-    pub fn withdraw_one_coin(user: Address, share_amount: u128, i: u32, min_amount: u128) -> Vec<u128> {
+    entry withdraw_one_coin(user: Address, share_amount: u128, i: u32, min_amount: u128) -> [u128] {
         auth user
         let n = calc_withdraw_one_coin(share_amount,i)
         check n >= min_amount else InMinNotSatisfied
-        let amounts = vec_set(fold(get_tokens(),empty_vec::<u128>(),zeros),i,n)
+        let amounts = vec_set(fold(get_tokens(),[] as [u128],zeros),i,n)
         settle_requested(user,amounts,share_amount,false,amounts,share_amount)
         return amounts
     }

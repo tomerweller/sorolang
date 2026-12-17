@@ -21,16 +21,16 @@ contract FeeForwarder {
     /// Event emitted when a fee is collected from a user.
     event FeeCollected('fee_collected') { topic user: Address, topic recipient: Address, token: Address, amount: i128 }
     /// Event emitted when a call is forwarded to a target contract.
-    event ForwardExecuted('forward_executed') { topic user: Address, topic target_contract: Address, target_fn: Symbol, target_args: Vec<Val> }
+    event ForwardExecuted('forward_executed') { topic user: Address, topic target_contract: Address, target_fn: Symbol, target_args: [Any] }
     use "stellar/token"
     fn pay(token: Address, recipient: Address, amount: i128) {
         call Token(token).transfer(self, recipient, amount)
     }
     /// This function can be invoked only with authorizatons from both sides:
     /// user and relayer.
-    pub fn forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
+    entry forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
         expiration_ledger: u32, target_contract: Address, target_fn: Symbol,
-        target_args: Vec<Val>, user: Address, relayer: Address) -> Val {
+        target_args: [Any], user: Address, relayer: Address) -> Any {
         auth relayer
         /* The user signs the maximum and the exact forwarded invocation.
            The relayer signs the actual fee, and any surplus goes back. */

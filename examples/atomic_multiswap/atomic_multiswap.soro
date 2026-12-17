@@ -1,14 +1,14 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/atomic_multiswap
 contract Matcher {
     struct SwapSpec { address: Address, amount: i128, min_recv: i128 }
-    local struct Book { market: Address, x: Address, y: Address, orders: Vec<SwapSpec> }
+    local struct Book { market: Address, x: Address, y: Address, orders: [SwapSpec] }
     local struct Scan { book: Book, seller: Address, offer: i128, minimum: i128, active: bool }
     interface Market {
         fn swap(a: Address, b: Address, x: Address, y: Address, offer: i128, min_b: i128, bid: i128, min_a: i128)
     }
 
-    pub fn multi_swap(swap_contract: Address, token_a: Address, token_b: Address,
-                      swaps_a: Vec<SwapSpec>, swaps_b: Vec<SwapSpec>) {
+    entry multi_swap(swap_contract: Address, token_a: Address, token_b: Address,
+                      swaps_a: [SwapSpec], swaps_b: [SwapSpec]) {
         _ = fold(swaps_a, Book(market: swap_contract, x: token_a, y: token_b, orders: swaps_b), settle)
     }
     fn settle(book: Book, ask: SwapSpec, index: u32) -> Book {

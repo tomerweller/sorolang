@@ -1,43 +1,43 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/single_offer
 test "single_offer::test::test" {
-    env::mock_auth()
-    env::target(env::address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
-    assert token_1 == env::address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
-    assert env::invoke_at(token_1, 'set_admin', env::address(1)) == unit
-    let token_2 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
-    assert token_2 == env::address("d63a954726751a876d37290072af1ee723d7d761eec3bf4191849d2116acdc73")
-    assert env::invoke_at(token_2, 'set_admin', env::address(1)) == unit
-    assert env::init() == unit
-    assert create(env::address(2), token_1, token_2, 1, 2) == unit
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'create', env::vec(env::address(2), token_1, token_2, 1, 2), env::vec())))
-    assert env::invoke_at(token_1, 'mint', env::address(2), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(2), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 1000i128))
-    assert env::invoke_at(token_2, 'mint', env::address(3), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(token_2, env::vec('mint', env::address(3), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL7NV"), 1000i128))
-    assert env::invoke_at(token_1, 'transfer', env::address(2), self, 100i128) == unit
-    assert env::events() == env::vec(env::vec(token_1, env::vec('transfer', env::address(2), self, "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 100i128))
-    assert env::fails(trade(env::address(3), 20i128, 11i128)) == env::xdr("000000020000000100000006")
-    assert trade(env::address(3), 20i128, 10i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(3), env::vec(self, 'trade', env::vec(env::address(3), 20i128, 10i128), env::vec(env::vec(token_2, 'transfer', env::vec(env::address(3), self, 20i128), env::vec())))))
-    assert env::invoke_at(token_1, 'balance', env::address(2)) == 900i128
-    assert env::invoke_at(token_1, 'balance', env::address(3)) == 10i128
-    assert env::invoke_at(token_1, 'balance', self) == 90i128
-    assert env::invoke_at(token_2, 'balance', env::address(2)) == 20i128
-    assert env::invoke_at(token_2, 'balance', env::address(3)) == 980i128
-    assert env::invoke_at(token_2, 'balance', self) == 0i128
+    mock auth
+    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    assert token_1 == address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
+    assert invoke_at(token_1, 'set_admin', address(1)) == unit
+    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    assert token_2 == address("d63a954726751a876d37290072af1ee723d7d761eec3bf4191849d2116acdc73")
+    assert invoke_at(token_2, 'set_admin', address(1)) == unit
+    assert init() == unit
+    assert create(address(2), token_1, token_2, 1, 2) == unit
+    assert auths == [[address(2), [self, 'create', [address(2), token_1, token_2, 1, 2], []]]]
+    assert invoke_at(token_1, 'mint', address(2), 1000i128) == unit
+    assert events == [[token_1, ['mint', address(2), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"], 1000i128]]
+    assert invoke_at(token_2, 'mint', address(3), 1000i128) == unit
+    assert events == [[token_2, ['mint', address(3), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL7NV"], 1000i128]]
+    assert invoke_at(token_1, 'transfer', address(2), self, 100i128) == unit
+    assert events == [[token_1, ['transfer', address(2), self, "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"], 100i128]]
+    assert fails(trade(address(3), 20i128, 11i128)) == xdr("000000020000000100000006")
+    assert trade(address(3), 20i128, 10i128) == unit
+    assert auths == [[address(3), [self, 'trade', [address(3), 20i128, 10i128], [[token_2, 'transfer', [address(3), self, 20i128], []]]]]]
+    assert invoke_at(token_1, 'balance', address(2)) == 900i128
+    assert invoke_at(token_1, 'balance', address(3)) == 10i128
+    assert invoke_at(token_1, 'balance', self) == 90i128
+    assert invoke_at(token_2, 'balance', address(2)) == 20i128
+    assert invoke_at(token_2, 'balance', address(3)) == 980i128
+    assert invoke_at(token_2, 'balance', self) == 0i128
     assert withdraw(token_1, 70i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'withdraw', env::vec(token_1, 70i128), env::vec())))
-    assert env::invoke_at(token_1, 'balance', env::address(2)) == 970i128
-    assert env::invoke_at(token_1, 'balance', self) == 20i128
+    assert auths == [[address(2), [self, 'withdraw', [token_1, 70i128], []]]]
+    assert invoke_at(token_1, 'balance', address(2)) == 970i128
+    assert invoke_at(token_1, 'balance', self) == 20i128
     assert updt_price(1, 1) == unit
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'updt_price', env::vec(1, 1), env::vec())))
-    assert trade(env::address(3), 10i128, 9i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(3), env::vec(self, 'trade', env::vec(env::address(3), 10i128, 9i128), env::vec(env::vec(token_2, 'transfer', env::vec(env::address(3), self, 10i128), env::vec())))))
-    assert env::invoke_at(token_1, 'balance', env::address(2)) == 970i128
-    assert env::invoke_at(token_1, 'balance', env::address(3)) == 20i128
-    assert env::invoke_at(token_1, 'balance', self) == 10i128
-    assert env::invoke_at(token_2, 'balance', env::address(2)) == 30i128
-    assert env::invoke_at(token_2, 'balance', env::address(3)) == 970i128
-    assert env::invoke_at(token_2, 'balance', self) == 0i128
+    assert auths == [[address(2), [self, 'updt_price', [1, 1], []]]]
+    assert trade(address(3), 10i128, 9i128) == unit
+    assert auths == [[address(3), [self, 'trade', [address(3), 10i128, 9i128], [[token_2, 'transfer', [address(3), self, 10i128], []]]]]]
+    assert invoke_at(token_1, 'balance', address(2)) == 970i128
+    assert invoke_at(token_1, 'balance', address(3)) == 20i128
+    assert invoke_at(token_1, 'balance', self) == 10i128
+    assert invoke_at(token_2, 'balance', address(2)) == 30i128
+    assert invoke_at(token_2, 'balance', address(3)) == 970i128
+    assert invoke_at(token_2, 'balance', self) == 0i128
 }

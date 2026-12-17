@@ -7,7 +7,7 @@ def account_storage_tests(package, helper, run, root):
     # These suites call storage functions directly, without the trait's self
     # authorization. Keep production auth in the separate signed-entry suite.
     code = helper.read_text().replace("        auth self\n", "")
-    code = code.replace("pub fn __check_auth(", "pub fn do_check_auth(")
+    code = code.replace("authorize(", "pub fn do_check_auth(")
     code = code.replace("view fn validate_ids(", "pub view fn validate_signers_and_policies(")
     code = code.replace("validate_ids(", "validate_signers_and_policies(")
     code = code.replace("fn authenticate(", "fn check_signature(").replace(", authenticate)", ", check_signature)")
@@ -16,13 +16,13 @@ def account_storage_tests(package, helper, run, root):
         checks.validate_unique(signers)
     }
     pub fn get_validated_context_by_id(context: Context, signers: Vec<Signer>, id: u32) -> Tuple<ContextRule,Context,Vec<Signer>> {
-        let start = Plan(ids: vec(id), supplied: signers, allowed: empty_vec::<Signer>(), contexts: empty_vec::<Validated>())
+        let start = Plan(ids: [id], supplied: signers, allowed: [] as [Signer], contexts: [] as [Validated])
         let v = get(resolve(start, context, 0).contexts, 0)
         return tuple(v.rule, v.context, v.matched)
     }
     pub fn authenticate(preimage: AuthDigestPreimage, signer: Signer, sig: Bytes) {
-        let signatures = put(empty_map::<Signer,Bytes>(), signer, sig)
-        let a = Authentication(preimage: preimage, signatures: signatures, allowed: vec(signer), contexts: empty_vec::<Context>())
+        let signatures = put([:] as [Signer: Bytes], signer, sig)
+        let a = Authentication(preimage: preimage, signatures: signatures, allowed: [signer], contexts: [] as [Context])
         let checked = check_signature(a, signer, 0)
     }
 }

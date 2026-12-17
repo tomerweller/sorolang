@@ -1,26 +1,26 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/deep_contract_auth
 test "deep_contract_auth::test::test" {
-    env::no_auth()
-    env::target(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    let b = env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711")
-    let c = env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f")
-    assert env::init() == unit
-    assert env::deploy(b, "self") == unit
-    assert env::deploy(c, "self") == unit
+    deny auth
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    let b = address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711")
+    let c = address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f")
+    assert init() == unit
+    assert deploy(b, "self") == unit
+    assert deploy(c, "self") == unit
     assert call_b(b, c) == unit
 }
 
 test "local::deep_rollback" {
-    env::no_auth()
-    let b = env::address(2)
-    let c = env::address(3)
-    assert env::init() == unit
-    assert env::deploy(b, "self") == unit
-    assert env::fails(call_b(b, c)) != unit
-    assert env::events() == env::vec()
-    assert env::deploy(c, "self") == unit
-    assert env::fails(authorized_fn_b(b, c)) != unit
-    assert env::fails(authorized_fn_c(b)) != unit
+    deny auth
+    let b = address(2)
+    let c = address(3)
+    assert init() == unit
+    assert deploy(b, "self") == unit
+    assert fails(call_b(b, c)) != unit
+    assert events == []
+    assert deploy(c, "self") == unit
+    assert fails(authorized_fn_b(b, c)) != unit
+    assert fails(authorized_fn_c(b)) != unit
     assert call_b(b, c) == unit
-    assert env::fails(authorized_fn_c(b)) != unit
+    assert fails(authorized_fn_c(b)) != unit
 }

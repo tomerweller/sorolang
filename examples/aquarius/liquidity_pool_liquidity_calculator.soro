@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-contract LiquidityCalculator sdk_linker {
+contract LiquidityCalculator {
     use "aquarius/upgrade"
     use "aquarius/stable_math"
     errors LiquidityPoolCalculatorError { MaxIterationsReached = 209 }
-    interface Plane { fn get(pools: Vec<Address>) -> Vec<Tuple<Symbol,Vec<u128>,Vec<u128>>> }
+    interface Plane { fn get(pools: [Address]) -> [(Symbol,[u128],[u128])] }
     instance registry: Address key ['Plane']
-    pub fn init_admin(account: Address) {
+    entry init_admin(account: Address) {
         bump()
         if !present(owner) { write owner = account }
     }
-    pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write registry = plane }
-    pub view fn get_pools_plane() -> Address { return require registry else trap }
+    entry set_pools_plane(admin: Address, plane: Address) { authorize(admin); write registry = plane }
+    view get_pools_plane() -> Address { return require registry else trap }
     view fn standard(x: u128, fee: u128) -> u128 {
         // Split before scaling so even u128::MAX fits the intermediate.
         let d = 56u128*(10000u128-fee)
@@ -18,11 +18,11 @@ contract LiquidityCalculator sdk_linker {
         return q*10000u128+(x-q*d)*10000u128/d
     }
     view fn maximum(m: u128, n: u128, i: u32) -> u128 { return if n > m { n } else { m } }
-    local struct Scale { num: u128, den: u128, values: Vec<u128> }
+    local struct Scale { num: u128, den: u128, values: [u128] }
     view fn scale(s: Scale, x: u128, i: u32) -> Scale {
         return Scale(values: push(s.values,x*s.num/s.den), ..s)
     }
-    local struct Curve { xp: Vec<u128>, d: u128, fee: u128, amp: u128 }
+    local struct Curve { xp: [u128], d: u128, fee: u128, amp: u128 }
     // Two-coin normalized reserves have D <= 4e10. Split products at
     // 2^18 so neither half nor the carried remainder needs a host integer.
     local struct Estimate { y: u64, b: u64, hi: u64, lo: u64, d: u64, done: bool }
@@ -122,12 +122,12 @@ contract LiquidityCalculator sdk_linker {
         let j = as_u32(wide(index)%wide(n))
         return if i == j { p } else { Pool(sum: p.sum + as_u256(direction(p,i,j)), ..p) }
     }
-    view fn stable(args: Vec<u128>, r: Vec<u128>, m: u128, fee: u128) -> u256 {
+    view fn stable(args: [u128], r: [u128], m: u128, fee: u128) -> u256 {
         let amp = ramp(get(args,1),get(args,2),get(args,3),get(args,4))
         let num = if m > 20000000000u128 { m/10000000000u128 } else { 1u128 }
         let den = if m > 0u128 && m < 5000000000u128 { 10000000000u128/m } else { 1u128 }
-        let v = fold(r,Scale(num: den,den: num,values: empty_vec::<u128>()),scale).values
-        let w = fold(v,Scale(num: 1000000u128,den: 1u128,values: empty_vec::<u128>()),scale).values
+        let v = fold(r,Scale(num: den,den: num,values: [] as [u128]),scale).values
+        let w = fold(v,Scale(num: 1000000u128,den: 1u128,values: [] as [u128]),scale).values
         let adj = Curve(xp: w,d: invariant(w,amp),fee: fee,amp: amp)
         let norm = Curve(xp: v,d: invariant(v,amp),fee: fee,amp: amp)
         let pool = Pool(norm: norm,adj: adj,num: num,den: den,sum: 0u256)
@@ -138,7 +138,7 @@ contract LiquidityCalculator sdk_linker {
             as_u256(direction(pool,0,1)*as_u128(wide(pairs)))
         } else { repeat(n*n,pool,pair).sum }
     }
-    view fn calculate(v: Vec<u256>, row: Tuple<Symbol,Vec<u128>,Vec<u128>>, i: u32) -> Vec<u256> {
+    view fn calculate(v: [u256], row: (Symbol,[u128],[u128]), i: u32) -> [u256] {
         let kind = get(row,0)
         let args = get(row,1)
         let r = get(row,2)
@@ -150,8 +150,8 @@ contract LiquidityCalculator sdk_linker {
         } else { if m == 0u128 { 0u256 } else { stable(args,r,m,fee) } }
         return push(v,n)
     }
-    pub fn get_liquidity(pools: Vec<Address>) -> Vec<u256> {
+    entry get_liquidity(pools: [Address]) -> [u256] {
         let rows = call Plane(get_pools_plane()).get(pools)
-        return fold(rows,empty_vec::<u256>(),calculate)
+        return fold(rows,[] as [u256],calculate)
     }
 }

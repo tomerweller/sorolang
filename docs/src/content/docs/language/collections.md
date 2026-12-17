@@ -7,9 +7,9 @@ contract Totals {
     view fn add(acc: u32, item: u32, index: u32) -> u32 {
         return acc + item
     }
-    pub view fn sum(n: u32) -> u32 {
-        let items = vec(1, 2)
-        return fold(push(items, n), 0, add)
+    view sum(n: u32) -> u32 {
+        let items = [1, 2]
+        return fold(items.append(n), 0, add)
     }
 }
 test "sum" { assert sum(4) == 7 }
@@ -17,35 +17,36 @@ test "sum" { assert sum(4) == 7 }
 
 ## Vectors and maps
 
-`Vec<T>` stores a sequence of like-typed elements. Indices start at zero. `vec(1, 2)` infers `Vec<u32>`; use `empty_vec::<u32>()` for an empty vector. A second vector level such as `Vec<Vec<u32>>` is allowed in type declarations.
+`[T]` stores a sequence of like-typed elements. Indices start at zero. `[1, 2]` infers `[u32]`; write `let ids: [u32] = []` for an empty vector. Nested types such as `[[u32]]` are supported.
 
-Use `concat(left, right)` to join vectors of the same element type. For example, `concat(vec(1, 2), vec(3))` returns `vec(1, 2, 3)`. It preserves both inputs and does not flatten nested vectors.
+`[1, 2] ++ [3]` joins two vectors without flattening nested elements. Use `items.length`, `items[i]` and `item in items` for length, indexing and membership. `items.with(i, x)` replaces an element in a copy. Bytes support the same indexing, replacement and concatenation syntax.
 
-`Map<K,V>` holds typed keys and values. Both can be named types, including a union key. `Unit` is not a valid map key or value. `put(m, k, v)` returns an updated map; it does not mutate `m`. To persist changes, use `write slot = put(m, k, v)`. For per-key ledger lifetimes use [indexed storage](/language/storage/) instead.
+`[K: V]` holds typed keys and values. Both can be named types, including a union key. `Unit` is not a valid map key or value. `let scores: [Symbol: u32] = [:]` starts empty. `scores.with('bob', 3)` returns an updated map. To persist changes, use `write slot = scores.with('bob', 3)`. For per-key ledger lifetimes use [indexed storage](/language/storage/) instead.
 
-Use `get(bytes, i)` for a byte index. Invalid sequence indices trap; `lookup(map, key, fallback)` instead supplies a value for an absent key.
+Invalid sequence indices trap. Use `key in scores` to check map membership. `scores[key] ?? fallback` evaluates the fallback only for a missing key. A map literal accepts up to 48 pairs; later pairs replace earlier values for the same key.
 
 ## Options and tuples
 
-`some(3)` and `none::<u32>()` have type `Option<u32>`. Check `is_some` before `unwrap`, which traps on absence. An optional value from storage is distinct from the storage location itself.
+`u32?` means a number or `none`. Use `some(3)` for a present value. `value ?? fallback` evaluates the fallback only on absence. Use `match` when each branch needs its own logic.
 
 ```soro
 contract Defaults {
-    pub view fn read(n: Option<u32>) -> u32 {
-        return match n { Some(value) => value, None => 0 }
+    view read(n: u32?) -> u32 {
+        let scores = ['alice': 7]
+        return n ?? (scores['bob'] ?? 0)
     }
-    pub view fn empty() -> Map<u32, u32> { return empty_map() }
+    view empty() -> [u32: u32] { return [:] }
 }
 test "present and absent" {
     assert read(7) == 7
-    assert read(unit) == 0
-    assert empty() == env::map()
+    assert read(none) == 0
+    assert empty() == [:]
 }
 ```
 
-When a declared return type or parameter fixes the type, `none()`, `empty_vec()` and `empty_map()` can omit their type arguments. For an untyped local, supply them explicitly: `let scores = empty_map::<u32,u32>()`.
+Return types, parameters and typed bindings supply context for `[]`, `[:]` and `none`. In other positions use `[] as [Address]`, `[:] as [Symbol: u32]` or `none as u32?`.
 
-`tuple('USD', 5i128)` constructs a `Tuple<Symbol, i128>`. Both `tuple(...)` and `Tuple<...>` take 1–12 elements, including when a local variable's type is inferred. Use a literal index for access: `get(tuple(7, true), 1)` returns `true`. For a variable number of heterogeneous host values, use `values(...)` to build a `Vec<Val>`.
+`('USD', 5i128)` constructs a `(Symbol, i128)`. Tuples take 1–12 elements; `(x,)` is a one-element tuple. Use a literal index for access: `(7, true)[1]` returns `true`. At dynamic call boundaries, `interop::values(...)` builds a heterogeneous `[Any]`.
 
 ## Iteration
 
@@ -59,7 +60,7 @@ Use `repeat_while(limit, initial, keep, step)` to stop early. Before each step, 
 contract Search {
     view fn keep(n: u32, i: u32) -> bool { return n < 10 }
     view fn double(n: u32, i: u32) -> u32 { return n * 2 }
-    pub view fn first(limit: u32) -> u32 {
+    view first(limit: u32) -> u32 {
         return repeat_while(limit, 1, keep, double)
     }
 }
@@ -72,7 +73,7 @@ test "stop at the bound or the first power at least ten" {
 ```soro
 contract Powers {
     view fn twice(acc: u32, i: u32) -> u32 { return acc * 2 }
-    pub view fn power(n: u32) -> u32 { return repeat(n, 1, twice) }
+    view power(n: u32) -> u32 { return repeat(n, 1, twice) }
 }
 test "powers" {
     assert power(0) == 1

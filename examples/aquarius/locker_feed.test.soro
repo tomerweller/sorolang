@@ -1,28 +1,28 @@
 test "operator rotation and total supply" {
-    env::mock_auth()
-    let admin = env::address(1)
-    let operator = env::address(2)
-    let next = env::address(3)
-    assert env::init(admin,operator,next) == unit
+    mock auth
+    let admin = address(1)
+    let operator = address(2)
+    let next = address(3)
+    assert init(admin,operator,next) == unit
     assert total_supply() == 0u128
-    assert env::fails(set_total_supply(admin,1u128)) == env::error(102)
+    assert set_total_supply(admin,1u128) fails 102
     assert set_total_supply(operator,100u128) == unit
     assert total_supply() == 100u128
     assert set_privileged_addrs(admin,next) == unit
-    assert env::fails(set_total_supply(operator,0u128)) == env::error(102)
+    assert set_total_supply(operator,0u128) fails 102
     assert set_total_supply(next,500u128) == unit
     assert total_supply() == 500u128
 }
 test "emergency upgrade" {
-    env::mock_auth()
-    let a = env::address(1)
-    let e = env::address(2)
-    assert env::init(a,a,e) == unit
+    mock auth
+    let a = address(1)
+    let e = address(2)
+    assert init(a,a,e) == unit
     assert !get_emergency_mode()
-    assert env::fails(set_emergency_mode(a,true)) == env::error(102)
-    let hash = env::wasm_hash("plane.soro")
+    assert set_emergency_mode(a,true) fails 102
+    let hash = wasm_hash("plane.soro")
     assert commit_upgrade(a,hash) == unit
-    assert env::fails(apply_upgrade(a)) == env::error(2908)
+    assert apply_upgrade(a) fails 2908
     assert set_emergency_mode(e,true) == unit
     assert get_emergency_mode()
     assert apply_upgrade(a) == hash

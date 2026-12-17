@@ -1,8 +1,8 @@
 test "delegated transfers, burns, and expiry" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
-    env::ledger(10,0u64)
+    mock auth
+    let a = address(1)
+    let b = address(2)
+    ledger(10,0u64)
     assert initialize(a,7,"Token","T") == unit
     assert name() == "Token"
     assert symbol() == "T"
@@ -16,62 +16,62 @@ test "delegated transfers, burns, and expiry" {
     assert transfer(b,a,50i128) == unit
     assert burn(b,50i128) == unit
     assert balance(b) == 0i128
-    env::ledger(20,0u64)
+    ledger(20,0u64)
     assert allowance(a,b) == 350i128
-    env::ledger(21,0u64)
+    ledger(21,0u64)
     assert allowance(a,b) == 0i128
     assert set_admin(b) == unit
     assert mint(b,1i128) == unit
     assert balance(b) == 1i128
 }
 test "test_zero_allowance" {
-    env::mock_auth()
-    let from = env::address(1)
-    let spender = env::address(2)
+    mock auth
+    let from = address(1)
+    let spender = address(2)
     assert initialize(from,7,"Token","T") == unit
     assert transfer_from(spender,from,spender,0i128) == unit
     assert allowance(from,spender) == 0i128
     assert balance(spender) == 0i128
 }
 test "decimal_is_over_max" {
-    let a = env::address(1)
-    assert env::fails(initialize(a,256,"Token","T")) == env::xdr("000000020000000100000006")
+    let a = address(1)
+    assert fails(initialize(a,256,"Token","T")) == xdr("000000020000000100000006")
     assert initialize(a,255,"Token","T") == unit
     assert decimals() == 255
 }
 test "initialize_already_initialized" {
-    let a = env::address(1)
+    let a = address(1)
     assert initialize(a,7,"Token","T") == unit
-    assert env::fails(initialize(a,9,"Changed","C")) == env::xdr("000000020000000100000006")
+    assert fails(initialize(a,9,"Changed","C")) == xdr("000000020000000100000006")
     assert name() == "Token"
     assert decimals() == 7
 }
 test "transfer_insufficient_balance" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
+    mock auth
+    let a = address(1)
+    let b = address(2)
     assert initialize(a,7,"Token","T") == unit
     assert mint(a,1000i128) == unit
-    assert env::fails(transfer(a,b,1001i128)) == env::xdr("000000020000000100000006")
+    assert fails(transfer(a,b,1001i128)) == xdr("000000020000000100000006")
     assert balance(a) == 1000i128
     assert balance(b) == 0i128
 }
 test "transfer_from_insufficient_allowance" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
-    let c = env::address(3)
+    mock auth
+    let a = address(1)
+    let b = address(2)
+    let c = address(3)
     assert initialize(a,7,"Token","T") == unit
     assert mint(a,1000i128) == unit
     assert approve(a,c,100i128,200) == unit
-    assert env::fails(transfer_from(c,a,b,101i128)) == env::xdr("000000020000000100000006")
+    assert fails(transfer_from(c,a,b,101i128)) == xdr("000000020000000100000006")
     assert balance(a) == 1000i128
     assert allowance(a,c) == 100i128
 }
 test "test_burn" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
+    mock auth
+    let a = address(1)
+    let b = address(2)
     assert initialize(a,7,"Token","T") == unit
     assert mint(a,1000i128) == unit
     assert approve(a,b,500i128,200) == unit

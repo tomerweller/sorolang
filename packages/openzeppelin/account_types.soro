@@ -43,17 +43,17 @@ contract OzAccountTypes {
         /// Human-readable name for the context rule.
         name: String,
         /// List of signers authorized by this rule.
-        signers: Vec<Signer>,
+        signers: [Signer],
         /// Global registry IDs for each signer, positionally aligned with
         /// `signers`.
-        signer_ids: Vec<u32>,
+        signer_ids: [u32],
         /// List of policy contracts that must be satisfied.
-        policies: Vec<Address>,
+        policies: [Address],
         /// Global registry IDs for each policy, positionally aligned with
         /// `policies`.
-        policy_ids: Vec<u32>,
+        policy_ids: [u32],
         /// Optional expiration ledger sequence for the rule.
-        valid_until: Option<u32>
+        valid_until: u32?
     }
     use "stellar/auth"
 }

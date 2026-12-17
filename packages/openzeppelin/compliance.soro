@@ -98,16 +98,16 @@
         fn on_created(to: AccountSnapshot, amount: i128, token: Address)
         fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address)
     }
-    persistent hooks[ComplianceHook]: Vec<Address> key 'HookModules'
-    pub fn bind_token(token: Address, operator: Address) {
+    persistent hooks[ComplianceHook]: [Address] key 'HookModules'
+    entry bind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.bind_token(token)
     }
-    pub fn bind_tokens(tokens: Vec<Address>, operator: Address) {
+    entry bind_tokens(tokens: [Address], operator: Address) {
         authorize(operator)
         binder.bind_tokens(tokens)
     }
-    pub fn unbind_token(token: Address, operator: Address) {
+    entry unbind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.unbind_token(token)
     }
@@ -121,9 +121,9 @@
     /// # Returns
     ///
     /// A vector of module addresses registered for the specified hook.
-    pub fn get_modules_for_hook(hook: ComplianceHook) -> Vec<Address> {
+    entry get_modules_for_hook(hook: ComplianceHook) -> [Address] {
         if present(hooks[hook]) { extend hooks[hook](threshold: 501120, to: 518400) }
-        return read_or(hooks[hook], empty_vec::<Address>())
+        return read_or(hooks[hook], [] as [Address])
     }
     /// Checks if a module is registered for a specific hook type.
     ///
@@ -136,10 +136,10 @@
     /// # Returns
     ///
     /// `true` if the module is registered for the hook, `false` otherwise.
-    pub fn is_module_registered(hook: ComplianceHook, module: Address) -> bool {
+    entry is_module_registered(hook: ComplianceHook, module: Address) -> bool {
         return contains(get_modules_for_hook(hook), module)
     }
-    pub fn add_module_to(hook: ComplianceHook, module: Address, operator: Address) {
+    entry add_module_to(hook: ComplianceHook, module: Address, operator: Address) {
         authorize(operator)
         let old = get_modules_for_hook(hook)
         check !contains(old, module) else ModuleAlreadyRegistered
@@ -147,7 +147,7 @@
         write hooks[hook] = push(old, module)
         emit ModuleAdded(hook, module)
     }
-    pub fn remove_module_from(hook: ComplianceHook, module: Address, operator: Address) {
+    entry remove_module_from(hook: ComplianceHook, module: Address, operator: Address) {
         authorize(operator)
         let old = get_modules_for_hook(hook)
         let index = index_of(old, module)
@@ -188,7 +188,7 @@
     /// [`TransferKind`].
     /// * `token` - The address of the token contract that is performing the
     /// transfer.
-    pub fn transferred(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+    entry transferred(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         verify(token)
         let targets = get_modules_for_hook(ComplianceHook.Transferred)
         _ = fold(targets, Transfer(from: from, to: to, amount: amount, kind: kind, token: token), notify_transfer)
@@ -205,7 +205,7 @@
     /// * `to` - Snapshot of the receiver, as of before the mint.
     /// * `amount` - The amount of tokens involved in the minting.
     /// * `token` - The address of the contract that is performing the minting.
-    pub fn created(to: AccountSnapshot, amount: i128, token: Address) {
+    entry created(to: AccountSnapshot, amount: i128, token: Address) {
         verify(token)
         let targets = get_modules_for_hook(ComplianceHook.Created)
         _ = fold(targets, Change(account: to, amount: amount, token: token), notify_creation)
@@ -223,7 +223,7 @@
     /// * `amount` - The amount of tokens involved in the burn.
     /// * `token` - The address of the token contract that is performing the
     /// burn.
-    pub fn destroyed(from: AccountSnapshot, amount: i128, token: Address) {
+    entry destroyed(from: AccountSnapshot, amount: i128, token: Address) {
         verify(token)
         let targets = get_modules_for_hook(ComplianceHook.Destroyed)
         _ = fold(targets, Change(account: from, amount: amount, token: token), notify_destruction)

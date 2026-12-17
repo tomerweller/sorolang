@@ -19,21 +19,21 @@ def sparse():
         taker = str(not i % 2).lower()
         yield f'test "pagebook::random{i}" {{'
         yield """
-    env::mock_auth()
-    let maker = env::address(1)
-    let taker = env::address(2)
-    env::init(env::address(3), env::address(4))
-    let base = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
-    let quote = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    mock auth
+    let maker = address(1)
+    let taker = address(2)
+    init(address(3), address(4))
+    let base = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let quote = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
     assert create_market(base, quote, 1u64, 1u64, 1, 4194304, 0, 1u64, 100u64) == 0
-    env::invoke_at(base, 'mint', maker, 3i128)
-    env::invoke_at(quote, 'mint', taker, 20000000i128)
+    invoke_at(base, 'mint', maker, 3i128)
+    invoke_at(quote, 'mint', taker, 20000000i128)
     let f = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: false)
     let ioc = PlaceFlags(post_only: false, fill_or_kill: false, no_rest: true)
-    env::invoke_at(base, 'mint', maker, 5000000000i128)
-    env::invoke_at(quote, 'mint', maker, 5000000000i128)
-    env::invoke_at(base, 'mint', taker, 5000000000i128)
-    env::invoke_at(quote, 'mint', taker, 5000000000i128)"""
+    invoke_at(base, 'mint', maker, 5000000000i128)
+    invoke_at(quote, 'mint', maker, 5000000000i128)
+    invoke_at(base, 'mint', taker, 5000000000i128)
+    invoke_at(quote, 'mint', taker, 5000000000i128)"""
         for nonce, (tick, qty) in enumerate(orders):
             yield f"_ = place(maker,0,{maker},{tick},{qty}u64,{tick},{nonce}u64,f)"
         for nonce in cancellations:

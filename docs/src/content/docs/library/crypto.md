@@ -4,7 +4,7 @@ title: Cryptography
 
 ```soro
 contract Digest {
-    pub view fn hash(text: String) -> Bytes32 {
+    view hash(text: String) -> Bytes32 {
         return sha256(bytes(text))
     }
 }
@@ -82,7 +82,7 @@ sumcheck. It imports the relation polynomials, opening checks and constants.
 
 ```soro
 contract Permutation {
-    pub fn run(state: Vec<u256>) -> Vec<u256> {
+    entry run(state: Vec<u256>) -> Vec<u256> {
         return poseidon(state, 'BLS12_381', 3, 5, 8, 56, bls_mds3(), bls_rounds3())
     }
 }

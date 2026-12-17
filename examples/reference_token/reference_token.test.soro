@@ -1,101 +1,101 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/token
 test "token::test::decimal_is_over_eighteen" {
-    env::mock_auth()
-    assert env::fails(env::init(env::address(1), 19, "name", "symbol")) == env::xdr("000000020000000200000006")
+    mock auth
+    assert fails(init(address(1), 19, "name", "symbol")) == xdr("000000020000000200000006")
 }
 
 test "token::test::test" {
-    env::mock_auth()
-    assert env::init(env::address(1), 7, "name", "symbol") == unit
-    assert mint(env::address(3), 1000i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(1), env::vec(self, 'mint', env::vec(env::address(3), 1000i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(3)), 1000i128))
-    assert balance(env::address(3)) == 1000i128
-    assert approve(env::address(4), env::address(5), 500i128, 200) == unit
-    assert env::auths() == env::vec(env::vec(env::address(4), env::vec(self, 'approve', env::vec(env::address(4), env::address(5), 500i128, 200), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(4), env::address(5)), env::vec(500i128, 200)))
-    assert allowance(env::address(4), env::address(5)) == 500i128
-    assert transfer(env::address(3), env::address(4), 600i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(3), env::vec(self, 'transfer', env::vec(env::address(3), env::address(4), 600i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(3), env::address(4)), env::map('amount', 600i128)))
-    assert balance(env::address(3)) == 400i128
-    assert balance(env::address(4)) == 600i128
-    assert transfer_from(env::address(5), env::address(4), env::address(3), 400i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(5), env::vec(self, 'transfer_from', env::vec(env::address(5), env::address(4), env::address(3), 400i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(4), env::address(3)), env::map('amount', 400i128)))
-    assert balance(env::address(3)) == 800i128
-    assert balance(env::address(4)) == 200i128
-    assert transfer(env::address(3), env::address(5), 300i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(3), env::vec(self, 'transfer', env::vec(env::address(3), env::address(5), 300i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(3), env::address(5)), env::map('amount', 300i128)))
-    assert balance(env::address(3)) == 500i128
-    assert balance(env::address(5)) == 300i128
-    assert set_admin(env::address(2)) == unit
-    assert env::auths() == env::vec(env::vec(env::address(1), env::vec(self, 'set_admin', env::vec(env::address(2)), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('set_admin', env::address(1)), env::address(2)))
-    assert approve(env::address(4), env::address(5), 500i128, 200) == unit
-    assert env::auths() == env::vec(env::vec(env::address(4), env::vec(self, 'approve', env::vec(env::address(4), env::address(5), 500i128, 200), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(4), env::address(5)), env::vec(500i128, 200)))
-    assert allowance(env::address(4), env::address(5)) == 500i128
-    assert approve(env::address(4), env::address(5), 0i128, 200) == unit
-    assert env::auths() == env::vec(env::vec(env::address(4), env::vec(self, 'approve', env::vec(env::address(4), env::address(5), 0i128, 200), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(4), env::address(5)), env::vec(0i128, 200)))
-    assert allowance(env::address(4), env::address(5)) == 0i128
+    mock auth
+    assert init(address(1), 7, "name", "symbol") == unit
+    assert mint(address(3), 1000i128) == unit
+    assert auths == [[address(1), [self, 'mint', [address(3), 1000i128], []]]]
+    assert events == [[self, ['mint', address(3)], 1000i128]]
+    assert balance(address(3)) == 1000i128
+    assert approve(address(4), address(5), 500i128, 200) == unit
+    assert auths == [[address(4), [self, 'approve', [address(4), address(5), 500i128, 200], []]]]
+    assert events == [[self, ['approve', address(4), address(5)], [500i128, 200]]]
+    assert allowance(address(4), address(5)) == 500i128
+    assert transfer(address(3), address(4), 600i128) == unit
+    assert auths == [[address(3), [self, 'transfer', [address(3), address(4), 600i128], []]]]
+    assert events == [[self, ['transfer', address(3), address(4)], ['amount': 600i128]]]
+    assert balance(address(3)) == 400i128
+    assert balance(address(4)) == 600i128
+    assert transfer_from(address(5), address(4), address(3), 400i128) == unit
+    assert auths == [[address(5), [self, 'transfer_from', [address(5), address(4), address(3), 400i128], []]]]
+    assert events == [[self, ['transfer', address(4), address(3)], ['amount': 400i128]]]
+    assert balance(address(3)) == 800i128
+    assert balance(address(4)) == 200i128
+    assert transfer(address(3), address(5), 300i128) == unit
+    assert auths == [[address(3), [self, 'transfer', [address(3), address(5), 300i128], []]]]
+    assert events == [[self, ['transfer', address(3), address(5)], ['amount': 300i128]]]
+    assert balance(address(3)) == 500i128
+    assert balance(address(5)) == 300i128
+    assert set_admin(address(2)) == unit
+    assert auths == [[address(1), [self, 'set_admin', [address(2)], []]]]
+    assert events == [[self, ['set_admin', address(1)], address(2)]]
+    assert approve(address(4), address(5), 500i128, 200) == unit
+    assert auths == [[address(4), [self, 'approve', [address(4), address(5), 500i128, 200], []]]]
+    assert events == [[self, ['approve', address(4), address(5)], [500i128, 200]]]
+    assert allowance(address(4), address(5)) == 500i128
+    assert approve(address(4), address(5), 0i128, 200) == unit
+    assert auths == [[address(4), [self, 'approve', [address(4), address(5), 0i128, 200], []]]]
+    assert events == [[self, ['approve', address(4), address(5)], [0i128, 200]]]
+    assert allowance(address(4), address(5)) == 0i128
 }
 
 test "token::test::test_burn" {
-    env::mock_auth()
-    assert env::init(env::address(1), 7, "name", "symbol") == unit
-    assert mint(env::address(2), 1000i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(1), env::vec(self, 'mint', env::vec(env::address(2), 1000i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(2)), 1000i128))
-    assert balance(env::address(2)) == 1000i128
-    assert approve(env::address(2), env::address(3), 500i128, 200) == unit
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'approve', env::vec(env::address(2), env::address(3), 500i128, 200), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(2), env::address(3)), env::vec(500i128, 200)))
-    assert allowance(env::address(2), env::address(3)) == 500i128
-    assert burn_from(env::address(3), env::address(2), 500i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(3), env::vec(self, 'burn_from', env::vec(env::address(3), env::address(2), 500i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(2)), 500i128))
-    assert allowance(env::address(2), env::address(3)) == 0i128
-    assert balance(env::address(2)) == 500i128
-    assert balance(env::address(3)) == 0i128
-    assert burn(env::address(2), 500i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'burn', env::vec(env::address(2), 500i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(2)), 500i128))
-    assert balance(env::address(2)) == 0i128
-    assert balance(env::address(3)) == 0i128
+    mock auth
+    assert init(address(1), 7, "name", "symbol") == unit
+    assert mint(address(2), 1000i128) == unit
+    assert auths == [[address(1), [self, 'mint', [address(2), 1000i128], []]]]
+    assert events == [[self, ['mint', address(2)], 1000i128]]
+    assert balance(address(2)) == 1000i128
+    assert approve(address(2), address(3), 500i128, 200) == unit
+    assert auths == [[address(2), [self, 'approve', [address(2), address(3), 500i128, 200], []]]]
+    assert events == [[self, ['approve', address(2), address(3)], [500i128, 200]]]
+    assert allowance(address(2), address(3)) == 500i128
+    assert burn_from(address(3), address(2), 500i128) == unit
+    assert auths == [[address(3), [self, 'burn_from', [address(3), address(2), 500i128], []]]]
+    assert events == [[self, ['burn', address(2)], 500i128]]
+    assert allowance(address(2), address(3)) == 0i128
+    assert balance(address(2)) == 500i128
+    assert balance(address(3)) == 0i128
+    assert burn(address(2), 500i128) == unit
+    assert auths == [[address(2), [self, 'burn', [address(2), 500i128], []]]]
+    assert events == [[self, ['burn', address(2)], 500i128]]
+    assert balance(address(2)) == 0i128
+    assert balance(address(3)) == 0i128
 }
 
 test "token::test::test_zero_allowance" {
-    env::mock_auth()
-    assert env::init(env::address(1), 7, "name", "symbol") == unit
-    assert transfer_from(env::address(2), env::address(3), env::address(2), 0i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'transfer_from', env::vec(env::address(2), env::address(3), env::address(2), 0i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(3), env::address(2)), env::map('amount', 0i128)))
-    assert !env::has('Temporary', env::vec('Allowance', env::map('from', env::address(3), 'spender', env::address(2))))
+    mock auth
+    assert init(address(1), 7, "name", "symbol") == unit
+    assert transfer_from(address(2), address(3), address(2), 0i128) == unit
+    assert auths == [[address(2), [self, 'transfer_from', [address(2), address(3), address(2), 0i128], []]]]
+    assert events == [[self, ['transfer', address(3), address(2)], ['amount': 0i128]]]
+    assert !has('Temporary', ['Allowance', ['from': address(3), 'spender': address(2)]])
 }
 
 test "token::test::transfer_from_insufficient_allowance" {
-    env::mock_auth()
-    assert env::init(env::address(1), 7, "name", "symbol") == unit
-    assert mint(env::address(2), 1000i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(1), env::vec(self, 'mint', env::vec(env::address(2), 1000i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(2)), 1000i128))
-    assert balance(env::address(2)) == 1000i128
-    assert approve(env::address(2), env::address(4), 100i128, 200) == unit
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'approve', env::vec(env::address(2), env::address(4), 100i128, 200), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(2), env::address(4)), env::vec(100i128, 200)))
-    assert allowance(env::address(2), env::address(4)) == 100i128
-    assert env::fails(transfer_from(env::address(4), env::address(2), env::address(3), 101i128)) == env::xdr("000000020000000100000006")
+    mock auth
+    assert init(address(1), 7, "name", "symbol") == unit
+    assert mint(address(2), 1000i128) == unit
+    assert auths == [[address(1), [self, 'mint', [address(2), 1000i128], []]]]
+    assert events == [[self, ['mint', address(2)], 1000i128]]
+    assert balance(address(2)) == 1000i128
+    assert approve(address(2), address(4), 100i128, 200) == unit
+    assert auths == [[address(2), [self, 'approve', [address(2), address(4), 100i128, 200], []]]]
+    assert events == [[self, ['approve', address(2), address(4)], [100i128, 200]]]
+    assert allowance(address(2), address(4)) == 100i128
+    assert fails(transfer_from(address(4), address(2), address(3), 101i128)) == xdr("000000020000000100000006")
 }
 
 test "token::test::transfer_insufficient_balance" {
-    env::mock_auth()
-    assert env::init(env::address(1), 7, "name", "symbol") == unit
-    assert mint(env::address(2), 1000i128) == unit
-    assert env::auths() == env::vec(env::vec(env::address(1), env::vec(self, 'mint', env::vec(env::address(2), 1000i128), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(2)), 1000i128))
-    assert balance(env::address(2)) == 1000i128
-    assert env::fails(transfer(env::address(2), env::address(3), 1001i128)) == env::xdr("000000020000000100000006")
+    mock auth
+    assert init(address(1), 7, "name", "symbol") == unit
+    assert mint(address(2), 1000i128) == unit
+    assert auths == [[address(1), [self, 'mint', [address(2), 1000i128], []]]]
+    assert events == [[self, ['mint', address(2)], 1000i128]]
+    assert balance(address(2)) == 1000i128
+    assert fails(transfer(address(2), address(3), 1001i128)) == xdr("000000020000000100000006")
 }

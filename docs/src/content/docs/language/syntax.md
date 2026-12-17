@@ -9,7 +9,7 @@ contract Limits {
     /* Amounts are integers.
        /* This comment is nested. */
     */
-    pub view fn double(n: u32) -> u32 {
+    view double(n: u32) -> u32 {
         let factor = 2 // inferred u32
         return n * factor
     }
@@ -20,8 +20,10 @@ contract Limits {
 
 The pinned Governor (SDK 20.5.0) and Aquarius (SDK 22.0.6) builds export
 a linker marker. When porting a contract, use
-`contract Example sdk_linker { ... }` only if the original WASM exports
-the SDK's `__link_sections` marker. This adds a local function named `_`
+`{"linker_marker": ["Example"]}` in `soro.build.json` beside the entry
+file only if the original WASM exports the SDK's `__link_sections` marker.
+List contract names, not filenames. Keep this configuration with the source
+when copying a port. This adds a local function named `_`
 with no parameters, locals, instructions other than `end`, or result.
 It has no contract-spec entry and does not change the target protocol.
 Calling it through Soroban produces `WasmVm/UnexpectedSize` because
@@ -36,7 +38,7 @@ Put one optional `spec` block inside the root contract. It describes successful 
 contract Score {
     errors { TooHigh = 1 }
     instance best: u32
-    pub fn submit(n: u32) -> u32 {
+    entry submit(n: u32) -> u32 {
         check n <= 100 else TooHigh
         if n > read_or(best, 0) { write best = n }
         return read_or(best, 0)
@@ -53,7 +55,7 @@ contract Score {
 test "a lower score cannot replace the best" {
     assert submit(9) == 9
     assert submit(2) == 9
-    assert env::fails(submit(101)) == env::error(TooHigh)
+    assert submit(101) fails TooHigh
 }
 ```
 
@@ -71,7 +73,7 @@ For example, the method can extract an address from a muxed destination, but the
 
 ```soro compile_fail unsupported specification type MuxedAddress
 contract Recipient {
-    pub fn recipient(to: MuxedAddress) -> Address { return address(to) }
+    entry recipient(to: MuxedAddress) -> Address { return address(to) }
     spec { recipient(to) { ensures result == to } }
 }
 ```
@@ -92,7 +94,7 @@ Expression nesting is limited to 64 levels. Each `else if` adds a level, and par
 
 ## Local values
 
-`let name = expression` evaluates once and infers a fixed type. An optional annotation checks the type: `let count: u32 = 1`. It can supply a missing element type, as in `let ids: Vec<u32> = empty_vec()`. It does not convert a value. A binding cannot shadow a parameter, constant, storage name, reserved value or previous binding. To transform a value, bind the result to a new name. `write entry = value` updates [storage](/language/storage/).
+`let name = expression` evaluates once and infers a fixed type. An annotation can supply a missing element type, as in `let ids: [u32] = []`, or the type of an unsuffixed integer, as in `let amount: i128 = 5`. A suffix always fixes the type: `5u32` cannot initialize an `i128`. A binding cannot shadow a parameter, constant, storage name, reserved value or previous binding. To transform a value, bind the result to a new name. `write entry = value` updates [storage](/language/storage/).
 
 Declare integer constants at contract scope, for example `const LIMIT = 1_000i128` or `const OFFSET = -3i256`. The literal determines the type. Negative constants require a signed suffix. The reserved values include `true`, `false`, `unit` and the [host values](/library/builtins/#host-values).
 
@@ -100,7 +102,7 @@ The compiler rejects the second `let` below with `duplicate binding`:
 
 ```soro compile_fail duplicate binding
 contract Invalid {
-    pub fn answer() -> u32 {
+    entry answer() -> u32 {
         let n = 1
         let n = 2
         return n

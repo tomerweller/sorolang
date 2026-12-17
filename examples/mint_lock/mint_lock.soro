@@ -9,25 +9,25 @@ contract MintLock {
     temporary usage[Address, Address, u32, u32]: MinterStats key 'MinterStats'
     init(admin: Address) { write owner = admin }
     /// Return the admin address.
-    pub view fn admin() -> Address { return require owner else trap }
+    view admin() -> Address { return require owner else trap }
     /// Set the admin.
-    pub fn set_admin(new_admin: Address) {
+    entry set_admin(new_admin: Address) {
         auth admin()
         write owner = new_admin
     }
     /// Set the config of a minter for the given contract. Requires auth from
     /// the admin.
-    pub fn set_minter(contract: Address, minter: Address, config: MinterConfig) {
+    entry set_minter(contract: Address, minter: Address, config: MinterConfig) {
         auth admin()
         write quotas[contract, minter] = config
     }
     /// Returns the config, current epoch, and current epoch's stats for a
     /// minter.
-    pub view fn minter(contract: Address, minter: Address) -> Tuple<MinterConfig, u32, MinterStats> throws Error {
+    view minter(contract: Address, minter: Address) -> (MinterConfig, u32, MinterStats) throws Error {
         let config = require quotas[contract, minter] else NotAuthorizedMinter
         let epoch = ledger_sequence / config.epoch_length
         let stats = read_or(usage[contract, minter, config.epoch_length, epoch], MinterStats(consumed_limit: 0i128))
-        return tuple(config, epoch, stats)
+        return (config, epoch, stats)
     }
     fn charge(contract: Address, minter: Address, amount: i128) {
         let config = require quotas[contract, minter] else NotAuthorizedMinter
@@ -44,7 +44,7 @@ contract MintLock {
     /// Calls the 'mint' function of the 'contract' with 'to' and 'amount'.
     /// Authorized by the 'minter'. Uses some of the authorized 'minter's
     /// current epoch's limit.
-    pub fn mint(contract: Address, minter: Address, to: Address, amount: i128) -> Unit throws Error {
+    entry mint(contract: Address, minter: Address, to: Address, amount: i128) -> Unit throws Error {
         auth minter for (contract, to, amount)
         check amount >= 0i128 else NegativeAmount
         if admin() != minter { charge(contract, minter, amount) }

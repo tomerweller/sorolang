@@ -24,26 +24,26 @@ Use `instance reserve: i128 key 2` to match a contract that stores a bare
 symbol `'2'`. Numeric keys are only available for unindexed storage.
 
 `key "period"` uses a string rather than a symbol. For a single `Address`,
-`u64` or `u128` index, `key raw` uses the index itself without a vector or
-prefix. For example, `temporary prices[u64]: i128 key raw` stores each price
+`u64` or `u128` index, `layout raw` uses the index itself without a vector or
+prefix. For example, `temporary prices[u64]: i128 layout raw` stores each price
 under its timestamp. Only one raw index of each type can exist per storage class.
-For a one-field SDK tuple struct wrapping an address, `key singleton` stores
+For a one-field SDK tuple struct wrapping an address, `layout singleton` stores
 the address in a one-element vector without a leading symbol.
 
 ```soro
 contract Grants {
     persistent limits[Address, Address]: i128 key 'Grant'
-    pub fn set(owner: Address, spender: Address, amount: i128) {
+    entry set(owner: Address, spender: Address, amount: i128) {
         auth owner
         write limits[owner, spender] = amount
     }
-    pub view fn limit(owner: Address, spender: Address) -> i128 {
+    view limit(owner: Address, spender: Address) -> i128 {
         return read_or(limits[owner, spender], 0i128)
     }
 }
 ```
 
-By default, indexed keys are vectors: the key symbol followed by the typed indices in order. `key raw` and `key singleton` omit the symbol. Do not add brackets around the symbol in the default encoding. Storage names are unique, and keys cannot collide within a storage class. Changing a key, class or index order changes which entry you read.
+By default, indexed keys are vectors: the key symbol followed by the typed indices in order. `layout raw` and `layout singleton` omit the symbol. Do not add brackets around the symbol in the default encoding. Storage names are unique, and keys cannot collide within a storage class. Changing a key, class or index order changes which entry you read.
 
 ## Read, write and delete
 

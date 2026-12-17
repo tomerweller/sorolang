@@ -3,34 +3,34 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-sequential-minting
 
 test "examples/nft-sequential-minting::test::burn_from_works" {
-    env::mock_auth()
-    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
-    assert mint(env::address(1)) == 0
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(1)), env::map('token_id', 0)))
-    assert approve(env::address(1), env::address(2), 0, 1000) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(1), 0), env::map('approved', env::address(2), 'live_until_ledger', 1000)))
-    assert burn_from(env::address(2), env::address(1), 0) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(1)), env::map('token_id', 0)))
-    assert balance(env::address(1)) == 0
+    mock auth
+    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    assert mint(address(1)) == 0
+    assert events == [[self, ['mint', address(1)], ['token_id': 0]]]
+    assert approve(address(1), address(2), 0, 1000) == unit
+    assert events == [[self, ['approve', address(1), 0], ['approved': address(2), 'live_until_ledger': 1000]]]
+    assert burn_from(address(2), address(1), 0) == unit
+    assert events == [[self, ['burn', address(1)], ['token_id': 0]]]
+    assert balance(address(1)) == 0
 }
 
 test "examples/nft-sequential-minting::test::burn_works" {
-    env::mock_auth()
-    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
-    assert mint(env::address(1)) == 0
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(1)), env::map('token_id', 0)))
-    assert burn(env::address(1), 0) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(1)), env::map('token_id', 0)))
-    assert balance(env::address(1)) == 0
+    mock auth
+    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    assert mint(address(1)) == 0
+    assert events == [[self, ['mint', address(1)], ['token_id': 0]]]
+    assert burn(address(1), 0) == unit
+    assert events == [[self, ['burn', address(1)], ['token_id': 0]]]
+    assert balance(address(1)) == 0
 }
 
 test "examples/nft-sequential-minting::test::transfer_works" {
-    env::mock_auth()
-    assert env::init("www.mytoken.com", "My Token", "TKN", env::address(1)) == unit
-    assert mint(env::address(1)) == 0
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(1)), env::map('token_id', 0)))
-    assert transfer(env::address(1), env::address(2), 0) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(2)), env::map('token_id', 0)))
-    assert balance(env::address(1)) == 0
-    assert balance(env::address(2)) == 1
+    mock auth
+    assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
+    assert mint(address(1)) == 0
+    assert events == [[self, ['mint', address(1)], ['token_id': 0]]]
+    assert transfer(address(1), address(2), 0) == unit
+    assert events == [[self, ['transfer', address(1), address(2)], ['token_id': 0]]]
+    assert balance(address(1)) == 0
+    assert balance(address(2)) == 1
 }

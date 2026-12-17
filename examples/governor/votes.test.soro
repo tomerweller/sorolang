@@ -1,16 +1,16 @@
 test "delegated transfer, allowance and historical votes" {
-    env::mock_auth()
-    env::ledger(100,900u64)
-    let a = env::address(1)
-    let b = env::address(2)
+    mock auth
+    ledger(100,900u64)
+    let a = address(1)
+    let b = address(2)
     assert initialize(a,b,7,"Vote","V") == unit
     assert mint(a,100i128) == unit
     assert set_vote_sequence(100) == unit
-    env::ledger(101,905u64)
+    ledger(101,905u64)
     assert approve(a,b,25i128,110) == unit
     assert transfer_from(b,a,b,20i128) == unit
     assert allowance(a,b) == 5i128
-    assert env::fails(burn_from(b,a,6i128)) == env::error(9)
+    assert burn_from(b,a,6i128) fails 9
     assert burn_from(b,a,5i128) == unit
     assert delegate(a,b) == unit
     assert get_votes(b) == 95i128
@@ -24,88 +24,88 @@ fixture checkpoints {
     expose units
     expose seq
     expose checkpoint
-    pub view fn lookup_at(items: Vec<u128>, n: u32) -> i128 {
+    view lookup_at(items: [u128], n: u32) -> i128 {
         return fold(items,Lookup(at: n,result: 0i128),upper).result
     }
-    pub fn dates(items: Vec<u32>) { write sequences = items }
-    pub view fn scheduled() -> Vec<u32> { return read_or(sequences,empty_vec::<u32>()) }
-    pub view fn history_of(user: Address) -> Vec<u128> { return read_or(unit_history[user],empty_vec::<u128>()) }
-    pub view fn totals() -> Vec<u128> { return read_or(supply_history,empty_vec::<u128>()) }
+    entry dates(items: [u32]) { write sequences = items }
+    view scheduled() -> [u32] { return read_or(sequences,[] as [u32]) }
+    view history_of(user: Address) -> [u128] { return read_or(unit_history[user],[] as [u128]) }
+    view totals() -> [u128] { return read_or(supply_history,[] as [u128]) }
 }
 test "checkpoints::conversion and upper lookup" with checkpoints {
-    env::ledger(123,1000u64)
+    ledger(123,1000u64)
     let a = pack(8293480i128)
-    env::ledger(124,1005u64)
+    ledger(124,1005u64)
     let b = pack(1234567i128)
-    env::ledger(130,1035u64)
+    ledger(130,1035u64)
     let c = pack(9876543i128)
-    let entries = env::vec(a,b,c)
-    assert lookup_at(env::vec(),0) == 0i128
+    let entries = [a,b,c]
+    assert lookup_at([],0) == 0i128
     assert lookup_at(entries,122) == 0i128
     assert lookup_at(entries,123) == 8293480i128
     assert lookup_at(entries,124) == 1234567i128
     assert lookup_at(entries,129) == 1234567i128
     assert lookup_at(entries,199) == 9876543i128
-    env::ledger(1234567,2000u64)
+    ledger(1234567,2000u64)
     let word = pack(987650000000i128)
     assert seq(word) == 1234567
     assert units(word) == 987650000000i128
-    assert env::fails(pack(79228162514264337593543950336i128)) == env::error(102)
-    assert env::fails(pack(-1i128)) == env::error(102)
+    assert pack(79228162514264337593543950336i128) fails 102
+    assert pack(-1i128) fails 102
 }
 test "checkpoints::replace and prune while retaining the oldest snapshot" with checkpoints {
-    env::ledger(300000,1000u64)
+    ledger(300000,1000u64)
     let a = pack(123i128)
-    env::ledger(300010,1050u64)
+    ledger(300010,1050u64)
     let b = pack(456i128)
-    env::ledger(351940,2000u64)
+    ledger(351940,2000u64)
     let c = pack(789i128)
     let d = pack(42i128)
-    env::ledger(369220,3000u64)
+    ledger(369220,3000u64)
     let e = pack(42i128)
-    env::ledger(400000,4000u64)
-    assert dates(env::vec(300000,351840,386400)) == unit
-    assert checkpoint(env::vec(a,b),e) == env::vec(a,b,e)
-    assert dates(env::vec(351840,386400)) == unit
-    assert checkpoint(env::vec(a,b),e) == env::vec(b,e)
-    assert checkpoint(env::vec(b,c),e) == env::vec(b,e)
-    assert checkpoint(env::vec(b,c),d) == env::vec(b,d)
-    assert dates(env::vec(400000)) == unit
-    assert checkpoint(env::vec(a),b) == env::vec(a)
+    ledger(400000,4000u64)
+    assert dates([300000,351840,386400]) == unit
+    assert checkpoint([a,b],e) == [a,b,e]
+    assert dates([351840,386400]) == unit
+    assert checkpoint([a,b],e) == [b,e]
+    assert checkpoint([b,c],e) == [b,e]
+    assert checkpoint([b,c],d) == [b,d]
+    assert dates([400000]) == unit
+    assert checkpoint([a],b) == [a]
 }
 test "checkpoints::scheduled ledgers from empty, duplicate, out of order and aged" with checkpoints {
-    env::mock_auth()
-    env::ledger(100,1000u64)
-    let a = env::address(1)
+    mock auth
+    ledger(100,1000u64)
+    let a = address(1)
     assert initialize(a,a,7,"Vote","V") == unit
     assert set_vote_sequence(17380) == unit
     assert set_vote_sequence(200) == unit
     assert set_vote_sequence(34660) == unit
     assert set_vote_sequence(201) == unit
     assert set_vote_sequence(17380) == unit
-    assert scheduled() == env::vec(200,201,17380,34660)
-    env::ledger(300000,2000u64)
-    assert dates(env::vec(40799,40800,291360,299990,317280)) == unit
+    assert scheduled() == [200,201,17380,34660]
+    ledger(300000,2000u64)
+    assert dates([40799,40800,291360,299990,317280]) == unit
     assert set_vote_sequence(300000) == unit
-    assert scheduled() == env::vec(40800,291360,299990,300000,317280)
+    assert scheduled() == [40800,291360,299990,300000,317280]
     assert set_vote_sequence(300000) == unit
-    assert scheduled() == env::vec(40800,291360,299990,300000,317280)
+    assert scheduled() == [40800,291360,299990,300000,317280]
 }
 test "checkpoints::user and supply history are written only for closed snapshots" with checkpoints {
-    env::mock_auth()
-    env::ledger(100,1000u64)
-    let a = env::address(1)
+    mock auth
+    ledger(100,1000u64)
+    let a = address(1)
     assert initialize(a,a,7,"Vote","V") == unit
     assert mint(a,10i128) == unit
-    assert totals() == env::vec()
-    assert history_of(a) == env::vec()
+    assert totals() == []
+    assert history_of(a) == []
     assert set_vote_sequence(100) == unit
     assert mint(a,10i128) == unit
-    assert totals() == env::vec()
-    assert history_of(a) == env::vec()
+    assert totals() == []
+    assert history_of(a) == []
     let old = pack(20i128)
-    env::ledger(101,1005u64)
+    ledger(101,1005u64)
     assert mint(a,5i128) == unit
-    assert totals() == env::vec(old)
-    assert history_of(a) == env::vec(old)
+    assert totals() == [old]
+    assert history_of(a) == [old]
 }

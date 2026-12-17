@@ -12,8 +12,8 @@ contract MultisigAccount {
     /// authorize transactions
     /// * `policies` - Map of policy contract addresses to their installation
     /// parameters
-    init(signers: Vec<Signer>, policies: Map<Address,Val>) {
+    init(signers: [Signer], policies: [Address: Any]) {
         checks.init()
-        let initial = create(ContextRuleType.Default, "multisig", none::<u32>(), signers, policies)
+        let initial = create(ContextRuleType.Default, "multisig", none as u32?, signers, policies)
     }
 }

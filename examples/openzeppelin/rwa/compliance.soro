@@ -8,7 +8,7 @@ contract Compliance {
     export linked_tokens from binder
     init(admin: Address, manager: Address) {
         binder.init()
-        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
+        roles.init(admin, [manager], ['manager'], [] as [Address])
     }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized

@@ -7,7 +7,7 @@ title: Records, enums and unions
 
 ## Records and tuple structs
 
-`pub struct`, `pub enum` and `pub union` include types in the contract spec
+`record` (also spelled `pub struct`), `pub enum` and `pub union` include types in the contract spec
 even when only storage uses them. Clients can decode ledger keys and values
 without a contract getter. Types referenced by a public type, signature or
 published event enter the spec automatically. Publishing a type adds no
@@ -19,7 +19,7 @@ contract Registry {
     pub union Key { Current, Saved(Entry) }
     pub enum Status: u32 { Pending = 1, Active = 2 }
     persistent states[Key]: Status
-    pub view fn ready() -> bool { return present(states[Key.Current]) }
+    view ready() -> bool { return present(states[Key.Current]) }
 }
 ```
 
@@ -30,7 +30,7 @@ Use `local struct` for temporary named records such as a loop cursor. The compil
 ```soro
 contract Prices {
     struct Price(Symbol, i128)
-    pub view fn amount(n: i128) -> i128 {
+    view amount(n: i128) -> i128 {
         let price = Price('USD', n)
         return get(price, 1)
     }
@@ -45,7 +45,7 @@ Fieldless enums use qualified values like `Status.Open` and unqualified arms lik
 ```soro
 contract Quotes {
     union Quote { Fixed(i128), Tagged(Symbol, i128), Missing }
-    pub view fn amount(q: Quote) -> i128 {
+    view amount(q: Quote) -> i128 {
         return match q {
             Fixed(n) => n,
             Tagged(..) => 0i128,
@@ -68,7 +68,7 @@ Numeric enums declare explicit, unique `u32` discriminants. An unknown discrimin
 ```soro
 contract Rankings {
     enum Rank: u32 { Low = 1, High = 2 }
-    pub view fn weight(rank: Rank) -> u32 {
+    view weight(rank: Rank) -> u32 {
         return match rank { Low => 10, High => 20 }
     }
 }

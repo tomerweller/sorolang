@@ -17,17 +17,17 @@
     event RoleGranted('role_granted') { topic role: Symbol, topic account: Address, caller: Address }
     struct RoleAccountKey { role: Symbol, index: u32 }
     instance chief: Address key ['Admin']
-    persistent groups: Vec<Symbol> key ['ExistingRoles']
+    persistent groups: [Symbol] key ['ExistingRoles']
     persistent ranks[Address, Symbol]: u32 key 'HasRole'
     persistent members[RoleAccountKey]: Address key 'RoleAccounts'
     persistent sizes[Symbol]: u32 key 'RoleAccountsCount'
-    init(admin: Address, initial: Vec<Address>, roles: Vec<Symbol>, executors: Vec<Address>) {
+    init(admin: Address, initial: [Address], roles: [Symbol], executors: [Address]) {
         check !present(chief) else AdminAlreadySet
         write chief = admin
         _ = fold(initial, roles, seed_account)
         _ = fold(executors, 'executor', seed)
     }
-    fn seed_account(roles: Vec<Symbol>, account: Address, i: u32) -> Vec<Symbol> {
+    fn seed_account(roles: [Symbol], account: Address, i: u32) -> [Symbol] {
         _ = fold(roles, account, seed_role)
         return roles
     }
@@ -49,7 +49,7 @@
     /// * `e` - Access to Soroban environment.
     /// * `account` - The account to check.
     /// * `role` - The role to check for.
-    pub fn has_role(account: Address, role: Symbol) -> Option<u32> {
+    entry has_role(account: Address, role: Symbol) -> u32? {
         if present(ranks[account, role]) { extend ranks[account, role](threshold: 1537920, to: 1555200) }
         return optional(ranks[account, role])
     }
@@ -64,9 +64,9 @@
     ///
     /// This function returns all roles that currently have at least one member.
     /// The maximum number of roles is limited by [`MAX_ROLES`].
-    pub fn get_existing_roles() -> Vec<Symbol> {
+    entry get_existing_roles() -> [Symbol] {
         if present(groups) { extend groups(threshold: 1537920, to: 1555200) }
-        return read_or(groups, empty_vec::<Symbol>())
+        return read_or(groups, [] as [Symbol])
     }
     fn new_group(role: Symbol) {
         let roles = get_existing_roles()

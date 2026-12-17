@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract SoroswapFactory sdk_linker {
+contract SoroswapFactory {
     errors PairError {
         /// SoroswapFactory: token_a and token_b have identical addresses
         CreatePairIdenticalTokens = 901
@@ -16,13 +16,13 @@ contract SoroswapFactory sdk_linker {
     instance enabled: bool key ['FeesEnabled']
     instance count: u32 key ['TotalPairs']
     persistent code: Bytes32 key ['PairWasmHash']
-    persistent pairs[Tuple<Address,Address>]: Address key 'PairAddressesByTokens'
+    persistent pairs[(Address,Address)]: Address key 'PairAddressesByTokens'
     persistent indices[u32]: Address key 'PairAddressesNIndexed'
-    pub struct InitializedEvent { setter: Address }
-    pub struct NewPairEvent { token_0: Address, token_1: Address, pair: Address, new_pairs_length: u32 }
-    pub struct FeeToSettedEvent { setter: Address, old: Address, new: Address }
-    pub struct NewSetterEvent { old: Address, new: Address }
-    pub struct NewFeesEnabledEvent { fees_enabled: bool }
+    record InitializedEvent { setter: Address }
+    record NewPairEvent { token_0: Address, token_1: Address, pair: Address, new_pairs_length: u32 }
+    record FeeToSettedEvent { setter: Address, old: Address, new: Address }
+    record NewSetterEvent { old: Address, new: Address }
+    record NewFeesEnabledEvent { fees_enabled: bool }
 
     fn ready() {
         check present(count) else FactoryError.NotInitialized
@@ -39,7 +39,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is already initialized.
-    pub fn initialize(setter: Address, pair_wasm_hash: Bytes32) throws FactoryError {
+    entry initialize(setter: Address, pair_wasm_hash: Bytes32) throws FactoryError abi tuple {
         check !present(count) else FactoryError.InitializeAlreadyInitialized
         write setter_key = setter
         write recipient = setter
@@ -58,7 +58,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn fee_to() -> Address throws FactoryError { ready(); return require recipient else FactoryError.NotInitialized }
+    entry fee_to() -> Address throws FactoryError { ready(); return require recipient else FactoryError.NotInitialized }
     /// Returns the address allowed to change the fee recipient.
     ///
     /// # Arguments
@@ -68,7 +68,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn fee_to_setter() -> Address throws FactoryError { ready(); return require setter_key else FactoryError.NotInitialized }
+    entry fee_to_setter() -> Address throws FactoryError { ready(); return require setter_key else FactoryError.NotInitialized }
     /// Checks if fees are enabled.
     ///
     /// # Arguments
@@ -78,7 +78,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn fees_enabled() -> bool throws FactoryError { ready(); return read_or(enabled, false) }
+    entry fees_enabled() -> bool throws FactoryError { ready(); return read_or(enabled, false) }
     /// Returns the total number of pairs created through the factory so far.
     ///
     /// # Arguments
@@ -88,7 +88,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn all_pairs_length() -> u32 throws FactoryError { ready(); return require count else FactoryError.NotInitialized }
+    entry all_pairs_length() -> u32 throws FactoryError { ready(); return require count else FactoryError.NotInitialized }
     /// Sets the `fee_to` address.
     ///
     /// # Arguments
@@ -99,7 +99,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized or if the caller is not the current `fee_to_setter`.
-    pub fn set_fee_to(to: Address) throws FactoryError {
+    entry set_fee_to(to: Address) throws FactoryError abi tuple {
         let setter = fee_to_setter()
         auth setter
         let old = fee_to()
@@ -116,7 +116,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized or if the caller is not the existing `fee_to_setter`.
-    pub fn set_fee_to_setter(new_setter: Address) throws FactoryError {
+    entry set_fee_to_setter(new_setter: Address) throws FactoryError abi tuple {
         let old = fee_to_setter()
         auth old
         write setter_key = new_setter
@@ -132,16 +132,16 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized or if the caller is not the current `fee_to_setter`.
-    pub fn set_fees_enabled(is_enabled: bool) throws FactoryError {
+    entry set_fees_enabled(is_enabled: bool) throws FactoryError abi tuple {
         let setter = fee_to_setter()
         auth setter
         write enabled = is_enabled
         emit(topics: ["SoroswapFactory", 'fees'], data: NewFeesEnabledEvent(fees_enabled: is_enabled))
     }
-    fn sorted(a: Address, b: Address) -> Tuple<Address,Address> {
+    fn sorted(a: Address, b: Address) -> (Address,Address) {
         ready()
         check a != b else FactoryError.CreatePairIdenticalTokens
-        return if a < b { tuple(a,b) } else { tuple(b,a) }
+        return if a < b { (a,b) } else { (b,a) }
     }
     /// Returns the address of the nth pair (0-indexed) created through the factory, or address(0) if not enough pairs have been created yet.
     ///
@@ -153,7 +153,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized or if index `n` does not exist.
-    pub fn all_pairs(n: u32) -> Address throws FactoryError {
+    entry all_pairs(n: u32) -> Address throws FactoryError {
         ready()
         let pair = require indices[n] else FactoryError.IndexDoesNotExist
         extend indices[n](threshold: 1019520, to: 1036800)
@@ -170,7 +170,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized or if the pair does not exist
-    pub fn get_pair(token_a: Address, token_b: Address) -> Address throws FactoryError {
+    entry get_pair(token_a: Address, token_b: Address) -> Address throws FactoryError {
         let key = sorted(token_a, token_b)
         let pair = require pairs[key] else FactoryError.PairDoesNotExist
         extend pairs[key](threshold: 1019520, to: 1036800)
@@ -187,7 +187,7 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn pair_exists(token_a: Address, token_b: Address) -> bool throws FactoryError {
+    entry pair_exists(token_a: Address, token_b: Address) -> bool throws FactoryError {
         let key = sorted(token_a, token_b)
         if present(pairs[key]) { extend pairs[key](threshold: 1019520, to: 1036800) }
         return present(pairs[key])
@@ -203,14 +203,14 @@ contract SoroswapFactory sdk_linker {
     /// # Errors
     ///
     /// Returns an error if the pair is not yet initialized, if `token_a` and `token_b` have identical addresses, or if the pair already exists between `token_a` and `token_b`.
-    pub fn create_pair(token_a: Address, token_b: Address) -> Address throws FactoryError {
+    entry create_pair(token_a: Address, token_b: Address) -> Address throws FactoryError {
         let key = sorted(token_a, token_b)
         check !present(pairs[key]) else FactoryError.CreatePairAlreadyExists
         let a = get(key, 0)
         let b = get(key, 1)
         let hash = require code else FactoryError.NotInitialized
         extend code(threshold: 1019520, to: 1036800)
-        let pair = host::deploy(hash, sha256(concat(to_xdr(a), to_xdr(b))), empty_vec::<Val>())
+        let pair = deploy(hash, sha256(concat(to_xdr(a), to_xdr(b))), [] as [Any])
         call PairContract(pair).initialize(self, a, b)
         let n = all_pairs_length()
         write pairs[key] = pair

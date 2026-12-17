@@ -14,45 +14,45 @@ contract CountryAllow {
     export get_compliance_address from countries
     export is_country_allowed from countries
     init(admin: Address, manager: Address) {
-        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
+        roles.init(admin, [manager], ['manager'], [] as [Address])
         countries.init()
     }
-    pub view fn name() -> String { return "CountryAllowModule" }
+    view name() -> String { return "CountryAllowModule" }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
-    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
+    entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
         countries.set_controller(token, compliance)
     }
-    pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
+    entry set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
         authorize(operator)
         countries.set_registry(token, irs)
     }
-    pub fn add_allowed_country(token: Address, country: u32, operator: Address) {
+    entry add_allowed_country(token: Address, country: u32, operator: Address) {
         authorize(operator)
-        countries.allow(token, vec(country))
+        countries.allow(token, [country])
     }
-    pub fn remove_allowed_country(token: Address, country: u32, operator: Address) {
+    entry remove_allowed_country(token: Address, country: u32, operator: Address) {
         authorize(operator)
-        countries.disallow(token, vec(country))
+        countries.disallow(token, [country])
     }
-    pub fn batch_allow_countries(token: Address, countries: Vec<u32>, operator: Address) {
+    entry batch_allow_countries(token: Address, countries: [u32], operator: Address) {
         authorize(operator)
         countries.allow(token, countries)
     }
-    pub fn batch_disallow_countries(token: Address, countries: Vec<u32>, operator: Address) {
+    entry batch_disallow_countries(token: Address, countries: [u32], operator: Address) {
         authorize(operator)
         countries.disallow(token, countries)
     }
-    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+    entry on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         countries.transfer(token, to.address, kind, false)
     }
-    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
+    entry on_created(to: AccountSnapshot, amount: i128, token: Address) {
         countries.receive(token, to.address, false)
     }
-    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
+    entry on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
 }

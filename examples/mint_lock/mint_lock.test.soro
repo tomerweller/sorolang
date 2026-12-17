@@ -1,43 +1,43 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/mint-lock
 test "local::rejected_mint_preserves_quota" {
-    env::mock_auth()
-    assert env::init(env::address(1)) == unit
-    let token = env::address(2)
-    let signer = env::address(3)
-    let recipient = env::address(4)
-    let quota = env::map('epoch_length', 10000, 'limit', 100i128)
-    assert env::fails(minter(token, signer)) == env::error(1)
+    mock auth
+    assert init(address(1)) == unit
+    let token = address(2)
+    let signer = address(3)
+    let recipient = address(4)
+    let quota = ['epoch_length': 10000, 'limit': 100i128]
+    assert minter(token, signer) fails 1
     assert set_minter(token, signer, quota) == unit
-    assert env::fails(mint(token, signer, recipient, 101i128)) == env::error(2)
+    assert mint(token, signer, recipient, 101i128) fails 2
     // The quota is charged before the call to the missing token.
-    assert env::fails(mint(token, signer, recipient, 100i128)) != unit
-    assert minter(token, signer) == env::vec(quota, 0, env::map('consumed_limit', 0i128))
-    assert !env::has('Temporary', env::vec('MinterStats', token, signer, 10000, 0))
+    assert fails(mint(token, signer, recipient, 100i128)) != unit
+    assert minter(token, signer) == [quota, 0, ['consumed_limit': 0i128]]
+    assert !has('Temporary', ['MinterStats', token, signer, 10000, 0])
 }
 
 test "mint-lock::test::test" {
-    env::mock_auth()
-    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    env::ledger(1505000, 0u64)
-    assert env::init(env::address(1)) == unit
-    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == env::address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
-    assert env::invoke_at(token_1, 'set_admin', self) == unit
-    assert mint(token_1, env::address(1), env::address(4), 123i128) == unit
-    assert env::invoke_at(token_1, 'balance', env::address(4)) == 123i128
-    assert set_minter(token_1, env::address(5), env::map('epoch_length', 10000, 'limit', 100i128)) == unit
-    assert mint(token_1, env::address(5), env::address(6), 97i128) == unit
-    assert env::invoke_at(token_1, 'balance', env::address(6)) == 97i128
-    assert minter(token_1, env::address(5)) == env::vec(env::map('epoch_length', 10000, 'limit', 100i128), 150, env::map('consumed_limit', 97i128))
-    assert env::ttl('Temporary', env::vec('MinterStats', token_1, env::address(5), 10000, 150)) == 1509999
+    mock auth
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    ledger(1505000, 0u64)
+    assert init(address(1)) == unit
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    assert invoke_at(token_1, 'set_admin', self) == unit
+    assert mint(token_1, address(1), address(4), 123i128) == unit
+    assert invoke_at(token_1, 'balance', address(4)) == 123i128
+    assert set_minter(token_1, address(5), ['epoch_length': 10000, 'limit': 100i128]) == unit
+    assert mint(token_1, address(5), address(6), 97i128) == unit
+    assert invoke_at(token_1, 'balance', address(6)) == 97i128
+    assert minter(token_1, address(5)) == [['epoch_length': 10000, 'limit': 100i128], 150, ['consumed_limit': 97i128]]
+    assert ttl('Temporary', ['MinterStats', token_1, address(5), 10000, 150]) == 1509999
 }
 
 test "mint-lock::test::test_disallow_negative" {
-    env::mock_auth()
-    env::target(env::address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
-    assert env::init(env::address(1)) == unit
-    assert env::fails(mint(env::address(3), env::address(1), env::address(4), env::xdr("0000000affffffffffffffffffffffffffffff85"))) == env::error(3)
-    assert set_minter(env::address(3), env::address(5), env::map('epoch_length', 17820, 'limit', 100i128)) == unit
-    assert env::fails(mint(env::address(3), env::address(5), env::address(6), env::xdr("0000000afffffffffffffffffffffffffffffc18"))) == env::error(3)
-    assert minter(env::address(3), env::address(5)) == env::vec(env::map('epoch_length', 17820, 'limit', 100i128), 0, env::map('consumed_limit', 0i128))
+    mock auth
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    assert init(address(1)) == unit
+    assert mint(address(3), address(1), address(4), xdr("0000000affffffffffffffffffffffffffffff85")) fails 3
+    assert set_minter(address(3), address(5), ['epoch_length': 17820, 'limit': 100i128]) == unit
+    assert mint(address(3), address(5), address(6), xdr("0000000afffffffffffffffffffffffffffffc18")) fails 3
+    assert minter(address(3), address(5)) == [['epoch_length': 17820, 'limit': 100i128], 0, ['consumed_limit': 0i128]]
 }

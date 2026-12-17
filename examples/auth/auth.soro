@@ -3,7 +3,7 @@ contract IncrementContract {
     persistent totals[Address]: u32 key 'Counter'
 
     /// Increment increments a counter for the user, and returns the value.
-    pub fn increment(user: Address, value: u32) -> u32 {
+    entry increment(user: Address, value: u32) -> u32 {
         auth user
         let next = read_or(totals[user], 0) + value
         write totals[user] = next

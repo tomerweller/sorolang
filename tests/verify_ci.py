@@ -312,7 +312,7 @@ class TokenMutations(unittest.TestCase):
             ("burn_from_untracked", "spend(spender, from, amount)",
              "spend(spender, from, amount)\n        credit(from, amount)"),
         ]:
-            start = module.index(f"pub fn {method}(")
+            start = module.index(f"entry {method}(")
             end = module.index("\n    }", start)
             body = module[start:end]
             self.assertEqual(body.count(before), 1)

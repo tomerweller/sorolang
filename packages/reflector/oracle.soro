@@ -3,13 +3,13 @@
 // the public read interface returns seconds.
 use "stellar/token"
 union Asset { Stellar(Address), Other(Symbol) }
-union FeeConfig { Some(Tuple<Address,i128>), None }
+union FeeConfig { Some((Address,i128)), None }
 struct ConfigData {
-    admin: Address, history_retention_period: u64, assets: Vec<Asset>, base_asset: Asset,
+    admin: Address, history_retention_period: u64, assets: [Asset], base_asset: Asset,
     decimals: u32, resolution: u32, cache_size: u32, fee_config: FeeConfig
 }
 struct PriceData { price: i128, timestamp: u64 }
-struct PriceUpdate { prices: Vec<i128>, mask: Bytes }
+struct PriceUpdate { prices: [i128], mask: Bytes }
 errors {
     AlreadyInitialized = 0, Unauthorized = 1, AssetMissing = 2,
     AssetAlreadyExists = 3, InvalidConfig = 4, InvalidTimestamp = 5,
@@ -22,52 +22,52 @@ instance tick: u32 key "resolution"
 instance retention: u64 key "period"
 instance capacity: u32 key "cache_size"
 instance fees: FeeConfig key "retention"
-instance feeds: Vec<Asset> key "assets"
-instance ends: Vec<u64> key "expiration"
+instance feeds: [Asset] key "assets"
+instance ends: [u64] key "expiration"
 instance protocol_id: u32 key "protocol"
 instance scheduled: u64 key "protocol_update"
-temporary legacy[u128]: i128 key raw
+temporary legacy[u128]: i128 layout raw
 instance last: u64 key "last_timestamp"
 instance history: Bytes key "history"
-instance recent: Vec<Tuple<u64,PriceUpdate>> key "cache"
-temporary rows[u64]: PriceUpdate key raw
-pub view fn version() -> u32 { return 7 }
-pub view fn admin() -> Option<Address> { return optional(owner) }
-pub view fn base() -> Asset { return require denom else trap }
-pub view fn decimals() -> u32 { return require digits else trap }
-pub view fn assets() -> Vec<Asset> { return read_or(feeds,empty_vec::<Asset>()) }
-pub view fn resolution() -> u32 { return (require tick else trap)/1000 }
-pub view fn cache_size() -> u32 { return read_or(capacity,2) }
-pub view fn fee_config() -> FeeConfig { return read_or(fees,FeeConfig.None) }
+instance recent: [(u64,PriceUpdate)] key "cache"
+temporary rows[u64]: PriceUpdate layout raw
+view version() -> u32 { return 7 }
+view admin() -> Address? { return optional(owner) }
+view base() -> Asset { return require denom else trap }
+view decimals() -> u32 { return require digits else trap }
+view assets() -> [Asset] { return read_or(feeds,[] as [Asset]) }
+view resolution() -> u32 { return (require tick else trap)/1000 }
+view cache_size() -> u32 { return read_or(capacity,2) }
+view fee_config() -> FeeConfig { return read_or(fees,FeeConfig.None) }
 view fn seconds(ms: u64) -> u64 { return ms/1000u64 }
 view fn now() -> i128 { return wide(ledger_timestamp)*1000i128 }
 view fn step() -> i128 { return wide(require tick else trap) }
-pub view fn last_timestamp() -> u64 { return seconds(read_or(last,0u64)) }
-pub view fn history_retention_period() -> Option<u64> {
+view last_timestamp() -> u64 { return seconds(read_or(last,0u64)) }
+view history_retention_period() -> u64? {
     let ms = read_or(retention,0u64)
-    return if ms == 0u64 { none::<u64>() } else { some(seconds(ms)) }
+    return if ms == 0u64 { none as u64? } else { some(seconds(ms)) }
 }
 view fn index(asset: Asset) -> u32 {
     let pos = index_of(assets(),asset)
     check is_some(pos) else AssetMissing
     return unwrap(pos)
 }
-pub view fn expires(asset: Asset) -> Option<u64> {
+view expires(asset: Asset) -> u64? {
     return if asset == base() { some(32503680000u64) } else { some(seconds(get(require ends else trap,index(asset)))) }
 }
 fn authorize() { let a = require owner else Unauthorized; auth a }
-local struct Listing { items: Vec<Asset>, expiries: Vec<u64> }
+local struct Listing { items: [Asset], expiries: [u64] }
 view fn add(l: Listing, asset: Asset, i: u32) -> Listing {
     check asset != base() && !contains(l.items,asset) else AssetAlreadyExists
     return Listing(items: push(l.items,asset),expiries: push(l.expiries,initial_expiration()))
 }
-fn list_assets(items: Vec<Asset>) {
-    let l = fold(items,Listing(items: assets(),expiries: read_or(ends,empty_vec::<u64>())),add)
+fn list_assets(items: [Asset]) {
+    let l = fold(items,Listing(items: assets(),expiries: read_or(ends,[] as [u64])),add)
     check len(l.items) <= 256 else AssetLimitExceeded
     write feeds = l.items
     write ends = l.expiries
 }
-pub fn config(config: ConfigData) {
+entry config(config: ConfigData) {
     let a = config.admin
     auth a
     check !present(retention) else AlreadyInitialized
@@ -81,20 +81,20 @@ pub fn config(config: ConfigData) {
     write protocol_id = 2
     list_assets(config.assets)
 }
-pub fn add_assets(assets: Vec<Asset>) { authorize(); list_assets(assets) }
-pub fn set_cache_size(cache_size: u32) { authorize(); write capacity = cache_size }
-pub fn set_history_retention_period(period: u64) { authorize(); write retention = period }
-pub fn update_contract(wasm_hash: Bytes32) { authorize(); host::upgrade(wasm_hash) }
-view fn init_expiry(v: Vec<u64>, i: u32) -> Vec<u64> { return push(v,initial_expiration()) }
+entry add_assets(assets: [Asset]) { authorize(); list_assets(assets) }
+entry set_cache_size(cache_size: u32) { authorize(); write capacity = cache_size }
+entry set_history_retention_period(period: u64) { authorize(); write retention = period }
+entry update_contract(wasm_hash: Bytes32) { authorize(); upgrade wasm_hash }
+view fn init_expiry(v: [u64], i: u32) -> [u64] { return push(v,initial_expiration()) }
 fn set_fees(f: FeeConfig) {
     authorize()
     check f != FeeConfig.None else InvalidConfig
     write fees = f
-    if len(read_or(ends,empty_vec::<u64>())) == 0 {
-        write ends = repeat(len(assets()),empty_vec::<u64>(),init_expiry)
+    if len(read_or(ends,[] as [u64])) == 0 {
+        write ends = repeat(len(assets()),[] as [u64],init_expiry)
     }
 }
-view fn cost() -> Tuple<Address,i128> {
+view fn cost() -> (Address,i128) {
     let pair = match fee_config() { Some(v) => v, None => fail InvalidConfig }
     check get(pair,1) > 0i128 else InvalidConfig
     return pair
@@ -102,7 +102,7 @@ view fn cost() -> Tuple<Address,i128> {
 view fn marked(mask: Bytes, i: u32) -> bool {
     return i/8 < len(mask) && bit_and(shift_right(byte_at(mask,i/8),i%8),1) == 1
 }
-view fn observation(asset: Asset, price: i128) -> Vec<Val> {
+view fn observation(asset: Asset, price: i128) -> [Any] {
     return match asset { Stellar(a) => values(a,price), Other(s) => values(s,price) }
 }
 view fn blank() -> Bytes { return bytes(hex("0000000000000000000000000000000000000000000000000000000000000000")) }
@@ -111,9 +111,9 @@ local struct Shifted {
     last_mask: Bytes, last_positive: bool, last_shift: Bytes
 }
 local struct Update {
-    prices: Vec<i128>, mask: Bytes, offset: u32, old: Bytes, old_len: u32,
-    bits: Bytes, block: Bytes, flags: u32, data: Vec<Vec<Val>>, batch: Vec<Vec<Val>>,
-    previous: Shifted, empty: Bytes, no_events: Vec<Vec<Val>>
+    prices: [i128], mask: Bytes, offset: u32, old: Bytes, old_len: u32,
+    bits: Bytes, block: Bytes, flags: u32, data: [[Any]], batch: [[Any]],
+    previous: Shifted, empty: Bytes, no_events: [[Any]]
 }
 view fn shift_feed(s: Shifted, i: u32) -> Shifted {
     let pos = i*32
@@ -167,7 +167,7 @@ view fn update(u: Update, asset: Asset, i: u32) -> Update {
         flags: if i%8 == 7 { 0 } else { flags },data: data,
         batch: if full { u.no_events } else { batch },previous: chunk, ..u)
 }
-struct UpdateEvent { update_data: Vec<Vec<Val>> }
+struct UpdateEvent { update_data: [[Any]] }
 // During a v1 upgrade, publish both formats for one day. The first
 // lookup or update starts the migration window.
 fn current_format() -> bool {
@@ -194,10 +194,10 @@ fn save_old(b: Backfill, asset: Asset, i: u32) -> Backfill {
     }
     return Backfill(offset: b.offset+if active { 1 } else { 0 }, ..b)
 }
-view fn keep(v: Vec<Tuple<u64,PriceUpdate>>, row: Tuple<u64,PriceUpdate>, i: u32) -> Vec<Tuple<u64,PriceUpdate>> {
+view fn keep(v: [(u64,PriceUpdate)], row: (u64,PriceUpdate), i: u32) -> [(u64,PriceUpdate)] {
     return if len(v) < cache_size() { push(v,row) } else { v }
 }
-pub fn set_price(updates: PriceUpdate, timestamp: u64) {
+entry set_price(updates: PriceUpdate, timestamp: u64) {
     authorize()
     let all = assets()
     let count = len(updates.prices)
@@ -213,7 +213,7 @@ pub fn set_price(updates: PriceUpdate, timestamp: u64) {
     let masks = if gap >= 256i128 { empty } else { read_or(history,empty) }
     let initial = Shifted(original: empty,flags: 0,result: empty,delta: delta,
         zero: zero,last_mask: zero,last_positive: false,last_shift: zero)
-    let events = empty_vec::<Vec<Val>>()
+    let events: [[Any]] = []
     let start = Update(prices: updates.prices,mask: updates.mask,offset: 0,old: masks,
         old_len: len(masks),bits: empty,block: empty,flags: 0,data: events,batch: events,
         previous: initial,empty: empty,no_events: events)
@@ -227,8 +227,8 @@ pub fn set_price(updates: PriceUpdate, timestamp: u64) {
     write last = timestamp
     write rows[timestamp] = updates
     if cache_size() > 0 {
-        let prev = read_or(recent,empty_vec::<Tuple<u64,PriceUpdate>>())
-        write recent = fold(prev,vec(tuple(timestamp,updates)),keep)
+        let prev = read_or(recent,[] as [(u64,PriceUpdate)])
+        write recent = fold(prev,[(timestamp,updates)],keep)
     }
     let ttl = as_u32((wide(read_or(retention,0u64))/5000i128+1i128)*2i128)
     if ttl > 16 { extend rows[timestamp](threshold: ttl,to: ttl) }
@@ -236,8 +236,8 @@ pub fn set_price(updates: PriceUpdate, timestamp: u64) {
         _ = fold(all,Backfill(ts: timestamp,ttl: ttl,row: updates,offset: 0),save_old)
     }
 }
-local struct Search { ts: u64, result: Option<PriceUpdate> }
-view fn find(s: Search, row: Tuple<u64,PriceUpdate>, i: u32) -> Search {
+local struct Search { ts: u64, result: PriceUpdate? }
+view fn find(s: Search, row: (u64,PriceUpdate), i: u32) -> Search {
     return if get(row,0) == s.ts { Search(result: some(get(row,1)), ..s) } else { s }
 }
 local struct Rank { mask: Bytes, count: u32 }
@@ -263,14 +263,14 @@ view fn recorded(mask: Bytes, id: u32, back: u32) -> bool {
     let offset = id*32+31-back/8
     return offset < len(mask) && bit_and(shift_right(byte_at(mask,offset),back%8),1) == 1
 }
-view fn old_price(id: u32, ts: u64) -> Option<PriceData> {
+view fn old_price(id: u32, ts: u64) -> PriceData? {
     let k = legacy_key(ts,id)
-    return if present(legacy[k]) { some(PriceData(price: require legacy[k] else trap,timestamp: seconds(ts))) } else { none::<PriceData>() }
+    return if present(legacy[k]) { some(PriceData(price: require legacy[k] else trap,timestamp: seconds(ts))) } else { none as PriceData? }
 }
-view fn read_price(id: u32, ts: u64) -> Option<PriceData> {
-    let cached = fold(read_or(recent,empty_vec::<Tuple<u64,PriceUpdate>>()),Search(ts: ts,result: none::<PriceUpdate>()),find).result
+view fn read_price(id: u32, ts: u64) -> PriceData? {
+    let cached = fold(read_or(recent,[] as [(u64,PriceUpdate)]),Search(ts: ts,result: none as PriceUpdate?),find).result
     let exists = is_some(cached) || present(rows[ts])
-    return if exists { some(PriceData(price: extract(if is_some(cached) { unwrap(cached) } else { require rows[ts] else trap },id),timestamp: seconds(ts))) } else { none::<PriceData>() }
+    return if exists { some(PriceData(price: extract(if is_some(cached) { unwrap(cached) } else { require rows[ts] else trap },id),timestamp: seconds(ts))) } else { none as PriceData? }
 }
 view fn ten(p: i128, i: u32) -> i128 { return p*10i128 }
 view fn base_price(t: u64) -> PriceData { return PriceData(price: repeat(decimals(),1i128,ten),timestamp: seconds(t)) }
@@ -280,7 +280,7 @@ view fn normalize(ms: i128) -> i128 {
 view fn floor_time(ms: i128, interval: i128) -> i128 {
     return if interval == 0i128 { 0i128 } else { ms/interval*interval }
 }
-fn at(asset: Asset, timestamp: u64) -> Option<PriceData> {
+fn at(asset: Asset, timestamp: u64) -> PriceData? {
     let id = index_of(assets(),asset)
     let latest = wide(read_or(last,0u64))
     let interval = step()
@@ -289,18 +289,18 @@ fn at(asset: Asset, timestamp: u64) -> Option<PriceData> {
     let old = is_some(id) && !current_format()
     return if asset == base() { some(base_price(as_u64(latest))) } else {
         if old { old_price(unwrap(id),as_u64(ts)) } else {
-            if is_some(id) && back < 256i128 && available(unwrap(id),as_u32(back)) { read_price(unwrap(id),as_u64(ts)) } else { none::<PriceData>() }
+            if is_some(id) && back < 256i128 && available(unwrap(id),as_u32(back)) { read_price(unwrap(id),as_u64(ts)) } else { none as PriceData? }
         }
     }
 }
 local struct Scan {
-    id: u32, base: bool, old: bool, count: u32, list: Vec<PriceData>, done: bool,
+    id: u32, base: bool, old: bool, count: u32, list: [PriceData], done: bool,
     latest: i128, interval: i128, mask: Bytes
 }
 view fn scan(s: Scan, i: u32) -> Scan {
     let t = s.latest-wide(i)*s.interval
     let found = s.base || s.old || recorded(s.mask,s.id,i)
-    let row = if !found || t < 0i128 { none::<PriceData>() } else {
+    let row = if !found || t < 0i128 { none as PriceData? } else {
         if s.base { some(base_price(as_u64(t))) } else {
             if s.old { old_price(s.id,as_u64(t)) } else { read_price(s.id,as_u64(t)) }
         }
@@ -309,16 +309,16 @@ view fn scan(s: Scan, i: u32) -> Scan {
     return Scan(list: values_out,done: (is_some(row) && i >= s.count) || t < s.interval || (!s.base && t < s.interval*2i128), ..s)
 }
 view fn scanning(s: Scan, i: u32) -> bool { return !s.done }
-fn series(asset: Asset, records: u32) -> Option<Vec<PriceData>> {
+fn series(asset: Asset, records: u32) -> [PriceData]? {
     let id = index_of(assets(),asset)
     let b = asset == base()
     let ts = read_or(last,0u64)
     let valid = records <= 20 && ts > 0u64 && (b || (is_some(id) && records > 0 && wide(ts) <= now()))
     let old = valid && !b && !current_format()
-    let start = Scan(id: if b || !is_some(id) { 0 } else { unwrap(id) },base: b,old: old,count: records,list: empty_vec::<PriceData>(),done: false,
+    let start = Scan(id: if b || !is_some(id) { 0 } else { unwrap(id) },base: b,old: old,count: records,list: [] as [PriceData],done: false,
         latest: wide(ts),interval: if valid { step() } else { 0i128 },mask: if valid && !b && !old { read_or(history,empty_bytes()) } else { empty_bytes() })
     let result = repeat_while(if !valid { 0 } else { if b { records+1 } else { 256 } },start,scanning,scan)
-    return if len(result.list) == 0 { none::<Vec<PriceData>>() } else { some(result.list) }
+    return if len(result.list) == 0 { none as [PriceData]? } else { some(result.list) }
 }
 // Inspect one byte at a time, starting at the newest end of the mask.
 local struct Latest { mask: Bytes, found: u32 }
@@ -337,18 +337,18 @@ view fn distance(id: u32) -> u32 {
     let end = (id+1)*32
     return if end > len(mask) { 256 } else { repeat_while(32,Latest(mask: slice(mask,end-32,end),found: 256),searching,locate).found }
 }
-fn by_index(id: u32, ts: u64) -> Option<PriceData> {
+fn by_index(id: u32, ts: u64) -> PriceData? {
     let back = distance(id)
     let t = if back == 256 { 0u64 } else { as_u64(wide(ts)-wide(back)*step()) }
-    return if t == 0u64 { none::<PriceData>() } else {
+    return if t == 0u64 { none as PriceData? } else {
         if current_format() { read_price(id,t) } else { old_price(id,t) }
     }
 }
-fn latest_price(asset: Asset) -> Option<PriceData> {
+fn latest_price(asset: Asset) -> PriceData? {
     let ts = read_or(last,0u64)
     let id = index_of(assets(),asset)
     return if asset == base() { some(base_price(ts)) } else {
-        if !is_some(id) || ts == 0u64 || wide(ts) > now() { none::<PriceData>() } else {
+        if !is_some(id) || ts == 0u64 || wide(ts) > now() { none as PriceData? } else {
             by_index(unwrap(id),ts)
         }
     }

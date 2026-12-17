@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 mod explore;
 mod mutation;
-mod observe;
+pub(super) mod observe;
 mod report;
 mod translation;
 mod values;

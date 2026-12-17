@@ -117,7 +117,22 @@ impl Parser<'_> {
         let mut c = Contract::default();
         self.need("contract")?;
         c.name = self.ident()?;
-        c.sdk_linker = self.eat("sdk_linker");
+        if imports.is_root() {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Build {
+                linker_marker: Vec<String>,
+            }
+            match std::fs::read(dir.join("soro.build.json")) {
+                Ok(data) => {
+                    let config: Build = serde_json::from_slice(&data)
+                        .map_err(|e| (self.at(), format!("soro.build.json: {e}")))?;
+                    c.sdk_linker = config.linker_marker.contains(&c.name);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(e) => return Err((self.at(), format!("soro.build.json: {e}"))),
+            }
+        }
         self.need("{")?;
         self.members(&mut c, imports, dir, None)?;
         self.need("}")?;
@@ -144,7 +159,9 @@ impl Parser<'_> {
         };
         self.need("{")?;
         let mut asserted = false;
+        self.testing = true;
         let checks = self.test_steps(&mut asserted, 0, !params.is_empty())?;
+        self.testing = false;
         if !asserted {
             return Err((self.at(), "test needs an assertion".into()));
         }
@@ -293,7 +310,15 @@ impl Parser<'_> {
             || crate::ir::builtin_type(n)
             || matches!(
                 n,
-                "Map" | "Vec" | "Option" | "Tuple" | "Outcome" | "Error" | "void"
+                "Map"
+                    | "Vec"
+                    | "Option"
+                    | "Tuple"
+                    | "Outcome"
+                    | "Error"
+                    | "void"
+                    | "Any"
+                    | "HostError"
             )
         {
             return Err((at, "duplicate or reserved type".into()));
@@ -469,6 +494,7 @@ impl Parser<'_> {
                         params,
                         output,
                         throws: None,
+                        tuple_success: false,
                         view: false,
                         public: false,
                         imported: false,
@@ -522,16 +548,17 @@ impl Parser<'_> {
                 self.eat(";");
                 continue;
             }
-            let public_type = self.token() == "pub"
-                && matches!(self.tokens[self.pos + 1].0, "struct" | "enum" | "union");
+            let public_type = self.token() == "record"
+                || self.token() == "pub"
+                    && matches!(self.tokens[self.pos + 1].0, "struct" | "enum" | "union");
             let local_record = self.token() == "local" && self.tokens[self.pos + 1].0 == "struct";
-            if public_type || local_record {
+            if public_type && self.token() != "record" || local_record {
                 self.pos += 1;
             }
-            if matches!(self.token(), "struct" | "enum" | "union") {
+            if matches!(self.token(), "record" | "struct" | "enum" | "union") {
                 let kind = self.token();
                 self.pos += 1;
-                let record = kind == "struct";
+                let record = matches!(kind, "struct" | "record");
                 let union = kind == "union";
                 let n = self.udt_name()?;
                 if public_type {
@@ -642,7 +669,7 @@ impl Parser<'_> {
                 }
                 self.need(":")?;
                 let ty = self.type_name()?;
-                let explicit_key = self.eat("key");
+                let explicit_key = self.eat("key") || self.eat("layout");
                 let key = if explicit_key && self.eat("singleton") {
                     if indices != ["Address"] {
                         return Err((at, "singleton keys require one Address index".into()));
@@ -727,12 +754,23 @@ impl Parser<'_> {
                 continue;
             }
             let init = self.eat("init");
-            let public = init || self.eat("pub");
-            let view = !init && self.eat("view");
+            let account = !init && self.eat("authorize");
+            let entry = !init && !account && self.eat("entry");
+            let short_view = !init
+                && !account
+                && !entry
+                && self.token() == "view"
+                && self.tokens[self.pos + 1].0 != "fn";
+            let public = init || account || entry || short_view || self.eat("pub");
+            let view = !init && !account && !entry && self.eat("view");
             let name = if init {
                 "__constructor".into()
+            } else if account {
+                "__check_auth".into()
             } else {
-                self.need("fn")?;
+                if !entry && !short_view {
+                    self.need("fn")?;
+                }
                 self.ident()?
             };
             if (!init && name.starts_with("__") && name != "__check_auth")
@@ -755,7 +793,9 @@ impl Parser<'_> {
                     return Err((at, "throws requires a public contract method".into()));
                 }
                 let group = self.ident()?;
-                Some(if group == "host" && self.eat(":") {
+                Some(if group == "HostError" {
+                    Throws::HostError
+                } else if group == "host" && self.eat(":") {
                     self.need(":")?;
                     self.need("Error")?;
                     Throws::HostError
@@ -781,6 +821,16 @@ impl Parser<'_> {
             } else {
                 None
             };
+            let tuple_success = self.eat("abi");
+            if tuple_success {
+                self.need("tuple")?;
+                if throws.is_none() || output != "void" || init {
+                    return Err((
+                        at,
+                        "abi tuple requires a fallible method with no return value".into(),
+                    ));
+                }
+            }
             let mut body = vec![];
             self.block(&mut body, 0)?;
             let f = Func {
@@ -791,6 +841,7 @@ impl Parser<'_> {
                 params,
                 output,
                 throws,
+                tuple_success,
                 body,
                 at,
             };

@@ -18,7 +18,7 @@ Each trader commits to the assets, their offer and their own minimum receipt. Th
 
 ## Custom accounts
 
-The host calls `pub fn __check_auth(payload: Bytes32, signatures: T, contexts: Vec<Val>)` with no result or a [fallible signature](/language/events/#reject-an-invocation) such as `-> Unit throws Error`. The contract chooses the signature type. Import [Stellar authentication contexts](/library/accounts/#stellar-authentication-contexts) to use `Vec<Context>` instead. A successful return accepts authorization; reject invalid inputs before returning.
+The host calls `authorize(payload: Bytes32, signatures: T, contexts: Vec<Val>)` with no result or a [fallible signature](/language/events/#reject-an-invocation) such as `-> Unit throws Error`. The contract chooses the signature type. Import [Stellar authentication contexts](/library/accounts/#stellar-authentication-contexts) to use `Vec<Context>` instead. A successful return accepts authorization; reject invalid inputs before returning.
 
 ```soro example=modular_account/modular_account.soro
 ```
@@ -26,3 +26,22 @@ The host calls `pub fn __check_auth(payload: Bytes32, signatures: T, contexts: V
 This example requires at least one delegate, validates membership for the whole list, then delegates each authorization. For contract-initiated nested calls see [authorization built-ins](/library/builtins/#invocations-and-lifecycle).
 
 For formal verification, see [how Certora models authorization and scoped credentials](/verification/host/#domain-bounds-and-unmodeled-host-functions). A blanket allow-list is useful for testing arithmetic but bypasses scoped credential checks.
+
+## Authorizing a subcall
+
+When a downstream contract needs the current contract's authorization, declare the exact method and arguments. `authorize call` registers the leaf of the invocation tree; it does not execute the call. The interface checks the arguments. `soro/invocation` supplies the wire records.
+
+```soro
+contract Sponsor {
+    use "soro/invocation"
+    instance owner: Address
+    init(admin: Address) { write owner = admin }
+    interface Merchant { fn pay(from: Address, amount: i128) }
+    interface Router { fn settle(merchant: Address, amount: i128) }
+    entry settle(router: Address, merchant: Address, amount: i128) {
+        auth (require owner else trap)
+        authorize call Merchant(merchant).pay(self, amount)
+        call Router(router).settle(merchant, amount)
+    }
+}
+```

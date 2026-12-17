@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-contract Governor sdk_linker {
+contract Governor {
     interface Voting {
         fn get_votes(account: Address) -> i128
         fn set_vote_sequence(sequence: u32)
@@ -31,7 +31,7 @@ contract Governor sdk_linker {
         vote_threshold: u32
     }
     /// Object for storing call data
-    struct Calldata { contract_id: Address, function: Symbol, args: Vec<Val>, auths: Vec<Calldata> }
+    struct Calldata { contract_id: Address, function: Symbol, args: [Any], auths: [Calldata] }
     /// The action to be taken by a proposal.
     ///
     /// ### Calldata
@@ -114,7 +114,7 @@ contract Governor sdk_linker {
         check s.counting_type <= 7 && s.proposal_threshold >= 1i128 else InvalidSettingsError
         check s.quorum >= 10 && s.quorum <= 9900 && s.vote_threshold >= 10 && s.vote_threshold <= 9900 else InvalidSettingsError
     }
-    pub fn initialize(votes: Address, council: Address, settings: GovernorSettings) {
+    entry initialize(votes: Address, council: Address, settings: GovernorSettings) {
         check !present(started) else AlreadyInitializedError
         validate(settings)
         write rules = settings
@@ -123,9 +123,9 @@ contract Governor sdk_linker {
         write started = true
         bump()
     }
-    pub view fn settings() -> GovernorSettings { return require rules else trap }
-    pub view fn council() -> Address { return require guardian else trap }
-    pub view fn vote_token() -> Address { return require token else trap }
+    view settings() -> GovernorSettings { return require rules else trap }
+    view council() -> Address { return require guardian else trap }
+    view vote_token() -> Address { return require token else trap }
     view fn kind(action: ProposalAction) -> u32 {
         return match action { Calldata(..) => 0, Upgrade(..) => 1, Settings(..) => 2, Council(..) => 3, Snapshot => 4 }
     }
@@ -133,7 +133,7 @@ contract Governor sdk_linker {
     view fn valid_action(action: ProposalAction) {
         _ = match action { Calldata(c) => external(c), Settings(s) => validate(s), Upgrade(..) => noop(), Council(..) => noop(), Snapshot => noop() }
     }
-    pub fn propose(creator: Address, title: String, description: String, action: ProposalAction) -> u32 {
+    entry propose(creator: Address, title: String, description: String, action: ProposalAction) -> u32 {
         auth creator
         bump()
         check !present(open_by[creator]) else ProposalAlreadyOpenError
@@ -156,22 +156,22 @@ contract Governor sdk_linker {
         write open_by[creator] = true
         extend open_by[creator](threshold: 777600,to: 777600)
         call Voting(vote_token()).set_vote_sequence(start)
-        emit(topics: ['proposal_created',id,creator],data: tuple(title,description,action,start,end))
+        emit(topics: ['proposal_created',id,creator],data: (title,description,action,start,end))
         return id
     }
-    pub view fn get_proposal(proposal_id: u32) -> Option<Proposal> {
+    view get_proposal(proposal_id: u32) -> Proposal? {
         return if present(configs[proposal_id]) && present(proposals[proposal_id]) {
             some(Proposal(id: proposal_id,config: require configs[proposal_id] else NonExistentProposalError,data: require proposals[proposal_id] else NonExistentProposalError))
-        } else { none::<Proposal>() }
+        } else { none as Proposal? }
     }
-    pub view fn get_vote(voter: Address, proposal_id: u32) -> Option<u32> {
+    view get_vote(voter: Address, proposal_id: u32) -> u32? {
         let key = VoterStatusKey(proposal_id: proposal_id,voter: voter)
-        return if present(supports[key]) { some(require supports[key] else trap) } else { none::<u32>() }
+        return if present(supports[key]) { some(require supports[key] else trap) } else { none as u32? }
     }
-    pub view fn get_proposal_votes(proposal_id: u32) -> Option<VoteCount> {
-        return if present(tallies[proposal_id]) { some(require tallies[proposal_id] else trap) } else { none::<VoteCount>() }
+    view get_proposal_votes(proposal_id: u32) -> VoteCount? {
+        return if present(tallies[proposal_id]) { some(require tallies[proposal_id] else trap) } else { none as VoteCount? }
     }
-    pub fn vote(voter: Address, proposal_id: u32, support: u32) {
+    entry vote(voter: Address, proposal_id: u32, support: u32) {
         auth voter
         bump()
         let p = require proposals[proposal_id] else NonExistentProposalError
@@ -188,9 +188,9 @@ contract Governor sdk_linker {
         write tallies[proposal_id] = if support == 0 { VoteCount(against: v.against+n, ..v) } else {
             if support == 1 { VoteCount(_for: v._for+n, ..v) } else { VoteCount(abstain: v.abstain+n, ..v) }
         }
-        emit(topics: ['vote_cast',proposal_id,voter],data: tuple(support,n))
+        emit(topics: ['vote_cast',proposal_id,voter],data: (support,n))
     }
-    pub fn cancel(from: Address, proposal_id: u32) {
+    entry cancel(from: Address, proposal_id: u32) {
         bump()
         auth from
         let p = require proposals[proposal_id] else NonExistentProposalError
@@ -216,7 +216,7 @@ contract Governor sdk_linker {
         let total = call Voting(vote_token()).get_past_total_supply(start)
         return over_quorum(v,s.quorum,s.counting_type,total) && over_threshold(v,s.vote_threshold)
     }
-    pub fn close(proposal_id: u32) {
+    entry close(proposal_id: u32) {
         bump()
         let p = require proposals[proposal_id] else NonExistentProposalError
         check p.status == ProposalStatus.Open else ProposalClosedError
@@ -234,10 +234,10 @@ contract Governor sdk_linker {
     }
     // Postorder walk of the approved invocation tree. Each edge is
     // visited twice. A Calldata record occupies at least 80 XDR bytes.
-    struct Context { contract: Address, fn_name: Symbol, args: Vec<Val> }
-    struct Invocation { context: Context, sub_invocations: Vec<Val> }
-    struct Frame { node: Calldata, children: Vec<Val> }
-    local struct Walk { current: Frame, parents: Vec<Frame> }
+    struct Context { contract: Address, fn_name: Symbol, args: [Any] }
+    struct Invocation { context: Context, sub_invocations: [Any] }
+    struct Frame { node: Calldata, children: [Any] }
+    local struct Walk { current: Frame, parents: [Frame] }
     view fn descend(w: Walk, i: u32) -> Walk {
         let child = get(w.current.node.auths,i)
         return Walk(current: Frame(node: child,children: values()),parents: push(w.parents,w.current))
@@ -259,7 +259,7 @@ contract Governor sdk_linker {
         return if n < len(w.current.node.auths) { descend(w,n) } else { ascend(w) }
     }
     fn dispatch(c: Calldata) {
-        let start = Walk(current: Frame(node: c,children: values()),parents: empty_vec::<Frame>())
+        let start = Walk(current: Frame(node: c,children: values()),parents: [] as [Frame])
         let w = repeat_while(len(to_xdr(c.auths))/40,start,walking,walk)
         check len(w.parents) == 0 && len(w.current.children) == len(c.auths) else InvalidProposalActionError
         authorize_calls(w.current.children)
@@ -267,13 +267,13 @@ contract Governor sdk_linker {
     }
     fn set_rules(s: GovernorSettings) { write rules = s }
     fn set_council(a: Address) { write guardian = a }
-    fn upgrade(hash: Bytes32) { host::upgrade(hash) }
+    fn upgrade(hash: Bytes32) { upgrade hash }
     view fn noop() {}
     fn apply(action: ProposalAction) {
         check kind(action) != 4 else InvalidProposalType
         _ = match action { Calldata(c) => dispatch(c), Upgrade(h) => upgrade(h), Settings(s) => set_rules(s), Council(a) => set_council(a), Snapshot => noop() }
     }
-    pub fn execute(proposal_id: u32) {
+    entry execute(proposal_id: u32) {
         bump()
         let p = require proposals[proposal_id] else NonExistentProposalError
         check p.status == ProposalStatus.Successful && p.executable && p.eta != 0 else ProposalNotExecutableError

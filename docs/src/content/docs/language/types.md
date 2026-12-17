@@ -6,7 +6,7 @@ Parameter, field, return and storage types are explicit. There is no implicit wi
 
 ```soro
 contract Fees {
-    pub view fn fee(n: u32) -> i128 {
+    view fee(n: u32) -> i128 {
         return wide(n) * 25i128
     }
 }
@@ -29,7 +29,7 @@ test "two items" { assert fee(2) == 50i128 }
 | `Address` | `self` or a parameter | Account or contract address |
 | `MuxedAddress` | `to: MuxedAddress` | `address(to)` returns an `Address`; `muxed_id(to)` returns an `Option<u64>` |
 | `Unit` | `unit` | Explicit void value, useful as an accumulator or membership marker |
-| `Val` | `void_val()` or a raw argument | Untyped Soroban host value |
+| `Any` | `unit` or a raw argument | Dynamic Soroban value (`Val` in the ABI) |
 
 `void` is the implicit function result when `-> Type` is omitted. Unlike `Unit`, it is not a parameter type. `BytesN` is notation: write a decimal length such as `Bytes32`, without leading zeroes.
 
@@ -37,7 +37,7 @@ test "two items" { assert fee(2) == 50i128 }
 
 ## Composite types
 
-Use [records, tuple structs, enums and unions](/language/data/) for named types. [Collections](/language/collections/) include `Vec<T>`, `Map<K,V>`, `Tuple<A,B>` and `Option<T>`. Collection types can nest, for example `Vec<Tuple<Address,i128>>`. An option cannot wrap `Unit`, `Val` or another option because absence is encoded as void. Named records let you group more complex fields.
+Use [records, tuple structs, enums and unions](/language/data/) for named types. [Collections](/language/collections/) include `[T]`, `[K: V]`, `(A, B)` and `T?`. These correspond to `Vec<T>`, `Map<K,V>`, `Tuple<A,B>` and `Option<T>` in signatures. Types can nest, for example `[(Address, i128)]`. An option cannot wrap `Unit`, `Any` or another option because absence is encoded as void.
 
 Declared and inferred types allow up to seven nested collection layers around a value. The expanded type name, without whitespace, can occupy at most 4,096 bytes. For example, `tuple(x, x)` includes the full type of `x` twice. Use a named record to refer to a large structure by name.
 

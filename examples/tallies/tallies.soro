@@ -2,11 +2,11 @@
 contract Tallies {
     persistent totals[Address]: u32 key 'Counter'
 
-    pub view fn total(user: Address) -> u32 {
+    view total(user: Address) -> u32 {
         return read_or(totals[user], 0)
     }
 
-    pub fn increment(user: Address, value: u32) -> u32 {
+    entry increment(user: Address, value: u32) -> u32 {
         auth user
         let next = total(user) + value
         write totals[user] = next

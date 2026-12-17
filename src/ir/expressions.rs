@@ -34,7 +34,10 @@ pub(crate) fn integer_literal(op: &str, at: usize) -> Result<Option<Type>> {
     } else if let Some(d) = op.strip_suffix("i32") {
         check(d.parse::<i32>().is_ok(), "i32")
     } else if unsigned {
-        check(op.parse::<u32>().is_ok(), "u32")
+        check(
+            op.strip_suffix("u32").unwrap_or(op).parse::<u32>().is_ok(),
+            "u32",
+        )
     } else {
         Ok(None)
     }
@@ -46,6 +49,9 @@ impl Checker<'_> {
         if scoped {
             e.op.remove(0);
         }
+        if let Some(ty) = self.native(e)? {
+            return Ok(ty);
+        }
         if e.op.starts_with("..") || e.op.starts_with(':') {
             return Err((
                 e.at,
@@ -56,6 +62,11 @@ impl Checker<'_> {
             && let Some(value) = self.c.constants.get(&e.op)
         {
             e.op = value.clone();
+        }
+        // Keep an explicit suffix until contextual inference has finished.
+        // The backend and tuple projections expect canonical u32 digits.
+        if e.op.ends_with("u32") && signed_literal(&e.op) {
+            e.op.truncate(e.op.len() - 3);
         }
         if e.op == "neg:" {
             let at = e.at;
@@ -212,6 +223,13 @@ impl Checker<'_> {
             }
             "@contains" | "@index_of" if a.len() == 2 => {
                 let vector = self.expr(&mut a[0])?;
+                if op == "@contains"
+                    && let Some((key, _)) = vector.entries()
+                {
+                    self.typed(&mut a[1], key)?;
+                    mark(e, Builtin(Op::HasKey), "bool");
+                    return Ok("bool".into());
+                }
                 self.typed(
                     &mut a[1],
                     vector.item().ok_or((at, "expected vector".into()))?,
@@ -236,23 +254,6 @@ impl Checker<'_> {
                     self.effects.insert("trap:bounds".into());
                 }
                 (builtin(), if op == "@lookup" { value.clone() } else { map })
-            }
-            _ if op.starts_with("@fixed$")
-                && a.len() == 1
-                && generic.and_then(byte_length).is_some() =>
-            {
-                self.typed(&mut a[0], "Bytes")?;
-                self.effects.insert("trap:decode".into());
-                (builtin(), generic.unwrap().into())
-            }
-            _ if op.starts_with("@decode$") && a.len() == 1 => {
-                let t = Type::from(generic.unwrap());
-                if !t.valid(self.c) {
-                    return Err((at, "unsupported decode target".into()));
-                }
-                self.typed(&mut a[0], "Val")?;
-                self.effects.insert("trap:decode".into());
-                (builtin(), t)
             }
             "@unpack" if a.len() == 1 => {
                 let row = self.value(&mut a[0])?;
@@ -613,6 +614,13 @@ impl Checker<'_> {
                     (Variant, t.as_str().into())
                 } else {
                     let t = self.expr(base)?;
+                    if field == "length"
+                        && (t.item().is_some() || t.entries().is_some() || t == "Bytes")
+                    {
+                        e.op = "@len".into();
+                        mark(e, Builtin(Op::Len), "u32");
+                        return Ok("u32".into());
+                    }
                     let (_, field_ty) = self
                         .c
                         .records

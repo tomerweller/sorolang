@@ -1,0 +1,14 @@
+{
+  "linker_marker": [
+    "FeesCollector",
+    "LiquidityCalculator",
+    "LiquidityPool",
+    "LiquidityPoolPlane",
+    "LiquidityPoolRouter",
+    "LockerFeed",
+    "ProviderSwapFee",
+    "ProviderSwapFeeFactory",
+    "StableSwap",
+    "Token"
+  ]
+}

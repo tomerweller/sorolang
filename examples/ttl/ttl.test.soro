@@ -1,69 +1,69 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/ttl
 test "local::missing_keys_cannot_be_extended" {
-    env::ttl_limits(500, 100, 15000)
-    assert env::init() == unit
-    assert env::fails(extend_persistent()) != unit
-    assert env::fails(extend_temporary()) != unit
-    assert !env::has('Persistent', env::vec('MyKey'))
-    assert !env::has('Temporary', env::vec('MyKey'))
-    assert env::ttl() == 499
+    ttl_limits(500, 100, 15000)
+    assert init() == unit
+    assert fails(extend_persistent()) != unit
+    assert fails(extend_temporary()) != unit
+    assert !has('Persistent', ['MyKey'])
+    assert !has('Temporary', ['MyKey'])
+    assert ttl() == 499
 }
 
 test "ttl::test::test_extend_ttl_behavior" {
-    env::ttl_limits(500, 100, 15000)
-    env::ledger(100000, 0u64)
-    assert env::init() == unit
+    ttl_limits(500, 100, 15000)
+    ledger(100000, 0u64)
+    assert init() == unit
     assert setup() == unit
-    let key = env::vec('MyKey')
-    assert env::ttl('Persistent', key) == 499
-    assert env::ttl() == 499
-    assert env::ttl('Temporary', key) == 99
+    let key = ['MyKey']
+    assert ttl('Persistent', key) == 499
+    assert ttl() == 499
+    assert ttl('Temporary', key) == 99
     assert extend_persistent() == unit
     assert extend_instance() == unit
     assert extend_temporary() == unit
-    assert env::ttl('Persistent', key) == 5000
-    assert env::ttl() == 10000
-    assert env::ttl('Temporary', key) == 7000
-    env::ledger(105000, 0u64)
-    assert env::ttl('Persistent', key) == 0
-    assert env::ttl() == 5000
-    assert env::ttl('Temporary', key) == 2000
+    assert ttl('Persistent', key) == 5000
+    assert ttl() == 10000
+    assert ttl('Temporary', key) == 7000
+    ledger(105000, 0u64)
+    assert ttl('Persistent', key) == 0
+    assert ttl() == 5000
+    assert ttl('Temporary', key) == 2000
     assert extend_persistent() == unit
     assert extend_instance() == unit
     assert extend_temporary() == unit
-    assert env::ttl('Persistent', key) == 5000
-    assert env::ttl() == 5000
-    assert env::ttl('Temporary', key) == 7000
+    assert ttl('Persistent', key) == 5000
+    assert ttl() == 5000
+    assert ttl('Temporary', key) == 7000
 }
 
 test "ttl::test::test_persistent_entry_auto_restored" {
-    env::ttl_limits(500, 100, 15000)
-    env::ledger(100000, 0u64)
-    assert env::init() == unit
+    ttl_limits(500, 100, 15000)
+    ledger(100000, 0u64)
+    assert init() == unit
     assert setup() == unit
     assert extend_instance() == unit
     assert extend_persistent() == unit
-    assert env::ttl('Persistent', env::vec('MyKey')) == 5000
-    env::ledger(105001, 0u64)
+    assert ttl('Persistent', ['MyKey']) == 5000
+    ledger(105001, 0u64)
     assert extend_persistent() == unit
-    assert env::resources('disk_read_bytes') > 0
-    assert env::resources('write_bytes') > 0
-    assert env::resources('write_entries') == 1
-    assert env::ttl('Persistent', env::vec('MyKey')) == 5000
-    env::ledger(205001, 0u64)
+    assert resources('disk_read_bytes') > 0
+    assert resources('write_bytes') > 0
+    assert resources('write_entries') == 1
+    assert ttl('Persistent', ['MyKey']) == 5000
+    ledger(205001, 0u64)
     assert extend_persistent() == unit
     // WASM restores the code entry as well as the instance and data.
-    assert env::resources('write_entries') == 3
-    assert env::ttl('Persistent', env::vec('MyKey')) == 5000
+    assert resources('write_entries') == 3
+    assert ttl('Persistent', ['MyKey']) == 5000
 }
 
 test "ttl::test::test_temp_entry_removal" {
-    env::ttl_limits(500, 100, 15000)
-    env::ledger(100000, 0u64)
-    assert env::init() == unit
+    ttl_limits(500, 100, 15000)
+    ledger(100000, 0u64)
+    assert init() == unit
     assert setup() == unit
     assert extend_instance() == unit
     assert extend_temporary() == unit
-    env::ledger(107001, 0u64)
-    assert !env::has('Temporary', env::vec('MyKey'))
+    ledger(107001, 0u64)
+    assert !has('Temporary', ['MyKey'])
 }

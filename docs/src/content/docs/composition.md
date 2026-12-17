@@ -33,28 +33,28 @@ contract Registration {
 
     init(organizer: Address) { control.init(organizer) }
 
-    pub fn register(attendee: Address) {
+    entry register(attendee: Address) {
         check !control.paused() else Closed
         auth attendee
         write attendees[attendee] = unit
     }
-    pub fn cancel(attendee: Address) {
+    entry cancel(attendee: Address) {
         auth attendee
         delete attendees[attendee]
     }
-    pub view fn registered(attendee: Address) -> bool {
+    view registered(attendee: Address) -> bool {
         return present(attendees[attendee])
     }
 }
 
 test "closing registration still permits cancellations" {
-    let attendee = env::address(2)
-    env::init(env::address(1))
-    env::mock_auth()
+    let attendee = address(2)
+    init(address(1))
+    mock auth
     assert register(attendee) == unit
     assert pause() == unit
-    assert env::fails(register(env::address(3))) == env::error(1)
-    assert registered(env::address(3)) == false
+    assert register(address(3)) fails 1
+    assert registered(address(3)) == false
     assert cancel(attendee) == unit
     assert registered(attendee) == false
 }

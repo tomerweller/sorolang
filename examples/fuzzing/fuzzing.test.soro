@@ -1,35 +1,35 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/fuzzing
 test "fuzzing::proptest::test" {
     for i in 100 {
-        env::reset()
-        env::mock_auth()
-        env::unlimited()
-        env::ledger(10, 12345u64)
-        let deposit_amount = env::sample_i128(1, i)
-        let claim_amount = env::sample_i128(2, i)
-        let token = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"))
-        let depositor = env::address(1)
-        let claimant = env::address(2)
-        env::invoke_at(token, 'set_admin', env::address(3))
-        env::init()
-        env::invoke_at(token, 'mint', depositor, 170141183460469231731687303715884105727i128)
-        let bound = env::map('kind', env::vec('Before'), 'timestamp', 123456u64)
-        _ = env::try_call('deposit', depositor, token, deposit_amount, env::vec(claimant), bound)
-        let before = env::read('Persistent', env::vec('Balance'))
-        let balance = env::invoke_at(token, 'balance', self)
-        assert before == unit || env::has('Persistent', env::vec('Init'))
+        reset()
+        mock auth
+        unlimited()
+        ledger(10, 12345u64)
+        let deposit_amount = sample_i128(1, i)
+        let claim_amount = sample_i128(2, i)
+        let token = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"))
+        let depositor = address(1)
+        let claimant = address(2)
+        invoke_at(token, 'set_admin', address(3))
+        init()
+        invoke_at(token, 'mint', depositor, 170141183460469231731687303715884105727i128)
+        let bound = ['kind': ['Before'], 'timestamp': 123456u64]
+        _ = try_call('deposit', depositor, token, deposit_amount, [claimant], bound)
+        let before = read('Persistent', ['Balance'])
+        let balance = invoke_at(token, 'balance', self)
+        assert before == unit || has('Persistent', ['Init'])
         assert balance >= 0i128
         assert before == unit || before.amount <= deposit_amount
         assert before == unit || before.amount == balance
-        assert before == unit || env::len(before.claimants) > 0
+        assert before == unit || len(before.claimants) > 0
 
-        _ = env::try_call('claim', claimant, claim_amount)
-        let after = env::read('Persistent', env::vec('Balance'))
-        let remaining = env::invoke_at(token, 'balance', self)
-        assert after == unit || env::has('Persistent', env::vec('Init'))
+        _ = try_call('claim', claimant, claim_amount)
+        let after = read('Persistent', ['Balance'])
+        let remaining = invoke_at(token, 'balance', self)
+        assert after == unit || has('Persistent', ['Init'])
         assert remaining >= 0i128
         assert after == unit || after.amount <= deposit_amount
         assert after == unit || after.amount == remaining
-        assert after == unit || env::len(after.claimants) > 0
+        assert after == unit || len(after.claimants) > 0
     }
 }

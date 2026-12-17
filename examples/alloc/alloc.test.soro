@@ -1,36 +1,36 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/alloc
 test "alloc::test::test" {
-    env::mock_auth()
-    assert env::init() == unit
+    mock auth
+    assert init() == unit
     assert sum(1) == 0
     assert sum(2) == 1
     assert sum(5) == 10
 }
 
 test "local::allocation_boundaries" {
-    assert env::init() == unit
+    assert init() == unit
     assert sum(0) == 0
     assert sum(16385) == 134225920
     assert sum(92682) == 4294930221
-    assert env::fails(sum(92683)) == env::xdr("000000020000000100000006")
-    assert env::fails(sum(4294967295)) == env::xdr("000000020000000700000005")
+    assert fails(sum(92683)) == xdr("000000020000000100000006")
+    assert fails(sum(4294967295)) == xdr("000000020000000700000005")
     assert sum(2) == 1
 }
 
 test "local::half_million" {
-    assert env::init() == unit
-    assert env::fails(sum(500000)) == env::xdr("000000020000000100000006")
+    assert init() == unit
+    assert fails(sum(500000)) == xdr("000000020000000100000006")
     assert sum(5) == 10
 }
 
 test "local::million" {
-    assert env::init() == unit
-    assert env::fails(sum(1000000)) == env::xdr("000000020000000700000005")
+    assert init() == unit
+    assert fails(sum(1000000)) == xdr("000000020000000700000005")
     assert sum(5) == 10
 }
 
 test "local::capacity_growth" {
-    assert env::init() == unit
+    assert init() == unit
     assert sum(3) == 3
     assert sum(4) == 6
     assert sum(5) == 10
@@ -43,9 +43,9 @@ test "local::capacity_growth" {
     assert sum(65535) == 2147385345
     assert sum(65536) == 2147450880
     assert sum(65537) == 2147516416
-    let overflow = env::xdr("000000020000000100000006")
-    assert env::fails(sum(131072)) == overflow
-    assert env::fails(sum(131073)) == overflow
-    assert env::fails(sum(262144)) == overflow
-    assert env::fails(sum(262145)) == overflow
+    let overflow = xdr("000000020000000100000006")
+    assert fails(sum(131072)) == overflow
+    assert fails(sum(131073)) == overflow
+    assert fails(sum(262144)) == overflow
+    assert fails(sum(262145)) == overflow
 }

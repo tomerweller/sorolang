@@ -4,14 +4,14 @@ contract OneOfN {
     struct Signature { public_key: Bytes32, signature: Bytes64 }
     errors { UnknownSigner = 1 }
     instance keys[Bytes32]: Unit key 'Signer'
-    init(signers: Vec<Bytes32>) {
+    init(signers: [Bytes32]) {
         _ = fold(signers, unit, register)
     }
     fn register(acc: Unit, key: Bytes32, index: u32) -> Unit {
         write keys[key] = unit
         return unit
     }
-    pub fn __check_auth(signature_payload: Bytes32, signature: Signature, auth_context: Vec<Context>) -> Unit throws Error {
+    authorize(signature_payload: Bytes32, signature: Signature, auth_context: [Context]) -> Unit throws Error {
         check present(keys[signature.public_key]) else UnknownSigner
         verify_ed25519(signature.public_key, signature_payload, signature.signature)
         return unit

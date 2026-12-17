@@ -171,6 +171,7 @@ pub(crate) fn reserved(n: &str) -> bool {
             | "false"
             | "self"
             | "unit"
+            | "none"
             | "ledger_timestamp"
             | "network_id"
             | "ledger_sequence"

@@ -3,42 +3,42 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-capped
 
 test "examples/fungible-capped::test::mint_exact_cap" {
-    env::mock_auth()
-    assert env::init(1000i128) == unit
-    assert mint(env::address(2), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(2)), env::map('amount', 1000i128)))
-    assert balance(env::address(2)) == 1000i128
+    mock auth
+    assert init(1000i128) == unit
+    assert mint(address(2), 1000i128) == unit
+    assert events == [[self, ['mint', address(2)], ['amount': 1000i128]]]
+    assert balance(address(2)) == 1000i128
     assert total_supply() == 1000i128
 }
 
 test "examples/fungible-capped::test::mint_exceeds_cap" {
-    env::mock_auth()
-    assert env::init(1000i128) == unit
-    assert env::fails(mint(env::address(2), 1001i128)) == env::error(106)
+    mock auth
+    assert init(1000i128) == unit
+    assert mint(address(2), 1001i128) fails 106
 }
 
 test "examples/fungible-capped::test::mint_multiple_exceeds_cap" {
-    env::mock_auth()
-    assert env::init(1000i128) == unit
-    assert mint(env::address(2), 600i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(2)), env::map('amount', 600i128)))
-    assert balance(env::address(2)) == 600i128
+    mock auth
+    assert init(1000i128) == unit
+    assert mint(address(2), 600i128) == unit
+    assert events == [[self, ['mint', address(2)], ['amount': 600i128]]]
+    assert balance(address(2)) == 600i128
     assert total_supply() == 600i128
-    assert env::fails(mint(env::address(2), 500i128)) == env::error(106)
+    assert mint(address(2), 500i128) fails 106
 }
 
 test "examples/fungible-capped::test::mint_under_cap" {
-    env::mock_auth()
-    assert env::init(1000i128) == unit
-    assert mint(env::address(2), 500i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('mint', env::address(2)), env::map('amount', 500i128)))
-    assert balance(env::address(2)) == 500i128
+    mock auth
+    assert init(1000i128) == unit
+    assert mint(address(2), 500i128) == unit
+    assert events == [[self, ['mint', address(2)], ['amount': 500i128]]]
+    assert balance(address(2)) == 500i128
     assert total_supply() == 500i128
     assert cap() == 1000i128
 }
 
 test "examples/fungible-capped::test::test_token_interface" {
-    env::mock_auth()
-    assert env::init(1000i128) == unit
-    assert balance(env::address(2)) == 0i128
+    mock auth
+    assert init(1000i128) == unit
+    assert balance(address(2)) == 0i128
 }

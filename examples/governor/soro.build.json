@@ -1,0 +1,9 @@
+{
+  "linker_marker": [
+    "AdminVotes",
+    "BondingVotes",
+    "Governor",
+    "Subcall",
+    "Votes"
+  ]
+}

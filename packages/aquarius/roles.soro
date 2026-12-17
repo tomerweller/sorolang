@@ -2,28 +2,28 @@
 instance rewards_admin_id: Address key ['Operator']
 instance operations: Address key ['OperationsAdmin']
 instance pause: Address key ['PauseAdmin']
-instance stoppers: Vec<Address> key ['EmPauseAdmins']
-fn roles(rewards: Address, ops: Address, pauser: Address, stop: Vec<Address>) {
+instance stoppers: [Address] key ['EmPauseAdmins']
+fn roles(rewards: Address, ops: Address, pauser: Address, stop: [Address]) {
     write rewards_admin_id = rewards
     write operations = ops
     write pause = pauser
     write stoppers = stop
 }
-pub fn set_privileged_addrs(admin: Address, rewards_admin: Address, operations_admin: Address, pause_admin: Address, emergency_pause_admins: Vec<Address>) {
+entry set_privileged_addrs(admin: Address, rewards_admin: Address, operations_admin: Address, pause_admin: Address, emergency_pause_admins: [Address]) {
     authorize(admin)
     roles(rewards_admin,operations_admin,pause_admin,emergency_pause_admins)
-    emit(topics: ['set_privileged_addrs'], data: tuple(rewards_admin,operations_admin,pause_admin,emergency_pause_admins))
+    emit(topics: ['set_privileged_addrs'], data: (rewards_admin,operations_admin,pause_admin,emergency_pause_admins))
 }
-pub fn get_privileged_addrs() -> Map<Symbol,Vec<Address>> {
+entry get_privileged_addrs() -> [Symbol: [Address]] {
     bump()
     let a = require owner else RoleNotFound
-    let m = put(empty_map::<Symbol,Vec<Address>>(),'Admin',vec(a))
-    let empty = empty_vec::<Address>()
-    let e = put(m,'EmergencyAdmin',if present(emergency) { vec(require emergency else RoleNotFound) } else { empty })
-    let r = put(e,'RewardsAdmin',if present(rewards_admin_id) { vec(require rewards_admin_id else RoleNotFound) } else { empty })
-    let o = put(r,'OperationsAdmin',if present(operations) { vec(require operations else RoleNotFound) } else { empty })
-    let p = put(o,'PauseAdmin',if present(pause) { vec(require pause else RoleNotFound) } else { empty })
-    return put(p,'EmergencyPauseAdmin',read_or(stoppers,empty_vec::<Address>()))
+    let m = put([:] as [Symbol: [Address]],'Admin',[a])
+    let empty: [Address] = []
+    let e = put(m,'EmergencyAdmin',if present(emergency) { [require emergency else RoleNotFound] } else { empty })
+    let r = put(e,'RewardsAdmin',if present(rewards_admin_id) { [require rewards_admin_id else RoleNotFound] } else { empty })
+    let o = put(r,'OperationsAdmin',if present(operations) { [require operations else RoleNotFound] } else { empty })
+    let p = put(o,'PauseAdmin',if present(pause) { [require pause else RoleNotFound] } else { empty })
+    return put(p,'EmergencyPauseAdmin',read_or(stoppers,[] as [Address]))
 }
 fn operate(admin: Address) {
     auth admin

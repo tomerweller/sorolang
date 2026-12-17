@@ -6,6 +6,7 @@ mod errors;
 pub use errors::Errors;
 mod expressions;
 mod imports;
+mod native;
 use imports::Imports;
 pub use imports::STANDARD;
 mod lexer;
@@ -73,6 +74,7 @@ pub struct Func {
     pub params: Vec<(String, String)>,
     pub output: String,
     pub throws: Option<Throws>,
+    pub tuple_success: bool,
     pub body: Vec<Stmt>,
     pub at: usize,
 }
@@ -330,6 +332,7 @@ struct Parser<'a> {
     docs: BTreeMap<usize, String>,
     pos: usize,
     depth: usize,
+    testing: bool,
     import_site: Option<usize>,
 }
 
@@ -404,6 +407,16 @@ pub fn parse_suite(
         }
     }
     parser.finish()?;
+    for test in &mut tests {
+        let schema = test
+            .fixture
+            .as_ref()
+            .and_then(|n| profiles.get(n))
+            .unwrap_or(&base);
+        for step in &mut test.checks {
+            native::resolve_test(step, schema)
+        }
+    }
     base.tests = tests;
     Ok((base, profiles))
 }
@@ -442,6 +455,7 @@ impl<'a> Parser<'a> {
             docs,
             pos: 0,
             depth: 0,
+            testing: false,
             import_site,
         })
     }
@@ -539,7 +553,41 @@ impl<'a> Parser<'a> {
         if depth >= MAX_TYPE_DEPTH {
             return Err((self.at(), "collection type nested too deeply".into()));
         }
+        let ty = if self.eat("[") {
+            let first = self.item_type(depth + 1)?;
+            let ty = if self.eat(":") {
+                format!("Map<{first},{}>", self.item_type(depth + 1)?)
+            } else {
+                format!("Vec<{first}>")
+            };
+            self.need("]")?;
+            ty
+        } else if self.eat("(") {
+            let mut fields = vec![];
+            loop {
+                if fields.len() == MAX_TUPLE_FIELDS {
+                    return Err((self.at(), "at most 12 tuple fields".into()));
+                }
+                fields.push(self.item_type(depth + 1)?);
+                if self.list_end(")")? {
+                    break;
+                }
+            }
+            format!("Tuple<{}>", fields.join(","))
+        } else {
+            self.named_type(depth)?
+        };
+        Ok(if self.eat("?") {
+            format!("Option<{ty}>")
+        } else {
+            ty
+        })
+    }
+    fn named_type(&mut self, depth: u8) -> Result<String> {
         let n = self.udt_name()?;
+        if n == "Any" {
+            return Ok("Val".into());
+        }
         if !matches!(n.as_str(), "Map" | "Vec" | "Option" | "Tuple") {
             return Ok(n);
         }
@@ -667,13 +715,17 @@ impl<'a> Parser<'a> {
             } else {
                 "do".into()
             };
+            let value = self.test_value()?;
             let expr = Expr {
                 op,
                 at,
-                args: vec![self.expr(0)?],
+                args: vec![value],
                 info: None,
             };
-            if expr.op == "do" && !expr.args[0].op.starts_with('@') {
+            if expr.op == "do"
+                && !expr.args[0].op.starts_with('@')
+                && !expr.args[0].op.starts_with("call:")
+            {
                 return Err((at, "unused test expression; use assert or `_ =`".into()));
             }
             checks.push(expr);
@@ -735,7 +787,31 @@ impl<'a> Parser<'a> {
     }
     fn statement(&mut self) -> Result<Stmt> {
         let at = self.at();
-        if matches!(self.token(), "call" | "host") {
+        if self.token() == "authorize" && self.tokens[self.pos + 1].0 == "call" {
+            self.pos += 1;
+            let call = self.expr(0)?;
+            if !call.op.starts_with("call:") {
+                return Err((at, "expected a typed subcall".into()));
+            }
+            return Ok(Stmt {
+                annotation: None,
+                op: "do".into(),
+                name: String::new(),
+                args: vec![Expr::node(at, "authorize:", vec![call])],
+                at,
+            });
+        }
+        if self.token() == "upgrade" && self.tokens[self.pos + 1].0 != "(" {
+            self.pos += 1;
+            return Ok(Stmt {
+                annotation: None,
+                op: "do".into(),
+                name: String::new(),
+                args: vec![Expr::node(at, "@host::upgrade", vec![self.expr(0)?])],
+                at,
+            });
+        }
+        if matches!(self.token(), "call" | "host" | "interop") {
             return Ok(Stmt {
                 annotation: None,
                 op: "do".into(),

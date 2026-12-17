@@ -612,7 +612,12 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
     )
     .unwrap();
 
-    let light_src = "contract Sample sdk_linker {
+    std::fs::write(
+        dir.join("soro.build.json"),
+        r#"{"linker_marker":["Sample"]}"#,
+    )
+    .unwrap();
+    let light_src = "contract Sample {
         instance owner: Address
         instance fee: u32
         instance dep_hash: Bytes
@@ -624,7 +629,7 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
         }
         pub fn ping() -> u32 { return read_or(fee, 0) }
     }";
-    let heavy_src = "contract Sample sdk_linker {
+    let heavy_src = "contract Sample {
         instance owner: Address
         instance fee: u32
         instance dep_hash: Bytes
@@ -639,7 +644,7 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
             return a + b + c + d + a * 3 + b * 5 + c * 7 + d * 11
         }
     }";
-    let diff_state_src = "contract Sample sdk_linker {
+    let diff_state_src = "contract Sample {
         instance owner: Address
         instance fee: u32
         instance dep_hash: Bytes

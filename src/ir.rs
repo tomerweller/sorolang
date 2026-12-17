@@ -2,7 +2,9 @@
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
 mod expressions;
+mod native;
 pub(crate) use expressions::integer_literal;
+pub(crate) use native::context;
 mod signatures;
 pub use signatures::Builtin as Op;
 
@@ -12,6 +14,12 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
         .iter()
         .filter_map(|&(name, op)| {
             let name = name.strip_prefix('@')?;
+            let name = match op {
+                Op::Decode => "value as T",
+                Op::Fixed => "data as Bytes32",
+                Op::Deploy => "deploy",
+                _ => name,
+            };
             Some(match signatures::signature(op) {
                 Some((args, result, _)) => format!("{name}({}) → {result}", args.join(", ")),
                 None => name.to_owned(),
@@ -146,24 +154,14 @@ impl Checker<'_> {
                 && (self.c.constants.contains_key(n) || self.c.storage.contains_key(n)))
     }
     fn typed(&mut self, e: &mut Expr, want: &str) -> Result<()> {
+        if want == "Val" && e.op == "unit" {
+            e.op = "@void_val".into()
+        }
+        native::context(e, want);
         if let Some(error) = e.op.strip_prefix("fail:") {
             self.error(error, e.at)?;
             mark(e, Kind::Fail, want);
             return Ok(());
-        }
-        if e.args.is_empty() {
-            match e.op.as_str() {
-                "@none" | "$@none" if let Some(inner) = option_inner(want) => {
-                    e.op.push_str(&format!("${inner}"))
-                }
-                "@empty_vec" | "$@empty_vec" if let Some(inner) = element(want) => {
-                    e.op.push_str(&format!("${inner}"))
-                }
-                "@empty_map" | "$@empty_map" if map_types(want).is_some() => {
-                    e.op.push_str(&format!("${want}"))
-                }
-                _ => {}
-            }
         }
         let t = self.expr(e)?;
         expect(&t, want, e.at)
@@ -412,7 +410,10 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     let mut bodies = vec![];
     for f in &c.functions {
         if c.sdk_linker && f.public && f.name == "_" {
-            return Err((f.at, "sdk_linker conflicts with public function `_`".into()));
+            return Err((
+                f.at,
+                "linker marker conflicts with public function `_`".into(),
+            ));
         }
         if f.params.len() > 32
             || f.name == "memory"

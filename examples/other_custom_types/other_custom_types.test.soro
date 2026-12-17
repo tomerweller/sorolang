@@ -1,20 +1,20 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/other_custom_types
 test "other_custom_types::test::test" {
-    env::mock_auth()
-    assert env::init() == unit
+    mock auth
+    assert init() == unit
     assert u32_fail_on_even(1) == 1
 }
 
 test "local::odd_number_boundaries" {
-    assert env::init() == unit
-    assert env::fails(u32_fail_on_even(0)) == env::error(1)
-    assert env::fails(u32_fail_on_even(4294967294)) == env::error(1)
+    assert init() == unit
+    assert u32_fail_on_even(0) fails 1
+    assert u32_fail_on_even(4294967294) fails 1
     assert u32_fail_on_even(4294967295) == 4294967295
 }
 
 test "local::documented_custom_type_methods" {
-    assert env::init() == unit
-    assert strukt_hel(env::map('a', 0, 'b', false, 'c', 'World')) == env::vec('Hello', 'World')
+    assert init() == unit
+    assert strukt_hel(['a': 0, 'b': false, 'c': 'World']) == ['Hello', 'World']
     assert not(false)
     assert !not(true)
     assert option(unit) == unit

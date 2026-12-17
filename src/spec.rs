@@ -658,6 +658,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
             params: rule.params.clone(),
             output: "void".into(),
             throws: None,
+            tuple_success: false,
             body: vec![],
             at,
         };

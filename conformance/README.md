@@ -192,7 +192,7 @@ unchanged state and cost parity, then reports per-call costs even if metadata
 differs. Default-target deployments run through the host's
 `CreateContractV2` entry point (excluding WASM upload), metering real contract
 creation and constructor execution for both pre-22 and post-22 modules.
-Custom-ID deployments (`env::target` or `env::init_at`) measure constructor
+Custom-ID deployments (`target` or `init_at`) measure constructor
 execution via `call_constructor_for_stored_contract_unsafe`, so pre-protocol-22
 custom-ID deployments remain fail-closed without a meter. Strict mode fails on
 protocol gaps, missing meters, shared implementations (including deployments),
@@ -538,35 +538,34 @@ in `tallies.test.soro` and run `soro test examples/tallies/tallies.soro`.
 
 ```soro companion=tallies/tallies.soro
 test "increment requires the user's authorization" {
-    env::mock_auth()
-    let user = env::address(2)
+    mock auth
+    let user = address(2)
     assert increment(user, 5) == 5
-    let invocation = env::vec(self, 'increment', env::vec(user, 5), env::vec())
-    assert env::auths() == env::vec(env::vec(user, invocation))
-    env::no_auth()
-    assert env::fails(increment(user, 1)) == env::xdr("000000020000000900000006")
+    assert auths == [user authorizes self.increment(user, 5)]
+    deny auth
+    assert fails(increment(user, 1)) == xdr("000000020000000900000006")
 }
 ```
 
-`env::mock_auth()` records authorization requests; `env::no_auth()` enforces
-an empty authorization list. `env::auth_entries(env::hex(...), ...)` enforces XDR authorization entries, as in
+`mock auth` records authorization requests; `deny auth` enforces
+an empty authorization list. `auth_entries(hex(...), ...)` enforces XDR authorization entries, as in
 the [delegation tests](../examples/modular_account/modular_account.test.soro). Compare
-`env::events()` and `env::auths()` immediately after the invocation they describe.
-`env::unordered` sorts a vector for comparisons where order doesn't matter.
+`events()` and `auths()` immediately after the invocation they describe.
+`unordered` sorts a vector for comparisons where order doesn't matter.
 
-- `env::init(args...)` calls the constructor. Without it, the first contract call
-  deploys with no arguments. `env::target(env::address(...))` selects a contract ID.
-  `env::deploy(id, "other.soro", args...)` compiles a sibling dependency;
-  `env::invoke_at(id, 'method', args...)` calls it. `env::mock(id, 'method', env::vec(args...), result)`
+- `init(args...)` calls the constructor. Without it, the first contract call
+  deploys with no arguments. `target(address(...))` selects a contract ID.
+  `deploy(id, "other.soro", args...)` compiles a sibling dependency;
+  `invoke_at(id, 'method', args...)` calls it. `mock(id, 'method', vec(args...), result)`
   queues an expected call. Each mock checks arguments and call order.
-- `env::vec`, `env::map` (alternating keys and values), `env::hex`, `env::xdr`, `unit`, symbols
-  and integer literals build structural XDR values. `env::error(n)` accepts a declared
-  error name or code. `env::read`, `env::has`, `env::store` and `env::erase` take a storage kind (`'Instance'`,
-  `'Persistent'` or `'Temporary'`) and key. `env::ledger(sequence, timestamp)` sets
-  the sequence and timestamp; `env::ttl()` reads the instance lifetime.
-- `for i in 100` runs a zero-based loop. `env::reset()` replaces the host.
+- `vec`, `map` (alternating keys and values), `hex`, `xdr`, `unit`, symbols
+  and integer literals build structural XDR values. `error(n)` accepts a declared
+  error name or code. `read`, `has`, `store` and `erase` take a storage kind (`'Instance'`,
+  `'Persistent'` or `'Temporary'`) and key. `ledger(sequence, timestamp)` sets
+  the sequence and timestamp; `ttl()` reads the instance lifetime.
+- `for i in 100` runs a zero-based loop. `reset()` replaces the host.
   [`fuzzing.test.soro`](../examples/fuzzing/fuzzing.test.soro) uses reproducible
-  `env::sample_i128(seed, index)` inputs and checks invariants after each attempt.
+  `sample_i128(seed, index)` inputs and checks invariants after each attempt.
 - A sidecar can begin with `protocol 28` to target older WASM imports.
   A `fixture` can expose private functions with `expose name`
   or replace functions for package-level tests. Select it with `test "title" with name { ... }`. See the [weighted policy](../examples/openzeppelin/multisig_smart_account/weighted_threshold_policy.test.soro).

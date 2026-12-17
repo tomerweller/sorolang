@@ -3,7 +3,7 @@ contract Alloc {
     view fn add(total: u32, value: u32) -> u32 { return total + value }
 
     /// Allocates a temporary vector holding values (0..count), then computes and returns their sum.
-    pub view fn sum(count: u32) -> u32 {
+    view sum(count: u32) -> u32 {
         return buffered_range(count, 0, add)
     }
 }

@@ -33,15 +33,15 @@
     /// Event emitted when identity registry storage contract is set.
     event IdentityRegistryStorageSet('identity_registry_storage_set') { topic identity_registry_storage: Address }
     struct Claim { topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String }
-    struct Requirements { identity: Address, issuers: Map<u32,Vec<Address>> }
-    struct Candidates { identity: Address, topic: u32, ids: Vec<Bytes32>, valid: bool }
+    struct Requirements { identity: Address, issuers: [u32: [Address]] }
+    struct Candidates { identity: Address, topic: u32, ids: [Bytes32], valid: bool }
     interface Registry {
         fn stored_identity(account: Address) -> Address
-        fn get_recovered_to(old_account: Address) -> Option<Address>
+        fn get_recovered_to(old_account: Address) -> Address?
     }
-    interface Topics { fn get_claim_topics_and_issuers() -> Map<u32,Vec<Address>> }
+    interface Topics { fn get_claim_topics_and_issuers() -> [u32: [Address]] }
     interface Claims {
-        fn get_claim_ids_by_topic(topic: u32) -> Vec<Bytes32>
+        fn get_claim_ids_by_topic(topic: u32) -> [Bytes32]
         fn get_claim(claim_id: Bytes32) -> Claim
     }
     interface Issuer {
@@ -57,23 +57,23 @@
         write topics = addr
         emit ClaimTopicsAndIssuersSet(addr)
     }
-    pub fn set_identity_registry_storage(identity_registry_storage: Address, operator: Address) {
+    entry set_identity_registry_storage(identity_registry_storage: Address, operator: Address) {
         authorize()
         set_registry(identity_registry_storage)
     }
-    pub fn set_claim_topics_and_issuers(claim_topics_and_issuers: Address, operator: Address) {
+    entry set_claim_topics_and_issuers(claim_topics_and_issuers: Address, operator: Address) {
         authorize()
         set_topics(claim_topics_and_issuers)
     }
-    pub view fn identity_registry_storage() -> Address { return require registry else IdentityRegistryStorageNotSet }
+    view identity_registry_storage() -> Address { return require registry else IdentityRegistryStorageNotSet }
     /// Returns the Claim Topics and Issuers contract linked to the token.
     ///
     /// # Errors
     ///
     /// * [`crate::rwa::RWAError::ClaimTopicsAndIssuersNotSet`] - When the claim
     /// topics and issuers contract is not set.
-    pub view fn claim_topics_and_issuers() -> Address { return require topics else ClaimTopicsAndIssuersNotSet }
-    pub fn recovery_target(old_account: Address) -> Option<Address> {
+    view claim_topics_and_issuers() -> Address { return require topics else ClaimTopicsAndIssuersNotSet }
+    entry recovery_target(old_account: Address) -> Address? {
         return call Registry(identity_registry_storage()).get_recovered_to(old_account)
     }
     fn validate(identity: Address, topic: u32, issuer: Address, id: Bytes32) -> bool {
@@ -92,7 +92,7 @@
         return if s.valid { s } else { candidate(s, issuer) }
     }
     fn check_topic(r: Requirements, topic: u32, i: u32) -> Requirements {
-        let issuers = lookup(r.issuers, topic, empty_vec::<Address>())
+        let issuers = lookup(r.issuers, topic, [] as [Address])
         let ids = call Claims(r.identity).get_claim_ids_by_topic(topic)
         // The upstream verifier fails on the last rejected issuer. An empty
         // issuer list has no such rejection, and a later issuer may succeed.
@@ -100,7 +100,7 @@
         check len(issuers) == 0 || result.valid else IdentityVerificationFailed
         return r
     }
-    pub fn verify_identity(account: Address) {
+    entry verify_identity(account: Address) {
         let identity = call Registry(identity_registry_storage()).stored_identity(account)
         let requirements = call Topics(claim_topics_and_issuers()).get_claim_topics_and_issuers()
         _ = fold(keys(requirements), Requirements(identity: identity, issuers: requirements), check_topic)

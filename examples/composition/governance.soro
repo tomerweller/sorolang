@@ -25,7 +25,7 @@ contract GovernanceToken {
         check token.get_owner() == some(operator) else NotAdmin
         auth operator
     }
-    pub fn mint(to: Address, amount: i128) {
+    entry mint(to: Address, amount: i128) {
         check allowed(to) else UserNotAllowed
         token.mint(to, amount)
     }

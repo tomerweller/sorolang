@@ -3,103 +3,103 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/compliance-initial-lockup-period
 
 test "examples/rwa/compliance-initial-lockup-period::test::mark_preset_completed_flips_flag" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert is_preset_completed(env::address(3)) == false
-    assert mark_preset_completed(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('preset_completed', env::address(3)), env::map()))
-    assert is_preset_completed(env::address(3)) == true
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert is_preset_completed(address(3)) == false
+    assert mark_preset_completed(address(3), address(2)) == unit
+    assert events == [[self, ['preset_completed', address(3)], [:]]]
+    assert is_preset_completed(address(3)) == true
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::name_returns_module_identifier" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
+    mock auth
+    assert init(address(1), address(2)) == unit
     assert name() == "InitialLockupPeriodModule"
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::on_created_locks_minted_tokens" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert set_compliance_address(env::address(4), env::address(3), env::address(1)) == unit
-    assert set_lockup_period(env::address(4), 100, env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('lockup_period_set', env::address(4)), env::map('period', 100)))
-    assert on_created(env::map('address', env::address(5), 'balance', 0i128, 'frozen', 0i128), 80i128, env::address(4)) == unit
-    assert get_locked_details(env::address(4), env::address(5)) == env::map('locks', env::vec(env::map('amount', 80i128, 'release_ledger', 100)), 'total_locked', 80i128)
-    assert get_locked_amount(env::address(4), env::address(5)) == 80i128
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    assert events == [[self, ['lockup_period_set', address(4)], ['period': 100]]]
+    assert on_created(['address': address(5), 'balance': 0i128, 'frozen': 0i128], 80i128, address(4)) == unit
+    assert get_locked_details(address(4), address(5)) == ['locks': [['amount': 80i128, 'release_ledger': 100]], 'total_locked': 80i128]
+    assert get_locked_amount(address(4), address(5)) == 80i128
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::on_destroyed_consumes_expired_locks" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert set_compliance_address(env::address(4), env::address(3), env::address(1)) == unit
-    assert set_lockup_period(env::address(4), 100, env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('lockup_period_set', env::address(4)), env::map('period', 100)))
-    assert on_created(env::map('address', env::address(5), 'balance', 0i128, 'frozen', 0i128), 100i128, env::address(4)) == unit
-    env::ledger(100, 0u64)
-    assert on_destroyed(env::map('address', env::address(5), 'balance', 100i128, 'frozen', 0i128), 60i128, env::address(4)) == unit
-    assert get_locked_details(env::address(4), env::address(5)) == env::map('locks', env::vec(env::map('amount', 40i128, 'release_ledger', 100)), 'total_locked', 40i128)
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    assert events == [[self, ['lockup_period_set', address(4)], ['period': 100]]]
+    assert on_created(['address': address(5), 'balance': 0i128, 'frozen': 0i128], 100i128, address(4)) == unit
+    ledger(100, 0u64)
+    assert on_destroyed(['address': address(5), 'balance': 100i128, 'frozen': 0i128], 60i128, address(4)) == unit
+    assert get_locked_details(address(4), address(5)) == ['locks': [['amount': 40i128, 'release_ledger': 100]], 'total_locked': 40i128]
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::on_transfer_panics_when_tokens_still_locked" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert set_compliance_address(env::address(4), env::address(3), env::address(1)) == unit
-    assert set_lockup_period(env::address(4), 100, env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('lockup_period_set', env::address(4)), env::map('period', 100)))
-    assert on_created(env::map('address', env::address(5), 'balance', 0i128, 'frozen', 0i128), 80i128, env::address(4)) == unit
-    assert env::fails(on_transfer(env::map('address', env::address(5), 'balance', 80i128, 'frozen', 0i128), env::map('address', env::address(6), 'balance', 0i128, 'frozen', 0i128), 1i128, env::vec('Standard'), env::address(4))) == env::error(399)
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    assert events == [[self, ['lockup_period_set', address(4)], ['period': 100]]]
+    assert on_created(['address': address(5), 'balance': 0i128, 'frozen': 0i128], 80i128, address(4)) == unit
+    assert on_transfer(['address': address(5), 'balance': 80i128, 'frozen': 0i128], ['address': address(6), 'balance': 0i128, 'frozen': 0i128], 1i128, ['Standard'], address(4)) fails 399
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::preset_locks_panics_after_completed" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert mark_preset_completed(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('preset_completed', env::address(3)), env::map()))
-    assert env::fails(preset_locks(env::address(3), env::address(4), env::vec(), env::address(2))) == env::error(395)
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert mark_preset_completed(address(3), address(2)) == unit
+    assert events == [[self, ['preset_completed', address(3)], [:]]]
+    assert preset_locks(address(3), address(4), [], address(2)) fails 395
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::preset_locks_seeds_wallet" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert preset_locks(env::address(3), env::address(4), env::vec(env::map('amount', 40i128, 'release_ledger', 500)), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('lockup_state_preset', env::address(3), env::address(4)), env::map('total_locked', 40i128)))
-    assert get_locked_details(env::address(3), env::address(4)) == env::map('locks', env::vec(env::map('amount', 40i128, 'release_ledger', 500)), 'total_locked', 40i128)
-    assert get_locked_amount(env::address(3), env::address(4)) == 40i128
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert preset_locks(address(3), address(4), [['amount': 40i128, 'release_ledger': 500]], address(2)) == unit
+    assert events == [[self, ['lockup_state_preset', address(3), address(4)], ['total_locked': 40i128]]]
+    assert get_locked_details(address(3), address(4)) == ['locks': [['amount': 40i128, 'release_ledger': 500]], 'total_locked': 40i128]
+    assert get_locked_amount(address(3), address(4)) == 40i128
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::set_and_get_compliance_address_round_trip" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert set_compliance_address(env::address(3), env::address(4), env::address(1)) == unit
-    assert get_compliance_address(env::address(3)) == env::address(4)
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert get_compliance_address(address(3)) == address(4)
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::set_and_get_lockup_period_work" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert get_lockup_period(env::address(3)) == 0
-    assert set_lockup_period(env::address(3), 17280, env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('lockup_period_set', env::address(3)), env::map('period', 17280)))
-    assert get_lockup_period(env::address(3)) == 17280
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert get_lockup_period(address(3)) == 0
+    assert set_lockup_period(address(3), 17280, address(2)) == unit
+    assert events == [[self, ['lockup_period_set', address(3)], ['period': 17280]]]
+    assert get_lockup_period(address(3)) == 17280
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::set_lockup_period_requires_manager_auth" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert set_lockup_period(env::address(3), 100, env::address(2)) == unit
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'set_lockup_period', env::vec(env::address(3), 100, env::address(2)), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('lockup_period_set', env::address(3)), env::map('period', 100)))
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_lockup_period(address(3), 100, address(2)) == unit
+    assert auths == [[address(2), [self, 'set_lockup_period', [address(3), 100, address(2)], []]]]
+    assert events == [[self, ['lockup_period_set', address(3)], ['period': 100]]]
 }
 
 test "examples/rwa/compliance-initial-lockup-period::test::transfers_are_limited_to_unlocked_tokens" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert set_compliance_address(env::address(4), env::address(3), env::address(1)) == unit
-    assert set_lockup_period(env::address(4), 100, env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('lockup_period_set', env::address(4)), env::map('period', 100)))
-    assert on_created(env::map('address', env::address(5), 'balance', 0i128, 'frozen', 0i128), 80i128, env::address(4)) == unit
-    env::ledger(100, 0u64)
-    assert on_transfer(env::map('address', env::address(5), 'balance', 80i128, 'frozen', 0i128), env::map('address', env::address(6), 'balance', 0i128, 'frozen', 0i128), 30i128, env::vec('Standard'), env::address(4)) == unit
-    assert get_locked_details(env::address(4), env::address(5)) == env::map('locks', env::vec(env::map('amount', 50i128, 'release_ledger', 100)), 'total_locked', 50i128)
-    assert get_locked_details(env::address(4), env::address(6)) == env::map('locks', env::vec(), 'total_locked', 0i128)
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    assert events == [[self, ['lockup_period_set', address(4)], ['period': 100]]]
+    assert on_created(['address': address(5), 'balance': 0i128, 'frozen': 0i128], 80i128, address(4)) == unit
+    ledger(100, 0u64)
+    assert on_transfer(['address': address(5), 'balance': 80i128, 'frozen': 0i128], ['address': address(6), 'balance': 0i128, 'frozen': 0i128], 30i128, ['Standard'], address(4)) == unit
+    assert get_locked_details(address(4), address(5)) == ['locks': [['amount': 50i128, 'release_ledger': 100]], 'total_locked': 50i128]
+    assert get_locked_details(address(4), address(6)) == ['locks': [], 'total_locked': 0i128]
 }

@@ -3,127 +3,127 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-allowlist
 
 test "examples/fungible-allowlist::test::allowlist_approve_override_works" {
-    env::mock_auth()
-    assert env::init("AllowList Token", "ALT", env::address(1), env::address(2), 1000000i128) == unit
-    assert allowed(env::address(1)) == true
-    assert allowed(env::address(3)) == false
-    assert allowed(env::address(4)) == false
-    assert allow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map()))
-    assert allowed(env::address(3)) == true
-    assert approve(env::address(3), env::address(4), 1000i128, 1000) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(3), env::address(4)), env::map('amount', 1000i128, 'live_until_ledger', 1000)))
-    assert allowance(env::address(3), env::address(4)) == 1000i128
+    mock auth
+    assert init("AllowList Token", "ALT", address(1), address(2), 1000000i128) == unit
+    assert allowed(address(1)) == true
+    assert allowed(address(3)) == false
+    assert allowed(address(4)) == false
+    assert allow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], [:]]]
+    assert allowed(address(3)) == true
+    assert approve(address(3), address(4), 1000i128, 1000) == unit
+    assert events == [[self, ['approve', address(3), address(4)], ['amount': 1000i128, 'live_until_ledger': 1000]]]
+    assert allowance(address(3), address(4)) == 1000i128
 }
 
 test "examples/fungible-allowlist::test::allowlist_transfer_from_override_works" {
-    env::mock_auth()
-    assert env::init("AllowList Token", "ALT", env::address(1), env::address(2), 1000000i128) == unit
-    assert allowed(env::address(1)) == true
-    assert allowed(env::address(3)) == false
-    assert allowed(env::address(4)) == false
-    assert allow_user(env::address(4), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(4)), env::map()))
-    assert allowed(env::address(4)) == true
-    assert approve(env::address(1), env::address(3), 1000i128, 1000) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(1), env::address(3)), env::map('amount', 1000i128, 'live_until_ledger', 1000)))
-    assert transfer_from(env::address(3), env::address(1), env::address(4), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(4)), 1000i128))
-    assert balance(env::address(4)) == 1000i128
+    mock auth
+    assert init("AllowList Token", "ALT", address(1), address(2), 1000000i128) == unit
+    assert allowed(address(1)) == true
+    assert allowed(address(3)) == false
+    assert allowed(address(4)) == false
+    assert allow_user(address(4), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(4)], [:]]]
+    assert allowed(address(4)) == true
+    assert approve(address(1), address(3), 1000i128, 1000) == unit
+    assert events == [[self, ['approve', address(1), address(3)], ['amount': 1000i128, 'live_until_ledger': 1000]]]
+    assert transfer_from(address(3), address(1), address(4), 1000i128) == unit
+    assert events == [[self, ['transfer', address(1), address(4)], 1000i128]]
+    assert balance(address(4)) == 1000i128
 }
 
 test "examples/fungible-allowlist::test::burn_allowed_account_works" {
-    env::mock_auth()
-    assert env::init("AllowList Token", "ALT", env::address(1), env::address(2), 1000000i128) == unit
-    assert allow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map()))
-    assert transfer(env::address(1), env::address(3), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
-    assert balance(env::address(3)) == 1000i128
-    assert burn(env::address(3), 500i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(3)), env::map('amount', 500i128)))
-    assert balance(env::address(3)) == 500i128
+    mock auth
+    assert init("AllowList Token", "ALT", address(1), address(2), 1000000i128) == unit
+    assert allow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], [:]]]
+    assert transfer(address(1), address(3), 1000i128) == unit
+    assert events == [[self, ['transfer', address(1), address(3)], 1000i128]]
+    assert balance(address(3)) == 1000i128
+    assert burn(address(3), 500i128) == unit
+    assert events == [[self, ['burn', address(3)], ['amount': 500i128]]]
+    assert balance(address(3)) == 500i128
 }
 
 test "examples/fungible-allowlist::test::burn_from_allowed_account_works" {
-    env::mock_auth()
-    assert env::init("AllowList Token", "ALT", env::address(1), env::address(2), 1000000i128) == unit
-    assert allow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map()))
-    assert transfer(env::address(1), env::address(3), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
-    assert approve(env::address(3), env::address(4), 500i128, 1000) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(3), env::address(4)), env::map('amount', 500i128, 'live_until_ledger', 1000)))
-    assert burn_from(env::address(4), env::address(3), 500i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('burn', env::address(3)), env::map('amount', 500i128)))
-    assert balance(env::address(3)) == 500i128
+    mock auth
+    assert init("AllowList Token", "ALT", address(1), address(2), 1000000i128) == unit
+    assert allow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], [:]]]
+    assert transfer(address(1), address(3), 1000i128) == unit
+    assert events == [[self, ['transfer', address(1), address(3)], 1000i128]]
+    assert approve(address(3), address(4), 500i128, 1000) == unit
+    assert events == [[self, ['approve', address(3), address(4)], ['amount': 500i128, 'live_until_ledger': 1000]]]
+    assert burn_from(address(4), address(3), 500i128) == unit
+    assert events == [[self, ['burn', address(3)], ['amount': 500i128]]]
+    assert balance(address(3)) == 500i128
 }
 
 test "examples/fungible-allowlist::test::cannot_burn_disallowed_account" {
-    env::mock_auth()
-    assert env::init("AllowList Token", "ALT", env::address(1), env::address(2), 1000000i128) == unit
-    assert allow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map()))
-    assert transfer(env::address(1), env::address(3), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
-    assert disallow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_disallowed', env::address(3)), env::map()))
-    assert allowed(env::address(3)) == false
-    assert env::fails(burn(env::address(3), 500i128)) == env::error(113)
+    mock auth
+    assert init("AllowList Token", "ALT", address(1), address(2), 1000000i128) == unit
+    assert allow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], [:]]]
+    assert transfer(address(1), address(3), 1000i128) == unit
+    assert events == [[self, ['transfer', address(1), address(3)], 1000i128]]
+    assert disallow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_disallowed', address(3)], [:]]]
+    assert allowed(address(3)) == false
+    assert burn(address(3), 500i128) fails 113
 }
 
 test "examples/fungible-allowlist::test::cannot_burn_from_disallowed_account" {
-    env::mock_auth()
-    assert env::init("AllowList Token", "ALT", env::address(1), env::address(2), 1000000i128) == unit
-    assert allow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map()))
-    assert transfer(env::address(1), env::address(3), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
-    assert approve(env::address(3), env::address(4), 500i128, 1000) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('approve', env::address(3), env::address(4)), env::map('amount', 500i128, 'live_until_ledger', 1000)))
-    assert disallow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_disallowed', env::address(3)), env::map()))
-    assert allowed(env::address(3)) == false
-    assert env::fails(burn_from(env::address(4), env::address(3), 500i128)) == env::error(113)
+    mock auth
+    assert init("AllowList Token", "ALT", address(1), address(2), 1000000i128) == unit
+    assert allow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], [:]]]
+    assert transfer(address(1), address(3), 1000i128) == unit
+    assert events == [[self, ['transfer', address(1), address(3)], 1000i128]]
+    assert approve(address(3), address(4), 500i128, 1000) == unit
+    assert events == [[self, ['approve', address(3), address(4)], ['amount': 500i128, 'live_until_ledger': 1000]]]
+    assert disallow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_disallowed', address(3)], [:]]]
+    assert allowed(address(3)) == false
+    assert burn_from(address(4), address(3), 500i128) fails 113
 }
 
 test "examples/fungible-allowlist::test::cannot_transfer_after_disallow" {
-    env::mock_auth()
-    assert env::init("AllowList Token", "ALT", env::address(1), env::address(2), 1000000i128) == unit
-    assert allowed(env::address(1)) == true
-    assert allowed(env::address(3)) == false
-    assert allowed(env::address(4)) == false
-    assert allow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map()))
-    assert allowed(env::address(3)) == true
-    assert transfer(env::address(1), env::address(3), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
-    assert balance(env::address(3)) == 1000i128
-    assert disallow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_disallowed', env::address(3)), env::map()))
-    assert allowed(env::address(3)) == false
-    assert env::fails(transfer(env::address(1), env::address(3), 100i128)) == env::error(113)
+    mock auth
+    assert init("AllowList Token", "ALT", address(1), address(2), 1000000i128) == unit
+    assert allowed(address(1)) == true
+    assert allowed(address(3)) == false
+    assert allowed(address(4)) == false
+    assert allow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], [:]]]
+    assert allowed(address(3)) == true
+    assert transfer(address(1), address(3), 1000i128) == unit
+    assert events == [[self, ['transfer', address(1), address(3)], 1000i128]]
+    assert balance(address(3)) == 1000i128
+    assert disallow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_disallowed', address(3)], [:]]]
+    assert allowed(address(3)) == false
+    assert transfer(address(1), address(3), 100i128) fails 113
 }
 
 test "examples/fungible-allowlist::test::cannot_transfer_before_allow" {
-    env::mock_auth()
-    assert env::init("AllowList Token", "ALT", env::address(1), env::address(2), 1000000i128) == unit
-    assert allowed(env::address(1)) == true
-    assert allowed(env::address(3)) == false
-    assert allowed(env::address(4)) == false
-    assert env::fails(transfer(env::address(1), env::address(3), 1000i128)) == env::error(113)
+    mock auth
+    assert init("AllowList Token", "ALT", address(1), address(2), 1000000i128) == unit
+    assert allowed(address(1)) == true
+    assert allowed(address(3)) == false
+    assert allowed(address(4)) == false
+    assert transfer(address(1), address(3), 1000i128) fails 113
 }
 
 test "examples/fungible-allowlist::test::transfer_to_allowed_account_works" {
-    env::mock_auth()
-    assert env::init("AllowList Token", "ALT", env::address(1), env::address(2), 1000000i128) == unit
-    assert allowed(env::address(1)) == true
-    assert allowed(env::address(3)) == false
-    assert allowed(env::address(4)) == false
-    assert allow_user(env::address(3), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map()))
-    assert allowed(env::address(3)) == true
-    assert transfer(env::address(1), env::address(3), 1000i128) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('transfer', env::address(1), env::address(3)), 1000i128))
-    assert balance(env::address(3)) == 1000i128
+    mock auth
+    assert init("AllowList Token", "ALT", address(1), address(2), 1000000i128) == unit
+    assert allowed(address(1)) == true
+    assert allowed(address(3)) == false
+    assert allowed(address(4)) == false
+    assert allow_user(address(3), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], [:]]]
+    assert allowed(address(3)) == true
+    assert transfer(address(1), address(3), 1000i128) == unit
+    assert events == [[self, ['transfer', address(1), address(3)], 1000i128]]
+    assert balance(address(3)) == 1000i128
 }
