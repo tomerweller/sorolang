@@ -471,8 +471,7 @@ fn named_policy_sources(tag: &str) -> (std::path::PathBuf, String, String) {
     let good = r#"
     contract Guarded {
         module inner = "./inner"()
-        error Disabled = 2
-        error Other = 3
+        errors { Disabled = 2, Other = 3 }
         instance stop: bool key 'STOP'
         view fn blocked() -> bool { return read_or(stop, false) }
         policy inner { when !blocked() else Disabled: enable }
@@ -650,7 +649,7 @@ fn certora_prover_discharges_generated_rules() {
     let dead_policy = r#"
     contract DeadPolicy {
         module inner = "./inner"()
-        error Disabled = 2
+        errors { Disabled = 2 }
         view fn blocked() -> bool { return false }
         policy inner { when !blocked() else Disabled: enable }
         pub fn via() { inner.enable() }
@@ -738,10 +737,33 @@ fn exchange_specs_preserve_release_bytes() {
 }
 
 #[test]
-fn stored_principal_requires_an_address_in_pre_state() {
+fn stored_principal_requires_an_address_in_the_selected_state() {
     let src = include_str!("../examples/single_offer/single_offer.soro");
+    let after = src.replace("old(current.seller)", "current.seller");
+    let bundle = soro::emit_certora(&after).unwrap();
+    assert!(!bundle.skipped().iter().any(|s| s.required));
+    let create = src.replace("authorized(seller)", "authorized(current.seller)");
+    let run = |contract: &str| {
+        soro::run_tests(&format!(
+            r#"{contract}
+        test "new owner" {{
+            env::mock_auth()
+            assert create(env::address(1), env::address(2), env::address(3), 1, 2) == unit
+        }}"#
+        ))
+    };
+    run(&create).unwrap();
+    assert!(
+        run(&create.replace(
+            "authorized(current.seller)",
+            "authorized(old(current.seller))"
+        ))
+        .unwrap_err()
+        .contains("violated ensures")
+    );
     for bad in [
-        "current.seller",
+        "current.sell_price",
+        "current.unknown",
         "old(current.sell_price)",
         "old(current.unknown)",
     ] {
@@ -750,6 +772,73 @@ fn stored_principal_requires_an_address_in_pre_state() {
             "{bad}"
         );
     }
+}
+
+const CONDITIONAL_SPEC: &str = r#"contract Change {
+    const EMPTY = 0
+    instance n: u32
+    pub fn invariant(result: u32) -> u32 {
+        let before: u32 = read_or(n, EMPTY)
+        write n = result
+        return before
+    }
+    spec {
+        invariant (read_or(n, EMPTY) >= 0)
+        invariant(x) {
+            ensures present(n)
+            ensures read_or(n, EMPTY) == x
+            ensures result == if old(present(n)) { old(read_or(n, EMPTY)) } else { EMPTY }
+        }
+        rule replace(x: u32) {
+            let y = if x == EMPTY { 1 } else { x }
+            call invariant(y)
+            let last: u32 = call invariant(x)
+            assert last == y && present(n)
+        }
+    }
+}"#;
+
+#[test]
+fn aliases_and_conditional_snapshots_agree_on_the_host_and_emit_rules() {
+    let cases = r#"test "absence then replacement" {
+        assert invariant(42) == 0
+        assert invariant(7) == 42
+    }"#;
+    let run = |src: &str| soro::run_tests(&format!("{src}\n{cases}"));
+    run(CONDITIONAL_SPEC).unwrap();
+    let lock = Source::new(CONDITIONAL_SPEC, Path::new("."))
+        .guarantees()
+        .unwrap()
+        .render_lock();
+    assert!(lock.contains("read_or(n, 0) == args.result"), "{lock}");
+    assert!(
+        soro::compile(&CONDITIONAL_SPEC.replace("last: u32", "last: i64"))
+            .unwrap_err()
+            .contains("expected i64")
+    );
+    let wrong = CONDITIONAL_SPEC.replace("old(present(n))", "!old(present(n))");
+    assert!(run(&wrong).unwrap_err().contains("violated ensures"));
+    let bundle = soro::emit_certora(CONDITIONAL_SPEC).unwrap();
+    assert!(!bundle.skipped().iter().any(|s| s.required));
+    assert!(
+        bundle
+            .rules()
+            .iter()
+            .any(|r| r.name == "__certora_rule_replace")
+    );
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn prove_conditional_snapshots_and_refute_reversed_selection() {
+    let prove = |src| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
+    prove(CONDITIONAL_SPEC).unwrap();
+    let wrong = CONDITIONAL_SPEC.replace("old(present(n))", "!old(present(n))");
+    assert!(
+        prove(&wrong)
+            .unwrap_err()
+            .contains("__certora_method_invariant")
+    );
 }
 
 #[test]
@@ -768,6 +857,11 @@ fn stored_permission_cannot_be_supplied_by_the_new_seller() {
             && !err.contains("__certora_reach_updt_price"),
         "{err}"
     );
+    // The same mutant satisfies the different requirement that *the new*
+    // seller approved the change. Keep the withdrawal obligation on the old seller.
+    let (prefix, suffix) = source.rsplit_once("old(current.seller)").unwrap();
+    let post = soro::emit_certora(&format!("{prefix}current.seller{suffix}")).unwrap();
+    prove_bundle(&post, &ProveOptions::default()).unwrap();
 }
 
 #[test]
@@ -1081,7 +1175,7 @@ fn guards_and_upgrade_authority_are_checked_independently() {
     let out = verify(
         r#"contract App {
         module middle = "./middle"()
-        error Disabled = 2
+        errors { Disabled = 2 }
         instance stop: bool key 'STOP'
         view fn blocked() -> bool { return read_or(stop, false) }
         policy middle { when !blocked() else Disabled: enable }
@@ -1172,7 +1266,7 @@ fn native_verification_rejects_mutations_and_stale_locks() {
     assert!(report.contains("ensures totals[user] >= old(read_or(totals[user], 0))"));
     assert!(report.contains("ensures unchanged_except(totals, user)"));
     let lock = std::fs::read_to_string(root.join("main.spec.lock")).unwrap();
-    assert!(lock.contains("spec Tallies {") && lock.contains("// obligations: sha256:"));
+    assert!(lock.contains("guarantees Tallies {") && lock.contains("// obligations: sha256:"));
     assert_eq!(verify(src, &["--infer"], true), lock);
     verify(&src.replace("next", "updated"), &[], true);
     verify(&src.replace("auth user", ""), &[], false);
@@ -1685,7 +1779,7 @@ fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
     assert_eq!(rollback["proof"], "unmodeled", "{rollback}");
 
     let guarded = r#"contract Guarded {
-        error Zero = 1
+        errors { Zero = 1 }
         pub fn nonzero(n: u32) -> u32 {
             check n > 0 else Zero
             return n

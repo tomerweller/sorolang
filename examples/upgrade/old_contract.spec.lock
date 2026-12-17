@@ -1,5 +1,5 @@
 // Partial Certora verification (4/12 claims proven; 8 unmodeled).
-spec Old {
+guarantees Old {
     // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
     on_failure rollback // host-only
@@ -26,4 +26,4 @@ spec Old {
         ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:caa3815e6250a05f746aff8f2e4fc158d4054fd26626fb5457c8861b9304a641
+// obligations: sha256:45fa4a7d39dc7e16705bf3c501688a312fb26e31187c47c62f7e5881fae7c6f0

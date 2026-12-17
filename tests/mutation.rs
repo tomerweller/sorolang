@@ -96,7 +96,7 @@ fn storage_failure_expectations_detect_removed_deletes() {
     }
     test "must delete" {
         assert go() == unit
-        env::fails(env::ttl('Persistent', 'x'))
+        _ = env::fails(env::ttl('Persistent', 'x'))
     }"#,
     );
     let row = &data["mutations"][1];

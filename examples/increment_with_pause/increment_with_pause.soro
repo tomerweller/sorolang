@@ -1,7 +1,7 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/increment_with_pause
 contract IncrementWithPause {
     interface Pause { fn paused() -> bool }
-    error Paused = 1
+    errors { Paused = 1 }
     instance guard: Address key 'PAUSE'
     instance count: u32 key 'COUNTER'
 

@@ -681,6 +681,7 @@ struct RuleBuilder<'a> {
     call_results: BTreeSet<u32>,
     /// Pre-state cached `old(...)` reads keyed by `(field, keys, default)`.
     old_reads: BTreeMap<OldReadKey, OldReadSlot>,
+    old_presence: BTreeMap<OldReadKey, u32>,
     old_addresses: BTreeMap<(String, String), (u32, u32)>,
     /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
     old_unchanged: Vec<(String, Option<u32>, u32, u32)>,
@@ -712,6 +713,7 @@ impl<'a> RuleBuilder<'a> {
             param_vals: BTreeMap::new(),
             call_results: BTreeSet::new(),
             old_reads: BTreeMap::new(),
+            old_presence: BTreeMap::new(),
             old_addresses: BTreeMap::new(),
             old_unchanged: vec![],
             result_local: None,
@@ -1328,33 +1330,83 @@ impl<'a> RuleBuilder<'a> {
 
     /// Snapshot every `old(...)` storage read referenced inside `term` before
     /// the contract call executes.
+    fn presence(&mut self, name: &str, keys: &[Term]) -> Option<()> {
+        let st = self.contract.storage.get(name)?;
+        let indices = self.storage_indices(st, keys)?;
+        let key = self.emit_storage_key(st, &indices)?;
+        self.seq(&[
+            I::LocalGet(key),
+            I::I64Const(st.class),
+            I::Call(self.imp.has_data_fn),
+            I::I32WrapI64,
+        ]);
+        Some(())
+    }
+
+    fn address_field(&mut self, storage: &str, field: &str, before: bool) -> Option<(u32, u32)> {
+        let (has, map) = self.emit_read_storage(storage, &[], None, false)?;
+        let address = self.local(ValType::I64);
+        self.seq(&[
+            I::LocalGet(has),
+            I::If(BlockType::Empty),
+            I::LocalGet(map),
+            I::I64Const(255),
+            I::I64And,
+            I::I64Const(76),
+            I::I64Eq,
+        ]);
+        if before {
+            self.assume_i32();
+        } else {
+            self.record_check();
+        }
+        self.emit(I::LocalGet(map));
+        self.emit_symbol(field)?;
+        self.seq(&[I::Call(self.imp.map_get_fn?), I::LocalSet(address)]);
+        if before {
+            self.emit_assume_stored_valid("Address", address);
+        } else {
+            self.seq(&[
+                I::LocalGet(address),
+                I::I64Const(255),
+                I::I64And,
+                I::I64Const(77),
+                I::I64Eq,
+            ]);
+            self.record_check();
+        }
+        self.emit(I::End);
+        Some((has, address))
+    }
+
     fn capture_old_reads(&mut self, term: &Term) -> Option<()> {
         match term {
+            Term::If(c, a, b) => {
+                self.capture_old_reads(c)?;
+                self.capture_old_reads(a)?;
+                self.capture_old_reads(b)
+            }
+            Term::Present { old, name, keys } => {
+                for k in keys {
+                    self.capture_old_reads(k)?;
+                }
+                let key = read_cache_key(name, keys, None);
+                if *old && !self.old_presence.contains_key(&key) {
+                    self.presence(name, keys)?;
+                    let has = self.local(ValType::I32);
+                    self.emit(I::LocalSet(has));
+                    self.old_presence.insert(key, has);
+                }
+                Some(())
+            }
+            Term::AddressField { .. } => Some(()),
             Term::OldAddressField { storage, field } => {
                 let key = (storage.clone(), field.clone());
                 if self.old_addresses.contains_key(&key) {
                     return Some(());
                 }
-                // Like scalar snapshots, assume typed data only when present.
-                // Do not assume the slot exists or the principal has permission.
-                let (has, map) = self.emit_read_storage(storage, &[], None, false)?;
-                let address = self.local(ValType::I64);
-                self.seq(&[
-                    I::LocalGet(has),
-                    I::If(BlockType::Empty),
-                    I::LocalGet(map),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(76),
-                    I::I64Eq,
-                ]);
-                self.assume_i32();
-                self.emit(I::LocalGet(map));
-                self.emit_symbol(field)?;
-                self.seq(&[I::Call(self.imp.map_get_fn?), I::LocalSet(address)]);
-                self.emit_assume_stored_valid("Address", address);
-                self.emit(I::End);
-                self.old_addresses.insert(key, (has, address));
+                let snapshot = self.address_field(storage, field, true)?;
+                self.old_addresses.insert(key, snapshot);
                 Some(())
             }
             Term::Read {
@@ -1446,7 +1498,43 @@ impl<'a> RuleBuilder<'a> {
     /// - `Address`: tagged `i64` Val
     fn eval_term(&mut self, term: &Term) -> Option<ValSort> {
         match term {
-            Term::OldAddressField { .. } => None, // Only valid inside authorized.
+            Term::OldAddressField { .. } | Term::AddressField { .. } => None, // Only valid inside authorized.
+            Term::Present { old, name, keys } => {
+                if *old {
+                    let has = *self.old_presence.get(&read_cache_key(name, keys, None))?;
+                    self.emit(I::LocalGet(has));
+                } else {
+                    self.presence(name, keys)?;
+                }
+                Some(ValSort::Bool)
+            }
+            Term::If(c, a, b) => {
+                // Select lazily: checks from an unselected arm must not fire.
+                self.eval_term(c)?;
+                self.emit(I::If(BlockType::Empty));
+                let sort = self.eval_term(a)?;
+                if is_int_sort(sort) {
+                    let words = self.pop_integer();
+                    self.emit(I::Else);
+                    self.eval_term(b)?;
+                    for w in words.iter().rev() {
+                        self.emit(I::LocalSet(*w));
+                    }
+                    self.emit(I::End);
+                    self.load_integer(words);
+                    Some(ValSort::I128)
+                } else {
+                    let out = self.local(if sort == ValSort::Bool {
+                        ValType::I32
+                    } else {
+                        ValType::I64
+                    });
+                    self.seq(&[I::LocalSet(out), I::Else]);
+                    self.eval_term(b)?;
+                    self.seq(&[I::LocalSet(out), I::End, I::LocalGet(out)]);
+                    Some(sort)
+                }
+            }
             Term::Literal(lit) => match lit.as_str() {
                 "true" => {
                     self.emit(I::I32Const(1));
@@ -1550,6 +1638,9 @@ impl<'a> RuleBuilder<'a> {
                     }
                     Term::OldAddressField { storage, field } => {
                         Some(*self.old_addresses.get(&(storage.clone(), field.clone()))?)
+                    }
+                    Term::AddressField { storage, field } => {
+                        Some(self.address_field(storage, field, false)?)
                     }
                     _ => None,
                 };
@@ -1815,6 +1906,8 @@ fn unsupported_integer(ty: &str) -> bool {
 fn uses_result(t: &Term) -> bool {
     match t {
         Term::Result => true,
+        Term::If(c, a, b) => uses_result(c) || uses_result(a) || uses_result(b),
+        Term::Present { keys, .. } => keys.iter().any(uses_result),
         Term::Unary(_, t) | Term::Authorized(t, _) => uses_result(t),
         Term::Binary(_, a, b) => uses_result(a) || uses_result(b),
         Term::Read { keys, default, .. } => {
@@ -1929,6 +2022,8 @@ fn storage_key_support(
 fn contains_auth(t: &Term) -> bool {
     match t {
         Term::Authorized(..) => true,
+        Term::If(c, a, b) => contains_auth(c) || contains_auth(a) || contains_auth(b),
+        Term::Present { keys, .. } => keys.iter().any(contains_auth),
         Term::Unary(_, x) => contains_auth(x),
         Term::Binary(_, x, y) => contains_auth(x) || contains_auth(y),
         Term::Read { keys, default, .. } => {
@@ -1958,7 +2053,15 @@ fn term_support_inner(
             Ok(())
         }
         Term::Literal(_) | Term::Param(_) | Term::Result => Ok(()),
-        Term::OldAddressField { storage, .. } => storage_key_support(c, storage, &[]),
+        Term::OldAddressField { storage, .. } | Term::AddressField { storage, .. } => {
+            storage_key_support(c, storage, &[])
+        }
+        Term::Present { name, keys, .. } => storage_key_support(c, name, keys),
+        Term::If(cond, a, b) => {
+            term_support_inner(c, cond, in_branch)?;
+            term_support_inner(c, a, true)?;
+            term_support_inner(c, b, true)
+        }
         Term::Read {
             name,
             keys,
@@ -3301,6 +3404,7 @@ fn build_scenario(
                 method,
                 args,
                 binding,
+                ..
             } => (method, args, binding),
         };
         let method = if method == "init" {
@@ -3877,8 +3981,15 @@ fn build_invariant_sat_rule(
 
 fn collect_reads(term: &Term, out: &mut Vec<(String, Vec<Term>)>) {
     match term {
-        Term::OldAddressField { storage, .. } => out.push((storage.clone(), vec![])),
-        Term::Read { name, keys, .. } => {
+        Term::OldAddressField { storage, .. } | Term::AddressField { storage, .. } => {
+            out.push((storage.clone(), vec![]))
+        }
+        Term::If(c, a, b) => {
+            for t in [c, a, b] {
+                collect_reads(t, out);
+            }
+        }
+        Term::Present { name, keys, .. } | Term::Read { name, keys, .. } => {
             out.push((name.clone(), keys.clone()));
             for k in keys {
                 collect_reads(k, out);
@@ -3975,6 +4086,16 @@ fn build_invariant_rule(
 
 fn rename_params(term: &Term, map: &BTreeSet<(String, String)>) -> Term {
     match term {
+        Term::If(c, a, b) => Term::If(
+            Box::new(rename_params(c, map)),
+            Box::new(rename_params(a, map)),
+            Box::new(rename_params(b, map)),
+        ),
+        Term::Present { old, name, keys } => Term::Present {
+            old: *old,
+            name: name.clone(),
+            keys: keys.iter().map(|k| rename_params(k, map)).collect(),
+        },
         Term::Param(name) => {
             let new_name = map
                 .iter()
@@ -4008,6 +4129,20 @@ fn rename_params(term: &Term, map: &BTreeSet<(String, String)>) -> Term {
 
 fn mark_old(term: &Term) -> Term {
     match term {
+        Term::If(c, a, b) => Term::If(
+            Box::new(mark_old(c)),
+            Box::new(mark_old(a)),
+            Box::new(mark_old(b)),
+        ),
+        Term::Present { name, keys, .. } => Term::Present {
+            old: true,
+            name: name.clone(),
+            keys: keys.iter().map(mark_old).collect(),
+        },
+        Term::AddressField { storage, field } => Term::OldAddressField {
+            storage: storage.clone(),
+            field: field.clone(),
+        },
         Term::Read {
             name,
             getter,

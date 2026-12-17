@@ -60,7 +60,7 @@ fn adjacent_extension_reuses_only_the_same_local_key() {
     ] {
         let src = format!(
             "contract C {{
-            error Missing = 1
+            errors {{ Missing = 1 }}
             persistent rows[u32,u32]: u32 key 'DelegateCheckpoint'
             persistent other[u32,u32]: u32 key 'DifferentCheckpoint'
             pub fn renew(i: u32, j: u32) {{

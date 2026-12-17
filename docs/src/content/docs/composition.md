@@ -25,7 +25,7 @@ Copy `packages/soro/pause.soro` into the same path in your project. Save this co
 
 ```soro
 contract Registration {
-    error Closed = 1
+    errors { Closed = 1 }
     persistent attendees[Address]: Unit
     module control = "soro/pause"()
     policy control { always: pause, unpause }

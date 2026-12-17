@@ -1,5 +1,5 @@
 // Partial Certora verification (11/19 claims proven; 8 unmodeled).
-spec Tallies {
+guarantees Tallies {
     // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
     on_failure rollback // host-only
@@ -29,4 +29,4 @@ spec Tallies {
         ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:975679537bcc1212c2d9fab00af35222a3941c2c5ef88474a4f29fb681e09b58
+// obligations: sha256:9fc1053e7c3541d50ec0d9e940cb6895df26904c930019f0960cac3801076a98

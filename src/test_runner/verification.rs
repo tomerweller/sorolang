@@ -99,7 +99,7 @@ pub(super) fn example(
         let mut t = Test::new(&p.wasm, &p.schema, root, protocol)?;
         e.hash = digest(&p.wasm);
         for ((param, _), value) in case.params.iter().zip(args) {
-            if reserved_var(param) {
+            if reserved_var(param) || p.schema.constants.contains_key(param) {
                 return Err(format!("reserved test parameter {param}"));
             }
             t.vars.insert(param.clone(), value.clone());

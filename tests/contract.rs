@@ -344,7 +344,7 @@ fn account_results_distinguish_host_errors_from_named_contract_errors() {
 
     let src = r#"contract Account {
         use "stellar/auth"
-        error Denied = 17
+        errors { Denied = 17 }
         pub fn __check_auth(signature_payload: Bytes32, signature: Bytes3309,
             auth_contexts: Vec<Context>) -> Unit throws host::Error {
             return unit
@@ -378,8 +378,7 @@ fn account_results_distinguish_host_errors_from_named_contract_errors() {
         [0, 0, 0, 2, 0, 0, 0, 3]
     );
     let named = result(&src.replace("host::Error", "Error"));
-    let init =
-        "contract C { error Denied = 17 init() throws host::Error { check false else Denied } }";
+    let init = "contract C { errors { Denied = 17 } init() throws host::Error { check false else Denied } }";
     assert_eq!(result(init), result(src));
     assert_eq!(result(&init.replace("host::Error", "Error")), named);
     assert!(soro::compile("contract C { init() -> u32 throws host::Error { return 0 } }").is_err());
@@ -449,7 +448,7 @@ fn throws_rejects_invalid_groups_and_undeclared_transitive_errors() {
         assert!(soro::compile(&src).is_err(), "{method}");
     }
     soro::compile(
-        "contract C { pub fn f() throws Error { check false else Denied } error Denied = 1 }",
+        "contract C { pub fn f() throws Error { check false else Denied } errors { Denied = 1 } }",
     )
     .unwrap();
     let shared = "contract C {
@@ -611,7 +610,7 @@ fn error_cases_accept_up_to_sixty_characters() {
             WithdrawInsufficientLiquidityBurned = 117
         }
         errors CombinedRouterError { RouterInitializeAlreadyInitialized = 504 }
-        error LIMIT_CASE = 4
+        errors { LIMIT_CASE = 4 }
         instance reserve: u32
         pub fn deposit() { check false else SoroswapPairError.DepositInsufficientFirstLiquidity }
         pub fn withdraw() -> u32 { return require reserve else SoroswapPairError.WithdrawInsufficientLiquidityBurned }
@@ -752,8 +751,6 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
             /// New count.
             count: u32
         }
-        /// Cannot decrease.
-        error Decrease = 1
         /// Restricted operations.
         errors AccessError {
             /// Caller lacks permission.
@@ -761,7 +758,9 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
         }
         errors {
             /// Request denied.
-            Denied = 9
+            Denied = 9,
+            /// Cannot decrease.
+            Decrease = 1
         }
         /** Count changed.
          * Includes the new state. */

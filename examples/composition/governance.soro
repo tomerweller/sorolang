@@ -1,6 +1,5 @@
 contract GovernanceToken {
-    error Paused = 1
-    error NotAdmin = 2
+    errors { NotAdmin = 2, Paused = 1 }
     module control = "soro/pause"()
     module token = "openzeppelin/voting_fungible"()
     use "openzeppelin/fungible_allowlist"

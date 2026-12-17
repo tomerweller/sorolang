@@ -1,5 +1,5 @@
 // Partial Certora verification (6/9 claims proven; 3 unmodeled).
-spec Counter {
+guarantees Counter {
     // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
     on_failure rollback // host-only
@@ -16,4 +16,4 @@ spec Counter {
         ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:6d5e78d50a0864e54cf3f3808f9820c5f3c572207978d88a3038660e91790342
+// obligations: sha256:1ee906571b77f8e24dd9b5c3ab66af7e4d0f24779a85823dcffd3ef964a1a562

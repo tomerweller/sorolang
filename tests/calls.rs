@@ -115,7 +115,7 @@ fn recoverable_call_outcomes() {
     );
     for (code, body) in [
         "pub fn run() { write value = 1 }",
-        "error Bad = 7 pub fn run() { write value = 1; check false else Bad }",
+        "errors { Bad = 7 } pub fn run() { write value = 1; check false else Bad }",
         "pub fn run() { write value = 1; let x = 1 / 0 }",
         "pub fn run() -> u32 { write value = 1; return 123 }",
     ]

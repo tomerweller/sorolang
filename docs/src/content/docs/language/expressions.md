@@ -18,7 +18,7 @@ test "integer division" {
 
 ## Precedence
 
-From tightest to loosest. Binary operators within a row associate to the left. Parentheses override grouping.
+From tightest to loosest. Arithmetic and Boolean operators within a row associate to the left. Comparisons never chain: write `low < n && n < high`, or use parentheses around an inner comparison, as in `(x < y) == expected`.
 
 | Operators | Result |
 | --- | --- |

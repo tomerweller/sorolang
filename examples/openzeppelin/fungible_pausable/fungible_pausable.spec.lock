@@ -1,5 +1,5 @@
 // Partial Certora verification (80/122 claims proven; 42 unmodeled).
-spec PausableToken {
+guarantees PausableToken {
     // Soroban 28; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
     on_failure rollback // host-only
@@ -177,4 +177,4 @@ spec PausableToken {
         ensures authorized(caller)
     }
 }
-// obligations: sha256:239485d3cfedb2867f89b22ef01eca9746721a923cca6d018691c80425f7f062
+// obligations: sha256:534db270c3c5c279b742f12627a27debb95e9561c818e523b8947e8b08f37229

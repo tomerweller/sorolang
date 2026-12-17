@@ -1,8 +1,7 @@
 contract Pause {
     instance admin: Address
     instance stopped: bool
-    error MissingAdmin = 40
-    error BadTransition = 41
+    errors { BadTransition = 41, MissingAdmin = 40 }
 
     init(owner: Address) { write admin = owner }
     pub view fn paused() -> bool { return read_or(stopped, false) }

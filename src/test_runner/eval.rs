@@ -60,7 +60,7 @@ macro_rules! calc {
 impl Test<'_> {
     pub(super) fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
         use ScVal::*;
-        let op = e.op.as_str();
+        let op = self.schema.constants.get(&e.op).unwrap_or(&e.op).as_str();
         if op == helper::error
             && let [name] = e.args.as_slice()
         {
@@ -191,6 +191,7 @@ impl Test<'_> {
         {
             if !index.args.is_empty()
                 || reserved_var(&index.op)
+                || self.schema.constants.contains_key(&index.op)
                 || self.vars.contains_key(&index.op)
             {
                 return Err("duplicate or invalid index".into());
@@ -230,8 +231,9 @@ impl Test<'_> {
             CallMode::Normal
         };
         match (op, args.as_slice()) {
-            ("==", [a, b]) => Ok(Bool(a == b)),
-            ("!=", [a, b]) => Ok(Bool(a != b)),
+            ("==", [a, b]) => Ok(Bool(equal(a, b)?)),
+            ("!=", [a, b]) => Ok(Bool(!equal(a, b)?)),
+            (helper::same_value, [a, b]) => Ok(Bool(a == b)),
             (">" | "<" | ">=" | "<=", [a, b]) if a.discriminant() == b.discriminant() => {
                 Ok(Bool(match op {
                     ">" => a > b,
@@ -318,6 +320,26 @@ impl Test<'_> {
             ("unit", []) => Ok(Void),
             ("self", []) => Ok(address(&self.current)),
             (helper::vec | helper::tuple, _) => vector(args),
+            (helper::event, [Address(_), Vec(Some(_)), _]) => vector(args),
+            (
+                helper::auth,
+                [
+                    who @ Address(_),
+                    id @ Address(_),
+                    method @ Symbol(_),
+                    values @ Vec(Some(_)),
+                    children @ ..,
+                ],
+            ) if matches!(children, [] | [Vec(Some(_))]) => {
+                let sub = match children.first() {
+                    Some(v) => v.clone(),
+                    None => vector(vec![])?,
+                };
+                vector(vec![
+                    who.clone(),
+                    vector(vec![id.clone(), method.clone(), values.clone(), sub])?,
+                ])
+            }
             (helper::map, _) => {
                 let (pairs, []) = args.as_chunks::<2>() else {
                     return Err("map expects alternating keys and values".into());

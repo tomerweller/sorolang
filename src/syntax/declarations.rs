@@ -144,12 +144,9 @@ impl Parser<'_> {
         };
         self.need("{")?;
         let mut asserted = false;
-        let checks = self.test_steps(&mut asserted, 0)?;
+        let checks = self.test_steps(&mut asserted, 0, !params.is_empty())?;
         if !asserted {
             return Err((self.at(), "test needs an assertion".into()));
-        }
-        if params.is_empty() && checks.iter().any(|s| s.op == "assume") {
-            return Err((self.at(), "assume requires test parameters".into()));
         }
         Ok(TestCase {
             name: name.to_string(),
@@ -176,29 +173,29 @@ impl Parser<'_> {
         }
         let mut steps = vec![];
         while matches!(self.token(), "let" | "call") {
-            let binding = if self.eat("let") {
+            let (binding, annotation) = if self.eat("let") {
                 let name = self.ident()?;
-                if self.eat(":") {
-                    let ty = self.type_name()?;
-                    self.need("=")?;
+                let ty = self.binding_type()?;
+                self.need("=")?;
+                if self.token() != "call" {
                     steps.push(RuleStep::Let {
                         name,
-                        ty,
+                        ty: ty.unwrap_or_default(),
                         value: self.expr(0)?,
                     });
                     self.terminate()?;
                     continue;
                 }
-                self.need("=")?;
-                Some(name)
+                (Some(name), ty)
             } else {
-                None
+                (None, None)
             };
             self.need("call")?;
             let method = self.ident()?;
             let args = self.args()?;
             steps.push(RuleStep::Call {
                 binding,
+                annotation,
                 method,
                 args,
             });
@@ -233,7 +230,20 @@ impl Parser<'_> {
         self.need("{")?;
         let mut spec = Spec::default();
         while !self.eat("}") {
-            if self.eat("invariant") {
+            // An invariant expression can itself start with parentheses.
+            let method = self.token() == "invariant"
+                && self.tokens.get(self.pos + 1).is_some_and(|t| t.0 == "(")
+                && self.tokens[self.pos + 2..]
+                    .iter()
+                    .skip_while(|t| {
+                        t.0 == ","
+                            || t.0
+                                .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                    })
+                    .take(2)
+                    .map(|t| t.0)
+                    .eq([")", "{"]);
+            if !method && self.eat("invariant") {
                 spec.invariants.push(self.expr(0)?);
                 self.terminate()?;
                 continue;
@@ -418,6 +428,7 @@ impl Parser<'_> {
                         let condition = self.expr(0)?;
                         self.need("else")?;
                         Some(Stmt {
+                            annotation: None,
                             op: "check".into(),
                             name: self.failure_target()?,
                             args: vec![condition],
@@ -471,51 +482,43 @@ impl Parser<'_> {
                 }
                 continue;
             }
-            let grouped = self.eat("errors");
-            if grouped || self.eat("error") {
-                let group = if grouped {
-                    let group = if self.token() == "{" {
-                        "Error".to_string()
-                    } else {
-                        let n = self.ident()?;
-                        Self::check_type_name(c, &n, at)?;
-                        n
-                    };
-                    if c.error_groups.contains_key(&group) {
-                        return Err((at, "duplicate errors block".into()));
-                    }
-                    self.document(c, doc, format!("errors {group}"))?;
-                    self.need("{")?;
-                    Some(group)
+            if self.eat("errors") {
+                let group = if self.token() == "{" {
+                    "Error".to_string()
                 } else {
-                    None
+                    let n = self.ident()?;
+                    Self::check_type_name(c, &n, at)?;
+                    n
                 };
+                if c.error_groups.contains_key(&group) {
+                    return Err((at, "duplicate errors block".into()));
+                }
+                self.document(c, doc, format!("errors {group}"))?;
+                self.need("{")?;
                 let mut names = vec![];
                 loop {
-                    let doc = if grouped { self.offset() } else { doc };
+                    let doc = self.offset();
                     let name = self.error_case()?;
                     if name == "trap" {
                         return Err((at, "reserved failure name".into()));
                     }
-                    let enum_name = group.as_deref().unwrap_or("Error");
-                    self.document(c, doc, format!("error {enum_name}.{name}"))?;
+
+                    self.document(c, doc, format!("error {group}.{name}"))?;
                     self.need("=")?;
                     let code = self
                         .token()
                         .parse::<u32>()
                         .map_err(|_| (self.at(), "expected error number".into()))?;
                     self.pos += 1;
-                    if !c.errors.declare(group.as_deref(), &name, code) {
+                    if !c.errors.declare(&group, &name, code) {
                         return Err((at, "duplicate error".into()));
                     }
                     names.push(name);
-                    if !grouped || self.list_end("}")? {
+                    if self.list_end("}")? {
                         break;
                     }
                 }
-                if let Some(group) = group {
-                    c.error_groups.insert(group, names);
-                }
+                c.error_groups.insert(group, names);
                 self.eat(";");
                 continue;
             }

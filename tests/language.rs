@@ -984,7 +984,7 @@ fn abi_conflicts_and_reserved_bindings_are_diagnostics() {
 #[test]
 fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
     let src = r#"contract History {
-        error Missing = 7
+        errors { Missing = 7 }
         persistent rows[u32]: u128 key 'TotalSupplyCheckpoint'
         instance cursor: u32
         fn next() -> u32 {
@@ -1041,11 +1041,11 @@ fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
         assert scoped(true) == unit
         assert env::ttl('Persistent', first) == 1100
         assert env::fails(required(4)) == env::error(7)
-        env::fails(maybe(4))
+        _ = env::fails(maybe(4))
         let bad = env::vec('TotalSupplyCheckpoint', 5)
         env::store('Persistent', bad, true)
-        env::fails(required(5))
-        env::fails(maybe(5))
+        _ = env::fails(required(5))
+        _ = env::fails(maybe(5))
         assert env::ttl('Persistent', bad) == 499
     }"#;
     soro::run_tests(src).unwrap();
@@ -1054,7 +1054,7 @@ fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
 #[test]
 fn adjacent_extension_saves_host_cpu_and_memory() {
     let src = "contract History {
-        error Missing = 7
+        errors { Missing = 7 }
         persistent rows[u32,u32]: u32 key 'DelegateCheckpoint'
         pub fn seed() { write rows[1,2] = 42 }
         pub fn renew(i: u32, j: u32, k: u32) -> u32 {
@@ -1126,7 +1126,7 @@ fn transitive_effects_and_termination() {
 fn left_to_right_failure_and_lazy_branches() {
     let c = Contract::new(
         "contract C {
-        error First = 11 error Second = 22
+        errors { First = 11, Second = 22 }
         fn a() -> u32 { check false else First; return 0 }
         fn b() -> u32 { check false else Second; return 0 }
         pub fn go(skip: bool) -> u32 { return if skip { 1 } else { a() + b() } }

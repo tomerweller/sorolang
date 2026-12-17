@@ -14,7 +14,7 @@ test "fuzzing::proptest::test" {
         env::init()
         env::invoke_at(token, 'mint', depositor, 170141183460469231731687303715884105727i128)
         let bound = env::map('kind', env::vec('Before'), 'timestamp', 123456u64)
-        env::try_call('deposit', depositor, token, deposit_amount, env::vec(claimant), bound)
+        _ = env::try_call('deposit', depositor, token, deposit_amount, env::vec(claimant), bound)
         let before = env::read('Persistent', env::vec('Balance'))
         let balance = env::invoke_at(token, 'balance', self)
         assert before == unit || env::has('Persistent', env::vec('Init'))
@@ -23,7 +23,7 @@ test "fuzzing::proptest::test" {
         assert before == unit || before.amount == balance
         assert before == unit || env::len(before.claimants) > 0
 
-        env::try_call('claim', claimant, claim_amount)
+        _ = env::try_call('claim', claimant, claim_amount)
         let after = env::read('Persistent', env::vec('Balance'))
         let remaining = env::invoke_at(token, 'balance', self)
         assert after == unit || env::has('Persistent', env::vec('Init'))

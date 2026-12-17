@@ -2,7 +2,7 @@
 contract OneOfN {
     use "stellar/auth"
     struct Signature { public_key: Bytes32, signature: Bytes64 }
-    error UnknownSigner = 1
+    errors { UnknownSigner = 1 }
     instance keys[Bytes32]: Unit key 'Signer'
     init(signers: Vec<Bytes32>) {
         _ = fold(signers, unit, register)

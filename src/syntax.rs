@@ -51,6 +51,7 @@ pub struct Expr {
 
 #[derive(Clone, Debug)]
 pub struct Stmt {
+    pub annotation: Option<String>,
     pub op: String,
     pub name: String,
     pub args: Vec<Expr>,
@@ -106,6 +107,8 @@ pub enum RuleStep<V> {
     },
     Call {
         binding: Option<String>,
+        #[serde(skip)]
+        annotation: Option<String>,
         method: String,
         args: Vec<V>,
     },
@@ -208,13 +211,18 @@ impl Contract {
         }
         for (group, cases) in take(&mut source.error_groups) {
             let existing = self.error_groups.entry(group.clone()).or_default();
-            if group != "Error" && !existing.is_empty() && *existing != cases {
+            let composed = !existing.is_empty() && *existing != cases;
+            if group != "Error" && composed {
                 return Err((at, "error group collision".into()));
             }
             for case in cases {
                 if !existing.contains(&case) {
                     existing.push(case);
                 }
+            }
+            // A composed default enum has no single declaration order.
+            if composed {
+                existing.sort();
             }
         }
         for (name, mut interface) in take(&mut source.interfaces) {
@@ -607,10 +615,15 @@ impl<'a> Parser<'a> {
         }
         Ok(items)
     }
-    fn test_steps(&mut self, asserted: &mut bool, depth: u8) -> Result<Vec<Expr>> {
+    fn binding_type(&mut self) -> Result<Option<String>> {
+        self.eat(":").then(|| self.type_name()).transpose()
+    }
+    fn test_steps(&mut self, asserted: &mut bool, depth: u8, property: bool) -> Result<Vec<Expr>> {
         let mut checks = vec![];
+        let mut prefix = depth == 0;
         while !self.eat("}") {
             let at = self.at();
+            prefix &= self.token() == "assume";
             if self.eat("for") {
                 if depth > 0 {
                     return Err((at, "nested test loops are not supported".into()));
@@ -620,7 +633,7 @@ impl<'a> Parser<'a> {
                 let count = self.expr(0)?;
                 self.need("{")?;
                 let mut args = vec![count];
-                args.extend(self.test_steps(asserted, depth + 1)?);
+                args.extend(self.test_steps(asserted, depth + 1, property)?);
                 checks.push(Expr {
                     op: format!("for:{index}"),
                     args,
@@ -631,10 +644,23 @@ impl<'a> Parser<'a> {
             }
             let op = if self.eat("let") {
                 let name = self.ident()?;
+                let ty = self.binding_type()?;
                 self.need("=")?;
-                format!("let:{name}")
+                match ty {
+                    Some(ty) => format!("let:{name}:{ty}"),
+                    None => format!("let:{name}"),
+                }
             } else if self.eat("assume") {
+                if !property {
+                    return Err((at, "assume requires test parameters".into()));
+                }
+                if !prefix {
+                    return Err((at, "put assumptions first in a parameterized test".into()));
+                }
                 "assume".into()
+            } else if self.token() == "_" && self.tokens[self.pos + 1].0 == "=" {
+                self.pos += 2;
+                "discard".into()
             } else if self.eat("assert") {
                 *asserted = true;
                 "assert".into()
@@ -647,6 +673,9 @@ impl<'a> Parser<'a> {
                 args: vec![self.expr(0)?],
                 info: None,
             };
+            if expr.op == "do" && !expr.args[0].op.starts_with('@') {
+                return Err((at, "unused test expression; use assert or `_ =`".into()));
+            }
             checks.push(expr);
             self.terminate()?;
         }
@@ -672,6 +701,7 @@ impl<'a> Parser<'a> {
     fn conditional(&mut self, body: &mut Vec<Stmt>, depth: usize) -> Result<()> {
         let at = self.at();
         let marker = |op: &str, args| Stmt {
+            annotation: None,
             op: op.into(),
             args,
             at,
@@ -707,6 +737,7 @@ impl<'a> Parser<'a> {
         let at = self.at();
         if matches!(self.token(), "call" | "host") {
             return Ok(Stmt {
+                annotation: None,
                 op: "do".into(),
                 name: String::new(),
                 args: vec![self.expr(0)?],
@@ -723,6 +754,7 @@ impl<'a> Parser<'a> {
                 info: None,
             };
             return Ok(Stmt {
+                annotation: None,
                 op: "do".into(),
                 name: String::new(),
                 args: vec![call],
@@ -730,18 +762,31 @@ impl<'a> Parser<'a> {
             });
         }
         let mut name = String::new();
+        let mut annotation = None;
         match op.as_str() {
             "check" => {
                 let args = vec![self.expr(0)?];
                 self.need("else")?;
                 let name = self.failure_target()?;
-                return Ok(Stmt { op, name, args, at });
+                return Ok(Stmt {
+                    annotation: None,
+                    op,
+                    name,
+                    args,
+                    at,
+                });
             }
             "emit" => {
                 if self.token() != "(" {
                     name = self.ident()?;
                     let args = self.args()?;
-                    return Ok(Stmt { op, name, args, at });
+                    return Ok(Stmt {
+                        annotation: None,
+                        op,
+                        name,
+                        args,
+                        at,
+                    });
                 }
                 self.need("(")?;
                 self.need("topics")?;
@@ -770,7 +815,13 @@ impl<'a> Parser<'a> {
                     });
                 }
                 self.need(")")?;
-                return Ok(Stmt { op, name, args, at });
+                return Ok(Stmt {
+                    annotation: None,
+                    op,
+                    name,
+                    args,
+                    at,
+                });
             }
             "delete" | "extend" => {
                 name = self.ident()?;
@@ -787,7 +838,13 @@ impl<'a> Parser<'a> {
                     self.eat(",");
                     self.need(")")?;
                 }
-                return Ok(Stmt { op, name, args, at });
+                return Ok(Stmt {
+                    annotation: None,
+                    op,
+                    name,
+                    args,
+                    at,
+                });
             }
             _ if self.token() == "(" && !matches!(op.as_str(), "return" | "auth" | "let") => {
                 let call = Expr {
@@ -797,6 +854,7 @@ impl<'a> Parser<'a> {
                     info: None,
                 };
                 return Ok(Stmt {
+                    annotation: None,
                     op: "do".into(),
                     name,
                     args: vec![call],
@@ -809,16 +867,24 @@ impl<'a> Parser<'a> {
                     name = "scoped".into();
                     args.extend(self.args()?);
                 }
-                return Ok(Stmt { op, name, args, at });
+                return Ok(Stmt {
+                    annotation: None,
+                    op,
+                    name,
+                    args,
+                    at,
+                });
             }
             "let" => {
                 name = self.ident()?;
+                annotation = self.binding_type()?;
                 self.need("=")?;
             }
             "return" => {}
             "_" => {
                 self.need("=")?;
                 return Ok(Stmt {
+                    annotation: None,
                     op: "discard".into(),
                     name,
                     args: vec![self.expr(0)?],
@@ -831,6 +897,7 @@ impl<'a> Parser<'a> {
                 self.need("=")?;
                 args.push(self.expr(0)?);
                 return Ok(Stmt {
+                    annotation: None,
                     op: "write".into(),
                     name: slot,
                     args,
@@ -845,6 +912,7 @@ impl<'a> Parser<'a> {
             }
         }
         Ok(Stmt {
+            annotation,
             op,
             name,
             args: vec![self.expr(0)?],

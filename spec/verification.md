@@ -85,11 +85,17 @@ and Certora Prover (`soro verify`) both check these ordinary specifications:
   entry point.
 - `<method>(params...) { ensures <expr> ... }` checks postconditions using
   parameters, `result`, `old(...)` pre-state reads, `read_or(...)`, `authorized(...)`,
-  storage getters, arithmetic (`+`, `-`, `*`) and Boolean logic (`!`, `&&`, `||`).
+  storage getters, `present(...)`, contract constants, `if` expressions,
+  arithmetic (`+`, `-`, `*`) and Boolean logic (`!`, `&&`, `||`).
+  Bind parameters by position. A spec may use different names from the
+  method, for example `id(x) { ensures result == x }` for `id(result: u32)`.
+  Both evaluators select only one arm of `if`. Explicit integer suffixes
+  constrain the literal's range; predicates compare mathematical values.
   `authorized(old(current.seller))` checks permission for an `Address` field
   of an unindexed instance or persistent record. The rule snapshots the
   named field before calling the entry point, assuming typed storage when
-  present. Absence makes the predicate false. This checks permission only,
+  present. `authorized(current.seller)` instead uses the field at return.
+  Absence makes the predicate false. This checks permission only,
   not the invocation arguments, order or number of requests.
   Storage index literals use the field's declared Soroban tag. Computed
   indices and literals outside the supported encoding fail required proof
@@ -167,6 +173,11 @@ rule frame(x: u32, probe: u32) {
     assert after == expected && seen == (existed || k == probe)
 }
 ```
+
+`let name = expression` infers a type from parameters, constants, storage,
+operators and earlier calls. Use `let name: Type = expression` to specify
+the destination type of a computed value. `let name = call method(...)`
+binds the declared return type.
 
 Local initializers and call arguments accept `if` values, `present` and
 `read_or` with computed indices and typed fallbacks. Only the selected arm

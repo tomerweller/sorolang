@@ -154,7 +154,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let src = "contract Expiry {
-        error Denied = 1
+        errors { Denied = 1 }
         pub fn renew(ok: bool) {
             extend instance(threshold: 5000, to: 10000)
             check ok else Denied
@@ -186,7 +186,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
 
     // Failed constructor rolls back storage and preserves pre-constructor code TTL.
     let fail_init_src = "contract FailInit {
-        error Bad = 1
+        errors { Bad = 1 }
         init() {
             extend instance(threshold: 5000, to: 10000)
             check false else Bad
@@ -224,7 +224,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
 
     // Negative control 1: pure ContractCode TTL difference (identical storage/outcomes) fails.
     let alt_src = "contract Expiry {
-        error Denied = 1
+        errors { Denied = 1 }
         pub fn renew(ok: bool) {
             extend instance(threshold: 5000, to: 9000)
             check ok else Denied
@@ -709,7 +709,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     test \"t\" {
         assert env::init(7) == unit
         assert env::try_call('__constructor', 8) != unit
-        env::fails(env::invoke_at(self, '__constructor', 9))
+        _ = env::fails(env::invoke_at(self, '__constructor', 9))
         assert get() == 7
     }";
     let heavy_src = "contract Reserved {
