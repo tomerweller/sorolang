@@ -200,17 +200,17 @@ jobs:
         run: |
           key=$(rustc -V | sha256sum | cut -c1-12)
           echo "key=$key" >> "$GITHUB_OUTPUT"
-      - uses: *cache
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: cargo-cache
         with:
-          path: |
+          path: &proof-cache-paths |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target/debug/deps
             target/debug/build
             target/debug/.fingerprint
-          key: cargo-proofs-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-proofs-${{ runner.environment }}-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
       - name: Run Certora suite
         run: |
           export PATH="$PWD/certora-tools/bin:$PATH"
@@ -260,6 +260,13 @@ jobs:
           if [ -d target/debug/deps ]; then
             find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
           fi
+      # The four suites share a key. Keep the large cold upload off the
+      # 25-minute jobs and avoid racing to reserve the same cache.
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: matrix.suite == 'pausable' && steps.cargo-cache.outputs.cache-hit != 'true'
+        with:
+          path: *proof-cache-paths
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   proofs:
     timeout-minutes: 10
@@ -643,7 +650,7 @@ jobs:
             target/debug/deps
             target/debug/build
             target/debug/.fingerprint
-          key: cargo-test-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-test-${{ runner.environment }}-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

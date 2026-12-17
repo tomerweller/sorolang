@@ -33,5 +33,6 @@ config = json.load(sys.stdin)
 pathlib.Path(sys.argv[1]).write_text(str(config["runner"]["id"]))
 print(config["encoded_jit_config"])
 ' "$name.id" | podman run --name "$name" --pull=never --rm -i \
-    --cap-drop=ALL --security-opt=no-new-privileges --http-proxy=false --sdnotify=ignore \
+    --network=pasta:-m,1500 --cap-drop=ALL --security-opt=no-new-privileges \
+    --http-proxy=false --sdnotify=ignore \
     --cpus=3 --memory=9g --pids-limit=1024 --log-driver=none "$image"

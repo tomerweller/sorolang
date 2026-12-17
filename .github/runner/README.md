@@ -31,7 +31,7 @@ checks (`test`, `proofs`, `differential`, `reference`).
 
 ## Install or update
 
-Use Linux x64, rootless Podman with cgroup v2, Python 3, Bash, user systemd
+Use Linux x64, rootless Podman with pasta and cgroup v2, Python 3, Bash, user systemd
 and a host `gh` login with repository admin access. Enable lingering for boot
 startup (`loginctl enable-linger "$USER"`). From the repository root:
 
@@ -63,6 +63,9 @@ Four slots each allow three CPUs and 9 GiB on a 16-core host. Jobs beyond
 four queue; the two long proofs can run alongside replays and docs. Allow
 tens of minutes for a full run, potentially over three hours with queues
 and cold caches. Proof jobs retain their 25/195-minute limits.
+All suites restore the shared Cargo cache. Only `pausable` saves it on a
+miss, keeping large uploads out of the short proof jobs. The launcher sets
+pasta's MTU to 1500 for the host uplink.
 
 Use `journalctl --user -u soro-runner@1` for listener logs. On completion,
 cancellation or timeout, Podman removes the container and systemd starts a
