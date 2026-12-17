@@ -35,13 +35,13 @@ def sparse():
     env::invoke_at(base, 'mint', taker, 5000000000i128)
     env::invoke_at(quote, 'mint', taker, 5000000000i128)"""
         for nonce, (tick, qty) in enumerate(orders):
-            yield f"place(maker,0,{maker},{tick},{qty}u64,{tick},{nonce}u64,f)"
+            yield f"_ = place(maker,0,{maker},{tick},{qty}u64,{tick},{nonce}u64,f)"
         for nonce in cancellations:
-            yield f"settle(maker,0,{nonce}u64)"
+            yield f"_ = settle(maker,0,{nonce}u64)"
         for tick, qty, start in takes:
-            yield f"quote_place(0,{taker},{tick},{qty}u64)"
-            yield f"place(taker,0,{taker},{tick},{qty}u64,{start},0u64,ioc)"
-            yield f"best(0,{maker})"
+            yield f"_ = quote_place(0,{taker},{tick},{qty}u64)"
+            yield f"_ = place(taker,0,{taker},{tick},{qty}u64,{start},0u64,ioc)"
+            yield f"_ = best(0,{maker})"
         yield "}"
 
 
