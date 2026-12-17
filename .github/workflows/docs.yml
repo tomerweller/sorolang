@@ -13,15 +13,29 @@ on:
 permissions:
   contents: read
 
+env:
+  RUSTUP_TOOLCHAIN: 1.95.0
+
 jobs:
   reference:
-    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    runs-on: &runner >-
+      ${{ vars.SORO_HOSTED != 'true' && github.repository == 'tomerweller/sorolang' &&
+          github.actor == github.repository_owner &&
+          ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.user.login == github.repository_owner) ||
+           ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+            github.ref == 'refs/heads/main')) && 'soro-local' || 'ubuntu-latest' }}
     concurrency:
       group: reference-${{ github.ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
@@ -39,15 +53,16 @@ jobs:
         env:
           SORO_MODELS: ${{ inputs.models }}
           SORO_EVIDENCE: ${{ inputs.evidence }}
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           path: docs/dist
 
   publish:
+    timeout-minutes: 15
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: reference
-    runs-on: ubuntu-latest
+    runs-on: *runner
     permissions:
       pages: write
       id-token: write
@@ -56,5 +71,5 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
         id: deployment

@@ -10,20 +10,31 @@ concurrency:
 permissions:
   contents: read
 env:
+  RUSTUP_TOOLCHAIN: 1.95.0
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_INCREMENTAL: "0"
 jobs:
   changes:
-    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Routing only. See ../runner/ for the enforcement outside PR control.
+    runs-on: &runner >-
+      ${{ vars.SORO_HOSTED != 'true' && github.repository == 'tomerweller/sorolang' &&
+          github.actor == github.repository_owner &&
+          ((github.event_name == 'pull_request' && github.base_ref == 'main' &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.user.login == github.repository_owner) ||
+           ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+            github.ref == 'refs/heads/main')) && 'soro-local' || 'ubuntu-latest' }}
     outputs:
       differential: ${{ steps.filter.outputs.differential }}
       proofs: ${{ steps.filter.outputs.proofs }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: &checkout-action actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: github.event_name == 'pull_request'
         with:
           fetch-depth: 2
+          persist-credentials: false
       - id: filter
         shell: python3 {0}
         env:
@@ -144,7 +155,7 @@ jobs:
       fail-fast: false
       matrix:
         suite: [pausable, mutations, other, controls]
-    runs-on: ubuntu-latest
+    runs-on: *runner
     # Both full 72-rule bundles hit the 3600s process watchdog in run 49779929995.
     # Allow 15 minutes beyond the token JVM for setup and failure artifacts.
     timeout-minutes: ${{ (matrix.suite == 'pausable' || matrix.suite == 'mutations') && 195 || 25 }}
@@ -155,12 +166,16 @@ jobs:
       other: ${{ steps.check.outputs.other }}
       controls: ${{ steps.check.outputs.controls }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - &checkout
+        uses: *checkout-action
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: 21
-      - uses: actions/cache@v4
+      - uses: &cache actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: certora-cache
         with:
           path: certora-tools
@@ -185,17 +200,17 @@ jobs:
         run: |
           key=$(rustc -V | sha256sum | cut -c1-12)
           echo "key=$key" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: cargo-cache
         with:
-          path: |
+          path: &proof-cache-paths |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target/debug/deps
             target/debug/build
             target/debug/.fingerprint
-          key: cargo-proofs-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-proofs-${{ runner.environment }}-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
       - name: Run Certora suite
         run: |
           export PATH="$PWD/certora-tools/bin:$PATH"
@@ -222,7 +237,7 @@ jobs:
           fi
       - id: check
         run: python3 tests/proof_ci.py ${{ matrix.suite }}
-      - uses: actions/upload-artifact@v4
+      - uses: &upload actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure() && (matrix.suite == 'pausable' || matrix.suite == 'mutations')
         with:
           name: token-${{ matrix.suite }}-failure
@@ -232,7 +247,7 @@ jobs:
             target/token-*/soro-certora-prove-*/check.wasm
             target/token-*/soro-certora-prove-*/*/Reports/output.json
           overwrite: true
-      - uses: actions/upload-artifact@v4
+      - uses: *upload
         if: always() && (matrix.suite == 'pausable' || matrix.suite == 'other')
         with:
           name: contract-verification-${{ matrix.suite }}
@@ -245,17 +260,25 @@ jobs:
           if [ -d target/debug/deps ]; then
             find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
           fi
+      # The four suites share a key. Keep the large cold upload off the
+      # 25-minute jobs and avoid racing to reserve the same cache.
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: matrix.suite == 'pausable' && steps.cargo-cache.outputs.cache-hit != 'true'
+        with:
+          path: *proof-cache-paths
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   proofs:
+    timeout-minutes: 10
     needs: [changes, certora]
     # A failed dependency must fail the required check, not skip it.
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.proofs != 'false')
-    runs-on: ubuntu-latest
+    runs-on: *runner
     outputs:
       models: ${{ steps.check.outputs.models }}
     steps:
       - run: test '${{ needs.changes.result }}' = success && test '${{ needs.certora.result }}' = success
-      - uses: actions/checkout@v4
+      - *checkout
       - id: check
         env:
           SUITES: ${{ toJSON(needs.certora.outputs) }}
@@ -264,15 +287,14 @@ jobs:
   differential:
     needs: [changes]
     if: needs.changes.outputs.differential == 'true'
-    runs-on: ubuntu-latest
+    runs-on: *runner
     outputs:
       evidence: ${{ steps.correctness.outputs.evidence }}
     timeout-minutes: 30
     env:
-      RUSTUP_TOOLCHAIN: 1.95.0
       SORO_DIFFERENTIAL: "1"
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
       - name: Install pinned Stellar and WASM tools
         run: |
@@ -286,20 +308,20 @@ jobs:
           tar xzf wasm.tgz --strip-components=1
           dirname "$(find "$PWD" -type f -name stellar -print -quit)" >> "$GITHUB_PATH"
           echo "$PWD" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: *cache
         with:
           path: |
             target/reference/*.wasm
             target/reference/.stellar-build-stamp
           key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/build.py', 'conformance/blend.py', 'conformance/blend-markers.txt') }}
-      - uses: actions/cache@v4
+      - uses: *cache
         with:
           path: |
             target/generated/wasm
             target/generated/*/pair.soro
             target/generated/.stamp
           key: ref-generated-1.95.0-30.0.1-${{ hashFiles('correctness/generate.py', 'Cargo.lock') }}
-      - uses: actions/cache@v4
+      - uses: *cache
         id: cargo-cache
         with:
           path: |
@@ -316,7 +338,7 @@ jobs:
       - run: python3 conformance/build.py
       - run: python3 conformance/report.py
       - run: python3 conformance/blend.py
-      - uses: actions/cache@v4
+      - uses: *cache
         with:
           path: |
             target/reference/matched/soroswap_*
@@ -325,7 +347,7 @@ jobs:
       - run: python3 conformance/amm.py
         env:
           RUSTUP_TOOLCHAIN: 1.95.0
-      - uses: actions/cache@v4
+      - uses: *cache
         with:
           path: |
             target/reference/matched/reflector_*
@@ -346,7 +368,7 @@ jobs:
           cargo test --locked --release --lib test_runner::meter::amm_invocations -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap.log
           cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap-trades.log
           python3 conformance/check_soroswap.py
-      - uses: actions/upload-artifact@v4
+      - uses: *upload
         if: always() && hashFiles('target/soroswap.log') != ''
         with:
           name: soroswap-costs
@@ -377,7 +399,7 @@ jobs:
           test "$(grep -c '^PAIRED reflector_beam "partial chunks' target/reflector-costs.log)" -ge 42
           test "$(grep -c 'CONSTRUCTOR reflector_' target/reflector-costs.log)" -ge 49
           test "$(grep -c '^PAIRED reflector_' target/reflector-costs.log)" -ge 238
-      - uses: actions/upload-artifact@v4
+      - uses: *upload
         if: always() && hashFiles('target/reflector-costs.log') != ''
         with:
           name: reflector-costs
@@ -393,7 +415,7 @@ jobs:
         run: |
           cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture --test-threads=1 | tee target/governor.log
           python3 conformance/governor.py target/governor.log
-      - uses: actions/upload-artifact@v4
+      - uses: *upload
         if: always() && hashFiles('target/governor.log') != ''
         with:
           name: governor-costs
@@ -433,7 +455,7 @@ jobs:
           if (( status != 0 )); then exit "$status"; fi
           grep -Fq 'test result: ok. 4 passed; 0 failed; 0 ignored;' target/ultrahonk.log
           python3 conformance/ultrahonk_evidence.py target/ultrahonk.log
-      - uses: actions/upload-artifact@v4
+      - uses: *upload
         if: ${{ !cancelled() && hashFiles('target/ultrahonk.log') != '' }}
         with:
           name: ultrahonk-costs
@@ -442,19 +464,18 @@ jobs:
   protocol-replay:
     needs: [changes]
     if: needs.changes.outputs.differential == 'true'
-    runs-on: ubuntu-latest
+    runs-on: *runner
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         suite: [reflector, governor]
     env:
-      RUSTUP_TOOLCHAIN: 1.95.0
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal
-      - uses: actions/cache@v4
+      - uses: *cache
         id: replay-cache
         with:
           path: |
@@ -474,16 +495,14 @@ jobs:
   replay:
     needs: [changes]
     if: needs.changes.outputs.differential == 'true'
-    runs-on: ubuntu-latest
+    runs-on: *runner
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         suite: [stellar, oz]
-    env:
-      RUSTUP_TOOLCHAIN: 1.95.0
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
       - name: Install pinned Stellar and WASM tools
         run: |
@@ -497,12 +516,12 @@ jobs:
           tar xzf wasm.tgz --strip-components=1
           dirname "$(find "$PWD" -type f -name stellar -print -quit)" >> "$GITHUB_PATH"
           echo "$PWD" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: *cache
         with:
           path: target/reference/matched
           key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/replay.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt') }}
           restore-keys: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-
-      - uses: actions/cache@v4
+      - uses: *cache
         id: replay-cache
         with:
           path: |
@@ -525,7 +544,7 @@ jobs:
       - name: Build the pinned Votes package interface
         if: matrix.suite == 'oz'
         run: python3 conformance/votes.py
-      - uses: actions/upload-artifact@v4
+      - uses: *upload
         with:
           name: replay-${{ matrix.suite }}
           path: |
@@ -540,19 +559,17 @@ jobs:
   benchmarks:
     needs: [changes, replay]
     if: needs.changes.outputs.differential == 'true'
-    runs-on: ubuntu-latest
+    runs-on: *runner
     timeout-minutes: 15
-    env:
-      RUSTUP_TOOLCHAIN: 1.95.0
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: replay-*
           path: target
           merge-multiple: true
-      - uses: actions/cache@v4
+      - uses: *cache
         id: cargo-cache
         with:
           path: |
@@ -591,7 +608,7 @@ jobs:
       - name: Check stock evidence negative controls
         if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s conformance -p test_stock.py
-      - uses: actions/upload-artifact@v4
+      - uses: *upload
         if: ${{ !cancelled() }}
         with:
           name: stellar-stock-observations
@@ -613,15 +630,17 @@ jobs:
           find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
 
   test:
-    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    runs-on: *runner
     steps:
-      - uses: actions/checkout@v4
+      - *checkout
+      - run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
       - id: rustc
         shell: bash
         run: |
           key=$(rustc -V | sha256sum | cut -c1-12)
           echo "key=$key" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: *cache
         id: cargo-cache
         with:
           path: |
@@ -631,7 +650,7 @@ jobs:
             target/debug/deps
             target/debug/build
             target/debug/.fingerprint
-          key: cargo-test-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-test-${{ runner.environment }}-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
