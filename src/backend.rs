@@ -441,7 +441,7 @@ impl Lower<'_> {
             }
             _ => {}
         }
-        if e.op == "@tuple"
+        if e.op == "tuple:"
             || (matches!(info.kind, Kind::Construct)
                 && matches!(
                     self.contract.schemas.get(info.ty.as_str()),

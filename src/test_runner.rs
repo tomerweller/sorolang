@@ -19,12 +19,12 @@ macro_rules! helpers {
 }
 helpers! {
     address("2", "\"…\""), hex("\"ff\""), xdr("\"…\""), to_xdr("value"),
-    vec("…"), tuple("…"), map("'key', value, …"), get("items, i"), len("items"),
+    get("items, i"), len("items"),
     event("contract, topics, data"), auth("principal, contract, method, args", "principal, contract, method, args, children"),
     same_value("left, right"),
     unordered("items"), fails("call(…)"), error("n"), try_call("'method', …"),
     collect("n, i, expression"), sample_i128("seed, index"),
-    mock_auth(""), no_auth(""), auth_entries("entry_bytes, …"), auths(""), events(""),
+    auth_entries("entry_bytes, …"),
     debug(""), logs(""), diagnostic("\"text\""),
     store("kind, key, value"), erase("kind, key"), has("kind, key"), read("kind, key"),
     entry_bytes("key"), ledger("sequence, timestamp"), ttl_limits("persistent, temporary, maximum"),
@@ -799,7 +799,10 @@ impl<'a> Test<'a> {
             if !ty.is_empty() {
                 let ty = crate::ir::Type::from(ty);
                 if !ty.valid(self.schema) || !matches_type(self.schema, &v, &ty) {
-                    return Err(format!("expected {ty}, found {v:?}"));
+                    return Err(format!(
+                        "expected {}, found {v:?}",
+                        crate::ir::source_name(&ty)
+                    ));
                 }
             }
             if reserved_var(name)

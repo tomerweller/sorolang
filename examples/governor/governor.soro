@@ -240,15 +240,15 @@ contract Governor {
     local struct Walk { current: Frame, parents: [Frame] }
     view fn descend(w: Walk, i: u32) -> Walk {
         let child = get(w.current.node.auths,i)
-        return Walk(current: Frame(node: child,children: values()),parents: push(w.parents,w.current))
+        return Walk(current: Frame(node: child,children: interop::values()),parents: push(w.parents,w.current))
     }
     view fn ascend(w: Walk) -> Walk {
         let n = len(w.parents)-1
         let parent = get(w.parents,n)
         let c = w.current.node
         let ctx = Context(contract: c.contract_id,fn_name: c.function,args: c.args)
-        let entry = values('Contract',Invocation(context: ctx,sub_invocations: w.current.children))
-        let frame = Frame(children: push(parent.children,get(values(entry),0)), ..parent)
+        let entry = interop::values('Contract',Invocation(context: ctx,sub_invocations: w.current.children))
+        let frame = Frame(children: push(parent.children,get(interop::values(entry),0)), ..parent)
         return Walk(current: frame,parents: remove(w.parents,n))
     }
     view fn walking(w: Walk, i: u32) -> bool {
@@ -259,11 +259,11 @@ contract Governor {
         return if n < len(w.current.node.auths) { descend(w,n) } else { ascend(w) }
     }
     fn dispatch(c: Calldata) {
-        let start = Walk(current: Frame(node: c,children: values()),parents: [] as [Frame])
-        let w = repeat_while(len(to_xdr(c.auths))/40,start,walking,walk)
+        let start = Walk(current: Frame(node: c,children: interop::values()),parents: [] as [Frame])
+        let w = repeat_while(len(interop::to_xdr(c.auths))/40,start,walking,walk)
         check len(w.parents) == 0 && len(w.current.children) == len(c.auths) else InvalidProposalActionError
-        authorize_calls(w.current.children)
-        _ = invoke(c.contract_id,c.function,c.args)
+        interop::authorize_calls(w.current.children)
+        _ = interop::invoke(c.contract_id,c.function,c.args)
     }
     fn set_rules(s: GovernorSettings) { write rules = s }
     fn set_council(a: Address) { write guardian = a }

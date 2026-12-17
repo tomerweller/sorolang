@@ -424,7 +424,7 @@ pub fn parse_suite(
 const MAX_TYPE_DEPTH: u8 = 8;
 
 // The parser bounds recursion, but inferred types can also grow across
-// statements. In particular, tuple(x, x) doubles the expanded type of x.
+// statements. In particular, (x, x) doubles the expanded type of x.
 pub fn check_type_limits(ty: &str, at: usize) -> Result<()> {
     if ty.len() > 4096 {
         return Err((at, "expanded type exceeds 4096 bytes".into()));
@@ -543,12 +543,6 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         Ok(s.into())
     }
-    fn map_type(&mut self, depth: u8) -> Result<String> {
-        let key = self.item_type(depth)?;
-        self.need(",")?;
-        let value = self.item_type(depth)?;
-        Ok(format!("Map<{key},{value}>"))
-    }
     fn item_type(&mut self, depth: u8) -> Result<String> {
         if depth >= MAX_TYPE_DEPTH {
             return Err((self.at(), "collection type nested too deeply".into()));
@@ -575,37 +569,25 @@ impl<'a> Parser<'a> {
             }
             format!("Tuple<{}>", fields.join(","))
         } else {
-            self.named_type(depth)?
+            let at = self.at();
+            let name = self.udt_name()?;
+            match name.as_str() {
+                "Any" => "Val".into(),
+                "Val" => return Err((at, "use `Any` for a dynamic value".into())),
+                "Map" | "Vec" | "Option" | "Tuple" => {
+                    return Err((
+                        at,
+                        "use `[K: V]`, `[T]`, `T?` or `(A, B)` for collection types".into(),
+                    ));
+                }
+                _ => name,
+            }
         };
         Ok(if self.eat("?") {
             format!("Option<{ty}>")
         } else {
             ty
         })
-    }
-    fn named_type(&mut self, depth: u8) -> Result<String> {
-        let n = self.udt_name()?;
-        if n == "Any" {
-            return Ok("Val".into());
-        }
-        if !matches!(n.as_str(), "Map" | "Vec" | "Option" | "Tuple") {
-            return Ok(n);
-        }
-        self.need("<")?;
-        let ty = if n == "Map" {
-            self.map_type(depth + 1)?
-        } else {
-            let mut parts = vec![self.item_type(depth + 1)?];
-            while n == "Tuple" && self.eat(",") && self.token() != ">" {
-                if parts.len() == MAX_TUPLE_FIELDS {
-                    return Err((self.at(), "at most 12 tuple fields".into()));
-                }
-                parts.push(self.item_type(depth + 1)?);
-            }
-            format!("{n}<{}>", parts.join(","))
-        };
-        self.need(">")?;
-        Ok(ty)
     }
     fn type_name(&mut self) -> Result<String> {
         let at = self.at();
@@ -723,6 +705,7 @@ impl<'a> Parser<'a> {
                 info: None,
             };
             if expr.op == "do"
+                && !matches!(expr.args[0].op.as_str(), "mock auth" | "deny auth")
                 && !expr.args[0].op.starts_with('@')
                 && !expr.args[0].op.starts_with("call:")
             {
@@ -807,7 +790,7 @@ impl<'a> Parser<'a> {
                 annotation: None,
                 op: "do".into(),
                 name: String::new(),
-                args: vec![Expr::node(at, "@host::upgrade", vec![self.expr(0)?])],
+                args: vec![Expr::node(at, "upgrade:", vec![self.expr(0)?])],
                 at,
             });
         }
@@ -884,7 +867,7 @@ impl<'a> Parser<'a> {
                     self.eat(",");
                 } else {
                     args.push(Expr {
-                        op: "@empty_map$Map<Symbol,Val>".into(),
+                        op: "empty-map:$Map<Symbol,Val>".into(),
                         args: vec![],
                         at,
                         info: None,

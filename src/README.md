@@ -81,6 +81,6 @@ default build alone does not establish protocol 28 compatibility.
 Internal replay can also target older contract protocols. Before protocol
 23, `bytes(String)` and `utf8(Bytes)` copy the original octets through
 reusable guest memory, without validating UTF-8. Before protocol 22,
-`host::deploy` uses `create_contract` only for `empty_vec::<Val>()`.
+`deploy` uses `create_contract` only for `[] as [Any]`.
 Dynamic or nonempty constructor arguments still require protocol 22.
 These replay targets do not change the protocols accepted by the CLI.

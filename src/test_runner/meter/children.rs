@@ -586,7 +586,7 @@ fn higher(a: &[i64; 16], b: &[i64; 16]) -> bool {
 fn graph_shadow_failure_is_not_a_contract_failure() {
     let root = Path::new(".");
     let (contract, _) =
-        syntax::parse_suite("contract Graph { pub fn ping() -> u32 { return 1 } }", root).unwrap();
+        syntax::parse_suite("contract Graph { entry ping() -> u32 { return 1 } }", root).unwrap();
     let p = compile_contract(contract, 30).unwrap();
     let bindings = BTreeMap::new();
     for mode in [CallMode::Normal, CallMode::Try, CallMode::ExpectFail] {

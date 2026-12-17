@@ -43,7 +43,7 @@ contract FeeForwarder {
         let remaining = max_fee_amount - fee_amount
         if remaining > 0i128 { pay(fee_token, user, remaining) }
         emit FeeCollected(user, relayer, fee_token, fee_amount)
-        let result = invoke(target_contract, target_fn, target_args)
+        let result = interop::invoke(target_contract, target_fn, target_args)
         emit ForwardExecuted(user, target_contract, target_fn, target_args)
         return result
     }

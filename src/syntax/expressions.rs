@@ -121,23 +121,17 @@ impl Parser<'_> {
                 self.need(":")?;
                 self.need(":")?;
                 let name = self.ident()?;
+                if ns == "env" && crate::test_runner::test_helper(&name).is_none() {
+                    return Err((at, format!("unknown test helper `env::{name}`")));
+                }
+                if ns == "host" && name != "deploy" {
+                    return Err((
+                        at,
+                        "expected `host::deploy`; use `upgrade hash` for upgrades".into(),
+                    ));
+                }
                 Expr {
-                    op: if ns == "interop" {
-                        if !matches!(
-                            name.as_str(),
-                            "invoke"
-                                | "authorize_calls"
-                                | "from_xdr"
-                                | "to_xdr"
-                                | "values"
-                                | "void_val"
-                        ) {
-                            return Err((at, "unknown interop operation".into()));
-                        }
-                        format!("@{name}")
-                    } else {
-                        format!("@{ns}::{name}")
-                    },
+                    op: format!("@{ns}::{name}"),
                     args: self.call_args(ns == "env" && name == "error")?,
                     at,
                     info: None,
@@ -233,15 +227,7 @@ impl Parser<'_> {
                             break;
                         }
                     }
-                    Expr::node(
-                        at,
-                        if self.testing {
-                            "@env::tuple"
-                        } else {
-                            "@tuple"
-                        },
-                        items,
-                    )
+                    Expr::node(at, "tuple:", items)
                 } else {
                     self.need(")")?;
                     e

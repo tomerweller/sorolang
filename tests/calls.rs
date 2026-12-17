@@ -3,8 +3,8 @@ use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val};
 #[test]
 fn square_root_covers_small_and_object_boundaries() {
     use soroban_sdk::{Env as Sdk, IntoVal, Symbol as Sym};
-    let wasm = soro::compile("contract Roots { pub fn root(n: i128) -> i128 { return sqrt(n) } }")
-        .unwrap();
+    let wasm =
+        soro::compile("contract Roots { entry root(n: i128) -> i128 { return sqrt(n) } }").unwrap();
     let e = Sdk::default();
     let id = e.register(wasm.as_slice(), ());
     let name = Sym::new(&e, "root");
@@ -66,7 +66,7 @@ fn arithmetic_matches_rust_checked_i128() {
         ("/", i128::checked_div),
     ] {
         let src =
-            format!("contract C {{ pub fn calc(a: i128, b: i128) -> i128 {{ return a {op} b }} }}");
+            format!("contract C {{ entry calc(a: i128, b: i128) -> i128 {{ return a {op} b }} }}");
         let id = h.register_test_contract_wasm(&soro::compile(&src).unwrap());
         for (a, b) in [
             (8, 2),
@@ -104,7 +104,7 @@ fn recoverable_call_outcomes() {
         &soro::compile(
             "contract Caller {
         interface Child { fn run() }
-        pub fn test(target: Address) -> u32 {
+        entry test(target: Address) -> u32 {
             return match try call Child(target).run() {
                 Ok => 0, ContractError => 1, InvokeError => 2, DecodeError => 3
             }
@@ -114,10 +114,10 @@ fn recoverable_call_outcomes() {
         .unwrap(),
     );
     for (code, body) in [
-        "pub fn run() { write value = 1 }",
-        "errors { Bad = 7 } pub fn run() { write value = 1; check false else Bad }",
-        "pub fn run() { write value = 1; let x = 1 / 0 }",
-        "pub fn run() -> u32 { write value = 1; return 123 }",
+        "entry run() { write value = 1 }",
+        "errors { Bad = 7 } entry run() { write value = 1; check false else Bad }",
+        "entry run() { write value = 1; let x = 1 / 0 }",
+        "entry run() -> u32 { write value = 1; return 123 }",
     ]
     .iter()
     .enumerate()
@@ -126,7 +126,7 @@ fn recoverable_call_outcomes() {
             &soro::compile(&format!(
                 "contract Child {{
                     instance value: u32 key 'VALUE'
-                    pub view fn read() -> u32 {{ return read_or(value, 0) }}
+                    view read() -> u32 {{ return read_or(value, 0) }}
                     {body}
                 }}"
             ))

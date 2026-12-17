@@ -281,7 +281,7 @@ output lists active assumptions and unmodeled claims explicitly:
   `external_calls() == 0`, `auth_count()` and single-topic assertions have
   no general host observer. Check per-claim observation counts.
   For upgrades, Certora verifies `authorized(old(owner))` and `soro audit` checks
-  that authorization precedes `host::upgrade`.
+  that authorization precedes `upgrade hash`.
 - **Struct-keyed maps:** `map_put` omits object digests in Certora 8.22.0, so
   struct-keyed allowance storage claims remain host-checked.
 - **Rollback:** traps abort Certora TAC execution; the host runner compares

@@ -95,16 +95,16 @@
         emit KeyRemoved(public_key, registry, 101, claim_topic)
     }
     // Strip the four-byte XDR discriminant to obtain a big-endian integer.
-    view fn word(n: u32) -> Bytes { return slice(to_xdr(n), 4, 8) }
+    view fn word(n: u32) -> Bytes { return slice(interop::to_xdr(n), 4, 8) }
     entry is_claim_valid(identity: Address, claim_topic: u32, scheme: u32, sig_data: Bytes, claim_data: Bytes) {
         check scheme == 101 && len(sig_data) == 96 else SigDataMismatch
         let key = slice(sig_data, 0, 32)
         check has_key(SigningKey(public_key: key, scheme: 101), claim_topic) else NotAllowed
         check len(claim_data) >= 16 else InvalidClaimDataExpiration
-        check slice(to_xdr(ledger_timestamp), 4, 12) < slice(claim_data, 8, 16) else NotAllowed
+        check slice(interop::to_xdr(ledger_timestamp), 4, 12) < slice(claim_data, 8, 16) else NotAllowed
         // The revocation identifier is nonce-independent. Signatures use a
         // separate domain and bind the nonce, network and issuer address.
-        let prefix = concat(concat(bytes(network_id), to_xdr(self)), concat(to_xdr(identity), word(claim_topic)))
+        let prefix = concat(concat(bytes(network_id), interop::to_xdr(self)), concat(interop::to_xdr(identity), word(claim_topic)))
         let id = keccak256(concat(bytes(hex("02")), concat(prefix, claim_data)))
         if present(revoked[id]) { extend revoked[id](threshold: 501120, to: 518400) }
         check !(read_or(revoked[id], false)) else NotAllowed

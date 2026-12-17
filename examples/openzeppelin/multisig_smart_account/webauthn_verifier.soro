@@ -21,7 +21,7 @@ contract WebauthnVerifier {
     /// * `true` if the signature is valid
     /// * `false` otherwise
     view verify(signature_payload: Bytes, key_data: Bytes, sig_data: Bytes) -> bool {
-        let raw = from_xdr(sig_data)
+        let raw = interop::from_xdr(sig_data)
         check is_map(raw) && len(raw as [Symbol: Any]) == 3 else "WebAuthnSigData with correct format"
         let sig = raw as WebAuthnSigData
         let signature = sig.signature

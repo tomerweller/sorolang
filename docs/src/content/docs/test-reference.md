@@ -20,7 +20,7 @@ Each block gets a fresh host with an empty authorization list. Calls within a bl
 
 ## Values and assertions
 
-Use `assert submit(101) fails TooHigh` to require an exact contract error. A qualified name such as `Limits.TooHigh` or a numeric code works too. `try submit(101)` returns the value or error for further inspection.
+Use `assert submit(101) fails TooHigh` to require an exact contract error. A qualified name such as `Limits.TooHigh` or a numeric code works too. `try submit(101)` returns the value or error for further inspection. `fails` checks direct calls against declared public methods. To test a method outside that interface, use `fails(invoke_at(self, 'method', 101))`.
 
 Call test helpers directly. If the contract exports a method with the same name, the contract wins: `len()` calls the contract and `env::len(values)` counts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `error(Paused)` or by code with `error(1)`.
 
@@ -30,8 +30,8 @@ Call test helpers directly. If the contract exports a method with the same name,
 | `self`, `unit`, `true`, `false` | Current contract, void and Boolean values |
 | `5`, `0x5u32`, `5u64`, `-5i32`, `5i64`, `5i128`, `5u128`, `5u256`, `-5i256` | Integer literals; use the exact argument type |
 | `'topic'`, `"text"`, `helper:hex` | Symbol, string and raw bytes |
-| `helper:xdr`, `helper:to_xdr` | Decode a hex-encoded Soroban value or serialize a value to bytes |
-| `helper:vec`, `helper:tuple`, `helper:map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
+| `helper:xdr`, `helper:to_xdr` | Decode a hex-encoded Soroban value or serialize a test value to bytes. In contract code use `interop::from_xdr` and `interop::to_xdr`. |
+| `[a, b]`, `(a, b)`, `['key': value]` | Vector, tuple and map literals. Test map keys must be unique. |
 | `helper:same_value` | Compare exact host representations, including integer tags. `same_value(1, 1u64)` is false. |
 | `helper:get`, `helper:len`, `helper:unordered` | Index, count or sort a vector for order-insensitive comparison |
 | `helper:fails`, `helper:error` | Require a failure and inspect the error, or construct an expected contract error |
@@ -85,11 +85,11 @@ Use `mock auth` to record requests or `deny auth` to require credentials with an
 
 | Helper | Behavior |
 | --- | --- |
-| `helper:mock_auth` | Record requested authorizations without requiring credentials |
-| `helper:no_auth` | Enforce an empty authorization list |
+| `mock auth` | Record requested authorizations without requiring credentials |
+| `deny auth` | Enforce an empty authorization list |
 | `helper:auth_entries` | Install encoded Soroban authorization entries for enforcement |
-| `helper:auths` | Inspect authenticated address and invocation-tree pairs |
-| `helper:events` | Read successful contract events as emitter, topic vector and data |
+| `auths` | Inspect authenticated address and invocation-tree pairs |
+| `events` | Read successful contract events as emitter, topic vector and data |
 | `helper:event` | Construct one expected event from its emitter, topic vector and data |
 | `helper:auth` | Construct one expected principal and invocation pair. An optional final vector holds ordered child invocation trees; it defaults to an empty vector. |
 | `helper:debug` | Enable diagnostics before the call |

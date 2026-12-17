@@ -502,7 +502,7 @@ fixture imt {
         write root = tree(get_commitments())
     }
     view word(value: u32) -> Bytes32 {
-        return concat(slice(bytes(zero()), 0, 28), slice(to_xdr(value), 4, 8)) as Bytes32
+        return concat(slice(bytes(zero()), 0, 28), slice(interop::to_xdr(value), 4, 8)) as Bytes32
     }
     view roundtrip(value: Bytes32) -> Bytes32 {
         return to_be(from_be(bytes(value))) as Bytes32
@@ -547,10 +547,10 @@ fixture imt {
         return if index < get_commitment_count() { some(branch(index).hashes) } else { none as [Bytes32]? }
     }
     view snapshot() -> Bytes {
-        return to_xdr(Saved(values: get_commitments(), height: get_merkle_depth(), digest: get_merkle_root()))
+        return interop::to_xdr(Saved(values: get_commitments(), height: get_merkle_depth(), digest: get_merkle_root()))
     }
     entry restore(data: Bytes) {
-        let saved = from_xdr(data) as Saved
+        let saved = interop::from_xdr(data) as Saved
         write depth = saved.height
         write leaves = saved.values
         write root = saved.digest
@@ -569,7 +569,7 @@ fixture zk {
     view pack_key(vk: VerificationKey) -> Bytes {
         let first = concat(bytes(vk.alpha), bytes(vk.beta))
         let rest = concat(bytes(vk.gamma), bytes(vk.delta))
-        let size = slice(to_xdr(len(vk.ic)), 4, 8)
+        let size = slice(interop::to_xdr(len(vk.ic)), 4, 8)
         return fold(vk.ic, concat(concat(first, rest), size), append_point)
     }
     view pack_proof(pi: Proof) -> Bytes {
@@ -577,6 +577,6 @@ fixture zk {
     }
     view fn append_signal(data: Bytes, value: u256, i: u32) -> Bytes { return concat(data, to_be(value)) }
     view pack_signals(values: [u256]) -> Bytes {
-        return fold(values, slice(to_xdr(len(values)), 4, 8), append_signal)
+        return fold(values, slice(interop::to_xdr(len(values)), 4, 8), append_signal)
     }
 }

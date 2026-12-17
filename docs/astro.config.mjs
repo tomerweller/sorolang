@@ -7,7 +7,7 @@ import { builtins, includeSoro, testHelpers } from './scripts/sources.mjs';
 // Insert before the general call rule. Function declarations retain their own scope.
 soro.patterns.unshift({
   name: 'support.function.soro',
-  match: `\\b(${[...new Set([...builtins, ...testHelpers])].join('|')})\\b(?=\\s*(?:\\(|::<))`,
+  match: `\\b(${[...new Set([...builtins, ...testHelpers])].join('|')})\\b(?=\\s*\\()`,
 });
 
 export default defineConfig({

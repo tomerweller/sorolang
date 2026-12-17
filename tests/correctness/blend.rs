@@ -61,8 +61,8 @@ fn callable_types_require_transitive_definitions() {
     let wasm = soro::compile(
         "contract C {
             struct Item { amount: i128 }
-            union Page { Empty, Entries(Vec<Item>) }
-            pub fn echo(page: Page) -> Page { return page }
+            union Page { Empty, Entries([Item]) }
+            entry echo(page: Page) -> Page { return page }
         }",
     )
     .unwrap();

@@ -88,7 +88,7 @@
             else { validate(expiration_ledger) }
         call Token(fee_token).transfer_from(self, user, self, fee_amount)
         emit FeeCollected(user, self, fee_token, fee_amount)
-        let result = invoke(target_contract, target_fn, target_args)
+        let result = interop::invoke(target_contract, target_fn, target_args)
         emit ForwardExecuted(user, target_contract, target_fn, target_args)
         return result
     }

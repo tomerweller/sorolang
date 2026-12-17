@@ -61,7 +61,7 @@ contract LiquidityPoolRouter {
         check i == 0 || prev != token else DuplicatesNotAllowed
         return token
     }
-    view fn append_token(s: Bytes, token: Address, i: u32) -> Bytes { return concat(s,to_xdr(token)) }
+    view fn append_token(s: Bytes, token: Address, i: u32) -> Bytes { return concat(s,interop::to_xdr(token)) }
     view fn key_for(tokens: [Address]) -> Bytes32 {
         _ = fold(tokens,self,ordered)
         return sha256(fold(tokens,empty_bytes(),append_token))
@@ -115,8 +115,8 @@ contract LiquidityPoolRouter {
         write counter = n+1u128
         return n
     }
-    view fn frame(b: Bytes) -> Bytes { return concat(concat(to_xdr('0x00'),b),to_xdr('0x00')) }
-    view fn merge(a: Bytes32, b: Bytes32) -> Bytes32 { return sha256(concat(to_xdr(a),to_xdr(b))) }
+    view fn frame(b: Bytes) -> Bytes { return concat(concat(interop::to_xdr('0x00'),b),interop::to_xdr('0x00')) }
+    view fn merge(a: Bytes32, b: Bytes32) -> Bytes32 { return sha256(concat(interop::to_xdr(a),interop::to_xdr(b))) }
     fn deploy_pool(user: Address, tokens: [Address], fee: u32, stable: bool, index: Bytes32) -> Address {
         let key = key_for(tokens)
         let rows = registered(key)
@@ -125,7 +125,7 @@ contract LiquidityPoolRouter {
         let price = if stable { get_stable_pool_payment_amount() } else { get_standard_pool_payment_amount() }
         if price > 0u128 { call Token(get_init_pool_payment_token()).transfer(user,get_init_pool_payment_address(),as_i128(price)) }
         let id = merge(key,index)
-        let salt = if stable { id } else { merge(id,sha256(frame(to_xdr(nonce())))) }
+        let salt = if stable { id } else { merge(id,sha256(frame(interop::to_xdr(nonce())))) }
         let code = if stable { require stable_code else StableswapHashMissing } else { require standard_code else ValueNotInitialized }
         let pool = deploy(code,salt,[] as [Any])
         let a = require owner else RoleNotFound
@@ -137,10 +137,10 @@ contract LiquidityPoolRouter {
             let n = as_u128(wide(len(tokens)))
             let amp = repeat(len(tokens)-1,(750u128,n),power)
             call Stable(pool).initialize_all(a,privileged,self,lp,tokens,get(amp,0),fee,config,get_plane())
-            emit(topics: ['add_pool',tokens],data: (pool,'stable',index,values(fee,get(amp,0))))
+            emit(topics: ['add_pool',tokens],data: (pool,'stable',index,interop::values(fee,get(amp,0))))
         } else {
             call Standard(pool).initialize_all(a,privileged,self,lp,tokens,fee,config,get_plane())
-            emit(topics: ['add_pool',tokens],data: (pool,'constant',index,values(fee)))
+            emit(topics: ['add_pool',tokens],data: (pool,'constant',index,interop::values(fee)))
         }
         if len(keys(pools)) == 0 {
             let pos = get_tokens_sets_count()
@@ -158,7 +158,7 @@ contract LiquidityPoolRouter {
         _ = fold(tokens,0,validate)
         let pools = get_pools(tokens)
         check fee_fraction == 10 || fee_fraction == 30 || fee_fraction == 100 else BadFee
-        let id = sha256(concat(to_xdr('standard'),frame(to_xdr(fee_fraction))))
+        let id = sha256(concat(interop::to_xdr('standard'),frame(interop::to_xdr(fee_fraction))))
         let pool = if contains(keys(pools),id) { lookup(pools,id,self) } else { deploy_pool(user,tokens,fee_fraction,false,id) }
         return (id,pool)
     }
@@ -168,7 +168,7 @@ contract LiquidityPoolRouter {
         _ = key_for(tokens)
         check fee_fraction <= 100 else BadFee
         _ = nonce()
-        let id = sha256(concat(to_xdr('stable'),frame(to_xdr(nonce()))))
+        let id = sha256(concat(interop::to_xdr('stable'),frame(interop::to_xdr(nonce()))))
         return (id,deploy_pool(user,tokens,fee_fraction,true,id))
     }
 }

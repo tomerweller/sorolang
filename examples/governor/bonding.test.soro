@@ -33,12 +33,12 @@ fixture emissions {
     }
     view result(a: Address) -> (i128,i128) {
         let u = require users[a] else trap
-        return tuple(u.index,u.accrued)
+        return (u.index,u.accrued)
     }
     view data() -> (i128,u64,u64,u64) {
         let d = require emission else trap
         let c = require config else trap
-        return tuple(d.index,d.last_time,c.eps,c.expiration)
+        return (d.index,d.last_time,c.eps,c.expiration)
     }
 }
 test "emissions::new, existing and zero balances and already updated data" with emissions {

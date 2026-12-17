@@ -60,7 +60,10 @@ macro_rules! calc {
 impl Test<'_> {
     pub(super) fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
         use ScVal::*;
-        let op = self.schema.constants.get(&e.op).unwrap_or(&e.op).as_str();
+        let op = match e.op.as_str() {
+            "events" | "auths" => e.op.as_str(),
+            _ => self.schema.constants.get(&e.op).unwrap_or(&e.op).as_str(),
+        };
         if op == helper::error
             && let [name] = e.args.as_slice()
         {
@@ -96,7 +99,10 @@ impl Test<'_> {
                 for (i, ((field, ty), arg)) in event.fields.iter().zip(&e.args).enumerate() {
                     let value = self.eval(arg, false)?;
                     if !matches_type(self.schema, &value, &ty.as_str().into()) {
-                        return Err(format!("expected {ty} for {name}.{field}"));
+                        return Err(format!(
+                            "expected {} for {name}.{field}",
+                            crate::ir::source_name(ty)
+                        ));
                     }
                     if i < event.topics {
                         topics.push(value)
@@ -208,14 +214,13 @@ impl Test<'_> {
                 | helper::has
                 | helper::ttl => true,
                 _ if target.starts_with("call:") => true,
-                _ if let Some(name) = target.strip_prefix('@') => {
-                    !target.starts_with("@env::")
-                        && !self.schema.records.contains_key(name)
-                        && !matches!(
-                            self.schema.schemas.get(name),
-                            Some(syntax::Schema::Tuple(_))
-                        )
-                }
+                // A misspelled helper or method must not pass as a failed
+                // invocation just because the host reports a missing export.
+                _ if let Some(name) = target.strip_prefix('@') => self
+                    .schema
+                    .functions
+                    .iter()
+                    .any(|f| f.public && f.name == name),
                 _ => false,
             };
             if !catchable {
@@ -304,7 +309,10 @@ impl Test<'_> {
             op = helper::read;
             if let Some(value) = value {
                 if !matches_type(self.schema, &value, &slot.ty.as_str().into()) {
-                    return Err(format!("expected {} for {name}", slot.ty));
+                    return Err(format!(
+                        "expected {} for {name}",
+                        crate::ir::source_name(&slot.ty)
+                    ));
                 }
                 args.push(value);
                 op = helper::store;
@@ -341,7 +349,10 @@ impl Test<'_> {
             };
             if let Some(v) = response {
                 if !matches_type(self.schema, &v, &ty.into()) {
-                    return Err(format!("expected {ty} from {name}"));
+                    return Err(format!(
+                        "expected {} from {name}",
+                        crate::ir::source_name(ty)
+                    ));
                 }
                 args = vec![id, symbol(&f.name)?, vector(args)?, v];
                 op = helper::mock;
@@ -500,7 +511,7 @@ impl Test<'_> {
             ("false", []) => Ok(Bool(false)),
             ("unit", []) => Ok(Void),
             ("self", []) => Ok(address(&self.current)),
-            (helper::vec | helper::tuple, _) => vector(args),
+            ("vec:" | "tuple:", _) => vector(args),
             (helper::event, [Address(_), Vec(Some(_)), _]) => vector(args),
             (
                 helper::auth,
@@ -521,7 +532,7 @@ impl Test<'_> {
                     vector(vec![id.clone(), method.clone(), values.clone(), sub])?,
                 ])
             }
-            (helper::map, _) => {
+            ("test-map:", _) => {
                 let (pairs, []) = args.as_chunks::<2>() else {
                     return Err("map expects alternating keys and values".into());
                 };
@@ -559,7 +570,7 @@ impl Test<'_> {
                     .map_err(err)?,
             )),
             (helper::error, [U32(n)]) => Ok(Error(ScError::Contract(*n))),
-            (helper::events, []) => vector(self.events.clone()),
+            ("events", []) => vector(self.events.clone()),
             (helper::logs, []) => {
                 let topic = symbol("log")?;
                 let mut logs = std::vec::Vec::new();
@@ -586,7 +597,7 @@ impl Test<'_> {
                         .any(|event| event.to_string().contains(&needle)),
                 ))
             }
-            (helper::auths, []) => vector(
+            ("auths", []) => vector(
                 self.auth
                     .iter()
                     .map(|(a, i)| vector(vec![Address(a.clone()), auth_tree(i)?]))
@@ -642,11 +653,11 @@ impl Test<'_> {
                 .map_err(err)?;
                 Ok(Void)
             }
-            (helper::mock_auth, []) => {
+            ("mock auth", []) => {
                 h.switch_to_recording_auth(false).map_err(err)?;
                 Ok(Void)
             }
-            (helper::no_auth, []) => {
+            ("deny auth", []) => {
                 h.set_authorization_entries(vec![]).map_err(err)?;
                 Ok(Void)
             }
@@ -867,7 +878,10 @@ impl Test<'_> {
                     && let Some(ty) = result_type
                     && !matches_type(self.schema, &v, &ty.into())
                 {
-                    return Err(format!("expected {ty} from interface call"));
+                    return Err(format!(
+                        "expected {} from interface call",
+                        crate::ir::source_name(ty)
+                    ));
                 }
                 Ok(v)
             }

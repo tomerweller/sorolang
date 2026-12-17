@@ -27,7 +27,7 @@ contract Airdrop {
     entry claim(index: u32, receiver: Address, amount: i128, proof: [Bytes32]) {
         let expected = require root else RootNotSet
         check !is_claimed(index) else IndexAlreadyClaimed
-        let leaf = sha256(to_xdr(Receiver(index: index, address: receiver, amount: amount)))
+        let leaf = sha256(interop::to_xdr(Receiver(index: index, address: receiver, amount: amount)))
         check fold(proof, leaf, branch) == expected else InvalidProof
         write claimed[index] = true
         emit SetClaimed(index)

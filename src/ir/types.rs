@@ -1,6 +1,6 @@
 use super::*;
 
-// Keep the canonical spelling for diagnostics, symbols and ABI emission.
+// Keep the internal spelling for symbols, proof reports and ABI emission.
 // Type equality and collection operations use the checked structure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Type {
@@ -144,6 +144,27 @@ fn separator() -> impl FnMut(char) -> bool {
 pub fn tuple_fields(t: &str) -> Option<impl Iterator<Item = &str>> {
     let fields = t.strip_prefix("Tuple<")?.strip_suffix('>')?;
     Some(fields.split(separator()).filter(|field| !field.is_empty()))
+}
+
+// Render the source spelling only at user-facing boundaries.
+pub(crate) fn source_name(t: &str) -> String {
+    if let Some(item) = element(t) {
+        format!("[{}]", source_name(item))
+    } else if let Some((k, v)) = map_types(t) {
+        format!("[{}: {}]", source_name(k), source_name(v))
+    } else if let Some(item) = option_inner(t) {
+        format!("{}?", source_name(item))
+    } else if let Some(items) = tuple_fields(t) {
+        let fields = items.map(source_name).collect::<Vec<_>>();
+        match fields.as_slice() {
+            [one] => format!("({one},)"),
+            _ => format!("({})", fields.join(", ")),
+        }
+    } else if t == "Val" {
+        "Any".into()
+    } else {
+        t.into()
+    }
 }
 pub(crate) fn reserved(n: &str) -> bool {
     matches!(

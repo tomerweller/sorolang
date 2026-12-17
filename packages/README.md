@@ -22,7 +22,7 @@ In `main.soro`:
 ```soro
 contract Calculator {
     use "math/double"
-    pub view fn twice(n: u32) -> u32 { return double(n) }
+    view twice(n: u32) -> u32 { return double(n) }
 }
 ```
 

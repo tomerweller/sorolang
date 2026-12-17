@@ -70,7 +70,7 @@
     struct RuleWithoutExpiry { name: String, context_type: ContextRuleType, signer_ids: [u32], policy_ids: [u32] }
     struct NameOnly { name: String }
     interface Policy {
-        fn install(params: Val, rule: ContextRule, account: Address)
+        fn install(params: Any, rule: ContextRule, account: Address)
         fn uninstall(rule: ContextRule, account: Address)
         fn enforce(context: Context, signers: [Signer], rule: ContextRule, account: Address)
     }
@@ -107,7 +107,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `preimage` - The structured message that signers commit to.
-    view auth_digest(preimage: AuthDigestPreimage) -> Bytes32 { return sha256(to_xdr(preimage)) }
+    view auth_digest(preimage: AuthDigestPreimage) -> Bytes32 { return sha256(interop::to_xdr(preimage)) }
     fn lookup_signer(hash: Bytes32) -> u32 {
         let id = require signer_lookup[hash] else SignerNotFound
         extend signer_lookup[hash](threshold: 501120, to: 518400)
@@ -124,7 +124,7 @@
     ///
     /// * [`SmartAccountError::SignerNotFound`] - When the signer is not
     /// registered in the global registry.
-    entry get_signer_id(signer: Signer) -> u32 { return lookup_signer(sha256(to_xdr(signer))) }
+    entry get_signer_id(signer: Signer) -> u32 { return lookup_signer(sha256(interop::to_xdr(signer))) }
     /// Retrieves the global registry ID for a policy.
     ///
     /// # Arguments
@@ -197,13 +197,13 @@
         return id
     }
     fn register_signer(signer: Signer) -> u32 {
-        let hash = sha256(to_xdr(signer))
+        let hash = sha256(interop::to_xdr(signer))
         return if present(signer_lookup[hash]) { retain_signer(lookup_signer(hash)) } else { new_signer(signer, hash) }
     }
     fn collect_signer(ids: [u32], signer: Signer, i: u32) -> [u32] { return push(ids, register_signer(signer)) }
     fn delete_signer(id: u32, signer: Signer) {
         delete signer_data[id]
-        delete signer_lookup[sha256(to_xdr(signer))]
+        delete signer_lookup[sha256(interop::to_xdr(signer))]
         emit SignerDeregistered(id)
     }
     fn reduce_signer(id: u32, item: SignerEntry) { write signer_data[id] = SignerEntry(signer: item.signer, count: item.count - 1) }
@@ -565,7 +565,7 @@
     /// Defaults to requiring authorization from the smart account itself
     /// (`e.current_contract_address().require_auth()`) and then delegating to
     /// [`storage::add_policy`].
-    entry add_policy(context_rule_id: u32, policy: Address, install_param: Val) -> u32 {
+    entry add_policy(context_rule_id: u32, policy: Address, install_param: Any) -> u32 {
         auth self
         let data = entry(context_rule_id)
         let id = register_policy(policy)
@@ -725,7 +725,7 @@
     /// `e.invoke_contract()`.
     entry execute(target: Address, target_fn: Symbol, target_args: [Any]) {
         auth self
-        let result = invoke(target, target_fn, target_args)
+        let result = interop::invoke(target, target_fn, target_args)
     }
     entry upgrade(new_wasm_hash: Bytes32, operator: Address) {
         auth self

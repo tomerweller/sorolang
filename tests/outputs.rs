@@ -5,7 +5,7 @@ fn generated_files_never_truncate_the_source_through_an_alias() {
     let root = std::env::temp_dir().join(format!("soro-output-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let input = root.join("main.soro");
-    let source = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
+    let source = "contract Example { entry value(n: u32) -> u32 { return n } }";
     fs::write(&input, source).unwrap();
     for (args, ext) in [
         (&["build"][..], "wasm"),

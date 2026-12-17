@@ -15,7 +15,7 @@ fn published_storage_types_reach_xdr_without_changing_code() {
         pub enum Kind { Basic, Extended }
         enum Internal { Hidden }
         persistent states[Key]: Status
-        pub view fn ready() -> bool { return present(states[Key.Current]) }
+        view ready() -> bool { return present(states[Key.Current]) }
     }"#;
     let private = source
         .replace("pub union", "union")
@@ -78,33 +78,33 @@ fn published_storage_types_reach_xdr_without_changing_code() {
 fn vector_concat_preserves_order_aliases_and_element_boundaries() {
     let source = r#"
     contract Join {
-        pub view fn join(a: Vec<u32>, b: Vec<u32>) -> Vec<Vec<u32>> {
+        view join(a: [u32], b: [u32]) -> [[u32]] {
             let alias = a
-            return vec(concat(a,b),alias,concat(alias,a))
+            return [concat(a,b),alias,concat(alias,a)]
         }
-        pub view fn nested(a: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
-            return concat(a,vec(vec(3)))
+        view nested(a: [[u32]]) -> [[u32]] {
+            return concat(a,[[3]])
         }
-        pub view fn bytes_join(a: Bytes, b: Bytes) -> Bytes { return concat(a,b) }
+        view bytes_join(a: Bytes, b: Bytes) -> Bytes { return concat(a,b) }
     }
     test "append" {
-        let a = env::vec(1,2)
-        assert join(a,env::vec(3)) == env::vec(env::vec(1,2,3),a,env::vec(1,2,1,2))
-        assert join(env::vec(),a) == env::vec(a,env::vec(),env::vec())
-        assert nested(env::vec(a)) == env::vec(a,env::vec(3))
+        let a = [1,2]
+        assert join(a,[3]) == [[1,2,3],a,[1,2,1,2]]
+        assert join([],a) == [a,[],[]]
+        assert nested([a]) == [a,[3]]
         assert bytes_join(env::hex("01"),env::hex("02")) == env::hex("0102")
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
     for args in [
-        "vec(1),vec(1u64)",
-        "vec(1),bytes(\"a\")",
-        "bytes(\"a\"),vec(1)",
-        "vec(1),vec(vec(1))",
-        "vec(alias),vec(alias)",
+        "[1],[1u64]",
+        "[1],bytes(\"a\")",
+        "bytes(\"a\"),[1]",
+        "[1],[[1]]",
+        "[alias],[alias]",
         "alias,alias",
     ] {
         let source = format!(
-            "contract C {{ local struct P {{ n: u32 }} pub fn f() {{
+            "contract C {{ local struct P {{ n: u32 }} entry f() {{
                 let p = P(n: 1)
                 let alias = p
                 _ = concat({args})
@@ -118,26 +118,26 @@ fn vector_concat_preserves_order_aliases_and_element_boundaries() {
 fn diagnostic_scratch_survives_nested_calls_and_tail_logs() {
     let source = r#"
     contract Logs {
-        fn series(n: u32) -> Vec<u32> {
+        fn series(n: u32) -> [u32] {
             log("input {}", n)
-            return vec(n, n + 1, n + 2)
+            return [n, n + 1, n + 2]
         }
-        pub fn report(n: u32) {
+        entry report(n: u32) {
             log("values {}", series(n))
             log("input {}", n + 3)
         }
-        pub fn missing() { check false else "missing" }
+        entry missing() { check false else "missing" }
     }
     test "ordered payloads" {
         env::debug()
         assert env::init() == unit
         assert report(41) == unit
-        assert env::logs() == env::vec(
-            env::vec(self, env::vec("input {}", 41)),
-            env::vec(self, env::vec("values {}", env::vec(41, 42, 43))),
-            env::vec(self, env::vec("input {}", 44)))
+        assert env::logs() == [
+            [self, ["input {}", 41]],
+            [self, ["values {}", [41, 42, 43]]],
+            [self, ["input {}", 44]]]
         assert env::fails(missing()) == env::xdr("000000020000000100000006")
-        assert env::logs() == env::vec(env::vec(self, "missing"))
+        assert env::logs() == [[self, "missing"]]
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
 }
@@ -148,24 +148,24 @@ fn checked_projections_across_returns_and_effects() {
     contract Orders {
         struct Order { amount: i128, minimum: i128 }
         instance saved: i128
-        pub fn fill(order: Order, bid: Order) -> i128 {
+        entry fill(order: Order, bid: Order) -> i128 {
             if order.amount < bid.minimum { return 0i128 }
             if order.minimum > bid.amount { return 0i128 }
             write saved = bid.minimum
             return order.amount - bid.minimum
         }
-        pub fn last() -> i128 { return require saved else trap }
+        entry last() -> i128 { return require saved else trap }
     }
     test "guards and checked values" {
-        let ask = env::map('amount', 100i128, 'minimum', 3i128)
-        assert fill(ask, env::map('amount', 8i128, 'minimum', 99i128)) == 1i128
+        let ask = ['amount': 100i128, 'minimum': 3i128]
+        assert fill(ask, ['amount': 8i128, 'minimum': 99i128]) == 1i128
         assert last() == 99i128
-        assert fill(ask, env::map('amount', 8i128, 'minimum', 101i128)) == 0i128
-        assert fill(ask, env::map('amount', 2i128, 'minimum', 96i128)) == 0i128
-        assert env::fails(fill(ask, env::map('amount', 8, 'minimum', 97i128)))
+        assert fill(ask, ['amount': 8i128, 'minimum': 101i128]) == 0i128
+        assert fill(ask, ['amount': 2i128, 'minimum': 96i128]) == 0i128
+        assert env::fails(fill(ask, ['amount': 8, 'minimum': 97i128]))
             == env::xdr("000000020000000100000006")
         assert last() == 99i128
-        assert fill(ask, env::map('amount', 3i128, 'minimum', 100i128)) == 0i128
+        assert fill(ask, ['amount': 3i128, 'minimum': 100i128]) == 0i128
         assert last() == 100i128
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
@@ -175,8 +175,8 @@ fn checked_projections_across_returns_and_effects() {
 fn unpack_validates_records_and_preserves_cached_fields() {
     let source = r#"
     contract Records {
-        struct Order { amount: i128, note: Option<i128>, owner: Address }
-        pub fn inspect(first: Order, second: Order, check_second: bool) -> i128 {
+        struct Order { amount: i128, note: i128?, owner: Address }
+        entry inspect(first: Order, second: Order, check_second: bool) -> i128 {
             unpack(first)
             log("first {}", first.amount)
             if check_second {
@@ -189,7 +189,7 @@ fn unpack_validates_records_and_preserves_cached_fields() {
             }
             return first.amount + bonus
         }
-        pub fn check_head(orders: Vec<Order>) {
+        entry check_head(orders: [Order]) {
             unpack(get(orders, 0))
         }
     }
@@ -198,11 +198,11 @@ fn unpack_validates_records_and_preserves_cached_fields() {
         let b = env::address(2)
         let invalid = env::xdr("000000020000000100000006")
         let unexpected = env::xdr("000000020000000800000008")
-        let full = env::map('amount', 40i128, 'note', 5i128, 'owner', a)
-        let sparse = env::map('amount', 12i128, 'owner', b, 'extra', 9)
-        let missing_owner = env::map('amount', 12i128)
-        let bad_note = env::map('amount', 12i128, 'note', true, 'owner', a)
-        let bad_key = env::map(1, 2, 'amount', 12i128, 'owner', a)
+        let full = ['amount': 40i128, 'note': 5i128, 'owner': a]
+        let sparse = ['amount': 12i128, 'owner': b, 'extra': 9]
+        let missing_owner = ['amount': 12i128]
+        let bad_note = ['amount': 12i128, 'note': true, 'owner': a]
+        let bad_key = [1: 2, 'amount': 12i128, 'owner': a]
 
         assert inspect(full, bad_note, false) == 45i128
         assert inspect(sparse, full, false) == 12i128
@@ -211,15 +211,15 @@ fn unpack_validates_records_and_preserves_cached_fields() {
         assert env::fails(inspect(bad_note, full, false)) == invalid
         assert env::fails(inspect(bad_key, full, false)) == unexpected
         assert env::fails(inspect(full, bad_note, true)) == invalid
-        assert check_head(env::vec(sparse)) == unit
-        assert env::fails(check_head(env::vec(missing_owner))) == invalid
+        assert check_head([sparse]) == unit
+        assert env::fails(check_head([missing_owner])) == invalid
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
 
     for bad in [
-        "contract C { local struct L { x: u32 } fn f(v: L) { unpack(v) } pub fn go() { f(L(x: 1)) } }",
-        "contract C { struct T(u32) pub fn f(v: T) { unpack(v) } }",
-        "contract C { pub fn f(v: u32) { unpack(v) } }",
+        "contract C { local struct L { x: u32 } fn f(v: L) { unpack(v) } entry go() { f(L(x: 1)) } }",
+        "contract C { struct T(u32) entry f(v: T) { unpack(v) } }",
+        "contract C { entry f(v: u32) { unpack(v) } }",
     ] {
         assert!(
             soro::compile(bad)
@@ -235,8 +235,8 @@ fn required_read_uses_diagnostic_only_on_absence() {
     let source = r#"
     contract Scores {
         persistent score[Address]: u32
-        pub fn set(n: u32) { write score[self] = n }
-        pub view fn get_score(who: Address) -> u32 {
+        entry set(n: u32) { write score[self] = n }
+        view get_score(who: Address) -> u32 {
             return require score[who] else "missing score"
         }
     }
@@ -257,10 +257,10 @@ fn throws_exports_sdk_results_but_returns_raw_values_and_host_errors() {
         struct Row { value: u32 }
         struct Private { unused: bool }
         fn guard(n: u32) { check n < 10 else TooHigh }
-        pub fn accept(n: u32) throws LimitError abi tuple { guard(n) }
-        pub fn read(n: u32) -> u32 throws LimitError { guard(n); return n }
-        pub fn rows() -> Vec<Row> throws LimitError { return vec(Row(value: 1)) }
-        pub fn plain() {}
+        entry accept(n: u32) throws LimitError abi tuple { guard(n) }
+        entry read(n: u32) -> u32 throws LimitError { guard(n); return n }
+        entry rows() -> [Row] throws LimitError { return [Row(value: 1)] }
+        entry plain() {}
     }"#;
     let wasm = soro::compile(src).unwrap();
     let mut entries = vec![];
@@ -349,8 +349,8 @@ fn account_results_distinguish_host_errors_from_named_contract_errors() {
     let src = r#"contract Account {
         use "stellar/auth"
         errors { Denied = 17 }
-        pub fn __check_auth(signature_payload: Bytes32, signature: Bytes3309,
-            auth_contexts: Vec<Context>) -> Unit throws host::Error {
+        authorize(signature_payload: Bytes32, signature: Bytes3309,
+            auth_contexts: [Context]) -> Unit throws HostError {
             return unit
         }
     }"#;
@@ -381,14 +381,15 @@ fn account_results_distinguish_host_errors_from_named_contract_errors() {
         result(src).to_xdr(Limits::none()).unwrap(),
         [0, 0, 0, 2, 0, 0, 0, 3]
     );
-    let named = result(&src.replace("host::Error", "Error"));
-    let init = "contract C { errors { Denied = 17 } init() throws host::Error { check false else Denied } }";
+    let named = result(&src.replace("HostError", "Error"));
+    let init =
+        "contract C { errors { Denied = 17 } init() throws HostError { check false else Denied } }";
     assert_eq!(result(init), result(src));
-    assert_eq!(result(&init.replace("host::Error", "Error")), named);
-    assert!(soro::compile("contract C { init() -> u32 throws host::Error { return 0 } }").is_err());
+    assert_eq!(result(&init.replace("HostError", "Error")), named);
+    assert!(soro::compile("contract C { init() -> u32 throws HostError { return 0 } }").is_err());
     assert_eq!(*named.ok_type, ScSpecTypeDef::Void);
     assert!(matches!(*named.error_type, ScSpecTypeDef::Udt(t) if t.name.as_slice() == b"Error"));
-    assert!(soro::compile(&src.replace("host::Error", "host::Unknown")).is_err());
+    assert!(soro::compile(&src.replace("HostError", "host::Unknown")).is_err());
     assert!(
         soro::compile(
             &src.replace("-> Unit", "-> u32")
@@ -408,7 +409,7 @@ fn sdk_panics_are_exact_transitive_cases_outside_the_result_group() {
             check n != 0 else Missing
             check n != 1 else Token.Invalid
         }
-        pub fn accept(n: u32) throws Policy panics(Token.Missing, Token.Invalid) {
+        entry accept(n: u32) throws Policy panics(Token.Missing, Token.Invalid) {
             check n < 10 else Denied
             validate(n)
         }
@@ -438,28 +439,28 @@ fn sdk_panics_are_exact_transitive_cases_outside_the_result_group() {
 #[test]
 fn throws_rejects_invalid_groups_and_undeclared_transitive_errors() {
     for method in [
-        "pub fn f() throws Unknown {}",
-        "pub fn f() throws Error {}",
-        "pub fn f() throws Record {}",
+        "entry f() throws Unknown {}",
+        "entry f() throws Error {}",
+        "entry f() throws Record {}",
         "fn f() throws A {}",
         "init() throws A { helper() }",
-        "pub fn f() throws A { check false else Other }",
-        "pub fn f() throws A { helper() }",
+        "entry f() throws A { check false else Other }",
+        "entry f() throws A { helper() }",
     ] {
         let src = format!(
-            "contract C {{ errors A {{ Denied = 1 }} errors B {{ Other = 2 }} struct Record {{ value: u32 }} fn helper() {{ check false else Other }} {method} pub fn ok() {{}} }}"
+            "contract C {{ errors A {{ Denied = 1 }} errors B {{ Other = 2 }} struct Record {{ value: u32 }} fn helper() {{ check false else Other }} {method} entry ok() {{}} }}"
         );
         assert!(soro::compile(&src).is_err(), "{method}");
     }
     soro::compile(
-        "contract C { pub fn f() throws Error { check false else Denied } errors { Denied = 1 } }",
+        "contract C { entry f() throws Error { check false else Denied } errors { Denied = 1 } }",
     )
     .unwrap();
     let shared = "contract C {
         errors A { Denied = 301 }
         errors B { Denied = 301 }
         fn helper() { check false else B.Denied }
-        pub fn f() throws A { helper() }
+        entry f() throws A { helper() }
     }";
     soro::compile(shared).unwrap();
     assert!(
@@ -479,7 +480,7 @@ fn local_records_survive_nested_calls_and_memory_growth() {
             let next = Pair(x: s.current.y, y: s.current.x + 1)
             return State(current: next, ..s)
         }
-        pub view fn run(n: u32) -> u32 {
+        view run(n: u32) -> u32 {
             let p = Pair(x: 7, y: 8)
             let s = repeat(n, State(original: p, current: p), step)
             return s.current.x + s.original.x
@@ -495,13 +496,13 @@ fn local_records_survive_nested_calls_and_memory_growth() {
 #[test]
 fn local_records_never_become_host_values() {
     for member in [
-        "pub fn f(p: P) -> u32 { return p.n }",
-        "pub fn f() -> P { return P(n: 0) }",
-        "persistent saved: Option<P> pub fn f() {}",
-        "struct Outer { p: P } pub fn f() {}",
-        "pub fn f() { let x = vec(P(n: 1)) }",
-        "pub fn f() -> Bytes { return to_xdr(P(n: 1)) }",
-        "pub fn f() -> bool { return P(n: 1) == P(n: 1) }",
+        "entry f(p: P) -> u32 { return p.n }",
+        "entry f() -> P { return P(n: 0) }",
+        "persistent saved: P? entry f() {}",
+        "struct Outer { p: P } entry f() {}",
+        "entry f() { let x = [P(n: 1)] }",
+        "entry f() -> Bytes { return interop::to_xdr(P(n: 1)) }",
+        "entry f() -> bool { return P(n: 1) == P(n: 1) }",
     ] {
         let source = format!("contract C {{ local struct P {{ n: u32 }} {member} }}");
         assert!(soro::compile(&source).is_err(), "{member}");
@@ -520,11 +521,11 @@ fn error_enums_share_codes_and_cannot_shadow_wire_types() {
         "struct Access { n: u32 }",
     ] {
         let source =
-            format!("contract C {{ errors Access {{ Denied = 9 }} {member} pub fn f() {{}} }}");
+            format!("contract C {{ errors Access {{ Denied = 9 }} {member} entry f() {{}} }}");
         assert!(soro::compile(&source).is_err(), "{member}");
     }
     assert!(
-        soro::compile("contract C { enum State { A } errors State { Denied = 9 } pub fn f() {} }")
+        soro::compile("contract C { enum State { A } errors State { Denied = 9 } entry f() {} }")
             .is_err()
     );
 }
@@ -565,10 +566,10 @@ fn long_type_names_reach_constructors_and_xdr_without_widening_symbols() {
         struct RecordName { value: u32 }
         union UnionName { Item(RecordName) }
         enum EnumName: u32 { First = 1 }
-        pub fn make() -> UnionName { return UnionName.Item(RecordName(value: 7)) }
-        pub fn first() -> EnumName { return EnumName.First }
-        pub fn read(x: UnionName) -> u32 { return match x { Item(r) => r.value } }
-        pub fn count(xs: Vec<RecordName>) -> u32 { return len(xs) }
+        entry make() -> UnionName { return UnionName.Item(RecordName(value: 7)) }
+        entry first() -> EnumName { return EnumName.First }
+        entry read(x: UnionName) -> u32 { return match x { Item(r) => r.value } }
+        entry count(xs: [RecordName]) -> u32 { return len(xs) }
     }
     test "construct" { assert read(make()) == 7 }"#
         .replace("RecordName", &name)
@@ -597,8 +598,8 @@ fn long_type_names_reach_constructors_and_xdr_without_widening_symbols() {
     for invalid in [
         src.replace(&name, &"R".repeat(61)),
         src.replace("Item", &name),
-        src.replace("fn make", &format!("fn {name}")),
-        format!("contract C {{ pub fn f() -> Symbol {{ return '{name}' }} }}"),
+        src.replace("entry make", &format!("entry {name}")),
+        format!("contract C {{ entry f() -> Symbol {{ return '{name}' }} }}"),
     ] {
         assert!(soro::compile(&invalid).is_err());
     }
@@ -616,11 +617,11 @@ fn error_cases_accept_up_to_sixty_characters() {
         errors CombinedRouterError { RouterInitializeAlreadyInitialized = 504 }
         errors { LIMIT_CASE = 4 }
         instance reserve: u32
-        pub fn deposit() { check false else SoroswapPairError.DepositInsufficientFirstLiquidity }
-        pub fn withdraw() -> u32 { return require reserve else SoroswapPairError.WithdrawInsufficientLiquidityBurned }
-        pub fn mint() -> u32 { return fail SoroswapPairError.DepositInsufficientLiquidityMinted }
-        pub fn limit() { check false else LIMIT_CASE }
-        pub fn initialize() { check false else RouterInitializeAlreadyInitialized }
+        entry deposit() { check false else SoroswapPairError.DepositInsufficientFirstLiquidity }
+        entry withdraw() -> u32 { return require reserve else SoroswapPairError.WithdrawInsufficientLiquidityBurned }
+        entry mint() -> u32 { return fail SoroswapPairError.DepositInsufficientLiquidityMinted }
+        entry limit() { check false else LIMIT_CASE }
+        entry initialize() { check false else RouterInitializeAlreadyInitialized }
     }
     test "SDK error names" {
         assert env::fails(deposit()) == env::error(106)
@@ -645,7 +646,7 @@ fn error_cases_accept_up_to_sixty_characters() {
     }
     for invalid in [
         src.replace("SoroswapPairError", &long),
-        src.replace("fn deposit", &format!("fn {long}")),
+        src.replace("entry deposit", &format!("entry {long}")),
         src.replace("env::error(4)", &format!("env::error({long}.Case)")),
         src.replace("env::error(4)", &format!("env::error({long}())")),
         src.replace("instance reserve", &format!("instance {long}")),
@@ -667,10 +668,10 @@ fn qualified_errors_keep_distinct_host_codes_and_published_cases() {
             PoolNotFound = 404
         }
         instance pool: u32
-        pub fn route() { check false else LiquidityPoolRouterError.PoolNotFound }
-        pub fn get_pool() -> u32 { return require pool else PoolError.PoolNotFound }
-        pub fn missing() -> u32 { return fail PoolError.PoolNotFound }
-        pub fn exists() { check false else PoolAlreadyExists }
+        entry route() { check false else LiquidityPoolRouterError.PoolNotFound }
+        entry get_pool() -> u32 { return require pool else PoolError.PoolNotFound }
+        entry missing() -> u32 { return fail PoolError.PoolNotFound }
+        entry exists() { check false else PoolAlreadyExists }
     }
     test "distinct SDK failures" {
         assert env::fails(route()) == env::error(301)
@@ -777,7 +778,7 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
         fn internal() {}
         /// Publish a change.
         /// Résumé.
-        pub fn publish(
+        entry publish(
             /// Next count.
             n: u32
         ) {
@@ -787,7 +788,7 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
     }
     test "published map" {
         assert publish(7) == unit
-        assert env::events() == env::vec(env::vec(self, env::vec('change', 7), env::map('state', env::map('count', 7))))
+        assert events == [[self, ['change', 7], ['state': ['count': 7]]]]
         assert env::fails(publish(0)) == env::error(9)
     }"#;
     let wasm = soro::compile(source).unwrap();
@@ -850,9 +851,9 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
 fn only_map_events_omit_absent_fields() {
     let source = r#"
     contract State {
-        event Sparse('map') { previous: Option<u32>, next: u32 }
-        event Ordered('vec') vec { previous: Option<u32>, next: u32 }
-        pub fn publish() {
+        event Sparse('map') { previous: u32?, next: u32 }
+        event Ordered('vec') vec { previous: u32?, next: u32 }
+        entry publish() {
             emit Sparse(none, 1)
             emit Sparse(some(1), 2)
             emit Ordered(none, 1)
@@ -860,10 +861,10 @@ fn only_map_events_omit_absent_fields() {
     }
     test "wire formats" {
         assert publish() == unit
-        assert env::events() == env::vec(
-            env::vec(self, env::vec('map'), env::map('next', 1)),
-            env::vec(self, env::vec('map'), env::map('previous', 1, 'next', 2)),
-            env::vec(self, env::vec('vec'), env::vec(unit, 1)))
+        assert events == [
+            [self, ['map'], ['next': 1]],
+            [self, ['map'], ['previous': 1, 'next': 2]],
+            [self, ['vec'], [unit, 1]]]
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
 }
@@ -879,10 +880,10 @@ fn event_declarations_enforce_the_published_shape() {
         ("event A() { a: u32, a: u32 }", "emit A(1, 2)"),
         ("event A() {}", "emit Unknown()"),
     ] {
-        let source = format!("contract C {{ {declaration} pub fn f() {{ {call} }} }}");
+        let source = format!("contract C {{ {declaration} entry f() {{ {call} }} }}");
         assert!(soro::compile(&source).is_err(), "{source}");
     }
-    let source = format!("contract C {{ /// {}\npub fn f() {{}} }}", "é".repeat(513));
+    let source = format!("contract C {{ /// {}\nentry f() {{}} }}", "é".repeat(513));
     assert!(soro::compile(&source).unwrap_err().contains("1024 bytes"));
 }
 
@@ -923,10 +924,10 @@ fn packing_unsigned_words_preserves_all_bits_and_evaluation_order() {
             write n = v
             return v
         }
-        pub fn ordered() -> u128 {
+        entry ordered() -> u128 {
             return as_u128(wide(next())) * 18446744073709551616u128 + as_u128(wide(next()))
         }
-        pub fn pair(hi: u64, lo: u64) -> u128 {
+        entry pair(hi: u64, lo: u64) -> u128 {
             return as_u128(wide(hi)) * 18446744073709551616u128 + as_u128(wide(lo))
         }
     }
@@ -1037,9 +1038,9 @@ fn emits_local_if_joins_and_bulk_vector_keys() {
     let nested = r#"
     contract Nested {
         persistent scores[Address]: i128 key 'Score'
-        persistent sole[Address]: u32 key singleton
+        persistent sole[Address]: u32 layout singleton
 
-        pub fn pick(user: Address, a: i128, b: i128, flag: bool) -> i128 {
+        entry pick(user: Address, a: i128, b: i128, flag: bool) -> i128 {
             let best = if a > b { if flag { a } else { b } } else { b }
             write scores[user] = best
             write sole[user] = if best >= 0i128 { 1 } else { 0 }

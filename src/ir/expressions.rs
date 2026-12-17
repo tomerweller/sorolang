@@ -146,18 +146,18 @@ impl Checker<'_> {
                 }
                 (builtin(), t.optional())
             }
-            _ if op.starts_with("@none$") && a.is_empty() => {
+            _ if op.starts_with("none:$") && a.is_empty() => {
                 let t = Type::from(generic.unwrap());
                 if !t.option_element(self.c) {
                     return Err((at, "unsupported option element".into()));
                 }
                 (builtin(), t.optional())
             }
-            "@to_xdr" if a.len() == 1 => {
+            "@interop::to_xdr" if a.len() == 1 => {
                 self.value(&mut a[0])?;
                 (builtin(), "Bytes".into())
             }
-            _ if op.starts_with("@empty_map$") && a.is_empty() => {
+            _ if op.starts_with("empty-map:$") && a.is_empty() => {
                 let ty = Type::from(generic.unwrap());
                 if ty.entries().is_none() || !ty.valid(self.c) {
                     return Err((at, "invalid map entry type".into()));
@@ -181,7 +181,7 @@ impl Checker<'_> {
                 let (key, _) = map.entries().ok_or((at, "expected map".into()))?;
                 (builtin(), key.clone().vector())
             }
-            "@values" => {
+            "@interop::values" => {
                 for arg in a.iter_mut() {
                     self.value(arg)?;
                 }
@@ -196,7 +196,7 @@ impl Checker<'_> {
                 }
                 (builtin(), "i128".into())
             }
-            _ if op.starts_with("@empty_vec$") && a.is_empty() => {
+            _ if op.starts_with("empty-vec:$") && a.is_empty() => {
                 let t = Type::from(generic.unwrap());
                 if !t.valid(self.c) {
                     return Err((at, "unsupported vector element".into()));
@@ -328,7 +328,7 @@ impl Checker<'_> {
                 }
                 (builtin(), acc)
             }
-            "@vec" | "@len" | "@get" | "@remove" | "@host::deploy" | "@verify_ed25519"
+            "vec:" | "@len" | "@get" | "@remove" | "@host::deploy" | "@verify_ed25519"
             | "@bytes" | "@slice" | "@g1_add" | "@g1_mul" | "@g1_neg" => {
                 let types = a
                     .iter_mut()
@@ -337,7 +337,7 @@ impl Checker<'_> {
                 let names = types.iter().map(Type::as_str).collect::<Vec<_>>();
                 let mut kind = builtin();
                 let t: Type = match (op, names.as_slice()) {
-                    ("@vec", [first, ..])
+                    ("vec:", [first, ..])
                         if *first != "void" && names.iter().all(|s| s == first) =>
                     {
                         types[0].clone().vector()
@@ -410,7 +410,7 @@ impl Checker<'_> {
                 };
                 (kind, t)
             }
-            "@tuple" => {
+            "tuple:" => {
                 if !(1..=MAX_TUPLE_FIELDS).contains(&a.len()) {
                     return Err((
                         at,

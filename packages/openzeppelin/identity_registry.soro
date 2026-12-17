@@ -27,13 +27,13 @@
     /// Event emitted when an identity is stored for an account.
     event IdentityStored('identity_stored') { topic account: Address, topic identity: Address }
     /// Event emitted for country data operations.
-    event CountryDataAdded('country_data_added') { topic account: Address, country_data: Val }
+    event CountryDataAdded('country_data_added') { topic account: Address, country_data: Any }
     /// Event emitted when an identity is removed from an account.
     event IdentityUnstored('identity_unstored') { topic account: Address, topic identity: Address }
     /// Event emitted when an identity is recovered for a new account.
     event IdentityRecovered('identity_recovered') { topic old_account: Address, topic new_account: Address }
-    event CountryDataRemoved('country_data_removed') { topic account: Address, country_data: Val }
-    event CountryDataModified('country_data_modified') { topic account: Address, country_data: Val }
+    event CountryDataRemoved('country_data_removed') { topic account: Address, country_data: Any }
+    event CountryDataModified('country_data_modified') { topic account: Address, country_data: Any }
     use "stellar/token"
     enum IdentityType { Individual, Organization }
     union IndividualCountryRelation {
@@ -92,7 +92,7 @@
     /// * `e` - The Soroban environment.
     /// * `account` - The account address to query.
     /// * `index` - The index of the country data to retrieve.
-    entry get_country_data(account: Address, index: u32) -> Val {
+    entry get_country_data(account: Address, index: u32) -> Any {
         let entries = profile_for(account).countries
         check index < len(entries) else CountryDataNotFound
         return get(entries, index)
@@ -119,17 +119,17 @@
             SourceOfFunds(c) => c, Custom(label, c) => c
         }
     }
-    view fn validate(ok: bool, raw: Val, i: u32) -> bool {
+    view fn validate(ok: bool, raw: Any, i: u32) -> bool {
         let data = raw as CountryData
         _ = match data.country { Individual(p) => individual(p), Organization(o) => organization(o) }
         let metadata = data.metadata
         return !is_some(metadata) || validate_map(unwrap(metadata))
     }
-    fn added(account: Address, raw: Val, i: u32) -> Address {
+    fn added(account: Address, raw: Any, i: u32) -> Address {
         emit CountryDataAdded(account, raw)
         return account
     }
-    fn removed(account: Address, raw: Val, i: u32) -> Address {
+    fn removed(account: Address, raw: Any, i: u32) -> Address {
         emit CountryDataRemoved(account, raw)
         return account
     }
@@ -203,7 +203,7 @@
         write records[account] = IdentityProfile(identity_type: old.identity_type, countries: fold(profiles, old.countries, append))
         _ = fold(profiles, account, added)
     }
-    entry modify_country_data(account: Address, index: u32, profile: Val, operator: Address) {
+    entry modify_country_data(account: Address, index: u32, profile: Any, operator: Address) {
         authorize(operator)
         let checked = validate(true, profile, index)
         let old = profile_for(account)

@@ -103,7 +103,7 @@ view fn marked(mask: Bytes, i: u32) -> bool {
     return i/8 < len(mask) && bit_and(shift_right(byte_at(mask,i/8),i%8),1) == 1
 }
 view fn observation(asset: Asset, price: i128) -> [Any] {
-    return match asset { Stellar(a) => values(a,price), Other(s) => values(s,price) }
+    return match asset { Stellar(a) => interop::values(a,price), Other(s) => interop::values(s,price) }
 }
 view fn blank() -> Bytes { return bytes(hex("0000000000000000000000000000000000000000000000000000000000000000")) }
 local struct Shifted {

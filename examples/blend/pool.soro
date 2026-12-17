@@ -698,7 +698,7 @@ contract Pool {
         return pending
     }
     fn price(asset: Address) -> i128 {
-        let p = call Oracle(get_config().oracle).lastprice(values('Stellar', asset))
+        let p = call Oracle(get_config().oracle).lastprice(interop::values('Stellar', asset))
         check p.timestamp + 86400u64 >= ledger_timestamp && p.price > 0i128 else InvalidPrice
         return p.price
     }

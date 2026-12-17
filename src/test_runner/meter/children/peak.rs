@@ -12,7 +12,7 @@ fn sibling_peak_control() {
     let parent = compile(
         r#"contract Parent {
         interface Child { fn ping(n: u32) -> Bytes }
-        pub fn run(a: Address, b: Address, extra: u32) -> Bytes {
+        entry run(a: Address, b: Address, extra: u32) -> Bytes {
             let first = call Child(a).ping(extra)
             return call Child(b).ping(0)
         }
@@ -20,7 +20,7 @@ fn sibling_peak_control() {
     );
     let child = compile(
         r#"contract Child {
-        pub fn ping(n: u32) -> Bytes { return bytes("ok") }
+        entry ping(n: u32) -> Bytes { return bytes("ok") }
     }"#,
     );
     let pages = |initial| {

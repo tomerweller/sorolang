@@ -63,7 +63,7 @@ fn adjacent_extension_reuses_only_the_same_local_key() {
             errors {{ Missing = 1 }}
             persistent rows[u32,u32]: u32 key 'DelegateCheckpoint'
             persistent other[u32,u32]: u32 key 'DifferentCheckpoint'
-            pub fn renew(i: u32, j: u32) {{
+            entry renew(i: u32, j: u32) {{
                 let result = {read}
                 {extend}(threshold: 500, to: 900)
             }}
@@ -146,8 +146,8 @@ fn additive_i128_preserves_checked_results_without_wide_imports() {
         1 << 64,
         i128::MAX,
     ];
-    let add = "pub fn add(a:i128,b:i128)->i128 { return a+b }";
-    let sub = "pub fn sub(a:i128,b:i128)->i128 { return a-b }";
+    let add = "entry add(a:i128,b:i128)->i128 { return a+b }";
+    let sub = "entry sub(a:i128,b:i128)->i128 { return a-b }";
     for src in [add.to_owned(), sub.to_owned(), format!("{add} {sub}")] {
         for protocol in [20, 28, 30] {
             let wasm = compile(&format!("contract C {{ {src} }}"), protocol).unwrap();
@@ -180,8 +180,8 @@ fn additive_i128_preserves_checked_results_without_wide_imports() {
 #[test]
 fn unsigned_limbs_match_widening_including_host_errors() {
     let src = "contract C {
-        pub fn add(a:u128,b:u128)->u128 { return a+b }
-        pub fn sub(a:u128,b:u128)->u128 { return a-b }
+        entry add(a:u128,b:u128)->u128 { return a+b }
+        entry sub(a:u128,b:u128)->u128 { return a-b }
         EXTRA
     }";
     let values = [
@@ -197,7 +197,7 @@ fn unsigned_limbs_match_widening_including_host_errors() {
     for protocol in [20, 28, 30] {
         let native = compile(&src.replace("EXTRA", ""), protocol).unwrap();
         let wide = compile(
-            &src.replace("EXTRA", "pub fn mul(a:u128,b:u128)->u128 { return a*b }"),
+            &src.replace("EXTRA", "entry mul(a:u128,b:u128)->u128 { return a*b }"),
             protocol,
         )
         .unwrap();
@@ -234,7 +234,7 @@ fn unsigned_limbs_match_widening_including_host_errors() {
 #[test]
 fn bn_rounds_match_canonical_xdr() {
     use soroban_env_host::xdr::{Limits, WriteXdr};
-    let src = "contract C { pub fn rounds() -> Vec<Val> { return bn_rounds4() } }";
+    let src = "contract C { entry rounds() -> [Any] { return bn_rounds4() } }";
     for protocol in [28, 30] {
         let h = Host::test_host_with_recording_footprint();
         let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
@@ -250,7 +250,7 @@ fn bn_rounds_match_canonical_xdr() {
 
 #[test]
 fn dynamic_conversion_needs_no_other_memory_users() {
-    let src = "contract C { pub fn decode(input: Bytes) -> String { return utf8(input) } }";
+    let src = "contract C { entry decode(input: Bytes) -> String { return utf8(input) } }";
     let h = Host::test_host_with_recording_footprint();
     let id = h.register_test_contract_wasm(&compile(src, 20).unwrap());
     let method = Symbol::try_from_val(&h, &"decode").unwrap();
@@ -269,7 +269,7 @@ fn dynamic_conversion_needs_no_other_memory_users() {
 fn dynamic_metadata_preserves_octets_and_live_records() {
     let src = r#"contract C {
         local struct Saved { data: Bytes }
-        pub fn convert(input: Bytes) -> Bytes {
+        entry convert(input: Bytes) -> Bytes {
             let saved = Saved(data: bytes("!"))
             let data = bytes(utf8(input))
             return concat(data, saved.data)
@@ -300,10 +300,10 @@ fn legacy_deploy_requires_provably_empty_arguments() {
             return host::deploy(hash, salt, [] as [Any])
         }
     }";
-    for args in ["tuple(1)", "params"] {
+    for args in ["(1,)", "params"] {
         let dynamic = src
             .replace("[] as [Any]", args)
-            .replace("salt: Bytes32", "salt: Bytes32, params: Vec<Val>");
+            .replace("salt: Bytes32", "salt: Bytes32, params: [Any]");
         assert!(
             compile(&dynamic, 20)
                 .unwrap_err()
@@ -314,11 +314,7 @@ fn legacy_deploy_requires_provably_empty_arguments() {
     let failures = |protocol| {
         let h = Host::test_host_with_recording_footprint();
         let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
-        let child = compile(
-            "contract Child { pub fn answer() -> u32 { return 42 } }",
-            20,
-        )
-        .unwrap();
+        let child = compile("contract Child { entry answer() -> u32 { return 42 } }", 20).unwrap();
         let hash = h
             .upload_wasm(h.bytes_new_from_slice(&child).unwrap())
             .unwrap();
@@ -350,7 +346,7 @@ fn legacy_deploy_requires_provably_empty_arguments() {
 fn unpack_requires_protocol_28() {
     let src = "contract C {
         struct Order { amount: i128, owner: Address }
-        pub fn check_order(order: Order) -> i128 {
+        entry check_order(order: Order) -> i128 {
             unpack(order)
             return order.amount
         }

@@ -13,8 +13,8 @@ def confidential_tests(tree, src, root, run):
                         "init(underlying_asset: Address, verifier: Address, auditor: Address)")
     code = re.sub(r"        roles.init.*?\n        configure\(compliance\)\n", "", code)
     code = re.sub(r"        check is_some\(has_role.*?\n", "", code)
-    code = re.sub(r"    fn (on_\w+|set_\w+)\(", r"    pub fn \1(", code)
-    code = code.replace("    view fn address_field", "    pub view fn address_field")
+    code = re.sub(r"    fn (on_\w+|set_\w+)\(", r"    entry \1(", code)
+    code = code.replace("    view fn address_field", "    view address_field")
     for name, body in [("host", code), ("bare", re.sub(r"    init\(.*?\n    }", "", code, count=1, flags=re.S))]:
         path = package / f"{name}.soro"
         path.write_text(body)
