@@ -384,7 +384,7 @@ contract OzGovernor {
     /// * `description_hash` - The keccak256 hash of the description's raw
     /// bytes.
     view get_proposal_id(targets: [Address], functions: [Symbol], args: [[Any]], description_hash: Bytes32) -> Bytes32 {
-        return keccak256(concat(concat(to_xdr(targets), to_xdr(functions)), concat(to_xdr(args), bytes(description_hash))))
+        return keccak256(concat(concat(interop::to_xdr(targets), interop::to_xdr(functions)), concat(interop::to_xdr(args), bytes(description_hash))))
     }
     view fn advance(start: u32, amount: u32) -> u32 {
         check amount <= 4294967295 - start else MathOverflow
@@ -499,13 +499,13 @@ contract OzGovernor {
         transition(id, ProposalState.Queued)
         emit(topics: ['proposal_queued', id], data: Queued(eta: eta))
         let wait = if eta > ledger_sequence { eta - ledger_sequence } else { 0 }
-        let payload = values(targets, functions, args, description_hash, timelock())
+        let payload = interop::values(targets, functions, args, description_hash, timelock())
         let zero = hex("0000000000000000000000000000000000000000000000000000000000000000")
         write operations[id] = call Lock(timelock()).schedule(self, 'execute', payload, zero, description_hash, wait, self)
         return id
     }
     fn dispatch(batch: Calls, target: Address, i: u32) -> Calls {
-        let result = invoke(target, get(batch.functions, i), get(batch.args, i))
+        let result = interop::invoke(target, get(batch.functions, i), get(batch.args, i))
         return batch
     }
     /// Executes a queued proposal by invoking the real target contracts.

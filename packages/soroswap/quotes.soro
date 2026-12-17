@@ -13,7 +13,7 @@
         return pair_address(factory, sorted_pair(token_a, token_b))
     }
     view fn pair_address(factory: Address, tokens: (Address,Address)) -> Address {
-        let salt = sha256(concat(to_xdr(get(tokens, 0)), to_xdr(get(tokens, 1))))
+        let salt = sha256(concat(interop::to_xdr(get(tokens, 0)), interop::to_xdr(get(tokens, 1))))
         return contract_id(factory, salt)
     }
     fn reserves(pair: Address, token_a: Address, token_b: Address) -> (i128,i128) {

@@ -5,8 +5,8 @@ contract ContractA {
     entry call_b(contract_b_address: Address, contract_c_address: Address) {
         /* The immediate caller already authorizes B. Scope the additional
            authorization to C's exact method, arguments and empty subtree. */
-        let ctx = ContractContext(contract: contract_c_address, fn_name: 'authorized_fn_c', args: values(self))
-        authorize_calls(values(values('Contract', SubContractInvocation(context: ctx, sub_invocations: values()))))
+        let ctx = ContractContext(contract: contract_c_address, fn_name: 'authorized_fn_c', args: interop::values(self))
+        interop::authorize_calls(interop::values(interop::values('Contract', SubContractInvocation(context: ctx, sub_invocations: interop::values()))))
         call B(contract_b_address).authorized_fn_b(self, contract_c_address)
     }
 }

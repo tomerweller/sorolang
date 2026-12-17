@@ -64,7 +64,7 @@ Use `soro companion=tallies/tallies.soro` on a test fence to run it against
 `examples/tallies/tallies.soro` without duplicating the contract in the guide.
 `scripts/sources.mjs` reads APIs from `packages/` and `stdlib/stellar/`.
 The CLI table comes from `soro --help`. In Markdown, write inline code
-`builtin:sha256` or `helper:env::ledger` to insert signatures from `soro --help builtins`
+`builtin:sha256` or `helper:ledger` to insert signatures from `soro --help builtins`
 or `soro --help testing`. Document generic and overloaded compiler operations
 by hand when the CLI lists only a name. Checks require coverage of the
 compiler and test runner inventories. They do not check the meaning of prose.

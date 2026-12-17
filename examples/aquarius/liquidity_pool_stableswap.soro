@@ -73,10 +73,10 @@ contract StableSwap {
         return ramp(get(p,1),get(p,2),get(p,3),get(p,4))
     }
     view get_info() -> [Symbol: Any] {
-        let m = put([:] as [Symbol: Any],'pool_type',get(values(pool_type()),0))
-        let f = put(m,'fee',get(values(get_fee_fraction()),0))
-        let p = put(f,'a',get(values(a()),0))
-        return put(p,'n_tokens',get(values(len(get_tokens())),0))
+        let m = put([:] as [Symbol: Any],'pool_type',get(interop::values(pool_type()),0))
+        let f = put(m,'fee',get(interop::values(get_fee_fraction()),0))
+        let p = put(f,'a',get(interop::values(a()),0))
+        return put(p,'n_tokens',get(interop::values(len(get_tokens())),0))
     }
     entry ramp_a(admin: Address, future_a: u128, future_time: u64) {
         operate(admin)

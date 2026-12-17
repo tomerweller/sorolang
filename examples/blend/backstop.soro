@@ -345,8 +345,8 @@ contract Backstop {
         let token = require blnd else trap
         let comet = backstop_token()
         let expiry = (ledger_sequence / 100000 + 1) * 100000
-        let context = ContractContext(contract: token, fn_name: 'approve', args: values(self, comet, c.total, expiry))
-        authorize_calls(values(values('Contract', SubContractInvocation(context: context, sub_invocations: values()))))
+        let context = ContractContext(contract: token, fn_name: 'approve', args: interop::values(self, comet, c.total, expiry))
+        interop::authorize_calls(interop::values(interop::values('Contract', SubContractInvocation(context: context, sub_invocations: interop::values()))))
         let output = call Comet(comet).dep_tokn_amt_in_get_lp_tokns_out(token, c.total, minimum, self)
         _ = fold(list, Claims(user: c.user, total: c.total, amounts: c.amounts, output: output), reinvest)
         return output

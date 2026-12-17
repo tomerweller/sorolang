@@ -109,9 +109,9 @@ fixture internals {
         write denom = Asset.Other('USD')
         write tick = 300000
         write retention = 86400000u64
-        list_assets(vec(Asset.Other('BTC'),Asset.Other('ETH')))
+        list_assets([Asset.Other('BTC'),Asset.Other('ETH')])
     }
-    view version_state() -> (u32,u64) { return tuple(read_or(protocol_id,1),read_or(scheduled,0u64)) }
+    view version_state() -> (u32,u64) { return (read_or(protocol_id,1),read_or(scheduled,0u64)) }
     view v1(id: u32, t: u64) -> PriceData? { return old_price(id,t) }
     entry gap(n: u32) {
         let a = if n == 256 { blank() } else { to_be(shl256(from_be(set_byte(blank(),31,1)),n)) }
@@ -120,7 +120,7 @@ fixture internals {
     // The reference's internal fixed-point division is not an oracle entry point.
     view fn digits_left(v: i128, i: u32) -> i128 { return v/10i128 }
     view fn feed(v: [Asset], i: u32) -> [Asset] {
-        return push(v,Asset.Stellar(deployed_address(sha256(to_xdr(i)))))
+        return push(v,Asset.Stellar(deployed_address(sha256(interop::to_xdr(i)))))
     }
     entry seed(a: Address, count: u32) {
         write owner = a

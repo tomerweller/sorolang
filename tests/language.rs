@@ -25,22 +25,21 @@ impl Contract {
 fn inferred_tuple_arity_matches_declared_tuples() {
     let c = Contract::new(
         "contract Tuples {
-            pub fn read() -> u32 {
-                let first = tuple(3)
-                let last = tuple(1,2,3,4,5,6,7,8,9,10,11,12)
+            entry read() -> u32 {
+                let first = (3,)
+                let last = (1,2,3,4,5,6,7,8,9,10,11,12)
                 return get(first, 0) + get(last, 11)
             }
         }",
     );
     assert_eq!(c.number("read", &[]), 15);
-    for args in ["", "1,2,3,4,5,6,7,8,9,10,11,12,13"] {
-        let src = format!("contract C {{ pub fn f() {{ let x = tuple({args}) }} }}");
-        assert!(
-            soro::compile(&src)
-                .unwrap_err()
-                .contains("tuple requires 1 to 12 elements")
-        );
-    }
+    assert!(soro::compile("contract C { entry f() { let x = () } }").is_err());
+    let src = "contract C { entry f() { let x = (1,2,3,4,5,6,7,8,9,10,11,12,13) } }";
+    assert!(
+        soro::compile(src)
+            .unwrap_err()
+            .contains("tuple requires 1 to 12 elements")
+    );
 }
 
 #[test]
@@ -49,7 +48,7 @@ fn numeric_storage_keys_are_bare_u32s() {
         "contract Keys {
             persistent number: u32 key 4294967295
             persistent text: u32 key '4294967295'
-            pub fn save() -> u32 {
+            entry save() -> u32 {
                 write number = 7
                 write text = 8
                 return require number else trap
@@ -72,12 +71,12 @@ fn numeric_storage_keys_are_bare_u32s() {
         "instance a: u32 key ':invalid'",
         "persistent a[u32]: u32 key 1",
         "instance a: u32 key 1 instance b: u32 key 01",
-        "persistent a[u64]: u32 key raw persistent b[u64]: u32 key raw",
-        "persistent a[u32]: u32 key raw",
-        "persistent a[Address,u64]: u32 key singleton",
+        "persistent a[u64]: u32 layout raw persistent b[u64]: u32 layout raw",
+        "persistent a[u32]: u32 layout raw",
+        "persistent a[Address,u64]: u32 layout singleton",
         "temporary a[u64]: u32 key \"feed\"",
     ] {
-        assert!(soro::compile(&format!("contract Keys {{ {fields} pub fn run() {{}} }}")).is_err());
+        assert!(soro::compile(&format!("contract Keys {{ {fields} entry run() {{}} }}")).is_err());
     }
 }
 
@@ -85,7 +84,7 @@ fn numeric_storage_keys_are_bare_u32s() {
 fn logical_shifts_cross_limbs_and_trap_on_overshift() {
     let c = Contract::new(
         r#"contract Shift {
-        pub view fn roundtrip(n: u32) -> u32 {
+        view roundtrip(n: u32) -> u32 {
             let one = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000001")))
             return byte_at(to_be(shr256(shl256(one,n),n)),31)
         }
@@ -104,10 +103,10 @@ fn sdk_storage_key_shapes() {
         r#"contract Keys {
         persistent text: u32 key "feed"
         persistent symbol: u32 key 'feed'
-        persistent prices[u64]: u32 key raw
-        persistent by_user[Address]: u32 key raw
-        persistent wrapped[Address]: u32 key singleton
-        pub fn save() {
+        persistent prices[u64]: u32 layout raw
+        persistent by_user[Address]: u32 layout raw
+        persistent wrapped[Address]: u32 layout singleton
+        entry save() {
             write text = 1
             write symbol = 2
             write prices[123u64] = 3
@@ -145,8 +144,8 @@ fn byte_folds_preserve_outer_buffers_and_affine_negation_checks_y() {
         view fn step(n:u32, byte:u32, i:u32) -> u32 {
             return n + byte + fold(bytes("ab"), 0, sum)
         }
-        pub view fn nested(data:Bytes) -> u32 { return fold(data, 0, step) }
-        pub view fn negate(point:Bytes64) -> Bytes64 { return g1_neg(point) }
+        view nested(data:Bytes) -> u32 { return fold(data, 0, step) }
+        view negate(point:Bytes64) -> Bytes64 { return g1_neg(point) }
     }"#,
     );
     let input = (0..=255).chain([17]).collect::<Vec<u8>>();
@@ -186,7 +185,7 @@ fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
             ("quot", "x/y"),
         ] {
             src.push_str(&format!(
-                "pub fn {name}{i}(x:i128,y:i128,d:i128) -> i128 {{ return {expr} }}"
+                "entry {name}{i}(x:i128,y:i128,d:i128) -> i128 {{ return {expr} }}"
             ));
         }
     }
@@ -255,7 +254,7 @@ fn webauthn_only_accepts_unique_top_level_client_fields() {
                 "    use \"openzeppelin/webauthn_verifier\"",
                 include_str!("../packages/openzeppelin/webauthn_verifier.soro"),
             )
-            .replace("view fn verify_client(", "pub view fn verify_client(");
+            .replace("view fn verify_client(", "view verify_client(");
     let challenge = "A".repeat(43);
     let fields = format!(r#""type":"webauthn.get","challenge":"{challenge}""#);
     let verify = |json: String| {
@@ -290,7 +289,7 @@ fn webauthn_only_accepts_unique_top_level_client_fields() {
 fn nested_map_read_rejects_wrong_leaf_type() {
     let c = Contract::new(
         "contract Nested {
-            pub fn read(rows: Vec<Map<bool,u32>>) -> u32 {
+            entry read(rows: [[bool: u32]]) -> u32 {
                 return lookup(get(rows, 0), true, 7)
             }
         }",
@@ -308,8 +307,8 @@ fn nested_map_read_rejects_wrong_leaf_type() {
 #[test]
 fn map_lookups_validate_host_values_and_static_types() {
     let src = "contract C {
-        pub fn read(m: Map<bool,u32>) -> u32 { return lookup(m, true, 7) }
-        pub fn deleted(m: Map<bool,u32>) -> u32 { return lookup(erase(m, true), true, 7) }
+        entry read(m: [bool: u32]) -> u32 { return lookup(m, true, 7) }
+        entry deleted(m: [bool: u32]) -> u32 { return lookup(erase(m, true), true, 7) }
     }";
     let c = Contract::new(src);
     let empty = c.0.map_new().unwrap();
@@ -324,7 +323,7 @@ fn map_lookups_validate_host_values_and_static_types() {
         src.replace("true, 7", "1, 7"),
         src.replace("erase(m, true)", "erase(m, 1)"),
         src.replace("true, 7", "true, false"),
-        src.replace("bool,u32", "Unknown,u32"),
+        src.replace("bool: u32", "Unknown: u32"),
     ] {
         assert!(soro::compile(&invalid).is_err(), "{invalid}");
     }
@@ -333,8 +332,8 @@ fn map_lookups_validate_host_values_and_static_types() {
 #[test]
 fn tuple_projection_checks_host_shape_and_generic_decode() {
     let src = "contract C {
-        pub view fn read(t: Tuple<bool,u32>) -> u32 { return get(t, 1) }
-        pub view fn raw(v: Val) -> u32 {
+        view read(t: (bool, u32)) -> u32 { return get(t, 1) }
+        view raw(v: Any) -> u32 {
             return (v as [u32])[0]
         }
     }";
@@ -355,7 +354,7 @@ fn tuple_projection_checks_host_shape_and_generic_decode() {
 fn conditional_statements_scope_bindings_and_check_both_branches() {
     let src = "contract C {
         instance x: u32
-        pub fn choose(b: bool) -> u32 {
+        entry choose(b: bool) -> u32 {
             if b { let n = 7; write x = n } else { let n = 3; if !b { write x = n } }
             return read_or(x, 0)
         }
@@ -364,17 +363,17 @@ fn conditional_statements_scope_bindings_and_check_both_branches() {
     assert_eq!(c.number("choose", &[true.into()]), 7);
     assert_eq!(c.number("choose", &[false.into()]), 3);
     assert!(soro::compile(&src.replace("read_or(x, 0)", "n")).is_err());
-    assert!(soro::compile(&src.replace("pub fn", "pub view fn")).is_err());
+    assert!(soro::compile(&src.replace("entry", "view")).is_err());
     assert!(soro::compile(&src.replace("let n = 3", "let n = false")).is_err());
 }
 
 #[test]
 fn inferred_collections_cannot_bypass_type_limits_across_bindings() {
     let infer = |levels: usize, width: usize| {
-        let mut src = String::from("contract C { pub fn f() { let x0 = 1;");
+        let mut src = String::from("contract C { entry f() { let x0 = 1;");
         for i in 0..levels {
             let args = vec![format!("x{i}"); width].join(",");
-            src.push_str(&format!("let x{} = tuple({args});", i + 1));
+            src.push_str(&format!("let x{} = ({args});", i + 1));
         }
         soro::compile(&format!("{src} }} }}"))
     };
@@ -384,9 +383,9 @@ fn inferred_collections_cannot_bypass_type_limits_across_bindings() {
 
     let mut ty = "u32".to_string();
     for _ in 0..3 {
-        ty = format!("Tuple<{}>", vec![ty; 12].join(","));
+        ty = format!("({})", vec![ty; 12].join(","));
     }
-    let src = format!("contract C {{ pub fn f(x:{ty}) {{}} }}");
+    let src = format!("contract C {{ entry f(x:{ty}) {{}} }}");
     assert!(
         soro::compile(&src)
             .unwrap_err()
@@ -397,8 +396,8 @@ fn inferred_collections_cannot_bypass_type_limits_across_bindings() {
 #[test]
 fn nested_maps_check_inner_types() {
     let src = "contract C {
-        pub view fn names(m: Option<Map<Symbol,String>>) -> Option<Map<Symbol,String>> { return m }
-        pub view fn read() -> u32 {
+        view names(m: [Symbol: String]?) -> [Symbol: String]? { return m }
+        view read() -> u32 {
             let empty: [u32: u32] = [:]
             let nested: [u32: [u32: u32]] = [2: empty.with(1, 42)]
             return lookup(lookup(nested, 2, empty), 1, 0)
@@ -407,16 +406,16 @@ fn nested_maps_check_inner_types() {
     assert_eq!(Contract::new(src).number("read", &[]), 42);
     soro::emit_certora(src).unwrap();
     assert!(soro::compile(&src.replace("[u32: [u32: u32]]", "[u32: [u32: u64]]")).is_err());
-    assert!(soro::compile(&src.replace("Symbol,String", "Symbol,Unknown")).is_err());
+    assert!(soro::compile(&src.replace("Symbol: String", "Symbol: Unknown")).is_err());
 }
 
 #[test]
 fn typed_maps_preserve_vector_values_and_key_order() {
     let src = "contract C {
-        pub fn read() -> u32 {
+        entry read() -> u32 {
             let m: [u32: [u32]] = [9: [42]]
-            let ordered = put(m, 2, vec(17))
-            return get(lookup(ordered, get(keys(ordered), 0), vec(0)), 0)
+            let ordered = put(m, 2, [17])
+            return get(lookup(ordered, get(keys(ordered), 0), [0]), 0)
         }
     }";
     assert_eq!(Contract::new(src).number("read", &[]), 17);
@@ -428,7 +427,7 @@ fn typed_maps_preserve_vector_values_and_key_order() {
 #[test]
 fn unsigned_arithmetic_chains_return_immediate_words_when_possible() {
     let c =
-        Contract::new("contract Words { pub fn sub(a: u64, b: u64) -> u64 { return a-b-0u64 } }");
+        Contract::new("contract Words { entry sub(a: u64, b: u64) -> u64 { return a-b-0u64 } }");
     for difference in [0, (1 << 56) - 1, 1 << 56, u64::MAX] {
         let args = [u64::MAX, u64::MAX - difference].map(|n| Val::try_from_val(&c.0, &n).unwrap());
         let result = c.call("sub", &args).unwrap();
@@ -444,11 +443,11 @@ fn checked_word_and_wide_arithmetic_matches_rust() {
         ($ty:ty, $name:literal, $cases:expr) => {{
             let cases: &[$ty] = &$cases;
             let src = "contract Numbers {
-                pub fn add(x:T,y:T)->T { return x+y }
-                pub fn sub(x:T,y:T)->T { return x-y }
-                pub fn mul(x:T,y:T)->T { return x*y }
-                pub fn div(x:T,y:T)->T { return x/y }
-                pub fn rem(x:T,y:T)->T { return x%y }
+                entry add(x:T,y:T)->T { return x+y }
+                entry sub(x:T,y:T)->T { return x-y }
+                entry mul(x:T,y:T)->T { return x*y }
+                entry div(x:T,y:T)->T { return x/y }
+                entry rem(x:T,y:T)->T { return x%y }
             }"
             .replace('T', $name);
             for &x in cases {
@@ -536,15 +535,15 @@ fn checked_word_and_wide_arithmetic_matches_rust() {
 fn wide_literals_conversions_and_recoverable_calls() {
     let src = r#"contract Widths {
         interface Peer { fn price() -> u256 }
-        pub fn price_of(a:Address) -> Option<u256> { return try call Peer(a).price() }
-        pub fn widen(n:i64) -> i128 { return wide(n) }
-        pub fn negate(n:i256) -> i256 { return -n }
-        pub fn max() -> u256 { return 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffu256 }
-        pub fn unsigned(n:u256) -> u128 { return narrow_u128(n) }
-        pub fn signed(n:i256) -> i128 { return narrow_i128(n) }
-        pub fn short(n:i128) -> i32 { return as_i32(n) }
-        pub fn long(n:i128) -> i64 { return as_i64(n) }
-        pub fn bits(n:u32, count:u32) -> u32 { return bit_xor(shift_left(n,count),bit_not(n)) }
+        entry price_of(a:Address) -> u256? { return try call Peer(a).price() }
+        entry widen(n:i64) -> i128 { return wide(n) }
+        entry negate(n:i256) -> i256 { return -n }
+        entry max() -> u256 { return 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffu256 }
+        entry unsigned(n:u256) -> u128 { return narrow_u128(n) }
+        entry signed(n:i256) -> i128 { return narrow_i128(n) }
+        entry short(n:i128) -> i32 { return as_i32(n) }
+        entry long(n:i128) -> i64 { return as_i64(n) }
+        entry bits(n:u32, count:u32) -> u32 { return bit_xor(shift_left(n,count),bit_not(n)) }
     }"#;
     let c = Contract::new(src);
     for n in [
@@ -595,9 +594,9 @@ fn wide_literals_conversions_and_recoverable_calls() {
         assert bits(0,31) == 4294967295
         assert bits(3,31) == 2147483644
         let peer = env::address(1)
-        env::mock(peer,'price',env::vec(),maxval)
+        env::mock(peer,'price',[],maxval)
         assert price_of(peer) == maxval
-        env::mock(peer,'price',env::vec(),env::error(17))
+        env::mock(peer,'price',[],env::error(17))
         assert price_of(peer) == unit
     }"#;
     soro::run_tests(&format!("{src}\n{tests}")).unwrap();
@@ -608,7 +607,7 @@ fn wide_literals_conversions_and_recoverable_calls() {
         let t = &bad[bad.len() - 4..];
         assert!(
             soro::compile(&format!(
-                "contract Bad {{ pub fn n() -> {t} {{ return {bad} }} }}"
+                "contract Bad {{ entry n() -> {t} {{ return {bad} }} }}"
             ))
             .is_err()
         );
@@ -624,8 +623,8 @@ fn bounded_iteration_stops_before_the_first_rejected_step() {
             return n < 3
         }
         fn step(n:u32,i:u32) -> u32 { return n+1 }
-        pub fn run(limit:u32) -> u32 { return repeat_while(limit,0,keep,step) }
-        pub view fn count() -> u32 { return read_or(calls,0) }
+        entry run(limit:u32) -> u32 { return repeat_while(limit,0,keep,step) }
+        view count() -> u32 { return read_or(calls,0) }
     }"#;
     let c = Contract::new(src);
     assert_eq!(c.number("run", &[0u32.into()]), 0);
@@ -634,24 +633,24 @@ fn bounded_iteration_stops_before_the_first_rejected_step() {
     assert_eq!(c.number("count", &[]), 2);
     assert_eq!(c.number("run", &[u32::MAX.into()]), 3);
     assert_eq!(c.number("count", &[]), 6);
-    assert!(soro::compile(&src.replace("pub fn run", "pub view fn run")).is_err());
+    assert!(soro::compile(&src.replace("entry run", "view run")).is_err());
     assert!(soro::compile(&src.replace("keep,step", "step,step")).is_err());
 }
 
 #[test]
 fn native_signed_zero_divisors_preserve_host_errors() {
     let source = "contract Numbers {
-        pub fn div(x:i128,y:i128)->i128 { return x/y }
-        pub fn rem(x:i128,y:i128)->i128 { return x%y }
+        entry div(x:i128,y:i128)->i128 { return x/y }
+        entry rem(x:i128,y:i128)->i128 { return x%y }
         OTHER
     }";
     // Compare with the existing inline and shared division paths. The
     // shared path uses a WASM divide for two immediates.
-    for extra in ["", "pub fn more(x:i128)->i128 { return x/x/x/x/x/x/x/x }"] {
+    for extra in ["", "entry more(x:i128)->i128 { return x/x/x/x/x/x/x/x }"] {
         let reference = Contract::new(&source.replace("OTHER", extra));
         let native = Contract::new(&source.replace(
             "OTHER",
-            &format!("{extra} pub fn other(x:i128,y:i128)->i128 {{ return (x+y)*(x-y) }}"),
+            &format!("{extra} entry other(x:i128,y:i128)->i128 {{ return (x+y)*(x-y) }}"),
         ));
         for name in ["div", "rem"] {
             for n in [1, i128::MIN] {
@@ -668,15 +667,15 @@ fn native_signed_zero_divisors_preserve_host_errors() {
 #[test]
 fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
     let src = "contract Unsigned {
-        pub fn add(a:u128,b:u128)->u128 { return a+b }
-        pub fn sub(a:u128,b:u128)->u128 { return a-b }
-        pub fn mul(a:u128,b:u128)->u128 { return a*b }
-        pub fn div(a:u128,b:u128)->u128 { return a/b }
-        pub fn cast(a:i128)->u128 { return as_u128(a) }
-        pub fn signed(a:u128)->i128 { return as_i128(a) }
-        pub fn index(a:i128)->u32 { return as_u32(a) }
-        pub fn via_object()->u32 { return as_u32(as_i128(7u128)) }
-        pub fn max()->u128 { return 340282366920938463463374607431768211455u128 }
+        entry add(a:u128,b:u128)->u128 { return a+b }
+        entry sub(a:u128,b:u128)->u128 { return a-b }
+        entry mul(a:u128,b:u128)->u128 { return a*b }
+        entry div(a:u128,b:u128)->u128 { return a/b }
+        entry cast(a:i128)->u128 { return as_u128(a) }
+        entry signed(a:u128)->i128 { return as_i128(a) }
+        entry index(a:i128)->u32 { return as_u32(a) }
+        entry via_object()->u32 { return as_u32(as_i128(7u128)) }
+        entry max()->u128 { return 340282366920938463463374607431768211455u128 }
     }";
     let read = |c: &Contract, name, args: &[Val]| {
         c.call(name, args)
@@ -748,11 +747,11 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
 fn signed_operations_match_checked_rust() {
     let c = Contract::new(
         "contract Signed {
-        pub fn add(a:i32,b:i32)->i32 { return a+b }
-        pub fn sub(a:i32,b:i32)->i32 { return a-b }
-        pub fn mul(a:i32,b:i32)->i32 { return a*b }
-        pub fn div(a:i32,b:i32)->i32 { return a/b }
-        pub fn lt(a:i32,b:i32)->bool { return a<b }
+        entry add(a:i32,b:i32)->i32 { return a+b }
+        entry sub(a:i32,b:i32)->i32 { return a-b }
+        entry mul(a:i32,b:i32)->i32 { return a*b }
+        entry div(a:i32,b:i32)->i32 { return a/b }
+        entry lt(a:i32,b:i32)->bool { return a<b }
     }",
     );
     for (a, b) in [
@@ -788,8 +787,8 @@ fn signed_operations_match_checked_rust() {
 fn union_match_checks_exhaustiveness_and_payload_shape() {
     let src = "contract C {
         union U { Empty, Value(u32) }
-        pub fn classify(x: U) -> u32 { return match x { Empty => 0, Value(n) => n } }
-        pub fn roundtrip(n: u32) -> u32 { return classify(if n == 0 { U.Empty } else { U.Value(n) }) }
+        entry classify(x: U) -> u32 { return match x { Empty => 0, Value(n) => n } }
+        entry roundtrip(n: u32) -> u32 { return classify(if n == 0 { U.Empty } else { U.Value(n) }) }
     }";
     for invalid in [
         src.replace(", Value(n) => n", ""),
@@ -828,7 +827,7 @@ fn union_match_checks_exhaustiveness_and_payload_shape() {
 fn tuple_struct_fields_use_checked_literal_indices() {
     let src = "contract C {
         struct Entry(u32, bool)
-        pub fn read(n: u32) -> u32 {
+        entry read(n: u32) -> u32 {
             let entry = Entry(n, true)
             return if get(entry, 1) { get(entry, 0) } else { 0 }
         }
@@ -855,8 +854,8 @@ fn numeric_variants_reject_unknown_discriminants() {
     }
     assert!(c.call("card", &[14u32.into()]).is_err());
     assert!(c.call("card", &[11i32.into()]).is_err());
-    assert!(soro::compile("contract C { enum E: u32 { A=0, B=0 } pub fn f() {} }").is_err());
-    assert!(soro::compile("contract C { union U { A(Missing) } pub fn f() {} }").is_err());
+    assert!(soro::compile("contract C { enum E: u32 { A=0, B=0 } entry f() {} }").is_err());
+    assert!(soro::compile("contract C { union U { A(Missing) } entry f() {} }").is_err());
 }
 
 #[test]
@@ -866,9 +865,9 @@ fn buffered_range_keeps_outer_values_across_nested_allocations() {
         view fn add(n:u32,i:u32)->u32 { return n+i }
         view fn nested(n:u32,i:u32)->u32 { return buffered_range(3,n+i,add) }
         view fn digit(n:u32,i:u32)->u32 { return n*10+i }
-        pub view fn digits(n:u32)->u32 { return buffered_range(n,7,digit) }
-        pub view fn plus(n:u32,start:u32)->u32 { return buffered_range(n,start,add) }
-        pub view fn sum(n:u32)->u32 { return buffered_range(n,0,nested) }
+        view digits(n:u32)->u32 { return buffered_range(n,7,digit) }
+        view plus(n:u32,start:u32)->u32 { return buffered_range(n,start,add) }
+        view sum(n:u32)->u32 { return buffered_range(n,0,nested) }
     }",
     );
     assert_eq!(c.number("sum", &[0u32.into()]), 0);
@@ -890,7 +889,7 @@ fn buffered_range_preserves_local_records_across_page_growth() {
             let subtotal = buffered_range(16385, i, add)
             return State(seed:s.seed, total:s.total+subtotal)
         }
-        pub view fn run()->u32 {
+        view run()->u32 {
             let start = State(seed:17,total:3)
             let end = buffered_range(5,start,step)
             return start.total + end.seed + end.total
@@ -905,7 +904,7 @@ fn repeat_is_zero_based_and_checked() {
     let c = Contract::new(
         "contract Range {
         view fn step(n:u32,i:u32)->u32 { return n+i }
-        pub view fn sum(n:u32,start:u32)->u32 { return repeat(n,start,step) }
+        view sum(n:u32,start:u32)->u32 { return repeat(n,start,step) }
     }",
     );
     assert_eq!(c.number("sum", &[0u32.into(), 7u32.into()]), 7);
@@ -951,13 +950,13 @@ fn older_targets_reject_newer_imports() {
 fn block_comments_preserve_literals_division_and_offsets() {
     let src = r#"/* 文 /* nested */ } */
 contract Demo {
-    pub fn text() -> String { return "/* literal */" }
-    pub fn ratio() -> u32 { return 12/**/ / /* divisor */ 3 }
+    entry text() -> String { return "/* literal */" }
+    entry ratio() -> u32 { return 12/**/ / /* divisor */ 3 }
 }"#;
     assert_eq!(Contract::new(src).number("ratio", &[]), 4);
     let plain = r#"contract Demo {
-        pub fn text() -> String { return "/* literal */" }
-        pub fn ratio() -> u32 { return 12 / 3 }
+        entry text() -> String { return "/* literal */" }
+        entry ratio() -> u32 { return 12 / 3 }
     }"#;
     assert_eq!(soro::compile(src), soro::compile(plain));
     assert!(
@@ -970,11 +969,11 @@ contract Demo {
 #[test]
 fn abi_conflicts_and_reserved_bindings_are_diagnostics() {
     for src in [
-        "contract Bad { pub fn memory() -> String { return \"hi\" } }",
-        "contract Bad { pub fn __check_auth() {} }",
-        "contract Bad { struct Context { amount: i128 } pub fn __check_auth(p: Bytes32, s: Bytes64, c: Vec<Context>) {} }",
-        "contract Bad { pub fn lie(self: Address) { auth self } }",
-        "contract Bad { pub fn f() { let ledger_sequence = 0 } }",
+        "contract Bad { entry memory() -> String { return \"hi\" } }",
+        "contract Bad { authorize() {} }",
+        "contract Bad { struct Context { amount: i128 } authorize(p: Bytes32, s: Bytes64, c: [Context]) {} }",
+        "contract Bad { entry lie(self: Address) { auth self } }",
+        "contract Bad { entry f() { let ledger_sequence = 0 } }",
     ] {
         assert!(soro::analyze(src).is_err());
         assert!(soro::compile(src).is_err());
@@ -992,22 +991,22 @@ fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
             write cursor = n
             return n
         }
-        pub fn required(i: u32) -> u128 {
+        entry required(i: u32) -> u128 {
             let value = require rows[i] else Missing
             extend rows[i](threshold: 500, to: 900)
             return value
         }
-        pub fn maybe(i: u32) -> Option<u128> {
+        entry maybe(i: u32) -> u128? {
             let value = optional(rows[i])
             extend rows[i](threshold: 500, to: 1000)
             return value
         }
-        pub fn advance() -> u128 {
+        entry advance() -> u128 {
             let value = require rows[next()] else Missing
             extend rows[next()](threshold: 500, to: 800)
             return value
         }
-        pub fn scoped(left: bool) {
+        entry scoped(left: bool) {
             if left {
                 let i = 1
                 let value = optional(rows[i])
@@ -1022,9 +1021,9 @@ fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
     test "read and extend" {
         env::ttl_limits(500, 100, 15000)
         env::init()
-        let first = env::vec('TotalSupplyCheckpoint', 1)
-        let second = env::vec('TotalSupplyCheckpoint', 2)
-        let third = env::vec('TotalSupplyCheckpoint', 3)
+        let first = ['TotalSupplyCheckpoint', 1]
+        let second = ['TotalSupplyCheckpoint', 2]
+        let third = ['TotalSupplyCheckpoint', 3]
         env::store('Persistent', first, 11u128)
         env::store('Persistent', second, 22u128)
         env::store('Persistent', third, 340282366920938463463374607431768211455u128)
@@ -1042,7 +1041,7 @@ fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
         assert env::ttl('Persistent', first) == 1100
         assert env::fails(required(4)) == env::error(7)
         _ = env::fails(maybe(4))
-        let bad = env::vec('TotalSupplyCheckpoint', 5)
+        let bad = ['TotalSupplyCheckpoint', 5]
         env::store('Persistent', bad, true)
         _ = env::fails(required(5))
         _ = env::fails(maybe(5))
@@ -1056,8 +1055,8 @@ fn adjacent_extension_saves_host_cpu_and_memory() {
     let src = "contract History {
         errors { Missing = 7 }
         persistent rows[u32,u32]: u32 key 'DelegateCheckpoint'
-        pub fn seed() { write rows[1,2] = 42 }
-        pub fn renew(i: u32, j: u32, k: u32) -> u32 {
+        entry seed() { write rows[1,2] = 42 }
+        entry renew(i: u32, j: u32, k: u32) -> u32 {
             let value = require rows[i,j] else Missing
             extend rows[i,j](threshold: 500, to: 900)
             return value
@@ -1110,9 +1109,9 @@ fn records_errors_and_ttl() {
 
 #[test]
 fn transitive_effects_and_termination() {
-    let src = "contract C { instance x: u32 fn put() { write x = 1 } pub fn go() { put() } }";
+    let src = "contract C { instance x: u32 fn put() { write x = 1 } entry go() { put() } }";
     assert!(soro::analyze(src).unwrap().contains("go: write:x"));
-    assert!(soro::compile(&src.replace("pub fn", "pub view fn")).is_err());
+    assert!(soro::compile(&src.replace("entry", "view")).is_err());
     for call in ["go()", "put()"] {
         assert!(
             soro::compile(&src.replace("write x = 1", call))
@@ -1129,7 +1128,7 @@ fn left_to_right_failure_and_lazy_branches() {
         errors { First = 11, Second = 22 }
         fn a() -> u32 { check false else First; return 0 }
         fn b() -> u32 { check false else Second; return 0 }
-        pub fn go(skip: bool) -> u32 { return if skip { 1 } else { a() + b() } }
+        entry go(skip: bool) -> u32 { return if skip { 1 } else { a() + b() } }
     }",
     );
     assert_eq!(c.number("go", &[true.into()]), 1);
@@ -1197,7 +1196,7 @@ fn reports_source_errors() {
         ("let x = 1", "missing return"),
     ] {
         let msg = soro::compile(&format!(
-            "contract Test {{\n pub fn f() -> u32 {{ {body} }} }}"
+            "contract Test {{\n entry f() -> u32 {{ {body} }} }}"
         ))
         .unwrap_err();
         assert!(msg.starts_with("2:") && msg.contains(err), "{msg}");
@@ -1207,7 +1206,7 @@ fn reports_source_errors() {
 #[test]
 fn symbol_ordering_unit_comparisons_empty_string_and_tuple_enum_validation() {
     // Empty string literal with no other literals must still emit WASM memory.
-    let empty = Contract::new(r#"contract Empty { pub view fn s() -> String { return "" } }"#);
+    let empty = Contract::new(r#"contract Empty { view s() -> String { return "" } }"#);
     assert!(empty.call("s", &[]).is_ok());
 
     // SymbolSmall ordering matches Soroban ASCII lexicographical order, Unit comparisons work,
@@ -1216,17 +1215,17 @@ fn symbol_ordering_unit_comparisons_empty_string_and_tuple_enum_validation() {
         enum Color { Red, Blue }
         struct Paint { Red: Color, v: u32 }
         struct Pair(u32, bool)
-        pub view fn sym_lt(a: Symbol, b: Symbol) -> bool { return a < b }
-        pub view fn unit_eq() -> bool { return unit == unit && !(unit < unit) && unit <= unit }
-        pub view fn shadow(Color: Paint) -> Color { return Color.Red }
-        pub view fn else_if_field(a: bool, b: bool) -> u32 {
+        view sym_lt(a: Symbol, b: Symbol) -> bool { return a < b }
+        view unit_eq() -> bool { return unit == unit && !(unit < unit) && unit <= unit }
+        view shadow(Color: Paint) -> Color { return Color.Red }
+        view else_if_field(a: bool, b: bool) -> u32 {
             return if a { Paint(Red: Color.Red, v: 1) }
                 else if b { Paint(Red: Color.Blue, v: 2) }
                 else { Paint(Red: Color.Red, v: 3) }.v
         }
-        pub view fn first(p: Pair) -> u32 { return get(p, 0) }
-        pub view fn tag(c: Color) -> u32 { return match c { Red => 1, Blue => 2 } }
-        pub fn scoped_auth(who: Address, n: i32) {
+        view first(p: Pair) -> u32 { return get(p, 0) }
+        view tag(c: Color) -> u32 { return match c { Red => 1, Blue => 2 } }
+        entry scoped_auth(who: Address, n: i32) {
             auth who for (n, -1i32, true, 'ok', "hi")
         }
     }"#;
@@ -1285,24 +1284,24 @@ fn symbol_ordering_unit_comparisons_empty_string_and_tuple_enum_validation() {
 
     // Negative compiler checks for audit fixes.
     for invalid in [
-        "contract C { instance x: Option<u32>; pub view fn f() -> Option<Option<u32>> { return optional(x) } }",
-        "contract C { instance x: Unit; pub view fn f() -> Option<Unit> { return optional(x) } }",
-        "contract C { fn g() {} pub view fn f() -> bool { return g() == g() } }",
-        "contract C { pub view fn f(a: Val, b: Val) -> bool { return a < b } }",
-        "contract C { fn g() {} pub fn f() { emit(topics: [g()]) } }",
-        "contract C { fn g() {} pub fn f() { log(\"m\", g()) } }",
-        "contract C { fn g() {} pub view fn f() -> Bytes { return to_xdr(g()) } }",
-        "contract C { pub view fn f() -> Bytes1 { return hex(\"\\\"ff\\\"\") } }",
-        "contract C { struct Vec { x: u32 } pub view fn f() -> u32 { return 1 } }",
-        "contract C { struct Option { x: u32 } pub view fn f() -> u32 { return 1 } }",
-        "contract C { struct Tuple { x: u32 } pub view fn f() -> u32 { return 1 } }",
-        "contract C { pub view fn f() -> u32 { return 0_x10 } }",
-        "contract C { pub view fn f() -> u32 { return 1_u_3_2 } }",
-        "contract C { pub view fn f() -> Symbol { return 'bad-sym!' } }",
-        "contract C { init view () {} pub view fn f() -> u32 { return 1 } }",
-        "contract C { group G { missing } pub view fn f() -> u32 { return 1 } }",
-        "contract C { pub fn f() { emit(topics: ) } }",
-        "contract C { union U { Big(u32,u32,u32,u32,u32,u32,u32,u32,u32,u32,u32,u32,u32) } pub view fn f(u: U) -> u32 { return 0 } }",
+        "contract C { instance x: u32?; view f() -> u32?? { return optional(x) } }",
+        "contract C { instance x: Unit; view f() -> Unit? { return optional(x) } }",
+        "contract C { fn g() {} view f() -> bool { return g() == g() } }",
+        "contract C { view f(a: Any, b: Any) -> bool { return a < b } }",
+        "contract C { fn g() {} entry f() { emit(topics: [g()]) } }",
+        "contract C { fn g() {} entry f() { log(\"m\", g()) } }",
+        "contract C { fn g() {} view f() -> Bytes { return interop::to_xdr(g()) } }",
+        "contract C { view f() -> Bytes1 { return hex(\"\\\"ff\\\"\") } }",
+        "contract C { struct Vec { x: u32 } view f() -> u32 { return 1 } }",
+        "contract C { struct Option { x: u32 } view f() -> u32 { return 1 } }",
+        "contract C { struct Tuple { x: u32 } view f() -> u32 { return 1 } }",
+        "contract C { view f() -> u32 { return 0_x10 } }",
+        "contract C { view f() -> u32 { return 1_u_3_2 } }",
+        "contract C { view f() -> Symbol { return 'bad-sym!' } }",
+        "contract C { init view () {} view f() -> u32 { return 1 } }",
+        "contract C { group G { missing } view f() -> u32 { return 1 } }",
+        "contract C { entry f() { emit(topics: ) } }",
+        "contract C { union U { Big(u32,u32,u32,u32,u32,u32,u32,u32,u32,u32,u32,u32,u32) } view f(u: U) -> u32 { return 0 } }",
     ] {
         assert!(soro::compile(invalid).is_err(), "{invalid}");
     }

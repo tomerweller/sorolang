@@ -84,7 +84,7 @@ After the contract or in its companion, put typed parameters after the test name
 
 ## Tokens
 
-Names are case-sensitive. Start with an ASCII letter or `_`, then use ASCII letters, digits or `_`, up to 32 characters. Function parameters, record and event fields, and variants of plain `enum` declarations are limited to 30. Numeric `enum …: u32` and `union` variants use the 32-character limit. Names of `struct`, `enum` and `union` types and [error case names](/language/events/#reject-an-invocation) can use up to 60 characters. Error group names and runtime symbols remain limited to 32. Function names beginning with `__` are reserved except for `__check_auth`.
+Names are case-sensitive. Start with an ASCII letter or `_`, then use ASCII letters, digits or `_`, up to 32 characters. Function parameters, record and event fields, and variants of plain `enum` declarations are limited to 30. Numeric `enum …: u32` and `union` variants use the 32-character limit. Names of `record`, `struct`, `enum` and `union` types and [error case names](/language/events/#reject-an-invocation) can use up to 60 characters. Error group names and runtime symbols remain limited to 32. Function names beginning with `__` are reserved. The compiler exports `init` as `__constructor` and `authorize` as `__check_auth`.
 
 Separate statements with a newline or `;`. Delimited lists and incomplete expressions may continue across lines. Keep a call’s opening parenthesis on the same line as the name. A newline in a block comment also separates statements. Parameter and argument lists accept a trailing comma.
 

@@ -94,9 +94,9 @@ soroban-sdk = "=30.0.0"
     if name != "primitives":
         soro += "view fn step(n: u32, i: u32) -> u32 { return n + i }\n"
     for fn, ty, expr, reference in programs:
-        signature = f"pub fn {fn}(a: {ty}, b: {ty}) -> {ty}"
-        rust += f"{signature} {{ {reference} }}\n"
-        soro += f"{signature} {{ return {expr} }}\n"
+        signature = f"{fn}(a: {ty}, b: {ty}) -> {ty}"
+        rust += f"pub fn {signature} {{ {reference} }}\n"
+        soro += f"entry {signature} {{ return {expr} }}\n"
     (path / "lib.rs").write_text(rust + "}\n")
     (path / "pair.soro").write_text(soro + "}\n")
 

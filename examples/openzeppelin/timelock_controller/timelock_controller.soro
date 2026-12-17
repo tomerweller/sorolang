@@ -103,7 +103,7 @@ contract TimelockController {
     /// * `predecessor` - The predecessor operation ID.
     /// * `salt` - The salt for uniqueness.
     view hash_operation(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32) -> Bytes32 {
-        let invocation = concat(concat(to_xdr(target), to_xdr(function)), to_xdr(args))
+        let invocation = concat(concat(interop::to_xdr(target), interop::to_xdr(function)), interop::to_xdr(args))
         return keccak256(concat(invocation, concat(bytes(predecessor), bytes(salt))))
     }
     /// Returns the ledger sequence number at which an operation becomes ready.
@@ -163,7 +163,7 @@ contract TimelockController {
     entry execute(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32, executor: Address?) -> Any {
         if get_role_member_count('executor') != 0 { authorize(unwrap(executor)) }
         consume(target, function, args, predecessor, salt)
-        return invoke(target, function, args)
+        return interop::invoke(target, function, args)
     }
     // Self-admin operations run in the host's custom account auth frame.
     // Bind each executor to the complete scheduled operation.

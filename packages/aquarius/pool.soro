@@ -69,7 +69,7 @@ entry upgrade_token_legacy(admin: Address, new_token_wasm: Bytes32) {
     authorize(admin)
     call Share(share_id()).upgrade(self,new_token_wasm)
 }
-view fn append_token(s: Bytes, token: Address, i: u32) -> Bytes { return concat(s,to_xdr(token)) }
+view fn append_token(s: Bytes, token: Address, i: u32) -> Bytes { return concat(s,interop::to_xdr(token)) }
 view fn zeros(v: [u128], token: Address, i: u32) -> [u128] { return push(v,0u128) }
 fn setup(admin: Address, privileged: (Address,Address,Address,Address,[Address]), router: Address, code: Bytes32, tokens: [Address], fee: u32) {
     check !present(owner) else AlreadyInitialized

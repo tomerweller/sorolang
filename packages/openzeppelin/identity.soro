@@ -67,7 +67,7 @@
         owner_role.only_owner()
         call Issuer(issuer).is_claim_valid(self, topic, scheme, signature, data)
         // Renewing a claim from the same issuer replaces it in place.
-        let id = keccak256(concat(to_xdr(issuer), slice(to_xdr(topic), 4, 8)))
+        let id = keccak256(concat(interop::to_xdr(issuer), slice(interop::to_xdr(topic), 4, 8)))
         let exists = present(claims[id])
         let claim = Claim(topic: topic, scheme: scheme, issuer: issuer, signature: signature, data: data, uri: uri)
         write claims[id] = claim

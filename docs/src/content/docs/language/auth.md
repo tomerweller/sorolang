@@ -18,7 +18,7 @@ Each trader commits to the assets, their offer and their own minimum receipt. Th
 
 ## Custom accounts
 
-The host calls `authorize(payload: Bytes32, signatures: T, contexts: Vec<Val>)` with no result or a [fallible signature](/language/events/#reject-an-invocation) such as `-> Unit throws Error`. The contract chooses the signature type. Import [Stellar authentication contexts](/library/accounts/#stellar-authentication-contexts) to use `Vec<Context>` instead. A successful return accepts authorization; reject invalid inputs before returning.
+The host calls `authorize(payload: Bytes32, signatures: T, contexts: [Any])` with no result or a [fallible signature](/language/events/#reject-an-invocation) such as `-> Unit throws Error`. The contract chooses the signature type. Import [Stellar authentication contexts](/library/accounts/#stellar-authentication-contexts) to use `[Context]` instead. A successful return accepts authorization; reject invalid inputs before returning.
 
 ```soro example=modular_account/modular_account.soro
 ```

@@ -10,8 +10,8 @@ contract OzCountries {
         Incorporation(u32), OperatingJurisdiction(u32), TaxJurisdiction(u32), SourceOfFunds(u32), Custom(Symbol, u32)
     }
     union CountryRelation { Individual(IndividualCountryRelation), Organization(OrganizationCountryRelation) }
-    // The registry exposes Vec<Val>. Only the country relation is used here.
-    struct CountryData { country: CountryRelation, metadata: Val }
+    // The registry exposes [Any]. Only the country relation is used here.
+    struct CountryData { country: CountryRelation, metadata: Any }
     interface CountryRegistry { fn get_country_data_entries(account: Address) -> [CountryData] }
     struct Lookup { token: Address, restrict: bool, found: bool }
     struct CountryChange { country: u32 }

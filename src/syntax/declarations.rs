@@ -548,12 +548,13 @@ impl Parser<'_> {
                 self.eat(";");
                 continue;
             }
-            let public_type = self.token() == "record"
-                || self.token() == "pub"
-                    && matches!(self.tokens[self.pos + 1].0, "struct" | "enum" | "union");
-            let local_record = self.token() == "local" && self.tokens[self.pos + 1].0 == "struct";
-            if public_type && self.token() != "record" || local_record {
-                self.pos += 1;
+            let published = self.eat("pub");
+            if published && !matches!(self.token(), "enum" | "union") {
+                return Err((at, "expected `pub enum` or `pub union`; use `record` for published records and `entry` or `view` for public methods".into()));
+            }
+            let local_record = self.eat("local");
+            if local_record && self.token() != "struct" {
+                return Err((at, "expected `local struct`".into()));
             }
             if matches!(self.token(), "record" | "struct" | "enum" | "union") {
                 let kind = self.token();
@@ -561,7 +562,7 @@ impl Parser<'_> {
                 let record = matches!(kind, "struct" | "record");
                 let union = kind == "union";
                 let n = self.udt_name()?;
-                if public_type {
+                if published || kind == "record" {
                     c.public_types.insert(n.clone());
                 }
                 if local_record {
@@ -669,13 +670,21 @@ impl Parser<'_> {
                 }
                 self.need(":")?;
                 let ty = self.type_name()?;
-                let explicit_key = self.eat("key") || self.eat("layout");
-                let key = if explicit_key && self.eat("singleton") {
+                let layout = self.eat("layout");
+                let explicit_key = layout || self.eat("key");
+                let key = if layout && self.eat("singleton") {
                     if indices != ["Address"] {
                         return Err((at, "singleton keys require one Address index".into()));
                     }
                     "@".into()
-                } else if explicit_key && self.eat("raw") {
+                } else if layout {
+                    if !self.eat("raw") {
+                        return Err((
+                            self.at(),
+                            "expected `layout raw` or `layout singleton`; use `key` for a literal"
+                                .into(),
+                        ));
+                    }
                     let [index] = indices.as_slice() else {
                         return Err((at, "raw keys require exactly one index".into()));
                     };
@@ -710,7 +719,7 @@ impl Parser<'_> {
                     let tagged = self.eat("[");
                     let k = self.token();
                     if !k.starts_with('\'') {
-                        return Err((self.at(), "expected symbol key".into()));
+                        return Err((self.at(), "expected a literal key; use `layout raw` or `layout singleton` for index layouts".into()));
                     }
                     self.pos += 1;
                     let key = &k[1..k.len() - 1];
@@ -754,29 +763,31 @@ impl Parser<'_> {
                 continue;
             }
             let init = self.eat("init");
-            let account = !init && self.eat("authorize");
-            let entry = !init && !account && self.eat("entry");
-            let short_view = !init
-                && !account
-                && !entry
-                && self.token() == "view"
-                && self.tokens[self.pos + 1].0 != "fn";
-            let public = init || account || entry || short_view || self.eat("pub");
-            let view = !init && !account && !entry && self.eat("view");
-            let name = if init {
-                "__constructor".into()
-            } else if account {
-                "__check_auth".into()
+            let (name, public, view) = if init {
+                ("__constructor".into(), true, false)
+            } else if self.eat("authorize") {
+                ("__check_auth".into(), true, false)
             } else {
-                if !entry && !short_view {
+                let view = self.eat("view");
+                let public = if view {
+                    !self.eat("fn")
+                } else if self.eat("entry") {
+                    true
+                } else {
                     self.need("fn")?;
+                    false
+                };
+                let name = self.ident()?;
+                if name.starts_with("__") {
+                    return Err((
+                        at,
+                        "reserved function name; use `init` or `authorize` for host hooks".into(),
+                    ));
                 }
-                self.ident()?
+                (name, public, view)
             };
-            if (!init && name.starts_with("__") && name != "__check_auth")
-                || c.functions.iter().any(|f| f.name == name)
-            {
-                return Err((at, "duplicate or reserved function name".into()));
+            if c.functions.iter().any(|f| f.name == name) {
+                return Err((at, "duplicate function name".into()));
             }
             self.document(c, doc, format!("fn {name}"))?;
             let params = self.params(c, &name)?;
@@ -795,10 +806,11 @@ impl Parser<'_> {
                 let group = self.ident()?;
                 Some(if group == "HostError" {
                     Throws::HostError
-                } else if group == "host" && self.eat(":") {
-                    self.need(":")?;
-                    self.need("Error")?;
-                    Throws::HostError
+                } else if self.token() == ":" {
+                    return Err((
+                        at,
+                        "expected `throws HostError` or a declared error group".into(),
+                    ));
                 } else {
                     let mut panics = vec![];
                     if self.eat("panics") {

@@ -60,9 +60,9 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 | `builtin:strkey` | Encode an address for display |
 | `builtin:address` | Extract the base address |
 | `builtin:muxed_id` | Extract the optional ID |
-| `to_xdr(T) → Bytes` | Serialize a host value as XDR |
-| `builtin:from_xdr` | Deserialize an XDR host value; invalid input traps |
-| `builtin:void_val` | Raw void |
+| `interop::to_xdr(T) → Bytes` | Serialize a host value as XDR |
+| `builtin:interop::from_xdr` | Deserialize an XDR host value; invalid input traps |
+| `builtin:interop::void_val` | Raw void |
 | `builtin:is_i128`, `builtin:is_bool`, `builtin:is_map` | Test the host value type |
 | `value as T` | Check the host representation of `T`. Container elements are checked on access. |
 | `value as [Symbol: Any]` | Decode a field map for inspection |
@@ -80,7 +80,7 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | `bytes(String)`, `bytes(BytesN) → Bytes` | Text bytes or remove a fixed-length type |
 | `data as Bytes32` | Require exact length; substitute the desired `BytesN` |
 | `builtin:utf8` | Convert bytes to text |
-| `concat(Bytes, Bytes) → Bytes`, `concat(Vec<T>, Vec<T>) → Vec<T>` | Append the second sequence without changing either input |
+| `concat(Bytes, Bytes) → Bytes`, `concat([T], [T]) → [T]` | Append the second sequence without changing either input |
 | `builtin:reverse` | Reverse byte order |
 | `builtin:byte_at` | Read at a zero-based index |
 | `builtin:base64url32` | Encode a 32-byte digest as 43 unpadded URL-safe Base64 characters |
@@ -93,14 +93,14 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 
 | Signature | Behavior |
 | --- | --- |
-| `builtin:invoke` | Invoke a method by name with raw arguments |
-| `builtin:authorize_calls` | Authorize a host invocation tree as this contract |
+| `builtin:interop::invoke` | Invoke a method by name with raw arguments |
+| `builtin:interop::authorize_calls` | Authorize a host invocation tree as this contract |
 | `builtin:delegated_signers` | Read delegates during account authentication |
 | `builtin:delegate_auth` | Delegate the current account check |
 | `deploy(Bytes32, Bytes32, [Any]) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a tuple as the third argument |
 | `builtin:deployed_address` | Predict the address for this deployer and salt without deploying |
 | `builtin:contract_id` | Predict the address for a specified deployer and salt without deploying |
-| `upgrade hash` (`builtin:host::upgrade`) | Schedule replacement of this contract's WASM by hash |
+| `upgrade hash` | Schedule replacement of this contract's WASM by its `Bytes32` hash |
 | `log("message", T)` | Log a literal message with one diagnostic value |
 
 These operations depend on the target host. Protect deployment and upgrade entry points with [authorization](/language/auth/). An upgrade retains existing storage and does not run the new constructor.

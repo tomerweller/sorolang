@@ -32,7 +32,7 @@ contract ConfidentialFactory {
     }
     // Hash the nested argument vector and caller salt exactly as the SDK does.
     view fn chain_salt(args: [Any], salt: u32) -> Bytes32 {
-        return sha256(to_xdr(values(args, salt)))
+        return sha256(interop::to_xdr(interop::values(args, salt)))
     }
     /// Returns the address `deploy_token` creates for these arguments, whether
     /// or not the token exists yet.
@@ -47,7 +47,7 @@ contract ConfidentialFactory {
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// tokens.
     view predict_token_address(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig, salt: u32) -> Address {
-        let args = values(admin, underlying_asset, verifier, auditor, compliance)
+        let args = interop::values(admin, underlying_asset, verifier, auditor, compliance)
         return deployed_address(chain_salt(args, salt))
     }
     /// Returns the address `deploy_allowlist` creates for these arguments,
@@ -60,7 +60,7 @@ contract ConfidentialFactory {
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// allowlists.
     view predict_allowlist_address(admin: Address, manager: Address, salt: u32) -> Address {
-        return deployed_address(chain_salt(values(admin, manager), salt))
+        return deployed_address(chain_salt(interop::values(admin, manager), salt))
     }
     /// Deploys a compliant token and returns its address, which is the address
     /// `predict_token_address` returns for the same arguments.
@@ -76,7 +76,7 @@ contract ConfidentialFactory {
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// tokens.
     entry deploy_token(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig, salt: u32) -> Address {
-        let args = values(admin, underlying_asset, verifier, auditor, compliance)
+        let args = interop::values(admin, underlying_asset, verifier, auditor, compliance)
         return deploy(require token_hash else trap, chain_salt(args, salt), args)
     }
     /// Deploys an allowlist policy and returns its address, which is the
@@ -89,7 +89,7 @@ contract ConfidentialFactory {
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// allowlists.
     entry deploy_allowlist(admin: Address, manager: Address, salt: u32) -> Address {
-        let args = values(admin, manager)
+        let args = interop::values(admin, manager)
         return deploy(require policy_hash else trap, chain_salt(args, salt), args)
     }
     /// Deploys an allowlist policy and a compliant token whose

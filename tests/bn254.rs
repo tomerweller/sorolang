@@ -7,8 +7,8 @@ use soroban_sdk::{
 #[test]
 fn g1_host_operations_match_sdk() {
     let src = r#"contract Curve {
-        pub view fn curve(p: Bytes64) -> bool { return bn_g1_is_on_curve(p) }
-        pub view fn msm(p: Vec<Bytes64>, s: Vec<u256>) -> Bytes64 { return bn_g1_msm(p, s) }
+        view curve(p: Bytes64) -> bool { return bn_g1_is_on_curve(p) }
+        view msm(p: [Bytes64], s: [u256]) -> Bytes64 { return bn_g1_msm(p, s) }
     }"#;
     for protocol in [28, 30] {
         let e = Env::default();

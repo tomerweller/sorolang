@@ -35,12 +35,11 @@ impl Parser<'_> {
             map
         };
         let op = match (self.testing, map, items.is_empty()) {
-            (true, true, _) => "@env::map",
-            (true, false, _) => "@env::vec",
-            (false, true, true) => "@empty_map",
-            (false, false, true) => "@empty_vec",
+            (true, true, _) => "test-map:",
+            (false, true, true) => "empty-map:",
+            (false, false, true) => "empty-vec:",
             (false, true, false) => "map:",
-            (false, false, false) => "@vec",
+            (_, false, _) => "vec:",
         };
         Ok(Expr::node(at, op, items))
     }
@@ -62,7 +61,7 @@ impl Parser<'_> {
             principal,
             target,
             Expr::node(at, format!("'{method}'"), vec![]),
-            Expr::node(at, "@env::vec", call.args),
+            Expr::node(at, "vec:", call.args),
         ];
         if self.eat("with") {
             args.push(self.expr(5)?)
@@ -75,9 +74,9 @@ impl Parser<'_> {
         let next = self.tokens.get(self.pos + 1).map(|t| t.0);
         if matches!(self.token(), "mock" | "deny") && next == Some("auth") {
             let op = if self.token() == "mock" {
-                "@env::mock_auth"
+                "mock auth"
             } else {
-                "@env::no_auth"
+                "deny auth"
             };
             self.pos += 2;
             return Ok(Expr::node(at, op, vec![]));
@@ -172,7 +171,6 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
             }
             crate::ir::context(&mut e.args[1], "u64");
         }
-        "auths" | "events" if e.args.is_empty() => e.op = format!("@env::{}", e.op),
         _ => (),
     }
 }

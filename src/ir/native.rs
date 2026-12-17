@@ -14,22 +14,22 @@ pub(crate) fn context(e: &mut Expr, want: &str) {
         }
     }
     match e.op.trim_start_matches('$') {
-        "none" | "@none" if let Some(t) = option_inner(want) => e.op = format!("@none${t}"),
-        "@empty_vec" if let Some(t) = element(want) => e.op = format!("@empty_vec${t}"),
-        "@empty_map" if map_types(want).is_some() => e.op = format!("@empty_map${want}"),
+        "none" if let Some(t) = option_inner(want) => e.op = format!("none:${t}"),
+        "empty-vec:" if let Some(t) = element(want) => e.op = format!("empty-vec:${t}"),
+        "empty-map:" if map_types(want).is_some() => e.op = format!("empty-map:${want}"),
         "map:" if map_types(want).is_some() => e.op = format!("map:{want}"),
-        "@env::map" if let Some((key, value)) = map_types(want) => {
+        "test-map:" if let Some((key, value)) = map_types(want) => {
             for [k, v] in e.args.as_chunks_mut::<2>().0 {
                 context(k, key);
                 context(v, value);
             }
         }
-        "@vec" | "@env::vec" if let Some(t) = element(want) => {
+        "vec:" if let Some(t) = element(want) => {
             for a in &mut e.args {
                 context(a, t)
             }
         }
-        "@tuple" | "@env::tuple" if let Some(fields) = tuple_fields(want) => {
+        "tuple:" if let Some(fields) = tuple_fields(want) => {
             for (a, t) in e.args.iter_mut().zip(fields) {
                 context(a, t)
             }
@@ -75,11 +75,17 @@ impl Checker<'_> {
             "@SubContractInvocation",
             vec![
                 node(":context", vec![context]),
-                node(":sub_invocations", vec![node("@values", vec![])]),
+                node(":sub_invocations", vec![node("@interop::values", vec![])]),
             ],
         );
-        let entry = node("@values", vec![node("'Contract'", vec![]), invocation]);
-        *e = node("@authorize_calls", vec![node("@values", vec![entry])]);
+        let entry = node(
+            "@interop::values",
+            vec![node("'Contract'", vec![]), invocation],
+        );
+        *e = node(
+            "@interop::authorize_calls",
+            vec![node("@interop::values", vec![entry])],
+        );
         Ok(())
     }
 
@@ -100,7 +106,7 @@ impl Checker<'_> {
         }
         if let Some(name) = e.op.strip_prefix("auth-args:") {
             self.args(&mut e.args, &self.c.interfaces[name].params, at)?;
-            e.op = "@values".into();
+            e.op = "@interop::values".into();
             mark(e, Kind::Builtin(Op::Values), "Vec<Val>");
             return Ok(Some("Vec<Val>".into()));
         }
@@ -131,7 +137,7 @@ impl Checker<'_> {
                 return Err((at, "invalid map entry type".into()));
             }
             let (key, value) = map.entries().unwrap();
-            let mut m = Expr::node(at, "@empty_map", vec![]);
+            let mut m = Expr::node(at, "empty-map:", vec![]);
             mark(&mut m, Kind::Builtin(Op::EmptyMap), map.clone());
             let mut args = std::mem::take(&mut e.args).into_iter();
             while let Some(mut k) = args.next() {
@@ -149,7 +155,7 @@ impl Checker<'_> {
         if let Some(to) = e.op.strip_prefix("cast:") {
             if matches!(
                 e.args[0].op.trim_start_matches('$'),
-                "@empty_vec" | "@empty_map" | "none" | "map:"
+                "empty-vec:" | "empty-map:" | "none" | "map:"
             ) {
                 let ty = Type::from(to);
                 self.typed(&mut e.args[0], &ty)?;
@@ -167,7 +173,16 @@ impl Checker<'_> {
                     .filter(|op| {
                         signatures::signature(*op).is_some_and(|(p, _, _)| p == [from.as_str()])
                     })
-                    .ok_or((at, format!("unsupported conversion from {from} to {to}")))?,
+                    .ok_or_else(|| {
+                        (
+                            at,
+                            format!(
+                                "unsupported conversion from {} to {}",
+                                source_name(&from),
+                                source_name(to)
+                            ),
+                        )
+                    })?,
             };
             if matches!(op, Op::Fixed | Op::Decode) {
                 self.effects.insert("trap:decode".into());

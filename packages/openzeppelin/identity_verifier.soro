@@ -84,7 +84,7 @@
             }
     }
     fn candidate(s: Candidates, issuer: Address) -> Candidates {
-        let id = keccak256(concat(to_xdr(issuer), slice(to_xdr(s.topic), 4, 8)))
+        let id = keccak256(concat(interop::to_xdr(issuer), slice(interop::to_xdr(s.topic), 4, 8)))
         let valid = contains(s.ids, id) && validate(s.identity, s.topic, issuer, id)
         return Candidates(identity: s.identity, topic: s.topic, ids: s.ids, valid: valid)
     }

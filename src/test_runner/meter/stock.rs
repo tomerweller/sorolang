@@ -65,7 +65,7 @@ fn run(wasm: &[u8], root: &Path, schema: &syntax::Contract, checks: &[Expr]) -> 
         if step.op != "assert" {
             assert!(
                 step.op.starts_with("let:")
-                    || matches!(step.args[0].op.as_str(), helper::mock_auth | helper::reset)
+                    || matches!(step.args[0].op.as_str(), "mock auth" | helper::reset)
             );
             test.step(step).unwrap();
             continue;

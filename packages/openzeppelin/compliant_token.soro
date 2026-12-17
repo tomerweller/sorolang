@@ -393,11 +393,11 @@
     }
     fn key(id: u32) -> Bytes { return bytes(call Auditor(require audit else AuditorNotSet).get_key(id)) }
     view fn separator() -> Bytes { return bytes(require domain else AddressAsFieldNotSet) }
-    view fn word(amount: i128) -> Bytes { return concat(slice(bytes(zero()), 0, 16), slice(to_xdr(amount), 4, 20)) }
+    view fn word(amount: i128) -> Bytes { return concat(slice(bytes(zero()), 0, 16), slice(interop::to_xdr(amount), 4, 20)) }
     struct RegisterPayload { y: Bytes64, pvk: Bytes64 }
     struct RegisterData { payload: RegisterPayload, proof: Bytes }
-    view fn envelope(data: Bytes) -> Val {
-        let raw = from_xdr(data)
+    view fn envelope(data: Bytes) -> Any {
+        let raw = interop::from_xdr(data)
         check is_map(raw) else InvalidData
         return raw
     }
@@ -734,7 +734,7 @@
         let auditor_key = key(a.auditor_id)
         let dest = if is_some(destination) { address_field(unwrap(destination)) } else { zero() }
         let n = clawback_nonce(account)
-        let counter = concat(slice(bytes(zero()), 0, 28), slice(to_xdr(n), 4, 8))
+        let counter = concat(slice(bytes(zero()), 0, 28), slice(interop::to_xdr(n), 4, 8))
         verify(100, [bytes(a.spendable_commitment), bytes(a.receiving_commitment), auditor_key,
             word(amount), separator(), bytes(address_field(account)), bytes(dest), counter], d.proof)
         let seized = coordinates(commitment(amount))

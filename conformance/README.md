@@ -550,13 +550,13 @@ test "increment requires the user's authorization" {
 `mock auth` records authorization requests; `deny auth` enforces
 an empty authorization list. `auth_entries(hex(...), ...)` enforces XDR authorization entries, as in
 the [delegation tests](../examples/modular_account/modular_account.test.soro). Compare
-`events()` and `auths()` immediately after the invocation they describe.
+`events` and `auths` immediately after the invocation they describe.
 `unordered` sorts a vector for comparisons where order doesn't matter.
 
 - `init(args...)` calls the constructor. Without it, the first contract call
   deploys with no arguments. `target(address(...))` selects a contract ID.
   `deploy(id, "other.soro", args...)` compiles a sibling dependency;
-  `invoke_at(id, 'method', args...)` calls it. `mock(id, 'method', vec(args...), result)`
+  `invoke_at(id, 'method', args...)` calls it. `mock(id, 'method', [args...], result)`
   queues an expected call. Each mock checks arguments and call order.
 - `vec`, `map` (alternating keys and values), `hex`, `xdr`, `unit`, symbols
   and integer literals build structural XDR values. `error(n)` accepts a declared

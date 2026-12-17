@@ -10,7 +10,7 @@ contract Digest {
 }
 ```
 
-`bytes(text)` converts the text to bytes for `sha256` to hash. `to_xdr(text)` would include the encoded host value instead. Agree on the exact representation with the other party.
+`bytes(text)` converts the text to bytes for `sha256` to hash. `interop::to_xdr(text)` would include the encoded host value instead. Agree on the exact representation with the other party.
 
 ## Hashes and signatures
 
@@ -82,7 +82,7 @@ sumcheck. It imports the relation polynomials, opening checks and constants.
 
 ```soro
 contract Permutation {
-    entry run(state: Vec<u256>) -> Vec<u256> {
+    entry run(state: [u256]) -> [u256] {
         return poseidon(state, 'BLS12_381', 3, 5, 8, 56, bls_mds3(), bls_rounds3())
     }
 }

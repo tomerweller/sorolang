@@ -21,20 +21,30 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
                 _ => name,
             };
             Some(match signatures::signature(op) {
-                Some((args, result, _)) => format!("{name}({}) → {result}", args.join(", ")),
+                Some((args, result, _)) => {
+                    let args = args
+                        .iter()
+                        .map(|t| types::source_name(t))
+                        .collect::<Vec<_>>();
+                    format!(
+                        "{name}({}) → {}",
+                        args.join(", "),
+                        types::source_name(result)
+                    )
+                }
                 None => name.to_owned(),
             })
         })
-        .chain(["tuple", "read_or"].map(String::from))
+        .chain(std::iter::once("read_or".into()))
 }
 mod local;
 mod types;
-pub(crate) use types::reserved;
 use types::valid_type;
 pub use types::{Shape, Type};
 pub use types::{
     builtin_type, byte_length, element, integer, map_types, option_inner, tuple_fields,
 };
+pub(crate) use types::{reserved, source_name};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -97,7 +107,10 @@ fn expect(t: &str, want: &str, at: usize) -> Result<()> {
     if t == want {
         Ok(())
     } else {
-        Err((at, format!("expected {want}, found {t}")))
+        Err((
+            at,
+            format!("expected {}, found {}", source_name(want), source_name(t)),
+        ))
     }
 }
 fn mark(e: &mut Expr, kind: Kind, ty: impl Into<Type>) {
@@ -155,7 +168,7 @@ impl Checker<'_> {
     }
     fn typed(&mut self, e: &mut Expr, want: &str) -> Result<()> {
         if want == "Val" && e.op == "unit" {
-            e.op = "@void_val".into()
+            e.op = "@interop::void_val".into()
         }
         native::context(e, want);
         if let Some(error) = e.op.strip_prefix("fail:") {
@@ -197,7 +210,7 @@ impl Checker<'_> {
                 ("unit".into(), Kind::Builtin(Op::Unit), "Unit".into())
             }
             EventFormat::Map if data.is_empty() => (
-                "@empty_map".into(),
+                "empty-map:".into(),
                 Kind::Builtin(Op::EmptyMap),
                 "Map<Symbol,Val>".into(),
             ),
@@ -207,7 +220,7 @@ impl Checker<'_> {
                 format!("$event_{name}"),
             ),
             EventFormat::Vec if data.is_empty() => (
-                "@empty_vec".into(),
+                "empty-vec:".into(),
                 Kind::Builtin(Op::EmptyVec),
                 "Vec<Val>".into(),
             ),
@@ -217,7 +230,7 @@ impl Checker<'_> {
                     .map(|(_, t)| t.as_str())
                     .collect::<Vec<_>>();
                 (
-                    "@tuple".into(),
+                    "tuple:".into(),
                     Kind::Construct,
                     format!("Tuple<{}>", fields.join(",")),
                 )
@@ -241,7 +254,7 @@ impl Checker<'_> {
             "let" => {
                 let t = if let Some(ty) = &s.annotation {
                     if !valid_type(self.c, ty) {
-                        return Err((at, format!("invalid binding type {ty}")));
+                        return Err((at, format!("invalid binding type {}", source_name(ty))));
                     }
                     self.typed(&mut a[0], ty)?;
                     Type::from(ty.as_str())

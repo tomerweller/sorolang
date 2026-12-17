@@ -22,8 +22,7 @@ impl Sequence {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let mut text =
-            "test \"regression: generated sequence\" {\n    env::mock_auth()\n".to_string();
+        let mut text = "test \"regression: generated sequence\" {\n    mock auth\n".to_string();
         if let Some(mode) = self.adversary {
             for i in 1..=4 {
                 text += &format!("    env::adversary(env::address({i}), '{mode}')\n");
@@ -43,9 +42,9 @@ impl Sequence {
         }
         for (i, a) in self.steps.iter().enumerate() {
             text += if a.auth {
-                "    env::mock_auth()\n"
+                "    mock auth\n"
             } else {
-                "    env::no_auth()\n"
+                "    deny auth\n"
             };
             text += &format!(
                 "    env::ledger({}, {}u64)\n",
@@ -192,7 +191,7 @@ impl Sequence {
 
 fn replay_effects(text: &mut String, reference: &meter::Call, auth: bool) {
     *text += &format!(
-        "    assert env::events() == {}\n",
+        "    assert events == {}\n",
         values::literal(&vector(reference.events.clone()).unwrap())
     );
     if auth
@@ -203,7 +202,7 @@ fn replay_effects(text: &mut String, reference: &meter::Call, auth: bool) {
             .collect::<Result<Vec<_>>>()
     {
         *text += &format!(
-            "    assert env::auths() == {}\n",
+            "    assert auths == {}\n",
             values::literal(&vector(auth).unwrap())
         );
     }

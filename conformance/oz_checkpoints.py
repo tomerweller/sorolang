@@ -21,11 +21,11 @@ HISTORIES = (
 
 
 def check_latest(count, ledger, votes):
-    yield f"assert read('Persistent', vec('NumCheckpoints', {ACCOUNT})) == {count}"
-    yield f"assert read('Instance', vec('NumTotalSupplyCheckpoints')) == {count}"
+    yield f"assert read('Persistent', ['NumCheckpoints', {ACCOUNT}]) == {count}"
+    yield f"assert read('Instance', ['NumTotalSupplyCheckpoints']) == {count}"
     for key, _ in HISTORIES:
-        yield (f"assert read('Persistent', vec({key}, {count - 1})) == "
-               f"map('ledger', {ledger}, 'votes', {votes}u128)")
+        yield (f"assert read('Persistent', [{key}, {count - 1}]) == "
+               f"['ledger': {ledger}, 'votes': {votes}u128]")
 
 
 def minted():
@@ -48,9 +48,9 @@ def minted():
             yield f"assert {method}{ledger}) == {votes}u128"
         yield f"assert fails({method}2150)) == error(4100)"
         # The first and last records were extended at ledgers 102 and 2148.
-        yield f"assert ttl('Persistent', vec({key}, 0)) == 516352"
-        yield f"assert ttl('Persistent', vec({key}, 1024)) == 518398"
-    yield f"assert ttl('Persistent', vec('NumCheckpoints', {ACCOUNT})) == 516352"
+        yield f"assert ttl('Persistent', [{key}, 0]) == 516352"
+        yield f"assert ttl('Persistent', [{key}, 1024]) == 518398"
+    yield f"assert ttl('Persistent', ['NumCheckpoints', {ACCOUNT}]) == 516352"
     yield from check_latest(1025, 2148, 1032)
 
 
@@ -72,12 +72,12 @@ def seed(count, key, first=1, step=1):
     if low != count - 2 or (count == LAST_LEDGER - 1 and len(path) != 32):
         raise ValueError("unexpected checkpoint search path")
     if key == HISTORIES[0][0]:
-        yield f"store('Persistent', vec('NumCheckpoints', {ACCOUNT}), {count})"
+        yield f"store('Persistent', ['NumCheckpoints', {ACCOUNT}], {count})"
     else:
-        yield f"store('Instance', vec('NumTotalSupplyCheckpoints'), {count})"
+        yield f"store('Instance', ['NumTotalSupplyCheckpoints'], {count})"
     for i in sorted({0, count - 1, *path}):
-        yield (f"store('Persistent', vec({key}, {i}), "
-               f"map('ledger', {first + step * i}, 'votes', {i + 1}u128))")
+        yield (f"store('Persistent', [{key}, {i}], "
+               f"['ledger': {first + step * i}, 'votes': {i + 1}u128])")
 
 
 def sparse():
@@ -97,8 +97,8 @@ def sparse():
         yield f"assert {method}{count - 1}) == {count - 1}u128"
         yield f"assert {method}{count}) == {count + 7}u128"
         yield f"assert fails({method}{LAST_LEDGER})) == error(4100)"
-        yield f"assert ttl('Persistent', vec({key}, {count - 1})) == 518399"
-        yield f"assert ttl('Persistent', vec({key}, {count - 2})) == 518400"
+        yield f"assert ttl('Persistent', [{key}, {count - 1}]) == 518399"
+        yield f"assert ttl('Persistent', [{key}, {count - 2}]) == 518400"
 
 
 def boundary(count, key, method):
@@ -113,7 +113,7 @@ def boundary(count, key, method):
     yield f"assert {method}{last}) == {count}u128"
     if step > 1:
         yield f"assert {method}{last - 1}) == {count - 1}u128"
-    yield f"assert ttl('Persistent', vec({key}, {count - 2})) == 518400"
+    yield f"assert ttl('Persistent', [{key}, {count - 2}]) == 518400"
 
 
 def scenarios(history):

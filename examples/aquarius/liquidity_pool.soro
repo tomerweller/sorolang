@@ -40,8 +40,8 @@ contract LiquidityPool {
         call Plane(get_pools_plane()).update(self,'standard',[as_u128(wide(get_fee_fraction()))],r)
     }
     view get_info() -> [Symbol: Any] {
-        let m = put([:] as [Symbol: Any],'pool_type',get(values(pool_type()),0))
-        return put(m,'fee',get(values(get_fee_fraction()),0))
+        let m = put([:] as [Symbol: Any],'pool_type',get(interop::values(pool_type()),0))
+        return put(m,'fee',get(interop::values(get_fee_fraction()),0))
     }
     view estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 {
         valid(in_idx,out_idx)

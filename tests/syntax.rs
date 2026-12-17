@@ -2,6 +2,118 @@
 use soro::{compile, run_tests};
 
 #[test]
+fn declarations_have_one_spelling_per_visibility_and_layout() {
+    for (member, hint) in [
+        ("pub struct R { n: u32 }", "record"),
+        ("pub struct Pair(u32, bool)", "record"),
+        ("pub fn write_it() {}", "entry"),
+        ("pub view fn read() {}", "view"),
+        (
+            "entry __check_auth(p: Bytes32, s: Any, c: [Any]) {}",
+            "authorize",
+        ),
+        ("entry f() throws host::Error {}", "HostError"),
+        ("persistent n[u64]: u32 key raw", "layout raw"),
+        (
+            "persistent n[Address]: u32 key singleton",
+            "layout singleton",
+        ),
+        ("instance n: u32 layout 'N'", "key"),
+        ("instance n: u32 layout 42", "key"),
+    ] {
+        let error = compile(&format!("contract C {{ {member} entry run() {{}} }}")).unwrap_err();
+        assert!(error.contains(hint), "{member}: {error}");
+    }
+    for ty in [
+        "Vec<u32>",
+        "Map<u32,bool>",
+        "Option<u32>",
+        "Tuple<u32,bool>",
+        "Val",
+    ] {
+        assert!(
+            compile(&format!("contract C {{ entry run(x: {ty}) {{}} }}")).is_err(),
+            "{ty}"
+        );
+    }
+}
+
+#[test]
+fn literals_and_contract_interop_are_not_implicit_functions() {
+    for (native, obsolete) in [
+        ("let x = [1]", "let x = vec(1)"),
+        ("let x = (1,)", "let x = tuple(1)"),
+        ("let x: [u32] = []", "let x: [u32] = empty_vec()"),
+        (
+            "let x: [u32: bool] = [:]",
+            "let x: [u32: bool] = empty_map()",
+        ),
+        ("let x: u32? = none", "let x: u32? = none()"),
+        ("upgrade hash", "host::upgrade(hash)"),
+        ("let x = interop::values(1)", "let x = values(1)"),
+        ("let x = interop::void_val()", "let x = void_val()"),
+        ("let x = interop::to_xdr(1)", "let x = to_xdr(1)"),
+        ("let x = interop::from_xdr(data)", "let x = from_xdr(data)"),
+        ("interop::authorize_calls(args)", "authorize_calls(args)"),
+        (
+            "let x = interop::invoke(self, 'f', args)",
+            "let x = invoke(self, 'f', args)",
+        ),
+    ] {
+        let source = |body| {
+            format!(
+                "contract C {{ entry run(hash: Bytes32, data: Bytes, args: [Any]) {{ {body} }} }}"
+            )
+        };
+        compile(&source(native)).unwrap();
+        assert!(compile(&source(obsolete)).is_err(), "{obsolete}");
+    }
+}
+
+#[test]
+fn test_literals_and_observations_are_not_helpers() {
+    for call in [
+        "mock_auth()",
+        "no_auth()",
+        "events()",
+        "auths()",
+        "vec(1)",
+        "map(1, 2)",
+        "tuple(1)",
+    ] {
+        for prefix in ["", "env::"] {
+            for body in [
+                format!("_ = {prefix}{call}; assert true"),
+                format!("assert fails({prefix}{call}) != unit"),
+            ] {
+                let suite = format!(
+                    r#"contract C {{ entry ping() {{}} }}
+                    test "invalid helper" {{ {body} }}"#
+                );
+                assert!(run_tests(&suite).is_err(), "{body}");
+            }
+        }
+    }
+    // Ordinary methods can still have these ABI names.
+    let suite = r#"contract C {
+        view vec(n: u32) -> [u32] { return [n] }
+        view tuple(n: u32) -> (u32,) { return (n,) }
+        view events() -> u32 { return 1 }
+        view to_xdr() -> u32 { return 3 }
+        view values() -> [Any] { return interop::values(to_xdr()) }
+    }
+    test "names" {
+        assert vec(1) == [1]
+        assert tuple(2) == (2,)
+        assert events() == 1
+        assert events == []
+        assert values() == [3]
+        assert env::to_xdr(1) == hex("0000000300000001")
+    }"#;
+    assert_eq!(run_tests(suite).unwrap(), 1);
+}
+
+#[test]
 fn native_collections_are_typed_and_fallbacks_are_lazy() {
     let source = r#"contract Inventory {
         record Quote { amount: i128, id: u32 }
@@ -57,7 +169,7 @@ fn scoped_authorization_encodes_the_declared_subcall() {
         }
     }"#;
     let explicit=src.replace("authorize call C(target).collect(self, n)",
-        "authorize_calls(values(values('Contract', SubContractInvocation(context: ContractContext(contract: target, fn_name: 'collect', args: values(self,n)), sub_invocations: values()))))");
+        "interop::authorize_calls(interop::values(interop::values('Contract', SubContractInvocation(context: ContractContext(contract: target, fn_name: 'collect', args: interop::values(self,n)), sub_invocations: interop::values()))))");
     assert_eq!(compile(src).unwrap(), compile(&explicit).unwrap());
     assert!(compile(&src.replace("collect(self, n)", "collect(n, self)")).is_err());
 }
@@ -111,7 +223,7 @@ fn typed_scenarios_preserve_exact_observations_and_mock_order() {
 fn expression_depth_includes_else_if_and_composed_chains() {
     let check = |expr: &str| {
         compile(&format!(
-            "contract C {{ pub fn f() -> u32 {{ return {expr} }} }}"
+            "contract C {{ entry f() -> u32 {{ return {expr} }} }}"
         ))
     };
     let arm = "if false { 1 } else ";
@@ -137,12 +249,12 @@ fn repeated_deposits_and_skipped_fallbacks() {
             write reads = read_or(reads, 0) + 1
             return 7
         }
-        pub fn deposit(n: u32) -> u32 {
+        entry deposit(n: u32) -> u32 {
             let next = read_or(funds[key()], 0) + n
             write funds[7] = next
             return read_or(funds[7], 1 / 0)
         }
-        pub fn counted() -> u32 { return require reads else trap }
+        entry counted() -> u32 { return require reads else trap }
     }
     test "two deposits" {
         assert deposit(8) == 8
@@ -167,26 +279,26 @@ fn records_branches_and_numeric_boundaries() {
     struct Payment { amount: u32, fee: u32 }
     enum Rate: u32 { Low = 1, High = 42 }
     errors { Bad = 1 }
-    pub fn deposit() -> u32 {
+    entry deposit() -> u32 {
         let old = Payment(amount: read_or(balance, 0), fee: 1)
         let next = Payment(amount: old.amount + STEP, ..old)
         write balance = next.amount
         return next.amount
     }
-    pub fn early(n: u32) -> u32 {
+    entry early(n: u32) -> u32 {
         if n == 0 { return 7 } else if n == 1 { return 9 }
         return n % 2
     }
-    pub fn option(n: Option<u32>) -> u32 {
+    entry option(n: u32?) -> u32 {
         return match n { Some(x) => x, None => fail Bad, }
     }
-    pub fn rate(n: Rate) -> u32 { return match n { Low => 1, High => 42 } }
-    pub fn rem() -> i128 { return -7i128 % 3i128 }
-    pub fn remu() -> u128 { return 7u128 % 3u128 }
-    pub fn big() -> u64 { return 123u64 }
-    pub fn minimum() -> i128 { return -170141183460469231731687303715884105728i128 % -1i128 }
-    pub fn negate(n: i32) -> i32 { return -n }
-    pub fn text() -> String { return "abc\"\n" }
+    entry rate(n: Rate) -> u32 { return match n { Low => 1, High => 42 } }
+    entry rem() -> i128 { return -7i128 % 3i128 }
+    entry remu() -> u128 { return 7u128 % 3u128 }
+    entry big() -> u64 { return 123u64 }
+    entry minimum() -> i128 { return -170141183460469231731687303715884105728i128 % -1i128 }
+    entry negate(n: i32) -> i32 { return -n }
+    entry text() -> String { return "abc\"\n" }
 }
 test "effects" {
     assert deposit() == 16
@@ -227,11 +339,11 @@ fn syntax_errors_are_not_silent_reinterpretations() {
         "let y = read_or(slot)",
     ] {
         let source = format!(
-            "contract C {{ fn empty() {{}} fn f(n:u32)->u32 {{ return n }} pub fn test_it() {{ {body} }} }}"
+            "contract C {{ fn empty() {{}} fn f(n:u32)->u32 {{ return n }} entry test_it() {{ {body} }} }}"
         );
         assert!(compile(&source).is_err(), "{body}");
     }
-    let source = "contract C { pub fn sum(n:u32,) -> u32 { let x = n; return x + 1 } }";
+    let source = "contract C { entry sum(n:u32,) -> u32 { let x = n; return x + 1 } }";
     let formatted = soro::format_source(source).unwrap();
     assert!(formatted.contains("n;\n"));
     assert_eq!(soro::format_source(&formatted).unwrap(), formatted);
@@ -240,10 +352,10 @@ fn syntax_errors_are_not_silent_reinterpretations() {
 
 #[test]
 fn fixture_order_and_helper_names_are_explicit() {
-    let src = r#"contract C { pub fn len() -> u32 { return 2 } }
-        fixture other { pub fn len() -> u32 { return 5 } }
+    let src = r#"contract C { entry len() -> u32 { return 2 } }
+        fixture other { entry len() -> u32 { return 5 } }
         test "override" with other { assert len() == 5 }
-        test "regular" { assert len() == env::len(env::vec(4, 5)) }"#;
+        test "regular" { assert len() == env::len([4, 5]) }"#;
     assert_eq!(run_tests(src).unwrap(), 2);
     assert!(run_tests(&src.replace("with other", "with missing")).is_err());
 }
@@ -251,16 +363,16 @@ fn fixture_order_and_helper_names_are_explicit() {
 #[test]
 fn malformed_constructors_and_capture_are_rejected() {
     for source in [
-        "contract C { pub fn bad() -> u32 { return empty_map::<u32>() } }",
-        "contract C { pub fn bad() -> u32 { return empty_map::<u32,u32,u32>() } }",
-        "contract C { fn f(n:u32) {} pub fn bad() { f(..x) } }",
-        "contract C { fn f(n:u32) {} pub fn bad() { f(n: 1) } }",
-        "contract C { fn f() {} pub fn bad() { f\n() } }",
-        "contract C { errors { trap = 4 } pub fn bad() {} }",
-        "contract C { fn v() {} pub fn bad() { _ = tuple(v()) } }",
-        "contract C { const LIMIT = 9; pub fn bad(n:Option<u32>) -> u32 { return match n { Some(LIMIT) => LIMIT, None => 0 } } }",
-        "contract C { fn len(x:Bytes)->u32 { return 4 } pub fn bad(x:Bytes)->u32 { return len(x) } }",
-        "contract C { group mint { mint } pub fn mint() {} }",
+        "contract C { entry bad() -> u32 { return empty_map::<u32>() } }",
+        "contract C { entry bad() -> u32 { return empty_map::<u32,u32,u32>() } }",
+        "contract C { fn f(n:u32) {} entry bad() { f(..x) } }",
+        "contract C { fn f(n:u32) {} entry bad() { f(n: 1) } }",
+        "contract C { fn f() {} entry bad() { f\n() } }",
+        "contract C { errors { trap = 4 } entry bad() {} }",
+        "contract C { fn v() {} entry bad() { _ = (v(),) } }",
+        "contract C { const LIMIT = 9; entry bad(n:u32?) -> u32 { return match n { Some(LIMIT) => LIMIT, None => 0 } } }",
+        "contract C { fn len(x:Bytes)->u32 { return 4 } entry bad(x:Bytes)->u32 { return len(x) } }",
+        "contract C { group mint { mint } entry mint() {} }",
     ] {
         assert!(compile(source).is_err(), "{source}");
     }
@@ -273,7 +385,7 @@ fn declared_values_cross_the_test_boundary() {
         union Rate { Fixed(u32), Missing }
         struct Quote { state: State, rate: Rate }
         errors { Invalid = 77 }
-        pub fn fee(q: Quote) -> u32 {
+        entry fee(q: Quote) -> u32 {
             check q.state == State.Ready else Invalid
             return match q.rate { Fixed(n) => n, Missing => fail Invalid }
         }
@@ -287,22 +399,19 @@ fn declared_values_cross_the_test_boundary() {
 #[test]
 fn comparisons_require_explicit_grouping_and_suffixes_must_fit() {
     for expr in ["1 < 2 == true", "true == 1 < 2", "1 == 2 != false"] {
-        let src = format!("contract C {{ pub fn f() -> bool {{ return {expr} }} }}");
+        let src = format!("contract C {{ entry f() -> bool {{ return {expr} }} }}");
         assert!(
             soro::compile(&src)
                 .unwrap_err()
                 .contains("chained comparisons")
         );
     }
-    soro::compile("contract C { pub fn f() -> bool { let x: bool = (1 < 2) == true; return x } }")
+    soro::compile("contract C { entry f() -> bool { let x: bool = (1 < 2) == true; return x } }")
         .unwrap();
-    soro::compile(
-        "contract C { pub fn f() -> Vec<u32> { let xs: Vec<u32> = empty_vec(); return xs } }",
-    )
-    .unwrap();
+    soro::compile("contract C { entry f() -> [u32] { let xs: [u32] = []; return xs } }").unwrap();
     for literal in ["4294967296u32", "2147483648i32", "18446744073709551616u64"] {
         let src =
-            format!("contract C {{ pub fn f() {{}} spec {{ f() {{ ensures {literal} > 0 }} }} }}");
+            format!("contract C {{ entry f() {{}} spec {{ f() {{ ensures {literal} > 0 }} }} }}");
         assert!(soro::compile(&src).unwrap_err().contains("literal"));
     }
 }
@@ -313,7 +422,7 @@ fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
         format!(
             r#"contract C {{
         const ONE = 1
-        pub fn f() -> u32 {{ return ONE }}
+        entry f() -> u32 {{ return ONE }}
     }}
     test "checks" {{ {steps}; assert f() == ONE }}"#
         )
@@ -326,7 +435,7 @@ fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
         ("assert f() != 1i32", "cannot compare"),
         ("assert !(f() == 1u64)", "cannot compare"),
         ("let x: u64 = f()", "expected u64"),
-        ("let x: Vec<u32> = env::vec(1, 1u64)", "expected Vec<u32>"),
+        ("let x: [u32] = [1, 1u64]", "expected [u32]"),
         ("for i in 1 { assume true; assert true }", "assume requires"),
     ] {
         let err = soro::run_tests(&suite(steps)).unwrap_err();
@@ -336,8 +445,7 @@ fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
         "_ = f(); let x: u32 = ONE; assert !env::same_value(x, 1u64)",
     ))
     .unwrap();
-    let late =
-        suite("env::mock_auth(); assume n > 0").replace("\"checks\" {", "\"checks\" (n: u32) {");
+    let late = suite("mock auth; assume n > 0").replace("\"checks\" {", "\"checks\" (n: u32) {");
     assert!(
         soro::run_tests(&late)
             .unwrap_err()
@@ -348,14 +456,14 @@ fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
 #[test]
 fn test_observation_constructors_preserve_nested_wire_values() {
     soro::run_tests(
-        r#"contract C { pub fn f() {} }
+        r#"contract C { entry f() {} }
         test "observations" {
             let user = env::address(1)
-            let args: Tuple<u32,bool> = env::vec(1, false)
-            let child = env::vec(self, 'child', args, env::vec())
-            assert env::auth(user, self, 'f', args, env::vec(child)) ==
-                env::vec(user, env::vec(self, 'f', args, env::vec(child)))
-            assert env::event(self, args, 1) == env::vec(self, args, 1)
+            let args: (u32, bool) = [1, false]
+            let child = [self, 'child', args, []]
+            assert env::auth(user, self, 'f', args, [child]) ==
+                [user, [self, 'f', args, [child]]]
+            assert env::event(self, args, 1) == [self, args, 1]
         }"#,
     )
     .unwrap();
@@ -366,16 +474,16 @@ fn test_annotations_check_record_fields_and_union_payloads() {
     let source = r#"contract C {
         struct Row { amount: i128 }
         union Change { Set(Row), Clear }
-        pub fn noop() {}
+        entry noop() {}
     }
     test "typed observations" {
-        let rows: Vec<Change> = env::vec(Change.Set(Row(amount: 7i128)), Change.Clear)
+        let rows: [Change] = [Change.Set(Row(amount: 7i128)), Change.Clear]
         assert env::len(rows) == 2
     }"#;
     soro::run_tests(source).unwrap();
     assert!(
         soro::run_tests(&source.replace("7i128", "7u64"))
             .unwrap_err()
-            .contains("expected Vec<Change>")
+            .contains("expected [Change]")
     );
 }

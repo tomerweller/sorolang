@@ -12,13 +12,13 @@ Declare a local `interface` with the expected method signatures. `call Adder(con
 ```soro
 contract Reader {
     interface Source { fn price() -> i128 }
-    entry quote(target: Address) -> Option<i128> {
+    entry quote(target: Address) -> i128? {
         return try call Source(target).price()
     }
 }
 ```
 
-For any integer type, `Address` or `bool`, `try call` yields `Option<T>`. A recoverable child failure produces absence. A successful invocation with the wrong result type traps rather than silently yielding absence. Other non-void result types are rejected.
+For any integer type, `Address` or `bool`, `try call` yields `T?`. A recoverable child failure produces absence. A successful invocation with the wrong result type traps rather than silently yielding absence. Other non-void result types are rejected.
 
 For a void interface method, match the reserved `Outcome` enum:
 
@@ -38,6 +38,6 @@ contract Watch {
 
 `Ok` means a successful void return. `ContractError` is a child contract error; `InvokeError` is another recoverable invocation failure. `DecodeError` means the child succeeded but returned a non-void value. The numbers above are chosen by `Watch`, not host error codes.
 
-For a dynamically selected method use [invoke](/library/builtins/#invocations-and-lifecycle). All these calls are effects, even when the remote method is a view.
+For a dynamically selected method use [`interop::invoke`](/library/builtins/#invocations-and-lifecycle). All these calls are effects, even when the remote method is a view.
 
 When [verifying contracts with external calls](/verification/host/#domain-bounds-and-unmodeled-host-functions), distinguish a successful child with a bad receipt from a rejected child. Only the first can leave changes for a successful parent to commit.

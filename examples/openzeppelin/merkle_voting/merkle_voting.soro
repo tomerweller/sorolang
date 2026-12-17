@@ -31,7 +31,7 @@ contract MerkleVoting {
     entry vote(vote_data: VoteData, proof: [Bytes32], approve: bool) {
         let expected = require root else RootNotSet
         check !has_voted(vote_data.index) else IndexAlreadyClaimed
-        check fold(proof, sha256(to_xdr(vote_data)), branch) == expected else InvalidProof
+        check fold(proof, sha256(interop::to_xdr(vote_data)), branch) == expected else InvalidProof
         write claimed[vote_data.index] = true
         emit SetClaimed(vote_data.index)
         _ = if approve { yes(vote_data.voting_power) } else { no(vote_data.voting_power) }

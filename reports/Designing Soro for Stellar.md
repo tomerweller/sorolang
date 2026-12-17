@@ -6,7 +6,7 @@
 contract Counter {
     instance count: u32 key 'COUNTER'
 
-    pub fn increment() -> u32 {
+    entry increment() -> u32 {
         let old = count ?? 0
         log("count: {}", old)
         let next = old + 1
@@ -53,11 +53,11 @@ Consider Stellar’s per-user counter. Here the owner of the address must approv
 contract Tallies {
     persistent totals[Address]: u32 key 'Counter'
 
-    pub view fn total(user: Address) -> u32 {
+    view total(user: Address) -> u32 {
         return totals[user] ?? 0
     }
 
-    pub fn increment(user: Address, value: u32) -> u32 {
+    entry increment(user: Address, value: u32) -> u32 {
         auth user
         let next = total(user) + value
         totals[user] = next
@@ -66,7 +66,7 @@ contract Tallies {
 }
 ```
 
-`totals[user]` denotes one entry keyed by the ordered vector `['Counter', user]`, **not a single stored map of all users**. Reads yield `Option<T>`. The `??` operator evaluates its fallback only for absence. `require totals[user] else Missing` unwraps or fails with a named error; `delete totals[user]` removes the entry. A value of the wrong type fails decoding, never silently resets the counter. An archived record is not a missing one. These distinctions follow the SDK’s treatment of optional reads and Stellar’s separate storage lifetimes ([SDK read path](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/storage.rs#L173-L191), [Stellar storage guide](https://developers.stellar.org/docs/build/guides/storage/choosing-the-right-storage)).
+`totals[user]` denotes one entry keyed by the ordered vector `['Counter', user]`, **not a single stored map of all users**. Reads yield `T?`. The `??` operator evaluates its fallback only for absence. `require totals[user] else Missing` unwraps or fails with a named error; `delete totals[user]` removes the entry. A value of the wrong type fails decoding, never silently resets the counter. An archived record is not a missing one. These distinctions follow the SDK’s treatment of optional reads and Stellar’s separate storage lifetimes ([SDK read path](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/storage.rs#L173-L191), [Stellar storage guide](https://developers.stellar.org/docs/build/guides/storage/choosing-the-right-storage)).
 
 `instance` suits small configuration loaded together. `persistent` entries can be restored after archival; expired `temporary` entries are gone. `extend totals[user](threshold: 50, to: 100)` targets just that entry. At or below 50 remaining ledgers, renewal targets 100 remaining, **not 100 more**. The counter’s `extend instance` checks the instance and contract code separately. There is no implicit renewal on assignment. Anyone can extend a lifetime, so a business deadline must consult the ledger clock ([SDK renewal](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/storage.rs#L618-L632), [Stellar TTL example](https://github.com/stellar/soroban-examples/blob/53536cff84f45f2a436f00afd3a9e7eb208cc783/ttl/src/lib.rs)).
 
@@ -74,7 +74,7 @@ Stellar’s timelock shows why deletion deserves its own verb. A successful clai
 
 ## Let two traders sign different parts of one swap
 
-**There is no implicit sender.** `pub` exposes an entry point; it grants no special authority to the transaction submitter. `auth user` requires authorization for the current contract, entry point and all its arguments in order. In `Tallies`, that means `(user, value)`. A private helper does not create a fresh invocation. The host handles authentication and replay protection. Soro’s more conspicuous `auth … for (…)` replaces the argument list, preserving the contract and function identity. The scope must be a deterministic expression of inputs and constants, independent of ledger state ([Stellar authorization](https://developers.stellar.org/docs/build/guides/auth/contract-authorization), [SDK Address](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/address.rs#L225-L264)).
+**There is no implicit sender.** `entry` exposes an entry point; it grants no special authority to the transaction submitter. `auth user` requires authorization for the current contract, entry point and all its arguments in order. In `Tallies`, that means `(user, value)`. A private helper does not create a fresh invocation. The host handles authentication and replay protection. Soro’s more conspicuous `auth … for (…)` replaces the argument list, preserving the contract and function identity. The scope must be a deterministic expression of inputs and constants, independent of ledger state ([Stellar authorization](https://developers.stellar.org/docs/build/guides/auth/contract-authorization), [SDK Address](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/address.rs#L225-L264)).
 
 Stellar’s atomic swap needs this narrower form. Alice wants to offer token A for token B before she knows Bob. Bob wants the reverse. Each agrees to a ceiling on spending and a floor on receipts. Either can occupy either side of the call. Here is the entire settlement rule, using a proposed standard token interface and numbered errors in place of the example’s panic strings ([atomic swap](https://github.com/stellar/soroban-examples/blob/53536cff84f45f2a436f00afd3a9e7eb208cc783/atomic_swap/src/lib.rs)).
 
@@ -82,10 +82,9 @@ Stellar’s atomic swap needs this narrower form. Alice wants to offer token A f
 use stellar.Token
 
 contract Swap {
-    error TooLittleB = 1
-    error TooLittleA = 2
+    errors { TooLittleB = 1, TooLittleA = 2 }
 
-    pub fn swap(a: Address, b: Address, token_a: Address, token_b: Address,
+    entry swap(a: Address, b: Address, token_a: Address, token_b: Address,
                 amount_a: i128, min_b_for_a: i128,
                 amount_b: i128, min_a_for_b: i128) {
         check amount_b >= min_b_for_a else TooLittleB
@@ -139,7 +138,7 @@ match try call Swap(exchange).swap(a, b, token_a, token_b,
 
 `ContractError` identifies a declared rejection. `InvokeError` covers other recoverable invocation failures. `DecodeError` means **the callee succeeded but its return value did not fit the interface**. Continuing could fill an already settled order twice. This example deliberately aborts the enclosing batch on that branch, sacrificing earlier matches to avoid ambiguity. Nonrecoverable host failures still abort; `try` is not a blanket exception handler ([host try-call behavior](https://github.com/stellar/rs-soroban-env/blob/main/soroban-env-host/src/host.rs#L2556-L2585)).
 
-Soro should be equally strict about what leaves a successful invocation. Only `pub fn`, `pub view fn` and explicitly exported interface members form the callable surface; `init` is a separate, one-time constructor. A `view` may read state and invoke other checked read-only helpers, but cannot write, renew, authorize, emit or call an arbitrary external address. This conservative rule excludes convenient cross-contract queries from `view`: an interface at an untrusted address cannot prove purity. Public names must be unique across all composed modules. Argument order, integer widths, record field names, variant tags and numbered errors are part of the public schema, distinct from the storage layout ([SDK exports](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/lib.rs#L469-L488), [Stellar contract specifications](https://developers.stellar.org/docs/build/guides/dapps/working-with-contract-specs)).
+Soro should be equally strict about what leaves a successful invocation. Only `entry`, `view` and explicitly exported interface members form the callable surface; `init` is a separate, one-time constructor. A `view` may read state and invoke other checked read-only helpers, but cannot write, renew, authorize, emit or call an arbitrary external address. This conservative rule excludes convenient cross-contract queries from `view`: an interface at an untrusted address cannot prove purity. Public names must be unique across all composed modules. Argument order, integer widths, record field names, variant tags and numbered errors are part of the public schema, distinct from the storage layout ([SDK exports](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/lib.rs#L469-L488), [Stellar contract specifications](https://developers.stellar.org/docs/build/guides/dapps/working-with-contract-specs)).
 
 Events deserve the same precision. To publish Stellar’s counter event, insert `emit(topics: ['COUNTER', 'increment'], data: next)` after the write. The data is a bare `u32`. A record `{count: next}` is a different payload. Soro keeps diagnostic `log` separate from `emit` and lets libraries name reusable event schemas without obscuring topic order or payload shape ([counter event](https://github.com/stellar/soroban-examples/blob/53536cff84f45f2a436f00afd3a9e7eb208cc783/events/src/lib.rs), [SDK event defaults](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/lib.rs#L805-L844)).
 
@@ -154,8 +153,7 @@ use stellar.{SEP41, Fungible, Burnable, TotalSupply, Pause}
 
 contract Harbor {
     instance owner: Address key 'OWNER'
-    error Unauthorized = 1
-    error MissingOwner = 2
+    errors { Unauthorized = 1, MissingOwner = 2 }
 
     module stop = Pause()
     module coin = Fungible() with Burnable, TotalSupply
@@ -176,7 +174,7 @@ contract Harbor {
     export total_supply from coin
     export paused from stop
 
-    pub fn mint(to: Address, amount: i128) {
+    entry mint(to: Address, amount: i128) {
         let admin = require owner else MissingOwner
         auth admin
         coin.mint(to, amount)
@@ -188,12 +186,12 @@ contract Harbor {
         check caller == admin else Unauthorized
     }
 
-    pub fn pause(caller: Address) {
+    entry pause(caller: Address) {
         check_owner(caller)
         stop.pause()
     }
 
-    pub fn unpause(caller: Address) {
+    entry unpause(caller: Address) {
         check_owner(caller)
         stop.unpause()
     }
