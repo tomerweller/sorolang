@@ -66,7 +66,7 @@ for current measurements. For size, source and CPU, take the median of
 These are upstream cases, not unique binaries: some workspaces reuse the
 same contract. Deep authorization deploys one module at three addresses.
 Soro-only examples have no matched pair. Sizes include embedded specs.
-Size and source include the [Stellar auth port](../examples/auth/auth.soro). The separate
+Size and source include the [Stellar auth port](../examples/soroban-examples/auth/auth.soro). The separate
 [Tallies example](../examples/tallies/tallies.soro) adds `total` and retains
 its own tests and proof lock. The OpenZeppelin
 identity registry comparison uses the manager-only SDK interface. The separate
@@ -80,7 +80,7 @@ crate's Rust `src` files, excluding separate tests, comments, blank lines
 and imported libraries on both sides. Swap's private settlement implementation
 in `packages/exchange/settle.soro` counts once alongside its entry file.
 The comparison page displays both files. The timed and measured `atomic_swap`
-entry is `examples/swap/sdk_swap.soro`. OpenZeppelin contracts use
+entry is `examples/soroban-examples/atomic_swap/sdk_swap.soro`. OpenZeppelin contracts use
 [source extensions](../packages/openzeppelin/) for shared implementations.
 
 **CPU:** Each invocation, including expected failures, counts once.
@@ -528,8 +528,8 @@ excluded from paired CPU measurements.
 
 ## Native Soro tests
 
-Run `soro test examples/ttl/ttl.soro` to execute the tests in
-[`ttl.test.soro`](../examples/ttl/ttl.test.soro). Each case starts with a fresh
+Run `soro test examples/soroban-examples/ttl/ttl.soro` to execute the tests in
+[`ttl.test.soro`](../examples/soroban-examples/ttl/ttl.test.soro). Each case starts with a fresh
 Soroban host. Tests and fixtures are excluded from production WASM.
 
 For example, save this test beside [Tallies](../examples/tallies/tallies.soro)
@@ -548,7 +548,7 @@ test "increment requires the user's authorization" {
 
 `mock auth` records authorization requests; `deny auth` enforces
 an empty authorization list. `auth_entries(hex(...), ...)` enforces XDR authorization entries, as in
-the [delegation tests](../examples/modular_account/modular_account.test.soro). Compare
+the [delegation tests](../examples/soroban-examples/modular_account/modular_account.test.soro). Compare
 `events` and `auths` immediately after the invocation they describe.
 `unordered` sorts a vector for comparisons where order doesn't matter.
 
@@ -563,7 +563,7 @@ the [delegation tests](../examples/modular_account/modular_account.test.soro). C
   `'Persistent'` or `'Temporary'`) and key. `ledger(sequence, timestamp)` sets
   the sequence and timestamp; `ttl()` reads the instance lifetime.
 - `for i in 100` runs a zero-based loop. `reset()` replaces the host.
-  [`fuzzing.test.soro`](../examples/fuzzing/fuzzing.test.soro) uses reproducible
+  [`fuzzing.test.soro`](../examples/soroban-examples/fuzzing/fuzzing.test.soro) uses reproducible
   `sample_i128(seed, index)` inputs and checks invariants after each attempt.
 - A sidecar can begin with `protocol 28` to target older WASM imports.
   A `fixture` can expose private functions with `expose name`
@@ -598,7 +598,9 @@ The pinned `other_custom_types` crate omits `mod test;`; the runner includes
 its orphaned `src/test.rs` so Cargo actually runs the upstream test.
 
 The [Stellar](stellar-tests.txt) and [OpenZeppelin](oz-tests.txt) inventories
-cover example `cdylib` crates. Dependency rows run through another crate's
+map upstream `cdylib` crates to Soro paths relative to `examples/`.
+The [Stellar ports](../examples/soroban-examples/) group 42 crate rows in
+35 directories. Dependency rows run through another crate's
 tests. The replay checks test names, including ignored tests, and fails on
 inventory drift. Use `--update` to regenerate after adding ports and review
 the diff. The Ed25519 verifier and three multisig policies replay tests from

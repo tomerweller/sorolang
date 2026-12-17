@@ -2,7 +2,7 @@
 title: Events and errors
 ---
 
-```soro example=events/events.soro
+```soro example=soroban-examples/events/events.soro
 ```
 
 ## Emit an event
@@ -38,8 +38,8 @@ Write `///` lines or a `/** … */` block before a public function, constructor,
 Inspect the embedded `contractspecv0` entries with the Stellar CLI:
 
 ```sh
-soro build examples/events/events.soro
-stellar contract info interface --wasm examples/events/events.wasm --output json
+soro build examples/soroban-examples/events/events.soro
+stellar contract info interface --wasm examples/soroban-examples/events/events.wasm --output json
 ```
 
 ## Reject an invocation
@@ -114,7 +114,7 @@ local callees. Missing, unused and duplicate codes are rejected. Only `Policy`
 appears in the `Result` signature. Both forms of failure raise a contract
 error on the host; callers cannot distinguish their origin from the code alone.
 
-```soro example=errors/errors.soro
+```soro example=soroban-examples/errors/errors.soro
 ```
 
 `errors { LimitReached = 1 }` assigns a contract error a `u32` code. Modules can share the same name and code. If named groups declare `Inner.Denied = 301` and `Outer.Denied = 404`, qualify each use: `Denied` alone is ambiguous. `trap` is reserved. The sixth increment fails before the write. Failed invocations do not commit their ledger changes.

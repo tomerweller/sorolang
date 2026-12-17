@@ -1,4 +1,13 @@
 """Shared source accounting and per-operation gates for the comparison reports."""
+from pathlib import Path
+
+from upstream import STELLAR_PREFIX
+
+
+SWAPS = (
+    Path("examples/swap/swap.soro"),
+    Path("examples", STELLAR_PREFIX, "atomic_swap/sdk_swap.soro"),
+)
 
 
 def soro_sources(entries):
@@ -6,8 +15,10 @@ def soro_sources(entries):
     sources = {}
     for entry in entries:
         sources[entry] = None
-        if entry.parent.parts[-2:] == ("examples", "swap") and entry.name in {"swap.soro", "sdk_swap.soro"}:
-            sources[entry.parents[2] / "packages/exchange/settle.soro"] = None
+        for swap in SWAPS:
+            if entry.match(str(swap)):
+                root = entry.parents[len(swap.parts) - 1]
+                sources[root / "packages/exchange/settle.soro"] = None
     return list(sources)
 
 

@@ -11,8 +11,8 @@ Choose the verifier matching the curve used to produce the proof. Both expose
 From the repository root:
 
 ```sh
-soro test examples/groth16/bls12_381.soro
-soro test examples/groth16/bn254.soro
+soro test examples/soroban-examples/groth16/bls12_381.soro
+soro test examples/soroban-examples/groth16/bn254.soro
 ```
 
 The `ic` vector needs one more point than the number of public inputs. A

@@ -82,7 +82,7 @@ pub(super) fn measure_account(
         return Err("unexpected account callback implementation or count".into());
     }
     let probe = ContractExecutable::Wasm(Hash(
-        Sha256::digest(t.dependency("../../tests/fixtures/probe.soro")?).into(),
+        Sha256::digest(t.dependency("../../../tests/fixtures/probe.soro")?).into(),
     ));
     for state in [&call.before, &call.storage] {
         let key = instance_key(&call.id);
@@ -97,7 +97,7 @@ pub(super) fn measure_account(
 
 #[test]
 fn a_shared_probe_is_not_evidence_of_a_specific_callback() {
-    let root = Path::new("examples/modular_account");
+    let root = Path::new("examples/soroban-examples/modular_account");
     let (src, protocol) = suite_source(&root.join("modular_account.soro")).unwrap();
     let (mut contract, _) = syntax::parse_suite(&src, root).unwrap();
     let checks = contract.tests.remove(0).checks;

@@ -16,6 +16,7 @@ def exports(path):
     return set(re.findall(r'\(export "([^"]+)" \(func\b', wat))
 
 
+STELLAR_PREFIX = "soroban-examples/"
 STELLAR_MODULES = """increment auth hello_world custom_types events errors ttl cross_contract/contract_a
 cross_contract/contract_b atomic_swap token timelock atomic_multiswap liquidity_pool
 deployer/contract deployer/deployer upgradeable_contract/old_contract
@@ -30,6 +31,18 @@ PINS = {
     "soroswap": ("soroswap/core", "2adfed2e30cdc37a9d783509be3f89c84b7a1186"),
     "aquarius": ("PositiveSecurity/aquarius-cantina-fv", "bd6edf6a5015f392d5d43d65b78b32af5f7583d8"),
 }
+
+
+def matched_sources(key):
+    """Yield upstream crate names and Soro paths relative to examples/."""
+    inventory = ROOT / "conformance" / f"{key}-tests.txt"
+    for line in inventory.read_text().splitlines():
+        if line.startswith(" "):
+            continue
+        case, source, _ = line.split("\t")
+        if key == "stellar" and not source.startswith(STELLAR_PREFIX):
+            raise SystemExit(f"{case}: unexpected Stellar example path: {source}")
+        yield case, Path(source)
 
 
 def source_path(key, source):

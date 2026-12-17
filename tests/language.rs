@@ -855,7 +855,7 @@ fn tuple_struct_fields_use_checked_literal_indices() {
 #[test]
 fn numeric_variants_reject_unknown_discriminants() {
     let c = Contract::new(include_str!(
-        "../examples/other_custom_types/other_custom_types.soro"
+        "../examples/soroban-examples/other_custom_types/other_custom_types.soro"
     ));
     for value in 11..=13u32 {
         assert_eq!(c.number("card", &[value.into()]), value);
@@ -922,7 +922,9 @@ fn repeat_is_zero_based_and_checked() {
 
 #[test]
 fn eth_words_wrap_and_reject_truncated_input() {
-    let c = Contract::new(include_str!("../examples/eth_abi/eth_abi.soro"));
+    let c = Contract::new(include_str!(
+        "../examples/soroban-examples/eth_abi/eth_abi.soro"
+    ));
     let mut input = [0xff; 96];
     input[64..].fill(0);
     input[95] = 2;
@@ -942,7 +944,7 @@ fn eth_words_wrap_and_reject_truncated_input() {
 
 #[test]
 fn older_targets_reject_newer_imports() {
-    let src = include_str!("../examples/ml_dsa_account/ml_dsa_account.soro");
+    let src = include_str!("../examples/soroban-examples/ml_dsa_account/ml_dsa_account.soro");
     assert!(
         soro::compile_for_protocol(src, 28)
             .unwrap_err()
@@ -1178,7 +1180,9 @@ fn authorization_is_scoped_and_state_is_per_address() {
 
 #[test]
 fn counter_persists_across_invocations() {
-    let c = Contract::new(include_str!("../examples/counter/counter.soro"));
+    let c = Contract::new(include_str!(
+        "../examples/soroban-examples/counter/counter.soro"
+    ));
     for i in 1..=5 {
         assert_eq!(c.number("increment", &[]), i)
     }

@@ -20,14 +20,13 @@ from adapters.confidential import confidential_tests
 import oz_upgrade
 from oz_replay import replay_registry
 from sizes import protocol_for
-from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, artifact_stamp,
+from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, artifact_stamp,
                       cache_matches, exports, extract_archive, tool_stamp)
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
-ATOMIC_SWAP = "swap/sdk_swap"
 CASES = {
-    "stellar": [
+    "stellar": [(case, STELLAR_PREFIX + name, symbol) for case, name, symbol in [
         ("other_custom_types", "other_custom_types/other_custom_types", "CustomTypesContract"),
         ("import_ark_bn254", "import_ark_bn254/import_ark_bn254", "Bn254Contract"),
         ("groth16_verifier/contracts/bn254_verifier", "groth16/bn254", "Groth16Verifier"),
@@ -55,7 +54,7 @@ CASES = {
         ("errors", "errors/errors", "IncrementContract"),
         ("ttl", "ttl/ttl", "TtlContract"),
         ("merkle_distribution", "merkle_distribution/merkle_distribution", "MerkleDistributionContract"),
-        ("atomic_swap", ATOMIC_SWAP, "AtomicSwapContract"),
+        ("atomic_swap", "atomic_swap/sdk_swap", "AtomicSwapContract"),
         ("atomic_multiswap", "atomic_multiswap/atomic_multiswap", "AtomicMultiSwapContract"),
         ("liquidity_pool", "liquidity_pool/liquidity_pool", "LiquidityPool"),
         ("account", "account/account", "AccountContract"),
@@ -70,7 +69,7 @@ CASES = {
         ("deployer/deployer", "deployer/deployer", "Deployer"),
         ("upgradeable_contract/new_contract", "upgrade/new_contract", ""),
         ("upgradeable_contract/old_contract", "upgrade/old_contract", "UpgradeableContract"),
-    ],
+    ]],
     "oz": [
         oz_upgrade.REGISTRY[:3],
         ("examples/confidential/compliant-token", "openzeppelin/confidential/compliant_token", "CompliantTokenContract"),
@@ -129,6 +128,7 @@ CASES = {
         ("examples/ownable", "openzeppelin/ownable/ownable", "ExampleContract"),
     ],
 }
+STELLAR_PORTS = {case: name for case, name, _ in CASES["stellar"]}
 
 
 def run(*cmd, **kw):
@@ -361,7 +361,7 @@ def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
     dest = crate / "target/wasm32v1-none/release" / artifact
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(reference, dest)
-    if name == "groth16/bls12_381":
+    if case == "groth16_verifier/contracts/bls12_381_verifier":
         shared = tree / "groth16_verifier/target/wasm32v1-none/release" / artifact
         shared.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(reference, shared)
@@ -387,17 +387,18 @@ def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
                     "upgradeable_v2_example": "upgradeable_v2",
                 }[dependency.stem]
             else:
-                source = {"import_ark_bn254": "import_ark_bn254/import_ark_bn254",
-                          "privacy-pools/contract": "groth16/bls12_381",
-                          "atomic_multiswap": ATOMIC_SWAP, "increment_with_pause": "pause/pause",
-                          "cross_contract/contract_b": "cross_contract/contract_a", "deployer/deployer": "deployer/contract",
-                          "upgradeable_contract/old_contract": "upgrade/new_contract"}[case]
+                child = {"import_ark_bn254": "import_ark_bn254",
+                         "privacy-pools/contract": "groth16_verifier/contracts/bls12_381_verifier",
+                         "atomic_multiswap": "atomic_swap", "increment_with_pause": "pause",
+                         "cross_contract/contract_b": "cross_contract/contract_a", "deployer/deployer": "deployer/contract",
+                         "upgradeable_contract/old_contract": "upgradeable_contract/new_contract"}[case]
+                source = STELLAR_PORTS[child]
             if dependency not in imports:
                 imports[dependency] = dependency.read_bytes() if dependency.exists() else None
             dependency.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(tree / f"soro/examples/{source}.wasm", dependency)
     if case == "atomic_multiswap":
-        child = tree / f"soro/examples/{ATOMIC_SWAP}.wasm"
+        child = tree / f"soro/examples/{STELLAR_PORTS['atomic_swap']}.wasm"
         if len(imports) != 1 or next(iter(imports)).read_bytes() != child.read_bytes():
             raise SystemExit("atomic_multiswap: missing or mismatched atomic_swap import")
     test_args = ["--tests"]

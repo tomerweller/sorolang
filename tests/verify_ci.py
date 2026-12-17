@@ -12,13 +12,13 @@ import unittest
 
 
 EXPECTED_COVERAGE = {
-    "examples/counter/counter.soro": ("Counter", "partial", 5, 6),
-    "examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 7),
+    "examples/soroban-examples/counter/counter.soro": ("Counter", "partial", 5, 6),
+    "examples/soroban-examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 7),
     "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 72, 80),
-    "examples/single_offer/single_offer.soro": ("SingleOffer", "partial", 8, 6),
+    "examples/soroban-examples/single_offer/single_offer.soro": ("SingleOffer", "partial", 8, 6),
     "examples/swap/swap.soro": ("Swap", "partial", 4, 7),
     "examples/tallies/tallies.soro": ("Tallies", "partial", 8, 11),
-    "examples/upgrade/old_contract.soro": ("Old", "partial", 6, 4),
+    "examples/soroban-examples/upgrade/old_contract.soro": ("Old", "partial", 6, 4),
 }
 # Contract: (SUCCESS including native satisfy, FAIL for deliberate reachability violations).
 EXPECTED_OUTCOMES = {

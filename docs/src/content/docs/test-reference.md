@@ -12,7 +12,7 @@ From the repository root, try:
 
 ```sh
 soro test examples/tallies/tallies.soro
-soro test examples/cross_contract/contract_b.soro
+soro test examples/soroban-examples/cross_contract/contract_b.soro
 soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro
 ```
 
@@ -96,7 +96,7 @@ Use `mock auth` to record requests or `deny auth` to require credentials with an
 | `helper:logs` | Read log entries as emitter and log data |
 | `helper:diagnostic` | Check whether any diagnostic contains the text |
 
-Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/modular_account/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/logging/logging.test.soro).
+Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/modular_account/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/logging/logging.test.soro).
 
 ## Storage and ledger
 

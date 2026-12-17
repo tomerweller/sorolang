@@ -48,7 +48,7 @@ Use these fenced-code info strings:
 | Info string | Meaning |
 | --- | --- |
 | `soro` | Compile a contract, or execute it if it contains top-level tests. |
-| `soro example=counter/counter.soro` | Empty fence: include and verify a file relative to `examples/`. |
+| `soro example=soroban-examples/counter/counter.soro` | Empty fence: include and verify a file relative to `examples/`. |
 | `soro template` | Empty fence: include and run the scaffold used by `soro new`. |
 | `soro example=tallies/tallies.test.soro` | Empty fence: run the included companion with the preceding contract. |
 | `soro compile_fail missing return` | Require compilation to fail with the stated diagnostic. |

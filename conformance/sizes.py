@@ -3,7 +3,7 @@ import json
 import re
 import subprocess
 
-from upstream import ROOT
+from upstream import ROOT, STELLAR_PREFIX
 
 
 def build_tools():
@@ -51,7 +51,8 @@ def measure(case, sources, reference, hashes, full=None):
 
 
 def protocol_for(name):
-    return "28" if name.startswith(("openzeppelin/", "groth16/", "privacy_pools")) else "30"
+    return "28" if name.startswith(("openzeppelin/", STELLAR_PREFIX + "groth16/",
+                                    STELLAR_PREFIX + "privacy_pools/")) else "30"
 
 
 def matched(case, files, reference, evidence):

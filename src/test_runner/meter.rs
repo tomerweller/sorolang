@@ -21,6 +21,11 @@ mod wasm_bytes;
 #[cfg(test)]
 pub(super) use callback::callback_resources;
 
+#[cfg(test)]
+const NUMBERED_SWAP: &str = "examples/swap/swap.soro";
+#[cfg(test)]
+const SDK_SWAP: &str = "examples/soroban-examples/atomic_swap/sdk_swap.soro";
+
 pub(super) type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
 pub(super) type Code = BTreeMap<Option<Hash>, Option<u32>>;
 

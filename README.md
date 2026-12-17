@@ -64,11 +64,11 @@ The [Tallies guide](https://tomerweller.com/sorolang/tallies/) shows how to chec
 
 | Task | Source |
 | --- | --- |
-| Authorize both sides of a trade | [Atomic swap](examples/swap/swap.soro) |
+| Authorize both sides of a trade | [Stellar atomic swap](examples/soroban-examples/atomic_swap/sdk_swap.soro) · [Swap with numbered errors](examples/swap/) |
 | Match limit orders and settle maker balances | [PageBook order book](examples/pagebook/) |
 | Add a pause policy to a token | [Fungible token](examples/token/token.soro) · [Pausable token](examples/harbor/harbor.soro) |
 | [Compose contracts](https://tomerweller.com/sorolang/composition/) | [Allowlisted voting token](examples/composition/governance.soro) · [Capped token with minter roles](examples/composition/capped.soro) |
-| Manage liquidity and lending | [Liquidity pool](examples/liquidity_pool/liquidity_pool.soro) · [Blend lending contracts](examples/blend/) |
+| Manage liquidity and lending | [Liquidity pool](examples/soroban-examples/liquidity_pool/liquidity_pool.soro) · [Blend lending contracts](examples/blend/) |
 | Implement account policies | [Weighted multisig](examples/openzeppelin/multisig_smart_account/weighted_threshold_policy.soro) · [Spending limits](examples/openzeppelin/multisig_smart_account/spending_limit_policy.soro) · [WebAuthn](examples/openzeppelin/multisig_smart_account/webauthn_verifier.soro) |
 | Preserve balances across an upgrade | [Token migration](examples/openzeppelin/upgradeable/upgradeable_v2.soro) |
 | Track voting power over time | [Voting checkpoints](packages/openzeppelin/votes.soro) · [Governor](examples/openzeppelin/governance/governor.soro) |
@@ -110,7 +110,7 @@ The compiler is written in Rust. Run `cargo test --locked` from the repository r
 | Area | Where to work |
 | --- | --- |
 | Compiler and CLI | [Pipeline and Rust API](src/) · [Source packages](packages/) |
-| Contracts | [Examples, native tests and companion proofs](examples/) |
+| Contracts | [Examples, native tests and companion proofs](examples/) · [Stellar Soroban ports](examples/soroban-examples/) |
 | Compiler tests | [Rust integration suites and fixtures](tests/) · [Generated correctness checks](correctness/) |
 | SDK comparisons | [Benchmarks and replay](conformance/) · [Stellar](conformance/stellar-tests.txt) and [OpenZeppelin](conformance/oz-tests.txt) inventories |
 | Formal verification | [Certora rule compiler and runner](src/certora.rs) · [Semantics and proof scope](spec/) |

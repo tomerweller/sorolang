@@ -1,4 +1,4 @@
-privacy-pools/libs/lean-imt	privacy_pools/privacy_pools.soro	22
+privacy-pools/libs/lean-imt	soroban-examples/privacy_pools/privacy_pools.soro	22
   tests::test_new_tree
   tests::test_insert_u64
   tests::test_hash_pair
@@ -21,7 +21,7 @@ privacy-pools/libs/lean-imt	privacy_pools/privacy_pools.soro	22
   tests::test_capacity_check
   tests::test_insert_beyond_capacity_returns_error
   tests::test_capacity_for_various_depths
-privacy-pools/libs/zk	privacy_pools/privacy_pools.soro	6
+privacy-pools/libs/zk	soroban-examples/privacy_pools/privacy_pools.soro	6
   test::test_with_hardcoded_vk
   test::test_with_circom2soroban_output
   test::test_coin_ownership

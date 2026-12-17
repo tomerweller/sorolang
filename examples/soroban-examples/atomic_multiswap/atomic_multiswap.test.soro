@@ -21,7 +21,7 @@ test "atomic_multiswap::test::test_atomic_multi_swap" {
     assert invoke_at(token_2, 'mint', address(6), 400i128) == unit
     assert events == [[token_2, ['mint', address(6), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS4LU"], 400i128]]
     assert init() == unit
-    assert deploy(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"), "../swap/sdk_swap.soro") == unit
+    assert deploy(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"), "../atomic_swap/sdk_swap.soro") == unit
     assert multi_swap(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"), token_1, token_2, [['address': address(1), 'amount': 2000i128, 'min_recv': 290i128], ['address': address(2), 'amount': 3000i128, 'min_recv': 350i128], ['address': address(3), 'amount': 4000i128, 'min_recv': 301i128]], [['address': address(4), 'amount': 300i128, 'min_recv': 2100i128], ['address': address(5), 'amount': 295i128, 'min_recv': 1950i128], ['address': address(6), 'amount': 400i128, 'min_recv': 2900i128]]) == unit
     let exchange = address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae")
     assert unordered(auths) == unordered([
@@ -61,7 +61,7 @@ test "atomic_multiswap::test::test_multi_swap_with_duplicate_account" {
     assert invoke_at(token_2, 'mint', address(2), 291i128) == unit
     assert events == [[token_2, ['mint', address(2), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL7NV"], 291i128]]
     assert init() == unit
-    assert deploy(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"), "../swap/sdk_swap.soro") == unit
+    assert deploy(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"), "../atomic_swap/sdk_swap.soro") == unit
     assert multi_swap(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"), token_1, token_2, [['address': address(1), 'amount': 1000i128, 'min_recv': 100i128], ['address': address(1), 'amount': 2000i128, 'min_recv': 190i128]], [['address': address(2), 'amount': 101i128, 'min_recv': 1000i128], ['address': address(2), 'amount': 190i128, 'min_recv': 2000i128]]) == unit
     let exchange = address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4")
     assert unordered(auths) == unordered([
@@ -92,7 +92,7 @@ test "local::order_validation" {
     assert invoke_at(y, 'mint', b, 300i128) == unit
     assert init() == unit
     let market = address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4")
-    assert deploy(market, "../swap/sdk_swap.soro") == unit
+    assert deploy(market, "../atomic_swap/sdk_swap.soro") == unit
     let ask = ['address': a, 'amount': 100i128, 'min_recv': 100i128]
     let bid = ['address': b, 'amount': 100i128, 'min_recv': 100i128]
     let missing = ['amount': 100i128, 'min_recv': 100i128]

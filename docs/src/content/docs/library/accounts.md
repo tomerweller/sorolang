@@ -13,7 +13,7 @@ The `CreateContractWithCtorHostFn` variant carries a `CreateContractWithConstruc
 
 ## Nested call authorization
 
-`use "soro/invocation"` imports `stellar/auth` and adds `SubContractInvocation` for `interop::authorize_calls`. The context identifies the contract, method and arguments. Set `sub_invocations` to `interop::values()` for a leaf, as in [the nested authorization example](https://github.com/tomerweller/sorolang/blob/main/examples/deep_contract_auth/a.soro).
+`use "soro/invocation"` imports `stellar/auth` and adds `SubContractInvocation` for `interop::authorize_calls`. The context identifies the contract, method and arguments. Set `sub_invocations` to `interop::values()` for a leaf, as in [the nested authorization example](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/deep_contract_auth/a.soro).
 
 ```soro api=soro/invocation
 ```

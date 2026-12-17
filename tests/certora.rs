@@ -197,11 +197,29 @@ fn audit_domain_counterexamples() {
 #[test]
 fn emits_validated_certora_bundles_for_locked_contracts() {
     let cases = [
-        ("examples/counter/counter.soro", 30, 0, 1, 1),
+        (
+            "examples/soroban-examples/counter/counter.soro",
+            30,
+            0,
+            1,
+            1,
+        ),
         ("examples/tallies/tallies.soro", 30, 0, 2, 2),
         ("examples/swap/swap.soro", 30, 0, 1, 0),
-        ("examples/upgrade/old_contract.soro", 30, 0, 3, 0),
-        ("examples/mint_lock/mint_lock.soro", 30, 0, 3, 0),
+        (
+            "examples/soroban-examples/upgrade/old_contract.soro",
+            30,
+            0,
+            3,
+            0,
+        ),
+        (
+            "examples/soroban-examples/mint_lock/mint_lock.soro",
+            30,
+            0,
+            3,
+            0,
+        ),
         (
             "examples/openzeppelin/fungible_pausable/fungible_pausable.soro",
             28,
@@ -725,7 +743,7 @@ fn certora_prover_discharges_generated_rules() {
 #[test]
 fn exchange_specs_preserve_release_bytes() {
     for src in [
-        include_str!("../examples/single_offer/single_offer.soro"),
+        include_str!("../examples/soroban-examples/single_offer/single_offer.soro"),
         include_str!("../examples/swap/swap.soro"),
     ] {
         let (body, _) = src.split_once("    spec {").unwrap();
@@ -738,7 +756,7 @@ fn exchange_specs_preserve_release_bytes() {
 
 #[test]
 fn stored_principal_requires_an_address_in_the_selected_state() {
-    let src = include_str!("../examples/single_offer/single_offer.soro");
+    let src = include_str!("../examples/soroban-examples/single_offer/single_offer.soro");
     let after = src.replace("old(current.seller)", "current.seller");
     let bundle = soro::emit_certora(&after).unwrap();
     assert!(!bundle.skipped().iter().any(|s| s.required));
@@ -846,10 +864,11 @@ fn prove_conditional_snapshots_and_refute_reversed_selection() {
 fn stored_permission_cannot_be_supplied_by_the_new_seller() {
     // The replacement has permission at return. A post-state projection
     // substituted for old(current.seller) would let this mutation pass.
-    let source = include_str!("../examples/single_offer/single_offer.soro").replace(
-        "auth offer.seller\n        write current = Offer(seller: offer.seller,",
-        "auth offer.buy_token\n        write current = Offer(seller: offer.buy_token,",
-    );
+    let source = include_str!("../examples/soroban-examples/single_offer/single_offer.soro")
+        .replace(
+            "auth offer.seller\n        write current = Offer(seller: offer.seller,",
+            "auth offer.buy_token\n        write current = Offer(seller: offer.buy_token,",
+        );
     let bundle = soro::emit_certora(&source).unwrap();
     let err = prove_bundle(&bundle, &ProveOptions::default()).unwrap_err();
     assert!(
@@ -867,7 +886,7 @@ fn stored_permission_cannot_be_supplied_by_the_new_seller() {
 #[test]
 #[ignore = "requires Certora Prover"]
 fn exchange_negative_controls() {
-    let offer = include_str!("../examples/single_offer/single_offer.soro");
+    let offer = include_str!("../examples/soroban-examples/single_offer/single_offer.soro");
     let swap = include_str!("../examples/swap/swap.soro");
     for (source, method) in [
         (
@@ -1191,7 +1210,7 @@ fn guards_and_upgrade_authority_are_checked_independently() {
     );
     // An upgrade contract missing owner authorization must fail when checked
     // against an explicit upgrade authorization requirement.
-    let upgrade = include_str!("../examples/upgrade/old_contract.soro");
+    let upgrade = include_str!("../examples/soroban-examples/upgrade/old_contract.soro");
     let bad = upgrade
         .replace("auth admin", "")
         .trim_end()

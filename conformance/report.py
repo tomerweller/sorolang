@@ -7,7 +7,8 @@ from statistics import median
 import subprocess
 import sys
 
-from upstream import ROOT as project, PINS, STELLAR_MODULES, source_tree, source_size, rust_sources
+from upstream import (ROOT as project, PINS, STELLAR_MODULES, matched_sources,
+                      source_tree, source_size, rust_sources)
 from build_times import CASES, SNAPSHOT, check_pair, summarize
 from measurements import RESOURCE_FIELDS, soro_sources, stellar_measurements
 from sizes import TABLE, build_tools, compile_module, measure, table_row
@@ -27,14 +28,11 @@ modules = {Path(path).name for path in STELLAR_MODULES}
 if len(modules) != len(STELLAR_MODULES):
     raise SystemExit("Duplicate Stellar module")
 examples = {}
-for line in Path("conformance/stellar-tests.txt").read_text().splitlines():
-    if line.startswith(" "):
-        continue
-    case, file, _ = line.split("\t")
+for case, file in matched_sources("stellar"):
     if case in STELLAR_MODULES:
         if Path(case).name in examples:
             raise SystemExit(f"Duplicate Stellar case: {case}")
-        examples[Path(case).name] = Path(file)
+        examples[Path(case).name] = file
 scenarios = modules - {"contract", "contract_a", "new_contract"}  # Called by other contracts.
 if passed != scenarios:
     raise SystemExit(f"Unexpected or missing Stellar scenarios: {sorted(passed ^ scenarios)}")

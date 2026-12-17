@@ -25,10 +25,10 @@ exact matches and 14 approved differences**. The latter include deployments
 where the stored signer count differs even if both calls succeed. These
 checks are separate from the benchmark totals.
 
-Run `soro test examples/account/account.soro` for the local security tests.
+Run `soro test examples/soroban-examples/account/account.soro` for the local security tests.
 Run `python3 conformance/security.py` after Stellar replay for independent
 comparisons with the unmodified SDK WASM. The
-[manifest](../../conformance/security.py) binds every argument, authorization
+[manifest](../../../conformance/security.py) binds every argument, authorization
 tree, ledger key and value by SHA-256 of its XDR, including the
 temporary authorization nonce. Each JSON record includes both outcomes,
 live-until ledgers, rollback and the two resource vectors in `meter::costs`

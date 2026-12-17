@@ -7,12 +7,12 @@ from measurements import RESOURCE_FIELDS, check_costs, soro_sources, stellar_mea
 class SourceAccounting(unittest.TestCase):
     def test_private_settlement_is_counted_once(self):
         numbered = Path("examples/swap/swap.soro")
-        sibling = numbered.with_name("sdk_swap.soro")
+        sibling = Path("examples/soroban-examples/atomic_swap/sdk_swap.soro")
         helper = Path("packages/exchange/settle.soro")
         for entry in (numbered, sibling):
             self.assertEqual(soro_sources([entry]), [entry, helper])
         self.assertEqual(soro_sources([numbered, sibling]), [numbered, helper, sibling])
-        matcher = Path("examples/atomic_multiswap/atomic_multiswap.soro")
+        matcher = Path("examples/soroban-examples/atomic_multiswap/atomic_multiswap.soro")
         self.assertEqual(soro_sources([matcher]), [matcher])
 
 
