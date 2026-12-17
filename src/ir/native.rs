@@ -19,9 +19,9 @@ pub(crate) fn context(e: &mut Expr, want: &str) {
         "@empty_map" if map_types(want).is_some() => e.op = format!("@empty_map${want}"),
         "map:" if map_types(want).is_some() => e.op = format!("map:{want}"),
         "@env::map" if let Some((key, value)) = map_types(want) => {
-            for pair in e.args.chunks_exact_mut(2) {
-                context(&mut pair[0], key);
-                context(&mut pair[1], value);
+            for [k, v] in e.args.as_chunks_mut::<2>().0 {
+                context(k, key);
+                context(v, value);
             }
         }
         "@vec" | "@env::vec" if let Some(t) = element(want) => {
