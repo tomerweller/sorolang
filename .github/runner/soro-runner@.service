@@ -1,0 +1,15 @@
+[Unit]
+Description=Soro disposable GitHub Actions runner %i
+
+[Service]
+WorkingDirectory=%h/.local/share/soro-runner
+UMask=0077
+ExecStart=/bin/bash launch.sh %i
+ExecStopPost=/bin/bash launch.sh %i cleanup
+Restart=always
+RestartSec=10s
+TimeoutStopSec=60s
+Nice=10
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,26 @@
+FROM docker.io/library/rust:1.95.0-bookworm@sha256:4c2fd73ef19c5ef9d54bee03b06b2839a392604fbfcd578ed948b71b37c1d7fb
+
+RUN apt-get update && apt-get install -y --no-install-recommends libicu72 zstd jq \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup component add clippy rustfmt \
+    && rustup target add wasm32v1-none \
+    && rustup set auto-self-update disable \
+    && useradd --create-home runner
+
+ARG VERSION=2.339.1
+RUN curl -fLsS --retry 3 -o /runner.tgz \
+        "https://github.com/actions/runner/releases/download/v${VERSION}/actions-runner-linux-x64-${VERSION}.tar.gz" \
+    && echo '54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f  /runner.tgz' | sha256sum -c \
+    && mkdir /actions && tar -xzf /runner.tgz -C /actions && rm /runner.tgz \
+    && chown runner:runner /actions
+
+COPY admit.sh /opt/admit.sh
+ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/admit.sh \
+    HOME=/home/runner CARGO_HOME=/home/runner/.cargo \
+    CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3 RAYON_NUM_THREADS=3
+WORKDIR /actions
+USER runner
+RUN ./bin/Runner.Listener --version && rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none \
+    && cargo fmt --version && cargo clippy --version
+COPY start.sh /opt/start.sh
+ENTRYPOINT ["/bin/bash", "/opt/start.sh"]
