@@ -51,7 +51,7 @@ gh api "$api/runners" --jq '.runners[] | [.name,.status,.busy,[.labels[].name]]'
 ```
 
 Expect `self-hosted`, `linux`, `x64`, `soro-local`. The image pins Actions
-Runner 2.339.1 by SHA-256 and Rust 1.95.0 with `wasm32v1-none`, clippy and
+Runner 2.339.1 by SHA-256, Python 3.12.16 and Rust 1.95.0 with `wasm32v1-none`, clippy and
 rustfmt. Workflows provision Node 24, Java 21, Stellar CLI 30.0.1, wasm-tools
 1.264.0, Certora 8.22.0, Z3 4.13.4, cvc5 1.5.0 and rustfilt 0.2.1 as needed.
 Update the runner version, digest and image tags together before GitHub's

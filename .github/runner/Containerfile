@@ -1,3 +1,4 @@
+FROM docker.io/library/python:3.12.16-slim-bookworm@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d AS python
 FROM docker.io/library/rust:1.95.0-bookworm@sha256:4c2fd73ef19c5ef9d54bee03b06b2839a392604fbfcd578ed948b71b37c1d7fb
 
 RUN apt-get update && apt-get install -y --no-install-recommends libicu72 zstd jq \
@@ -14,6 +15,9 @@ RUN curl -fLsS --retry 3 -o /runner.tgz \
     && mkdir /actions && tar -xzf /runner.tgz -C /actions && rm /runner.tgz \
     && chown runner:runner /actions
 
+# upstream.extract_archive requires tarfile's safe data filter.
+COPY --from=python /usr/local/ /usr/local/
+RUN ldconfig && python3 -c 'from tarfile import data_filter'
 COPY admit.sh /opt/admit.sh
 ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/admit.sh \
     HOME=/home/runner CARGO_HOME=/home/runner/.cargo \
