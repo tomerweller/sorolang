@@ -35,7 +35,9 @@ Pass the contract file to `soro test`. [No test blocks](/test-reference/#test-di
 
 ## Formal verification
 
-`soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [Certora Prover 8.22.0 proofs](/verification/) (requiring Java 21, `z3`/`cvc5` on `PATH` and `SORO_CERTORA_JAR`). `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots. The proof-only `--infer` prints checked guarantees in Soro notation; `--lock` saves or replaces the matching `.spec.lock` baseline. Unresolved proofs and unexpected baseline changes return a nonzero exit code.
+`soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [Certora Prover 8.22.0 proofs](/verification/) (requiring Java 21, `z3`/`cvc5` on `PATH` and `SORO_CERTORA_JAR`). `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots.
+
+The proof-only `--infer` prints a `guarantees Tallies` report; `--lock` saves or replaces the matching `.spec.lock` baseline. Write your own requirements in a [source `spec` block](/language/syntax/#native-specifications). Unresolved proofs and unexpected baseline changes return a nonzero exit code.
 
 Pass each option once. Proof-only modes accept `--protocol` but reject host
 options such as `--cases`, `--reference` and `--seed` (including `--seed 0`).

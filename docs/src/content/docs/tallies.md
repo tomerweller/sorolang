@@ -22,7 +22,9 @@ soro test examples/tallies/tallies.soro
 ```soro example=tallies/tallies.test.soro
 ```
 
-Expect `2 tests passed`. The first test checks the requested address, contract, method and arguments. `env::mock_auth()` records requests without checking signatures. The second test checks that incrementing Alice’s tally leaves Bob’s at zero.
+Expect `2 tests passed`. The first test uses `env::mock_auth()` to record requests without checking signatures. `env::auth` builds the expected request: address 2 authorizes `increment` on `self` with arguments `[address 2, 5]` and no child invocations. Comparing the entire `env::auths()` vector also catches extra requests. See [authorization helpers](/test-reference/#authorization-and-diagnostics).
+
+The second test generates two addresses and an amount. `assume alice != bob` discards cases where the addresses coincide. Put assumptions first, before setup or calls. The two assertions then check that Alice’s tally increased and Bob’s stayed at zero.
 
 In the companion test, change `total(bob)` to `total(alice)` and rerun. A nonzero `n` breaks the assertion. Restore the original assertion.
 

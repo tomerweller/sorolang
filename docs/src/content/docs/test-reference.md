@@ -39,6 +39,23 @@ Use `let` for a local binding and `assert` for a Boolean condition. Tests can re
 
 Compare values with `==` or `!=`. Numeric operands must have the same width and signedness. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
 
+For example, run this companion against [Tallies](/tallies/). The first call sets up state; the second checks the total. The last assertion checks that the host returned a different integer tag from `5u64`.
+
+```soro companion=tallies/tallies.soro
+test "a tally is a u32" {
+    let user = env::address(1)
+    env::mock_auth()
+    _ = increment(user, 2)
+    let count: u32 = increment(user, 3)
+    assert count == 5
+    assert !env::same_value(count, 5u64)
+}
+```
+
+## Parameterized tests
+
+Put typed parameters after the title, as in `test "independent" (a: Address, b: Address)`. Only parameterized tests accept `assume`. Put all assumptions at the start of the block, outside loops. A false assumption discards one attempt; a false assertion fails the test. See [generated inputs and discard counts](/testing/#turn-an-example-into-a-property).
+
 ## Repeated inputs
 
 ```soro
