@@ -3,7 +3,7 @@ use "stellar/token"
 use "./lifecycle"
 use "./roles"
 use "./rewards"
-interface Plane { fn update(pool: Address, pool_type: Symbol, init_args: Vec<u128>, reserves: Vec<u128>) }
+interface Plane { fn update(pool: Address, pool_type: Symbol, init_args: [u128], reserves: [u128]) }
 interface Share {
     fn initialize(admin: Address, decimal: u32, name: String, symbol: String)
     fn mint(to: Address, amount: i128)
@@ -25,53 +25,53 @@ instance token_upgrade: Bytes32 key ['TokenFutureWASM']
 instance swap_paused: bool key ['IsKilledSwap']
 instance deposit_paused: bool key ['IsKilledDeposit']
 instance claim_paused: bool key ['IsKilledClaim']
-pub view fn share_id() -> Address { return require share else ValueNotInitialized }
-pub view fn get_total_shares() -> u128 { return read_or(supply,0u128) }
-pub view fn get_fee_fraction() -> u32 { return require fee_rate else ValueNotInitialized }
-pub view fn get_pools_plane() -> Address { return require plane_id else ValueNotInitialized }
-pub fn init_pools_plane(plane: Address) {
+view share_id() -> Address { return require share else ValueNotInitialized }
+view get_total_shares() -> u128 { return read_or(supply,0u128) }
+view get_fee_fraction() -> u32 { return require fee_rate else ValueNotInitialized }
+view get_pools_plane() -> Address { return require plane_id else ValueNotInitialized }
+entry init_pools_plane(plane: Address) {
     bump()
     check !present(plane_id) else PlaneAlreadyInitialized
     write plane_id = plane
 }
-pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
-pub fn backfill_plane_data() { publish_pool(get_reserves()) }
+entry set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
+entry backfill_plane_data() { publish_pool(get_reserves()) }
 fn stop(admin: Address, op: Symbol, value: bool) {
     auth admin
     let a = require owner else Unauthorized
-    check admin == a || admin == read_or(pause,a) || (value && contains(read_or(stoppers,empty_vec::<Address>()),admin)) else Unauthorized
+    check admin == a || admin == read_or(pause,a) || (value && contains(read_or(stoppers,[] as [Address]),admin)) else Unauthorized
     if op == 'swap' { write swap_paused = value }
     if op == 'deposit' { write deposit_paused = value }
     if op == 'claim' { write claim_paused = value }
 }
-pub fn kill_swap(admin: Address) { stop(admin,'swap',true); emit(topics: ['kill_swap'],data: unit) }
-pub fn kill_deposit(admin: Address) { stop(admin,'deposit',true); emit(topics: ['kill_deposit'],data: unit) }
-pub fn kill_claim(admin: Address) { stop(admin,'claim',true); emit(topics: ['kill_claim'],data: unit) }
-pub fn unkill_swap(admin: Address) { stop(admin,'swap',false); emit(topics: ['unkill_swap'],data: unit) }
-pub fn unkill_deposit(admin: Address) { stop(admin,'deposit',false); emit(topics: ['unkill_deposit'],data: unit) }
-pub fn unkill_claim(admin: Address) { stop(admin,'claim',false); emit(topics: ['unkill_claim'],data: unit) }
-pub view fn get_is_killed_swap() -> bool { return read_or(swap_paused,false) }
-pub view fn get_is_killed_deposit() -> bool { return read_or(deposit_paused,false) }
-pub view fn get_is_killed_claim() -> bool { return read_or(claim_paused,false) }
-pub fn commit_upgrade(admin: Address, new_wasm_hash: Bytes32, token_new_wasm_hash: Bytes32) {
+entry kill_swap(admin: Address) { stop(admin,'swap',true); emit(topics: ['kill_swap'],data: unit) }
+entry kill_deposit(admin: Address) { stop(admin,'deposit',true); emit(topics: ['kill_deposit'],data: unit) }
+entry kill_claim(admin: Address) { stop(admin,'claim',true); emit(topics: ['kill_claim'],data: unit) }
+entry unkill_swap(admin: Address) { stop(admin,'swap',false); emit(topics: ['unkill_swap'],data: unit) }
+entry unkill_deposit(admin: Address) { stop(admin,'deposit',false); emit(topics: ['unkill_deposit'],data: unit) }
+entry unkill_claim(admin: Address) { stop(admin,'claim',false); emit(topics: ['unkill_claim'],data: unit) }
+view get_is_killed_swap() -> bool { return read_or(swap_paused,false) }
+view get_is_killed_deposit() -> bool { return read_or(deposit_paused,false) }
+view get_is_killed_claim() -> bool { return read_or(claim_paused,false) }
+entry commit_upgrade(admin: Address, new_wasm_hash: Bytes32, token_new_wasm_hash: Bytes32) {
     plan_upgrade(admin,new_wasm_hash)
     write token_upgrade = token_new_wasm_hash
-    emit(topics: ['commit_upgrade'],data: vec(new_wasm_hash,token_new_wasm_hash))
+    emit(topics: ['commit_upgrade'],data: [new_wasm_hash,token_new_wasm_hash])
 }
-pub fn apply_upgrade(admin: Address) -> Tuple<Bytes32,Bytes32> {
+entry apply_upgrade(admin: Address) -> (Bytes32,Bytes32) {
     let hash = install_upgrade(admin)
     let token = require token_upgrade else FutureShareIdNotSet
     call Share(share_id()).upgrade(self,token)
-    emit(topics: ['apply_upgrade'],data: vec(hash,token))
-    return tuple(hash,token)
+    emit(topics: ['apply_upgrade'],data: [hash,token])
+    return (hash,token)
 }
-pub fn upgrade_token_legacy(admin: Address, new_token_wasm: Bytes32) {
+entry upgrade_token_legacy(admin: Address, new_token_wasm: Bytes32) {
     authorize(admin)
     call Share(share_id()).upgrade(self,new_token_wasm)
 }
 view fn append_token(s: Bytes, token: Address, i: u32) -> Bytes { return concat(s,to_xdr(token)) }
-view fn zeros(v: Vec<u128>, token: Address, i: u32) -> Vec<u128> { return push(v,0u128) }
-fn setup(admin: Address, privileged: Tuple<Address,Address,Address,Address,Vec<Address>>, router: Address, code: Bytes32, tokens: Vec<Address>, fee: u32) {
+view fn zeros(v: [u128], token: Address, i: u32) -> [u128] { return push(v,0u128) }
+fn setup(admin: Address, privileged: (Address,Address,Address,Address,[Address]), router: Address, code: Bytes32, tokens: [Address], fee: u32) {
     check !present(owner) else AlreadyInitialized
     bump()
     write owner = admin
@@ -82,10 +82,10 @@ fn setup(admin: Address, privileged: Tuple<Address,Address,Address,Address,Vec<A
     write fee_rate = fee
     store_tokens(tokens)
     let salt = sha256(fold(tokens,empty_bytes(),append_token))
-    let id = host::deploy(code,salt,empty_vec::<Val>())
+    let id = deploy(code,salt,[] as [Any])
     call Share(id).initialize(self,7,"Pool Share Token","POOL")
     write share = id
-    store_reserves(fold(tokens,empty_vec::<u128>(),zeros))
+    store_reserves(fold(tokens,[] as [u128],zeros))
     backfill_plane_data()
 }
 view fn ratio(x: u128, y: u128, z: u128) -> u128 { return narrow_u128(as_u256(x)*as_u256(y)/as_u256(z)) }
@@ -124,16 +124,16 @@ fn trade(user: Address, i: u32, j: u32, amount: u128, limit: u128, strict: bool)
     let fee = if strict { gross(out)-out } else {
         if standard { ratio(cost,y,x+cost)-out } else { cost-after_fee(cost) }
     }
-    emit(topics: ['trade',get(tokens,i),get(tokens,j),user],data: tuple(as_i128(cost),as_i128(out),as_i128(fee)))
+    emit(topics: ['trade',get(tokens,i),get(tokens,j),user],data: (as_i128(cost),as_i128(out),as_i128(fee)))
     return if strict { cost } else { out }
 }
-pub fn swap(user: Address, in_idx: u32, out_idx: u32, in_amount: u128, out_min: u128) -> u128 {
+entry swap(user: Address, in_idx: u32, out_idx: u32, in_amount: u128, out_min: u128) -> u128 {
     return trade(user,in_idx,out_idx,in_amount,out_min,false)
 }
-pub fn swap_strict_receive(user: Address, in_idx: u32, out_idx: u32, out_amount: u128, in_max: u128) -> u128 {
+entry swap_strict_receive(user: Address, in_idx: u32, out_idx: u32, out_amount: u128, in_max: u128) -> u128 {
     return trade(user,in_idx,out_idx,out_amount,in_max,true)
 }
-struct Flow { user: Address, amounts: Vec<u128>, reserves: Vec<u128>, next: Vec<u128>, incoming: bool, skip_zero: bool }
+struct Flow { user: Address, amounts: [u128], reserves: [u128], next: [u128], incoming: bool, skip_zero: bool }
 fn pay(f: Flow, token: Address, i: u32) -> Flow {
     let n = get(f.amounts,i)
     let old = get(f.reserves,i)
@@ -143,17 +143,17 @@ fn pay(f: Flow, token: Address, i: u32) -> Flow {
     }
     return Flow(next: push(f.next,if f.incoming { old+n } else { old-n }), ..f)
 }
-view fn signed_amount(v: Vec<i128>, n: u128, i: u32) -> Vec<i128> { return push(v,as_i128(n)) }
-fn settle(user: Address, amounts: Vec<u128>, n: u128, incoming: bool) {
+view fn signed_amount(v: [i128], n: u128, i: u32) -> [i128] { return push(v,as_i128(n)) }
+fn settle(user: Address, amounts: [u128], n: u128, incoming: bool) {
     settle_requested(user,amounts,n,incoming,amounts,0u128)
 }
-fn settle_requested(user: Address, amounts: Vec<u128>, n: u128, incoming: bool, requested: Vec<u128>, burn_limit: u128) {
+fn settle_requested(user: Address, amounts: [u128], n: u128, incoming: bool, requested: [u128], burn_limit: u128) {
     let s = get_total_shares()
     let id = share_id()
     let balance = as_u128(call Token(id).balance(user))
     checkpoint(user,balance)
     let standard = pool_type() == 'constant_product'
-    let f = Flow(user: user,amounts: requested,reserves: get_reserves(),next: empty_vec::<u128>(),incoming: incoming,skip_zero: !standard && (incoming || burn_limit > 0u128))
+    let f = Flow(user: user,amounts: requested,reserves: get_reserves(),next: [] as [u128],incoming: incoming,skip_zero: !standard && (incoming || burn_limit > 0u128))
     if burn_limit > 0u128 {
         call Token(id).burn(user,as_i128(burn_limit))
         if burn_limit > n { call Share(id).mint(user,as_i128(burn_limit-n)) }
@@ -167,7 +167,7 @@ fn settle_requested(user: Address, amounts: Vec<u128>, n: u128, incoming: bool, 
         let y = get(requested,1)-get(amounts,1)
         if x > 0u128 { call Token(get(get_tokens(),0)).transfer(self,user,as_i128(x)) }
         if y > 0u128 { call Token(get(get_tokens(),1)).transfer(self,user,as_i128(y)) }
-        store_reserves(vec(get(result.next,0)-x,get(result.next,1)-y))
+        store_reserves([get(result.next,0)-x,get(result.next,1)-y])
     } else { store_reserves(result.next) }
     write supply = if incoming { s+n } else { s-n }
     if incoming { call Share(id).mint(user,as_i128(n)) }
@@ -175,21 +175,21 @@ fn settle_requested(user: Address, amounts: Vec<u128>, n: u128, incoming: bool, 
     backfill_plane_data()
     let tag = if incoming { 'deposit_liquidity' } else { 'withdraw_liquidity' }
     let t = get_tokens()
-    let data = fold(amounts,vec(as_i128(n)),signed_amount)
+    let data = fold(amounts,[as_i128(n)],signed_amount)
     if len(t) == 2 { emit(topics: [tag,get(t,0),get(t,1)],data: data) }
     if len(t) == 3 { emit(topics: [tag,get(t,0),get(t,1),get(t,2)],data: data) }
     if len(t) == 4 { emit(topics: [tag,get(t,0),get(t,1),get(t,2),get(t,3)],data: data) }
 }
-struct Portion { shares: u128, total: u128, reserves: Vec<u128>, amounts: Vec<u128> }
+struct Portion { shares: u128, total: u128, reserves: [u128], amounts: [u128] }
 view fn portion(p: Portion, minimum: u128, i: u32) -> Portion {
     let out = ratio(get(p.reserves,i),p.shares,p.total)
     check out >= minimum else OutMinNotSatisfied
     return Portion(amounts: push(p.amounts,out), ..p)
 }
-pub fn withdraw(user: Address, share_amount: u128, min_amounts: Vec<u128>) -> Vec<u128> {
+entry withdraw(user: Address, share_amount: u128, min_amounts: [u128]) -> [u128] {
     auth user
     check len(min_amounts) == len(get_tokens()) else WrongInputVecSize
-    let p = Portion(shares: share_amount,total: get_total_shares(),reserves: get_reserves(),amounts: empty_vec::<u128>())
+    let p = Portion(shares: share_amount,total: get_total_shares(),reserves: get_reserves(),amounts: [] as [u128])
     let amounts = fold(min_amounts,p,portion).amounts
     settle(user,amounts,share_amount,false)
     return amounts

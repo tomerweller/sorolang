@@ -1,112 +1,112 @@
 test "stable pool amplification and fee delay" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
-    let p = env::address(3)
-    let u = env::address(4)
-    let roles = env::vec(u,u,u,u,env::vec())
-    env::deploy(p,"plane.soro")
+    mock auth
+    let a = address(1)
+    let b = address(2)
+    let p = address(3)
+    let u = address(4)
+    let roles = [u,u,u,u,[]]
+    deploy(p,"plane.soro")
     assert init_pools_plane(p) == unit
-    env::mock(a,'decimals',env::vec(),7)
-    env::mock(b,'decimals',env::vec(),7)
-    assert initialize(u,roles,u,env::wasm_hash("token.soro"),env::vec(a,b),100u128,30) == unit
+    mock(a,'decimals',[],7)
+    mock(b,'decimals',[],7)
+    assert initialize(u,roles,u,wasm_hash("token.soro"),[a,b],100u128,30) == unit
     assert pool_type() == 'stable'
-    assert get_decimals() == env::vec(7,7)
+    assert get_decimals() == [7,7]
     assert a() == 100u128
-    assert env::fails(ramp_a(u,200u128,200000u64)) == env::error(2902)
+    assert ramp_a(u,200u128,200000u64) fails 2902
     assert commit_new_fee(u,10) == unit
-    assert env::fails(apply_new_fee(u)) == env::error(2908)
-    env::ledger(10,86400u64)
+    assert apply_new_fee(u) fails 2908
+    ledger(10,86400u64)
     assert ramp_a(u,200u128,172800u64) == unit
-    env::ledger(11,129600u64)
+    ledger(11,129600u64)
     assert a() == 150u128
     assert stop_ramp_a(u) == unit
-    env::ledger(12,259200u64)
+    ledger(12,259200u64)
     assert a() == 150u128
     assert apply_new_fee(u) == unit
     assert get_fee_fraction() == 10
 }
 test "stable invariant and swap" {
-    env::mock_auth()
-    let x = env::address(1)
-    let y = env::address(2)
-    let p = env::address(3)
-    let u = env::address(4)
-    let roles = env::vec(u,u,u,u,env::vec())
-    env::deploy(p,"plane.soro")
+    mock auth
+    let x = address(1)
+    let y = address(2)
+    let p = address(3)
+    let u = address(4)
+    let roles = [u,u,u,u,[]]
+    deploy(p,"plane.soro")
     assert init_pools_plane(p) == unit
-    env::mock(x,'decimals',env::vec(),7)
-    env::mock(y,'decimals',env::vec(),7)
-    assert initialize(u,roles,u,env::wasm_hash("token.soro"),env::vec(x,y),100u128,30) == unit
-    env::mock(x,'transfer',env::vec(u,self,10000i128),unit)
-    env::mock(y,'transfer',env::vec(u,self,10000i128),unit)
-    let amounts = env::vec(10000u128,10000u128)
-    assert deposit(u,amounts,0u128) == env::vec(amounts,20000u128)
+    mock(x,'decimals',[],7)
+    mock(y,'decimals',[],7)
+    assert initialize(u,roles,u,wasm_hash("token.soro"),[x,y],100u128,30) == unit
+    mock(x,'transfer',[u,self,10000i128],unit)
+    mock(y,'transfer',[u,self,10000i128],unit)
+    let amounts = [10000u128,10000u128]
+    assert deposit(u,amounts,0u128) == [amounts,20000u128]
     assert get_virtual_price() == 10000000u128
     assert estimate_swap(0,1,1000u128) == get_dy(0,1,1000u128)
     assert get_dx(1,0,100u128) == estimate_swap_strict_receive(1,0,100u128)
 }
 test "stable quotes with squared reserves larger than i128" {
-    env::mock_auth()
-    let x = env::address(1)
-    let y = env::address(2)
-    let p = env::address(3)
-    let u = env::address(4)
-    env::deploy(p,"plane.soro")
+    mock auth
+    let x = address(1)
+    let y = address(2)
+    let p = address(3)
+    let u = address(4)
+    deploy(p,"plane.soro")
     assert init_pools_plane(p) == unit
-    env::mock(x,'decimals',env::vec(),7)
-    env::mock(y,'decimals',env::vec(),7)
-    assert initialize(u,env::vec(u,u,u,u,env::vec()),u,env::wasm_hash("token.soro"),env::vec(x,y),100u128,30) == unit
-    env::mock(x,'transfer',env::vec(u,self,1000000000000000000000000i128),unit)
-    env::mock(y,'transfer',env::vec(u,self,1000000000000000000000000i128),unit)
-    let amounts = env::vec(1000000000000000000000000u128,1000000000000000000000000u128)
-    assert deposit(u,amounts,0u128) == env::vec(amounts,2000000000000000000000000u128)
+    mock(x,'decimals',[],7)
+    mock(y,'decimals',[],7)
+    assert initialize(u,[u,u,u,u,[]],u,wasm_hash("token.soro"),[x,y],100u128,30) == unit
+    mock(x,'transfer',[u,self,1000000000000000000000000i128],unit)
+    mock(y,'transfer',[u,self,1000000000000000000000000i128],unit)
+    let amounts = [1000000000000000000000000u128,1000000000000000000000000u128]
+    assert deposit(u,amounts,0u128) == [amounts,2000000000000000000000000u128]
     assert get_virtual_price() == 10000000u128
     assert get_dy(0,1,1000000000000000000000u128) > 990000000000000000000u128
     assert get_dx(1,0,1000000000000000000000u128) > 1000000000000000000000u128
 }
 test "test_withdraw_one_token" {
-    env::mock_auth()
-    let x = env::address(1)
-    let y = env::address(2)
-    let p = env::address(3)
-    let u = env::address(4)
-    env::deploy(p,"plane.soro")
+    mock auth
+    let x = address(1)
+    let y = address(2)
+    let p = address(3)
+    let u = address(4)
+    deploy(p,"plane.soro")
     assert init_pools_plane(p) == unit
-    env::mock(x,'decimals',env::vec(),7)
-    env::mock(y,'decimals',env::vec(),7)
-    assert initialize(u,env::vec(u,u,u,u,env::vec()),u,env::wasm_hash("token.soro"),env::vec(x,y),10u128,0) == unit
-    env::mock(x,'transfer',env::vec(u,self,1000000000i128),unit)
-    env::mock(y,'transfer',env::vec(u,self,1000000000i128),unit)
-    let amounts = env::vec(1000000000u128,1000000000u128)
-    assert deposit(u,amounts,0u128) == env::vec(amounts,2000000000u128)
+    mock(x,'decimals',[],7)
+    mock(y,'decimals',[],7)
+    assert initialize(u,[u,u,u,u,[]],u,wasm_hash("token.soro"),[x,y],10u128,0) == unit
+    mock(x,'transfer',[u,self,1000000000i128],unit)
+    mock(y,'transfer',[u,self,1000000000i128],unit)
+    let amounts = [1000000000u128,1000000000u128]
+    assert deposit(u,amounts,0u128) == [amounts,2000000000u128]
     assert calc_withdraw_one_coin(1000000000u128,0) == 910435607u128
-    assert env::fails(withdraw_one_coin(u,1000000000u128,0,910435608u128)) == env::error(2005)
-    env::mock(x,'transfer',env::vec(self,u,910435607i128),unit)
-    assert withdraw_one_coin(u,1000000000u128,0,100000000u128) == env::vec(910435607u128,0u128)
+    assert withdraw_one_coin(u,1000000000u128,0,910435608u128) fails 2005
+    mock(x,'transfer',[self,u,910435607i128],unit)
+    assert withdraw_one_coin(u,1000000000u128,0,100000000u128) == [910435607u128,0u128]
     assert get_total_shares() == 1000000000u128
-    assert get_reserves() == env::vec(89564393u128,1000000000u128)
+    assert get_reserves() == [89564393u128,1000000000u128]
 }
 test "test_remove_liquidity_imbalance" {
-    env::mock_auth()
-    let x = env::address(1)
-    let y = env::address(2)
-    let p = env::address(3)
-    let u = env::address(4)
-    env::deploy(p,"plane.soro")
+    mock auth
+    let x = address(1)
+    let y = address(2)
+    let p = address(3)
+    let u = address(4)
+    deploy(p,"plane.soro")
     assert init_pools_plane(p) == unit
-    env::mock(x,'decimals',env::vec(),7)
-    env::mock(y,'decimals',env::vec(),7)
-    assert initialize(u,env::vec(u,u,u,u,env::vec()),u,env::wasm_hash("token.soro"),env::vec(x,y),10u128,0) == unit
-    env::mock(x,'transfer',env::vec(u,self,100000000i128),unit)
-    env::mock(y,'transfer',env::vec(u,self,1000000000i128),unit)
-    let amounts = env::vec(100000000u128,1000000000u128)
-    assert deposit(u,amounts,0u128) == env::vec(amounts,1018767615u128)
-    let out = env::vec(5000000u128,990000000u128)
-    assert env::fails(remove_liquidity_imbalance(u,out,1u128)) == env::error(2015)
-    env::mock(x,'transfer',env::vec(self,u,5000000i128),unit)
-    env::mock(y,'transfer',env::vec(self,u,990000000i128),unit)
+    mock(x,'decimals',[],7)
+    mock(y,'decimals',[],7)
+    assert initialize(u,[u,u,u,u,[]],u,wasm_hash("token.soro"),[x,y],10u128,0) == unit
+    mock(x,'transfer',[u,self,100000000i128],unit)
+    mock(y,'transfer',[u,self,1000000000i128],unit)
+    let amounts = [100000000u128,1000000000u128]
+    assert deposit(u,amounts,0u128) == [amounts,1018767615u128]
+    let out = [5000000u128,990000000u128]
+    assert remove_liquidity_imbalance(u,out,1u128) fails 2015
+    mock(x,'transfer',[self,u,5000000i128],unit)
+    mock(y,'transfer',[self,u,990000000i128],unit)
     assert remove_liquidity_imbalance(u,out,1018767615u128) == 921132237u128
     assert get_total_shares() == 97635378u128
-    assert get_reserves() == env::vec(95000000u128,10000000u128)
+    assert get_reserves() == [95000000u128,10000000u128]
 }

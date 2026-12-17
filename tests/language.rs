@@ -335,7 +335,7 @@ fn tuple_projection_checks_host_shape_and_generic_decode() {
     let src = "contract C {
         pub view fn read(t: Tuple<bool,u32>) -> u32 { return get(t, 1) }
         pub view fn raw(v: Val) -> u32 {
-            return get(decode::<Vec<u32>>(v), 0)
+            return (v as [u32])[0]
         }
     }";
     let c = Contract::new(src);
@@ -399,14 +399,14 @@ fn nested_maps_check_inner_types() {
     let src = "contract C {
         pub view fn names(m: Option<Map<Symbol,String>>) -> Option<Map<Symbol,String>> { return m }
         pub view fn read() -> u32 {
-            let empty = empty_map::<u32,u32>()
-            let nested = put(empty_map::<u32,Map<u32,u32>>(), 2, put(empty, 1, 42))
+            let empty: [u32: u32] = [:]
+            let nested: [u32: [u32: u32]] = [2: empty.with(1, 42)]
             return lookup(lookup(nested, 2, empty), 1, 0)
         }
     }";
     assert_eq!(Contract::new(src).number("read", &[]), 42);
     soro::emit_certora(src).unwrap();
-    assert!(soro::compile(&src.replace("Map<u32,u32>", "Map<u32,u64>")).is_err());
+    assert!(soro::compile(&src.replace("[u32: [u32: u32]]", "[u32: [u32: u64]]")).is_err());
     assert!(soro::compile(&src.replace("Symbol,String", "Symbol,Unknown")).is_err());
 }
 
@@ -414,14 +414,14 @@ fn nested_maps_check_inner_types() {
 fn typed_maps_preserve_vector_values_and_key_order() {
     let src = "contract C {
         pub fn read() -> u32 {
-            let m = put(empty_map::<u32,Vec<u32>>(), 9, vec(42))
+            let m: [u32: [u32]] = [9: [42]]
             let ordered = put(m, 2, vec(17))
             return get(lookup(ordered, get(keys(ordered), 0), vec(0)), 0)
         }
     }";
     assert_eq!(Contract::new(src).number("read", &[]), 17);
-    for ty in ["Unknown,Vec<u32>", "u32,Vec<Unknown>", "u32,Vec<bool>"] {
-        assert!(soro::compile(&src.replace("u32,Vec<u32>", ty)).is_err());
+    for ty in ["Unknown: [u32]", "u32: [Unknown]", "u32: [bool]"] {
+        assert!(soro::compile(&src.replace("u32: [u32]", ty)).is_err());
     }
 }
 

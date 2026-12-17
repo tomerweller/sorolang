@@ -4,7 +4,7 @@ contract Auditor {
     use "openzeppelin/auditor"
     use "openzeppelin/access_control"
     init(admin: Address, manager: Address) {
-        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
+        roles.init(admin, [manager], ['manager'], [] as [Address])
     }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized

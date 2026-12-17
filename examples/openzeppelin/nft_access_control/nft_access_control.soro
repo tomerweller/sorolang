@@ -10,16 +10,16 @@ contract NftAccessControl {
     }
     export NonFungibleToken from nft
     init(uri: String, name: String, symbol: String, admin: Address) {
-        roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
+        roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
         nft.init(uri, name, symbol)
     }
-    pub fn admin_restricted_function() -> Vec<String> {
+    entry admin_restricted_function() -> [String] {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
-        return vec("seems sus")
+        return ["seems sus"]
     }
-    pub fn mint(to: Address, token_id: u32, caller: Address) {
+    entry mint(to: Address, token_id: u32, caller: Address) {
         check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
         auth caller
         nft.mint_with_id(to, token_id)
@@ -28,19 +28,19 @@ contract NftAccessControl {
         check is_some(has_role(caller, 'minter')) || is_some(has_role(caller, 'burner')) else AccessControlError.Unauthorized
         auth caller
     }
-    pub fn multi_role_action(caller: Address) -> String {
+    entry multi_role_action(caller: Address) -> String {
         either(caller)
         return "multi_role_action_success"
     }
-    pub fn multi_role_auth_action(caller: Address) -> String {
+    entry multi_role_auth_action(caller: Address) -> String {
         either(caller)
         return "multi_role_auth_action_success"
     }
-    pub fn burn(from: Address, token_id: u32) {
+    entry burn(from: Address, token_id: u32) {
         check is_some(has_role(from, 'burner')) else AccessControlError.Unauthorized
         nft.burn(from, token_id)
     }
-    pub fn burn_from(spender: Address, from: Address, token_id: u32) {
+    entry burn_from(spender: Address, from: Address, token_id: u32) {
         check is_some(has_role(spender, 'burner')) else AccessControlError.Unauthorized
         nft.burn_from(spender, from, token_id)
     }

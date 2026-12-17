@@ -1,22 +1,22 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/auth
 test "auth::test::test" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert increment(env::address(2), 5) == 5
-    assert env::auths() == env::vec(env::auth(env::address(2), self, 'increment', env::vec(env::address(2), 5)))
-    assert increment(env::address(2), 2) == 7
-    assert increment(env::address(3), 1) == 1
-    assert increment(env::address(2), 3) == 10
-    assert increment(env::address(3), 4) == 5
+    mock auth
+    assert init() == unit
+    assert increment(address(2), 5) == 5
+    assert auths == [address(2) authorizes self.increment(address(2), 5)]
+    assert increment(address(2), 2) == 7
+    assert increment(address(3), 1) == 1
+    assert increment(address(2), 3) == 10
+    assert increment(address(3), 4) == 5
 }
 
 test "local::auth_rollback" {
-    assert env::init() == unit
-    env::no_auth()
-    assert env::fails(increment(env::address(2), 1)) != unit
-    env::mock_auth()
-    assert increment(env::address(2), 4294967295) == 4294967295
-    assert env::fails(increment(env::address(2), 1)) != unit
-    assert increment(env::address(2), 0) == 4294967295
-    assert increment(env::address(3), 0) == 0
+    assert init() == unit
+    deny auth
+    assert fails(increment(address(2), 1)) != unit
+    mock auth
+    assert increment(address(2), 4294967295) == 4294967295
+    assert fails(increment(address(2), 1)) != unit
+    assert increment(address(2), 0) == 4294967295
+    assert increment(address(3), 0) == 0
 }

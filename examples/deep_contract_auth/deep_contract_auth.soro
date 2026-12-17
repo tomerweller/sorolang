@@ -4,16 +4,16 @@ contract DeepContractAuth {
     interface B { fn authorized_fn_b(authorizer: Address, contract_c_address: Address) }
     interface C { fn authorized_fn_c(authorizer: Address) }
 
-    pub fn call_b(contract_b_address: Address, contract_c_address: Address) {
+    entry call_b(contract_b_address: Address, contract_c_address: Address) {
         let ctx = ContractContext(contract: contract_c_address, fn_name: 'authorized_fn_c', args: values(self))
         authorize_calls(values(values('Contract', SubContractInvocation(context: ctx, sub_invocations: values()))))
         call B(contract_b_address).authorized_fn_b(self, contract_c_address)
     }
 
-    pub fn authorized_fn_b(authorizer: Address, contract_c_address: Address) {
+    entry authorized_fn_b(authorizer: Address, contract_c_address: Address) {
         auth authorizer
         call C(contract_c_address).authorized_fn_c(authorizer)
     }
 
-    pub fn authorized_fn_c(authorizer: Address) { auth authorizer }
+    entry authorized_fn_c(authorizer: Address) { auth authorizer }
 }

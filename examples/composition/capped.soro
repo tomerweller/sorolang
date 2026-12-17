@@ -20,11 +20,11 @@ contract CappedToken {
         check limit >= 0i128 else LessThanZero
         write cap = limit
         control.init(admin)
-        roles.init(admin, vec(minter), vec('minter'), empty_vec::<Address>())
+        roles.init(admin, [minter], ['minter'], [] as [Address])
         token.init()
         token.set_metadata(7, "Capped Token", "CAP")
     }
-    pub fn mint(operator: Address, to: Address, amount: i128) {
+    entry mint(operator: Address, to: Address, amount: i128) {
         auth operator
         check is_some(roles.has_role(operator, 'minter')) else AccessControlError.Unauthorized
         check amount <= (require cap else trap) - total_supply() else CapExceeded

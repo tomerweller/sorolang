@@ -2,7 +2,7 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/workspace/contract_b
 contract B {
     interface Adder { fn add(x: u32, y: u32) -> u32 }
-    pub fn add_with(contract: Address, x: u32, y: u32) -> u32 {
+    entry add_with(contract: Address, x: u32, y: u32) -> u32 {
         return call Adder(contract).add(x, y)
     }
 }

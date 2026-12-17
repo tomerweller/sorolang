@@ -49,7 +49,10 @@ impl Parser<'_> {
                         args: vec![],
                         info: None,
                     });
-                } else if self.tokens.get(self.pos + 1).is_some_and(|t| t.0 == ":")
+                } else if self
+                    .token()
+                    .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                    && self.tokens.get(self.pos + 1).is_some_and(|t| t.0 == ":")
                     && self.tokens.get(self.pos + 2).is_some_and(|t| t.0 != ":")
                 {
                     let at = self.at();
@@ -80,176 +83,220 @@ impl Parser<'_> {
         if self.depth > MAX_DEPTH {
             return Err((at, "expression too deeply nested".into()));
         }
-        let mut lhs = if matches!(self.token(), "call" | "try") {
-            let prefix = if self.eat("try") { "try:" } else { "call:" };
-            self.need("call")?;
-            let interface = self.ident()?;
-            self.need("(")?;
-            let mut args = vec![self.expr(0)?];
-            self.need(")")?;
-            self.need(".")?;
-            let method = self.ident()?;
-            args.extend(self.args()?);
-            Expr {
-                op: format!("{prefix}{interface}.{method}"),
-                args,
-                at,
-                info: None,
-            }
-        } else if self.eat("fail") {
-            Expr {
-                op: format!("fail:{}", self.failure_target()?),
-                args: vec![],
-                at,
-                info: None,
-            }
-        } else if matches!(self.token(), "env" | "host") && self.tokens[self.pos + 1].0 == ":" {
-            let ns = self.ident()?;
-            self.need(":")?;
-            self.need(":")?;
-            let name = self.ident()?;
-            Expr {
-                op: format!("@{ns}::{name}"),
-                args: self.call_args(ns == "env" && name == "error")?,
-                at,
-                info: None,
-            }
-        } else if self.eat("require") {
-            let target = self.expr(7)?;
-            self.need("else")?;
-            Expr {
-                op: format!("require:{}", self.failure_target()?),
-                args: vec![target],
-                at,
-                info: None,
-            }
-        } else if self.eat("if") {
-            self.if_expr(at)?
-        } else if self.eat("match") {
-            let mut args = vec![self.expr(0)?];
-            self.need("{")?;
-            loop {
-                let at = self.at();
-                let op = self.ident()?;
-                let mut bindings = vec![];
-                if self.eat("(") {
-                    if self.eat(".") {
-                        self.need(".")?;
-                        self.need(")")?;
-                        bindings.push(Expr {
-                            op: "..".into(),
-                            at,
-                            args: vec![],
-                            info: None,
-                        });
+        let mut lhs =
+            if self.testing && self.token() == "try" && self.tokens[self.pos + 1].0 != "call" {
+                self.pos += 1;
+                let method = self.ident()?;
+                let mut args = vec![Expr::node(at, format!("'{method}'"), vec![])];
+                args.extend(self.args()?);
+                Expr::node(at, "@env::try_call", args)
+            } else if matches!(self.token(), "call" | "try") {
+                let prefix = if self.eat("try") { "try:" } else { "call:" };
+                self.need("call")?;
+                let interface = self.ident()?;
+                self.need("(")?;
+                let mut args = vec![self.expr(0)?];
+                self.need(")")?;
+                self.need(".")?;
+                let method = self.ident()?;
+                args.extend(self.args()?);
+                Expr {
+                    op: format!("{prefix}{interface}.{method}"),
+                    args,
+                    at,
+                    info: None,
+                }
+            } else if self.eat("fail") {
+                Expr {
+                    op: format!("fail:{}", self.failure_target()?),
+                    args: vec![],
+                    at,
+                    info: None,
+                }
+            } else if matches!(self.token(), "env" | "host" | "interop")
+                && self.tokens[self.pos + 1].0 == ":"
+                && self.tokens[self.pos + 2].0 == ":"
+            {
+                let ns = self.ident()?;
+                self.need(":")?;
+                self.need(":")?;
+                let name = self.ident()?;
+                Expr {
+                    op: if ns == "interop" {
+                        if !matches!(
+                            name.as_str(),
+                            "invoke"
+                                | "authorize_calls"
+                                | "from_xdr"
+                                | "to_xdr"
+                                | "values"
+                                | "void_val"
+                        ) {
+                            return Err((at, "unknown interop operation".into()));
+                        }
+                        format!("@{name}")
                     } else {
-                        loop {
+                        format!("@{ns}::{name}")
+                    },
+                    args: self.call_args(ns == "env" && name == "error")?,
+                    at,
+                    info: None,
+                }
+            } else if self.eat("require") {
+                let target = self.expr(7)?;
+                self.need("else")?;
+                Expr {
+                    op: format!("require:{}", self.failure_target()?),
+                    args: vec![target],
+                    at,
+                    info: None,
+                }
+            } else if self.eat("if") {
+                self.if_expr(at)?
+            } else if self.eat("match") {
+                let mut args = vec![self.expr(0)?];
+                self.need("{")?;
+                loop {
+                    let at = self.at();
+                    let op = self.ident()?;
+                    let mut bindings = vec![];
+                    if self.eat("(") {
+                        if self.eat(".") {
+                            self.need(".")?;
+                            self.need(")")?;
                             bindings.push(Expr {
-                                at: self.at(),
-                                op: self.ident()?,
+                                op: "..".into(),
+                                at,
                                 args: vec![],
                                 info: None,
                             });
-                            if self.list_end(")")? {
-                                break;
+                        } else {
+                            loop {
+                                bindings.push(Expr {
+                                    at: self.at(),
+                                    op: self.ident()?,
+                                    args: vec![],
+                                    info: None,
+                                });
+                                if self.list_end(")")? {
+                                    break;
+                                }
                             }
                         }
                     }
+                    self.need("=>")?;
+                    bindings.insert(0, self.expr(0)?);
+                    args.push(Expr {
+                        op,
+                        args: bindings,
+                        at,
+                        info: None,
+                    });
+                    if self.list_end("}")? {
+                        break;
+                    }
                 }
-                self.need("=>")?;
-                bindings.insert(0, self.expr(0)?);
-                args.push(Expr {
-                    op,
-                    args: bindings,
-                    at,
-                    info: None,
-                });
-                if self.list_end("}")? {
-                    break;
-                }
-            }
-            Expr {
-                op: "match:".into(),
-                args,
-                at,
-                info: None,
-            }
-        } else if self.eat("-") {
-            let mut arg = self.expr(7)?;
-            if arg.op.as_bytes()[0].is_ascii_digit() && negate_signed(&mut arg.op) {
-                arg
-            } else {
                 Expr {
-                    op: "neg:".into(),
+                    op: "match:".into(),
+                    args,
                     at,
-                    args: vec![arg],
                     info: None,
                 }
-            }
-        } else if self.eat("!") {
-            Expr {
-                op: "!".into(),
-                args: vec![self.expr(7)?],
-                at,
-                info: None,
-            }
-        } else if self.eat("(") {
-            let e = self.expr(0)?;
-            self.need(")")?;
-            e
-        } else {
-            let token = self.token();
-            let mut args = vec![];
-            let mut op;
-            if token.starts_with(|c: char| c.is_ascii_digit() || c == '\'' || c == '"') {
-                op = literal(token, at)?;
-                self.pos += 1;
-            } else {
-                // Constructors and variant qualifiers can name a UDT. The
-                // declaration still determines whether this is a valid call.
-                op = if !error_helper
-                    && self
-                        .tokens
-                        .get(self.pos + 1)
-                        .is_some_and(|t| matches!(t.0, "(" | "."))
-                {
-                    self.udt_name()?
+            } else if self.eat("-") {
+                let mut arg = self.expr(7)?;
+                if arg.op.as_bytes()[0].is_ascii_digit() && negate_signed(&mut arg.op) {
+                    arg
                 } else {
-                    self.argument_name(error_helper)?
-                };
-                if self.eat(":") {
-                    self.need(":")?;
-                    self.need("<")?;
-                    let first = self.type_name()?;
-                    let ty = if op == "empty_map" {
-                        self.need(",")?;
-                        let second = self.type_name()?;
-                        format!("Map<{first},{second}>")
+                    Expr {
+                        op: "neg:".into(),
+                        at,
+                        args: vec![arg],
+                        info: None,
+                    }
+                }
+            } else if self.eat("!") {
+                Expr {
+                    op: "!".into(),
+                    args: vec![self.expr(7)?],
+                    at,
+                    info: None,
+                }
+            } else if self.eat("[") {
+                self.collection(at)?
+            } else if self.eat("(") {
+                let e = self.expr(0)?;
+                if self.eat(",") {
+                    let mut items = vec![e];
+                    while !self.eat(")") {
+                        items.push(self.expr(0)?);
+                        if self.list_end(")")? {
+                            break;
+                        }
+                    }
+                    Expr::node(
+                        at,
+                        if self.testing {
+                            "@env::tuple"
+                        } else {
+                            "@tuple"
+                        },
+                        items,
+                    )
+                } else {
+                    self.need(")")?;
+                    e
+                }
+            } else {
+                let token = self.token();
+                let mut args = vec![];
+                let mut op;
+                if token.starts_with(|c: char| c.is_ascii_digit() || c == '\'' || c == '"') {
+                    op = literal(token, at)?;
+                    self.pos += 1;
+                } else {
+                    // Constructors and variant qualifiers can name a UDT. The
+                    // declaration still determines whether this is a valid call.
+                    op = if !error_helper
+                        && self
+                            .tokens
+                            .get(self.pos + 1)
+                            .is_some_and(|t| matches!(t.0, "(" | "."))
+                    {
+                        self.udt_name()?
                     } else {
-                        first
+                        self.argument_name(error_helper)?
                     };
-                    self.eat(",");
-                    op = format!("{op}${ty}");
-                    self.need(">")?;
+                    if self.token() == "(" && !self.newline() {
+                        args = self.call_args(self.testing && op == "error")?;
+                        op.insert(0, '@');
+                    } else if self.token() == "[" && !self.newline() {
+                        op.insert(0, '#');
+                        args = self.indices()?
+                    }
                 }
-                if self.token() == "(" && !self.newline() {
-                    args = self.args()?;
-                    op.insert(0, '@');
-                } else if self.token() == "[" {
-                    op.insert(0, '#');
-                    args = self.indices()?
+                Expr {
+                    op,
+                    args,
+                    at,
+                    info: None,
                 }
-            }
-            Expr {
-                op,
-                args,
-                at,
-                info: None,
-            }
-        };
+            };
         let mut chain = 0;
         let mut compared = false;
         loop {
+            if self.token() == "[" && !self.newline() {
+                let mut args = vec![lhs];
+                args.extend(self.indices()?);
+                if args.len() != 2 {
+                    return Err((at, "expected one index".into()));
+                }
+                lhs = Expr::node(at, if self.testing { "@env::get" } else { "@get" }, args);
+                chain += 1;
+                if chain > MAX_DEPTH {
+                    return Err((at, "expression too long".into()));
+                }
+                continue;
+            }
             if self.eat(".") {
                 if lhs.op.starts_with("require:") && self.tokens[self.pos - 2].0 != ")" {
                     return Err((at, "parenthesize require before field access".into()));
@@ -283,9 +330,12 @@ impl Parser<'_> {
             let prec = match op {
                 "||" => 1,
                 "&&" => 2,
-                "==" | "!=" | ">" | "<" | ">=" | "<=" => 3,
-                "+" | "-" => 5,
+                "==" | "!=" | ">" | "<" | ">=" | "<=" | "in" => 3,
+                "authorizes" if self.testing => 4,
+                "??" => 4,
+                "+" | "-" | "++" => 5,
                 "*" | "/" | "%" => 6,
+                "as" => 7,
                 _ => break,
             };
             if prec < min {
@@ -303,11 +353,20 @@ impl Parser<'_> {
             }
             let at = self.at();
             self.pos += 1;
-            lhs = Expr {
-                info: None,
-                op: op.into(),
-                args: vec![lhs, self.expr(prec + 1)?],
-                at,
+            if op == "as" {
+                let ty = self.type_name()?;
+                lhs = Expr::node(at, format!("cast:{ty}"), vec![lhs]);
+                continue;
+            }
+            let rhs = self.expr(prec + 1)?;
+            lhs = match op {
+                "authorizes" => self.authorization(at, lhs, rhs)?,
+                "in" if self.testing => Expr::node(at, "in:", vec![lhs, rhs]),
+                "in" => Expr::node(at, "@contains", vec![rhs, lhs]),
+                "++" if self.testing => Expr::node(at, "++", vec![lhs, rhs]),
+                "++" => Expr::node(at, "@concat", vec![lhs, rhs]),
+                "??" => Expr::node(at, "default:", vec![lhs, rhs]),
+                _ => Expr::node(at, op, vec![lhs, rhs]),
             };
         }
         self.depth -= 1;
@@ -418,8 +477,5 @@ pub(super) fn literal(token: &str, at: usize) -> Result<String> {
     if suffix == "u32" && value > u128::from(u32::MAX) {
         return Err((at, "invalid u32 literal".into()));
     }
-    Ok(format!(
-        "{value}{}",
-        if suffix == "u32" { "" } else { suffix }
-    ))
+    Ok(format!("{value}{suffix}"))
 }

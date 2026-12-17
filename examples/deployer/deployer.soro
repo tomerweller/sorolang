@@ -6,7 +6,7 @@ contract Deployer {
     /// Deploys the contract on behalf of the `Deployer` contract.
     ///
     /// This has to be authorized by the `Deployer`s administrator.
-    pub fn deploy(wasm_hash: Bytes32, salt: Bytes32, constructor_args: Vec<Val>) -> Address {
+    entry deploy(wasm_hash: Bytes32, salt: Bytes32, constructor_args: [Any]) -> Address {
         let admin = require owner else trap
         auth admin
         return host::deploy(wasm_hash, salt, constructor_args)

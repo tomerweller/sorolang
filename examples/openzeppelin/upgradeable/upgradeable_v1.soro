@@ -29,12 +29,12 @@ contract TokenV1 {
     export error FungibleTokenError.MathOverflow from token
     instance legacy: i128 key ['TotalSupply']
     init(admin: Address, initial_supply: i128) {
-        roles.init(admin, empty_vec::<Address>(), empty_vec::<Symbol>(), empty_vec::<Address>())
+        roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
         token.init()
         token.set_metadata(7, "My Token", "MTK")
         issue_legacy(admin, initial_supply)
     }
-    pub view fn total_supply() -> i128 { return read_or(legacy, 0i128) }
+    view total_supply() -> i128 { return read_or(legacy, 0i128) }
     fn issue_legacy(to: Address, amount: i128) {
         check amount >= 0i128 else LessThanZero
         let before = total_supply()
@@ -42,22 +42,22 @@ contract TokenV1 {
         write legacy = before + amount
         token.issue_untracked(to, amount)
     }
-    pub fn mint(to: Address, amount: i128, caller: Address) {
+    entry mint(to: Address, amount: i128, caller: Address) {
         check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
         auth caller
         issue_legacy(to, amount)
     }
-    pub fn burn(from: Address, amount: i128) {
+    entry burn(from: Address, amount: i128) {
         token.burn_untracked(from, amount)
         write legacy = total_supply() - amount
     }
-    pub fn burn_from(spender: Address, from: Address, amount: i128) {
+    entry burn_from(spender: Address, from: Address, amount: i128) {
         token.burn_from_untracked(spender, from, amount)
         write legacy = total_supply() - amount
     }
-    pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
+    entry upgrade(new_wasm_hash: Bytes32, operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
-        host::upgrade(new_wasm_hash)
+        upgrade new_wasm_hash
     }
 }

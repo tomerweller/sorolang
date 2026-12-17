@@ -1,7 +1,7 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/pause
 test "pause::test::test" {
-    env::mock_auth()
-    assert env::init() == unit
+    mock auth
+    assert init() == unit
     assert paused() == false
     assert set(true) == unit
     assert paused() == true

@@ -3,81 +3,81 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/compliance-transfer-allow
 
 test "examples/rwa/compliance-transfer-allow::test::allow_and_disallow_user_round_trip" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert is_user_allowed(env::address(3), env::address(4)) == false
-    assert allow_user(env::address(3), env::address(4), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map('user', env::address(4))))
-    assert is_user_allowed(env::address(3), env::address(4)) == true
-    assert disallow_user(env::address(3), env::address(4), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_disallowed', env::address(3)), env::map('user', env::address(4))))
-    assert is_user_allowed(env::address(3), env::address(4)) == false
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert is_user_allowed(address(3), address(4)) == false
+    assert allow_user(address(3), address(4), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], ['user': address(4)]]]
+    assert is_user_allowed(address(3), address(4)) == true
+    assert disallow_user(address(3), address(4), address(2)) == unit
+    assert events == [[self, ['user_disallowed', address(3)], ['user': address(4)]]]
+    assert is_user_allowed(address(3), address(4)) == false
 }
 
 test "examples/rwa/compliance-transfer-allow::test::allow_user_requires_manager_auth" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert allow_user(env::address(3), env::address(4), env::address(2)) == unit
-    assert env::auths() == env::vec(env::vec(env::address(2), env::vec(self, 'allow_user', env::vec(env::address(3), env::address(4), env::address(2)), env::vec())))
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map('user', env::address(4))))
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert allow_user(address(3), address(4), address(2)) == unit
+    assert auths == [[address(2), [self, 'allow_user', [address(3), address(4), address(2)], []]]]
+    assert events == [[self, ['user_allowed', address(3)], ['user': address(4)]]]
 }
 
 test "examples/rwa/compliance-transfer-allow::test::batch_allow_and_disallow_users_work" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert batch_allow_users(env::address(3), env::vec(env::address(4), env::address(5)), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map('user', env::address(4))), env::vec(self, env::vec('user_allowed', env::address(3)), env::map('user', env::address(5))))
-    assert is_user_allowed(env::address(3), env::address(4)) == true
-    assert is_user_allowed(env::address(3), env::address(5)) == true
-    assert batch_disallow_users(env::address(3), env::vec(env::address(4), env::address(5)), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_disallowed', env::address(3)), env::map('user', env::address(4))), env::vec(self, env::vec('user_disallowed', env::address(3)), env::map('user', env::address(5))))
-    assert is_user_allowed(env::address(3), env::address(4)) == false
-    assert is_user_allowed(env::address(3), env::address(5)) == false
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert batch_allow_users(address(3), [address(4), address(5)], address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], ['user': address(4)]], [self, ['user_allowed', address(3)], ['user': address(5)]]]
+    assert is_user_allowed(address(3), address(4)) == true
+    assert is_user_allowed(address(3), address(5)) == true
+    assert batch_disallow_users(address(3), [address(4), address(5)], address(2)) == unit
+    assert events == [[self, ['user_disallowed', address(3)], ['user': address(4)]], [self, ['user_disallowed', address(3)], ['user': address(5)]]]
+    assert is_user_allowed(address(3), address(4)) == false
+    assert is_user_allowed(address(3), address(5)) == false
 }
 
 test "examples/rwa/compliance-transfer-allow::test::name_returns_module_identifier" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
+    mock auth
+    assert init(address(1), address(2)) == unit
     assert name() == "TransferAllowModule"
 }
 
 test "examples/rwa/compliance-transfer-allow::test::on_created_always_allows" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert on_created(env::map('address', env::address(4), 'balance', 0i128, 'frozen', 0i128), 10i128, env::address(3)) == unit
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert on_created(['address': address(4), 'balance': 0i128, 'frozen': 0i128], 10i128, address(3)) == unit
 }
 
 test "examples/rwa/compliance-transfer-allow::test::on_transfer_checks_sender_then_recipient" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert allow_user(env::address(3), env::address(4), env::address(2)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('user_allowed', env::address(3)), env::map('user', env::address(4))))
-    assert on_transfer(env::map('address', env::address(4), 'balance', 0i128, 'frozen', 0i128), env::map('address', env::address(5), 'balance', 0i128, 'frozen', 0i128), 10i128, env::vec('Standard'), env::address(3)) == unit
-    assert on_transfer(env::map('address', env::address(5), 'balance', 0i128, 'frozen', 0i128), env::map('address', env::address(4), 'balance', 0i128, 'frozen', 0i128), 10i128, env::vec('Standard'), env::address(3)) == unit
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert allow_user(address(3), address(4), address(2)) == unit
+    assert events == [[self, ['user_allowed', address(3)], ['user': address(4)]]]
+    assert on_transfer(['address': address(4), 'balance': 0i128, 'frozen': 0i128], ['address': address(5), 'balance': 0i128, 'frozen': 0i128], 10i128, ['Standard'], address(3)) == unit
+    assert on_transfer(['address': address(5), 'balance': 0i128, 'frozen': 0i128], ['address': address(4), 'balance': 0i128, 'frozen': 0i128], 10i128, ['Standard'], address(3)) == unit
 }
 
 test "examples/rwa/compliance-transfer-allow::test::on_transfer_forced_is_exempt_from_policy" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert on_transfer(env::map('address', env::address(4), 'balance', 0i128, 'frozen', 0i128), env::map('address', env::address(4), 'balance', 0i128, 'frozen', 0i128), 10i128, env::vec('Forced'), env::address(3)) == unit
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert on_transfer(['address': address(4), 'balance': 0i128, 'frozen': 0i128], ['address': address(4), 'balance': 0i128, 'frozen': 0i128], 10i128, ['Forced'], address(3)) == unit
 }
 
 test "examples/rwa/compliance-transfer-allow::test::on_transfer_panics_when_neither_party_allowlisted" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert env::fails(on_transfer(env::map('address', env::address(4), 'balance', 0i128, 'frozen', 0i128), env::map('address', env::address(4), 'balance', 0i128, 'frozen', 0i128), 10i128, env::vec('Standard'), env::address(3))) == env::error(388)
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert on_transfer(['address': address(4), 'balance': 0i128, 'frozen': 0i128], ['address': address(4), 'balance': 0i128, 'frozen': 0i128], 10i128, ['Standard'], address(3)) fails 388
 }
 
 test "examples/rwa/compliance-transfer-allow::test::set_and_get_compliance_address_round_trip" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert set_compliance_address(env::address(3), env::address(4), env::address(1)) == unit
-    assert get_compliance_address(env::address(3)) == env::address(4)
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert get_compliance_address(address(3)) == address(4)
 }
 
 test "examples/rwa/compliance-transfer-allow::test::set_compliance_address_requires_admin_auth" {
-    env::mock_auth()
-    assert env::init(env::address(1), env::address(2)) == unit
-    assert set_compliance_address(env::address(3), env::address(4), env::address(1)) == unit
-    assert env::auths() == env::vec(env::vec(env::address(1), env::vec(self, 'set_compliance_address', env::vec(env::address(3), env::address(4), env::address(1)), env::vec())))
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(3), address(4), address(1)) == unit
+    assert auths == [[address(1), [self, 'set_compliance_address', [address(3), address(4), address(1)], []]]]
 }

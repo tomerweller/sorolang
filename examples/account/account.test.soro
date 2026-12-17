@@ -1,74 +1,74 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/account
 test "local::empty_signer_set" {
-    assert env::fails(env::init(env::vec())) != unit
+    assert fails(init([])) != unit
 }
 test "local::empty_signatures" {
-    let key = env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
-    let payload = env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
-    assert env::init(env::vec(key)) == unit
-    let ctx = env::vec('Contract', env::map('args', env::vec(), 'contract', env::address(2), 'fn_name', 'ping'))
-    assert env::fails(__check_auth(payload, env::vec(), env::vec(ctx))) == env::error(1)
+    let key = hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
+    let payload = hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
+    assert init([key]) == unit
+    let ctx = ['Contract', ['args': [], 'contract': address(2), 'fn_name': 'ping']]
+    assert __check_auth(payload, [], [ctx]) fails 1
 }
 test "local::distinct_signers" {
-    let key = env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
-    let payload = env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
-    let sigs = env::vec(env::map('public_key', key, 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")))
-    assert env::init(env::vec(key, key)) == unit
-    let ctx = env::vec('Contract', env::map('args', env::vec(), 'contract', self, 'fn_name', 'add_limit'))
-    assert __check_auth(payload, sigs, env::vec(ctx)) == unit
-    env::reset()
-    assert env::init(env::vec(key)) == unit
-    assert __check_auth(payload, sigs, env::vec(ctx)) == unit
-    assert env::fails(__check_auth(payload, env::vec(env::get(sigs, 0), env::get(sigs, 0)), env::vec(ctx))) == env::error(3)
-    env::reset()
-    assert env::init(env::vec(key, env::hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3"))) == unit
-    assert env::fails(__check_auth(payload, sigs, env::vec(ctx))) == env::error(1)
+    let key = hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
+    let payload = hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
+    let sigs = [['public_key': key, 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]]
+    assert init([key, key]) == unit
+    let ctx = ['Contract', ['args': [], 'contract': self, 'fn_name': 'add_limit']]
+    assert __check_auth(payload, sigs, [ctx]) == unit
+    reset()
+    assert init([key]) == unit
+    assert __check_auth(payload, sigs, [ctx]) == unit
+    assert __check_auth(payload, [get(sigs, 0), get(sigs, 0)], [ctx]) fails 3
+    reset()
+    assert init([key, hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3")]) == unit
+    assert __check_auth(payload, sigs, [ctx]) fails 1
 }
 test "local::signed_limited_burn" {
-    env::mock_auth()
-    let key = env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
-    let payload = env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
-    let sigs = env::vec(env::map('public_key', key, 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")))
-    let token = env::address(2)
-    let burn = env::vec('Contract', env::map('args', env::vec(self, 60i128), 'contract', token, 'fn_name', 'burn'))
-    let at_limit = env::vec('Contract', env::map('args', env::vec(self, 100i128), 'contract', token, 'fn_name', 'burn'))
-    let over = env::vec('Contract', env::map('args', env::vec(self, 101i128), 'contract', token, 'fn_name', 'burn'))
-    let negative = env::vec('Contract', env::map('args', env::vec(self, -1i128), 'contract', token, 'fn_name', 'burn'))
-    assert env::init(env::vec(key, env::hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3"))) == unit
-    assert __check_auth(payload, sigs, env::vec(burn)) == unit
+    mock auth
+    let key = hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
+    let payload = hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
+    let sigs = [['public_key': key, 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]]
+    let token = address(2)
+    let burn = ['Contract', ['args': [self, 60i128], 'contract': token, 'fn_name': 'burn']]
+    let at_limit = ['Contract', ['args': [self, 100i128], 'contract': token, 'fn_name': 'burn']]
+    let over = ['Contract', ['args': [self, 101i128], 'contract': token, 'fn_name': 'burn']]
+    let negative = ['Contract', ['args': [self, -1i128], 'contract': token, 'fn_name': 'burn']]
+    assert init([key, hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3")]) == unit
+    assert __check_auth(payload, sigs, [burn]) == unit
     assert add_limit(token, 100i128) == unit
-    assert __check_auth(payload, sigs, env::vec(burn)) == unit
-    assert env::fails(__check_auth(payload, sigs, env::vec(burn, burn))) == env::error(1)
-    assert env::fails(__check_auth(payload, sigs, env::vec(negative))) == env::error(2)
-    assert env::fails(__check_auth(payload, sigs, env::vec(over))) == env::error(1)
-    assert __check_auth(payload, sigs, env::vec(at_limit)) == unit
+    assert __check_auth(payload, sigs, [burn]) == unit
+    assert __check_auth(payload, sigs, [burn, burn]) fails 1
+    assert __check_auth(payload, sigs, [negative]) fails 2
+    assert __check_auth(payload, sigs, [over]) fails 1
+    assert __check_auth(payload, sigs, [at_limit]) == unit
 }
 test "local::limited_burn_requires_a_signature" {
-    env::mock_auth()
-    let key = env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
-    let payload = env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
-    let sigs = env::vec(env::map('public_key', key, 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")))
-    let token = env::address(2)
-    let burn = env::vec('Contract', env::map('args', env::vec(self, 60i128), 'contract', token, 'fn_name', 'burn'))
-    assert env::init(env::vec(key, env::hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3"))) == unit
+    mock auth
+    let key = hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033")
+    let payload = hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d")
+    let sigs = [['public_key': key, 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]]
+    let token = address(2)
+    let burn = ['Contract', ['args': [self, 60i128], 'contract': token, 'fn_name': 'burn']]
+    assert init([key, hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3")]) == unit
     assert add_limit(token, 100i128) == unit
-    assert env::fails(__check_auth(payload, env::vec(), env::vec(burn))) == env::error(1)
-    assert __check_auth(payload, sigs, env::vec(burn)) == unit
-    assert env::fails(__check_auth(payload, sigs, env::vec(burn, burn))) == env::error(1)
-    env::reset()
-    assert env::init(env::vec(key, key)) == unit
-    assert __check_auth(payload, sigs, env::vec(env::vec('Contract', env::map('args', env::vec(), 'contract', self, 'fn_name', 'add_limit')))) == unit
+    assert __check_auth(payload, [], [burn]) fails 1
+    assert __check_auth(payload, sigs, [burn]) == unit
+    assert __check_auth(payload, sigs, [burn, burn]) fails 1
+    reset()
+    assert init([key, key]) == unit
+    assert __check_auth(payload, sigs, [['Contract', ['args': [], 'contract': self, 'fn_name': 'add_limit']]]) == unit
 }
 test "account::test::test_token_auth" {
-    env::mock_auth()
-    env::target(env::address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
-    assert env::init(env::vec(env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), env::hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3"))) == unit
-    assert __check_auth(env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), env::vec(env::map('public_key', env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c"))), env::vec(env::vec('Contract', env::map('args', env::vec(unit, unit, 1000i128), 'contract', env::address(2), 'fn_name', 'transfer')))) == unit
-    assert __check_auth(env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), env::vec(env::map('public_key', env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c"))), env::vec(env::vec('Contract', env::map('args', env::vec(unit, unit, 1000i128), 'contract', env::address(2), 'fn_name', 'transfer')))) == unit
-    assert add_limit(env::address(2), 1000i128) == unit
-    assert env::auths() == env::vec(env::vec(self, env::vec(self, 'add_limit', env::vec(env::address(2), 1000i128), env::vec())))
-    assert env::fails(__check_auth(env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), env::vec(env::map('public_key', env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c"))), env::vec(env::vec('Contract', env::map('args', env::vec(unit, unit, 1001i128), 'contract', env::address(2), 'fn_name', 'transfer'))))) == env::error(1)
-    assert env::fails(__check_auth(env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), env::vec(env::map('public_key', env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c"))), env::vec(env::vec('Contract', env::map('args', env::vec(unit, unit, 1001i128), 'contract', env::address(2), 'fn_name', 'approve'))))) == env::error(1)
-    assert __check_auth(env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), env::vec(env::map('public_key', env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c"))), env::vec(env::vec('Contract', env::map('args', env::vec(unit, unit, 1000i128), 'contract', env::address(2), 'fn_name', 'approve')))) == unit
-    assert __check_auth(env::hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), env::vec(env::map('public_key', env::hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature', env::hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")), env::map('public_key', env::hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3"), 'signature', env::hex("dcc93c29de1f3e07eb78b260ffa1daadb61b81e651be4c50a2d4b3eae6c02c2b2ac5788036b9f2aa42c4a476705dd181ed8aef77eeaad253b3bfa63d5a982d08"))), env::vec(env::vec('Contract', env::map('args', env::vec(unit, unit, 10000i128), 'contract', env::address(2), 'fn_name', 'transfer')))) == unit
+    mock auth
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init([hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3")]) == unit
+    assert __check_auth(hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), [['public_key': hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]], [['Contract', ['args': [unit, unit, 1000i128], 'contract': address(2), 'fn_name': 'transfer']]]) == unit
+    assert __check_auth(hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), [['public_key': hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]], [['Contract', ['args': [unit, unit, 1000i128], 'contract': address(2), 'fn_name': 'transfer']]]) == unit
+    assert add_limit(address(2), 1000i128) == unit
+    assert auths == [[self, [self, 'add_limit', [address(2), 1000i128], []]]]
+    assert __check_auth(hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), [['public_key': hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]], [['Contract', ['args': [unit, unit, 1001i128], 'contract': address(2), 'fn_name': 'transfer']]]) fails 1
+    assert __check_auth(hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), [['public_key': hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]], [['Contract', ['args': [unit, unit, 1001i128], 'contract': address(2), 'fn_name': 'approve']]]) fails 1
+    assert __check_auth(hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), [['public_key': hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]], [['Contract', ['args': [unit, unit, 1000i128], 'contract': address(2), 'fn_name': 'approve']]]) == unit
+    assert __check_auth(hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), [['public_key': hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")], ['public_key': hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3"), 'signature': hex("dcc93c29de1f3e07eb78b260ffa1daadb61b81e651be4c50a2d4b3eae6c02c2b2ac5788036b9f2aa42c4a476705dd181ed8aef77eeaad253b3bfa63d5a982d08")]], [['Contract', ['args': [unit, unit, 10000i128], 'contract': address(2), 'fn_name': 'transfer']]]) == unit
 }

@@ -2,10 +2,10 @@
 // Newton iterations for the stable invariant and the missing reserve.
 // Keep all products and Newton estimates wide until the public result.
 local struct Product { d: u256, n: u256, value: u256, skip: u32 }
-local struct Invariant { xp: Vec<u128>, sum: u256, ann: u256, d: u256, anchor: u256, interval: u32, done: bool }
+local struct Invariant { xp: [u128], sum: u256, ann: u256, d: u256, anchor: u256, interval: u32, done: bool }
 local struct Root { b: u256, c: u256, d: u256, y: u256, done: bool }
 view fn sum_coin(s: u256, x: u128, i: u32) -> u256 { return s + as_u256(x) }
-view fn coin_count(xp: Vec<u128>) -> u256 { return as_u256(as_u128(wide(len(xp)))) }
+view fn coin_count(xp: [u128]) -> u256 { return as_u256(as_u128(wide(len(xp)))) }
 view fn factor(p: Product, x: u128, i: u32) -> Product {
     return if i == p.skip { p } else { Product(value: p.value*p.d/(as_u256(x)*p.n), ..p) }
 }
@@ -25,7 +25,7 @@ view fn refine(s: Invariant, i: u32) -> Invariant {
     } else { Invariant(d: d, done: done, ..s) }
 }
 view fn refining(s: Invariant, i: u32) -> bool { return !s.done }
-view fn invariant(xp: Vec<u128>, amp: u128) -> u128 {
+view fn invariant(xp: [u128], amp: u128) -> u128 {
     let sum = fold(xp,0u256,sum_coin)
     let start = Invariant(xp: xp, sum: sum, ann: as_u256(amp)*coin_count(xp), d: sum, anchor: sum, interval: 1, done: sum == 0u256)
     let result = repeat_while(255,start,refining,refine)
@@ -37,7 +37,7 @@ view fn step_y(s: Root, i: u32) -> Root {
     return Root(y: y, done: close(y,s.y), ..s)
 }
 view fn solving(s: Root, i: u32) -> bool { return !s.done }
-view fn solve(xp: Vec<u128>, j: u32, amp: u128, target: u128) -> u128 {
+view fn solve(xp: [u128], j: u32, amp: u128, target: u128) -> u128 {
     let n = coin_count(xp)
     let ann = as_u256(amp)*n
     let d = as_u256(target)

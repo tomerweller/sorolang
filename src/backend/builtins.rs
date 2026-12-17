@@ -506,9 +506,27 @@ impl Lower<'_> {
                 }
                 self.host("map_put")
             }
-            B::Lookup => {
+            B::HasKey => {
+                self.expr(&a[0])?;
+                self.expr(&a[1])?;
+                self.host("map_has");
+            }
+            B::OrElse => {
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.seq([
+                    I::LocalTee(v),
+                    I::I64Const(2),
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                ]);
+                self.expr(&a[1])?;
+                self.seq([I::Else, I::LocalGet(v), I::End]);
+            }
+            B::Lookup | B::LookupOr => {
                 let (m, k, d) = (self.slot(), self.slot(), self.slot());
-                for (arg, slot) in a.iter().zip([m, k, d]) {
+                let lazy = op == B::LookupOr;
+                for (arg, slot) in a.iter().take(if lazy { 2 } else { 3 }).zip([m, k, d]) {
                     self.expr(arg)?;
                     self.push(I::LocalSet(slot));
                 }
@@ -521,7 +539,13 @@ impl Lower<'_> {
                     I::LocalGet(k),
                 ]);
                 self.host("map_get");
-                self.seq([I::Else, I::LocalGet(d), I::End]);
+                self.push(I::Else);
+                if lazy {
+                    self.expr(&a[2])?
+                } else {
+                    self.push(I::LocalGet(d))
+                }
+                self.push(I::End);
                 self.push(I::LocalTee(d));
                 self.validate(e.ty());
                 self.push(I::LocalGet(d));

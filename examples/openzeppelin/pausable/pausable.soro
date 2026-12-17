@@ -22,30 +22,30 @@ contract Pausable {
         write admin = owner
         write count = 0i32
     }
-    pub view fn paused() -> bool { return read_or(stopped, false) }
+    view paused() -> bool { return read_or(stopped, false) }
     fn authorize(caller: Address) {
         auth caller
         check caller == (require admin else trap) else Unauthorized
     }
-    pub fn pause(caller: Address) {
+    entry pause(caller: Address) {
         authorize(caller)
         check !paused() else EnforcedPause
         write stopped = true
         emit Paused()
     }
-    pub fn unpause(caller: Address) {
+    entry unpause(caller: Address) {
         authorize(caller)
         check paused() else ExpectedPause
         write stopped = false
         emit Unpaused()
     }
-    pub fn increment() -> i32 {
+    entry increment() -> i32 {
         check !paused() else EnforcedPause
         let next = (require count else trap) + 1i32
         write count = next
         return next
     }
-    pub fn emergency_reset() {
+    entry emergency_reset() {
         check paused() else ExpectedPause
         write count = 0i32
     }

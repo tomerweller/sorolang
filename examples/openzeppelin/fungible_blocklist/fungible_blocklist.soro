@@ -14,7 +14,7 @@ contract BlocklistToken {
     init(name: String, symbol: String, admin: Address, manager: Address, initial_supply: i128) {
         token.init()
         token.set_metadata(18, name, symbol)
-        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
+        roles.init(admin, [manager], ['manager'], [] as [Address])
         token.issue_untracked(admin, initial_supply)
     }
     fn authorize(operator: Address) {

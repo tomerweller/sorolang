@@ -20,20 +20,20 @@ contract SacAdminGeneric {
         write operators[operator] = true
         write limits[operator] = Limit(max, curr)
     }
-    pub view fn get_sac_address() -> Address { return require asset else SACNotSet }
-    pub fn assign_operator(operator: Bytes32) {
+    view get_sac_address() -> Address { return require asset else SACNotSet }
+    entry assign_operator(operator: Bytes32) {
         auth self
         write operators[operator] = true
     }
-    pub fn remove_operator(operator: Bytes32) {
+    entry remove_operator(operator: Bytes32) {
         auth self
         delete operators[operator]
     }
-    pub fn set_minting_limit(operator: Bytes32, limit: i128) {
+    entry set_minting_limit(operator: Bytes32, limit: i128) {
         auth self
         write limits[operator] = Limit(limit, 0i128)
     }
-    pub fn update_minting_limit(operator: Bytes32, new_limit: i128) {
+    entry update_minting_limit(operator: Bytes32, new_limit: i128) {
         auth self
         let old = require limits[operator] else trap
         write limits[operator] = Limit(new_limit, get(old, 1))
@@ -52,7 +52,7 @@ contract SacAdminGeneric {
         let valid = if ctx.fn_name == 'set_authorized' { is_bool(arg) } else { is_i128(arg) }
         check valid else SACInvalidFnParam
         check read_or(operators[caller], false) else Unauthorized
-        if ctx.fn_name == 'mint' { charge(caller, decode::<i128>(arg)) }
+        if ctx.fn_name == 'mint' { charge(caller, arg as i128) }
     }
     fn chief_call(caller: Bytes32) {
         check caller == (require controller else trap) else Unauthorized
@@ -70,7 +70,7 @@ contract SacAdminGeneric {
             CreateContractHostFn(..) => fail InvalidContext, CreateContractWithCtorHostFn(..) => fail InvalidContext
         }
     }
-    pub fn __check_auth(payload: Bytes32, signature: Signature, auth_context: Vec<Context>) -> Unit throws SACAdminGenericError
+    authorize(payload: Bytes32, signature: Signature, auth_context: [Context]) -> Unit throws SACAdminGenericError
         panics(FungibleTokenError.SACNotSet, FungibleTokenError.SACAddressMismatch,
             FungibleTokenError.SACMissingFnParam, FungibleTokenError.SACInvalidFnParam) {
         verify_ed25519(signature.public_key, payload, signature.signature)

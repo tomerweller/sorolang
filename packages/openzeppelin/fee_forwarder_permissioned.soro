@@ -22,7 +22,7 @@
     /// Event emitted when a fee is collected from a user.
     event FeeCollected('fee_collected') { topic user: Address, topic recipient: Address, token: Address, amount: i128 }
     /// Event emitted when a call is forwarded to a target contract.
-    event ForwardExecuted('forward_executed') { topic user: Address, topic target_contract: Address, target_fn: Symbol, target_args: Vec<Val> }
+    event ForwardExecuted('forward_executed') { topic user: Address, topic target_contract: Address, target_fn: Symbol, target_args: [Any] }
     /// Event emitted when a fee token is added or removed from the allowlist.
     event FeeTokenAllowlistUpdated('fee_token_allowlist_updated') { topic token: Address, allowed: bool }
     use "stellar/token"
@@ -33,7 +33,7 @@
         extend indices[token](threshold: 501120, to: 518400)
         extend tokens[index](threshold: 501120, to: 518400)
     }
-    pub fn enable_fee_token(token: Address, operator: Address) {
+    entry enable_fee_token(token: Address, operator: Address) {
         authorize(operator, 'manager')
         let index = read_or(count, 0)
         check !present(indices[token]) else FeeTokenAlreadyAllowed
@@ -49,7 +49,7 @@
         write indices[moved] = index
         renew(moved, index)
     }
-    pub fn disable_fee_token(token: Address, operator: Address) {
+    entry disable_fee_token(token: Address, operator: Address) {
         authorize(operator, 'manager')
         let index = require indices[token] else FeeTokenNotAllowed
         let last = (read_or(count, 0)) - 1
@@ -59,7 +59,7 @@
         write count = last
         emit FeeTokenAllowlistUpdated(token, false)
     }
-    pub fn sweep_tokens(token: Address, recipient: Address, operator: Address) -> i128 {
+    entry sweep_tokens(token: Address, recipient: Address, operator: Address) -> i128 {
         authorize(operator, 'manager')
         let balance = call Token(token).balance(self)
         check balance != 0i128 else NoTokensToSweep
@@ -73,9 +73,9 @@
     fn validate(expiry: u32) { check expiry >= ledger_sequence else InvalidExpirationLedger }
     /// This function can be invoked only with authorizatons from both sides:
     /// user and relayer.
-    pub fn forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
+    entry forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
         expiration_ledger: u32, target_contract: Address, target_fn: Symbol,
-        target_args: Vec<Val>, user: Address, relayer: Address) -> Val {
+        target_args: [Any], user: Address, relayer: Address) -> Any {
         authorize(relayer, 'executor')
         auth user for (fee_token, max_fee_amount, expiration_ledger, target_contract, target_fn, target_args)
         if (read_or(count, 0)) != 0 {

@@ -1,0 +1,9 @@
+{
+  "linker_marker": [
+    "SoroswapFactory",
+    "SoroswapLibrary",
+    "SoroswapPair",
+    "SoroswapRouter",
+    "Token"
+  ]
+}

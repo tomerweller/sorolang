@@ -9,7 +9,7 @@ view fn range_term(x: u256) -> u256 {
     let r = bn_fr_mul(bn_fr_mul(bn_fr_mul(x, bn_fr_sub(x, 1u256)), bn_fr_sub(x, 2u256)), bn_fr_sub(x, 3u256))
     return r
 }
-view fn relations(p: Vec<u256>, a: Vec<u256>, eta: u256, eta2: u256, eta3: u256, beta: u256, gamma: u256, delta: u256, domain: u256) -> u256 {
+view fn relations(p: [u256], a: [u256], eta: u256, eta2: u256, eta3: u256, beta: u256, gamma: u256, delta: u256, domain: u256) -> u256 {
     let qm = get(p, 0)
     let qc = get(p, 1)
     let ql = get(p, 2)

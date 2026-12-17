@@ -35,11 +35,11 @@
     ///
     /// * `key_data` - Bytes containing the 65-byte public key followed by an
     /// optional credential ID.
-    pub view fn canonicalize_key(key_data: Bytes) -> Bytes {
+    view canonicalize_key(key_data: Bytes) -> Bytes {
         check len(key_data) >= 65 else KeyDataInvalid
         return slice(key_data, 0, 65)
     }
-    view fn append(keys: Vec<Bytes>, key: Bytes, i: u32) -> Vec<Bytes> {
+    view fn append(keys: [Bytes], key: Bytes, i: u32) -> [Bytes] {
         return push(keys, canonicalize_key(key))
     }
     /// Canonicalizes a batch of WebAuthn keys.
@@ -48,12 +48,12 @@
     ///
     /// * `keys_data` - A vector with bytes containing the 65-byte public key
     /// followed by an optional credential ID.
-    pub view fn batch_canonicalize_key(keys_data: Vec<Bytes>) -> Vec<Bytes> {
-        return fold(keys_data, empty_vec::<Bytes>(), append)
+    view batch_canonicalize_key(keys_data: [Bytes]) -> [Bytes] {
+        return fold(keys_data, [] as [Bytes], append)
     }
     view fn validate_challenge(challenge: Bytes, payload: Bytes) {
         check len(payload) >= 32 else SignaturePayloadInvalid
-        check base64url32(fixed::<Bytes32>(slice(payload, 0, 32))) == challenge else ChallengeInvalid
+        check base64url32(slice(payload, 0, 32) as Bytes32) == challenge else ChallengeInvalid
     }
     view fn validate_expected_type(kind: Bytes) { check kind == bytes("webauthn.get") else TypeFieldInvalid }
     view fn validate_user_present_bit_set(flags: u32) { check bit_and(flags, 1) != 0 else PresentBitNotSet }
@@ -66,7 +66,7 @@
     // root object members can supply the two required borrowed strings.
     // Stack entries are closing delimiters. Phase: 0 root, 1 first key,
     // 2 key, 3 colon, 4 value, 5 separator, 6 done, 7 first array value.
-    struct Json { data: Bytes, stack: Vec<u32>, phase: u32, field: u32, start: u32, mode: u32, kind: Bytes, challenge: Bytes }
+    struct Json { data: Bytes, stack: [u32], phase: u32, field: u32, start: u32, mode: u32, kind: Bytes, challenge: Bytes }
     view fn space(c: u32) -> bool { return c == 32 || c == 9 || c == 10 || c == 13 }
     view fn digit(c: u32) -> bool { return c >= 48 && c <= 57 }
     view fn escape(c: u32) -> bool {
@@ -182,7 +182,7 @@
     }
     view fn verify_client(data: Bytes, payload: Bytes) {
         check len(data) <= 1024 else ClientDataTooLong
-        let start = Json(data: data, stack: empty_vec::<u32>(), phase: 0, field: 0, start: 0, mode: 0, kind: empty_bytes(), challenge: empty_bytes())
+        let start = Json(data: data, stack: [] as [u32], phase: 0, field: 0, start: 0, mode: 0, kind: empty_bytes(), challenge: empty_bytes())
         let json = fold(data, start, scan)
         check json.phase == 6 && len(json.kind) > 0 && len(json.challenge) > 0 else JsonParseError
         validate_expected_type(slice(json.kind, 0, len(json.kind) - 1))

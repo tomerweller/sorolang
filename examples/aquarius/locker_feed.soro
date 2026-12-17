@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract LockerFeed sdk_linker {
+contract LockerFeed {
     use "aquarius/upgrade"
     errors FeedError { AlreadyInitialized = 201 }
     instance operations: Address key ['OperationsAdmin']
@@ -11,22 +11,22 @@ contract LockerFeed sdk_linker {
         nominate('EmergencyAdmin', emergency_admin)
         _ = accept('EmergencyAdmin')
     }
-    pub fn set_total_supply(operations_admin: Address, total_supply: u128) {
+    entry set_total_supply(operations_admin: Address, total_supply: u128) {
         auth operations_admin
         bump()
         let operator = require operations else Unauthorized
         check operator == operations_admin else Unauthorized
         write supply = total_supply
     }
-    pub view fn total_supply() -> u128 { return read_or(supply, as_u128(0i128)) }
-    pub fn set_privileged_addrs(admin: Address, operations_admin: Address) {
+    view total_supply() -> u128 { return read_or(supply, as_u128(0i128)) }
+    entry set_privileged_addrs(admin: Address, operations_admin: Address) {
         authorize(admin)
         write operations = operations_admin
-        emit(topics: ['set_privileged_addrs'], data: tuple(admin, operations_admin, admin, empty_vec::<Address>()))
+        emit(topics: ['set_privileged_addrs'], data: (admin, operations_admin, admin, [] as [Address]))
     }
-    pub fn get_privileged_addrs() -> Map<Symbol,Vec<Address>> {
+    entry get_privileged_addrs() -> [Symbol: [Address]] {
         bump()
-        let roles = put(empty_map::<Symbol,Vec<Address>>(), 'Admin', vec(require owner else RoleNotFound))
-        return put(roles, 'OperationsAdmin', vec(require operations else RoleNotFound))
+        let roles = put([:] as [Symbol: [Address]], 'Admin', [require owner else RoleNotFound])
+        return put(roles, 'OperationsAdmin', [require operations else RoleNotFound])
     }
 }

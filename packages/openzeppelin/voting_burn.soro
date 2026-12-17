@@ -22,9 +22,9 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[amount: i128]`
-    pub fn burn(from: Address, amount: i128) {
+    entry burn(from: Address, amount: i128) {
         token.burn_untracked(from, amount)
-        votes.transfer_voting_units(some(from), none::<Address>(), as_u128(amount))
+        votes.transfer_voting_units(some(from), none as Address?, as_u128(amount))
     }
     /// Destroys `amount` of tokens from `from`. For supply-aware contract
     /// types (e.g. [`crate::fungible::total_supply::TotalSupply`]), the total
@@ -50,7 +50,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[amount: i128]`
-    pub fn burn_from(spender: Address, from: Address, amount: i128) {
+    entry burn_from(spender: Address, from: Address, amount: i128) {
         token.burn_from_untracked(spender, from, amount)
-        votes.transfer_voting_units(some(from), none::<Address>(), as_u128(amount))
+        votes.transfer_voting_units(some(from), none as Address?, as_u128(amount))
     }

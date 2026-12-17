@@ -6,7 +6,7 @@
 //! ```
 //! let source = r#"
 //! contract Answer {
-//!     pub view fn answer() -> u32 { return 42 }
+//!     view answer() -> u32 { return 42 }
 //! }
 //! test "answer" { assert answer() == 42 }
 //! "#;
@@ -64,7 +64,8 @@ pub(crate) fn format_error(source: &str, at: usize, msg: String) -> String {
 
 impl<'a> Source<'a> {
     /// Resolve `./` imports relative to `dir` and packages from its nearest
-    /// enclosing project. Sources are read again on each compilation.
+    /// enclosing project. Sources and the optional `soro.build.json` in
+    /// `dir` are read again on each compilation.
     pub fn new(text: &'a str, dir: &'a Path) -> Self {
         Self { text, dir }
     }

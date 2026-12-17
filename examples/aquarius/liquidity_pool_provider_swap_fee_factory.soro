@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract ProviderSwapFeeFactory sdk_linker {
+contract ProviderSwapFeeFactory {
     use "aquarius/upgrade"
     instance router_id: Address key ['Router']
     instance code: Bytes32 key ['FeeContractWASM']
@@ -11,21 +11,21 @@ contract ProviderSwapFeeFactory sdk_linker {
         write router_id = router
         write code = swap_fee_contract_wasm
     }
-    pub fn set_swap_fee_contract_wasm(admin: Address, swap_fee_contract_wasm: Bytes32) {
+    entry set_swap_fee_contract_wasm(admin: Address, swap_fee_contract_wasm: Bytes32) {
         authorize(admin)
         write code = swap_fee_contract_wasm
-        emit(topics: ['set_wasm'], data: vec(swap_fee_contract_wasm))
+        emit(topics: ['set_wasm'], data: [swap_fee_contract_wasm])
     }
-    pub fn deploy_swap_fee_contract(operator: Address, fee_destination: Address, max_max_swap_fee_fraction: u32) -> Address {
+    entry deploy_swap_fee_contract(operator: Address, fee_destination: Address, max_max_swap_fee_fraction: u32) -> Address {
         auth operator
         bump()
         let n = read_or(nonce[operator], 0)
         write nonce[operator] = n + 1
         extend nonce[operator](threshold: 2592000, to: 3110400)
         let salt = sha256(concat(to_xdr(operator), to_xdr(n)))
-        let args = tuple(require router_id else ValueNotInitialized, operator, fee_destination, max_max_swap_fee_fraction)
-        let id = host::deploy(require code else ValueNotInitialized, salt, args)
-        emit(topics: ['deploy'], data: tuple(operator, fee_destination, max_max_swap_fee_fraction, id))
+        let args = (require router_id else ValueNotInitialized, operator, fee_destination, max_max_swap_fee_fraction)
+        let id = deploy(require code else ValueNotInitialized, salt, args)
+        emit(topics: ['deploy'], data: (operator, fee_destination, max_max_swap_fee_fraction, id))
         return id
     }
 }

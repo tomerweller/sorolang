@@ -27,7 +27,7 @@ The test should pass and the build should create `demo/main.wasm`. Open `demo/ma
 contract Counter {
     instance count: u32 key 'COUNTER'
 
-    pub fn increment() -> u32 {
+    entry increment() -> u32 {
         let next = read_or(count, 0) + 1
         write count = next
         extend instance(threshold: 50, to: 100)
@@ -58,7 +58,7 @@ soro test examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --quick
 ```
 
-The [Tallies guide](https://tomerweller.com/sorolang/tallies/) shows how to check the exact authorization request with `env::auth` and use `assume` to test independent balances. The second command adds boundary calls and static review without a prover. Open `target/verification/Tallies/report.html` to [review the results](https://tomerweller.com/sorolang/testing/#read-the-report-and-retain-failures).
+The [Tallies guide](https://tomerweller.com/sorolang/tallies/) shows how to check the exact authorization request with `authorizes` and use `assume` to test independent balances. The second command adds boundary calls and static review without a prover. Open `target/verification/Tallies/report.html` to [review the results](https://tomerweller.com/sorolang/testing/#read-the-report-and-retain-failures).
 
 ## Examples
 

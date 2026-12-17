@@ -3,170 +3,170 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/weighted-threshold-policy
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::calculate_weight_not_installed_fails" with helper {
-    env::mock_auth()
-    assert env::init() == unit
-    assert env::fails(calculate_weight(env::vec(env::vec('Delegated', env::address(4))), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(5)), env::vec('Delegated', env::address(6))), 'valid_until', unit), env::address(3))) == env::error(3210)
+    mock auth
+    assert init() == unit
+    assert calculate_weight([['Delegated', address(4)]], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(5)], ['Delegated', address(6)]], 'valid_until': unit], address(3)) fails 3210
 }
 
 // The SDK rejects the overflowing weights in install, before calculate_weight.
 test "examples/multisig-smart-account/weighted-threshold-policy::test::calculate_weight_overflow_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert env::fails(install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 4294967295, env::vec('Delegated', env::address(5)), 1), 'threshold', 100), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3))) == env::error(3212)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 4294967295, ['Delegated', address(5)]: 1], 'threshold': 100], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) fails 3212
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::calculate_weight_partial_signers" with helper {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert calculate_weight(env::vec(env::vec('Delegated', env::address(4))), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == 100
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert calculate_weight([['Delegated', address(4)]], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == 100
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::calculate_weight_signer_without_weight" with helper {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert calculate_weight(env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(8))), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == 100
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert calculate_weight([['Delegated', address(4)], ['Delegated', address(8)]], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == 100
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::calculate_weight_success" with helper {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert calculate_weight(env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(5))), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == 150
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert calculate_weight([['Delegated', address(4)], ['Delegated', address(5)]], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == 150
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::enforce_not_installed_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert env::fails(enforce(env::vec('Contract', env::map('args', env::vec(), 'contract', env::address(8), 'fn_name', 'test')), env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(5))), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3))) == env::error(3210)
+    mock auth
+    assert init() == unit
+    assert enforce(['Contract', ['args': [], 'contract': address(8), 'fn_name': 'test']], [['Delegated', address(4)], ['Delegated', address(5)]], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) fails 3210
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::enforce_success" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert enforce(env::vec('Contract', env::map('args', env::vec(), 'contract', env::address(10), 'fn_name', 'test')), env::vec(env::vec('Delegated', env::address(4))), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(8)), env::vec('Delegated', env::address(9))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_enforced', env::address(3)), env::map('authenticated_signers', env::vec(env::vec('Delegated', env::address(4))), 'context', env::vec('Contract', env::map('args', env::vec(), 'contract', env::address(10), 'fn_name', 'test')), 'context_rule_id', 1)))
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert enforce(['Contract', ['args': [], 'contract': address(10), 'fn_name': 'test']], [['Delegated', address(4)]], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(8)], ['Delegated', address(9)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_enforced', address(3)], ['authenticated_signers': [['Delegated', address(4)]], 'context': ['Contract', ['args': [], 'contract': address(10), 'fn_name': 'test']], 'context_rule_id': 1]]]
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::enforce_threshold_not_met_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert env::fails(enforce(env::vec('Contract', env::map('args', env::vec(), 'contract', env::address(12), 'fn_name', 'test')), env::vec(env::vec('Delegated', env::address(9))), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(10)), env::vec('Delegated', env::address(11))), 'valid_until', unit), env::address(3))) == env::error(3213)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert enforce(['Contract', ['args': [], 'contract': address(12), 'fn_name': 'test']], [['Delegated', address(9)]], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(10)], ['Delegated', address(11)]], 'valid_until': unit], address(3)) fails 3213
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::install_already_installed_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert env::fails(install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3))) == env::error(3214)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) fails 3214
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::install_math_overflow_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert env::fails(install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 4294967295, env::vec('Delegated', env::address(5)), 1), 'threshold', 100), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3))) == env::error(3212)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 4294967295, ['Delegated', address(5)]: 1], 'threshold': 100], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) fails 3212
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::install_success" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert get_threshold(1, env::address(3)) == 75
-    assert get_signer_weights(env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert get_threshold(1, address(3)) == 75
+    assert get_signer_weights(['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50]
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::install_threshold_exceeds_total_weight_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert env::fails(install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 200), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3))) == env::error(3211)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 200], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) fails 3211
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::install_zero_threshold_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert env::fails(install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 0), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3))) == env::error(3211)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 0], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) fails 3211
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::set_signer_weight_makes_threshold_unreachable_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(6)), 100, env::vec('Delegated', env::address(7)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(5))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(6)), 100, env::vec('Delegated', env::address(7)), 50), 'threshold', 75)))
-    assert env::fails(set_signer_weight(env::vec('Delegated', env::address(6)), 10, env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(5))), 'valid_until', unit), env::address(3))) == env::error(3211)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(6)]: 100, ['Delegated', address(7)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(6)]: 100, ['Delegated', address(7)]: 50], 'threshold': 75]]]
+    assert set_signer_weight(['Delegated', address(6)], 10, ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit], address(3)) fails 3211
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::set_signer_weight_not_installed_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert env::fails(set_signer_weight(env::vec('Delegated', env::address(6)), 25, env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(5))), 'valid_until', unit), env::address(3))) == env::error(3210)
+    mock auth
+    assert init() == unit
+    assert set_signer_weight(['Delegated', address(6)], 25, ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit], address(3)) fails 3210
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::set_signer_weight_success" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert set_signer_weight(env::vec('Delegated', env::address(10)), 25, env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(8)), env::vec('Delegated', env::address(9))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_signer_weight_changed', env::address(3)), env::map('context_rule_id', 1, 'signer', env::vec('Delegated', env::address(10)), 'weight', 25)))
-    assert get_signer_weights(env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(8)), env::vec('Delegated', env::address(9))), 'valid_until', unit), env::address(3)) == env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50, env::vec('Delegated', env::address(10)), 25)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert set_signer_weight(['Delegated', address(10)], 25, ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(8)], ['Delegated', address(9)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_signer_weight_changed', address(3)], ['context_rule_id': 1, 'signer': ['Delegated', address(10)], 'weight': 25]]]
+    assert get_signer_weights(['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(8)], ['Delegated', address(9)]], 'valid_until': unit], address(3)) == [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50, ['Delegated', address(10)]: 25]
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::set_threshold_not_installed_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert env::fails(set_threshold(100, env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(5))), 'valid_until', unit), env::address(3))) == env::error(3210)
+    mock auth
+    assert init() == unit
+    assert set_threshold(100, ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit], address(3)) fails 3210
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::set_threshold_success" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert set_threshold(100, env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(8)), env::vec('Delegated', env::address(9))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_threshold_changed', env::address(3)), env::map('context_rule_id', 1, 'threshold', 100)))
-    assert get_threshold(1, env::address(3)) == 100
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert set_threshold(100, ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(8)], ['Delegated', address(9)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_threshold_changed', address(3)], ['context_rule_id': 1, 'threshold': 100]]]
+    assert get_threshold(1, address(3)) == 100
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::set_threshold_unreachable_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(6)), 100, env::vec('Delegated', env::address(7)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(5))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(6)), 100, env::vec('Delegated', env::address(7)), 50), 'threshold', 75)))
-    assert env::fails(set_threshold(200, env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(5))), 'valid_until', unit), env::address(3))) == env::error(3211)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(6)]: 100, ['Delegated', address(7)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(6)]: 100, ['Delegated', address(7)]: 50], 'threshold': 75]]]
+    assert set_threshold(200, ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit], address(3)) fails 3211
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::set_threshold_zero_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert env::fails(set_threshold(0, env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(8)), env::vec('Delegated', env::address(9))), 'valid_until', unit), env::address(3))) == env::error(3211)
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert set_threshold(0, ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(8)], ['Delegated', address(9)]], 'valid_until': unit], address(3)) fails 3211
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::uninstall_not_installed_fails" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert env::fails(uninstall(env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(4)), env::vec('Delegated', env::address(5))), 'valid_until', unit), env::address(3))) == env::error(3210)
+    mock auth
+    assert init() == unit
+    assert uninstall(['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit], address(3)) fails 3210
 }
 
 test "examples/multisig-smart-account/weighted-threshold-policy::test::uninstall_success" {
-    env::mock_auth()
-    assert env::init() == unit
-    assert install(env::map('signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75), env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(6)), env::vec('Delegated', env::address(7))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_installed', env::address(3)), env::map('context_rule_id', 1, 'signer_weights', env::map(env::vec('Delegated', env::address(4)), 100, env::vec('Delegated', env::address(5)), 50), 'threshold', 75)))
-    assert get_threshold(1, env::address(3)) == 75
-    assert uninstall(env::map('context_type', env::vec('Default'), 'id', 1, 'name', "test_rule", 'policies', env::vec(), 'policy_ids', env::vec(), 'signer_ids', env::vec(), 'signers', env::vec(env::vec('Delegated', env::address(8)), env::vec('Delegated', env::address(9))), 'valid_until', unit), env::address(3)) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('weighted_uninstalled', env::address(3)), env::map('context_rule_id', 1)))
+    mock auth
+    assert init() == unit
+    assert install(['signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75], ['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(6)], ['Delegated', address(7)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_installed', address(3)], ['context_rule_id': 1, 'signer_weights': [['Delegated', address(4)]: 100, ['Delegated', address(5)]: 50], 'threshold': 75]]]
+    assert get_threshold(1, address(3)) == 75
+    assert uninstall(['context_type': ['Default'], 'id': 1, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [], 'signers': [['Delegated', address(8)], ['Delegated', address(9)]], 'valid_until': unit], address(3)) == unit
+    assert events == [[self, ['weighted_uninstalled', address(3)], ['context_rule_id': 1]]]
 }
 
 fixture helper {

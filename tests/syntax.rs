@@ -2,6 +2,112 @@
 use soro::{compile, run_tests};
 
 #[test]
+fn native_collections_are_typed_and_fallbacks_are_lazy() {
+    let source = r#"contract Inventory {
+        record Quote { amount: i128, id: u32 }
+        instance touches: u32
+        fn miss() -> i128 {
+            write touches = read_or(touches,0)+1
+            return -1
+        }
+        entry price(k: Symbol, supplied: i128?) -> (i128, u32) {
+            let prices: [Symbol: i128] = ['a': 4, 'b': 7]
+            let next = prices.with('a', 5)
+            let ids: [u32] = []
+            let sequence = ids.append(1).with(0, 3) ++ [4]
+            check sequence.length == 2 && 3 in sequence && 'a' in next else trap
+            let amount = supplied ?? (next[k] ?? miss())
+            let q = Quote(amount: amount, id: sequence[0])
+            return (q.amount, q.id)
+        }
+        view checked(n: i128) -> u64 { return n as u64 }
+        view bytes_at(data: Bytes) -> u32 { return data.with(1, 42)[1] }
+    }
+    test "use each fallback only on a miss" {
+        let expected: [i128] = [4, 7]
+        assert expected == [4i128] ++ [7i128]
+        assert 7i128 in expected && expected.with(0, 1i128)[0] == 1i128
+        assert price('a', none) == (5i128,3)
+        assert price('missing', 9i128) == (9i128,3)
+        assert inspect(touches) == unit
+        assert price('missing', none) == (-1i128,3)
+        assert inspect(touches) == 1
+        assert checked(2i128) == 2u64
+        assert fails(checked(-1i128)) != unit
+        assert bytes_at(hex("abcd")) == 42
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+    for bad in [
+        source.replace("'b': 7", "'b': 7u32"),
+        source.replace("ids.append(1)", "ids.append(false)"),
+        source.replace("n as u64", "n as Address"),
+        source.replace("[]", "empty_vec::<u32>()"),
+    ] {
+        assert!(compile(&bad).is_err());
+    }
+}
+
+#[test]
+fn scoped_authorization_encodes_the_declared_subcall() {
+    let src = r#"contract A {
+        use "soro/invocation"
+        interface C { fn collect(owner: Address, n: i128) }
+        entry allow(target: Address, n: i128) {
+            authorize call C(target).collect(self, n)
+        }
+    }"#;
+    let explicit=src.replace("authorize call C(target).collect(self, n)",
+        "authorize_calls(values(values('Contract', SubContractInvocation(context: ContractContext(contract: target, fn_name: 'collect', args: values(self,n)), sub_invocations: values()))))");
+    assert_eq!(compile(src).unwrap(), compile(&explicit).unwrap());
+    assert!(compile(&src.replace("collect(self, n)", "collect(n, self)")).is_err());
+}
+
+#[test]
+fn typed_scenarios_preserve_exact_observations_and_mock_order() {
+    let suite = r#"contract Ledger {
+        persistent counts[Address]: u64 key 'C'
+        interface Feed { fn quote(n: u32) -> u32 }
+        errors { Empty = 9 }
+        event Added('add') { topic owner: Address, count: u64, previous: u64? }
+        entry add(owner: Address, n: u64) {
+            auth owner
+            check n > 0 else Empty
+            let next=read_or(counts[owner],0)+n
+            write counts[owner]=next
+            emit Added(owner,next,none)
+        }
+        view len() -> u32 { return 7 }
+    }
+    test "storage, authorization and events" {
+        let user=address(2)
+        init()
+        mock auth
+        ledger(sequence: 500, timestamp: 1000)
+        setup counts[user] = 3
+        add(user, 4u64)
+        assert auths == [user authorizes self.add(user,4u64)]
+        assert events == [Added(user,7u64,none)]
+        assert counts[user] == 7u64
+        assert add(user,0u64) fails Empty
+        assert try add(user,0u64) == error(Empty)
+        assert len() == 7 && env::len([3,4]) == 2
+        mock call Feed(user).quote(7) => 4
+        assert call Feed(user).quote(7) == 4
+    }"#;
+    assert_eq!(run_tests(suite).unwrap(), 1);
+    for (from, to) in [
+        ("counts[user] = 3", "counts[user] = false"),
+        ("fails Empty", "fails 8"),
+        ("[Added(user,7u64,none)]", "[]"),
+        ("self.add(user,4u64)", "self.add(user,5u64)"),
+        ("quote(7) => 4", "quote(7) => true"),
+        ("quote(7) => 4", "quote(6) => 4"),
+    ] {
+        assert!(run_tests(&suite.replace(from, to)).is_err(), "{to}");
+    }
+}
+
+#[test]
 fn expression_depth_includes_else_if_and_composed_chains() {
     let check = |expr: &str| {
         compile(&format!(

@@ -1,28 +1,28 @@
 // SPDX-License-Identifier: MIT
 // Execution fixture for the Governor authorization tests.
-contract Subcall sdk_linker {
+contract Subcall {
     use "stellar/token"
     interface Child { fn subcall(amount: i128); fn no_auth_sc(amount: i128) }
     instance started: bool key 'init'
     instance asset: Address key 'token'
     instance parent: Address key 'gov'
     errors ContractError { Error = 256 }
-    pub fn initialize(token: Address, governor: Address) {
+    entry initialize(token: Address, governor: Address) {
         check !present(started) else Error
         write asset = token
         write parent = governor
         write started = true
         extend instance(threshold: 518400,to: 535680)
     }
-    pub fn no_auth_sc(amount: i128) {
+    entry no_auth_sc(amount: i128) {
         call Token(require asset else trap).transfer(require parent else trap,self,amount)
     }
-    pub fn subcall(amount: i128) {
+    entry subcall(amount: i128) {
         let g = require parent else trap
         auth g
         no_auth_sc(amount)
     }
-    pub fn call_subcall(subcall_address: Address, amount: i128, auth: bool) {
+    entry call_subcall(subcall_address: Address, amount: i128, auth: bool) {
         let g = require parent else trap
         auth g
         if auth { call Child(subcall_address).subcall(amount) }

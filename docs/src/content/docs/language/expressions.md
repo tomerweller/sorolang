@@ -6,7 +6,7 @@ title: Operators and control flow
 
 ```soro
 contract Ratio {
-    pub view fn divide(n: u32, d: u32) -> u32 {
+    view divide(n: u32, d: u32) -> u32 {
         return if d == 0 { 0 } else { n / d }
     }
 }
@@ -22,11 +22,13 @@ From tightest to loosest. Arithmetic and Boolean operators within a row associat
 
 | Operators | Result |
 | --- | --- |
-| `.` | Named field or enum case |
+| `.` `[]` | Field, enum case or indexed element |
+| `as` | Checked conversion, for example `amount as u64` from `i128` |
 | `!` `-` | Boolean negation or checked signed negation |
 | `*` `/` `%` | Checked product, truncating integer quotient or remainder |
-| `+` `-` | Checked sum or difference |
-| `==` `!=` `<` `<=` `>` `>=` | Compare operands of the same type; return `bool` |
+| `+` `-` `++` | Checked sum or difference; concatenate vectors or bytes |
+| `??` | Fallback for an absent option or map key |
+| `==` `!=` `<` `<=` `>` `>=` `in` | Compare operands or test collection membership; return `bool` |
 | `&&` | Evaluate the right operand only if the left is true |
 | `\|\|` | Evaluate the right operand only if the left is false |
 

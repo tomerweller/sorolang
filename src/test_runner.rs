@@ -10,8 +10,11 @@ macro_rules! helpers {
         mod helper {
             $(pub const $name: &str = concat!("@env::", stringify!($name));)+
         }
+        pub(crate) fn test_helper(name:&str)->Option<&'static str>{
+            match name {$(stringify!($name)=>Some(helper::$name),)+ _=>None}
+        }
         /// Call forms accepted by the local test runner, including overloads.
-        pub const TEST_HELPERS: &[&str] = &[$($(concat!("env::",stringify!($name), "(", $args, ")"),)+)+];
+        pub const TEST_HELPERS: &[&str] = &[$($(concat!(stringify!($name), "(", $args, ")"),)+)+];
     };
 }
 helpers! {
@@ -62,7 +65,10 @@ fn hex(text: &str) -> Result<Vec<u8>> {
         .collect()
 }
 fn reserved_var(name: &str) -> bool {
-    matches!(name, "true" | "false" | "unit" | "self")
+    matches!(
+        name,
+        "true" | "false" | "unit" | "self" | "events" | "auths" | "none"
+    )
 }
 fn scalar_type(value: &ScVal) -> Option<&'static str> {
     use ScVal::*;

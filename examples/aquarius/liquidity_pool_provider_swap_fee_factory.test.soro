@@ -1,14 +1,14 @@
 test "independent provider deployments" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
-    let hash = env::wasm_hash("liquidity_pool_provider_swap_fee.soro")
-    assert env::init(a,b,a,hash) == unit
-    assert env::fails(set_swap_fee_contract_wasm(b,hash)) == env::error(102)
+    mock auth
+    let a = address(1)
+    let b = address(2)
+    let hash = wasm_hash("liquidity_pool_provider_swap_fee.soro")
+    assert init(a,b,a,hash) == unit
+    assert set_swap_fee_contract_wasm(b,hash) fails 102
     assert set_swap_fee_contract_wasm(a,hash) == unit
     let first = deploy_swap_fee_contract(b,a,50)
     let second = deploy_swap_fee_contract(b,a,75)
     assert first != second
-    assert env::invoke_at(first,'get_max_swap_fee_fraction') == 50
-    assert env::invoke_at(second,'get_max_swap_fee_fraction') == 75
+    assert invoke_at(first,'get_max_swap_fee_fraction') == 50
+    assert invoke_at(second,'get_max_swap_fee_fraction') == 75
 }

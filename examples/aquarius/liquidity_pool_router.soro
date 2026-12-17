@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-contract LiquidityPoolRouter sdk_linker {
+contract LiquidityPoolRouter {
     use "stellar/token"
     use "aquarius/upgrade"
     use "aquarius/roles"
     use "aquarius/routes"
     use "aquarius/distribution"
     interface Standard {
-        fn initialize_all(admin: Address, privileged_addrs: Tuple<Address,Address,Address,Address,Vec<Address>>, router: Address, lp_token_wasm_hash: Bytes32, tokens: Vec<Address>, fee_fraction: u32, reward_config: Tuple<Address,Address,Address>, plane: Address)
+        fn initialize_all(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, lp_token_wasm_hash: Bytes32, tokens: [Address], fee_fraction: u32, reward_config: (Address,Address,Address), plane: Address)
     }
     interface Stable {
-        fn initialize_all(admin: Address, privileged_addrs: Tuple<Address,Address,Address,Address,Vec<Address>>, router: Address, token_wasm_hash: Bytes32, coins: Vec<Address>, amp: u128, fee: u32, reward_config: Tuple<Address,Address,Address>, plane: Address)
+        fn initialize_all(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, token_wasm_hash: Bytes32, coins: [Address], amp: u128, fee: u32, reward_config: (Address,Address,Address), plane: Address)
     }
     errors LiquidityPoolRouterError {
         PoolNotFound = 301, BadFee = 302, StableswapHashMissing = 303,
@@ -31,73 +31,73 @@ contract LiquidityPoolRouter sdk_linker {
     instance stable_price: u128 key ['InitStablePoolPaymentAmount']
     instance count: u128 key ['TokensSetCounter']
     instance counter: u128 key ['PoolCounter']
-    persistent sets[u128]: Vec<Address> key 'TokensSet'
+    persistent sets[u128]: [Address] key 'TokensSet'
     enum LiquidityPoolType: u32 { MissingPool = 0, ConstantProduct = 1, StableSwap = 2, Custom = 3 }
-    pub struct LiquidityPoolData { address: Address, pool_type: LiquidityPoolType }
-    persistent registry[Bytes32]: Map<Bytes32,LiquidityPoolData> key 'TokensSetPools'
-    pub fn init_admin(account: Address) {
+    record LiquidityPoolData { address: Address, pool_type: LiquidityPoolType }
+    persistent registry[Bytes32]: [Bytes32: LiquidityPoolData] key 'TokensSetPools'
+    entry init_admin(account: Address) {
         bump()
         check !present(owner) else AdminAlreadySet
         write owner = account
     }
-    pub fn set_token_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write lp_code = new_hash }
-    pub fn set_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write standard_code = new_hash }
-    pub fn set_stableswap_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write stable_code = new_hash }
-    pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
-    pub view fn get_plane() -> Address { return require plane_id else ValueNotInitialized }
-    pub fn configure_init_pool_payment(admin: Address, token: Address, standard_pool_amount: u128, stable_pool_amount: u128, to: Address) {
+    entry set_token_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write lp_code = new_hash }
+    entry set_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write standard_code = new_hash }
+    entry set_stableswap_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write stable_code = new_hash }
+    entry set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
+    view get_plane() -> Address { return require plane_id else ValueNotInitialized }
+    entry configure_init_pool_payment(admin: Address, token: Address, standard_pool_amount: u128, stable_pool_amount: u128, to: Address) {
         authorize(admin)
         write payment_token = token
         write standard_price = standard_pool_amount
         write stable_price = stable_pool_amount
         write recipient = to
     }
-    pub view fn get_init_pool_payment_token() -> Address { return require payment_token else ValueNotInitialized }
-    pub view fn get_init_pool_payment_address() -> Address { return require recipient else ValueNotInitialized }
-    pub view fn get_standard_pool_payment_amount() -> u128 { return require standard_price else ValueNotInitialized }
-    pub view fn get_stable_pool_payment_amount() -> u128 { return require stable_price else ValueNotInitialized }
+    view get_init_pool_payment_token() -> Address { return require payment_token else ValueNotInitialized }
+    view get_init_pool_payment_address() -> Address { return require recipient else ValueNotInitialized }
+    view get_standard_pool_payment_amount() -> u128 { return require standard_price else ValueNotInitialized }
+    view get_stable_pool_payment_amount() -> u128 { return require stable_price else ValueNotInitialized }
     view fn ordered(prev: Address, token: Address, i: u32) -> Address {
         check i == 0 || prev <= token else TokensNotSorted
         check i == 0 || prev != token else DuplicatesNotAllowed
         return token
     }
     view fn append_token(s: Bytes, token: Address, i: u32) -> Bytes { return concat(s,to_xdr(token)) }
-    view fn key_for(tokens: Vec<Address>) -> Bytes32 {
+    view fn key_for(tokens: [Address]) -> Bytes32 {
         _ = fold(tokens,self,ordered)
         return sha256(fold(tokens,empty_bytes(),append_token))
     }
-    struct Pools { entries: Map<Bytes32,LiquidityPoolData>, addresses: Map<Bytes32,Address>, stable: u32 }
+    struct Pools { entries: [Bytes32: LiquidityPoolData], addresses: [Bytes32: Address], stable: u32 }
     view fn collect_pool(p: Pools, id: Bytes32, i: u32) -> Pools {
         let row = lookup(p.entries,id,LiquidityPoolData(address: self,pool_type: LiquidityPoolType.MissingPool))
         return Pools(addresses: put(p.addresses,id,row.address),stable: p.stable+if row.pool_type == LiquidityPoolType.StableSwap { 1 } else { 0 }, ..p)
     }
     view fn registered(key: Bytes32) -> Pools {
-        let entries = read_or(registry[key],empty_map::<Bytes32,LiquidityPoolData>())
-        return fold(keys(entries),Pools(entries: entries,addresses: empty_map::<Bytes32,Address>(),stable: 0),collect_pool)
+        let entries = read_or(registry[key],[:] as [Bytes32: LiquidityPoolData])
+        return fold(keys(entries),Pools(entries: entries,addresses: [:] as [Bytes32: Address],stable: 0),collect_pool)
     }
-    pub view fn get_pools(tokens: Vec<Address>) -> Map<Bytes32,Address> {
+    view get_pools(tokens: [Address]) -> [Bytes32: Address] {
         return registered(key_for(tokens)).addresses
     }
-    pub view fn get_pool(tokens: Vec<Address>, pool_index: Bytes32) -> Address {
+    view get_pool(tokens: [Address], pool_index: Bytes32) -> Address {
         let pools = get_pools(tokens)
         check contains(keys(pools),pool_index) else PoolError.PoolNotFound
         return lookup(pools,pool_index,self)
     }
-    pub view fn get_tokens_sets_count() -> u128 { return read_or(count,0u128) }
-    pub view fn get_tokens(index: u128) -> Vec<Address> { return require sets[index] else ValueNotInitialized }
-    struct Page { start: u128, rows: Vec<Tuple<Vec<Address>,Map<Bytes32,Address>>> }
+    view get_tokens_sets_count() -> u128 { return read_or(count,0u128) }
+    view get_tokens(index: u128) -> [Address] { return require sets[index] else ValueNotInitialized }
+    struct Page { start: u128, rows: [([Address],[Bytes32: Address])] }
     view fn page(p: Page, i: u32) -> Page {
         let k = p.start+as_u128(wide(i))
         let tokens = get_tokens(k)
-        return Page(rows: push(p.rows,tuple(tokens,get_pools(tokens))), ..p)
+        return Page(rows: push(p.rows,(tokens,get_pools(tokens))), ..p)
     }
-    pub view fn get_pools_for_tokens_range(start: u128, end: u128) -> Vec<Tuple<Vec<Address>,Map<Bytes32,Address>>> {
-        let p = Page(start: start,rows: empty_vec::<Tuple<Vec<Address>,Map<Bytes32,Address>>>())
+    view get_pools_for_tokens_range(start: u128, end: u128) -> [([Address],[Bytes32: Address])] {
+        let p = Page(start: start,rows: [] as [([Address],[Bytes32: Address])])
         let n = if end <= start { 0u128 } else { end-start }
         check n <= get_tokens_sets_count() else ValueNotInitialized
         return repeat(as_u32(as_i128(n)),p,page).rows
     }
-    pub fn remove_pool(user: Address, tokens: Vec<Address>, pool_hash: Bytes32) {
+    entry remove_pool(user: Address, tokens: [Address], pool_hash: Bytes32) {
         operate(user)
         let key = key_for(tokens)
         let pools = registered(key).entries
@@ -117,7 +117,7 @@ contract LiquidityPoolRouter sdk_linker {
     }
     view fn frame(b: Bytes) -> Bytes { return concat(concat(to_xdr('0x00'),b),to_xdr('0x00')) }
     view fn merge(a: Bytes32, b: Bytes32) -> Bytes32 { return sha256(concat(to_xdr(a),to_xdr(b))) }
-    fn deploy_pool(user: Address, tokens: Vec<Address>, fee: u32, stable: bool, index: Bytes32) -> Address {
+    fn deploy_pool(user: Address, tokens: [Address], fee: u32, stable: bool, index: Bytes32) -> Address {
         let key = key_for(tokens)
         let rows = registered(key)
         let pools = rows.entries
@@ -127,20 +127,20 @@ contract LiquidityPoolRouter sdk_linker {
         let id = merge(key,index)
         let salt = if stable { id } else { merge(id,sha256(frame(to_xdr(nonce())))) }
         let code = if stable { require stable_code else StableswapHashMissing } else { require standard_code else ValueNotInitialized }
-        let pool = host::deploy(code,salt,empty_vec::<Val>())
+        let pool = deploy(code,salt,[] as [Any])
         let a = require owner else RoleNotFound
-        let privileged = tuple(read_or(emergency,a),read_or(rewards_admin_id,a),read_or(operations,a),read_or(pause,a),read_or(stoppers,empty_vec::<Address>()))
-        let config = tuple(require reward else ValueNotInitialized,require boost else ValueNotInitialized,require feed else ValueNotInitialized)
+        let privileged = (read_or(emergency,a),read_or(rewards_admin_id,a),read_or(operations,a),read_or(pause,a),read_or(stoppers,[] as [Address]))
+        let config = (require reward else ValueNotInitialized,require boost else ValueNotInitialized,require feed else ValueNotInitialized)
         let lp = require lp_code else ValueNotInitialized
         if stable {
             check rows.stable < 3 else StableswapPoolsOverMax
             let n = as_u128(wide(len(tokens)))
-            let amp = repeat(len(tokens)-1,tuple(750u128,n),power)
+            let amp = repeat(len(tokens)-1,(750u128,n),power)
             call Stable(pool).initialize_all(a,privileged,self,lp,tokens,get(amp,0),fee,config,get_plane())
-            emit(topics: ['add_pool',tokens],data: tuple(pool,'stable',index,values(fee,get(amp,0))))
+            emit(topics: ['add_pool',tokens],data: (pool,'stable',index,values(fee,get(amp,0))))
         } else {
             call Standard(pool).initialize_all(a,privileged,self,lp,tokens,fee,config,get_plane())
-            emit(topics: ['add_pool',tokens],data: tuple(pool,'constant',index,values(fee)))
+            emit(topics: ['add_pool',tokens],data: (pool,'constant',index,values(fee)))
         }
         if len(keys(pools)) == 0 {
             let pos = get_tokens_sets_count()
@@ -152,23 +152,23 @@ contract LiquidityPoolRouter sdk_linker {
         extend registry[key](threshold: 2592000, to: 3110400)
         return pool
     }
-    view fn power(v: Tuple<u128,u128>, i: u32) -> Tuple<u128,u128> { return tuple(get(v,0)*get(v,1),get(v,1)) }
-    pub fn init_standard_pool(user: Address, tokens: Vec<Address>, fee_fraction: u32) -> Tuple<Bytes32,Address> {
+    view fn power(v: (u128,u128), i: u32) -> (u128,u128) { return (get(v,0)*get(v,1),get(v,1)) }
+    entry init_standard_pool(user: Address, tokens: [Address], fee_fraction: u32) -> (Bytes32,Address) {
         auth user
         _ = fold(tokens,0,validate)
         let pools = get_pools(tokens)
         check fee_fraction == 10 || fee_fraction == 30 || fee_fraction == 100 else BadFee
         let id = sha256(concat(to_xdr('standard'),frame(to_xdr(fee_fraction))))
         let pool = if contains(keys(pools),id) { lookup(pools,id,self) } else { deploy_pool(user,tokens,fee_fraction,false,id) }
-        return tuple(id,pool)
+        return (id,pool)
     }
-    pub fn init_stableswap_pool(user: Address, tokens: Vec<Address>, fee_fraction: u32) -> Tuple<Bytes32,Address> {
+    entry init_stableswap_pool(user: Address, tokens: [Address], fee_fraction: u32) -> (Bytes32,Address) {
         auth user
         _ = fold(tokens,0,validate)
         _ = key_for(tokens)
         check fee_fraction <= 100 else BadFee
         _ = nonce()
         let id = sha256(concat(to_xdr('stable'),frame(to_xdr(nonce()))))
-        return tuple(id,deploy_pool(user,tokens,fee_fraction,true,id))
+        return (id,deploy_pool(user,tokens,fee_fraction,true,id))
     }
 }

@@ -7,8 +7,8 @@
     event UserDisallowed('user_disallowed') { topic token: Address, user: Address }
     persistent controllers[Address]: Address key 'Compliance'
     persistent allowed[Address, Address]: Unit key 'AllowedUser'
-    pub view fn name() -> String { return "TransferAllowModule" }
-    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
+    view name() -> String { return "TransferAllowModule" }
+    entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
@@ -29,7 +29,7 @@
     ///
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
-    pub fn get_compliance_address(token: Address) -> Address {
+    entry get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
@@ -45,7 +45,7 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token whose allowlist is queried.
     /// * `user` - The address to check.
-    pub fn is_user_allowed(token: Address, user: Address) -> bool {
+    entry is_user_allowed(token: Address, user: Address) -> bool {
         return if present(allowed[token, user]) { renew(token, user) } else { false }
     }
     fn add(token: Address, user: Address) {
@@ -64,19 +64,19 @@
         if is_user_allowed(token, user) { delist(token, user) }
         return token
     }
-    pub fn allow_user(token: Address, user: Address, operator: Address) {
+    entry allow_user(token: Address, user: Address, operator: Address) {
         authorize(operator)
         let result = allow(token, user, 0)
     }
-    pub fn disallow_user(token: Address, user: Address, operator: Address) {
+    entry disallow_user(token: Address, user: Address, operator: Address) {
         authorize(operator)
         let result = disallow(token, user, 0)
     }
-    pub fn batch_allow_users(token: Address, users: Vec<Address>, operator: Address) {
+    entry batch_allow_users(token: Address, users: [Address], operator: Address) {
         authorize(operator)
         _ = fold(users, token, allow)
     }
-    pub fn batch_disallow_users(token: Address, users: Vec<Address>, operator: Address) {
+    entry batch_disallow_users(token: Address, users: [Address], operator: Address) {
         authorize(operator)
         _ = fold(users, token, disallow)
     }
@@ -86,9 +86,9 @@
         let recipient = is_user_allowed(token, to)
         return sender || recipient
     }
-    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+    entry on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         let exempt = match kind { Standard => false, Delegated(..) => false, Forced => true, Recovery => true }
         check exempt || permitted(token, from.address, to.address) else UserNotAllowed
     }
-    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {}
-    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
+    entry on_created(to: AccountSnapshot, amount: i128, token: Address) {}
+    entry on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}

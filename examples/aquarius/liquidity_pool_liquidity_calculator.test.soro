@@ -1,118 +1,118 @@
 // Upstream test_out_of_fuel: the pinned WASM exhausts the normal host budget.
 test "test_out_of_fuel" {
-    env::mock_auth()
-    env::ledger(1,1918465537u64)
-    let admin = env::address(1)
-    let plane = env::address(2)
-    let pools = env::vec(env::address(3))
+    mock auth
+    ledger(1,1918465537u64)
+    let admin = address(1)
+    let plane = address(2)
+    let pools = [address(3)]
     assert init_admin(admin) == unit
     assert set_pools_plane(admin,plane) == unit
-    let params = env::vec(10u128,5000u128,1718230749u128,5000u128,1718230749u128)
-    let values = env::vec(5157363573u128,61817519211u128,11875744570237u128,5866985200u128)
-    let row = env::vec('stable',params,values)
-    env::mock(plane,'get',env::vec(pools),env::vec(row))
+    let params = [10u128,5000u128,1718230749u128,5000u128,1718230749u128]
+    let values = [5157363573u128,61817519211u128,11875744570237u128,5866985200u128]
+    let row = ['stable',params,values]
+    mock(plane,'get',[pools],[row])
     // ScError::Budget(ExceededLimit)
-    assert env::fails(get_liquidity(pools)) == env::xdr("000000020000000700000005")
+    assert fails(get_liquidity(pools)) == xdr("000000020000000700000005")
     assert get_pools_plane() == plane
 }
 
 test "reserve normalization rounds at both cutoffs" {
-    env::mock_auth()
-    let admin = env::address(1)
-    let plane = env::address(2)
-    let pools = env::vec(env::address(3),env::address(4),env::address(5),env::address(6))
+    mock auth
+    let admin = address(1)
+    let plane = address(2)
+    let pools = [address(3),address(4),address(5),address(6)]
     assert init_admin(admin) == unit
     assert set_pools_plane(admin,plane) == unit
-    let params = env::vec(30u128,85u128,0u128,85u128,0u128)
-    let a = env::vec('stable',params,env::vec(4999999999u128,4999999999u128))
-    let b = env::vec('stable',params,env::vec(5000000000u128,5000000000u128))
-    let c = env::vec('stable',params,env::vec(20000000000u128,20000000000u128))
-    let d = env::vec('stable',params,env::vec(20000000001u128,20000000001u128))
-    env::mock(plane,'get',env::vec(pools),env::vec(a,b,c,d))
-    let low = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000053839a72")
-    let floor = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000053839a6a")
-    let ceiling = env::xdr("0000000b000000000000000000000000000000000000000000000000000000014e0e69e2")
-    let high = env::xdr("0000000b000000000000000000000000000000000000000000000000000000014e0e69c8")
-    assert get_liquidity(pools) == env::vec(low,floor,ceiling,high)
+    let params = [30u128,85u128,0u128,85u128,0u128]
+    let a = ['stable',params,[4999999999u128,4999999999u128]]
+    let b = ['stable',params,[5000000000u128,5000000000u128]]
+    let c = ['stable',params,[20000000000u128,20000000000u128]]
+    let d = ['stable',params,[20000000001u128,20000000001u128]]
+    mock(plane,'get',[pools],[a,b,c,d])
+    let low = xdr("0000000b0000000000000000000000000000000000000000000000000000000053839a72")
+    let floor = xdr("0000000b0000000000000000000000000000000000000000000000000000000053839a6a")
+    let ceiling = xdr("0000000b000000000000000000000000000000000000000000000000000000014e0e69e2")
+    let high = xdr("0000000b000000000000000000000000000000000000000000000000000000014e0e69c8")
+    assert get_liquidity(pools) == [low,floor,ceiling,high]
 }
 test "nonconvergent stable invariant reaches the SDK iteration limit" {
-    env::mock_auth()
-    let admin = env::address(1)
-    let plane = env::address(2)
-    let pools = env::vec(env::address(3))
+    mock auth
+    let admin = address(1)
+    let plane = address(2)
+    let pools = [address(3)]
     assert init_admin(admin) == unit
     assert set_pools_plane(admin,plane) == unit
-    let row = env::vec('stable',env::vec(30u128,6u128,0u128,6u128,0u128),env::vec(7203997546u128,39u128,30730u128))
-    env::mock(plane,'get',env::vec(pools),env::vec(row))
-    assert env::fails(get_liquidity(pools)) == env::error(209)
+    let row = ['stable',[30u128,6u128,0u128,6u128,0u128],[7203997546u128,39u128,30730u128]]
+    mock(plane,'get',[pools],[row])
+    assert get_liquidity(pools) fails 209
 }
 test "liquidity is the sum of both directions" {
-    env::mock_auth()
-    let admin = env::address(1)
-    let plane = env::address(2)
-    let pools = env::vec(env::address(3),env::address(4))
+    mock auth
+    let admin = address(1)
+    let plane = address(2)
+    let pools = [address(3),address(4)]
     assert init_admin(admin) == unit
     assert init_admin(plane) == unit
-    assert env::fails(set_pools_plane(plane,plane)) == env::error(102)
+    assert set_pools_plane(plane,plane) fails 102
     assert set_pools_plane(admin,plane) == unit
     assert get_pools_plane() == plane
-    let a = env::vec('standard',env::vec(0u128),env::vec(560u128,1120u128))
-    let b = env::vec('stable',env::vec(30u128,100u128,0u128,100u128,0u128),env::vec(0u128,0u128))
-    env::mock(plane,'get',env::vec(pools),env::vec(a,b))
-    assert get_liquidity(pools) == env::vec(env::xdr("0000000b000000000000000000000000000000000000000000000000000000000000001e"),env::xdr("0000000b0000000000000000000000000000000000000000000000000000000000000000"))
+    let a = ['standard',[0u128],[560u128,1120u128]]
+    let b = ['stable',[30u128,100u128,0u128,100u128,0u128],[0u128,0u128]]
+    mock(plane,'get',[pools],[a,b])
+    assert get_liquidity(pools) == [xdr("0000000b000000000000000000000000000000000000000000000000000000000000001e"),xdr("0000000b0000000000000000000000000000000000000000000000000000000000000000")]
 }
 test "stable pool with balanced reserves" {
-    env::mock_auth()
-    let admin = env::address(1)
-    let plane = env::address(2)
-    let pools = env::vec(env::address(3))
+    mock auth
+    let admin = address(1)
+    let plane = address(2)
+    let pools = [address(3)]
     assert init_admin(admin) == unit
     assert set_pools_plane(admin,plane) == unit
-    let row = env::vec('stable',env::vec(30u128,85u128,0u128,85u128,0u128),env::vec(10000000000u128,10000000000u128))
-    env::mock(plane,'get',env::vec(pools),env::vec(row))
-    assert get_liquidity(pools) == env::vec(env::xdr("0000000b00000000000000000000000000000000000000000000000000000000a70734e4"))
+    let row = ['stable',[30u128,85u128,0u128,85u128,0u128],[10000000000u128,10000000000u128]]
+    mock(plane,'get',[pools],[row])
+    assert get_liquidity(pools) == [xdr("0000000b00000000000000000000000000000000000000000000000000000000a70734e4")]
 }
 test "three balanced coins include all six directions" {
-    env::mock_auth()
-    let admin = env::address(1)
-    let plane = env::address(2)
-    let pools = env::vec(env::address(3))
+    mock auth
+    let admin = address(1)
+    let plane = address(2)
+    let pools = [address(3)]
     assert init_admin(admin) == unit
     assert set_pools_plane(admin,plane) == unit
-    let row = env::vec('stable',env::vec(30u128,85u128,0u128,85u128,0u128),env::vec(10000000000u128,10000000000u128,10000000000u128))
-    env::mock(plane,'get',env::vec(pools),env::vec(row))
-    assert get_liquidity(pools) == env::vec(env::xdr("0000000b00000000000000000000000000000000000000000000000000000001f5159eac"))
+    let row = ['stable',[30u128,85u128,0u128,85u128,0u128],[10000000000u128,10000000000u128,10000000000u128]]
+    mock(plane,'get',[pools],[row])
+    assert get_liquidity(pools) == [xdr("0000000b00000000000000000000000000000000000000000000000000000001f5159eac")]
 }
 test "test_liquidity_overflow" {
-    env::mock_auth()
-    let admin = env::address(1)
-    let plane = env::address(2)
-    let pools = env::vec(env::address(3),env::address(4))
+    mock auth
+    let admin = address(1)
+    let plane = address(2)
+    let pools = [address(3),address(4)]
     assert init_admin(admin) == unit
     assert set_pools_plane(admin,plane) == unit
     let max = 340282366920938463463374607431768211455u128
-    let a = env::vec('standard',env::vec(30u128),env::vec(max,max))
-    let b = env::vec('stable',env::vec(6u128,85u128,0u128,85u128,0u128),env::vec(max,max))
-    env::mock(plane,'get',env::vec(pools),env::vec(a,b))
-    assert get_liquidity(pools) == env::vec(env::xdr("0000000b00000000000000000000000000000000092b9d40e3b7f5246cb95096d58f3dbc"),env::xdr("0000000b0000000000000000000000000000000047bce90cc5f775b6c926e64dd3a9a10c"))
+    let a = ['standard',[30u128],[max,max]]
+    let b = ['stable',[6u128,85u128,0u128,85u128,0u128],[max,max]]
+    mock(plane,'get',[pools],[a,b])
+    assert get_liquidity(pools) == [xdr("0000000b00000000000000000000000000000000092b9d40e3b7f5246cb95096d58f3dbc"),xdr("0000000b0000000000000000000000000000000047bce90cc5f775b6c926e64dd3a9a10c")]
 }
 test "test_small" {
-    env::mock_auth()
-    let admin = env::address(1)
-    let plane = env::address(2)
-    let pools = env::vec(env::address(3),env::address(4),env::address(5),env::address(6),env::address(7),env::address(8))
+    mock auth
+    let admin = address(1)
+    let plane = address(2)
+    let pools = [address(3),address(4),address(5),address(6),address(7),address(8)]
     assert init_admin(admin) == unit
     assert set_pools_plane(admin,plane) == unit
-    let params = env::vec(30u128,85u128,0u128,85u128,0u128)
-    let a = env::vec(10u128,10u128)
-    let b = env::vec(100u128,100u128)
-    let c = env::vec(1000u128,1000u128)
-    let rows = env::vec(env::vec('standard',env::vec(30u128),a),env::vec('standard',env::vec(30u128),b),env::vec('standard',env::vec(300u128),c),env::vec('stable',params,a),env::vec('stable',params,b),env::vec('stable',params,c))
-    env::mock(plane,'get',env::vec(pools),rows)
-    let zero = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000000000000")
-    let two = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000000000002")
-    let n36 = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000000000024")
-    let n28 = env::xdr("0000000b000000000000000000000000000000000000000000000000000000000000001c")
-    let n280 = env::xdr("0000000b0000000000000000000000000000000000000000000000000000000000000118")
-    assert get_liquidity(pools) == env::vec(zero,two,n36,two,n28,n280)
+    let params = [30u128,85u128,0u128,85u128,0u128]
+    let a = [10u128,10u128]
+    let b = [100u128,100u128]
+    let c = [1000u128,1000u128]
+    let rows = [['standard',[30u128],a],['standard',[30u128],b],['standard',[300u128],c],['stable',params,a],['stable',params,b],['stable',params,c]]
+    mock(plane,'get',[pools],rows)
+    let zero = xdr("0000000b0000000000000000000000000000000000000000000000000000000000000000")
+    let two = xdr("0000000b0000000000000000000000000000000000000000000000000000000000000002")
+    let n36 = xdr("0000000b0000000000000000000000000000000000000000000000000000000000000024")
+    let n28 = xdr("0000000b000000000000000000000000000000000000000000000000000000000000001c")
+    let n280 = xdr("0000000b0000000000000000000000000000000000000000000000000000000000000118")
+    assert get_liquidity(pools) == [zero,two,n36,two,n28,n280]
 }

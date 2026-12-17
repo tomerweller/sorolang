@@ -1,107 +1,107 @@
 test "pool initialization, reserves and pausing" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
-    let p = env::address(3)
-    let admin = env::address(4)
-    let user = env::address(5)
-    let roles = env::vec(admin,admin,admin,admin,env::vec(user))
-    let tokens = env::vec(a,b)
-    let hash = env::wasm_hash("token.soro")
-    env::deploy(p,"plane.soro")
+    mock auth
+    let a = address(1)
+    let b = address(2)
+    let p = address(3)
+    let admin = address(4)
+    let user = address(5)
+    let roles = [admin,admin,admin,admin,[user]]
+    let tokens = [a,b]
+    let hash = wasm_hash("token.soro")
+    deploy(p,"plane.soro")
     assert init_pools_plane(p) == unit
-    assert env::fails(init_pools_plane(p)) == env::error(202)
-    assert env::fails(initialize(admin,roles,admin,hash,env::vec(a),30)) == env::error(2001)
+    assert init_pools_plane(p) fails 202
+    assert initialize(admin,roles,admin,hash,[a],30) fails 2001
     assert initialize(admin,roles,admin,hash,tokens,30) == unit
-    assert env::fails(initialize(admin,roles,admin,hash,tokens,30)) == env::error(201)
+    assert initialize(admin,roles,admin,hash,tokens,30) fails 201
     assert pool_type() == 'constant_product'
     assert get_fee_fraction() == 30
     assert get_tokens() == tokens
-    assert get_reserves() == env::vec(0u128,0u128)
+    assert get_reserves() == [0u128,0u128]
     assert get_total_shares() == 0u128
-    assert env::fails(estimate_swap(0,0,1u128)) == env::error(2007)
-    assert env::fails(estimate_swap(2,0,1u128)) == env::error(2008)
-    assert env::fails(estimate_swap(0,2,1u128)) == env::error(2009)
+    assert estimate_swap(0,0,1u128) fails 2007
+    assert estimate_swap(2,0,1u128) fails 2008
+    assert estimate_swap(0,2,1u128) fails 2009
     assert kill_swap(user) == unit
     assert get_is_killed_swap()
-    assert env::fails(swap(user,0,1,1u128,0u128)) == env::error(206)
-    assert env::fails(unkill_swap(user)) == env::error(102)
+    assert swap(user,0,1,1u128,0u128) fails 206
+    assert unkill_swap(user) fails 102
     assert unkill_swap(admin) == unit
     assert !get_is_killed_swap()
     assert kill_deposit(admin) == unit
-    assert env::fails(deposit(user,env::vec(1u128,1u128),0u128)) == env::error(205)
+    assert deposit(user,[1u128,1u128],0u128) fails 205
     assert unkill_deposit(admin) == unit
     assert kill_claim(admin) == unit
-    assert env::fails(claim(user)) == env::error(207)
+    assert claim(user) fails 207
     assert unkill_claim(admin) == unit
 }
 test "balanced deposit and fee rounding" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
-    let p = env::address(3)
-    let u = env::address(4)
-    let roles = env::vec(u,u,u,u,env::vec())
-    env::deploy(p,"plane.soro")
+    mock auth
+    let a = address(1)
+    let b = address(2)
+    let p = address(3)
+    let u = address(4)
+    let roles = [u,u,u,u,[]]
+    deploy(p,"plane.soro")
     assert init_pools_plane(p) == unit
-    assert initialize(u,roles,u,env::wasm_hash("token.soro"),env::vec(a,b),30) == unit
-    env::mock(a,'transfer',env::vec(u,self,10000i128),unit)
-    env::mock(b,'transfer',env::vec(u,self,10000i128),unit)
-    let amounts = env::vec(10000u128,10000u128)
-    assert deposit(u,amounts,10000u128) == env::vec(amounts,10000u128)
+    assert initialize(u,roles,u,wasm_hash("token.soro"),[a,b],30) == unit
+    mock(a,'transfer',[u,self,10000i128],unit)
+    mock(b,'transfer',[u,self,10000i128],unit)
+    let amounts = [10000u128,10000u128]
+    assert deposit(u,amounts,10000u128) == [amounts,10000u128]
     assert get_total_shares() == 10000u128
     assert get_reserves() == amounts
     assert estimate_swap(0,1,1000u128) == 906u128
     assert estimate_swap_strict_receive(1,0,906u128) == 1000u128
-    assert env::fails(swap(u,0,1,1000u128,907u128)) == env::error(2006)
+    assert swap(u,0,1,1000u128,907u128) fails 2006
     assert get_reserves() == amounts
-    env::mock(a,'transfer',env::vec(u,self,1000i128),unit)
-    env::mock(b,'transfer',env::vec(self,u,906i128),unit)
+    mock(a,'transfer',[u,self,1000i128],unit)
+    mock(b,'transfer',[self,u,906i128],unit)
     assert swap(u,0,1,1000u128,906u128) == 906u128
-    assert get_reserves() == env::vec(11000u128,9094u128)
+    assert get_reserves() == [11000u128,9094u128]
 }
 test "test_simple_ongoing_reward" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
-    let p = env::address(3)
-    let u = env::address(4)
-    let r = env::address(5)
-    let router = env::address(6)
-    env::deploy(p,"plane.soro")
+    mock auth
+    let a = address(1)
+    let b = address(2)
+    let p = address(3)
+    let u = address(4)
+    let r = address(5)
+    let router = address(6)
+    deploy(p,"plane.soro")
     assert init_pools_plane(p) == unit
-    assert initialize(u,env::vec(u,u,u,u,env::vec()),router,env::wasm_hash("token.soro"),env::vec(a,b),30) == unit
+    assert initialize(u,[u,u,u,u,[]],router,wasm_hash("token.soro"),[a,b],30) == unit
     assert initialize_rewards_config(r) == unit
-    env::ledger(1,100u64)
-    assert env::fails(set_rewards_config(a,160u64,100u128)) == env::error(102)
-    assert env::fails(set_rewards_config(u,99u64,100u128)) == env::error(701)
+    ledger(1,100u64)
+    assert set_rewards_config(a,160u64,100u128) fails 102
+    assert set_rewards_config(u,99u64,100u128) fails 701
     assert set_rewards_config(router,160u64,100u128) == unit
-    assert env::fails(set_rewards_config(u,160u64,50u128)) == env::error(702)
-    env::mock(a,'transfer',env::vec(u,self,10000i128),unit)
-    env::mock(b,'transfer',env::vec(u,self,10000i128),unit)
-    let amounts = env::vec(10000u128,10000u128)
-    assert deposit(u,amounts,0u128) == env::vec(amounts,10000u128)
+    assert set_rewards_config(u,160u64,50u128) fails 702
+    mock(a,'transfer',[u,self,10000i128],unit)
+    mock(b,'transfer',[u,self,10000i128],unit)
+    let amounts = [10000u128,10000u128]
+    assert deposit(u,amounts,0u128) == [amounts,10000u128]
     assert get_total_configured_reward() == 6000u128
     assert get_total_accumulated_reward() == 0u128
-    env::ledger(2,130u64)
+    ledger(2,130u64)
     assert get_user_reward(u) == 3000u128
     let info = get_rewards_info(u)
     assert get_total_accumulated_reward() == 3000u128
-    env::mock(r,'transfer',env::vec(self,u,3000i128),unit)
+    mock(r,'transfer',[self,u,3000i128],unit)
     assert claim(u) == 3000u128
     assert get_total_claimed_reward() == 3000u128
-    env::ledger(3,170u64)
+    ledger(3,170u64)
     assert get_total_configured_reward() == 6000u128
     assert get_user_reward(u) == 3000u128
-    env::mock(r,'transfer',env::vec(self,u,3000i128),unit)
+    mock(r,'transfer',[self,u,3000i128],unit)
     assert claim(u) == 3000u128
     assert get_total_claimed_reward() == 6000u128
     assert get_user_reward(u) == 0u128
     // Skip idle blocks, then accrue on both sides of the 100-cell boundary.
-    env::store('Instance',env::vec('PoolRewardData'),env::map('accumulated',6000u128,'block',97u64,'claimed',6000u128,'last_time',160u64))
+    store('Instance',['PoolRewardData'],['accumulated':6000u128,'block':97u64,'claimed':6000u128,'last_time':160u64])
     assert set_rewards_config(router,200u64,100u128) == unit
-    env::ledger(4,180u64)
+    ledger(4,180u64)
     assert get_total_accumulated_reward() == 7000u128
-    env::ledger(5,190u64)
+    ledger(5,190u64)
     assert get_user_reward(u) == 2000u128
 }

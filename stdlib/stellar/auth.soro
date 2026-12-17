@@ -4,7 +4,7 @@
     ///
     /// This struct corresponds to a `require_auth_for_args` call for an address
     /// from `contract` function with `fn_name` name and `args` arguments.
-    struct ContractContext { contract: Address, fn_name: Symbol, args: Vec<Val> }
+    struct ContractContext { contract: Address, fn_name: Symbol, args: [Any] }
     /// Executable referenced via a persistent storage entry owned by a contract,
     /// either this contract or another contract.
     ///
@@ -25,7 +25,7 @@
     /// new contract on behalf of authorizer address.
     /// This is the same as `CreateContractHostFnContext`, but also has
     /// contract constructor arguments.
-    struct CreateContractWithConstructorHostFnContext { executable: ContractExecutable, salt: Bytes32, constructor_args: Vec<Val> }
+    struct CreateContractWithConstructorHostFnContext { executable: ContractExecutable, salt: Bytes32, constructor_args: [Any] }
     /// Context of a single authorized call performed by an address.
     ///
     /// Custom account contracts that implement `__check_auth` special function

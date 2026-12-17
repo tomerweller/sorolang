@@ -3,7 +3,7 @@ contract ModularAccount {
     use "stellar/auth"
     persistent members[Address]: Unit key 'Signer'
     errors { UnknownDelegate = 1, InsufficientDelegates = 2 }
-    init(signers: Vec<Address>) {
+    init(signers: [Address]) {
         _ = fold(signers, unit, register)
     }
     fn register(acc: Unit, signer: Address, i: u32) -> Unit {
@@ -18,7 +18,7 @@ contract ModularAccount {
         delegate_auth(signer)
         return unit
     }
-    pub fn __check_auth(signature_payload: Bytes32, signatures: Unit, auth_contexts: Vec<Context>) -> Unit throws Error {
+    authorize(signature_payload: Bytes32, signatures: Unit, auth_contexts: [Context]) -> Unit throws Error {
         let signers = delegated_signers()
         check len(signers) > 0 else InsufficientDelegates
         // Validate the entire list before delegating the first authorization.

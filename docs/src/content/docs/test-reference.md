@@ -16,26 +16,28 @@ soro test examples/cross_contract/contract_b.soro
 soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro
 ```
 
-Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `helper:env::init` first if the constructor needs arguments. A companion file may start with `protocol 28` before any tests or fixtures to compile that suite and its dependencies for the older protocol. Otherwise the target is 30.
+Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `helper:init` first if the constructor needs arguments. A companion file may start with `protocol 28` before any tests or fixtures to compile that suite and its dependencies for the older protocol. Otherwise the target is 30.
 
 ## Values and assertions
 
-Test helpers use the `env::` namespace. An unqualified call such as `len()` invokes the contract, while `env::len(values)` counts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `env::error(Paused)` or by code with `env::error(1)`.
+Use `assert submit(101) fails TooHigh` to require an exact contract error. A qualified name such as `Limits.TooHigh` or a numeric code works too. `try submit(101)` returns the value or error for further inspection.
+
+Call test helpers directly. If the contract exports a method with the same name, the contract wins: `len()` calls the contract and `env::len(values)` counts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `error(Paused)` or by code with `error(1)`.
 
 | Expression | Meaning inside a test |
 | --- | --- |
-| `helper:env::address` | Deterministic contract address from a `u32` or a 32-byte hex string |
+| `helper:address` | Deterministic contract address from a `u32` or a 32-byte hex string |
 | `self`, `unit`, `true`, `false` | Current contract, void and Boolean values |
 | `5`, `0x5u32`, `5u64`, `-5i32`, `5i64`, `5i128`, `5u128`, `5u256`, `-5i256` | Integer literals; use the exact argument type |
-| `'topic'`, `"text"`, `helper:env::hex` | Symbol, string and raw bytes |
-| `helper:env::xdr`, `helper:env::to_xdr` | Decode a hex-encoded Soroban value or serialize a value to bytes |
-| `helper:env::vec`, `helper:env::tuple`, `helper:env::map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
-| `helper:env::same_value` | Compare exact host representations, including integer tags. `env::same_value(1, 1u64)` is false. |
-| `helper:env::get`, `helper:env::len`, `helper:env::unordered` | Index, count or sort a vector for order-insensitive comparison |
-| `helper:env::fails`, `helper:env::error` | Require a failure and inspect the error, or construct an expected contract error |
-| `helper:env::try_call` | Invoke the target by symbol and return the host result or error. Like a direct call, this deploys the target with no constructor arguments if needed. The host rejects direct calls to `__constructor`, including through `env::invoke_at`; use `env::init` for deployment. Tests can inspect a budget rejection and check rollback on a subsequent call. The runner retains the exhausted invocation's measured costs and applies the same limits to the next call. |
+| `'topic'`, `"text"`, `helper:hex` | Symbol, string and raw bytes |
+| `helper:xdr`, `helper:to_xdr` | Decode a hex-encoded Soroban value or serialize a value to bytes |
+| `helper:vec`, `helper:tuple`, `helper:map` | Structural values. Map arguments alternate keys and values; keys must be unique. |
+| `helper:same_value` | Compare exact host representations, including integer tags. `same_value(1, 1u64)` is false. |
+| `helper:get`, `helper:len`, `helper:unordered` | Index, count or sort a vector for order-insensitive comparison |
+| `helper:fails`, `helper:error` | Require a failure and inspect the error, or construct an expected contract error |
+| `helper:try_call` | Invoke the target by symbol and return the host result or error. Like a direct call, this deploys the target with no constructor arguments if needed. The host rejects direct calls to `__constructor`, including through `invoke_at`; use `init` for deployment. Tests can inspect a budget rejection and check rollback on a subsequent call. The runner retains the exhausted invocation's measured costs and applies the same limits to the next call. |
 
-Use `let` for a local binding and `assert` for a Boolean condition. Tests can reference contract integer constants. Optional types check host values, including collection elements: `let ids: Vec<u32> = env::vec(1, 2)`. Only calls returning unit can stand alone. Use `_ = count()` to deliberately discard a result. A bare comparison is an error.
+Use `let` for a local binding and `assert` for a Boolean condition. Tests can reference contract integer constants. Optional types check host values, including collection elements: `let ids: [u32] = [1, 2]`. Only calls returning unit can stand alone. Use `_ = count()` to deliberately discard a result. A bare comparison is an error.
 
 Compare values with `==` or `!=`. Numeric operands must have the same width and signedness. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
 
@@ -43,12 +45,12 @@ For example, run this companion against [Tallies](/tallies/). The first call set
 
 ```soro companion=tallies/tallies.soro
 test "a tally is a u32" {
-    let user = env::address(1)
-    env::mock_auth()
+    let user = address(1)
+    mock auth
     _ = increment(user, 2)
     let count: u32 = increment(user, 3)
     assert count == 5
-    assert !env::same_value(count, 5u64)
+    assert !same_value(count, 5u64)
 }
 ```
 
@@ -61,79 +63,96 @@ Put typed parameters after the title, as in `test "independent" (a: Address, b: 
 ```soro
 contract Counter {
     instance n: u32
-    pub fn next() -> u32 {
+    entry next() -> u32 {
         let value = read_or(n, 0) + 1
         write n = value
         return value
     }
 }
 test "counts in order" {
-    let expected = env::collect(4, i, i + 1)
+    let expected = collect(4, i, i + 1)
     for i in 4 {
-        assert next() == env::get(expected, i)
+        assert next() == expected[i]
     }
 }
 ```
 
-`for i in n` uses zero-based indices and accepts 1–10,000 iterations. Each iteration starts with the outer bindings and retains host changes. Loops cannot nest. `helper:env::collect` builds a vector of up to 10,000 values, including an empty one for zero. `helper:env::sample_i128` generates a repeatable signed input from two `u32` values.
+`for i in n` uses zero-based indices and accepts 1–10,000 iterations. Each iteration starts with the outer bindings and retains host changes. Loops cannot nest. `helper:collect` builds a vector of up to 10,000 values, including an empty one for zero. `helper:sample_i128` generates a repeatable signed input from two `u32` values.
 
 ## Authorization and diagnostics
 
+Use `mock auth` to record requests or `deny auth` to require credentials with an empty authorization list. `assert auths == [alice authorizes self.increment(alice, 5)]` checks the entire ordered list, including an empty child list. Append `with children` to specify the child invocation vector. For a declared event, `assert events == [IncrementEvent(5)]` checks the emitter, topics and encoded data, including the format in the event declaration. See [the executable example](/testing/#start-with-an-example).
+
 | Helper | Behavior |
 | --- | --- |
-| `helper:env::mock_auth` | Record requested authorizations without requiring credentials |
-| `helper:env::no_auth` | Enforce an empty authorization list |
-| `helper:env::auth_entries` | Install encoded Soroban authorization entries for enforcement |
-| `helper:env::auths` | Inspect authenticated address and invocation-tree pairs |
-| `helper:env::events` | Read successful contract events as emitter, topic vector and data |
-| `helper:env::event` | Construct one expected event from its emitter, topic vector and data |
-| `helper:env::auth` | Construct one expected principal and invocation pair. An optional final vector holds ordered child invocation trees; it defaults to an empty vector. |
-| `helper:env::debug` | Enable diagnostics before the call |
-| `helper:env::logs` | Read log entries as emitter and log data |
-| `helper:env::diagnostic` | Check whether any diagnostic contains the text |
+| `helper:mock_auth` | Record requested authorizations without requiring credentials |
+| `helper:no_auth` | Enforce an empty authorization list |
+| `helper:auth_entries` | Install encoded Soroban authorization entries for enforcement |
+| `helper:auths` | Inspect authenticated address and invocation-tree pairs |
+| `helper:events` | Read successful contract events as emitter, topic vector and data |
+| `helper:event` | Construct one expected event from its emitter, topic vector and data |
+| `helper:auth` | Construct one expected principal and invocation pair. An optional final vector holds ordered child invocation trees; it defaults to an empty vector. |
+| `helper:debug` | Enable diagnostics before the call |
+| `helper:logs` | Read log entries as emitter and log data |
+| `helper:diagnostic` | Check whether any diagnostic contains the text |
 
 Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/modular_account/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/logging/logging.test.soro).
 
 ## Storage and ledger
 
+Use a declared storage name to avoid encoding keys by hand. After deployment, `setup count = 4` and `setup totals[alice] = 7` seed storage without calling the contract. The runner checks index and value types. Read them with `inspect(count)` and `totals[alice]`. For example:
+
+```soro companion=tallies/tallies.soro
+test "increment an existing tally" {
+    let alice = address(1)
+    init()
+    mock auth
+    setup totals[alice] = 7
+    assert increment(alice, 2) == 9
+    assert totals[alice] == 9
+}
+```
+
+`ledger(sequence: 100, timestamp: 500u64)` sets both ledger fields. The lower-level helpers below also work for keys outside the contract schema.
+
 Use `'Instance'`, `'Persistent'` or `'Temporary'` for `kind`. Supply the actual [ledger key](/language/storage/#keys-and-indices), including the symbol and indices for an indexed entry.
 
 | Helper | Behavior |
 | --- | --- |
-| `helper:env::store`, `helper:env::erase` | Seed or remove an entry directly, bypassing contract logic |
-| `helper:env::has`, `helper:env::read` | Check presence or read a value. A missing value reads as `unit`. |
-| `helper:env::entry_bytes` | Encoded size of an existing persistent ledger entry |
-| `helper:env::ledger` | Set ledger number (`u32`) and Unix time (`u64`) |
-| `helper:env::ttl_limits` | Set minimum lifetimes and the host maximum in ledgers |
-| `helper:env::ttl` | Inspect remaining lifetime for the instance or a ledger entry |
-| `helper:env::resources` | Last metered invocation’s `'write_entries'`, `'write_bytes'` or `'disk_read_bytes'` |
-| `helper:env::unlimited` | Disable invocation resource limits on this host |
-| `helper:env::reset` | Check pending mocks, replace the host and clear deployment state. Local bindings survive. |
+| `helper:store`, `helper:erase` | Seed or remove an entry directly, bypassing contract logic |
+| `helper:has`, `helper:read` | Check presence or read a value. A missing value reads as `unit`. |
+| `helper:entry_bytes` | Encoded size of an existing persistent ledger entry |
+| `helper:ledger` | Set ledger number (`u32`) and Unix time (`u64`) |
+| `helper:ttl_limits` | Set minimum lifetimes and the host maximum in ledgers |
+| `helper:ttl` | Inspect remaining lifetime for the instance or a ledger entry |
+| `helper:resources` | Last metered invocation’s `'write_entries'`, `'write_bytes'` or `'disk_read_bytes'` |
+| `helper:unlimited` | Disable invocation resource limits on this host |
+| `helper:reset` | Check pending mocks, replace the host and clear deployment state. Local bindings survive. |
 
 ## Multiple contracts and mocks
 
 ```soro
 contract Reader {
     interface Feed { fn price(id: u32) -> u32 }
-    pub fn quote(feed: Address) -> u32 { return call Feed(feed).price(7) }
+    entry quote(feed: Address) -> u32 { return call Feed(feed).price(7) }
 }
 test "uses the requested feed" {
-    let feed = env::address(2)
-    env::mock(feed, 'price', env::vec(7), 15)
+    let feed = address(2)
+    mock call Feed(feed).price(7) => 15
     assert quote(feed) == 15
 }
 test "rejects a Boolean response" {
-    let feed = env::address(2)
-    env::adversary(feed, 'malformed')
-    assert env::fails(quote(feed)) != unit
+    let feed = address(2)
+    adversary(feed, 'malformed')
+    assert fails(quote(feed)) != unit
 }
 ```
 
-`helper:env::mock` queues an expected call. Calls to a given mock must match the queued order and arguments. A mock tests the caller, not the implementation of the other contract.
+`helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments. A mock tests the caller, not the implementation of the other contract.
 
-- `helper:env::init_at` selects an address and installs the contract under test there. `helper:env::target` changes the current target without installing code.
-- `helper:env::deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. `helper:env::invoke_at` calls a deployed contract without switching targets.
-- `helper:env::wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:env::asset` to create a Stellar asset contract from an XDR-encoded asset, optionally with issuer flags.
+- `helper:init_at` selects an address and installs the contract under test there. `helper:target` changes the current target without installing code.
+- `helper:deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. `helper:invoke_at` calls a deployed contract without switching targets.
+- `helper:wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:asset` to create a Stellar asset contract from an XDR-encoded asset, optionally with issuer flags.
 
 ## Test-only fixtures
 
@@ -144,7 +163,7 @@ For example, put this in `main.soro`:
 ```soro
 contract Prices {
     view fn fee(n: u32) -> u32 { return n / 10 }
-    pub view fn total(n: u32) -> u32 { return n + fee(n) }
+    view total(n: u32) -> u32 { return n + fee(n) }
 }
 ```
 

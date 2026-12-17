@@ -83,6 +83,46 @@ impl Test<'_> {
             }
         }
         if let Some(name) = op.strip_prefix('@') {
+            if let Some(event) = self.schema.events.get(name) {
+                if event.fields.len() != e.args.len() {
+                    return Err(format!("wrong field count for event {name}"));
+                }
+                let mut topics = event
+                    .prefix
+                    .iter()
+                    .map(|p| symbol(p))
+                    .collect::<Result<std::vec::Vec<_>>>()?;
+                let mut data = std::vec::Vec::new();
+                for (i, ((field, ty), arg)) in event.fields.iter().zip(&e.args).enumerate() {
+                    let value = self.eval(arg, false)?;
+                    if !matches_type(self.schema, &value, &ty.as_str().into()) {
+                        return Err(format!("expected {ty} for {name}.{field}"));
+                    }
+                    if i < event.topics {
+                        topics.push(value)
+                    } else {
+                        data.push(value)
+                    }
+                }
+                let data = match event.format {
+                    syntax::EventFormat::Single => data.pop().unwrap_or(Void),
+                    syntax::EventFormat::Vec => vector(data)?,
+                    syntax::EventFormat::Map => {
+                        let mut entries = std::vec::Vec::new();
+                        for ((key, _), val) in event.fields[event.topics..].iter().zip(data) {
+                            if val != Void {
+                                entries.push(ScMapEntry {
+                                    key: symbol(key)?,
+                                    val,
+                                })
+                            }
+                        }
+                        entries.sort_by(|x, y| x.key.cmp(&y.key));
+                        Map(Some(entries.try_into().map_err(err)?))
+                    }
+                };
+                return vector(vec![address(&self.current), vector(topics)?, data]);
+            }
             if let Some(fields) = self.schema.records.get(name) {
                 if fields.len() != e.args.len() {
                     return Err(format!("wrong field count for {name}"));
@@ -167,6 +207,7 @@ impl Test<'_> {
                 | helper::read
                 | helper::has
                 | helper::ttl => true,
+                _ if target.starts_with("call:") => true,
                 _ if let Some(name) = target.strip_prefix('@') => {
                     !target.starts_with("@env::")
                         && !self.schema.records.contains_key(name)
@@ -219,11 +260,97 @@ impl Test<'_> {
             };
             return Ok(Bool(right));
         }
-        let args = e
+        if op == "default:" {
+            let value = self.eval(&e.args[0], false)?;
+            return if value == Void {
+                self.eval(&e.args[1], false)
+            } else {
+                Ok(value)
+            };
+        }
+        let mut args = e
             .args
             .iter()
             .map(|a| self.eval(a, false))
             .collect::<Result<std::vec::Vec<_>>>()?;
+        let mut op = op;
+        if let Some(name) = op
+            .strip_prefix("@setup:")
+            .or_else(|| op.strip_prefix("@inspect:"))
+        {
+            let slot = self
+                .schema
+                .storage
+                .get(name)
+                .ok_or_else(|| format!("unknown storage {name}"))?;
+            let value = if op.starts_with("@setup:") {
+                args.pop()
+            } else {
+                None
+            };
+            if args.len() != slot.indices.len()
+                || args
+                    .iter()
+                    .zip(&slot.indices)
+                    .any(|(v, t)| !matches_type(self.schema, v, &t.as_str().into()))
+            {
+                return Err(format!("invalid indices for {name}"));
+            }
+            let key = verification::observe::storage_key(slot, args)?;
+            args = vec![
+                symbol(["Temporary", "Persistent", "Instance"][slot.class as usize])?,
+                key,
+            ];
+            op = helper::read;
+            if let Some(value) = value {
+                if !matches_type(self.schema, &value, &slot.ty.as_str().into()) {
+                    return Err(format!("expected {} for {name}", slot.ty));
+                }
+                args.push(value);
+                op = helper::store;
+            }
+        }
+        let mut result_type = None;
+        if let Some(name) = op
+            .strip_prefix("@mock:call:")
+            .or_else(|| op.strip_prefix("call:"))
+        {
+            let f = self
+                .schema
+                .interfaces
+                .get(name)
+                .ok_or_else(|| format!("unknown interface method {name}"))?;
+            let id = args.remove(0);
+            let response = if op.starts_with("@mock:") {
+                args.pop()
+            } else {
+                None
+            };
+            if args.len() != f.params.len()
+                || args
+                    .iter()
+                    .zip(&f.params)
+                    .any(|(v, (_, t))| !matches_type(self.schema, v, &t.as_str().into()))
+            {
+                return Err(format!("invalid arguments for {name}"));
+            }
+            let ty = if f.output == "void" {
+                "Unit"
+            } else {
+                &f.output
+            };
+            if let Some(v) = response {
+                if !matches_type(self.schema, &v, &ty.into()) {
+                    return Err(format!("expected {ty} from {name}"));
+                }
+                args = vec![id, symbol(&f.name)?, vector(args)?, v];
+                op = helper::mock;
+            } else {
+                args.splice(..0, [id, symbol(&f.name)?]);
+                op = helper::invoke_at;
+                result_type = Some(ty);
+            }
+        }
         let h = &self.h;
         let mode = if catch {
             CallMode::ExpectFail
@@ -231,6 +358,50 @@ impl Test<'_> {
             CallMode::Normal
         };
         match (op, args.as_slice()) {
+            ("in:", [item, Vec(Some(items))]) => Ok(Bool(items.iter().any(|x| x == item))),
+            ("in:", [key, Map(Some(items))]) => Ok(Bool(items.iter().any(|row| row.key == *key))),
+            ("++", [Vec(Some(a)), Vec(Some(b))]) => {
+                vector(a.iter().chain(b.iter()).cloned().collect())
+            }
+            ("++", [Bytes(a), Bytes(b)]) => Ok(Bytes(ScBytes(
+                [a.as_slice(), b.as_slice()]
+                    .concat()
+                    .try_into()
+                    .map_err(err)?,
+            ))),
+            (".append()", [Vec(Some(v)), item]) => {
+                let mut items = v.to_vec();
+                items.push(item.clone());
+                vector(items)
+            }
+            (".with()", [Vec(Some(v)), U32(i), item]) => {
+                let mut items = v.to_vec();
+                *items
+                    .get_mut(*i as usize)
+                    .ok_or("vector index out of bounds")? = item.clone();
+                vector(items)
+            }
+            (".with()", [Bytes(v), U32(i), U32(item)]) => {
+                let mut items = v.to_vec();
+                *items
+                    .get_mut(*i as usize)
+                    .ok_or("byte index out of bounds")? = u8::try_from(*item).map_err(err)?;
+                Ok(Bytes(ScBytes(items.try_into().map_err(err)?)))
+            }
+            (".with()", [Map(Some(v)), key, item]) => {
+                let mut entries = v.to_vec();
+                match entries.binary_search_by(|row| row.key.cmp(key)) {
+                    Ok(i) => entries[i].val = item.clone(),
+                    Err(i) => entries.insert(
+                        i,
+                        ScMapEntry {
+                            key: key.clone(),
+                            val: item.clone(),
+                        },
+                    ),
+                }
+                Ok(Map(Some(entries.try_into().map_err(err)?)))
+            }
             ("==", [a, b]) => Ok(Bool(equal(a, b)?)),
             ("!=", [a, b]) => Ok(Bool(!equal(a, b)?)),
             (helper::same_value, [a, b]) => Ok(Bool(a == b)),
@@ -266,7 +437,17 @@ impl Test<'_> {
                     .map(|x| x.val.clone())
                     .ok_or_else(|| format!("missing field {field}"))
             }
-            (helper::len, [Vec(Some(v))]) => Ok(U32(v.len() as u32)),
+            (helper::len | ".length", [Vec(Some(v))]) => Ok(U32(v.len() as u32)),
+            (helper::len | ".length", [Map(Some(v))]) => Ok(U32(v.len() as u32)),
+            (helper::len | ".length", [Bytes(v)]) => Ok(U32(v.len() as u32)),
+            (helper::get, [Bytes(v), U32(i)]) => v
+                .get(*i as usize)
+                .map(|b| U32(*b as u32))
+                .ok_or("byte index out of bounds".into()),
+            (helper::get, [Map(Some(m)), key]) => Ok(m
+                .iter()
+                .find(|e| e.key == *key)
+                .map_or(Void, |e| e.val.clone())),
             (helper::get, [Vec(Some(v)), U32(i)]) => v
                 .get(*i as usize)
                 .cloned()
@@ -681,7 +862,14 @@ impl Test<'_> {
                 Ok(val)
             }
             (helper::invoke_at, [Address(ScAddress::Contract(id)), Symbol(method), rest @ ..]) => {
-                self.invoke(id, Some(&method.to_utf8_string_lossy()), rest, mode)
+                let v = self.invoke(id, Some(&method.to_utf8_string_lossy()), rest, mode)?;
+                if !catch
+                    && let Some(ty) = result_type
+                    && !matches_type(self.schema, &v, &ty.into())
+                {
+                    return Err(format!("expected {ty} from interface call"));
+                }
+                Ok(v)
             }
             (helper::init, _) => {
                 let v = self.invoke(&self.current.clone(), None, &args, mode)?;

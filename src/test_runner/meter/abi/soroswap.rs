@@ -66,13 +66,16 @@ fn soroswap_unmarked_contracts_fail_raw_comparison() {
         for (case, hash) in policy.parse_manifest().unwrap() {
             let name = case.strip_prefix("soroswap_").unwrap();
             let source = std::fs::read_to_string(root.join(format!("{name}.soro"))).unwrap();
-            let interface = |src| {
-                let (contract, _) = syntax::parse_suite(src, root).unwrap();
+            let interface = |remove_marker| {
+                let (mut contract, _) = syntax::parse_suite(&source, root).unwrap();
+                if remove_marker {
+                    contract.sdk_linker = false;
+                }
                 let program = compile_contract(contract, protocol).unwrap();
                 Interface::read(&program.wasm).unwrap()
             };
-            let marked = interface(&source);
-            let plain = interface(&source.replacen(" sdk_linker", "", 1));
+            let marked = interface(false);
+            let plain = interface(true);
             assert!(marked.marker() && !plain.marker(), "{case}");
             assert_eq!(marked.spec, plain.spec);
             let err = compare_interfaces(&policies, case, &plain, &marked, hash, |_| {

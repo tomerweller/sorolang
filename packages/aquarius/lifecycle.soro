@@ -5,7 +5,7 @@
     instance upgrade_end: u64 key ['UpgradeDeadline']
     instance future: Bytes32 key ['FutureWASM']
 
-    pub fn set_emergency_mode(emergency_admin: Address, value: bool) {
+    entry set_emergency_mode(emergency_admin: Address, value: bool) {
         auth emergency_admin
         bump()
         let current = require emergency else Unauthorized
@@ -14,7 +14,7 @@
         let topic = if value { 'enable_emergency_mode' } else { 'disable_emergency_mode' }
         emit(topics: [topic], data: unit)
     }
-    pub fn get_emergency_mode() -> bool {
+    entry get_emergency_mode() -> bool {
         bump()
         return read_or(emergency_mode, false)
     }
@@ -33,10 +33,10 @@
         }
         write upgrade_end = 0u64
         let hash = require future else ValueNotInitialized
-        host::upgrade(hash)
+        upgrade hash
         return hash
     }
-    pub fn revert_upgrade(admin: Address) {
+    entry revert_upgrade(admin: Address) {
         authorize(admin)
         write upgrade_end = 0u64
         emit(topics: ['revert_upgrade'], data: unit)

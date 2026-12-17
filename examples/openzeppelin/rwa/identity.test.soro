@@ -3,78 +3,78 @@ protocol 28
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/identity
 
 test "examples/rwa/identity::test::add_claim_by_non_owner_panics" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    assert env::init(env::address(1)) == unit
-    env::deploy(env::address(2), "../../../tests/fixtures/approving_account.soro")
-    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000200000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f000000096164645f636c61696d0000000000000600000003000000010000000300000001000000120000000100000000000000000000000000000000000000000000000000000000000000040000000d00000004010203040000000d00000004050607080000000e0000001368747470733a2f2f6578616d706c652e636f6d0000000000"))
-    assert env::fails(add_claim(1, 1, env::address(4), env::hex("01020304"), env::hex("05060708"), "https://example.com")) == env::xdr("000000020000000900000006")
-    env::mock_auth()
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1)) == unit
+    deploy(address(2), "../../../tests/fixtures/approving_account.soro")
+    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000200000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f000000096164645f636c61696d0000000000000600000003000000010000000300000001000000120000000100000000000000000000000000000000000000000000000000000000000000040000000d00000004010203040000000d00000004050607080000000e0000001368747470733a2f2f6578616d706c652e636f6d0000000000"))
+    assert fails(add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com")) == xdr("000000020000000900000006")
+    mock auth
 }
 
 test "examples/rwa/identity::test::add_claim_by_owner_works" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    assert env::init(env::address(1)) == unit
-    env::mock(env::address(4), 'is_claim_valid', env::vec(self, 1, 1, env::hex("01020304"), env::hex("05060708")), unit)
-    assert add_claim(1, 1, env::address(4), env::hex("01020304"), env::hex("05060708"), "https://example.com") == env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
-    assert get_claim(env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")) == env::map('data', env::hex("05060708"), 'issuer', env::address(4), 'scheme', 1, 'signature', env::hex("01020304"), 'topic', 1, 'uri', "https://example.com")
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1)) == unit
+    mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
+    assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
+    assert get_claim(hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")) == ['data': hex("05060708"), 'issuer': address(4), 'scheme': 1, 'signature': hex("01020304"), 'topic': 1, 'uri': "https://example.com"]
 }
 
 test "examples/rwa/identity::test::add_claim_invalid_issuer_panics" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    assert env::init(env::address(1)) == unit
-    env::mock(env::address(4), 'is_claim_valid', env::vec(self, 1, 1, env::hex("01020304"), env::hex("05060708")), env::error(341))
-    assert env::fails(add_claim(1, 1, env::address(4), env::hex("01020304"), env::hex("05060708"), "https://example.com")) == env::error(341)
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1)) == unit
+    mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], error(341))
+    assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") fails 341
 }
 
 test "examples/rwa/identity::test::get_claim_ids_by_topic_works" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    assert env::init(env::address(1)) == unit
-    env::mock(env::address(4), 'is_claim_valid', env::vec(self, 1, 1, env::hex("01020304"), env::hex("05060708")), unit)
-    assert add_claim(1, 1, env::address(4), env::hex("01020304"), env::hex("05060708"), "https://example.com") == env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
-    assert get_claim_ids_by_topic(1) == env::vec(env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57"))
-    assert get_claim_ids_by_topic(99) == env::vec()
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1)) == unit
+    mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
+    assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
+    assert get_claim_ids_by_topic(1) == [hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")]
+    assert get_claim_ids_by_topic(99) == []
 }
 
 test "examples/rwa/identity::test::get_claim_works" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    assert env::init(env::address(1)) == unit
-    env::mock(env::address(4), 'is_claim_valid', env::vec(self, 1, 1, env::hex("01020304"), env::hex("05060708")), unit)
-    assert add_claim(1, 1, env::address(4), env::hex("01020304"), env::hex("05060708"), "https://example.com") == env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
-    assert get_claim(env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")) == env::map('data', env::hex("05060708"), 'issuer', env::address(4), 'scheme', 1, 'signature', env::hex("01020304"), 'topic', 1, 'uri', "https://example.com")
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1)) == unit
+    mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
+    assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
+    assert get_claim(hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")) == ['data': hex("05060708"), 'issuer': address(4), 'scheme': 1, 'signature': hex("01020304"), 'topic': 1, 'uri': "https://example.com"]
 }
 
 test "examples/rwa/identity::test::get_nonexistent_claim_panics" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    assert env::init(env::address(1)) == unit
-    assert env::fails(get_claim(env::hex("0000000000000000000000000000000000000000000000000000000000000000"))) == env::error(340)
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1)) == unit
+    assert get_claim(hex("0000000000000000000000000000000000000000000000000000000000000000")) fails 340
 }
 
 test "examples/rwa/identity::test::remove_claim_by_non_owner_panics" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    assert env::init(env::address(1)) == unit
-    env::mock(env::address(4), 'is_claim_valid', env::vec(self, 1, 1, env::hex("01020304"), env::hex("05060708")), unit)
-    assert add_claim(1, 1, env::address(4), env::hex("01020304"), env::hex("05060708"), "https://example.com") == env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
-    env::deploy(env::address(2), "../../../tests/fixtures/approving_account.soro")
-    env::auth_entries(env::hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000200000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000c72656d6f76655f636c61696d000000010000000d00000020020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca5700000000"))
-    assert env::fails(remove_claim(env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57"))) == env::xdr("000000020000000900000006")
-    env::mock_auth()
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1)) == unit
+    mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
+    assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
+    deploy(address(2), "../../../tests/fixtures/approving_account.soro")
+    auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000200000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000c72656d6f76655f636c61696d000000010000000d00000020020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca5700000000"))
+    assert fails(remove_claim(hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57"))) == xdr("000000020000000900000006")
+    mock auth
 }
 
 test "examples/rwa/identity::test::remove_claim_by_owner_works" {
-    env::mock_auth()
-    env::target(env::address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    assert env::init(env::address(1)) == unit
-    env::mock(env::address(4), 'is_claim_valid', env::vec(self, 1, 1, env::hex("01020304"), env::hex("05060708")), unit)
-    assert add_claim(1, 1, env::address(4), env::hex("01020304"), env::hex("05060708"), "https://example.com") == env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
-    assert get_claim_ids_by_topic(1) == env::vec(env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57"))
-    assert remove_claim(env::hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")) == unit
-    assert env::events() == env::vec(env::vec(self, env::vec('claim_removed', env::map('data', env::hex("05060708"), 'issuer', env::address(4), 'scheme', 1, 'signature', env::hex("01020304"), 'topic', 1, 'uri', "https://example.com")), env::map()))
-    assert get_claim_ids_by_topic(1) == env::vec()
+    mock auth
+    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    assert init(address(1)) == unit
+    mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
+    assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
+    assert get_claim_ids_by_topic(1) == [hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")]
+    assert remove_claim(hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")) == unit
+    assert events == [[self, ['claim_removed', ['data': hex("05060708"), 'issuer': address(4), 'scheme': 1, 'signature': hex("01020304"), 'topic': 1, 'uri': "https://example.com"]], [:]]]
+    assert get_claim_ids_by_topic(1) == []
 }

@@ -17,45 +17,45 @@ contract OzTokenBinder {
     event TokenBound('token_bound') { topic token: Address }
     /// Event emitted when a token is unbound from the contract.
     event TokenUnbound('token_unbound') { topic token: Address }
-    persistent bound: Vec<Address> key ['Tokens']
+    persistent bound: [Address] key ['Tokens']
     init() {}
     /// Returns all currently bound token addresses.
     ///
     /// # Arguments
     ///
     /// * `e` - The Soroban environment
-    pub fn linked_tokens() -> Vec<Address> {
+    entry linked_tokens() -> [Address] {
         if present(bound) { extend bound(threshold: 501120, to: 518400) }
-        return read_or(bound, empty_vec::<Address>())
+        return read_or(bound, [] as [Address])
     }
-    pub fn bind_token(token: Address) {
+    entry bind_token(token: Address) {
         let old = linked_tokens()
         check !contains(old, token) else TokenAlreadyBound
         check len(old) < 75 else MaxTokensReached
         write bound = push(old, token)
         emit TokenBound(token)
     }
-    view fn unique(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
+    view fn unique(seen: [Address], token: Address, i: u32) -> [Address] {
         check !contains(seen, token) else BindBatchDuplicates
         return push(seen, token)
     }
-    fn bind(old: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
+    fn bind(old: [Address], token: Address, i: u32) -> [Address] {
         check !contains(old, token) else TokenAlreadyBound
         emit TokenBound(token)
         return push(old, token)
     }
-    fn first_batch(seen: Vec<Address>, token: Address, i: u32) -> Vec<Address> {
+    fn first_batch(seen: [Address], token: Address, i: u32) -> [Address] {
         let next = unique(seen, token, i)
         emit TokenBound(token)
         return next
     }
-    pub fn bind_tokens(tokens: Vec<Address>) {
+    entry bind_tokens(tokens: [Address]) {
         let old = linked_tokens()
         check len(old) + len(tokens) <= 75 else MaxTokensReached
         write bound = if len(old) == 0 { fold(tokens, old, first_batch) }
-            else { fold(fold(tokens, empty_vec::<Address>(), unique), old, bind) }
+            else { fold(fold(tokens, [] as [Address], unique), old, bind) }
     }
-    pub fn unbind_token(token: Address) {
+    entry unbind_token(token: Address) {
         let old = linked_tokens()
         let index = index_of(old, token)
         check is_some(index) else TokenNotFound

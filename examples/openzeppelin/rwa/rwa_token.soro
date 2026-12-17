@@ -14,7 +14,7 @@ contract RWAToken {
     init(name: String, symbol: String, admin: Address, manager: Address, compliance: Address, identity_verifier: Address) {
         token.init()
         token.set_metadata(7, name, symbol)
-        roles.init(admin, vec(manager), vec('manager'), empty_vec::<Address>())
+        roles.init(admin, [manager], ['manager'], [] as [Address])
         bind_policy(compliance)
         bind_verifier(identity_verifier)
     }

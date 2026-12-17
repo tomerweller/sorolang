@@ -9,7 +9,7 @@
     /// Event emitted when a signer is removed from a context rule.
     event SignerRemoved('signer_removed') { topic context_rule_id: u32, signer_id: u32 }
     /// Event emitted when a context rule is added.
-    event ContextRuleAdded('context_rule_added') { topic context_rule_id: u32, name: String, context_type: ContextRuleType, valid_until: Option<u32>, signer_ids: Vec<u32>, policy_ids: Vec<u32> }
+    event ContextRuleAdded('context_rule_added') { topic context_rule_id: u32, name: String, context_type: ContextRuleType, valid_until: u32?, signer_ids: [u32], policy_ids: [u32] }
     /// Event emitted when a policy is registered in the global registry.
     event PolicyRegistered('policy_registered') { topic policy_id: u32, policy: Address }
     /// Event emitted when a signer is registered in the global registry.
@@ -21,7 +21,7 @@
     /// Event emitted when a signer is deregistered from the global registry.
     event SignerDeregistered('signer_deregistered') { topic signer_id: u32 }
     /// Event emitted when a context rule name or valid_until are updated.
-    event ContextRuleMetaUpdated('context_rule_meta_updated') { topic context_rule_id: u32, name: String, valid_until: Option<u32> }
+    event ContextRuleMetaUpdated('context_rule_meta_updated') { topic context_rule_id: u32, name: String, valid_until: u32? }
     /// The structured message that every signer commits to in `__check_auth`.
     ///
     /// [`Signer::External`] signers sign [`AuthDigestPreimage::digest`], the
@@ -33,7 +33,7 @@
         /// The 32-byte payload provided by the host to `__check_auth`.
         signature_payload: Bytes32,
         /// Per-context rule IDs, aligned by index with `auth_contexts`.
-        context_rule_ids: Vec<u32>
+        context_rule_ids: [u32]
     }
     /// The authorization payload passed to `__check_auth`, bundling cryptographic
     /// proofs with context rule selection.
@@ -58,21 +58,21 @@
     /// [`SmartAccountError::ContextRuleIdsLen
     struct AuthPayload {
         /// Signature data mapped to each signer.
-        signers: Map<Signer,Bytes>,
+        signers: [Signer: Bytes],
         /// Per-context rule IDs, aligned by index with `auth_contexts`.
-        context_rule_ids: Vec<u32>
+        context_rule_ids: [u32]
     }
     struct ContextRuleEntry {
-        name: String, context_type: ContextRuleType, valid_until: Option<u32>, signer_ids: Vec<u32>, policy_ids: Vec<u32>
+        name: String, context_type: ContextRuleType, valid_until: u32?, signer_ids: [u32], policy_ids: [u32]
     }
     struct SignerEntry { signer: Signer, count: u32 }
     struct PolicyEntry { policy: Address, count: u32 }
-    struct RuleWithoutExpiry { name: String, context_type: ContextRuleType, signer_ids: Vec<u32>, policy_ids: Vec<u32> }
+    struct RuleWithoutExpiry { name: String, context_type: ContextRuleType, signer_ids: [u32], policy_ids: [u32] }
     struct NameOnly { name: String }
     interface Policy {
         fn install(params: Val, rule: ContextRule, account: Address)
         fn uninstall(rule: ContextRule, account: Address)
-        fn enforce(context: Context, signers: Vec<Signer>, rule: ContextRule, account: Address)
+        fn enforce(context: Context, signers: [Signer], rule: ContextRule, account: Address)
     }
     interface Signature { fn verify(payload: Bytes, key: Bytes, signature: Bytes) -> bool }
     instance next_rule: u32 key ['NextId']
@@ -95,7 +95,7 @@
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    pub view fn get_context_rules_count() -> u32 { return read_or(count, 0) }
+    view get_context_rules_count() -> u32 { return read_or(count, 0) }
     /// Computes the digest that [`Signer::External`] signers sign for
     /// `preimage`, that is `sha256(preimage.to_xdr())`. A pure helper for
     /// off-chain clients: simulating it verifies a locally computed digest
@@ -107,7 +107,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `preimage` - The structured message that signers commit to.
-    pub view fn auth_digest(preimage: AuthDigestPreimage) -> Bytes32 { return sha256(to_xdr(preimage)) }
+    view auth_digest(preimage: AuthDigestPreimage) -> Bytes32 { return sha256(to_xdr(preimage)) }
     fn lookup_signer(hash: Bytes32) -> u32 {
         let id = require signer_lookup[hash] else SignerNotFound
         extend signer_lookup[hash](threshold: 501120, to: 518400)
@@ -124,7 +124,7 @@
     ///
     /// * [`SmartAccountError::SignerNotFound`] - When the signer is not
     /// registered in the global registry.
-    pub fn get_signer_id(signer: Signer) -> u32 { return lookup_signer(sha256(to_xdr(signer))) }
+    entry get_signer_id(signer: Signer) -> u32 { return lookup_signer(sha256(to_xdr(signer))) }
     /// Retrieves the global registry ID for a policy.
     ///
     /// # Arguments
@@ -136,17 +136,17 @@
     ///
     /// * [`SmartAccountError::PolicyNotFound`] - When the policy is not
     /// registered in the global registry.
-    pub fn get_policy_id(policy: Address) -> u32 {
+    entry get_policy_id(policy: Address) -> u32 {
         let id = require policy_lookup[policy] else PolicyNotFound
         extend policy_lookup[policy](threshold: 501120, to: 518400)
         return id
     }
-    fn load_signer(out: Vec<Signer>, id: u32, i: u32) -> Vec<Signer> {
+    fn load_signer(out: [Signer], id: u32, i: u32) -> [Signer] {
         let item = require signer_data[id] else trap
         extend signer_data[id](threshold: 501120, to: 518400)
         return push(out, item.signer)
     }
-    fn load_policy(out: Vec<Address>, id: u32, i: u32) -> Vec<Address> {
+    fn load_policy(out: [Address], id: u32, i: u32) -> [Address] {
         let item = require policy_data[id] else trap
         extend policy_data[id](threshold: 501120, to: 518400)
         return push(out, item.policy)
@@ -157,8 +157,8 @@
         return data
     }
     fn expand(id: u32, data: ContextRuleEntry) -> ContextRule {
-        let signers = fold(data.signer_ids, empty_vec::<Signer>(), load_signer)
-        let policies = fold(data.policy_ids, empty_vec::<Address>(), load_policy)
+        let signers = fold(data.signer_ids, [] as [Signer], load_signer)
+        let policies = fold(data.policy_ids, [] as [Address], load_policy)
         return ContextRule(id: id, context_type: data.context_type, name: data.name, signers: signers, signer_ids: data.signer_ids, policies: policies, policy_ids: data.policy_ids, valid_until: data.valid_until)
     }
     /// Retrieves a context rule by its unique ID, returning the
@@ -174,7 +174,7 @@
     ///
     /// * [`SmartAccountError::ContextRuleNotFound`] - When no context rule
     /// exists with the given ID.
-    pub fn get_context_rule(context_rule_id: u32) -> ContextRule {
+    entry get_context_rule(context_rule_id: u32) -> ContextRule {
         return expand(context_rule_id, entry(context_rule_id))
     }
     // IDs never recycle. A signer or policy can belong to several rules;
@@ -200,7 +200,7 @@
         let hash = sha256(to_xdr(signer))
         return if present(signer_lookup[hash]) { retain_signer(lookup_signer(hash)) } else { new_signer(signer, hash) }
     }
-    fn collect_signer(ids: Vec<u32>, signer: Signer, i: u32) -> Vec<u32> { return push(ids, register_signer(signer)) }
+    fn collect_signer(ids: [u32], signer: Signer, i: u32) -> [u32] { return push(ids, register_signer(signer)) }
     fn delete_signer(id: u32, signer: Signer) {
         delete signer_data[id]
         delete signer_lookup[sha256(to_xdr(signer))]
@@ -228,7 +228,7 @@
     fn register_policy(policy: Address) -> u32 {
         return if present(policy_lookup[policy]) { retain_policy(get_policy_id(policy)) } else { new_policy(policy) }
     }
-    fn collect_policy(ids: Vec<u32>, policy: Address, i: u32) -> Vec<u32> { return push(ids, register_policy(policy)) }
+    fn collect_policy(ids: [u32], policy: Address, i: u32) -> [u32] { return push(ids, register_policy(policy)) }
     fn delete_policy(id: u32, policy: Address) {
         delete policy_data[id]
         delete policy_lookup[policy]
@@ -247,32 +247,32 @@
     }
     view fn check_delegate(account: Address) { check account != self else SelfDelegatedSigner }
     view fn check_key(data: Bytes) { check len(data) <= 256 else KeyDataTooLarge }
-    view fn append_checked(all: Vec<Signer>, signer: Signer, i: u32) -> Vec<Signer> {
+    view fn append_checked(all: [Signer], signer: Signer, i: u32) -> [Signer] {
         check_signer(signer)
         return push(all, signer)
     }
-    view fn validate_ids(signers: Vec<u32>, policies: Vec<u32>) {
+    view fn validate_ids(signers: [u32], policies: [u32]) {
         check len(signers) <= 15 else TooManySigners
         check len(policies) <= 5 else TooManyPolicies
         check len(signers) != 0 || len(policies) != 0 else NoSignersAndPolicies
     }
-    view fn validate_expiry(expiry: Option<u32>) {
+    view fn validate_expiry(expiry: u32?) {
         check !is_some(expiry) || unwrap(expiry) >= ledger_sequence else PastValidUntil
     }
-    struct Installation { params: Map<Address,Val>, rule: ContextRule }
+    struct Installation { params: [Address: Any], rule: ContextRule }
     fn install(s: Installation, policy: Address, i: u32) -> Installation {
-        call Policy(policy).install(lookup(s.params, policy, void_val()), s.rule, self)
+        call Policy(policy).install(lookup(s.params, policy, unit), s.rule, self)
         return s
     }
-    fn create(kind: ContextRuleType, name: String, expiry: Option<u32>, signers: Vec<Signer>, policies: Map<Address,Val>) -> ContextRule {
+    fn create(kind: ContextRuleType, name: String, expiry: u32?, signers: [Signer], policies: [Address: Any]) -> ContextRule {
         check len(bytes(name)) <= 20 else NameTooLong
         let id = read_or(next_rule, 0)
-        let checked = fold(signers, empty_vec::<Signer>(), append_checked)
+        let checked = fold(signers, [] as [Signer], append_checked)
         checks.validate_unique(checked)
         validate_expiry(expiry)
         let addresses = keys(policies)
-        let sids = fold(signers, empty_vec::<u32>(), collect_signer)
-        let pids = fold(addresses, empty_vec::<u32>(), collect_policy)
+        let sids = fold(signers, [] as [u32], collect_signer)
+        let pids = fold(addresses, [] as [u32], collect_policy)
         validate_ids(sids, pids)
         let data = ContextRuleEntry(name: name, context_type: kind, valid_until: expiry, signer_ids: sids, policy_ids: pids)
         write rules[id] = data
@@ -313,11 +313,11 @@
     /// * [`SmartAccountError::PastValidUntil`] - When valid_until is in the
     /// past.
     /// * [`SmartAccountError::MathOverflow`] - When the context rule, si
-    pub fn add_context_rule(context_type: ContextRuleType, name: String, valid_until: Option<u32>, signers: Vec<Signer>, policies: Map<Address,Val>) -> ContextRule {
+    entry add_context_rule(context_type: ContextRuleType, name: String, valid_until: u32?, signers: [Signer], policies: [Address: Any]) -> ContextRule {
         auth self
         return create(context_type, name, valid_until, signers, policies)
     }
-    fn update_meta(id: u32, data: ContextRuleEntry, name: String, expiry: Option<u32>) -> ContextRule {
+    fn update_meta(id: u32, data: ContextRuleEntry, name: String, expiry: u32?) -> ContextRule {
         let updated = ContextRuleEntry(name: name, context_type: data.context_type, valid_until: expiry, signer_ids: data.signer_ids, policy_ids: data.policy_ids)
         write rules[id] = updated
         if is_some(expiry) {
@@ -352,7 +352,7 @@
     /// Defaults to requiring authorization from the smart account itself
     /// (`e.current_contract_address().require_auth()`) and then delegating to
     /// [`storage::update_context_rule_name`].
-    pub fn update_context_rule_name(context_rule_id: u32, name: String) -> ContextRule {
+    entry update_context_rule_name(context_rule_id: u32, name: String) -> ContextRule {
         auth self
         check len(bytes(name)) <= 20 else NameTooLong
         let data = require rules[context_rule_id] else ContextRuleNotFound
@@ -390,7 +390,7 @@
     /// The library does not stop the account from giving an expiry to the last
     /// context rule that can authorize calls to the account itself (a
     ///
-    pub fn update_context_rule_valid_until(context_rule_id: u32, valid_until: Option<u32>) -> ContextRule {
+    entry update_context_rule_valid_until(context_rule_id: u32, valid_until: u32?) -> ContextRule {
         auth self
         validate_expiry(valid_until)
         let data = require rules[context_rule_id] else ContextRuleNotFound
@@ -432,7 +432,7 @@
     /// management function, including [`SmartAccount::add_context_rule`],
     /// needs such a rule, so once none is valid the account is locked
     /// permanentl
-    pub fn remove_context_rule(context_rule_id: u32) {
+    entry remove_context_rule(context_rule_id: u32) {
         auth self
         let rule = expand(context_rule_id, require rules[context_rule_id] else ContextRuleNotFound)
         _ = fold(rule.policies, rule, uninstall)
@@ -441,7 +441,7 @@
         write count = get_context_rules_count() - 1
         emit ContextRuleRemoved(context_rule_id)
     }
-    fn save(id: u32, data: ContextRuleEntry, sids: Vec<u32>, pids: Vec<u32>) -> ContextRuleEntry {
+    fn save(id: u32, data: ContextRuleEntry, sids: [u32], pids: [u32]) -> ContextRuleEntry {
         validate_ids(sids, pids)
         let updated = ContextRuleEntry(name: data.name, context_type: data.context_type, valid_until: data.valid_until, signer_ids: sids, policy_ids: pids)
         write rules[id] = updated
@@ -475,27 +475,27 @@
     /// Defaults to requiring authorization from the smart account itself
     /// (`e.current_contract_address().require_auth()`) and then delegating to
     /// [`storage::add_signer`].
-    pub fn add_signer(context_rule_id: u32, signer: Signer) -> u32 {
+    entry add_signer(context_rule_id: u32, signer: Signer) -> u32 {
         auth self
         check_signer(signer)
         let data = entry(context_rule_id)
-        let current = fold(data.signer_ids, empty_vec::<Signer>(), load_signer)
+        let current = fold(data.signer_ids, [] as [Signer], load_signer)
         checks.validate_unique(push(current, signer))
         let id = register_signer(signer)
         let saved = save(context_rule_id, data, push(data.signer_ids, id), data.policy_ids)
         emit SignerAdded(context_rule_id, id)
         return id
     }
-    struct Batch { id: u32, ids: Vec<u32> }
+    struct Batch { id: u32, ids: [u32] }
     fn add_one(batch: Batch, signer: Signer, i: u32) -> Batch {
         let id = register_signer(signer)
         emit SignerAdded(batch.id, id)
         return Batch(id: batch.id, ids: push(batch.ids, id))
     }
-    pub fn batch_add_signer(context_rule_id: u32, signers: Vec<Signer>) {
+    entry batch_add_signer(context_rule_id: u32, signers: [Signer]) {
         auth self
         let data = entry(context_rule_id)
-        let current = fold(data.signer_ids, empty_vec::<Signer>(), load_signer)
+        let current = fold(data.signer_ids, [] as [Signer], load_signer)
         checks.validate_unique(fold(signers, current, append_checked))
         let added = fold(signers, Batch(id: context_rule_id, ids: data.signer_ids), add_one)
         let saved = save(context_rule_id, data, added.ids, data.policy_ids)
@@ -526,7 +526,7 @@
     /// Defaults to requiring authorization from the smart account itself
     /// (`e.current_contract_address().require_auth()`) and then delegating to
     /// [`storage::remove_signer`].
-    pub fn remove_signer(context_rule_id: u32, signer_id: u32) {
+    entry remove_signer(context_rule_id: u32, signer_id: u32) {
         auth self
         let data = entry(context_rule_id)
         let pos = index_of(data.signer_ids, signer_id)
@@ -565,7 +565,7 @@
     /// Defaults to requiring authorization from the smart account itself
     /// (`e.current_contract_address().require_auth()`) and then delegating to
     /// [`storage::add_policy`].
-    pub fn add_policy(context_rule_id: u32, policy: Address, install_param: Val) -> u32 {
+    entry add_policy(context_rule_id: u32, policy: Address, install_param: Val) -> u32 {
         auth self
         let data = entry(context_rule_id)
         let id = register_policy(policy)
@@ -603,7 +603,7 @@
     /// Defaults to requiring authorization from the smart account itself
     /// (`e.current_contract_address().require_auth()`) and then delegating to
     /// [`storage::remove_policy`].
-    pub fn remove_policy(context_rule_id: u32, policy_id: u32) {
+    entry remove_policy(context_rule_id: u32, policy_id: u32) {
         auth self
         let data = entry(context_rule_id)
         let pos = index_of(data.policy_ids, policy_id)
@@ -616,10 +616,10 @@
     }
     // First resolve every context and its matched signers. Authenticate the
     // submitted signatures once, then enforce each policy on that snapshot.
-    struct MatchSet { supplied: Vec<Signer>, matched: Vec<Signer> }
-    struct Validated { rule: ContextRule, context: Context, matched: Vec<Signer> }
-    struct Plan { ids: Vec<u32>, supplied: Vec<Signer>, allowed: Vec<Signer>, contexts: Vec<Validated> }
-    struct Authentication { preimage: AuthDigestPreimage, signatures: Map<Signer,Bytes>, allowed: Vec<Signer>, contexts: Vec<Context> }
+    struct MatchSet { supplied: [Signer], matched: [Signer] }
+    struct Validated { rule: ContextRule, context: Context, matched: [Signer] }
+    struct Plan { ids: [u32], supplied: [Signer], allowed: [Signer], contexts: [Validated] }
+    struct Authentication { preimage: AuthDigestPreimage, signatures: [Signer: Bytes], allowed: [Signer], contexts: [Context] }
     view fn executable(kind: ContractExecutable) -> ContextRuleType {
         return match kind {
             Wasm(hash) => ContextRuleType.CreateContract(hash),
@@ -636,13 +636,13 @@
     view fn filter(s: MatchSet, signer: Signer, i: u32) -> MatchSet {
         return if contains(s.supplied, signer) { MatchSet(supplied: s.supplied, matched: push(s.matched, signer)) } else { s }
     }
-    view fn allow(all: Vec<Signer>, signer: Signer, i: u32) -> Vec<Signer> { return push(all, signer) }
+    view fn allow(all: [Signer], signer: Signer, i: u32) -> [Signer] { return push(all, signer) }
     fn resolve(p: Plan, context: Context, i: u32) -> Plan {
         let rule = get_context_rule(get(p.ids, i))
         check !is_some(rule.valid_until) || unwrap(rule.valid_until) >= ledger_sequence else UnvalidatedContext
         let required = required_type(context)
         check rule.context_type == ContextRuleType.Default || rule.context_type == required else UnvalidatedContext
-        let matched = fold(rule.signers, MatchSet(supplied: p.supplied, matched: empty_vec::<Signer>()), filter).matched
+        let matched = fold(rule.signers, MatchSet(supplied: p.supplied, matched: [] as [Signer]), filter).matched
         check len(rule.policies) > 0 || len(rule.signers) == len(matched) else UnvalidatedContext
         return Plan(ids: p.ids, supplied: p.supplied, allowed: fold(rule.signers, p.allowed, allow), contexts: push(p.contexts, Validated(rule: rule, context: context, matched: matched)))
     }
@@ -655,7 +655,7 @@
         check !conflict else DelegatedSignerIsContextContract
         return account
     }
-    fn delegated_auth(account: Address, preimage: AuthDigestPreimage, contexts: Vec<Context>) {
+    fn delegated_auth(account: Address, preimage: AuthDigestPreimage, contexts: [Context]) {
         _ = fold(contexts, account, exclude)
         auth account for (preimage)
     }
@@ -697,11 +697,11 @@
     ///
     /// * `Ok(())` if authorization succeeds
     /// * `Err(SmartAccountError)` if authorization fails
-    pub fn __check_auth(signature_payload: Bytes32, signatures: AuthPayload, auth_contexts: Vec<Context>) -> Unit throws SmartAccountError {
+    authorize(signature_payload: Bytes32, signatures: AuthPayload, auth_contexts: [Context]) -> Unit throws SmartAccountError {
         let ids = signatures.context_rule_ids
         check len(ids) == len(auth_contexts) else ContextRuleIdsLengthMismatch
         let signers = keys(signatures.signers)
-        let start = Plan(ids: ids, supplied: signers, allowed: empty_vec::<Signer>(), contexts: empty_vec::<Validated>())
+        let start = Plan(ids: ids, supplied: signers, allowed: [] as [Signer], contexts: [] as [Validated])
         let plan = fold(auth_contexts, start, resolve)
         let preimage = AuthDigestPreimage(account: self, signature_payload: signature_payload, context_rule_ids: ids)
         _ = fold(signers, Authentication(preimage: preimage, signatures: signatures.signers, allowed: plan.allowed, contexts: auth_contexts), authenticate)
@@ -723,11 +723,11 @@
     /// Defaults to requiring authorization from the smart account itself
     /// (`e.current_contract_address().require_auth()`) and then calling
     /// `e.invoke_contract()`.
-    pub fn execute(target: Address, target_fn: Symbol, target_args: Vec<Val>) {
+    entry execute(target: Address, target_fn: Symbol, target_args: [Any]) {
         auth self
         let result = invoke(target, target_fn, target_args)
     }
-    pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
+    entry upgrade(new_wasm_hash: Bytes32, operator: Address) {
         auth self
-        host::upgrade(new_wasm_hash)
+        upgrade new_wasm_hash
     }

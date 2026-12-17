@@ -35,13 +35,19 @@ def origin(case, name):
     raise ValueError(f"unclassified fixture: {name}")
 
 
+@cache
+def test_helpers():
+    signatures = subprocess.check_output([ROOT / "target/debug/soro", "--help", "testing"], text=True)
+    return {row.split("(")[0] for row in signatures.splitlines()}
+
+
 def cases(tree, case, source, wasm):
     specs = json.loads(subprocess.check_output([
         "stellar", "contract", "info", "interface", "--wasm", wasm, "--output", "json", "-q"
     ]))
     published = {r["function_v0"]["name"] for r in specs if "function_v0" in r}
     tests = source.read_text()
-    helpers = set(re.findall(r"^    (?:expose |pub (?:view )?fn )(\w+)", tests, re.M)) - published
+    helpers = set(re.findall(r"^    (?:expose |entry |view |pub (?:view )?fn )(\w+)", tests, re.M)) - published
     for name, profile, body in re.findall(
         r'^test "([^"]+)"(?: with (\w+))? \{\n(.*?)^\}', tests, re.M | re.S
     ):
@@ -73,7 +79,8 @@ def cases(tree, case, source, wasm):
             else:
                 raise ValueError(f"unknown bare setup: {name}")
         direct = set(re.findall(r"(?<![:\w])(\w+)\(", body))
-        indirect = set(re.findall(r"env::invoke_at\([^,\n]+,\s*'(\w+)'", body))
+        direct -= test_helpers() - published - helpers
+        indirect = set(re.findall(r"\binvoke_at\([^,\n]+,\s*'(\w+)'", body))
         calls = direct | (indirect & (published | helpers))
         extra = calls - published
         if extra - helpers or (extra and not profile):
@@ -82,17 +89,17 @@ def cases(tree, case, source, wasm):
             disposition = "production"
         elif extra:
             disposition = "helper"
-        elif "env::auth_entries(" in body:
+        elif "auth_entries(" in body:
             disposition = "signed callback"
         elif "__check_auth" in calls:
             disposition = "direct auth hook"
         else:
             disposition = "different setup"
-        mocks = re.findall(r"env::mock\([^,\n]+,\s*'(\w+)'", body)
+        mocks = re.findall(r"\bmock\([^,\n]+,\s*'(\w+)'", body)
         callback = "__check_auth" if disposition == "signed callback" else ""
         yield (name, path, setup, profile or "-", disposition,
                ",".join(sorted(calls & published)), ",".join(sorted(extra)),
-               body.count("env::store("), ",".join(sorted(indirect)), callback,
+               len(re.findall(r"\bstore\(",body)), ",".join(sorted(indirect)), callback,
                ",".join(mocks))
 
 

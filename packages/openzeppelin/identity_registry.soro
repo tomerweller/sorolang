@@ -43,26 +43,26 @@
         Incorporation(u32), OperatingJurisdiction(u32), TaxJurisdiction(u32), SourceOfFunds(u32), Custom(Symbol, u32)
     }
     union CountryRelation { Individual(IndividualCountryRelation), Organization(OrganizationCountryRelation) }
-    struct CountryData { country: CountryRelation, metadata: Option<Map<Symbol,String>> }
-    struct IdentityProfile { identity_type: IdentityType, countries: Vec<Val> }
-    struct Batch { identities: Vec<Address>, profiles: Vec<Vec<Val>> }
+    struct CountryData { country: CountryRelation, metadata: [Symbol: String]? }
+    struct IdentityProfile { identity_type: IdentityType, countries: [Any] }
+    struct Batch { identities: [Address], profiles: [[Any]] }
     persistent owners[Address]: Address key 'Identity'
     persistent records[Address]: IdentityProfile key 'IdentityProfile'
     persistent targets[Address]: Address key 'RecoveredTo'
     persistent sources[Address]: Address key 'RecoveredFrom'
-    pub fn bind_token(token: Address, operator: Address) {
+    entry bind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.bind_token(token)
     }
-    pub fn bind_tokens(tokens: Vec<Address>, operator: Address) {
+    entry bind_tokens(tokens: [Address], operator: Address) {
         authorize(operator)
         binder.bind_tokens(tokens)
     }
-    pub fn unbind_token(token: Address, operator: Address) {
+    entry unbind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.unbind_token(token)
     }
-    pub fn stored_identity(account: Address) -> Address {
+    entry stored_identity(account: Address) -> Address {
         let id = require owners[account] else IdentityNotFound
         extend owners[account](threshold: 501120, to: 518400)
         return id
@@ -72,7 +72,7 @@
         extend records[account](threshold: 501120, to: 518400)
         return record
     }
-    pub fn get_recovered_to(old: Address) -> Option<Address> {
+    entry get_recovered_to(old: Address) -> Address? {
         if present(targets[old]) { extend targets[old](threshold: 501120, to: 518400) }
         return optional(targets[old])
     }
@@ -82,8 +82,8 @@
     ///
     /// * `e` - The Soroban environment.
     /// * `account` - The account address to query.
-    pub fn get_country_data_entries(account: Address) -> Vec<Val> {
-        return if present(records[account]) { profile_for(account).countries } else { empty_vec::<Val>() }
+    entry get_country_data_entries(account: Address) -> [Any] {
+        return if present(records[account]) { profile_for(account).countries } else { [] as [Any] }
     }
     /// Retrieves a specific country data entry by its index.
     ///
@@ -92,16 +92,16 @@
     /// * `e` - The Soroban environment.
     /// * `account` - The account address to query.
     /// * `index` - The index of the country data to retrieve.
-    pub fn get_country_data(account: Address, index: u32) -> Val {
+    entry get_country_data(account: Address, index: u32) -> Val {
         let entries = profile_for(account).countries
         check index < len(entries) else CountryDataNotFound
         return get(entries, index)
     }
-    view fn validate_entry(metadata: Map<Symbol,String>, key: Symbol, i: u32) -> Map<Symbol,String> {
+    view fn validate_entry(metadata: [Symbol: String], key: Symbol, i: u32) -> [Symbol: String] {
         check len(bytes(lookup(metadata, key, ""))) <= 100 else MetadataStringTooLong
         return metadata
     }
-    view fn validate_map(metadata: Map<Symbol,String>) -> bool {
+    view fn validate_map(metadata: [Symbol: String]) -> bool {
         let names = keys(metadata)
         check len(names) <= 10 else MetadataTooManyEntries
         _ = fold(names, metadata, validate_entry)
@@ -120,7 +120,7 @@
         }
     }
     view fn validate(ok: bool, raw: Val, i: u32) -> bool {
-        let data = decode::<CountryData>(raw)
+        let data = raw as CountryData
         _ = match data.country { Individual(p) => individual(p), Organization(o) => organization(o) }
         let metadata = data.metadata
         return !is_some(metadata) || validate_map(unwrap(metadata))
@@ -133,7 +133,7 @@
         emit CountryDataRemoved(account, raw)
         return account
     }
-    fn insert(account: Address, identity: Address, entries: Vec<Val>) {
+    fn insert(account: Address, identity: Address, entries: [Any]) {
         check !is_some(get_recovered_to(account)) else AccountRecovered
         check len(entries) > 0 else EmptyCountryList
         check len(entries) <= 15 else MaxCountryEntriesReached
@@ -144,7 +144,7 @@
         write records[account] = IdentityProfile(identity_type: IdentityType.Individual, countries: entries)
         _ = fold(entries, account, added)
     }
-    pub fn add_identity(account: Address, identity: Address, initial_profiles: Vec<Val>, operator: Address) {
+    entry add_identity(account: Address, identity: Address, initial_profiles: [Any], operator: Address) {
         authorize(operator)
         insert(account, identity, initial_profiles)
     }
@@ -152,7 +152,7 @@
         insert(account, get(batch.identities, i), get(batch.profiles, i))
         return batch
     }
-    pub fn batch_add_identity(accounts: Vec<Address>, identities: Vec<Address>, initial_profiles: Vec<Vec<Val>>, operator: Address) {
+    entry batch_add_identity(accounts: [Address], identities: [Address], initial_profiles: [[Any]], operator: Address) {
         authorize(operator)
         check len(accounts) == len(identities) && len(accounts) == len(initial_profiles) else BatchSizeMismatch
         _ = fold(accounts, Batch(identities: identities, profiles: initial_profiles), insert_one)
@@ -166,7 +166,7 @@
         _ = fold(linked_tokens(), old, check_balance)
         delete sources[account]
     }
-    pub fn remove_identity(account: Address, operator: Address) {
+    entry remove_identity(account: Address, operator: Address) {
         authorize(operator)
         let id = require owners[account] else IdentityNotFound
         _ = fold(linked_tokens(), account, check_balance)
@@ -179,7 +179,7 @@
     }
     // A second recovery must wait until every bound token has moved the
     // balance out of the previous wallet.
-    pub fn recover_identity(old_account: Address, new_account: Address, operator: Address) {
+    entry recover_identity(old_account: Address, new_account: Address, operator: Address) {
         authorize(operator)
         check !is_some(get_recovered_to(new_account)) else AccountRecovered
         let id = stored_identity(old_account)
@@ -193,8 +193,8 @@
         write sources[new_account] = old_account
         emit IdentityRecovered(old_account, new_account)
     }
-    view fn append(entries: Vec<Val>, raw: Val, i: u32) -> Vec<Val> { return push(entries, raw) }
-    pub fn add_country_data_entries(account: Address, profiles: Vec<Val>, operator: Address) {
+    view fn append(entries: [Any], raw: Any, i: u32) -> [Any] { return push(entries, raw) }
+    entry add_country_data_entries(account: Address, profiles: [Any], operator: Address) {
         authorize(operator)
         check len(profiles) > 0 else EmptyCountryList
         _ = fold(profiles, true, validate)
@@ -203,7 +203,7 @@
         write records[account] = IdentityProfile(identity_type: old.identity_type, countries: fold(profiles, old.countries, append))
         _ = fold(profiles, account, added)
     }
-    pub fn modify_country_data(account: Address, index: u32, profile: Val, operator: Address) {
+    entry modify_country_data(account: Address, index: u32, profile: Val, operator: Address) {
         authorize(operator)
         let checked = validate(true, profile, index)
         let old = profile_for(account)
@@ -211,7 +211,7 @@
         write records[account] = IdentityProfile(identity_type: old.identity_type, countries: vec_set(old.countries, index, profile))
         emit CountryDataModified(account, profile)
     }
-    pub fn delete_country_data(account: Address, index: u32, operator: Address) {
+    entry delete_country_data(account: Address, index: u32, operator: Address) {
         authorize(operator)
         let old = profile_for(account)
         check len(old.countries) != 1 else EmptyCountryList

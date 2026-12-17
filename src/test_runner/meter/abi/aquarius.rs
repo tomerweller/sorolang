@@ -59,13 +59,16 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
         let case = fields.next().unwrap();
         let file = Path::new("examples").join(fields.next().unwrap());
         let source = std::fs::read_to_string(&file).unwrap();
-        let compile = |src| {
-            let (schema, _) = syntax::parse_suite(src, root).unwrap();
+        let compile = |remove_marker| {
+            let (mut schema, _) = syntax::parse_suite(&source, root).unwrap();
+            if remove_marker {
+                schema.sdk_linker = false;
+            }
             compile_contract(schema, 22).unwrap()
         };
-        let program = compile(&source);
+        let program = compile(false);
         let marked = Interface::read(&program.wasm).unwrap();
-        let plain = compile(&source.replacen(" sdk_linker", "", 1));
+        let plain = compile(true);
         let unmarked = Interface::read(&plain.wasm).unwrap();
         assert!(marked.marker() && !unmarked.marker(), "{case}");
         assert_eq!(marked.spec, unmarked.spec);

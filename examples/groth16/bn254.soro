@@ -1,18 +1,18 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/groth16_verifier/contracts/bn254_verifier
 contract Groth16Verifier {
     errors Groth16Error { MalformedVerifyingKey = 0 }
-    struct VerificationKey { alpha: Bytes64, beta: Bytes128, gamma: Bytes128, delta: Bytes128, ic: Vec<Bytes64> }
+    struct VerificationKey { alpha: Bytes64, beta: Bytes128, gamma: Bytes128, delta: Bytes128, ic: [Bytes64] }
     struct Proof { a: Bytes64, b: Bytes128, c: Bytes64 }
-    struct Acc { points: Vec<Bytes64>, sum: Bytes64 }
+    struct Acc { points: [Bytes64], sum: Bytes64 }
     view fn term(acc: Acc, signal: u256, i: u32) -> Acc {
         let point = get(acc.points, i + 1)
         return Acc(points: acc.points, sum: g1_add(acc.sum, g1_mul(point, signal)))
     }
-    pub view fn verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: Vec<u256>) -> bool throws Groth16Error {
+    view verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: [u256]) -> bool throws Groth16Error {
         let vk = verification_key
         check len(public_inputs) + 1 == len(vk.ic) else MalformedVerifyingKey
         let x = fold(public_inputs, Acc(points: vk.ic, sum: get(vk.ic, 0)), term)
-        let lhs = vec(g1_neg(proof.a), vk.alpha, x.sum, proof.c)
-        return bn_pairing(lhs, vec(proof.b, vk.beta, vk.gamma, vk.delta))
+        let lhs = [g1_neg(proof.a), vk.alpha, x.sum, proof.c]
+        return bn_pairing(lhs, [proof.b, vk.beta, vk.gamma, vk.delta])
     }
 }

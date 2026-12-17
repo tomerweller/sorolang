@@ -2,6 +2,12 @@ use super::*;
 use soroban_sdk::{String as Text, contracttype};
 use std::collections::BTreeMap;
 
+fn compile_blend(name: &str) -> Vec<u8> {
+    let dir = std::path::Path::new("examples/blend");
+    let source = std::fs::read_to_string(dir.join(format!("{name}.soro"))).unwrap();
+    soro::Source::new(&source, dir).compile(30).unwrap()
+}
+
 // Matching UDT names in signatures are not sufficient: clients must also
 // be able to resolve their definitions, including nested payload types.
 fn check_callable_types(
@@ -298,7 +304,7 @@ fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
 fn factory_parity() {
     let pool = std::fs::read("target/reference/blend_pool.wasm").unwrap();
     let rust = std::fs::read("target/reference/blend_factory.wasm").unwrap();
-    let soro = soro::compile(include_str!("../../examples/blend/factory.soro")).unwrap();
+    let soro = compile_blend("factory");
     check_pair(&rust, &soro);
     let a = factory(&rust, &pool);
     let b = factory(&soro, &pool);
@@ -971,7 +977,7 @@ fn backstop(wasm: &[u8]) -> Vec<Step> {
 #[ignore = "requires python3 conformance/blend.py"]
 fn pool_setup() {
     let rust = std::fs::read("target/reference/blend_pool.wasm").unwrap();
-    let soro = soro::compile(include_str!("../../examples/blend/pool.soro")).unwrap();
+    let soro = compile_blend("pool");
     check_pair(&rust, &soro);
     compare("pool", 107, pool(&rust), pool(&soro));
 }
@@ -979,7 +985,7 @@ fn pool_setup() {
 #[ignore = "requires python3 conformance/blend.py"]
 fn backstop_lifecycle() {
     let rust = std::fs::read("target/reference/blend_backstop.wasm").unwrap();
-    let soro = soro::compile(include_str!("../../examples/blend/backstop.soro")).unwrap();
+    let soro = compile_blend("backstop");
     check_pair(&rust, &soro);
     compare("backstop", 20, backstop(&rust), backstop(&soro));
     compare("rewards", 22, rewards(&rust), rewards(&soro));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-contract FeesCollector sdk_linker {
+contract FeesCollector {
     use "aquarius/upgrade"
-    pub fn init_admin(account: Address) {
+    entry init_admin(account: Address) {
         bump()
         check !present(owner) else AdminAlreadySet
         write owner = account

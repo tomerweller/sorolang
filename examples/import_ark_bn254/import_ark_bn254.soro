@@ -22,9 +22,9 @@ contract Bn254Contract {
         check is_infinity || encoded != infinity else trap
         return if is_infinity { infinity } else { encoded }
     }
-    pub view fn mock_verify(proof: MockProof) -> bool {
-        let g1 = fixed::<Bytes64>(point(bytes(proof.g1), 32))
-        let g2 = fixed::<Bytes128>(point(bytes(proof.g2), 64))
-        return bn_pairing(vec(g1), vec(g2))
+    view mock_verify(proof: MockProof) -> bool {
+        let g1 = point(bytes(proof.g1), 32) as Bytes64
+        let g2 = point(bytes(proof.g2), 64) as Bytes128
+        return bn_pairing([g1], [g2])
     }
 }

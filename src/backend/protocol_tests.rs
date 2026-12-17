@@ -296,13 +296,13 @@ fn dynamic_metadata_preserves_octets_and_live_records() {
 #[test]
 fn legacy_deploy_requires_provably_empty_arguments() {
     let src = "contract Factory {
-        pub fn deploy(hash: Bytes32, salt: Bytes32) -> Address {
-            return host::deploy(hash, salt, empty_vec::<Val>())
+        entry deploy(hash: Bytes32, salt: Bytes32) -> Address {
+            return host::deploy(hash, salt, [] as [Any])
         }
     }";
     for args in ["tuple(1)", "params"] {
         let dynamic = src
-            .replace("empty_vec::<Val>()", args)
+            .replace("[] as [Any]", args)
             .replace("salt: Bytes32", "salt: Bytes32, params: Vec<Val>");
         assert!(
             compile(&dynamic, 20)

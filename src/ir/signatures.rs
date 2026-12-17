@@ -16,6 +16,9 @@ macro_rules! operations {
     };
 }
 operations! {
+    HasKey => "has-key:",
+    OrElse => "or-else:",
+    LookupOr => "lookup-or:",
     Address => "@address",
     AsU128 => "@as_u128",
     AsI128 => "@as_i128",

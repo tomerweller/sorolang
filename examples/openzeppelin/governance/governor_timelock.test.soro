@@ -1,16 +1,16 @@
 test "local::queued cancellation reports the timelock failure first" {
-    env::mock_auth()
-    let proposer = env::address(1)
-    let lock = env::address(2)
-    assert env::init(env::address(3), lock, 1, 10, 0u128, 1u128) == unit
-    let targets = env::vec(env::address(4))
-    let functions = env::vec('run')
-    let args = env::vec(env::vec())
-    let hash = env::hex("0000000000000000000000000000000000000000000000000000000000000000")
+    mock auth
+    let proposer = address(1)
+    let lock = address(2)
+    assert init(address(3), lock, 1, 10, 0u128, 1u128) == unit
+    let targets = [address(4)]
+    let functions = ['run']
+    let args = [[]]
+    let hash = hex("0000000000000000000000000000000000000000000000000000000000000000")
     let id = get_proposal_id(targets, functions, args, hash)
-    env::store('Persistent', env::vec('Proposal', id), ProposalCore(proposer: proposer, vote_snapshot: 1, vote_end: 11, state: ProposalState.Canceled))
-    assert env::fails(cancel(targets, functions, args, hash, proposer)) == env::error(ProposalNotCancellable)
-    env::store('Persistent', env::vec('OperationID', id), hash)
-    env::mock(lock, 'cancel', env::vec(hash, self), env::error(4002))
-    assert env::fails(cancel(targets, functions, args, hash, proposer)) == env::error(4002)
+    store('Persistent', ['Proposal', id], ProposalCore(proposer: proposer, vote_snapshot: 1, vote_end: 11, state: ProposalState.Canceled))
+    assert cancel(targets, functions, args, hash, proposer) fails ProposalNotCancellable
+    store('Persistent', ['OperationID', id], hash)
+    mock(lock, 'cancel', [hash, self], error(4002))
+    assert cancel(targets, functions, args, hash, proposer) fails 4002
 }

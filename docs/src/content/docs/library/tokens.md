@@ -15,7 +15,7 @@ contract Portfolio {
     use "stellar/token"
     use "stellar/sac_admin"
 
-    pub fn authorized_balance(
+    entry authorized_balance(
         sac: Address,
         owner: Address
     ) -> i128 {
@@ -97,7 +97,7 @@ The parent must supply a unique ID to `mint_with_id`. The NFT and consecutive-mi
 
 ## OzGovernor
 
-`"openzeppelin/governor"()` tracks proposals, ballots and quorum against a voting token. Pass the voting delay and duration in ledgers. Supply a controller for queued execution or `none::<Address>()` for direct execution. `export Governor` omits the constructor, `timelock`, `proposals_need_queuing`, `queue`, `execute` and `cancel`. Export the operations you need separately, as in the [governance contract](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/governance/governor.soro).
+`"openzeppelin/governor"()` tracks proposals, ballots and quorum against a voting token. Pass the voting delay and duration in ledgers. Supply a controller for queued execution or `none as Address?` for direct execution. `export Governor` omits the constructor, `timelock`, `proposals_need_queuing`, `queue`, `execute` and `cancel`. Export the operations you need separately, as in the [governance contract](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/governance/governor.soro).
 
 ```soro example=openzeppelin/governance/governor.soro
 ```

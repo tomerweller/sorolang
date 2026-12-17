@@ -29,7 +29,7 @@ contract OzAccess {
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    pub view fn get_admin() -> Option<Address> { return optional(chief) }
+    view get_admin() -> Address? { return optional(chief) }
     /// Returns the total number of accounts that have the specified role.
     /// If the role does not exist, returns 0.
     ///
@@ -37,7 +37,7 @@ contract OzAccess {
     ///
     /// * `e` - Access to Soroban environment.
     /// * `role` - The role to get the count for.
-    pub fn get_role_member_count(role: Symbol) -> u32 {
+    entry get_role_member_count(role: Symbol) -> u32 {
         if present(sizes[role]) { extend sizes[role](threshold: 1537920, to: 1555200) }
         return read_or(sizes[role], 0)
     }
@@ -59,7 +59,7 @@ contract OzAccess {
     ///
     /// * [`AccessControlError::IndexOutOfBounds`] - If the index is out of
     /// bounds for the role's member list.
-    pub fn get_role_member(role: Symbol, index: u32) -> Address {
+    entry get_role_member(role: Symbol, index: u32) -> Address {
         let key = RoleAccountKey(role: role, index: index)
         let account = require members[key] else IndexOutOfBounds
         extend members[key](threshold: 1537920, to: 1555200)
@@ -72,7 +72,7 @@ contract OzAccess {
     ///
     /// * `e` - Access to Soroban environment.
     /// * `role` - The role to query the admin role for.
-    pub fn get_role_admin(role: Symbol) -> Option<Symbol> {
+    entry get_role_admin(role: Symbol) -> Symbol? {
         if present(managers[role]) { extend managers[role](threshold: 1537920, to: 1555200) }
         return optional(managers[role])
     }
@@ -103,7 +103,7 @@ contract OzAccess {
     ///
     /// * topics - `["role_granted", role: Symbol, account: Address]`
     /// * data - `[caller: Address]`
-    pub fn grant_role(account: Address, role: Symbol, caller: Address) {
+    entry grant_role(account: Address, role: Symbol, caller: Address) {
         authorize(caller, role)
         grant(account, role, caller)
     }
@@ -156,7 +156,7 @@ contract OzAccess {
     ///
     /// * topics - `["role_revoked", role: Symbol, account: Address]`
     /// * data - `[caller: Address]`
-    pub fn revoke_role(account: Address, role: Symbol, caller: Address) {
+    entry revoke_role(account: Address, role: Symbol, caller: Address) {
         authorize(caller, role)
         revoke(account, role, caller)
     }
@@ -180,7 +180,7 @@ contract OzAccess {
     ///
     /// * topics - `["role_revoked", role: Symbol, account: Address]`
     /// * data - `[caller: Address]`
-    pub fn renounce_role(role: Symbol, caller: Address) {
+    entry renounce_role(role: Symbol, caller: Address) {
         auth caller
         revoke(caller, role, caller)
     }
@@ -209,7 +209,7 @@ contract OzAccess {
     /// # Notes
     ///
     /// * Authorization for the current admin is required.
-    pub fn set_role_admin(role: Symbol, admin_role: Symbol) {
+    entry set_role_admin(role: Symbol, admin_role: Symbol) {
         let current = only_admin()
         let old = read_or(managers[role], '')
         write managers[role] = admin_role
@@ -251,7 +251,7 @@ contract OzAccess {
     /// If the specified pending account is not the same as the provided `new`
     /// address.
     ///
-    pub fn transfer_admin_role(new_admin: Address, live_until_ledger: u32) {
+    entry transfer_admin_role(new_admin: Address, live_until_ledger: u32) {
         let old = only_admin()
         _ = if live_until_ledger == 0 { cancel(new_admin) } else { nominate(new_admin, live_until_ledger) }
         emit AdminTransferInitiated(old, new_admin, live_until_ledger)
@@ -272,7 +272,7 @@ contract OzAccess {
     /// * [`crate::role_transfer::RoleTransferError::NoPendingTransfer`] - If
     /// there is no pending transfer to accept.
     /// * [`AccessControlError::AdminNotSet`] - If admin account is not set.
-    pub fn accept_admin_transfer() {
+    entry accept_admin_transfer() {
         let old = require chief else AdminNotSet
         let p = require pending else NoPendingTransfer
         check ledger_sequence <= p.live_until_ledger else TransferExpired
@@ -302,7 +302,7 @@ contract OzAccess {
     /// # Notes
     ///
     /// * Authorization for the current admin is required.
-    pub fn renounce_admin() {
+    entry renounce_admin() {
         let old = only_admin()
         check !present(pending) || ledger_sequence > (require pending else trap).live_until_ledger else TransferInProgress
         delete pending

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Upstream: https://github.com/blend-capital/blend-contracts-v2/tree/c19abee5b9be4f49e0cda9057e87d343e5dcc095/pool-factory
 // Port of blend-capital/blend-contracts-v2 v2.0.0, pool-factory/src.
-contract PoolFactory sdk_linker {
+contract PoolFactory {
     pub union PoolFactoryDataKey {
         Contracts(Address)
     }
@@ -30,11 +30,11 @@ contract PoolFactory sdk_linker {
         extend deployed[pool](threshold: 1728000, to: 2073600)
         return value
     }
-    pub fn is_pool(pool_address: Address) -> bool {
+    entry is_pool(pool_address: Address) -> bool {
         renew()
         return if present(deployed[pool_address]) { registered(pool_address) } else { false }
     }
-    pub fn deploy(admin: Address, name: String, salt: Bytes32, oracle: Address,
+    entry deploy(admin: Address, name: String, salt: Bytes32, oracle: Address,
                   backstop_take_rate: u32, max_positions: u32, min_collateral: i128) -> Address {
         auth admin
         renew()
@@ -43,7 +43,7 @@ contract PoolFactory sdk_linker {
         check max_positions >= 2 && max_positions <= 60 else InvalidPoolInitArgs
         check min_collateral >= 0i128 else InvalidPoolInitArgs
         let key = keccak256(concat(bytes(salt), bytes(strkey(admin))))
-        let pool = host::deploy(meta.pool_hash, key, tuple(admin, name, oracle, backstop_take_rate,
+        let pool = deploy(meta.pool_hash, key, (admin, name, oracle, backstop_take_rate,
             max_positions, min_collateral, meta.backstop, meta.blnd_id))
         write deployed[pool] = true
         extend deployed[pool](threshold: 1728000, to: 2073600)

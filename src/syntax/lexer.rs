@@ -80,12 +80,12 @@ pub(super) fn scan<'a>(
                 return Err((start, "unterminated literal".into()));
             }
             i += 1;
-        } else if ["->", "==", "!=", ">=", "<=", "=>", "&&", "||"]
+        } else if ["->", "==", "!=", ">=", "<=", "=>", "&&", "||", "++", "??"]
             .iter()
             .any(|s| src[start..].starts_with(s))
         {
             i += 1;
-        } else if !b"{}()[]:;,.=+-*/%<>!".contains(&b) {
+        } else if !b"{}()[]:;,.=+-*/%<>!?".contains(&b) {
             return Err((start, "unexpected character".into()));
         }
         tokens.push((&src[start..i], start));

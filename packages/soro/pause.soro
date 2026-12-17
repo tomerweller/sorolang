@@ -4,7 +4,7 @@ contract Pause {
     errors { BadTransition = 41, MissingAdmin = 40 }
 
     init(owner: Address) { write admin = owner }
-    pub view fn paused() -> bool { return read_or(stopped, false) }
+    view paused() -> bool { return read_or(stopped, false) }
 
     fn change(next: bool) {
         let owner = require admin else MissingAdmin
@@ -12,6 +12,6 @@ contract Pause {
         check paused() != next else BadTransition
         write stopped = next
     }
-    pub fn pause() { change(true) }
-    pub fn unpause() { change(false) }
+    entry pause() { change(true) }
+    entry unpause() { change(false) }
 }

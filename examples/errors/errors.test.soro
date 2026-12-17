@@ -1,22 +1,22 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/errors
 test "errors::test::test" {
-    env::mock_auth()
-    assert env::init() == unit
+    mock auth
+    assert init() == unit
     assert increment() == 1
     assert increment() == 2
     assert increment() == 3
     assert increment() == 4
     assert increment() == 5
-    assert env::fails(increment()) == env::error(1)
+    assert increment() fails 1
 }
 
 test "errors::test::test_panic" {
-    env::mock_auth()
-    assert env::init() == unit
+    mock auth
+    assert init() == unit
     assert increment() == 1
     assert increment() == 2
     assert increment() == 3
     assert increment() == 4
     assert increment() == 5
-    assert env::fails(increment()) == env::error(1)
+    assert increment() fails 1
 }

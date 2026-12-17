@@ -1,11 +1,11 @@
 test "factory roles, fees and missing pairs" {
-    env::mock_auth()
-    let a = env::address(1)
-    let b = env::address(2)
-    let hash = env::wasm_hash("pair.soro")
-    assert env::fails(fee_to()) == env::error(201)
+    mock auth
+    let a = address(1)
+    let b = address(2)
+    let hash = wasm_hash("pair.soro")
+    assert fee_to() fails 201
     assert initialize(a,hash) == unit
-    assert env::fails(initialize(a,hash)) == env::error(204)
+    assert initialize(a,hash) fails 204
     assert !fees_enabled()
     assert fee_to() == a
     assert set_fee_to(b) == unit
@@ -16,47 +16,47 @@ test "factory roles, fees and missing pairs" {
     assert fees_enabled()
     assert all_pairs_length() == 0
     assert !pair_exists(a,b)
-    assert env::fails(create_pair(a,a)) == env::error(202)
-    assert env::fails(get_pair(b,a)) == env::error(205)
-    assert env::fails(all_pairs(0)) == env::error(206)
+    assert create_pair(a,a) fails 202
+    assert get_pair(b,a) fails 205
+    assert all_pairs(0) fails 206
 }
 test "create pair in reverse order" {
-    let a = env::address(1)
-    let b = env::address(2)
-    env::mock(a,'symbol',env::vec(),"AAA")
-    env::mock(b,'symbol',env::vec(),"BBB")
-    assert initialize(a,env::wasm_hash("pair.soro")) == unit
+    let a = address(1)
+    let b = address(2)
+    mock(a,'symbol',[],"AAA")
+    mock(b,'symbol',[],"BBB")
+    assert initialize(a,wasm_hash("pair.soro")) == unit
     let p = create_pair(b,a)
     assert all_pairs_length() == 1
     assert all_pairs(0) == p
     assert get_pair(a,b) == p
     assert get_pair(b,a) == p
     assert pair_exists(a,b)
-    assert env::fails(create_pair(a,b)) == env::error(203)
+    assert create_pair(a,b) fails 203
 }
 test "not_yet_initialized" {
-    let a = env::address(1)
-    let b = env::address(2)
-    assert env::fails(fee_to()) == env::error(201)
-    assert env::fails(fee_to_setter()) == env::error(201)
-    assert env::fails(fees_enabled()) == env::error(201)
-    assert env::fails(all_pairs_length()) == env::error(201)
-    assert env::fails(get_pair(a,b)) == env::error(201)
-    assert env::fails(all_pairs(0)) == env::error(201)
-    assert env::fails(set_fee_to(a)) == env::error(201)
-    assert env::fails(set_fee_to_setter(a)) == env::error(201)
-    assert env::fails(set_fees_enabled(true)) == env::error(201)
-    assert env::fails(create_pair(a,b)) == env::error(201)
+    let a = address(1)
+    let b = address(2)
+    assert fee_to() fails 201
+    assert fee_to_setter() fails 201
+    assert fees_enabled() fails 201
+    assert all_pairs_length() fails 201
+    assert get_pair(a,b) fails 201
+    assert all_pairs(0) fails 201
+    assert set_fee_to(a) fails 201
+    assert set_fee_to_setter(a) fails 201
+    assert set_fees_enabled(true) fails 201
+    assert create_pair(a,b) fails 201
 }
 test "non_authorized_invocation" {
-    let a = env::address(1)
-    let b = env::address(2)
-    assert initialize(a,env::wasm_hash("pair.soro")) == unit
-    env::no_auth()
-    let denied = env::xdr("000000020000000900000006")
-    assert env::fails(set_fee_to_setter(b)) == denied
-    assert env::fails(set_fee_to(b)) == denied
-    assert env::fails(set_fees_enabled(true)) == denied
+    let a = address(1)
+    let b = address(2)
+    assert initialize(a,wasm_hash("pair.soro")) == unit
+    deny auth
+    let denied = xdr("000000020000000900000006")
+    assert fails(set_fee_to_setter(b)) == denied
+    assert fails(set_fee_to(b)) == denied
+    assert fails(set_fees_enabled(true)) == denied
     assert fee_to() == a
     assert fee_to_setter() == a
     assert !fees_enabled()

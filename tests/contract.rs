@@ -257,7 +257,7 @@ fn throws_exports_sdk_results_but_returns_raw_values_and_host_errors() {
         struct Row { value: u32 }
         struct Private { unused: bool }
         fn guard(n: u32) { check n < 10 else TooHigh }
-        pub fn accept(n: u32) throws LimitError { guard(n) }
+        pub fn accept(n: u32) throws LimitError abi tuple { guard(n) }
         pub fn read(n: u32) -> u32 throws LimitError { guard(n); return n }
         pub fn rows() -> Vec<Row> throws LimitError { return vec(Row(value: 1)) }
         pub fn plain() {}
@@ -314,7 +314,11 @@ fn throws_exports_sdk_results_but_returns_raw_values_and_host_errors() {
     }
     for bytes in [
         wasm,
-        soro::compile(&src.replace(" throws LimitError", "")).unwrap(),
+        soro::compile(
+            &src.replace(" throws LimitError", "")
+                .replace(" abi tuple", ""),
+        )
+        .unwrap(),
     ] {
         let host = Host::test_host_with_recording_footprint();
         let address = host.register_test_contract_wasm(&bytes);
@@ -849,9 +853,9 @@ fn only_map_events_omit_absent_fields() {
         event Sparse('map') { previous: Option<u32>, next: u32 }
         event Ordered('vec') vec { previous: Option<u32>, next: u32 }
         pub fn publish() {
-            emit Sparse(none::<u32>(), 1)
+            emit Sparse(none, 1)
             emit Sparse(some(1), 2)
-            emit Ordered(none::<u32>(), 1)
+            emit Ordered(none, 1)
         }
     }
     test "wire formats" {
@@ -957,9 +961,12 @@ fn client_can_read_the_exported_signature() {
 #[test]
 fn sdk_linker_is_a_local_no_result_anchor_outside_the_spec() {
     use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
-    let source = "contract C sdk_linker { pub fn answer() -> u32 { return 42 } }";
-    let wasm = soro::compile(source).unwrap();
-    let plain = soro::compile(&source.replace("sdk_linker", "")).unwrap();
+    let dir = std::env::temp_dir().join(format!("soro-marker-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("soro.build.json"), r#"{"linker_marker":["C"]}"#).unwrap();
+    let source = "contract C { entry answer() -> u32 { return 42 } }";
+    let wasm = soro::Source::new(source, &dir).compile(30).unwrap();
+    let plain = soro::compile(source).unwrap();
     let mut types = vec![];
     let mut functions = vec![];
     let mut bodies = vec![];
@@ -1011,8 +1018,14 @@ fn sdk_linker_is_a_local_no_result_anchor_outside_the_spec() {
             .is_code(ScErrorCode::MissingValue)
     );
     let real = source.replace("answer", "_");
-    assert!(soro::compile(&real).unwrap_err().contains("conflicts"));
-    let callable = soro::compile(&real.replace("sdk_linker", "")).unwrap();
+    assert!(
+        soro::Source::new(&real, &dir)
+            .compile(30)
+            .unwrap_err()
+            .contains("conflicts")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+    let callable = soro::compile(&real).unwrap();
     assert_eq!(
         u32::try_from_val(&host, &call(&callable).unwrap()).unwrap(),
         42

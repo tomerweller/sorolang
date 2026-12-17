@@ -5,19 +5,19 @@ contract Records {
     errors { Empty = 2, Missing = 1 }
     temporary entries[u32]: Entry
 
-    pub fn save(id: u32, amount: u32) {
+    entry save(id: u32, amount: u32) {
         check amount > 0 else Empty
         write entries[id] = Entry(amount: amount, status: Status.Open)
         extend entries[id](threshold: 50, to: 100)
         emit(topics: ['entry', id], data: amount)
     }
 
-    pub view fn amount(id: u32) -> u32 {
+    view amount(id: u32) -> u32 {
         let entry = require entries[id] else Missing
         return match entry.status { Open => entry.amount, Closed => 0 }
     }
 
-    pub fn remove(id: u32) {
+    entry remove(id: u32) {
         delete entries[id]
     }
 }

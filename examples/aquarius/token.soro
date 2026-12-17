@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-contract Token sdk_linker {
+contract Token {
     use "aquarius/ownership"
     use "soroswap/token"
     errors TokenError {
@@ -16,14 +16,14 @@ contract Token sdk_linker {
     fn funded(available: i128, amount: i128) { check available >= amount else InsufficientBalance }
     fn keep(id: Address) { extend balances[id](threshold: 2592000, to: 3110400) }
     fn reduce(amount: i128) {}
-    pub fn initialize(admin: Address, decimal: u32, name: String, symbol: String) {
+    entry initialize(admin: Address, decimal: u32, name: String, symbol: String) {
         bump()
         check !present(owner) else AlreadyInitialized
         check decimal <= 255 else DecimalTooLarge
         write owner = admin
         write metadata = TokenMetadata(decimal: decimal, name: name, symbol: symbol)
     }
-    pub fn mint(to: Address, amount: i128) {
+    entry mint(to: Address, amount: i128) {
         nonnegative(amount)
         let admin = require owner else RoleNotFound
         auth admin
@@ -40,8 +40,8 @@ contract Token sdk_linker {
         if from != pool { call Pool(pool).checkpoint_working_balance(self, from, as_u128(balance(from))) }
         if to != pool { call Pool(pool).checkpoint_working_balance(self, to, as_u128(balance(to))) }
     }
-    pub fn upgrade(admin: Address, new_wasm_hash: Bytes32) {
+    entry upgrade(admin: Address, new_wasm_hash: Bytes32) {
         authorize(admin)
-        host::upgrade(new_wasm_hash)
+        upgrade new_wasm_hash
     }
 }

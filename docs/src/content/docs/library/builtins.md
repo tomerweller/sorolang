@@ -21,7 +21,7 @@ Read these names without parentheses.
 
 ```soro
 contract Rates {
-    pub view fn percent(amount: i128, rate: u32) -> i128 {
+    view percent(amount: i128, rate: u32) -> i128 {
         return mul_div(amount, wide(rate), 100i128)
     }
 }
@@ -64,9 +64,9 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 | `builtin:from_xdr` | Deserialize an XDR host value; invalid input traps |
 | `builtin:void_val` | Raw void |
 | `builtin:is_i128`, `builtin:is_bool`, `builtin:is_map` | Test the host value type |
-| `decode::<T>(Val) → T` | Check the host representation of `T`. Container elements are checked on access. |
-| `decode::<Map<Symbol,Val>>(Val) → Map<Symbol,Val>` | Decode a field map for inspection |
-| `decode::<Vec<Val>>(Val) → Vec<Val>` | Decode a raw vector |
+| `value as T` | Check the host representation of `T`. Container elements are checked on access. |
+| `value as [Symbol: Any]` | Decode a field map for inspection |
+| `value as [Any]` | Decode a raw vector |
 | `unpack(Record)` | Unpack and validate every field of a contract record map via `sparse_map_unpack_to_linear_memory` (protocol 28+) |
 
 A failed type check during decoding traps. Nested shapes are not exhaustively validated. Check raw values before decoding where a predicate exists.
@@ -78,7 +78,7 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | `builtin:empty_bytes` | Empty byte sequence |
 | `hex("00ff") → Bytes2` | Nonempty literal of complete hexadecimal pairs; length inferred |
 | `bytes(String)`, `bytes(BytesN) → Bytes` | Text bytes or remove a fixed-length type |
-| `fixed::<Bytes32>(Bytes) → Bytes32` | Require exact length; substitute the desired `BytesN` |
+| `data as Bytes32` | Require exact length; substitute the desired `BytesN` |
 | `builtin:utf8` | Convert bytes to text |
 | `concat(Bytes, Bytes) → Bytes`, `concat(Vec<T>, Vec<T>) → Vec<T>` | Append the second sequence without changing either input |
 | `builtin:reverse` | Reverse byte order |
@@ -97,10 +97,14 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | `builtin:authorize_calls` | Authorize a host invocation tree as this contract |
 | `builtin:delegated_signers` | Read delegates during account authentication |
 | `builtin:delegate_auth` | Delegate the current account check |
-| `host::deploy(Bytes32, Bytes32, Vec<Val>) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a `Tuple` as the third argument |
+| `deploy(Bytes32, Bytes32, [Any]) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a tuple as the third argument |
 | `builtin:deployed_address` | Predict the address for this deployer and salt without deploying |
 | `builtin:contract_id` | Predict the address for a specified deployer and salt without deploying |
-| `builtin:host::upgrade` | Schedule replacement of this contract's WASM by hash |
+| `upgrade hash` (`builtin:host::upgrade`) | Schedule replacement of this contract's WASM by hash |
 | `log("message", T)` | Log a literal message with one diagnostic value |
 
 These operations depend on the target host. Protect deployment and upgrade entry points with [authorization](/language/auth/). An upgrade retains existing storage and does not run the new constructor.
+
+If the contract defines its own three-argument `deploy`, call `host::deploy` to explicitly select the deployment built-in.
+
+Prefer a typed `call` when you know the interface. Use `interop::invoke(target, method, args)` for a dynamically selected method and `interop::values(...)` to encode mixed arguments. `interop::to_xdr` and `interop::from_xdr` cross the serialization boundary. Decode the resulting `Any` with `as` before using it as a concrete type.

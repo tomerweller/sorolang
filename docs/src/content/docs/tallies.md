@@ -9,7 +9,7 @@ The [counter](/start/) shares one instance value. [Tallies](https://github.com/t
 ```soro example=tallies/tallies.soro
 ```
 
-`totals[user]` selects the [storage key](/language/storage/#keys-and-indices) formed from `'Counter'` and `user`. `pub view fn` exposes a read-only method. `auth user` requests [authorization](/language/auth/) for the current invocation, including `value`.
+`totals[user]` selects the [storage key](/language/storage/#keys-and-indices) formed from `'Counter'` and `user`. `view` exposes a read-only method. `entry` exposes a method that can change state. `auth user` requests [authorization](/language/auth/) for the current invocation, including `value`.
 
 ## Test the authorization request
 
@@ -22,7 +22,7 @@ soro test examples/tallies/tallies.soro
 ```soro example=tallies/tallies.test.soro
 ```
 
-Expect `2 tests passed`. The first test uses `env::mock_auth()` to record requests without checking signatures. `env::auth` builds the expected request: address 2 authorizes `increment` on `self` with arguments `[address 2, 5]` and no child invocations. Comparing the entire `env::auths()` vector also catches extra requests. See [authorization helpers](/test-reference/#authorization-and-diagnostics).
+Expect `2 tests passed`. The first test uses `mock auth` to record requests without checking signatures. `alice authorizes self.increment(alice, 5)` describes the expected request: address 2 authorizes `increment` on `self` with arguments `[address 2, 5]` and no child invocations. Comparing the entire `auths` vector also catches extra requests. See [authorization helpers](/test-reference/#authorization-and-diagnostics).
 
 The second test generates two addresses and an amount. `assume alice != bob` discards cases where the addresses coincide. Put assumptions first, before setup or calls. The two assertions then check that Alice’s tally increased and Bob’s stayed at zero.
 

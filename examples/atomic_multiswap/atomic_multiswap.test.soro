@@ -1,138 +1,138 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/atomic_multiswap
 test "atomic_multiswap::test::test_atomic_multi_swap" {
-    env::mock_auth()
-    env::target(env::address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000008"), 0)
-    assert token_1 == env::address("f65bd4d892e052cedba1fd62974e564ffa9226ca720624f331c36770bea46c44")
-    assert env::invoke_at(token_1, 'set_admin', env::address(7)) == unit
-    let token_2 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000009"), 0)
-    assert token_2 == env::address("8afcb854dec16be9aabf3f71fadd4b7057fd94efc738143dbb9d09257290b8f6")
-    assert env::invoke_at(token_2, 'set_admin', env::address(7)) == unit
-    assert env::invoke_at(token_1, 'mint', env::address(1), 2000i128) == unit
-    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQUDE"), 2000i128))
-    assert env::invoke_at(token_1, 'mint', env::address(2), 3000i128) == unit
-    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(2), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQUDE"), 3000i128))
-    assert env::invoke_at(token_1, 'mint', env::address(3), 4000i128) == unit
-    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(3), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQUDE"), 4000i128))
-    assert env::invoke_at(token_2, 'mint', env::address(4), 300i128) == unit
-    assert env::events() == env::vec(env::vec(token_2, env::vec('mint', env::address(4), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS4LU"), 300i128))
-    assert env::invoke_at(token_2, 'mint', env::address(5), 295i128) == unit
-    assert env::events() == env::vec(env::vec(token_2, env::vec('mint', env::address(5), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS4LU"), 295i128))
-    assert env::invoke_at(token_2, 'mint', env::address(6), 400i128) == unit
-    assert env::events() == env::vec(env::vec(token_2, env::vec('mint', env::address(6), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS4LU"), 400i128))
-    assert env::init() == unit
-    assert env::deploy(env::address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"), "../swap/sdk_swap.soro") == unit
-    assert multi_swap(env::address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"), token_1, token_2, env::vec(env::map('address', env::address(1), 'amount', 2000i128, 'min_recv', 290i128), env::map('address', env::address(2), 'amount', 3000i128, 'min_recv', 350i128), env::map('address', env::address(3), 'amount', 4000i128, 'min_recv', 301i128)), env::vec(env::map('address', env::address(4), 'amount', 300i128, 'min_recv', 2100i128), env::map('address', env::address(5), 'amount', 295i128, 'min_recv', 1950i128), env::map('address', env::address(6), 'amount', 400i128, 'min_recv', 2900i128))) == unit
-    let exchange = env::address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae")
-    assert env::unordered(env::auths()) == env::unordered(env::vec(
-        env::vec(env::address(1), env::vec(exchange, 'swap', env::vec(token_1, token_2, 2000i128, 290i128),
-            env::vec(env::vec(token_1, 'transfer', env::vec(env::address(1), exchange, 2000i128), env::vec())))),
-        env::vec(env::address(2), env::vec(exchange, 'swap', env::vec(token_1, token_2, 3000i128, 350i128),
-            env::vec(env::vec(token_1, 'transfer', env::vec(env::address(2), exchange, 3000i128), env::vec())))),
-        env::vec(env::address(5), env::vec(exchange, 'swap', env::vec(token_2, token_1, 295i128, 1950i128),
-            env::vec(env::vec(token_2, 'transfer', env::vec(env::address(5), exchange, 295i128), env::vec())))),
-        env::vec(env::address(6), env::vec(exchange, 'swap', env::vec(token_2, token_1, 400i128, 2900i128),
-            env::vec(env::vec(token_2, 'transfer', env::vec(env::address(6), exchange, 400i128), env::vec()))))))
-    assert env::invoke_at(token_1, 'balance', env::address(1)) == 50i128
-    assert env::invoke_at(token_1, 'balance', env::address(2)) == 100i128
-    assert env::invoke_at(token_1, 'balance', env::address(3)) == 4000i128
-    assert env::invoke_at(token_1, 'balance', env::address(4)) == 0i128
-    assert env::invoke_at(token_1, 'balance', env::address(5)) == 1950i128
-    assert env::invoke_at(token_1, 'balance', env::address(6)) == 2900i128
-    assert env::invoke_at(token_2, 'balance', env::address(1)) == 290i128
-    assert env::invoke_at(token_2, 'balance', env::address(2)) == 350i128
-    assert env::invoke_at(token_2, 'balance', env::address(3)) == 0i128
-    assert env::invoke_at(token_2, 'balance', env::address(4)) == 300i128
-    assert env::invoke_at(token_2, 'balance', env::address(5)) == 5i128
-    assert env::invoke_at(token_2, 'balance', env::address(6)) == 50i128
+    mock auth
+    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000008"), 0)
+    assert token_1 == address("f65bd4d892e052cedba1fd62974e564ffa9226ca720624f331c36770bea46c44")
+    assert invoke_at(token_1, 'set_admin', address(7)) == unit
+    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000009"), 0)
+    assert token_2 == address("8afcb854dec16be9aabf3f71fadd4b7057fd94efc738143dbb9d09257290b8f6")
+    assert invoke_at(token_2, 'set_admin', address(7)) == unit
+    assert invoke_at(token_1, 'mint', address(1), 2000i128) == unit
+    assert events == [[token_1, ['mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQUDE"], 2000i128]]
+    assert invoke_at(token_1, 'mint', address(2), 3000i128) == unit
+    assert events == [[token_1, ['mint', address(2), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQUDE"], 3000i128]]
+    assert invoke_at(token_1, 'mint', address(3), 4000i128) == unit
+    assert events == [[token_1, ['mint', address(3), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQUDE"], 4000i128]]
+    assert invoke_at(token_2, 'mint', address(4), 300i128) == unit
+    assert events == [[token_2, ['mint', address(4), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS4LU"], 300i128]]
+    assert invoke_at(token_2, 'mint', address(5), 295i128) == unit
+    assert events == [[token_2, ['mint', address(5), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS4LU"], 295i128]]
+    assert invoke_at(token_2, 'mint', address(6), 400i128) == unit
+    assert events == [[token_2, ['mint', address(6), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAS4LU"], 400i128]]
+    assert init() == unit
+    assert deploy(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"), "../swap/sdk_swap.soro") == unit
+    assert multi_swap(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"), token_1, token_2, [['address': address(1), 'amount': 2000i128, 'min_recv': 290i128], ['address': address(2), 'amount': 3000i128, 'min_recv': 350i128], ['address': address(3), 'amount': 4000i128, 'min_recv': 301i128]], [['address': address(4), 'amount': 300i128, 'min_recv': 2100i128], ['address': address(5), 'amount': 295i128, 'min_recv': 1950i128], ['address': address(6), 'amount': 400i128, 'min_recv': 2900i128]]) == unit
+    let exchange = address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae")
+    assert unordered(auths) == unordered([
+        [address(1), [exchange, 'swap', [token_1, token_2, 2000i128, 290i128],
+            [[token_1, 'transfer', [address(1), exchange, 2000i128], []]]]],
+        [address(2), [exchange, 'swap', [token_1, token_2, 3000i128, 350i128],
+            [[token_1, 'transfer', [address(2), exchange, 3000i128], []]]]],
+        [address(5), [exchange, 'swap', [token_2, token_1, 295i128, 1950i128],
+            [[token_2, 'transfer', [address(5), exchange, 295i128], []]]]],
+        [address(6), [exchange, 'swap', [token_2, token_1, 400i128, 2900i128],
+            [[token_2, 'transfer', [address(6), exchange, 400i128], []]]]]])
+    assert invoke_at(token_1, 'balance', address(1)) == 50i128
+    assert invoke_at(token_1, 'balance', address(2)) == 100i128
+    assert invoke_at(token_1, 'balance', address(3)) == 4000i128
+    assert invoke_at(token_1, 'balance', address(4)) == 0i128
+    assert invoke_at(token_1, 'balance', address(5)) == 1950i128
+    assert invoke_at(token_1, 'balance', address(6)) == 2900i128
+    assert invoke_at(token_2, 'balance', address(1)) == 290i128
+    assert invoke_at(token_2, 'balance', address(2)) == 350i128
+    assert invoke_at(token_2, 'balance', address(3)) == 0i128
+    assert invoke_at(token_2, 'balance', address(4)) == 300i128
+    assert invoke_at(token_2, 'balance', address(5)) == 5i128
+    assert invoke_at(token_2, 'balance', address(6)) == 50i128
 }
 
 test "atomic_multiswap::test::test_multi_swap_with_duplicate_account" {
-    env::mock_auth()
-    env::target(env::address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
-    assert token_1 == env::address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
-    assert env::invoke_at(token_1, 'set_admin', env::address(3)) == unit
-    let token_2 = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
-    assert token_2 == env::address("d63a954726751a876d37290072af1ee723d7d761eec3bf4191849d2116acdc73")
-    assert env::invoke_at(token_2, 'set_admin', env::address(3)) == unit
-    assert env::invoke_at(token_1, 'mint', env::address(1), 3000i128) == unit
-    assert env::events() == env::vec(env::vec(token_1, env::vec('mint', env::address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 3000i128))
-    assert env::invoke_at(token_2, 'mint', env::address(2), 291i128) == unit
-    assert env::events() == env::vec(env::vec(token_2, env::vec('mint', env::address(2), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL7NV"), 291i128))
-    assert env::init() == unit
-    assert env::deploy(env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"), "../swap/sdk_swap.soro") == unit
-    assert multi_swap(env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"), token_1, token_2, env::vec(env::map('address', env::address(1), 'amount', 1000i128, 'min_recv', 100i128), env::map('address', env::address(1), 'amount', 2000i128, 'min_recv', 190i128)), env::vec(env::map('address', env::address(2), 'amount', 101i128, 'min_recv', 1000i128), env::map('address', env::address(2), 'amount', 190i128, 'min_recv', 2000i128))) == unit
-    let exchange = env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4")
-    assert env::unordered(env::auths()) == env::unordered(env::vec(
-        env::vec(env::address(1), env::vec(exchange, 'swap', env::vec(token_1, token_2, 1000i128, 100i128),
-            env::vec(env::vec(token_1, 'transfer', env::vec(env::address(1), exchange, 1000i128), env::vec())))),
-        env::vec(env::address(1), env::vec(exchange, 'swap', env::vec(token_1, token_2, 2000i128, 190i128),
-            env::vec(env::vec(token_1, 'transfer', env::vec(env::address(1), exchange, 2000i128), env::vec())))),
-        env::vec(env::address(2), env::vec(exchange, 'swap', env::vec(token_2, token_1, 101i128, 1000i128),
-            env::vec(env::vec(token_2, 'transfer', env::vec(env::address(2), exchange, 101i128), env::vec())))),
-        env::vec(env::address(2), env::vec(exchange, 'swap', env::vec(token_2, token_1, 190i128, 2000i128),
-            env::vec(env::vec(token_2, 'transfer', env::vec(env::address(2), exchange, 190i128), env::vec()))))))
-    assert env::invoke_at(token_1, 'balance', env::address(1)) == 0i128
-    assert env::invoke_at(token_1, 'balance', env::address(2)) == 3000i128
-    assert env::invoke_at(token_2, 'balance', env::address(1)) == 290i128
-    assert env::invoke_at(token_2, 'balance', env::address(2)) == 1i128
+    mock auth
+    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    assert token_1 == address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
+    assert invoke_at(token_1, 'set_admin', address(3)) == unit
+    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    assert token_2 == address("d63a954726751a876d37290072af1ee723d7d761eec3bf4191849d2116acdc73")
+    assert invoke_at(token_2, 'set_admin', address(3)) == unit
+    assert invoke_at(token_1, 'mint', address(1), 3000i128) == unit
+    assert events == [[token_1, ['mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"], 3000i128]]
+    assert invoke_at(token_2, 'mint', address(2), 291i128) == unit
+    assert events == [[token_2, ['mint', address(2), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL7NV"], 291i128]]
+    assert init() == unit
+    assert deploy(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"), "../swap/sdk_swap.soro") == unit
+    assert multi_swap(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"), token_1, token_2, [['address': address(1), 'amount': 1000i128, 'min_recv': 100i128], ['address': address(1), 'amount': 2000i128, 'min_recv': 190i128]], [['address': address(2), 'amount': 101i128, 'min_recv': 1000i128], ['address': address(2), 'amount': 190i128, 'min_recv': 2000i128]]) == unit
+    let exchange = address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4")
+    assert unordered(auths) == unordered([
+        [address(1), [exchange, 'swap', [token_1, token_2, 1000i128, 100i128],
+            [[token_1, 'transfer', [address(1), exchange, 1000i128], []]]]],
+        [address(1), [exchange, 'swap', [token_1, token_2, 2000i128, 190i128],
+            [[token_1, 'transfer', [address(1), exchange, 2000i128], []]]]],
+        [address(2), [exchange, 'swap', [token_2, token_1, 101i128, 1000i128],
+            [[token_2, 'transfer', [address(2), exchange, 101i128], []]]]],
+        [address(2), [exchange, 'swap', [token_2, token_1, 190i128, 2000i128],
+            [[token_2, 'transfer', [address(2), exchange, 190i128], []]]]]])
+    assert invoke_at(token_1, 'balance', address(1)) == 0i128
+    assert invoke_at(token_1, 'balance', address(2)) == 3000i128
+    assert invoke_at(token_2, 'balance', address(1)) == 290i128
+    assert invoke_at(token_2, 'balance', address(2)) == 1i128
 }
 
 test "local::order_validation" {
-    env::mock_auth()
-    env::target(env::address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let x = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
-    let y = env::asset(env::hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
-    assert env::invoke_at(x, 'set_admin', env::address(3)) == unit
-    assert env::invoke_at(y, 'set_admin', env::address(3)) == unit
-    let a = env::address(1)
-    let b = env::address(2)
-    assert env::invoke_at(x, 'mint', a, 300i128) == unit
-    assert env::invoke_at(y, 'mint', b, 300i128) == unit
-    assert env::init() == unit
-    let market = env::address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4")
-    assert env::deploy(market, "../swap/sdk_swap.soro") == unit
-    let ask = env::map('address', a, 'amount', 100i128, 'min_recv', 100i128)
-    let bid = env::map('address', b, 'amount', 100i128, 'min_recv', 100i128)
-    let missing = env::map('amount', 100i128, 'min_recv', 100i128)
-    let bad = env::map('address', 2, 'amount', 100i128, 'min_recv', 101i128)
-    let bad_amount = env::map('address', b, 'amount', 100, 'min_recv', 101i128)
-    let bad_min = env::map('address', a, 'amount', 100i128, 'min_recv', 100)
-    let miss = env::map('address', b, 'amount', 99i128, 'min_recv', 101i128)
-    let unfunded = env::map('address', env::address(4), 'amount', 100i128, 'min_recv', 100i128)
-    let extra = env::map('address', b, 'amount', 100i128, 'min_recv', 100i128, 'extra', 1)
-    let bad_key = env::map(1, 2, 'address', b, 'amount', 100i128, 'min_recv', 100i128)
-    let invalid = env::xdr("000000020000000100000006")
-    let unexpected = env::xdr("000000020000000800000008")
+    mock auth
+    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    let x = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let y = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    assert invoke_at(x, 'set_admin', address(3)) == unit
+    assert invoke_at(y, 'set_admin', address(3)) == unit
+    let a = address(1)
+    let b = address(2)
+    assert invoke_at(x, 'mint', a, 300i128) == unit
+    assert invoke_at(y, 'mint', b, 300i128) == unit
+    assert init() == unit
+    let market = address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4")
+    assert deploy(market, "../swap/sdk_swap.soro") == unit
+    let ask = ['address': a, 'amount': 100i128, 'min_recv': 100i128]
+    let bid = ['address': b, 'amount': 100i128, 'min_recv': 100i128]
+    let missing = ['amount': 100i128, 'min_recv': 100i128]
+    let bad = ['address': 2, 'amount': 100i128, 'min_recv': 101i128]
+    let bad_amount = ['address': b, 'amount': 100, 'min_recv': 101i128]
+    let bad_min = ['address': a, 'amount': 100i128, 'min_recv': 100]
+    let miss = ['address': b, 'amount': 99i128, 'min_recv': 101i128]
+    let unfunded = ['address': address(4), 'amount': 100i128, 'min_recv': 100i128]
+    let extra = ['address': b, 'amount': 100i128, 'min_recv': 100i128, 'extra': 1]
+    let bad_key = [1: 2, 'address': b, 'amount': 100i128, 'min_recv': 100i128]
+    let invalid = xdr("000000020000000100000006")
+    let unexpected = xdr("000000020000000800000008")
 
     // The SDK decodes an ask before fetching any bids, and a whole bid before comparing prices.
-    assert multi_swap(market, x, y, env::vec(), env::vec(bad)) == unit
-    assert env::fails(multi_swap(market, x, y, env::vec(bad), env::vec())) == invalid
-    assert env::fails(multi_swap(market, x, y, env::vec(3), env::vec())) == invalid
-    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(missing))) == invalid
-    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(bad))) == invalid
-    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(bad_amount))) == invalid
-    assert env::fails(multi_swap(market, x, y, env::vec(bad_min), env::vec(miss))) == invalid
-    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(bad_key))) == unexpected
-    assert env::fails(multi_swap(market, x, y, env::vec(ask), env::vec(miss, 3))) == invalid
+    assert multi_swap(market, x, y, [], [bad]) == unit
+    assert fails(multi_swap(market, x, y, [bad], [])) == invalid
+    assert fails(multi_swap(market, x, y, [3], [])) == invalid
+    assert fails(multi_swap(market, x, y, [ask], [missing])) == invalid
+    assert fails(multi_swap(market, x, y, [ask], [bad])) == invalid
+    assert fails(multi_swap(market, x, y, [ask], [bad_amount])) == invalid
+    assert fails(multi_swap(market, x, y, [bad_min], [miss])) == invalid
+    assert fails(multi_swap(market, x, y, [ask], [bad_key])) == unexpected
+    assert fails(multi_swap(market, x, y, [ask], [miss, 3])) == invalid
 
     // Removing the first bid exposes the next one. A late decode failure rolls back the fill.
-    assert env::fails(multi_swap(market, x, y, env::vec(ask, ask), env::vec(bid, bad))) == invalid
-    assert env::fails(multi_swap(market, x, y, env::vec(ask, ask), env::vec(miss, bid, bad))) == invalid
-    assert env::fails(multi_swap(market, x, y, env::vec(ask, bad), env::vec(bid))) == invalid
-    assert env::invoke_at(x, 'balance', a) == 300i128
-    assert env::invoke_at(y, 'balance', b) == 300i128
+    assert fails(multi_swap(market, x, y, [ask, ask], [bid, bad])) == invalid
+    assert fails(multi_swap(market, x, y, [ask, ask], [miss, bid, bad])) == invalid
+    assert fails(multi_swap(market, x, y, [ask, bad], [bid])) == invalid
+    assert invoke_at(x, 'balance', a) == 300i128
+    assert invoke_at(y, 'balance', b) == 300i128
 
     // An extra field is harmless. Even a non-map following the fill must stay unread.
-    assert multi_swap(market, x, y, env::vec(ask), env::vec(miss, extra, 3)) == unit
-    assert env::invoke_at(x, 'balance', b) == 100i128
-    assert env::invoke_at(y, 'balance', a) == 100i128
+    assert multi_swap(market, x, y, [ask], [miss, extra, 3]) == unit
+    assert invoke_at(x, 'balance', b) == 100i128
+    assert invoke_at(y, 'balance', a) == 100i128
 
     // Subsequent asks re-scan unmatched and unfunded prefixes and shift removed fills.
-    assert multi_swap(market, x, y, env::vec(ask, ask), env::vec(miss, unfunded, bid, extra, 3)) == unit
-    assert env::invoke_at(x, 'balance', a) == 0i128
-    assert env::invoke_at(x, 'balance', b) == 300i128
-    assert env::invoke_at(y, 'balance', a) == 300i128
-    assert env::invoke_at(y, 'balance', b) == 0i128
+    assert multi_swap(market, x, y, [ask, ask], [miss, unfunded, bid, extra, 3]) == unit
+    assert invoke_at(x, 'balance', a) == 0i128
+    assert invoke_at(x, 'balance', b) == 300i128
+    assert invoke_at(y, 'balance', a) == 300i128
+    assert invoke_at(y, 'balance', b) == 0i128
 }

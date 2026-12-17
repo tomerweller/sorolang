@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-contract Votes sdk_linker {
+contract Votes {
     use "governor/admin"
     temporary grants[AllowanceDataKey]: AllowanceValue key 'Allowance'
-    pub view fn allowance(from: Address, spender: Address) -> i128 {
+    view allowance(from: Address, spender: Address) -> i128 {
         let key = AllowanceDataKey(from: from,spender: spender)
         let v = read_or(grants[key],AllowanceValue(amount: 0i128,expiration_ledger: 0))
         return if ledger_sequence > v.expiration_ledger { 0i128 } else { v.amount }
@@ -14,13 +14,13 @@ contract Votes sdk_linker {
             extend grants[key](threshold: ttl,to: ttl)
         }
     }
-    pub fn approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+    entry approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
         auth from
         bump()
         check amount >= 0i128 else NegativeAmountError
         check amount == 0i128 || expiration_ledger >= ledger_sequence else AllowanceError
         grant(AllowanceDataKey(from: from,spender: spender),amount,expiration_ledger)
-        emit(topics: ['approve',from,spender],data: tuple(amount,expiration_ledger))
+        emit(topics: ['approve',from,spender],data: (amount,expiration_ledger))
     }
     fn spend(from: Address, spender: Address, amount: i128) {
         auth spender
@@ -41,13 +41,13 @@ contract Votes sdk_linker {
         }
         emit(topics: ['transfer',from,to],data: amount)
     }
-    pub fn transfer(from: Address, to: Address, amount: i128) {
+    entry transfer(from: Address, to: Address, amount: i128) {
         auth from
         bump()
         check amount >= 0i128 else NegativeAmountError
         send(from,to,amount)
     }
-    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+    entry transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(from,spender,amount)
         send(from,to,amount)
     }
@@ -55,13 +55,13 @@ contract Votes sdk_linker {
         change(from,0i128-amount)
         emit(topics: ['burn',from],data: amount)
     }
-    pub fn burn(from: Address, amount: i128) {
+    entry burn(from: Address, amount: i128) {
         auth from
         bump()
         check amount >= 0i128 else NegativeAmountError
         destroy(from,amount)
     }
-    pub fn burn_from(spender: Address, from: Address, amount: i128) {
+    entry burn_from(spender: Address, from: Address, amount: i128) {
         spend(from,spender,amount)
         destroy(from,amount)
     }

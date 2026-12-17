@@ -1,29 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 // Soro port of soroswap/core 2adfed2, contracts/library.
-    interface Pair { fn get_reserves() -> Tuple<i128,i128> }
+    interface Pair { fn get_reserves() -> (i128,i128) }
 
-    view fn sorted_pair(token_a: Address, token_b: Address) -> Tuple<Address,Address> {
+    view fn sorted_pair(token_a: Address, token_b: Address) -> (Address,Address) {
         check_tokens(token_a != token_b)
         return ordered_tokens(token_a, token_b)
     }
-    view fn ordered_tokens(token_a: Address, token_b: Address) -> Tuple<Address,Address> {
-        return if token_a < token_b { tuple(token_a, token_b) } else { tuple(token_b, token_a) }
+    view fn ordered_tokens(token_a: Address, token_b: Address) -> (Address,Address) {
+        return if token_a < token_b { (token_a, token_b) } else { (token_b, token_a) }
     }
     view fn predict(factory: Address, token_a: Address, token_b: Address) -> Address {
         return pair_address(factory, sorted_pair(token_a, token_b))
     }
-    view fn pair_address(factory: Address, tokens: Tuple<Address,Address>) -> Address {
+    view fn pair_address(factory: Address, tokens: (Address,Address)) -> Address {
         let salt = sha256(concat(to_xdr(get(tokens, 0)), to_xdr(get(tokens, 1))))
         return contract_id(factory, salt)
     }
-    fn reserves(pair: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> {
+    fn reserves(pair: Address, token_a: Address, token_b: Address) -> (i128,i128) {
         return ordered_reserves(pair, token_a, sorted_pair(token_a, token_b))
     }
-    fn ordered_reserves(pair: Address, token_a: Address, tokens: Tuple<Address,Address>) -> Tuple<i128,i128> {
+    fn ordered_reserves(pair: Address, token_a: Address, tokens: (Address,Address)) -> (i128,i128) {
         let r = call Pair(pair).get_reserves()
-        return if token_a == get(tokens, 0) { r } else { tuple(get(r, 1), get(r, 0)) }
+        return if token_a == get(tokens, 0) { r } else { (get(r, 1), get(r, 0)) }
     }
-    fn fetch(factory: Address, token_a: Address, token_b: Address) -> Tuple<i128,i128> {
+    fn fetch(factory: Address, token_a: Address, token_b: Address) -> (i128,i128) {
         let tokens = sorted_pair(token_a, token_b)
         return ordered_reserves(pair_address(factory,tokens),token_a,tokens)
     }
@@ -58,15 +58,15 @@
         return ceiling(reserve_in * amount_out * 1000i128, (reserve_out - amount_out) * 997i128) + 1i128
     }
 
-    local struct Route { factory: Address, token: Address, amounts: Vec<i128>, path: Vec<Address> }
+    local struct Route { factory: Address, token: Address, amounts: [i128], path: [Address] }
     fn forward(r: Route, token: Address, i: u32) -> Route {
         let reserves = fetch(r.factory, r.token, token)
         let out = output(get(r.amounts, i), get(reserves, 0), get(reserves, 1))
         return Route(token: token, amounts: push(r.amounts, out), ..r)
     }
-    fn outputs(factory: Address, amount_in: i128, path: Vec<Address>) -> Vec<i128> {
+    fn outputs(factory: Address, amount_in: i128, path: [Address]) -> [i128] {
         check_path(len(path) >= 2)
-        let r = Route(factory: factory, token: get(path, 0), amounts: vec(amount_in), path: path)
+        let r = Route(factory: factory, token: get(path, 0), amounts: [amount_in], path: path)
         return fold(slice(path, 1, len(path)), r, forward).amounts
     }
     fn backward(r: Route, i: u32) -> Route {
@@ -75,8 +75,8 @@
         let cost = input(get(r.amounts, 0), get(reserves, 0), get(reserves, 1))
         return Route(token: token, amounts: prepend(r.amounts, cost), ..r)
     }
-    fn inputs(factory: Address, amount_out: i128, path: Vec<Address>) -> Vec<i128> {
+    fn inputs(factory: Address, amount_out: i128, path: [Address]) -> [i128] {
         check_path(len(path) >= 2)
-        let r = Route(factory: factory, token: get(path, len(path) - 1), amounts: vec(amount_out), path: path)
+        let r = Route(factory: factory, token: get(path, len(path) - 1), amounts: [amount_out], path: path)
         return repeat(len(path)-1, r, backward).amounts
     }

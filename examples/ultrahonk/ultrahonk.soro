@@ -23,7 +23,7 @@ contract UltraHonkVerifierContract {
     /// Initialize the on-chain VK once at deploy time.
     /// Validates the VK bytes by parsing them before storage so that empty or
     /// malformed VKs are rejected at deployment time.
-    init(vk_bytes: Bytes) throws host::Error {
+    init(vk_bytes: Bytes) throws HostError {
         check !present(stored) else AlreadyInitialized
         let err = key_error(vk_bytes)
         check err != 1 else VkInvalidLength
@@ -32,14 +32,14 @@ contract UltraHonkVerifierContract {
         write stored = vk_bytes
     }
     /// Return the stored verification key bytes for auditability.
-    pub view fn vk_bytes() -> Bytes throws host::Error { return require stored else VkNotSet }
+    view vk_bytes() -> Bytes throws HostError { return require stored else VkNotSet }
     // The sole writer validates every point before committing the immutable key.
     view fn load_point(s: Points, i: u32) -> Points {
-        let p = fixed::<Bytes64>(slice(s.data, 32 + i * 64, 96 + i * 64))
+        let p = slice(s.data, 32 + i * 64, 96 + i * 64) as Bytes64
         return Points(points: push(s.points, p), ..s)
     }
     /// Verify an UltraHonk proof using the stored VK.
-    pub view fn verify_proof(public_inputs: Bytes, proof_bytes: Bytes) -> Unit throws host::Error {
+    view verify_proof(public_inputs: Bytes, proof_bytes: Bytes) -> Unit throws HostError {
         check len(proof_bytes) == 14592 else ProofParseError
         let vk = vk_bytes()
         check honk(vk, repeat(27, new_points(vk), load_point).points, public_inputs, proof_bytes) else VerificationFailed

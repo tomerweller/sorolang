@@ -44,7 +44,10 @@ impl Value {
         }
     }
 }
-fn storage_key(s: &syntax::Storage, mut indices: Vec<ScVal>) -> Result<ScVal> {
+pub(in crate::test_runner) fn storage_key(
+    s: &syntax::Storage,
+    mut indices: Vec<ScVal>,
+) -> Result<ScVal> {
     let key = &s.key;
     if key.starts_with('!') {
         return indices.pop().ok_or("missing raw key".into());
