@@ -114,7 +114,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         work.extend(f.params.iter().map(|(_, t)| t.as_str()));
     }
     work.extend(c.public_types.iter().map(String::as_str));
-    for event in c.events.values().filter(|e| !e.private) {
+    for event in c.events.values() {
         work.extend(event.fields.iter().map(|(_, t)| t.as_str()));
     }
     while let Some(t) = work.pop() {
@@ -258,9 +258,6 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         }));
     }
     for (name, event) in &c.events {
-        if event.private {
-            continue;
-        }
         let mut params = vec![];
         for (i, (field, t)) in event.fields.iter().enumerate() {
             params.push(ScSpecEventParamV0 {

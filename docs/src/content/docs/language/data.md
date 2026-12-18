@@ -10,7 +10,7 @@ title: Records, enums and unions
 `record`, `pub enum` and `pub union` include types in the contract spec
 even when only storage uses them. Clients can decode ledger keys and values
 without a contract getter. Types referenced by a public type, signature or
-published event enter the spec automatically. Publishing a type adds no
+event declaration enter the spec automatically. Publishing a type adds no
 callable methods and does not change its encoding. Use `struct` for a
 record that needs no explicit publication. Both forms accept named fields
 or positional fields such as `record Price(Symbol, i128)`.

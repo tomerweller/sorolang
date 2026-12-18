@@ -883,6 +883,8 @@ fn event_declarations_enforce_the_published_shape() {
         let source = format!("contract C {{ {declaration} entry f() {{ {call} }} }}");
         assert!(soro::compile(&source).is_err(), "{source}");
     }
+    let private = "contract C { private event A('a') single { n: u32 } entry f() { emit A(1) } }";
+    assert!(soro::compile(private).unwrap_err().contains("raw event"));
     let source = format!("contract C {{ /// {}\nentry f() {{}} }}", "é".repeat(513));
     assert!(soro::compile(&source).unwrap_err().contains("1024 bytes"));
 }
