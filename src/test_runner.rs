@@ -2,42 +2,11 @@
 //! Compare XDR values, not object handles (even two equal strings can have
 //! different handles). Each test has a separate ledger and mock registry.
 mod eval;
-pub mod verification;
-// Generate the dispatch constants and the CLI reference from the same spellings.
-macro_rules! helpers {
-    ($($name:ident($($args:literal),+)),+ $(,)?) => {
-        #[allow(non_upper_case_globals)]
-        mod helper {
-            $(pub const $name: &str = concat!("@env::", stringify!($name));)+
-        }
-        pub(crate) fn test_helper(name:&str)->Option<&'static str>{
-            match name {$(stringify!($name)=>Some(helper::$name),)+ _=>None}
-        }
-        /// Call forms accepted by the local test runner, including overloads.
-        pub const TEST_HELPERS: &[&str] = &[$($(concat!(stringify!($name), "(", $args, ")"),)+)+];
-    };
-}
-helpers! {
-    address("2", "\"…\""), hex("\"ff\""), xdr("\"…\""), to_xdr("value"),
-    get("items, i"), len("items"),
-    event("contract, topics, data"), auth("principal, contract, method, args", "principal, contract, method, args, children"),
-    same_value("left, right"),
-    unordered("items"), fails("call(…)"), error("n"), try_call("'method', …"),
-    collect("n, i, expression"), sample_i128("seed, index"),
-    auth_entries("entry_bytes, …"),
-    debug(""), logs(""), diagnostic("\"text\""),
-    store("kind, key, value"), erase("kind, key"), has("kind, key"), read("kind, key"),
-    entry_bytes("key"), ledger("sequence, timestamp"), ttl_limits("persistent, temporary, maximum"),
-    ttl("", "kind, key"), resources("field"), unlimited(""), reset(""),
-    mock("id, 'method', args_vec, result"), init("args…"), init_at("id, args…"),
-    adversary("id, 'mode'"),
-    target("id"), deploy("id, \"other.soro\", args…"), invoke_at("id, 'method', args…"),
-    wasm_hash("\"other.soro\""), asset("bytes", "bytes, flags"),
-}
 mod meter;
+pub mod verification;
 use crate::{
     Source,
-    syntax::{self, Expr},
+    syntax::{self, Expr, test_helpers::helper},
 };
 use sha2::{Digest, Sha256};
 use soroban_env_host::{
@@ -872,27 +841,20 @@ pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
     let (src, protocol) = suite_source(path)?;
     run(&src, path.parent().unwrap_or(Path::new(".")), protocol)
 }
-fn suite_source(path: &Path) -> Result<(String, u32)> {
-    let mut src = std::fs::read_to_string(path).map_err(err)?;
+fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
+    let src = std::fs::read_to_string(path).map_err(err)?;
     let tests = path.with_extension("test.soro");
-    let mut protocol = 30;
-    if tests.try_exists().map_err(err)? {
-        let sidecar = std::fs::read_to_string(tests).map_err(err)?;
-        let tokens = syntax::lex(&sidecar).map_err(err)?;
-        let sidecar = if tokens[0].0 == "protocol" {
-            protocol = match tokens[1].0 {
-                "28" => 28,
-                "30" => 30,
-                _ => return Err("expected protocol 28 or 30".into()),
-            };
-            &sidecar[tokens[2].1..]
-        } else {
-            &sidecar
-        };
-        src.push('\n');
-        src.push_str(sidecar);
-    }
-    Ok((src, protocol))
+    let sidecar = tests
+        .try_exists()
+        .map_err(err)?
+        .then(|| std::fs::read_to_string(tests))
+        .transpose()
+        .map_err(err)?;
+    syntax::SuiteSource::new(src, sidecar.as_deref())
+}
+fn suite_source(path: &Path) -> Result<(String, u32)> {
+    let suite = read_suite(path)?;
+    Ok((suite.text, suite.protocol))
 }
 struct Program {
     wasm: Vec<u8>,
@@ -900,12 +862,23 @@ struct Program {
     spec: crate::spec::Checked,
     observations: BTreeMap<String, Vec<(String, crate::guarantees::Observation)>>,
 }
-fn compile_contract(c: syntax::Contract, protocol: u32) -> Result<Program> {
+fn check_contract(c: syntax::Contract) -> Result<crate::ir::Typed> {
     let expanded = crate::modules::expand(c).map_err(err)?;
-    let ir = crate::ir::check(expanded).map_err(err)?;
+    crate::ir::check(expanded).map_err(err)
+}
+fn compile_contract(c: syntax::Contract, protocol: u32) -> Result<Program> {
+    let ir = check_contract(c)?;
+    let guarantees = crate::guarantees::extract(&ir);
+    release(ir, protocol, &guarantees)
+}
+fn release(
+    ir: crate::ir::Typed,
+    protocol: u32,
+    guarantees: &crate::guarantees::Guarantees,
+) -> Result<Program> {
     Ok(Program {
         wasm: crate::backend::emit(&ir, protocol).map_err(err)?,
-        observations: crate::guarantees::observations(&ir),
+        observations: guarantees.observations(),
         schema: ir.contract,
         spec: ir.spec,
     })

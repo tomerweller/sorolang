@@ -2119,15 +2119,14 @@ fn term_support_inner(
 /// release WASM.
 pub(crate) fn emit_bundle(ir: &Typed, release_wasm: &[u8]) -> Result<Bundle> {
     let guarantees = guarantees::extract(ir);
-    build_bundle(ir, &guarantees, release_wasm).map_err(|msg| (0, msg))
+    build_bundle(&ir.contract, &guarantees, release_wasm).map_err(|msg| (0, msg))
 }
 
 pub(crate) fn build_bundle(
-    ir: &Typed,
+    c: &Contract,
     guarantees: &Guarantees,
     release_wasm: &[u8],
 ) -> std::result::Result<Bundle, String> {
-    let c = &ir.contract;
     let parsed = parse_module(release_wasm)?;
     // Report consumers key evidence by method and statement. Identical typed
     // claims have already been merged; do not share credit across other rows.

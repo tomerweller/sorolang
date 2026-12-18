@@ -121,7 +121,7 @@ impl Parser<'_> {
                 self.need(":")?;
                 self.need(":")?;
                 let name = self.ident()?;
-                if ns == "env" && crate::test_runner::test_helper(&name).is_none() {
+                if ns == "env" && super::test_helpers::test_helper(&name).is_none() {
                     return Err((at, format!("unknown test helper `env::{name}`")));
                 }
                 if ns == "host" && name != "deploy" {

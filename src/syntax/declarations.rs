@@ -105,7 +105,10 @@ impl Parser<'_> {
         imports: &mut Imports,
         dir: &std::path::Path,
     ) -> Result<Contract> {
-        let c = self.contract_body(imports, dir)?;
+        let mut c = self.contract_body(imports, dir)?;
+        while self.eat("test") {
+            c.tests.push(self.test_case()?);
+        }
         self.finish()?;
         Ok(c)
     }
@@ -136,9 +139,6 @@ impl Parser<'_> {
         self.need("{")?;
         self.members(&mut c, imports, dir, None)?;
         self.need("}")?;
-        while self.eat("test") {
-            c.tests.push(self.test_case()?);
-        }
         Ok(c)
     }
     pub(super) fn test_case(&mut self) -> Result<TestCase> {
