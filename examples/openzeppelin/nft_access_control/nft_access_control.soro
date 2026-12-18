@@ -16,7 +16,7 @@ contract NftAccessControl {
     pub fn admin_restricted_function() -> [String] {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
+        auth (require admin else trap)
         return ["seems sus"]
     }
     pub fn mint(to: Address, token_id: u32, caller: Address) {

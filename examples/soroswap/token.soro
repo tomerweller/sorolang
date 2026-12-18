@@ -13,13 +13,13 @@ contract Token {
     }
     pub fn mint(to: Address, amount: i128) {
         nonnegative(amount)
-        let admin = require owner else trap
+        let admin = require optional(owner) else trap
         auth admin
         credit(to, amount)
         emit(topics: ['mint', admin, to], data: amount)
     }
     pub fn set_admin(new_admin: Address) {
-        let admin = require owner else trap
+        let admin = require optional(owner) else trap
         auth admin
         bump()
         write owner = new_admin

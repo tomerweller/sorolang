@@ -63,12 +63,12 @@
         binder.unbind_token(token)
     }
     pub fn stored_identity(account: Address) -> Address {
-        let id = require owners[account] else IdentityNotFound
+        let id = require optional(owners[account]) else IdentityNotFound
         extend owners[account](threshold: 501120, to: 518400)
         return id
     }
     fn profile_for(account: Address) -> IdentityProfile {
-        let record = require records[account] else IdentityNotFound
+        let record = require optional(records[account]) else IdentityNotFound
         extend records[account](threshold: 501120, to: 518400)
         return record
     }
@@ -98,7 +98,7 @@
         return get(entries, index)
     }
     view fn validate_entry(metadata: [Symbol: String], key: Symbol, i: u32) -> [Symbol: String] {
-        check len(bytes(lookup(metadata, key, ""))) <= 100 else MetadataStringTooLong
+        check len(bytes((let fallback = ""; metadata[key] ?? fallback))) <= 100 else MetadataStringTooLong
         return metadata
     }
     view fn validate_map(metadata: [Symbol: String]) -> bool {
@@ -123,7 +123,7 @@
         let data = raw as CountryData
         _ = match data.country { Individual(p) => individual(p), Organization(o) => organization(o) }
         let metadata = data.metadata
-        return !is_some(metadata) || validate_map(unwrap(metadata))
+        return !is_some(metadata) || validate_map((require metadata else trap))
     }
     fn added(account: Address, raw: Any, i: u32) -> Address {
         emit CountryDataAdded(account, raw)
@@ -162,18 +162,18 @@
         return account
     }
     fn clear_source(account: Address) {
-        let old = require sources[account] else trap
+        let old = require optional(sources[account]) else trap
         _ = fold(linked_tokens(), old, check_balance)
         delete sources[account]
     }
     pub fn remove_identity(account: Address, operator: Address) {
         authorize(operator)
-        let id = require owners[account] else IdentityNotFound
+        let id = require optional(owners[account]) else IdentityNotFound
         _ = fold(linked_tokens(), account, check_balance)
         if present(sources[account]) { clear_source(account) }
         delete owners[account]
         emit IdentityUnstored(account, id)
-        let old = require records[account] else trap
+        let old = require optional(records[account]) else trap
         delete records[account]
         _ = fold(old.countries, account, removed)
     }
@@ -187,7 +187,7 @@
         if present(sources[old_account]) { clear_source(old_account) }
         write owners[new_account] = id
         delete owners[old_account]
-        write records[new_account] = require records[old_account] else trap
+        write records[new_account] = require optional(records[old_account]) else trap
         delete records[old_account]
         write targets[old_account] = new_account
         write sources[new_account] = old_account

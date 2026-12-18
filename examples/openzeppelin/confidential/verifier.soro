@@ -40,7 +40,7 @@ contract ConfidentialVerifierContract {
     /// * [`VerifierError::VerificationKeyNotRegistered`] - When `circuit_type`
     /// has no registered key.
     pub view fn get_verification_key(circuit_type: CircuitType) -> Bytes {
-        return require entries[circuit_type] else VerificationKeyNotRegistered
+        return require optional(entries[circuit_type]) else VerificationKeyNotRegistered
     }
     /// Verifies an UltraHonk proof against the verification key registered
     /// under `circuit_type` and returns `true` iff the proof is valid for the

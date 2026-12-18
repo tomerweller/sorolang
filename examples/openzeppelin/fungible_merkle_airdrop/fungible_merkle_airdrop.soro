@@ -15,7 +15,7 @@ contract Airdrop {
     }
     fn read(index: u32) -> bool {
         extend claimed[index](threshold: 501120, to: 518400)
-        return require claimed[index] else trap
+        return require optional(claimed[index]) else trap
     }
     pub fn is_claimed(index: u32) -> bool {
         return if present(claimed[index]) { read(index) } else { false }
@@ -25,12 +25,12 @@ contract Airdrop {
             else { concat(bytes(sibling), bytes(hash)) })
     }
     pub fn claim(index: u32, receiver: Address, amount: i128, proof: [Bytes32]) {
-        let expected = require root else RootNotSet
+        let expected = require optional(root) else RootNotSet
         check !is_claimed(index) else IndexAlreadyClaimed
         let leaf = sha256(interop::to_xdr(Receiver(index: index, address: receiver, amount: amount)))
         check fold(proof, leaf, branch) == expected else InvalidProof
         write claimed[index] = true
         emit SetClaimed(index)
-        call Token(require asset else trap).transfer(self, receiver, amount)
+        call Token(require optional(asset) else trap).transfer(self, receiver, amount)
     }
 }

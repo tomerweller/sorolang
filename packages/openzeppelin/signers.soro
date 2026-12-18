@@ -61,7 +61,7 @@ contract OzSigners {
         return Groups(delegated: push(g.delegated, signer), external: g.external)
     }
     view fn external(g: Groups, verifier: Address, key: Bytes) -> Groups {
-        let batch = lookup(g.external, verifier, [] as [Bytes])
+        let batch = (let table = g.external; let fallback = [] as [Bytes]; table[verifier] ?? fallback)
         return Groups(delegated: g.delegated, external: put(g.external, verifier, push(batch, key)))
     }
     view fn group(g: Groups, signer: Signer, i: u32) -> Groups {
@@ -75,7 +75,7 @@ contract OzSigners {
         return push(seen, key)
     }
     fn validate(g: Groups, verifier: Address, i: u32) -> Groups {
-        let batch = lookup(g.external, verifier, [] as [Bytes])
+        let batch = (let table = g.external; let fallback = [] as [Bytes]; table[verifier] ?? fallback)
         let canonical = call Verifier(verifier).batch_canonicalize_key(batch)
         _ = if len(batch) > 1 { fold(canonical, [] as [Bytes], unique) } else { canonical }
         return g

@@ -7,7 +7,7 @@ pub fn initialize(admin: Address, governor: Address, decimal: u32, name: String,
     setup(governor,decimal,name,symbol)
     write owner = admin
 }
-pub view fn admin() -> Address { return require owner else trap }
+pub view fn admin() -> Address { return require optional(owner) else trap }
 pub fn set_admin(new_admin: Address) {
     let a = admin()
     auth a

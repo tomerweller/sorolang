@@ -2,12 +2,113 @@
 use soro::{compile, run_tests};
 
 #[test]
+fn absence_is_checked_once_at_the_requested_layer() {
+    let source = r#"contract Values {
+        instance hits: u32
+        instance saved: u32?
+        errors { Missing = 9 }
+        fn tick() -> u32 {
+            let next = (optional(hits) ?? 0) + 1
+            write hits = next
+            return next
+        }
+        fn make() -> [u32: u32?] {
+            let i = tick()
+            return [i + 1: none]
+        }
+        pub fn check_map() -> u32 {
+            let result = make()[tick()] ?? some(tick())
+            check !is_some(result) else trap
+            let values: [u32: u32?] = [1: none]
+            write saved = require values[1] else Missing
+            return (optional(saved) ?? some(tick())) ?? 7
+        }
+        pub fn checked(v: u32?) -> u32 { return require v else Missing }
+        pub view fn projected(v: [u32?], t: (u32?, bool)) -> u32 {
+            return (v[0] ?? 3) + (require t[0] else Missing)
+        }
+        pub view fn priority(v: u32?) -> u32 { return v ?? 2 + 3 }
+        pub view fn guarded(id: u32) -> u32 {
+            let m = [1: 8]
+            return m[id] ?? 1 / 0
+        }
+        pub fn scoped() -> u32 {
+            let m = [1: 2]
+            let id = 1
+            return (let local = m; let previous = local[id] ?? tick(); local[id] ?? previous)
+        }
+        pub fn stored() -> u32? { return require optional(saved) else Missing }
+        pub fn absent() -> u32 {
+            let m: [u32: u32] = [:]
+            return require m[tick()] else Missing
+        }
+        pub fn early(owner: Address) -> u32 { auth owner; return tick() }
+        pub fn choose(owner: Address, id: u32) -> u32 {
+            let m = [1: 42]
+            return m[id] ?? early(owner)
+        }
+        pub fn eager() -> u32 {
+            let m = [1: 42]
+            let id = 1
+            return (let fallback = tick(); m[id] ?? fallback)
+        }
+        pub view fn count() -> u32 { return optional(hits) ?? 0 }
+    }
+    test "miss, present none, rollback and lazy authorization" {
+        assert stored() fails Missing
+        assert check_map() == 7
+        assert stored() == none
+        assert count() == 2
+        assert checked(none) fails Missing
+        assert checked(0) == 0
+        assert projected([none], (2, false)) == 5
+        assert projected([4], (none, false)) fails Missing
+        assert priority(4) == 4
+        assert priority(none) == 5
+        assert guarded(1) == 8
+        assert fails(guarded(2)) != unit
+        assert scoped() == 2
+        assert absent() fails Missing
+        assert count() == 2
+        deny auth
+        let alice = address(1)
+        assert choose(alice, 1) == 42
+        assert fails(choose(alice, 2)) != unit
+        assert count() == 2
+        mock auth
+        assert choose(alice, 2) == 3
+        assert auths == [alice authorizes self.choose(alice, 2)]
+        assert eager() == 42
+        assert count() == 4
+        let m = [1: none]
+        assert (m[1] ?? 9) == none
+        assert (m[2] ?? 9) == 9
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+    for bad in [
+        "require hits else trap",
+        "hits ?? 0",
+        "read_or(hits, 0)",
+        "unwrap(optional(hits))",
+        "lookup([1: 2], 1, 3)",
+        "require some(0) else Unknown",
+        "optional(hits) ?? false",
+    ] {
+        assert!(
+            compile(&source.replace("return optional(hits) ?? 0", &format!("return {bad}")))
+                .is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn view_effects_and_exports_are_independent() {
     use wasmparser::{ExternalKind, Parser, Payload};
     let source = "contract Counter {
         instance n: u32
         fn store() { write n = 1 }
-        view fn load() -> u32 { return read_or(n, 0) }
+        view fn load() -> u32 { return optional(n) ?? 0 }
         pub fn reset() { store() }
         pub view fn total() -> u32 { return load() }
     }";
@@ -189,7 +290,7 @@ fn native_collections_are_typed_and_fallbacks_are_lazy() {
         record Quote { amount: i128, id: u32 }
         instance touches: u32
         fn miss() -> i128 {
-            write touches = read_or(touches,0)+1
+            write touches = (optional(touches) ?? 0)+1
             return -1
         }
         pub fn price(k: Symbol, supplied: i128?) -> (i128, u32) {
@@ -254,7 +355,7 @@ fn typed_scenarios_preserve_exact_observations_and_mock_order() {
         pub fn add(owner: Address, n: u64) {
             auth owner
             check n > 0 else Empty
-            let next=read_or(counts[owner],0)+n
+            let next=(optional(counts[owner]) ?? 0)+n
             write counts[owner]=next
             emit Added(owner,next,none)
         }
@@ -316,15 +417,15 @@ fn repeated_deposits_and_skipped_fallbacks() {
         instance reads: u32
         persistent funds[id: u32]: u32 key ['funds', id]
         fn key() -> u32 {
-            write reads = read_or(reads, 0) + 1
+            write reads = (optional(reads) ?? 0) + 1
             return 7
         }
         pub fn deposit(n: u32) -> u32 {
-            let next = read_or(funds[key()], 0) + n
+            let next = (optional(funds[key()]) ?? 0) + n
             write funds[7] = next
-            return read_or(funds[7], 1 / 0)
+            return optional(funds[7]) ?? 1 / 0
         }
-        pub fn counted() -> u32 { return require reads else trap }
+        pub fn counted() -> u32 { return require optional(reads) else trap }
     }
     test "two deposits" {
         assert deposit(8) == 8
@@ -333,7 +434,7 @@ fn repeated_deposits_and_skipped_fallbacks() {
     }"#;
     assert_eq!(run_tests(source).unwrap(), 1);
     for bad in [
-        source.replace("read_or(funds[key()], 0)", "funds[key()] ?? 0"),
+        source.replace("optional(funds[key()]) ?? 0", "funds[key()] ?? 0"),
         source.replace("write funds", "funds"),
         source.replace("reads", "instance"),
     ] {
@@ -350,7 +451,7 @@ fn records_branches_and_numeric_boundaries() {
     enum Rate: u32 { Low = 1, High = 42 }
     errors { Bad = 1 }
     pub fn deposit() -> u32 {
-        let old = Payment(amount: read_or(balance, 0), fee: 1)
+        let old = Payment(amount: optional(balance) ?? 0, fee: 1)
         let next = Payment(amount: old.amount + STEP, ..old)
         write balance = next.amount
         return next.amount

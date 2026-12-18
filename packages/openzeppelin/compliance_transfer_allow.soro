@@ -11,7 +11,7 @@
     pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
+        auth (require admin else trap)
         write controllers[token] = compliance
     }
     /// Returns the dispatcher address authorized to drive hooks for `token`.
@@ -30,7 +30,7 @@
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require controllers[token] else ComplianceNotSet
+        let controller = require optional(controllers[token]) else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }

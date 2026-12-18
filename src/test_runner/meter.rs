@@ -742,7 +742,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     let light_src = "contract Reserved {
         instance x: u32
         init(n: u32) { write x = n }
-        pub fn get() -> u32 { return read_or(x, 0) }
+        pub fn get() -> u32 { return optional(x) ?? 0 }
     }
     test \"t\" {
         assert env::init(7) == unit
@@ -753,7 +753,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     let heavy_src = "contract Reserved {
         instance x: u32
         init(n: u32) { write x = n }
-        pub fn get() -> u32 { return read_or(x, 0) }
+        pub fn get() -> u32 { return optional(x) ?? 0 }
         pub fn extra(a: u32, b: u32, c: u32, d: u32) -> u32 {
             return a + b + c + d + a * 3 + b * 5 + c * 7 + d * 11
         }

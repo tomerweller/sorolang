@@ -58,7 +58,7 @@
     persistent limits[account: Address, context: u32]: SpendingLimitData key ['AccountContext', account, context]
     /// Get the current spending limit data for a smart account
     pub fn get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
-        let data = require limits[smart_account, context_rule_id] else SmartAccountNotInstalled
+        let data = require optional(limits[smart_account, context_rule_id]) else SmartAccountNotInstalled
         extend limits[smart_account, context_rule_id](threshold: 501120, to: 518400)
         return data
     }

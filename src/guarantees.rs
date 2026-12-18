@@ -1759,7 +1759,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             let [ret] = getter.body.as_slice() else {
                 return None;
             };
-            if ret.op != "return" || ret.args[0].op != "@read_or" {
+            if ret.op != "return" || ret.args[0].op != "read-default:" {
                 return None;
             }
             let read = &ret.args[0].args;

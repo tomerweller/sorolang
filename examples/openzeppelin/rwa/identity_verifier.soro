@@ -11,6 +11,6 @@ contract IdentityVerifier {
     fn authorize() {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
+        auth (require admin else trap)
     }
 }

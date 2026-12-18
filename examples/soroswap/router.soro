@@ -220,7 +220,7 @@ contract SoroswapRouter {
     /// https://github.com/benjaminsalon/malicious_sorochat
     /// # Arguments
     /// * `e` - The contract environment (`Env`) in which the contract is executing.
-    pub fn get_factory() -> Address throws CombinedRouterError { renew(); return require parent else CombinedRouterError.RouterNotInitialized }
+    pub fn get_factory() -> Address throws CombinedRouterError { renew(); return require optional(parent) else CombinedRouterError.RouterNotInitialized }
     /// Calculates the deterministic address for a pair without making any external calls.
     /// check <https://github.com/paltalabs/deterministic-address-soroban>
     ///
@@ -235,7 +235,7 @@ contract SoroswapRouter {
     /// Returns `Result<Address, SoroswapLibraryError>` where `Ok` contains the deterministic address for the pair, and `Err` indicates an error such as identical tokens or an issue with sorting.
     pub fn router_pair_for(token_a: Address, token_b: Address) -> Address throws CombinedRouterError {
         renew()
-        return predict(require parent else trap, token_a, token_b)
+        return predict(require optional(parent) else trap, token_a, token_b)
     }
     /// Given some amount of an asset and pair reserves, returns an equivalent amount of the other asset.
     ///

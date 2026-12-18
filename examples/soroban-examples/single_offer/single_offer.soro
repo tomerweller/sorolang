@@ -9,7 +9,7 @@ contract SingleOffer {
         auth seller
         write current = Offer(seller: seller, sell_token: sell_token, buy_token: buy_token, sell_price: sell_price, buy_price: buy_price)
     }
-    pub view fn get_offer() -> Offer { return require current else trap }
+    pub view fn get_offer() -> Offer { return require optional(current) else trap }
     pub fn trade(buyer: Address, buy_token_amount: i128, min_sell_token_amount: i128) {
         auth buyer
         let offer = get_offer()

@@ -25,8 +25,8 @@ stay inside their branch. Use `else if` for another condition. A branch may retu
 contract Score {
     instance best: u32
     pub fn submit(n: u32) -> u32 {
-        if n > read_or(best, 0) { write best = n }
-        return read_or(best, 0)
+        if n > optional(best) ?? 0 { write best = n }
+        return optional(best) ?? 0
     }
 }
 test "record only improvements" {

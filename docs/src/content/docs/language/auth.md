@@ -39,7 +39,7 @@ contract Sponsor {
     interface Merchant { fn pay(from: Address, amount: i128) }
     interface Router { fn settle(merchant: Address, amount: i128) }
     pub fn settle(router: Address, merchant: Address, amount: i128) {
-        auth (require owner else trap)
+        auth (require optional(owner) else trap)
         authorize call Merchant(merchant).pay(self, amount)
         call Router(router).settle(merchant, amount)
     }

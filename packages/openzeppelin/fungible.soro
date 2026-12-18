@@ -43,19 +43,19 @@ contract OzFungible {
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    pub view fn decimals() -> u32 { return (require metadata else UnsetMetadata).decimals }
+    pub view fn decimals() -> u32 { return (require optional(metadata) else UnsetMetadata).decimals }
     /// Returns the name for this token.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
+    pub view fn name() -> String { return (require optional(metadata) else UnsetMetadata).name }
     /// Returns the symbol for this token.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
+    pub view fn symbol() -> String { return (require optional(metadata) else UnsetMetadata).symbol }
     /// Returns the total amount of tokens in circulation.
     ///
     /// # Arguments
@@ -63,7 +63,7 @@ contract OzFungible {
     /// * `e` - Access to the Soroban environment.
     pub fn total_supply() -> i128 {
         if present(supply) { extend supply(threshold: 501120, to: 518400) }
-        return read_or(supply, 0i128)
+        return optional(supply) ?? 0i128
     }
     /// Returns the amount of tokens held by `account`.
     ///
@@ -73,7 +73,7 @@ contract OzFungible {
     /// * `account` - The address for which the balance is being queried.
     pub fn balance(account: Address) -> i128 {
         if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
-        return read_or(balances[account], 0i128)
+        return optional(balances[account]) ?? 0i128
     }
     view fn add(before: i128, amount: i128) -> i128 {
         // Nonnegative balances and amounts below 2^54 fit even after addition.
@@ -102,7 +102,7 @@ contract OzFungible {
         emit(topics: ['mint', to], data: Amount(amount: amount))
     }
     view fn read(key: AllowanceKey) -> AllowanceData {
-        let grant = read_or(grants[key], AllowanceData(amount: 0i128, live_until_ledger: 0))
+        let grant = optional(grants[key]) ?? AllowanceData(amount: 0i128, live_until_ledger: 0)
         return if grant.live_until_ledger < ledger_sequence { AllowanceData(amount: 0i128, live_until_ledger: 0) } else { grant }
     }
     /// Returns the amount of tokens a `spender` is allowed to spend on behalf
@@ -177,7 +177,7 @@ contract OzFungible {
     // The composing contract authenticates first, then runs its compliance
     // hook between the ledger update and the transfer event.
     pub fn move_authorized(from: Address, to: Address, amount: i128, spender: Address?) {
-        _ = if is_some(spender) { spend_authorized(unwrap(spender), from, amount) } else { debit(from, amount) }
+        _ = if is_some(spender) { spend_authorized((require spender else trap), from, amount) } else { debit(from, amount) }
         credit(to, amount)
     }
     fn plain(from: Address, to: Address, amount: i128) {

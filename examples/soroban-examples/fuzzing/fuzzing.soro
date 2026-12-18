@@ -24,7 +24,7 @@ contract ClaimableBalanceContract {
     fn clear() { delete escrow }
     pub fn claim(claimant: Address, amount: i128) {
         auth claimant
-        let entry = require escrow else trap
+        let entry = require optional(escrow) else trap
         let bound = entry.time_bound
         check match bound.kind {
             Before => ledger_timestamp <= bound.timestamp,

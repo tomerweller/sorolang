@@ -32,11 +32,11 @@
         return roles
     }
     fn seed_role(account: Address, role: Symbol, i: u32) -> Address {
-        grant(account, role, require chief else AdminNotSet)
+        grant(account, role, require optional(chief) else AdminNotSet)
         return account
     }
     fn seed(role: Symbol, account: Address, i: u32) -> Symbol {
-        grant(account, role, require chief else AdminNotSet)
+        grant(account, role, require optional(chief) else AdminNotSet)
         return role
     }
     /// Returns `Some(index)` if the account has the specified role,
@@ -66,7 +66,7 @@
     /// The maximum number of roles is limited by [`MAX_ROLES`].
     pub fn get_existing_roles() -> [Symbol] {
         if present(groups) { extend groups(threshold: 1537920, to: 1555200) }
-        return read_or(groups, [] as [Symbol])
+        return optional(groups) ?? [] as [Symbol]
     }
     fn new_group(role: Symbol) {
         let roles = get_existing_roles()
@@ -74,7 +74,7 @@
         write groups = push(roles, role)
     }
     fn append(account: Address, role: Symbol, caller: Address) {
-        let n = read_or(sizes[role], 0)
+        let n = optional(sizes[role]) ?? 0
         if n == 0 { new_group(role) }
         write members[RoleAccountKey(role: role, index: n)] = account
         write ranks[account, role] = n

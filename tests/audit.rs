@@ -40,7 +40,7 @@ fn audit_lock_is_optional_and_independent_of_proofs() {
     assert_eq!(lock(src), lock(&changed));
     let keyed = "contract Example {
         persistent x[id: u32]: u32 key ['A', id]
-        pub fn read(n: u32) -> u32 { return read_or(x[n], 0) }
+        pub fn read(n: u32) -> u32 { return optional(x[n]) ?? 0 }
     }";
     assert!(run(keyed, &["--lock"]).status.success());
     for edit in [
@@ -102,7 +102,7 @@ fn lazy_default_cannot_authorize_a_later_write() {
         instance x: u32
         fn fallback(user: Address) -> u32 { auth user; return 0 }
         pub fn update(user: Address) {
-            let v = read_or(x, fallback(user))
+            let v = optional(x) ?? fallback(user)
             write x = v
         }
     }",
@@ -146,7 +146,7 @@ fn distinguish_handover_from_self_appointment() {
         instance owner: Address
         init(who: Address) { write owner = who }
         pub fn set_owner(next: Address) {
-            auth require owner else trap
+            auth require optional(owner) else trap
             auth next
             write owner = next
         }
@@ -154,7 +154,10 @@ fn distinguish_handover_from_self_appointment() {
     let both = audit(src);
     assert!(!both.contains("admin-authority") && !both.contains("admin-acceptance"));
     assert!(audit(&src.replace("auth next", "")).contains("admin-acceptance"));
-    assert!(audit(&src.replace("auth require owner else trap", "")).contains("admin-authority"));
+    assert!(
+        audit(&src.replace("auth require optional(owner) else trap", ""))
+            .contains("admin-authority")
+    );
     let reset = src.replace("set_owner", "initialize");
     assert!(audit(&reset).contains("public-initialization"));
 }

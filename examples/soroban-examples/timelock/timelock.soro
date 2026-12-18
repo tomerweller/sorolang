@@ -18,7 +18,7 @@ contract Timelock {
 
     pub fn claim(claimant: Address) {
         auth claimant
-        let entry = require escrow else trap
+        let entry = require optional(escrow) else trap
         let bound = entry.time_bound
         check match bound.kind {
             Before => ledger_timestamp <= bound.timestamp,

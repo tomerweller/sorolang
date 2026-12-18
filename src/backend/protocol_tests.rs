@@ -36,7 +36,11 @@ fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
 #[test]
 fn adjacent_extension_reuses_only_the_same_local_key() {
     for (read, extend, expected) in [
-        ("require rows[i,j] else Missing", "extend rows[i,j]", 1),
+        (
+            "require optional(rows[i,j]) else Missing",
+            "extend rows[i,j]",
+            1,
+        ),
         ("optional(rows[i,j])", "extend rows[i,j]", 1),
         ("optional(rows[i,j])", "extend rows[j,i]", 2),
         ("optional(rows[i,j])", "extend other[i,j]", 2),
@@ -56,7 +60,7 @@ fn adjacent_extension_reuses_only_the_same_local_key() {
             "extend rows[i,ledger_sequence]",
             2,
         ),
-        ("read_or(rows[i,j], 0)", "extend rows[i,j]", 2),
+        ("optional(rows[i,j]) ?? 0", "extend rows[i,j]", 2),
     ] {
         let src = format!(
             "contract C {{

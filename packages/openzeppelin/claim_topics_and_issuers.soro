@@ -38,7 +38,7 @@
     /// * `e` - Access to the Soroban environment.
     pub fn get_claim_topics() -> [u32] {
         if present(topics) { extend topics(threshold: 501120, to: 518400) }
-        return read_or(topics, [] as [u32])
+        return optional(topics) ?? [] as [u32]
     }
     /// Returns all the trusted claim issuers stored.
     ///
@@ -47,7 +47,7 @@
     /// * `e` - Access to the Soroban environment.
     pub fn get_trusted_issuers() -> [Address] {
         if present(trusted) { extend trusted(threshold: 501120, to: 518400) }
-        return read_or(trusted, [] as [Address])
+        return optional(trusted) ?? [] as [Address]
     }
     /// Returns all the trusted issuers allowed for a given claim topic.
     ///
@@ -61,7 +61,7 @@
     /// * [`ClaimTopicsAndIssuersError::ClaimTopicDoesNotExist`] - If the claim
     /// topic does not exist.
     pub fn get_claim_topic_issuers(claim_topic: u32) -> [Address] {
-        let result = require by_topic[claim_topic] else ClaimTopicDoesNotExist
+        let result = require optional(by_topic[claim_topic]) else ClaimTopicDoesNotExist
         extend by_topic[claim_topic](threshold: 501120, to: 518400)
         return result
     }
@@ -77,7 +77,7 @@
     /// * [`ClaimTopicsAndIssuersError::IssuerDoesNotExist`] - If the trusted
     /// issuer does not exist.
     pub fn get_trusted_issuer_claim_topics(trusted_issuer: Address) -> [u32] {
-        let result = require by_issuer[trusted_issuer] else IssuerDoesNotExist
+        let result = require optional(by_issuer[trusted_issuer]) else IssuerDoesNotExist
         extend by_issuer[trusted_issuer](threshold: 501120, to: 518400)
         return result
     }
@@ -128,9 +128,9 @@
     }
     fn drop_topic(issuer: Address, old: [u32], index: u32) { write by_issuer[issuer] = remove(old, index) }
     fn forget(topic: u32, issuer: Address, i: u32) -> u32 {
-        let old = read_or(by_issuer[issuer], [] as [u32])
+        let old = optional(by_issuer[issuer]) ?? [] as [u32]
         let index = index_of(old, topic)
-        if is_some(index) { drop_topic(issuer, old, unwrap(index)) }
+        if is_some(index) { drop_topic(issuer, old, (require index else trap)) }
         return topic
     }
     pub fn remove_claim_topic(claim_topic: u32, operator: Address) {
@@ -138,7 +138,7 @@
         let old = get_claim_topics()
         let index = index_of(old, claim_topic)
         check is_some(index) else ClaimTopicDoesNotExist
-        write topics = remove(old, unwrap(index))
+        write topics = remove(old, (require index else trap))
         _ = fold(get_trusted_issuers(), claim_topic, forget)
         delete by_topic[claim_topic]
         emit ClaimTopicRemoved(claim_topic)
@@ -169,7 +169,7 @@
     fn detach(topic: u32, issuer: Address) {
         let old = get_claim_topic_issuers(topic)
         let index = index_of(old, issuer)
-        if is_some(index) { drop_issuer(topic, old, unwrap(index)) }
+        if is_some(index) { drop_issuer(topic, old, (require index else trap)) }
     }
     fn unlink(d: Diff, topic: u32, i: u32) -> Diff {
         if !(contains(d.exclude, topic)) { detach(topic, d.issuer) }
@@ -192,7 +192,7 @@
         let index = index_of(old, trusted_issuer)
         check is_some(index) else IssuerDoesNotExist
         let selected = get_trusted_issuer_claim_topics(trusted_issuer)
-        write trusted = remove(old, unwrap(index))
+        write trusted = remove(old, (require index else trap))
         delete by_issuer[trusted_issuer]
         _ = fold(selected, Diff(issuer: trusted_issuer, exclude: [] as [u32]), unlink)
         emit TrustedIssuerRemoved(trusted_issuer)

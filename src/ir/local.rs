@@ -25,14 +25,14 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
             | Kind::Branch
             | Kind::Value
             | Kind::Fail
-            | Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange)
+            | Kind::Builtin(Op::Bind | Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange)
     );
     if contains(c, &info.ty) && (!allowed || !local || !producer) {
         return Err((e.at, "local record cannot cross a host boundary".into()));
     }
     for (i, a) in e.args.iter().enumerate() {
         let internal = match info.kind {
-            Kind::LocalCall | Kind::Branch | Kind::Field => true,
+            Kind::LocalCall | Kind::Branch | Kind::Field | Kind::Builtin(Op::Bind) => true,
             Kind::Construct => local,
             Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange) => i > 0,
             _ => false,

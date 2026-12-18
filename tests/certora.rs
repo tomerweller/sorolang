@@ -31,7 +31,7 @@ fn unsupported_indices_do_not_discard_independent_postconditions() {
             pub fn id(x: u32) -> u32 {{ return x }}
             spec {{ id(x) {{
                 ensures result == x
-                ensures read_or(n[{index}], 0) == 0
+                ensures optional(n[{index}]) ?? 0 == 0
             }} }}
         }}"#
         );
@@ -56,7 +56,7 @@ fn literal_indices_detect_mutations_at_the_declared_tag() {
     let src = r#"contract Key {
         persistent n[id: u32]: u32 key ['N', id]
         pub fn put() { write n[0] = 1 }
-        spec { put() { ensures read_or(n[0], 0) == old(read_or(n[0], 0)) } }
+        spec { put() { ensures optional(n[0]) ?? 0 == old(optional(n[0]) ?? 0) } }
     }"#;
     let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
     prove(&src.replace("write n[0]", "write n[1]")).unwrap();
@@ -88,7 +88,7 @@ fn audit_unsupported_paths_and_storage_identity() {
     pub fn put(x: i32) {
         if x == 0i32 { write n[0] = 1 }
     }
-    spec { put(x) { ensures read_or(n[x], 0) == old(read_or(n[x], 0)) } }
+    spec { put(x) { ensures optional(n[x]) ?? 0 == old(optional(n[x]) ?? 0) } }
 }"#;
     assert!(
         soro::emit_certora(key)
@@ -113,7 +113,7 @@ fn audit_unsupported_paths_and_storage_identity() {
     instance owner: Address key ['Admin']
     init(admin: Address) { write owner = admin }
     pub fn upgrade(new_wasm_hash: Bytes32) {
-        let admin = require owner else trap
+        let admin = require optional(owner) else trap
         upgrade new_wasm_hash
         auth admin
     }
@@ -151,13 +151,13 @@ fn audit_domain_counterexamples() {
             r#"contract Step {
     instance n: i128 key 'N'
     pub fn step() {
-        if read_or(n, 0i128) > 281474976710656i128 {
+        if optional(n) ?? 0i128 > 281474976710656i128 {
             write n = -1i128
         } else {
             write n = 281474976710657i128
         }
     }
-    spec { invariant read_or(n, 0) >= 0 }
+    spec { invariant optional(n) ?? 0 >= 0 }
 }"#,
             "__certora_inv_0_step",
         ),
@@ -286,7 +286,7 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
     contract MixedEntries {
         instance count: u32 key 'C'
         pub fn inc(n: u32) -> u32 {
-            let next = read_or(count, 0) + n
+            let next = (optional(count) ?? 0) + n
             write count = next
             return next
         }
@@ -294,7 +294,7 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
             return len(items)
         }
         spec {
-            invariant read_or(count, 0) >= 0
+            invariant optional(count) ?? 0 >= 0
         }
     }"#;
     let bundle = Source::new(src, Path::new(".")).emit_certora(30).unwrap();
@@ -356,7 +356,7 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
         }
         spec {
             touch(who, n) {
-                ensures read_or(vals[who], 0) == n
+                ensures optional(vals[who]) ?? 0 == n
             }
         }
     }"#;
@@ -448,14 +448,14 @@ fn guarantees_lock_captures_explicit_and_inferred_claims() {
     contract Vault {
         instance total: u32 key 'Total'
         pub fn add(n: u32) -> u32 {
-            let next = read_or(total, 0) + n
+            let next = (optional(total) ?? 0) + n
             write total = next
             return next
         }
         spec {
-            invariant read_or(total, 0) >= 0
+            invariant optional(total) ?? 0 >= 0
             add(n) {
-                ensures result == old(read_or(total, 0)) + n
+                ensures result == old(optional(total) ?? 0) + n
             }
         }
     }"#;
@@ -494,7 +494,7 @@ fn named_policy_sources(tag: &str) -> (std::path::PathBuf, String, String) {
         module inner = "./inner"()
         errors { Disabled = 2, Other = 3 }
         instance stop: bool key 'STOP'
-        view fn blocked() -> bool { return read_or(stop, false) }
+        view fn blocked() -> bool { return optional(stop) ?? false }
         policy inner { when !blocked() else Disabled: enable }
         pub fn via() { inner.enable() }
     }"#
@@ -555,7 +555,7 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     );
     for changed in [
         good.replace("Disabled = 2", "Disabled = 7"),
-        good.replace("read_or(stop, false)", "read_or(stop, true)"),
+        good.replace("optional(stop) ?? false", "optional(stop) ?? true"),
     ] {
         let changed = Source::new(&changed, &root).guarantees().unwrap();
         assert_ne!(
@@ -658,7 +658,7 @@ fn certora_prover_discharges_generated_rules() {
     let false_inv = r#"
     contract FalseInv {
         instance x: u32 key 'X'
-        pub fn get() -> u32 { return read_or(x, 0) }
+        pub fn get() -> u32 { return optional(x) ?? 0 }
         spec {
             invariant false
         }
@@ -703,13 +703,13 @@ fn certora_prover_discharges_generated_rules() {
     contract Broken {
         instance count: u32 key 'C'
         pub fn inc(n: u32) -> u32 {
-            let next = read_or(count, 0) + n
+            let next = (optional(count) ?? 0) + n
             write count = next
             return next
         }
         spec {
             inc(n) {
-                ensures result == old(read_or(count, 0)) + n + 1
+                ensures result == old(optional(count) ?? 0) + n + 1
             }
         }
     }"#;
@@ -724,10 +724,10 @@ fn certora_prover_discharges_generated_rules() {
     contract BadInv {
         instance bal: i32 key 'B'
         pub fn sub(n: i32) {
-            write bal = read_or(bal, 0i32) - n
+            write bal = (optional(bal) ?? 0i32) - n
         }
         spec {
-            invariant read_or(bal, 0i32) >= 0
+            invariant optional(bal) ?? 0i32 >= 0
         }
     }"#;
     let bad_inv_bundle = Source::new(bad_inv, Path::new("."))
@@ -812,16 +812,16 @@ const CONDITIONAL_SPEC: &str = r#"contract Change {
     const EMPTY = 0
     instance n: u32
     pub fn invariant(result: u32) -> u32 {
-        let before: u32 = read_or(n, EMPTY)
+        let before: u32 = optional(n) ?? EMPTY
         write n = result
         return before
     }
     spec {
-        invariant (read_or(n, EMPTY) >= 0)
+        invariant (optional(n) ?? EMPTY >= 0)
         invariant(x) {
             ensures present(n)
-            ensures read_or(n, EMPTY) == x
-            ensures result == if old(present(n)) { old(read_or(n, EMPTY)) } else { EMPTY }
+            ensures optional(n) ?? EMPTY == x
+            ensures result == if old(present(n)) { old(optional(n) ?? EMPTY) } else { EMPTY }
         }
         rule replace(x: u32) {
             let y = if x == EMPTY { 1 } else { x }
@@ -1201,7 +1201,7 @@ fn guards_and_upgrade_authority_are_checked_independently() {
         r#"contract Middle {
         module inner = "./inner"()
         instance ok: bool key 'OK'
-        view fn allowed() -> bool { return read_or(ok, true) }
+        view fn allowed() -> bool { return optional(ok) ?? true }
         policy inner { when allowed() else trap: enable }
         export enable from inner
     }"#,
@@ -1212,7 +1212,7 @@ fn guards_and_upgrade_authority_are_checked_independently() {
         module middle = "./middle"()
         errors { Disabled = 2 }
         instance stop: bool key 'STOP'
-        view fn blocked() -> bool { return read_or(stop, false) }
+        view fn blocked() -> bool { return optional(stop) ?? false }
         policy middle { when !blocked() else Disabled: enable }
         pub fn via() { middle.enable() }
     }"#,
@@ -1316,7 +1316,7 @@ fn native_verification_rejects_mutations_and_stale_locks() {
 const SCENARIO: &str = r#"contract Scenario {
     instance count: u32 key 'N'
     pub fn increment(by: u32) -> u32 {
-        let next = read_or(count, 0) + by
+        let next = (optional(count) ?? 0) + by
         write count = next
         return next
     }
@@ -1325,14 +1325,14 @@ const SCENARIO: &str = r#"contract Scenario {
             assume x > 0
             let first = call increment(x)
             call increment(x)
-            assert result == first + x && first == old(read_or(count, 0)) + x
+            assert result == first + x && first == old(optional(count) ?? 0) + x
         }
         rule possible(x: u32) {
             call increment(x)
             satisfy result == 42
         }
         rule overflow(x: u32) {
-            assume read_or(count, 0) == 4294967295
+            assume optional(count) ?? 0 == 4294967295
             assume x > 0
             call increment(x)
             rejects
@@ -1351,17 +1351,17 @@ const POINTS: &str = r#"contract Points {
         rule frame(x: u32, probe: u32) {
             let k: u32 = if x == 0 { 1 } else { x - 1 }
             let existed: bool = present(n[probe])
-            let before: u32 = read_or(n[probe], x)
+            let before: u32 = optional(n[probe]) ?? x
             call put(k, if x == 0 { 7 } else { x - 1 })
             let seen: bool = present(n[probe])
-            let after: u32 = read_or(n[probe], x)
+            let after: u32 = optional(n[probe]) ?? x
             let expected: u32 = if k == probe { result } else { before }
             assert after == expected && seen == (existed || k == probe)
         }
         rule snapshot(x: u32) {
             assume x < 100
             call put(x + 1, x)
-            let saved: u32 = read_or(n[x + 1], 42)
+            let saved: u32 = optional(n[x + 1]) ?? 42
             call put(x + 1, result + 1)
             assert saved == x && result == saved + 1
         }
@@ -1387,7 +1387,7 @@ fn typed_points_are_erased_and_locked() {
         POINTS.replace("{ 7 }", "{ 8 }"),
         POINTS.replace("present(n[probe])", "present(n[x])"),
         POINTS.replace("result + 1", "result + 2"),
-        POINTS.replace("x + 1], 42", "x + 1], 43"),
+        POINTS.replace("x + 1]) ?? 42", "x + 1]) ?? 43"),
     ] {
         assert_ne!(baseline.lines().last(), lock(&change).lines().last());
     }
@@ -1572,7 +1572,7 @@ fn deployment_rules_and_raw_sunbeam_harnesses() {
     let src = r#"contract Deploy {
     instance n: u32 key 'N'
     init(x: u32) { write n = x }
-    pub fn get() -> u32 { return read_or(n, 0) }
+    pub fn get() -> u32 { return optional(n) ?? 0 }
     spec {
         rule created(x: u32) {
             call init(x)
@@ -1645,9 +1645,9 @@ fn constructor_computed_storage_reads_fail_closed() {
     let computed = r#"contract ComputedInit {
         persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
-        init(k: u32) { let v = require gates[k + 1] else trap; write n = v }
-        pub view fn value() -> u32 { return read_or(n, 0) }
-        spec { invariant read_or(n, 0) >= 0 }
+        init(k: u32) { let v = require optional(gates[k + 1]) else trap; write n = v }
+        pub view fn value() -> u32 { return optional(n) ?? 0 }
+        spec { invariant optional(n) ?? 0 >= 0 }
     }"#;
     let b = soro::emit_certora(computed).unwrap();
     assert!(!b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
@@ -1657,9 +1657,9 @@ fn constructor_computed_storage_reads_fail_closed() {
     let resolvable = r#"contract ResolvableInit {
         persistent gates[account: Address]: u32 key ['G', account]
         instance n: u32 key 'N'
-        init(a: Address) { check read_or(gates[a], 0) > 0 else trap; write n = 1 }
-        pub view fn value() -> u32 { return read_or(n, 0) }
-        spec { invariant read_or(n, 0) >= 0 }
+        init(a: Address) { check optional(gates[a]) ?? 0 > 0 else trap; write n = 1 }
+        pub view fn value() -> u32 { return optional(n) ?? 0 }
+        spec { invariant optional(n) ?? 0 >= 0 }
     }"#;
     let b = soro::emit_certora(resolvable).unwrap();
     assert!(b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
@@ -1682,10 +1682,10 @@ fn constructor_computed_storage_reads_fail_closed() {
     let via_helper = r#"contract HelperInit {
         persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
-        view fn load(slot: u32) -> u32 { return require gates[slot] else trap }
+        view fn load(slot: u32) -> u32 { return require optional(gates[slot]) else trap }
         init(k: u32) { let alias = k; write n = load(alias) }
-        pub view fn value() -> u32 { return read_or(n, 0) }
-        spec { invariant read_or(n, 0) >= 0 }
+        pub view fn value() -> u32 { return optional(n) ?? 0 }
+        spec { invariant optional(n) ?? 0 >= 0 }
     }"#;
     let b = soro::emit_certora(via_helper).unwrap();
     assert!(b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
@@ -1702,9 +1702,9 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
     let invariant_only = r#"contract Impossible {
         persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
-        init(k: u32) { let v = require gates[k] else trap; write n = v }
-        pub view fn value() -> u32 { return read_or(n, 0) }
-        spec { invariant read_or(n, 0) >= 0 }
+        init(k: u32) { let v = require optional(gates[k]) else trap; write n = v }
+        pub view fn value() -> u32 { return optional(n) ?? 0 }
+        spec { invariant optional(n) ?? 0 >= 0 }
     }"#;
     let err = prove_bundle(
         &soro::emit_certora(invariant_only).unwrap(),
@@ -1719,9 +1719,9 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
     let with_method_claim = r#"contract ImpossibleMethod {
         persistent gates[account: Address]: u32 key ['G', account]
         instance n: u32 key 'N'
-        init(a: Address) { check read_or(gates[a], 0) > 0 else trap; write n = 1 }
-        pub view fn value() -> u32 { return read_or(n, 0) }
-        spec { invariant read_or(n, 0) >= 0 }
+        init(a: Address) { check optional(gates[a]) ?? 0 > 0 else trap; write n = 1 }
+        pub view fn value() -> u32 { return optional(n) ?? 0 }
+        spec { invariant optional(n) ?? 0 >= 0 }
     }"#;
     let err = prove_bundle(
         &soro::emit_certora(with_method_claim).unwrap(),
@@ -1738,10 +1738,10 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
     let literal_helper = r#"contract ImpossibleLiteral {
         persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
-        view fn load(slot: u32) -> u32 { return require gates[slot] else trap }
+        view fn load(slot: u32) -> u32 { return require optional(gates[slot]) else trap }
         init() { let slot = 0; write n = load(slot) }
-        pub view fn value() -> u32 { return read_or(n, 0) }
-        spec { invariant read_or(n, 0) >= 0 }
+        pub view fn value() -> u32 { return optional(n) ?? 0 }
+        spec { invariant optional(n) ?? 0 >= 0 }
     }"#;
     let err = prove_bundle(
         &soro::emit_certora(literal_helper).unwrap(),
@@ -1756,9 +1756,9 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
     let write_then_read = r#"contract FreshWrite {
         persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
-        init(k: u32, v: u32) { write gates[k] = v; write n = require gates[k] else trap }
-        pub view fn value() -> u32 { return read_or(n, 0) }
-        spec { invariant read_or(n, 0) >= 0 }
+        init(k: u32, v: u32) { write gates[k] = v; write n = require optional(gates[k]) else trap }
+        pub view fn value() -> u32 { return optional(n) ?? 0 }
+        spec { invariant optional(n) ?? 0 >= 0 }
     }"#;
     prove_bundle(
         &soro::emit_certora(write_then_read).unwrap(),

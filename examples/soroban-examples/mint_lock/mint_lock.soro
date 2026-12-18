@@ -9,7 +9,7 @@ contract MintLock {
     temporary usage[contract: Address, minter: Address, length: u32, epoch: u32]: MinterStats key ['MinterStats', contract, minter, length, epoch]
     init(admin: Address) { write owner = admin }
     /// Return the admin address.
-    pub view fn admin() -> Address { return require owner else trap }
+    pub view fn admin() -> Address { return require optional(owner) else trap }
     /// Set the admin.
     pub fn set_admin(new_admin: Address) {
         auth admin()
@@ -24,16 +24,16 @@ contract MintLock {
     /// Returns the config, current epoch, and current epoch's stats for a
     /// minter.
     pub view fn minter(contract: Address, minter: Address) -> (MinterConfig, u32, MinterStats) throws Error {
-        let config = require quotas[contract, minter] else NotAuthorizedMinter
+        let config = require optional(quotas[contract, minter]) else NotAuthorizedMinter
         let epoch = ledger_sequence / config.epoch_length
-        let stats = read_or(usage[contract, minter, config.epoch_length, epoch], MinterStats(consumed_limit: 0i128))
+        let stats = optional(usage[contract, minter, config.epoch_length, epoch]) ?? MinterStats(consumed_limit: 0i128)
         return (config, epoch, stats)
     }
     fn charge(contract: Address, minter: Address, amount: i128) {
-        let config = require quotas[contract, minter] else NotAuthorizedMinter
+        let config = require optional(quotas[contract, minter]) else NotAuthorizedMinter
         let length = config.epoch_length
         let epoch = ledger_sequence / length
-        let stats = read_or(usage[contract, minter, length, epoch], MinterStats(consumed_limit: 0i128))
+        let stats = optional(usage[contract, minter, length, epoch]) ?? MinterStats(consumed_limit: 0i128)
         let spent = stats.consumed_limit + amount
         check spent <= config.limit else DailyLimitInsufficient
         write usage[contract, minter, length, epoch] = MinterStats(consumed_limit: spent)

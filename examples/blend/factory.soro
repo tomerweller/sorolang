@@ -26,7 +26,7 @@ contract PoolFactory {
     }
     fn renew() { extend instance(threshold: 518400, to: 535680) }
     fn registered(pool: Address) -> bool {
-        let value = require deployed[pool] else trap
+        let value = require optional(deployed[pool]) else trap
         extend deployed[pool](threshold: 1728000, to: 2073600)
         return value
     }
@@ -38,7 +38,7 @@ contract PoolFactory {
                   backstop_take_rate: u32, max_positions: u32, min_collateral: i128) -> Address {
         auth admin
         renew()
-        let meta = require metadata else trap
+        let meta = require optional(metadata) else trap
         check backstop_take_rate < 10000000 else InvalidPoolInitArgs
         check max_positions >= 2 && max_positions <= 60 else InvalidPoolInitArgs
         check min_collateral >= 0i128 else InvalidPoolInitArgs

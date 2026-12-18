@@ -23,7 +23,7 @@ contract Capped {
     /// # Errors
     ///
     /// * refer to [`query_cap`] errors.
-    pub view fn cap() -> i128 { return require ceiling else CapNotSet }
+    pub view fn cap() -> i128 { return require optional(ceiling) else CapNotSet }
     pub fn mint(to: Address, amount: i128) {
         let before = total_supply()
         check amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow

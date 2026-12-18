@@ -15,7 +15,7 @@
     pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
+        auth (require admin else trap)
         write controllers[token] = compliance
     }
     /// Returns the dispatcher address authorized to drive hooks for `token`.
@@ -34,7 +34,7 @@
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require controllers[token] else ComplianceNotSet
+        let controller = require optional(controllers[token]) else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
@@ -46,7 +46,7 @@
     /// * `token` - The token address.
     pub fn get_supply_limit(token: Address) -> i128 {
         if present(limits[token]) { extend limits[token](threshold: 501120, to: 518400) }
-        return read_or(limits[token], 0i128)
+        return optional(limits[token]) ?? 0i128
     }
     /// Returns the running supply counter tracked by this module for `token`.
     ///
@@ -56,7 +56,7 @@
     /// * `token` - The token address.
     pub fn get_supply_count(token: Address) -> i128 {
         if present(counts[token]) { extend counts[token](threshold: 501120, to: 518400) }
-        return read_or(counts[token], 0i128)
+        return optional(counts[token]) ?? 0i128
     }
     /// Returns `true` when the preset phase for `token` has been finalized.
     ///

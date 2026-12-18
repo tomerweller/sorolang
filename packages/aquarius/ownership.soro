@@ -21,13 +21,13 @@
     fn authorize(admin: Address) {
         auth admin
         bump()
-        let current = require owner else Unauthorized
+        let current = require optional(owner) else Unauthorized
         check admin == current else Unauthorized
     }
     fn pending(role: Symbol) -> u64 {
         bump()
         check role == 'Admin' || role == 'EmergencyAdmin' else BadRoleUsage
-        return if role == 'Admin' { read_or(deadline, 0u64) } else { read_or(rescue_end, 0u64) }
+        return if role == 'Admin' { optional(deadline) ?? 0u64 } else { optional(rescue_end) ?? 0u64 }
     }
     fn schedule(role: Symbol, end: u64) {
         if role == 'Admin' { write deadline = end } else { write rescue_end = end }
@@ -45,9 +45,9 @@
     pub fn get_future_address(role_name: Symbol) -> Address {
         let active = pending(role_name) != 0u64
         return if role_name == 'Admin' {
-            if active { require successor else NoActionActive } else { require owner else RoleNotFound }
+            if active { require optional(successor) else NoActionActive } else { require optional(owner) else RoleNotFound }
         } else {
-            if active { require rescue else NoActionActive } else { require emergency else RoleNotFound }
+            if active { require optional(rescue) else NoActionActive } else { require optional(emergency) else RoleNotFound }
         }
     }
     fn accept(role: Symbol) -> Address {

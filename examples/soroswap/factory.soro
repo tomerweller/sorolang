@@ -58,7 +58,7 @@ contract SoroswapFactory {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn fee_to() -> Address throws FactoryError { ready(); return require recipient else FactoryError.NotInitialized }
+    pub fn fee_to() -> Address throws FactoryError { ready(); return require optional(recipient) else FactoryError.NotInitialized }
     /// Returns the address allowed to change the fee recipient.
     ///
     /// # Arguments
@@ -68,7 +68,7 @@ contract SoroswapFactory {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn fee_to_setter() -> Address throws FactoryError { ready(); return require setter_key else FactoryError.NotInitialized }
+    pub fn fee_to_setter() -> Address throws FactoryError { ready(); return require optional(setter_key) else FactoryError.NotInitialized }
     /// Checks if fees are enabled.
     ///
     /// # Arguments
@@ -78,7 +78,7 @@ contract SoroswapFactory {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn fees_enabled() -> bool throws FactoryError { ready(); return read_or(enabled, false) }
+    pub fn fees_enabled() -> bool throws FactoryError { ready(); return optional(enabled) ?? false }
     /// Returns the total number of pairs created through the factory so far.
     ///
     /// # Arguments
@@ -88,7 +88,7 @@ contract SoroswapFactory {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn all_pairs_length() -> u32 throws FactoryError { ready(); return require count else FactoryError.NotInitialized }
+    pub fn all_pairs_length() -> u32 throws FactoryError { ready(); return require optional(count) else FactoryError.NotInitialized }
     /// Sets the `fee_to` address.
     ///
     /// # Arguments
@@ -155,7 +155,7 @@ contract SoroswapFactory {
     /// Returns an error if the Factory is not yet initialized or if index `n` does not exist.
     pub fn all_pairs(n: u32) -> Address throws FactoryError {
         ready()
-        let pair = require indices[n] else FactoryError.IndexDoesNotExist
+        let pair = require optional(indices[n]) else FactoryError.IndexDoesNotExist
         extend indices[n](threshold: 1019520, to: 1036800)
         return pair
     }
@@ -172,7 +172,7 @@ contract SoroswapFactory {
     /// Returns an error if the Factory is not yet initialized or if the pair does not exist
     pub fn get_pair(token_a: Address, token_b: Address) -> Address throws FactoryError {
         let key = sorted(token_a, token_b)
-        let pair = require pairs[key] else FactoryError.PairDoesNotExist
+        let pair = require optional(pairs[key]) else FactoryError.PairDoesNotExist
         extend pairs[key](threshold: 1019520, to: 1036800)
         return pair
     }
@@ -208,7 +208,7 @@ contract SoroswapFactory {
         check !present(pairs[key]) else FactoryError.CreatePairAlreadyExists
         let a = get(key, 0)
         let b = get(key, 1)
-        let hash = require code else FactoryError.NotInitialized
+        let hash = require optional(code) else FactoryError.NotInitialized
         extend code(threshold: 1019520, to: 1036800)
         let pair = deploy(hash, sha256(concat(interop::to_xdr(a), interop::to_xdr(b))), [] as [Any])
         call PairContract(pair).initialize(self, a, b)

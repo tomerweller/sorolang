@@ -36,7 +36,7 @@ contract Grants {
         write limits[owner, spender] = amount
     }
     pub view fn limit(owner: Address, spender: Address) -> i128 {
-        return read_or(limits[owner, spender], 0i128)
+        return optional(limits[owner, spender]) ?? 0i128
     }
 }
 ```
@@ -57,9 +57,9 @@ For a location `entry` holding `T`:
 
 | Form | Behavior |
 | --- | --- |
-| `read_or(entry, fallback)` | Return `T`, evaluating the fallback only on absence |
-| `require entry else Missing` | Return `T` or fail with the declared error |
-| `require entry else "missing entry"` | Return the stored `T` when present. Only an absent entry logs the message and traps. |
+| `optional(entry) ?? fallback` | Return `T`, evaluating the fallback only on absence |
+| `require optional(entry) else Missing` | Return `T` or fail with the declared error |
+| `require optional(entry) else "missing entry"` | Return the stored `T` when present. Only an absent entry logs the message and traps. |
 | `present(entry)` | Test existence without a fallback |
 | `optional(entry)` | Read as `T?`. For `Unit` or an option, use `present` to check membership; `Unit?` and nested options are invalid. |
 | `write entry = value` | Create or replace the stored value |
@@ -67,7 +67,7 @@ For a location `entry` holding `T`:
 
 Substitute `limits[owner, spender]` for `entry` to address an indexed value. Indices are evaluated once, from left to right. A bare storage name is not an ordinary local value.
 
-In `read_or(count, 0) + 1`, the addition runs on both a hit and a miss. Only the second argument of `read_or` is conditional. In contrast, [map lookup](/library/collections/#maps) evaluates its default even when the key exists.
+In `(optional(count) ?? 0) + 1`, the addition runs on both a hit and a miss. Without parentheses, `optional(count) ?? 0 + 1` adds only on a miss. An immediate `??` or `require` checks whether the entry exists, even when its stored value is `none`. The same rule applies to [map keys](/library/collections/#maps).
 
 ## Extend a lifetime
 

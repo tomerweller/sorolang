@@ -263,7 +263,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     pub view fn compliance_config() -> ComplianceConfig? {
-        return if present(settings) { some(require settings else NotConfigured) } else { none as ComplianceConfig? }
+        return if present(settings) { some(require optional(settings) else NotConfigured) } else { none as ComplianceConfig? }
     }
     pub fn set_compliance_config(config: ComplianceConfig, operator: Address) {
         authorize(operator, 'config_manager')
@@ -294,11 +294,11 @@
     /// * `account` - The address to check.
     pub fn is_frozen(account: Address) -> bool { return present(settings) && present(frozen[account]) && touch(account) }
     fn policy_check(account: Address, c: ComplianceConfig) {
-        check !is_some(c.policy) || call Policy(unwrap(c.policy)).is_authorized(account, self) else NotAuthorizedByPolicy
+        check !is_some(c.policy) || call Policy((require c.policy else trap)).is_authorized(account, self) else NotAuthorizedByPolicy
     }
     fn eligibility(account: Address, c: ComplianceConfig) {
         policy_check(account, c)
-        check !c.sac_passthrough || call SacAdmin(require asset else UnderlyingAssetNotSet).authorized(account) else NotAuthorizedBySac
+        check !c.sac_passthrough || call SacAdmin(require optional(asset) else UnderlyingAssetNotSet).authorized(account) else NotAuthorizedBySac
     }
     fn gate(account: Address, c: ComplianceConfig) {
         check !is_frozen(account) else AccountFrozen
@@ -307,17 +307,17 @@
     // Registration skips the freeze check. Delegates need policy approval
     // only; revoking an allowance must remain possible after a policy change.
     fn on_register(account: Address) {
-        if present(settings) { eligibility(account, require settings else NotConfigured) }
+        if present(settings) { eligibility(account, require optional(settings) else NotConfigured) }
     }
     fn on_owner(account: Address) {
-        if present(settings) { gate(account, require settings else NotConfigured) }
+        if present(settings) { gate(account, require optional(settings) else NotConfigured) }
     }
     fn on_move(from: Address, to: Address) {
         on_owner(from)
         on_owner(to)
     }
     fn on_delegate(spender: Address) {
-        if present(settings) { policy_check(spender, require settings else NotConfigured) }
+        if present(settings) { policy_check(spender, require optional(settings) else NotConfigured) }
     }
     fn on_set_spender(account: Address, spender: Address) {
         on_owner(account)
@@ -338,7 +338,7 @@
     ///
     /// * refer to [`storage::get_account`] errors.
     pub fn confidential_balance(account: Address) -> ConfidentialAccount {
-        let a = require accounts[account] else AccountNotRegistered
+        let a = require optional(accounts[account]) else AccountNotRegistered
         extend accounts[account](threshold: 501120, to: 518400)
         return a
     }
@@ -355,7 +355,7 @@
     ///
     /// * refer to [`storage::get_spender_delegation`] errors.
     pub fn get_spender_delegation(account: Address, spender: Address) -> SpenderDelegation {
-        let d = require allowances[account, spender] else DelegationNotFound
+        let d = require optional(allowances[account, spender]) else DelegationNotFound
         extend allowances[account, spender](threshold: 501120, to: 518400)
         return d
     }
@@ -389,10 +389,10 @@
     }
     fn verify(kind: u32, inputs: [Bytes], proof: Bytes) {
         let pi = fold(inputs, empty_bytes(), append)
-        check call Verifier(require backend else VerifierNotSet).verify_proof(kind, pi, proof) else InvalidProof
+        check call Verifier(require optional(backend) else VerifierNotSet).verify_proof(kind, pi, proof) else InvalidProof
     }
-    fn key(id: u32) -> Bytes { return bytes(call Auditor(require audit else AuditorNotSet).get_key(id)) }
-    view fn separator() -> Bytes { return bytes(require domain else AddressAsFieldNotSet) }
+    fn key(id: u32) -> Bytes { return bytes(call Auditor(require optional(audit) else AuditorNotSet).get_key(id)) }
+    view fn separator() -> Bytes { return bytes(require optional(domain) else AddressAsFieldNotSet) }
     view fn word(amount: i128) -> Bytes { return concat(slice(bytes(zero()), 0, 16), slice(interop::to_xdr(amount), 4, 20)) }
     struct RegisterPayload { y: Bytes64, pvk: Bytes64 }
     struct RegisterData { payload: RegisterPayload, proof: Bytes }
@@ -458,7 +458,7 @@
         on_move(from, to)
         check amount >= 0i128 else NegativeAmount
         let recipient = confidential_balance(to)
-        call Token(require asset else UnderlyingAssetNotSet).transfer(from, self, amount)
+        call Token(require optional(asset) else UnderlyingAssetNotSet).transfer(from, self, amount)
         receive(to, commitment(amount))
         emit Deposit(from, to, amount)
     }
@@ -495,7 +495,7 @@
     }
     struct WithdrawData { payload: WithdrawPayload, proof: Bytes }
     fn pay(to: Address, amount: i128) -> bool {
-        call Token(require asset else UnderlyingAssetNotSet).transfer(self, to, amount)
+        call Token(require optional(asset) else UnderlyingAssetNotSet).transfer(self, to, amount)
         return true
     }
     /// Withdraws `amount` units to the public SEP-41 address `to` from the
@@ -713,7 +713,7 @@
     }
     fn nonce(account: Address) -> u32 {
         extend nonces[account](threshold: 501120, to: 518400)
-        return require nonces[account] else trap
+        return require optional(nonces[account]) else trap
     }
     /// Returns the number of seizures executed against `account`, which the
     /// auditor binds into the next clawback proof.
@@ -732,7 +732,7 @@
         check destination != some(self) else InvalidClawbackDestination
         let a = confidential_balance(account)
         let auditor_key = key(a.auditor_id)
-        let dest = if is_some(destination) { address_field(unwrap(destination)) } else { zero() }
+        let dest = if is_some(destination) { address_field((require destination else trap)) } else { zero() }
         let n = clawback_nonce(account)
         let counter = concat(slice(bytes(zero()), 0, 28), slice(interop::to_xdr(n), 4, 8))
         verify(100, [bytes(a.spendable_commitment), bytes(a.receiving_commitment), auditor_key,
@@ -741,7 +741,7 @@
         let total = add(a.spendable_commitment, a.receiving_commitment)
         save(account, a, add(total, encode(seized.x, neg(seized.y))), identity())
         write nonces[account] = n + 1
-        let paid = is_some(destination) && pay(unwrap(destination), amount)
+        let paid = is_some(destination) && pay((require destination else trap), amount)
         // The SDK omits absent optional fields from event maps.
         if is_some(destination) {
             emit Clawback(account, amount, destination)

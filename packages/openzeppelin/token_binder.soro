@@ -26,7 +26,7 @@ contract OzTokenBinder {
     /// * `e` - The Soroban environment
     pub fn linked_tokens() -> [Address] {
         if present(bound) { extend bound(threshold: 501120, to: 518400) }
-        return read_or(bound, [] as [Address])
+        return optional(bound) ?? [] as [Address]
     }
     pub fn bind_token(token: Address) {
         let old = linked_tokens()
@@ -60,7 +60,7 @@ contract OzTokenBinder {
         let index = index_of(old, token)
         check is_some(index) else TokenNotFound
         let last = len(old) - 1
-        let swapped = if unwrap(index) == last { old } else { vec_set(old, unwrap(index), get(old, last)) }
+        let swapped = if (require index else trap) == last { old } else { vec_set(old, (require index else trap), get(old, last)) }
         write bound = remove(swapped, last)
         emit TokenUnbound(token)
     }

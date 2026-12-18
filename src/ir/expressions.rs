@@ -43,6 +43,37 @@ pub(crate) fn integer_literal(op: &str, at: usize) -> Result<Option<Type>> {
     }
 }
 impl Checker<'_> {
+    pub(super) fn projection(
+        &mut self,
+        base: &Type,
+        index: &Expr,
+        at: usize,
+    ) -> Result<(Op, Type)> {
+        if let Some(item) = base.item() {
+            self.effects.insert("trap:bounds".into());
+            return Ok((Op::Get, item.clone()));
+        }
+        if base.as_str() == "Bytes" {
+            self.effects.insert("trap:bounds".into());
+            return Ok((Op::ByteAt, "u32".into()));
+        }
+        let fields = if let Shape::Tuple(fields) = &base.shape {
+            fields.clone()
+        } else if let Some(Schema::Tuple(fields)) = self.c.schemas.get(base.as_str()) {
+            fields.iter().map(|f| Type::from(f.as_str())).collect()
+        } else {
+            return Err((at, "expected vector or tuple".into()));
+        };
+        let i = index
+            .op
+            .parse::<usize>()
+            .map_err(|_| (at, "tuple field requires a literal index".to_string()))?;
+        let t = fields
+            .into_iter()
+            .nth(i)
+            .ok_or((at, "tuple index out of range".to_owned()))?;
+        Ok((Op::Project(i), t))
+    }
     pub(super) fn expr(&mut self, e: &mut Expr) -> Result<Type> {
         use Kind::*;
         let scoped = e.op.starts_with("$@");
@@ -164,17 +195,12 @@ impl Checker<'_> {
                 }
                 (builtin(), ty)
             }
-            "@is_some" | "@unwrap" if a.len() == 1 => {
+            "@is_some" if a.len() == 1 => {
                 let opt = self.expr(&mut a[0])?;
-                let Shape::Optional(inner) = opt.shape else {
+                let Shape::Optional(_) = opt.shape else {
                     return Err((at, "expected option".into()));
                 };
-                if op == "@unwrap" {
-                    self.effects.insert("trap:unwrap".into());
-                    (builtin(), *inner)
-                } else {
-                    (builtin(), "bool".into())
-                }
+                (builtin(), "bool".into())
             }
             "@keys" if a.len() == 1 => {
                 let map = self.expr(&mut a[0])?;
@@ -244,7 +270,7 @@ impl Checker<'_> {
                     .into(),
                 )
             }
-            _ if matches!((op, a.len()), ("@lookup" | "@put", 3) | ("@erase", 2)) => {
+            _ if matches!((op, a.len()), ("@put", 3) | ("@erase", 2)) => {
                 let map = self.expr(&mut a[0])?;
                 let (key, value) = map.entries().ok_or((at, "expected map".into()))?;
                 self.typed(&mut a[1], key)?;
@@ -253,7 +279,7 @@ impl Checker<'_> {
                 } else {
                     self.effects.insert("trap:bounds".into());
                 }
-                (builtin(), if op == "@lookup" { value.clone() } else { map })
+                (builtin(), map)
             }
             "@unpack" if a.len() == 1 => {
                 let row = self.value(&mut a[0])?;
@@ -364,32 +390,10 @@ impl Checker<'_> {
                         self.effects.insert("trap:host".into());
                         types[0].clone()
                     }
-                    ("@get", [_, "u32"]) if types[0].item().is_some() => {
-                        self.effects.insert("trap:bounds".into());
-                        types[0].item().unwrap().clone()
-                    }
-                    ("@get", ["Bytes", "u32"]) => {
-                        self.effects.insert("trap:bounds".into());
-                        kind = Builtin(Op::ByteAt);
-                        "u32".into()
-                    }
-                    ("@get", [v, "u32"]) => {
-                        let fields = if let Shape::Tuple(fields) = &types[0].shape {
-                            Some(fields.clone())
-                        } else if let Some(Schema::Tuple(fields)) = self.c.schemas.get(*v) {
-                            Some(fields.iter().map(|f| Type::from(f.as_str())).collect())
-                        } else {
-                            None
-                        }
-                        .ok_or((at, "expected vector or tuple".into()))?;
-                        let index = a[1].op.parse::<usize>().map_err(|_| {
-                            (at, "tuple field requires a literal index".to_string())
-                        })?;
-                        kind = Builtin(Op::Project(index));
-                        fields
-                            .into_iter()
-                            .nth(index)
-                            .ok_or((at, "tuple index out of range".into()))?
+                    ("@get", [_, "u32"]) => {
+                        let (op, ty) = self.projection(&types[0], &a[1], at)?;
+                        kind = Builtin(op);
+                        ty
                     }
                     ("@remove", [_, "u32"]) if types[0].item().is_some() => {
                         self.effects.insert("trap:bounds".into());
@@ -445,13 +449,13 @@ impl Checker<'_> {
                     (Call, f.output.as_str().into())
                 }
             }
-            _ if (op == "@read_or" && a.len() == 2) || op.starts_with("require:") => {
+            _ if (op == "read-default:" && a.len() == 2) || op.starts_with("require:") => {
                 let target = &mut a[0];
                 let name = target.op.trim_start_matches('#').to_string();
                 let t = self.key(&name, &mut target.args, at)?;
                 self.effects.insert(format!("read:{name}"));
                 mark(target, Read, Type::from(t.as_str()).optional());
-                if op == "@read_or" {
+                if op == "read-default:" {
                     self.typed(&mut a[1], &t)?;
                     (Default, t.as_str().into())
                 } else {

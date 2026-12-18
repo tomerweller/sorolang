@@ -32,7 +32,7 @@ contract UltraHonkVerifierContract {
         write stored = vk_bytes
     }
     /// Return the stored verification key bytes for auditability.
-    pub view fn vk_bytes() -> Bytes throws HostError { return require stored else VkNotSet }
+    pub view fn vk_bytes() -> Bytes throws HostError { return require optional(stored) else VkNotSet }
     // The sole writer validates every point before committing the immutable key.
     view fn load_point(s: Points, i: u32) -> Points {
         let p = slice(s.data, 32 + i * 64, 96 + i * 64) as Bytes64

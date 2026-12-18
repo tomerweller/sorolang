@@ -24,12 +24,12 @@ contract ProviderSwapFee {
         write destination = fee_destination
         write maximum = max_swap_fee_fraction
     }
-    pub fn get_router() -> Address { bump(); return require route else trap }
-    pub fn get_fee_destination() -> Address { bump(); return require destination else trap }
-    pub fn get_max_swap_fee_fraction() -> u32 { bump(); return require maximum else trap }
+    pub fn get_router() -> Address { bump(); return require optional(route) else trap }
+    pub fn get_fee_destination() -> Address { bump(); return require optional(destination) else trap }
+    pub fn get_max_swap_fee_fraction() -> u32 { bump(); return require optional(maximum) else trap }
     fn authenticate(operator: Address) {
         auth operator
-        check operator == (require account else trap) else Unauthorized
+        check operator == (require optional(account) else trap) else Unauthorized
     }
     fn last(path: [([Address],Bytes32,Address)]) -> Address {
         check len(path) > 0 else PathIsEmpty

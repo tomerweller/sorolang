@@ -30,7 +30,7 @@ contract ThresholdPolicy {
     persistent thresholds[account: Address, context: u32]: u32 key ['AccountContext', account, context]
     /// Get the current threshold for a smart account
     pub fn get_threshold(context_rule_id: u32, smart_account: Address) -> u32 {
-        let value = require thresholds[smart_account, context_rule_id] else SmartAccountNotInstalled
+        let value = require optional(thresholds[smart_account, context_rule_id]) else SmartAccountNotInstalled
         extend thresholds[smart_account, context_rule_id](threshold: 501120, to: 518400)
         return value
     }

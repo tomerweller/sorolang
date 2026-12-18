@@ -265,12 +265,34 @@ impl Test<'_> {
             };
             return Ok(Bool(right));
         }
-        if op == "default:" {
-            let value = self.eval(&e.args[0], false)?;
-            return if value == Void {
-                self.eval(&e.args[1], false)
+        if op == "default:" || op.starts_with("demand:") {
+            let source = &e.args[0];
+            let found = if source.op == helper::get && source.args.len() == 2 {
+                let collection = self.eval(&source.args[0], false)?;
+                let key = self.eval(&source.args[1], false)?;
+                match (collection, key) {
+                    (Map(Some(m)), key) => m
+                        .iter()
+                        .find(|row| row.key == key)
+                        .map(|row| row.val.clone()),
+                    (Vec(Some(v)), U32(i)) => {
+                        Some(v.get(i as usize).ok_or("index out of range")?.clone())
+                            .filter(|v| *v != Void)
+                    }
+                    (Bytes(v), U32(i)) => Some(U32(*v
+                        .get(i as usize)
+                        .ok_or("byte index out of bounds")?
+                        as u32)),
+                    _ => return Err("invalid collection index".into()),
+                }
             } else {
-                Ok(value)
+                let value = self.eval(source, false)?;
+                (value != Void).then_some(value)
+            };
+            return match found {
+                Some(value) => Ok(value),
+                None if op == "default:" => self.eval(&e.args[1], false),
+                None => Err(format!("required value missing: {}", &op[7..])),
             };
         }
         let mut args = e

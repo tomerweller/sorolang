@@ -303,7 +303,7 @@ fn qualified_policy_errors_bind_host_and_lock_in_the_defining_scope() {
         errors Inner { Denied = 301 }
         instance val: u32
         pub fn checked() { check false else Denied }
-        pub fn required() -> u32 { return require val else Denied }
+        pub fn required() -> u32 { return require optional(val) else Denied }
         pub fn failed() -> u32 { return fail Denied }
         pub fn guarded() {}
     }"#,
@@ -673,7 +673,7 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
             }
             view fn add_one(acc: u32, i: u32) -> u32 { return acc + i }
             pub fn bump() -> u32 {
-                let v = read_or(long_key, 0) + 1
+                let v = (optional(long_key) ?? 0) + 1
                 write long_key = v
                 return v
             }

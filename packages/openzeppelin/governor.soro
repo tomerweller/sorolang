@@ -159,7 +159,7 @@ contract OzGovernor {
         write required[0] = QuorumCheckpoint(ledger: ledger_sequence, quorum: participation)
         write checkpoints = 1
         emit QuorumChanged(0u128, participation)
-        if is_some(controller) { bind(unwrap(controller)) }
+        if is_some(controller) { bind((require controller else trap)) }
     }
     /// Returns the name of the governor.
     ///
@@ -170,7 +170,7 @@ contract OzGovernor {
     /// # Errors
     ///
     /// * [`GovernorError::NameNotSet`] - Occurs if the name has not been set.
-    pub view fn name() -> String { return require title else NameNotSet }
+    pub view fn name() -> String { return require optional(title) else NameNotSet }
     /// Returns the version of the governor contract.
     ///
     /// # Arguments
@@ -181,7 +181,7 @@ contract OzGovernor {
     ///
     /// * [`GovernorError::VersionNotSet`] - Occurs if the version has not been
     /// set.
-    pub view fn version() -> String { return require release else VersionNotSet }
+    pub view fn version() -> String { return require optional(release) else VersionNotSet }
     /// Returns the voting delay in ledgers.
     ///
     /// The voting delay is the number of ledgers between proposal creation
@@ -195,7 +195,7 @@ contract OzGovernor {
     ///
     /// * [`GovernorError::VotingDelayNotSet`] - Occurs if the voting delay has
     /// not been set.
-    pub view fn voting_delay() -> u32 { return require delay else VotingDelayNotSet }
+    pub view fn voting_delay() -> u32 { return require optional(delay) else VotingDelayNotSet }
     /// Returns the voting period in ledgers.
     ///
     /// The voting period is the number of ledgers during which voting is open.
@@ -208,7 +208,7 @@ contract OzGovernor {
     ///
     /// * [`GovernorError::VotingPeriodNotSet`] - Occurs if the voting period
     /// has not been set.
-    pub view fn voting_period() -> u32 { return require period else VotingPeriodNotSet }
+    pub view fn voting_period() -> u32 { return require optional(period) else VotingPeriodNotSet }
     /// Returns the minimum voting power required to create a proposal.
     ///
     /// # Arguments
@@ -219,7 +219,7 @@ contract OzGovernor {
     ///
     /// * [`GovernorError::ProposalThresholdNotSet`] - Occurs if the proposal
     /// threshold has not been set.
-    pub view fn proposal_threshold() -> u128 { return require threshold else ProposalThresholdNotSet }
+    pub view fn proposal_threshold() -> u128 { return require optional(threshold) else ProposalThresholdNotSet }
     /// Returns the address of the token contract that implements the Votes
     /// trait.
     ///
@@ -231,7 +231,7 @@ contract OzGovernor {
     ///
     /// * [`GovernorError::TokenContractNotSet`] - Occurs if the token contract
     /// has not been set.
-    pub view fn get_token_contract() -> Address { return require token else TokenContractNotSet }
+    pub view fn get_token_contract() -> Address { return require optional(token) else TokenContractNotSet }
     /// Returns a symbol identifying the counting strategy.
     ///
     /// This function is expected to be used to display human-readable
@@ -244,7 +244,7 @@ contract OzGovernor {
     /// * `e` - Access to the Soroban environment.
     pub view fn counting_mode() -> Symbol { return 'simple' }
     /// Returns the address of the timelock contract.
-    pub view fn timelock() -> Address { return require lock else trap }
+    pub view fn timelock() -> Address { return require optional(lock) else trap }
     /// Enables the queuing step in the proposal lifecycle.
     pub view fn proposals_need_queuing() -> bool { return present(lock) }
     /// Returns the quorum required at the given ledger.
@@ -271,13 +271,13 @@ contract OzGovernor {
     /// which may be in the future during the `Pending` state. The override
     /// **must not panic** on future led
     pub fn quorum(ledger: u32) -> u128 {
-        let cp = require required[0] else QuorumNotSet
+        let cp = require optional(required[0]) else QuorumNotSet
         extend required[0](threshold: 501120, to: 518400)
         check ledger >= cp.ledger else QuorumNotSet
         return cp.quorum
     }
     fn core(id: Bytes32) -> ProposalCore {
-        let p = require proposals[id] else ProposalNotFound
+        let p = require optional(proposals[id]) else ProposalNotFound
         extend proposals[id](threshold: 501120, to: 518400)
         return p
     }
@@ -329,7 +329,7 @@ contract OzGovernor {
     }
     fn counts(id: Bytes32) -> Counts {
         if present(votes[id]) { extend votes[id](threshold: 501120, to: 518400) }
-        return read_or(votes[id], Counts(against_votes: 0u128, for_votes: 0u128, abstain_votes: 0u128))
+        return optional(votes[id]) ?? Counts(against_votes: 0u128, for_votes: 0u128, abstain_votes: 0u128)
     }
     view fn add(a: u128, b: u128) -> u128 {
         check a <= 340282366920938463463374607431768211455u128 - b else MathOverflow
@@ -526,7 +526,7 @@ contract OzGovernor {
         emit ProposalExecuted(id)
         return id
     }
-    fn unschedule(id: Bytes32) { call Lock(timelock()).cancel(require operations[id] else trap, self) }
+    fn unschedule(id: Bytes32) { call Lock(timelock()).cancel(require optional(operations[id]) else trap, self) }
     /// Restricted cancellation: only the original proposer can cancel.
     ///
     /// Cancelling at the governor level is sufficient — if someone later

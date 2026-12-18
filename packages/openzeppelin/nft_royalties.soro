@@ -36,7 +36,7 @@
     }
     fn override_for(id: u32) -> RoyaltyInfo {
         extend specific[id](threshold: 501120, to: 518400)
-        return require specific[id] else trap
+        return require optional(specific[id]) else trap
     }
     /// Returns `(Address, i128)` - A tuple containing the receiver address and
     /// the royalty amount.
@@ -54,6 +54,6 @@
     /// the token does not exist.
     pub fn royalty_info(token_id: u32, sale_price: i128) -> (Address,i128) {
         let owner = owner_of(token_id)
-        let rate = if present(specific[token_id]) { override_for(token_id) } else { read_or(standard, RoyaltyInfo(receiver: self, basis_points: 0)) }
+        let rate = if present(specific[token_id]) { override_for(token_id) } else { optional(standard) ?? RoyaltyInfo(receiver: self, basis_points: 0) }
         return (rate.receiver, sale_price * wide(rate.basis_points) / 10000i128)
     }

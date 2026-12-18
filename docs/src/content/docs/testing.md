@@ -54,9 +54,9 @@ contract Register {
     init(admin: Address) { write owner = admin }
 
     pub fn add(n: u32) -> u32 {
-        auth (require owner else trap)
+        auth (require optional(owner) else trap)
         check n > 0 else Empty
-        let next = read_or(count, 0) + n
+        let next = (optional(count) ?? 0) + n
         write count = next
         emit Added(next)
         return next
@@ -65,7 +65,7 @@ contract Register {
     spec {
         add(n) {
             ensures authorized(old(owner))
-            ensures result == old(read_or(count, 0)) + n
+            ensures result == old(optional(count) ?? 0) + n
         }
     }
 }

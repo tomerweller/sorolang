@@ -19,12 +19,12 @@ contract ProviderSwapFeeFactory {
     pub fn deploy_swap_fee_contract(operator: Address, fee_destination: Address, max_max_swap_fee_fraction: u32) -> Address {
         auth operator
         bump()
-        let n = read_or(nonce[operator], 0)
+        let n = optional(nonce[operator]) ?? 0
         write nonce[operator] = n + 1
         extend nonce[operator](threshold: 2592000, to: 3110400)
         let salt = sha256(concat(interop::to_xdr(operator), interop::to_xdr(n)))
-        let args = (require router_id else ValueNotInitialized, operator, fee_destination, max_max_swap_fee_fraction)
-        let id = deploy(require code else ValueNotInitialized, salt, args)
+        let args = (require optional(router_id) else ValueNotInitialized, operator, fee_destination, max_max_swap_fee_fraction)
+        let id = deploy(require optional(code) else ValueNotInitialized, salt, args)
         emit(topics: ['deploy'], data: (operator, fee_destination, max_max_swap_fee_fraction, id))
         return id
     }

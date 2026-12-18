@@ -8,8 +8,8 @@ contract IncrementWithPause {
     init(pause: Address) { write guard = pause }
     /// Increment increments an internal counter, and returns the value.
     pub fn increment() -> u32 throws Error {
-        check !call Pause(require guard else trap).paused() else Paused
-        let next = (read_or(count, 0)) + 1
+        check !call Pause(require optional(guard) else trap).paused() else Paused
+        let next = (optional(count) ?? 0) + 1
         write count = next
         extend instance(threshold: 50, to: 100)
         return next

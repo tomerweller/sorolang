@@ -77,7 +77,7 @@ contract ConfidentialFactory {
     /// tokens.
     pub fn deploy_token(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig, salt: u32) -> Address {
         let args = interop::values(admin, underlying_asset, verifier, auditor, compliance)
-        return deploy(require token_hash else trap, chain_salt(args, salt), args)
+        return deploy(require optional(token_hash) else trap, chain_salt(args, salt), args)
     }
     /// Deploys an allowlist policy and returns its address, which is the
     /// address `predict_allowlist_address` returns for the same arguments.
@@ -90,7 +90,7 @@ contract ConfidentialFactory {
     /// allowlists.
     pub fn deploy_allowlist(admin: Address, manager: Address, salt: u32) -> Address {
         let args = interop::values(admin, manager)
-        return deploy(require policy_hash else trap, chain_salt(args, salt), args)
+        return deploy(require optional(policy_hash) else trap, chain_salt(args, salt), args)
     }
     /// Deploys an allowlist policy and a compliant token whose
     /// `compliance.policy` points at it, and returns both addresses in that

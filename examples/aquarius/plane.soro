@@ -17,7 +17,7 @@ contract LiquidityPoolPlane {
     fn collect(rows: [(Symbol,[u128],[u128])], pool: Address, i: u32) -> [(Symbol,[u128],[u128])] {
         if present(data[pool]) { extend data[pool](threshold: 2592000, to: 3110400) }
         let zero = as_u128(0i128)
-        let row = read_or(data[pool], PoolPlane(pool_type: 'standard', init_args: [as_u128(30i128)], reserves: [zero, zero]))
+        let row = optional(data[pool]) ?? PoolPlane(pool_type: 'standard', init_args: [as_u128(30i128)], reserves: [zero, zero])
         return push(rows, (row.pool_type, row.init_args, row.reserves))
     }
     pub fn get(pools: [Address]) -> [(Symbol,[u128],[u128])] {
