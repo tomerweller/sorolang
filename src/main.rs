@@ -10,7 +10,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
         "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30]",
-        "Run tests, generated traces, audit and proofs, or inspect/save a proof baseline.",
+        "Host tests and audit with proofs unless --quick. --infer and --lock run proofs only. See soro --help verify.",
     ),
     (
         "test [FILE.soro]",
@@ -34,8 +34,8 @@ const COMMANDS: &[(&str, &str)] = &[
         "Write a Certora verification WASM bundle and print its rule summary.",
     ),
     (
-        "--help [builtins|testing]",
-        "Show commands, compiler built-ins or test helpers.",
+        "--help [builtins|testing|verify|model]",
+        "Show commands, built-ins, test helpers, verification profiles or prover limits.",
     ),
 ];
 fn run() -> Result<(), String> {
@@ -57,6 +57,12 @@ fn run() -> Result<(), String> {
             Some("testing") => {
                 for signature in soro::TEST_HELPERS {
                     println!("{signature}");
+                }
+            }
+            Some("verify") => println!("{}", soro::verification::help()),
+            Some("model") => {
+                for (area, coverage) in soro::certora::MODEL_LIMITS {
+                    println!("{area}\t{coverage}");
                 }
             }
             _ => return Err(usage.into()),
@@ -95,8 +101,11 @@ fn run() -> Result<(), String> {
             }
             "--cases" if cmd == "verify" && verify.cases.is_none() => {
                 let n = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
-                if !(1..=10000).contains(&n) {
-                    return Err("cases must be 1..10000".into());
+                if !(1..=soro::verification::MAX_CASES).contains(&n) {
+                    return Err(format!(
+                        "cases must be 1..{}",
+                        soro::verification::MAX_CASES
+                    ));
                 }
                 verify.cases = Some(n);
             }

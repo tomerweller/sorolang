@@ -35,7 +35,9 @@ Pass the contract file to `soro test`. [No test blocks](/test-reference/#test-di
 
 ## Formal verification
 
-`soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [Certora Prover 8.22.0 proofs](/verification/) (requiring Java 21, `z3`/`cvc5` on `PATH` and `SORO_CERTORA_JAR`). `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots.
+Use `soro --help verify` for profile budgets and verdicts. `soro --help model` lists [host model limits](/verification/host/). Neither help command invokes the prover.
+
+`soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [Certora Prover 8.22.0 proofs](/verification/). Set `SORO_CERTORA_JAR` to the pinned JAR or place it at `target/certora-prover-8.22.0.jar`. `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots.
 
 `--infer` prints `guarantees Tallies`; `--lock` saves or replaces the matching `.spec.lock` baseline. Both require the same prover setup, skip host tests and static audit (including `.audit.lock`), and produce no HTML or JSON report. Write independent requirements in a [source `spec` block](/language/syntax/#native-specifications). See [reviewing a change](/testing/review/) before replacing either baseline.
 

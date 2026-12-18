@@ -5,6 +5,7 @@ mod compile;
 mod runner;
 mod support;
 mod wasm;
+pub use support::MODEL_LIMITS;
 
 pub(crate) use compile::{build_bundle, emit_bundle};
 pub use runner::{ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness};
@@ -71,16 +72,16 @@ pub struct SkippedClaim {
 /// Overall proof coverage status returned by [`prove_bundle`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ProofStatus {
-    /// Every guarantee claim was compiled and proven with zero omissions.
+    /// The bundle has no skipped or partially covered claims.
     Checked,
     /// All safety rules, reachability witnesses, and required specs/policies
-    /// passed, but some inferred or host-only claims remain unmodeled in Certora 8.22.0.
+    /// passed, but the bundle has skips or a partially covered claim.
     Partial,
 }
 
 impl ProofStatus {
     /// Canonical lowercase status string for JSON reports and CLI output.
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Checked => "checked",
             Self::Partial => "partial",

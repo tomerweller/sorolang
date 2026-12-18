@@ -29,6 +29,12 @@ inclusions after an external `.soro` file changes.
 
 ## Authoring
 
+`npm run check` compares the testing guide's profile and verdict tables
+with `soro --help verify`, and the first two columns of the host model table
+with `soro --help model`. Keep one row per line in CLI order, without
+embedded pipes. Include every `helper:` signature in `test-reference.md`,
+even when another guide also uses it.
+
 Write for Soroban developers. Start with the contract or the rule. Name the
 actor (compiler, host, caller or prover) and use direct instructions. Skip
 platform primers. Put defaults, exceptions and protocol limits together.

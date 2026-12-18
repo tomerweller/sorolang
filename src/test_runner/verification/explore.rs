@@ -255,20 +255,20 @@ pub(super) fn run(
     }
     let has_remote = !c.interfaces.is_empty();
     let rows = if options.quick {
-        e.cases.min(6)
+        e.cases.min(BOUNDARIES)
     } else {
         e.cases
     };
     let length = if options.deep {
-        12
+        DEEP_STEPS
     } else if options.quick {
         1
     } else {
-        5
+        DEFAULT_STEPS
     };
     // Cover each method and boundary before scheduling randomized sequences.
     for row in 0..rows {
-        let boundary = row < 6;
+        let boundary = row < BOUNDARIES;
         let mut steps = vec![];
         let mut ledger = 1;
         let width = if boundary {
@@ -326,7 +326,7 @@ pub(super) fn run(
         } else {
             None
         };
-        let init = if row >= 6 && row % 4 == 0 {
+        let init = if row >= BOUNDARIES && row % 4 == 0 {
             ctor(row).unwrap_or_else(|_| initial.clone())
         } else {
             initial.clone()

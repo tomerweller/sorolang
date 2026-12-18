@@ -11,6 +11,47 @@ mod report;
 mod translation;
 mod values;
 use observe::observe;
+use report::{CHECKED, INCOMPLETE, NOT_RUN, PARTIAL};
+
+/// Largest `--cases` override accepted by the CLI.
+pub const MAX_CASES: usize = 10_000;
+const TEST_CASES: usize = 32;
+const BOUNDARIES: usize = 6;
+const DEFAULT_CASES: usize = 24;
+const DEEP_CASES: usize = 128;
+const DEFAULT_STEPS: usize = 5;
+const DEEP_STEPS: usize = 12;
+
+/// Profile defaults and evidence vocabulary for `soro --help verify`.
+pub fn help() -> String {
+    format!(
+        "Command\tAttempts\tSequences\tRandom steps\tMutations\tAudit\tProver
+soro test\t{TEST_CASES}\t0\t0\t0\tno\tno
+soro verify --quick\t{BOUNDARIES}\t{BOUNDARIES}\t0\t0\tyes\tno
+soro verify\t{DEFAULT_CASES}\t{DEFAULT_CASES}\t{DEFAULT_STEPS}\t0\tyes\tyes
+soro verify --deep\t{DEEP_CASES}\t{DEEP_CASES}\t{DEEP_STEPS}\t{}\tyes\tyes
+soro verify --infer\t0\t0\t0\t0\tno\tyes
+soro verify --lock\t0\t0\t0\t0\tno\tyes
+
+Attempts are per property. The first {BOUNDARIES} sequences visit each supported entry.
+--cases 1..{MAX_CASES} sets both budgets; quick stops at {BOUNDARIES} sequences.
+--seed N selects the input stream (default 0). Mutation attempts are shared.
+Quick compares an existing .audit.lock. Default and deep also compare .spec.lock.
+--infer prints and --lock replaces the proof baseline; neither writes a run report.
+For proofs, install Java 21, z3, cvc5 and rustfilt. Set SORO_CERTORA_JAR to
+the Certora Prover 8.22.0 JAR or put certora-prover-8.22.0.jar in target/.
+See soro --help model for symbolic coverage limits.
+
+Host verdicts: {}, {}, {}
+Proof verdicts: {CHECKED}, {PARTIAL}, {}, {}, {NOT_RUN}, {INCOMPLETE}",
+        mutation::LIMIT,
+        report::TESTED,
+        report::REFUTED,
+        report::NOT_OBSERVED,
+        report::UNMODELED,
+        report::HOST_CHECKED,
+    )
+}
 
 /// Host exploration, proof and comparison settings for [`verify`].
 #[derive(Default)]
@@ -90,7 +131,7 @@ pub(super) fn example(
 ) -> Result<()> {
     let property = !case.params.is_empty();
     let count = if property {
-        if e.cases == 0 { 32 } else { e.cases }
+        if e.cases == 0 { TEST_CASES } else { e.cases }
     } else {
         1
     };
@@ -417,11 +458,11 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let p = &suite.program;
     let text = &suite.src[..contract_len];
     let cases = o.cases.unwrap_or(if o.quick {
-        6
+        BOUNDARIES
     } else if o.deep {
-        128
+        DEEP_CASES
     } else {
-        24
+        DEFAULT_CASES
     });
     let mut e = Evidence {
         seed: o.seed,
@@ -433,11 +474,11 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let mut errors = vec![];
     let mut data = json!({"contract":p.schema.name,"source":path,"protocol":protocol,"seed":o.seed,"cases":cases,
         "suite_sha256":suite_hash,
-        "compiled_sha256":compiled_hex,"host":"not run","reference":"not supplied",
+        "compiled_sha256":compiled_hex,"host":NOT_RUN,"reference":"not supplied",
         "mode":if o.quick{"quick"}else if o.deep{"deep"}else{"default"},
         "audit":audit,"assumptions":if o.quick{"Certora Prover skipped (--quick)"}else{"pending"},
         "certora":{"release_sha256":compiled_hex,"rules":{},"skipped":[]},
-        "mutations":[],"mutation_status":"not run","proof":"not run","spec_lock":"not checked"});
+        "mutations":[],"mutation_status":NOT_RUN,"proof":NOT_RUN,"spec_lock":"not checked"});
     let lock = path.with_extension("audit.lock");
     match fs::read_to_string(lock) {
         Ok(old) if old == baseline => data["audit_lock"] = json!("matched"),
@@ -461,7 +502,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
             data["artifacts"]["semantic_equivalence"] = json!("exact arithmetic template checked");
         }
         let reference = if let Some(file) = &o.reference {
-            data["reference"] = json!("incomplete");
+            data["reference"] = json!(INCOMPLETE);
             let wasm = fs::read(file).map_err(err)?;
             wasmparser::Validator::new()
                 .validate_all(&wasm)
@@ -475,7 +516,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         } else {
             None
         };
-        data["host"] = json!("incomplete");
+        data["host"] = json!(INCOMPLETE);
         suite.examples(p, &mut e, false)?;
         let corpus = explore::run(&suite, o, reference.as_ref(), &mut e)?;
         data["host"] = json!("completed");
@@ -503,7 +544,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         };
         match bundle {
             Err(msg) => {
-                data["proof"] = json!("incomplete");
+                data["proof"] = json!(INCOMPLETE);
                 data["assumptions"] = json!(format!("Certora bundle emission failed: {msg}"));
                 errors.push(format!("verification incomplete: {msg}"));
             }
@@ -567,14 +608,14 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
                         }
                     }
                     Err(msg) => {
-                        data["proof"] = json!("incomplete");
+                        data["proof"] = json!(INCOMPLETE);
                         errors.push(msg);
                     }
                 }
             }
         }
     }
-    if (data["proof"] == "checked" || data["proof"] == "partial")
+    if (data["proof"] == CHECKED || data["proof"] == PARTIAL)
         && let Some(id) = &e.refuted
         && checked_claims.contains(id)
     {
