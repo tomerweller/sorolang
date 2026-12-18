@@ -26,14 +26,16 @@ The Soroban ABI (`contractspecv0`) describes the public interface. It doesn't co
 
 ## Verification profiles
 
-| While you're… | Run | What changes |
-| --- | --- | --- |
-| Working on one scenario | `soro test` | Examples and 32 attempts per parameterized test, without automatic sequences |
-| Editing the contract | `soro verify --quick` | Six attempts per property and up to six boundary sequences. Skips Certora and `.spec.lock`. |
-| Reviewing a change | `soro verify` | 24 attempts per property, 24 sequences including randomized calls, and checked proofs and baselines |
-| Looking for missed bugs | `soro verify --deep` | 128 attempts and sequences, longer transaction histories, and up to 24 single-site mutations |
-| Reviewing guarantees only | `soro verify --infer` | Run Certora and print the proposed `.spec.lock`. |
-| Accepting reviewed guarantees | `soro verify --lock` | Run Certora and write or replace `.spec.lock`. |
+Run `soro --help verify` for these defaults. Attempts are per parameterized test. Sequences are a separate budget for the whole contract. Random steps count calls per randomized history, after the boundary sequences. Mutations share one attempt limit across all scopes.
+
+| Command | Attempts | Sequences | Random steps | Mutations | Audit | Prover |
+| --- | --- | --- | --- | --- | --- | --- |
+| `soro test` | 32 | 0 | 0 | 0 | no | no |
+| `soro verify --quick` | 6 | 6 | 0 | 0 | yes | no |
+| `soro verify` | 24 | 24 | 5 | 0 | yes | yes |
+| `soro verify --deep` | 128 | 128 | 12 | 24 | yes | yes |
+| `soro verify --infer` | 0 | 0 | 0 | 0 | no | yes |
+| `soro verify --lock` | 0 | 0 | 0 | 0 | no | yes |
 
 Every `verify` mode except `--quick` needs the [Certora toolchain](/verification/). Missing proof tools fail the run. `--infer` and `--lock` skip host tests, audit and `.audit.lock`, and write no HTML or JSON report. Pass a contract path after the command to work outside its directory. For unified verification, `--seed N` selects a deterministic input stream (default `0`); `--cases N` sets the attempt and sequence budgets separately to the same number, from 1 to 10,000.
 

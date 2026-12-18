@@ -34,18 +34,23 @@ Inspect `soro emit-certora` output or, after successful bundle generation, `assu
 
 For explicit invariants over bounded slots, initialization and transitions must keep the values in range. A bounded step without that closure argument cannot establish induction over arbitrary traces. Host specification arithmetic uses unbounded integers; contract arithmetic retains its declared widths. A principal permission check does not establish a negative, nested or multi-call authorization condition. Test the actual authorization tree separately.
 
-| Area | Status in Certora Prover 8.22.0 |
-| --- | --- |
-| `i128` ordering and arithmetic | Rule parameters and pre-state `i128` storage reads are bounded to `[-2^48, 2^48]` (`I128Small`, tag 11) because Certora 8.22.0 `obj_cmp` models equality only, not ordering, on `I128Object`. |
-| `vec_first_index_of` | Verification stops because the default search model prunes vectors longer than one element. |
-| `i64` and `u64` | Inputs can be immediates or objects. Signed and unsigned operands compare by mathematical value, including the high bit. |
-| Specification integers | Literals and every intermediate of negation, addition, subtraction and multiplication must have magnitude at most `2^128 - 1`. This covers `u64` squares and both halves of `i128` results. A larger intermediate blocks proof even if the final value fits. Use host tests for larger expressions and `u128`, `u256` or `i256` ABI operands. |
-| `require_auth` | Modeled via `CERTORA_SOROBAN_is_auth`; single-principal authorization checks are proven. Invocation scope, ordering and `auth_count()` are not tracked. |
-| `require_auth_for_args` | Not modeled in Certora 8.22.0 (`AddressModuleImpl.kt`); scoped authorization claims are marked `unmodeled` and checked by the local host runner. |
-| `contract_event` | Not modeled in Certora 8.22.0 (`ContextModuleImpl.kt`); only selected counts and token payloads have host observers. Check the actual observation counts. |
-| `call` / `try_call` | Not modeled in Certora 8.22.0 (`CallModuleImpl.kt`); cross-contract settlement requires dedicated host tests; `external_calls() == 0` has no general host observer. |
-| `update_current_contract_wasm` | Not modeled in Certora 8.22.0 (`LedgerModuleImpl.kt`); `upgraded_to(hash)` is host-tested while `authorized(old(owner))` is proven by Certora and auth-before-upgrade ordering is checked by `soro audit`. |
-| `map_put` storage keys | `map_put` omits object digests in Certora 8.22.0 (`MapType.kt`); struct-keyed allowance storage claims are marked `unmodeled` and checked by the host runner. |
-| `on_failure rollback` | Traps abort Certora TAC execution; contract data, TTL and target code rollback are checked on observed failed calls by Soro's local Soroban host runner. |
+`i64` and `u64` inputs can be immediates or objects. Signed and unsigned operands compare by mathematical value, including the high bit. Specification literals and every intermediate of negation, addition, subtraction and multiplication must have magnitude at most `2^128 - 1`. This covers `u64` squares and both halves of `i128` results. A larger intermediate blocks proof even if the final value fits. Use host tests for larger expressions and `u128`, `u256` or `i256` ABI operands.
+
+Run `soro --help model` for the first two columns. Import presence alone does not establish modeled behavior.
+
+| Area | Model limit | What to check |
+| --- | --- | --- |
+| `obj_cmp` | I128Object equality only; i128 inputs and snapshots in [-2^48, 2^48] | Exercise larger inputs and pre-state storage values on the host. The proof bound uses `I128Small` (tag 11). |
+| `vec_first_index_of` | verification incomplete: Sunbeam bounds vec_first_index_of to one element; cannot verify contains/index_of without a length proof | The compiler rejects the import even if another branch supplies a witness. |
+| `require_auth` | is_auth proves the principal only, not invocation arguments or ordering | Check the full request tree on the host. |
+| `auth_count()` | auth_count() is not exposed by Certora 8.22.0 | Assert the ordered `auths` list explicitly. |
+| `require_auth_for_args` | require_auth_for_args is not modeled in Certora 8.22.0 | Compare scoped arguments with recorded host requests. |
+| `fail_with_error` | untyped trap; non-return does not establish the named error | Assert the expected error in a negative example. |
+| `contract_event` | contract_event is a no-op in Certora 8.22.0 | Only selected counts and token payloads have host observers. Inspect observation counts. |
+| `call` / `try_call` | cross-contract call tracking is not modeled in Certora 8.22.0 | Test settlement with both contracts. `external_calls() == 0` has no general host observer. |
+| `update_current_contract_wasm` | update_current_contract_wasm is not modeled in Certora 8.22.0 | Check `upgraded_to(hash)` on the host, `authorized(old(owner))` in the prover and auth-before-upgrade ordering in `soro audit`. |
+| `map_put` | temporary storage expiry and map_put digests are not modeled in Certora 8.22.0 | Inspect struct-keyed allowance storage and expiry on the host. |
+| `get_address_from_muxed_address` / `get_id_from_muxed_address` | no tag 78 projection model | Include a muxed recipient in a host test. |
+| `on_failure rollback` | host-only; traps abort symbolic execution | On observed failures the runner compares contract data, TTL and target code. |
 
 See [verification status](/verification/status/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) for details.

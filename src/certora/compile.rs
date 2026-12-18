@@ -1340,13 +1340,13 @@ pub(crate) fn build_bundle(
     }
     // Sunbeam 8.22.0 assumes the searched vector has at most one element.
     // A witness on another branch cannot detect the paths it drops.
-    let (module, name, _) = crate::abi::import("vec_first_index_of");
+    let (module, name, _) = crate::abi::import(super::support::VECTOR_SEARCH.0);
     if parsed
         .imports
         .iter()
         .any(|(m, n, _)| m == module && n == name)
     {
-        return Err("verification incomplete: Sunbeam bounds vec_first_index_of to one element; cannot verify contains/index_of without a length proof".into());
+        return Err(super::support::VECTOR_SEARCH.1.into());
     }
     let orig_import_count = parsed.imports.len() as u32;
 

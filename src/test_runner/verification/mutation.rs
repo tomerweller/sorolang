@@ -1,7 +1,7 @@
 //! Single-site mutations of the expanded contract, before type checking.
 use super::*;
 
-const LIMIT: usize = 24;
+pub(super) const LIMIT: usize = 24;
 const SCOPES: [&str; 3] = ["root", "imported", "policy_guard"];
 
 enum Edit {

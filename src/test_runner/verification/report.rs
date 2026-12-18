@@ -1,4 +1,16 @@
 use super::*;
+use crate::certora::ProofStatus;
+
+pub(super) const CHECKED: &str = ProofStatus::Checked.as_str();
+pub(super) const PARTIAL: &str = ProofStatus::Partial.as_str();
+pub(super) const NOT_RUN: &str = "not run";
+pub(super) const INCOMPLETE: &str = "incomplete";
+pub(super) const TESTED: &str = "tested";
+pub(super) const REFUTED: &str = "refuted";
+pub(super) const NOT_OBSERVED: &str = "not observed";
+pub(super) const HOST_CHECKED: &str = "host-checked";
+pub(super) const UNMODELED: &str = "unmodeled";
+
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -31,33 +43,33 @@ pub(super) fn save(
         let origin = row.origin;
         let hits = e.hits.get(&key).copied().unwrap_or_default();
         let status = if e.refuted.as_ref() == Some(&key) {
-            "refuted"
+            REFUTED
         } else if hits > 0 {
-            "tested"
+            TESTED
         } else {
-            "not observed"
+            NOT_OBSERVED
         };
         let scope = key.scope();
-        let proof_ran = data["proof"] == "checked" || data["proof"] == "partial";
+        let proof_ran = data["proof"] == CHECKED || data["proof"] == PARTIAL;
         // A named-error policy is reported as two claims so the prover is
         // credited for non-return only, never for the identity of the error.
         if proof_ran && let Some(facet) = key.non_return() {
             let proven = checked_claims.contains(&facet);
             let non_return = facet.statement();
-            rows.push(json!({"method":method,"claim":non_return,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":if proven { "checked" } else { "unmodeled" }}));
+            rows.push(json!({"method":method,"claim":non_return,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":if proven { CHECKED } else { UNMODELED }}));
         }
         let (proof_status, proof_note) = if proof_ran {
             if checked_claims.contains(&key) {
-                ("checked", None)
+                (CHECKED, None)
             } else if partial_claims.contains(&key) {
-                ("partial", skipped_reasons.get(&key).cloned())
+                (PARTIAL, skipped_reasons.get(&key).cloned())
             } else if key == ClaimId::rollback() && hits > 0 {
-                ("host-checked", None)
+                (HOST_CHECKED, None)
             } else {
-                ("unmodeled", skipped_reasons.get(&key).cloned())
+                (UNMODELED, skipped_reasons.get(&key).cloned())
             }
         } else {
-            (data["proof"].as_str().unwrap_or("not run"), None)
+            (data["proof"].as_str().unwrap_or(NOT_RUN), None)
         };
         let mut row = json!({"method":method,"claim":claim,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":proof_status});
         if let Some(note) = proof_note {
@@ -166,10 +178,10 @@ pub(super) fn save(
         );
     }
     fs::write(out.join("report.html"), html).map_err(err)?;
-    let proven = rows.iter().filter(|r| r["proof"] == "checked").count();
+    let proven = rows.iter().filter(|r| r["proof"] == CHECKED).count();
     let unmodeled = rows
         .iter()
-        .filter(|r| r["proof"] == "unmodeled" || r["proof"] == "partial")
+        .filter(|r| r["proof"] == UNMODELED || r["proof"] == PARTIAL)
         .count();
     println!(
         "{} · protocol {} · seed {}\n{} examples, {} property cases ({} discarded), {} sequences, {} generated calls\nCertora: {} · {} claims ({} proven, {} unmodeled) · {} partial methods · {} without observed success",

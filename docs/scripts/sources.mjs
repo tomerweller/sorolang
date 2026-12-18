@@ -9,7 +9,7 @@ export function source(path) {
   return readFileSync(resolve(root, path), 'utf8');
 }
 export const cli = process.env.SORO ?? resolve(root, 'target/debug/soro');
-function help(...topic) {
+export function help(...topic) {
   return execFileSync(cli, ['--help', ...topic], { encoding: 'utf8' }).trim().split('\n');
 }
 export const commands = help().map(line => line.split('\t'));

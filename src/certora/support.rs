@@ -7,6 +7,32 @@ use crate::{
     syntax::Contract,
 };
 
+// The CLI and the reference inventory use the same limitations as the
+// compiler diagnostics. A row describes a specific claim, not every possible
+// use of a host function that happens to appear in the module.
+macro_rules! limits {
+    ($($name:ident: $area:literal => $reason:literal),+ $(,)?) => {
+        $(pub(super) const $name: (&str, &str) = ($area, $reason);)+
+        /// Scope and limitations of the pinned symbolic model.
+        pub const MODEL_LIMITS: &[(&str, &str)] = &[$($name),+];
+    }
+}
+
+limits! {
+    ORDERING: "obj_cmp" => "I128Object equality only; i128 inputs and snapshots in [-2^48, 2^48]",
+    VECTOR_SEARCH: "vec_first_index_of" => "verification incomplete: Sunbeam bounds vec_first_index_of to one element; cannot verify contains/index_of without a length proof",
+    PERMISSION: "require_auth" => "is_auth proves the principal only, not invocation arguments or ordering",
+    AUTH_COUNT: "auth_count()" => "auth_count() is not exposed by Certora 8.22.0",
+    SCOPED: "require_auth_for_args" => "require_auth_for_args is not modeled in Certora 8.22.0",
+    ERROR: "fail_with_error" => "untyped trap; non-return does not establish the named error",
+    EVENT: "contract_event" => "contract_event is a no-op in Certora 8.22.0",
+    EXTERNAL: "call / try_call" => "cross-contract call tracking is not modeled in Certora 8.22.0",
+    UPGRADE: "update_current_contract_wasm" => "update_current_contract_wasm is not modeled in Certora 8.22.0",
+    ALLOWANCE: "map_put" => "temporary storage expiry and map_put digests are not modeled in Certora 8.22.0",
+    MUXED: "get_address_from_muxed_address / get_id_from_muxed_address" => "no tag 78 projection model",
+    ROLLBACK: "on_failure rollback" => "host-only; traps abort symbolic execution",
+}
+
 pub(super) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
 
 pub(super) fn unsupported_integer(ty: &str) -> bool {
@@ -43,12 +69,10 @@ pub(super) fn claim_support(c: &Contract, claim: &Claim) -> std::result::Result<
             term_support(c, value)
         }
         ClaimKind::Present { field, keys } => storage_key_support(c, field, keys),
-        ClaimKind::Authorized { scoped: None, .. } => {
-            Err("is_auth proves the principal only, not invocation arguments or ordering")
-        }
+        ClaimKind::Authorized { scoped: None, .. } => Err(PERMISSION.1),
         ClaimKind::Authorized {
             scoped: Some(_), ..
-        } => Err("require_auth_for_args is not modeled in Certora 8.22.0"),
+        } => Err(SCOPED.1),
         ClaimKind::Unchanged { field, except } => {
             let st = c.storage.get(field).ok_or("unknown storage field")?;
             if st.key.starts_with('"')
@@ -74,19 +98,13 @@ pub(super) fn claim_support(c: &Contract, claim: &Claim) -> std::result::Result<
             }
             Ok(())
         }
-        ClaimKind::AuthCount(_) => Err("auth_count() is not exposed by Certora 8.22.0"),
+        ClaimKind::AuthCount(_) => Err(AUTH_COUNT.1),
         ClaimKind::EventCount(_)
         | ClaimKind::SingleEventTopics(_)
-        | ClaimKind::TokenEvent { .. } => Err("contract_event is a no-op in Certora 8.22.0"),
-        ClaimKind::ExternalCallsZero => {
-            Err("cross-contract call tracking is not modeled in Certora 8.22.0")
-        }
-        ClaimKind::Upgrade { .. } => {
-            Err("update_current_contract_wasm is not modeled in Certora 8.22.0")
-        }
-        ClaimKind::Allowance { .. } => {
-            Err("temporary storage expiry and map_put digests are not modeled in Certora 8.22.0")
-        }
+        | ClaimKind::TokenEvent { .. } => Err(EVENT.1),
+        ClaimKind::ExternalCallsZero => Err(EXTERNAL.1),
+        ClaimKind::Upgrade { .. } => Err(UPGRADE.1),
+        ClaimKind::Allowance { .. } => Err(ALLOWANCE.1),
     }
 }
 
