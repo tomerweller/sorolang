@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-[[ $1 =~ ^[1-4]$ ]]
+[[ $1 =~ ^[1-6]$ ]]
 name=soro-local-$1
 api=repos/tomerweller/sorolang/actions
 
@@ -35,4 +35,5 @@ print(config["encoded_jit_config"])
 ' "$name.id" | podman run --name "$name" --pull=never --rm -i \
     --network=pasta:-m,1500 --cap-drop=ALL --security-opt=no-new-privileges \
     --http-proxy=false --sdnotify=ignore \
-    --cpus=3 --memory=9g --pids-limit=1024 --log-driver=none "$image"
+    --cpus=5 --memory=9g --pids-limit=1024 --log-driver=none \
+    --env CARGO_BUILD_JOBS=5 "$image"

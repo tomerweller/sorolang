@@ -46,7 +46,7 @@ install -d -m 700 ~/.local/share/soro-runner
 install -m 600 .github/runner/launch.sh ~/.local/share/soro-runner/
 install -Dm 600 .github/runner/soro-runner@.service ~/.config/systemd/user/soro-runner@.service
 systemctl --user daemon-reload
-systemctl --user enable --now soro-runner@{1..4}.service
+systemctl --user enable --now soro-runner@{1..6}.service
 gh api "$api/runners" --jq '.runners[] | [.name,.status,.busy,[.labels[].name]]'
 ```
 
@@ -59,17 +59,23 @@ runner update deadline. Rerun the hook tests and restart idle units.
 
 ## Operation
 
-Four slots each allow three CPUs and 9 GiB on a 16-core host. Jobs beyond
-four queue; the two long proofs can run alongside replays and docs. Allow
+Six slots each allow five logical CPUs and 9 GiB on a 16-core, 32-thread host.
+These are ceilings, not reservations. Check available memory and swap activity
+before expanding a pool: six simultaneous peaks could use 54 GiB. The launcher
+sets five Cargo build jobs. Rust tests and Rayon default to three threads.
+The two long token proofs use three JVM processors each. Allow
 tens of minutes for a full run, potentially over three hours with queues
 and cold caches. Proof jobs retain their 25/195-minute limits.
 All suites restore the shared Cargo cache. Only `pausable` saves it on a
-miss, keeping large uploads out of the short proof jobs. The launcher sets
+miss, keeping large uploads out of the short proof jobs. Cache saves run
+after required checks and artifact uploads. They are optional, with at most
+five minutes of step timeouts per job. When less than seven minutes remain
+on the job clock, CI skips the saves to leave time for cleanup. The launcher sets
 pasta's MTU to 1500 for the host uplink.
 
 Use `journalctl --user -u soro-runner@1` for listener logs. On completion,
 cancellation or timeout, Podman removes the container and systemd starts a
-fresh registration. `systemctl --user stop soro-runner@{1..4}.service`
+fresh registration. `systemctl --user stop soro-runner@{1..6}.service`
 also retires idle registrations; use `start` to resume or `disable --now`
 to decommission. Stop only idle slots unless interrupting work intentionally.
 For an outage, `gh variable set SORO_HOSTED --body true` routes **new**

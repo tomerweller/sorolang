@@ -22,7 +22,7 @@ RUN ldconfig && python3 -c 'from tarfile import data_filter'
 COPY admit.sh /opt/admit.sh
 ENV ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/admit.sh \
     HOME=/home/runner CARGO_HOME=/home/runner/.cargo \
-    CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3 RAYON_NUM_THREADS=3
+    RUST_TEST_THREADS=3 RAYON_NUM_THREADS=3
 WORKDIR /actions
 USER runner
 RUN ./bin/Runner.Listener --version && rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none \
